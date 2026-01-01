@@ -16,9 +16,8 @@ checks and the report check). The gate compares; it decides nothing about the fu
 
 ## Comparison profiles
 
-`compare` admits two encodings only under a named profile (`table_gate.PROFILES`), and only when both were made in one
-job ([below](#computed-floats-compared-only-within-one-job-never-through-a-pinned-digest)); otherwise it refuses, and a
-refusal is neither a pass nor a fail:
+`compare` admits two encodings only under a named profile (`table_gate.PROFILES`); otherwise it refuses, and a refusal
+is neither a pass nor a fail:
 
 - `complete` (the command line, and every base-versus-head comparison): every encoder output except the per-call error
   counts (8 fields, each with its dtype and per-state shape), the 18 calculator feature fields and the actor's three
@@ -155,7 +154,7 @@ the full-gate job's record: the GPU packet of the corpus change stacked on this 
 It reads no checkout, index, `git status` or report of the engine's code. Environment settings (for example XLA flags)
 remain a stated limit.
 
-## Computed floats: compared only within one job, never through a pinned digest
+## Floats are compared in-process, never through a pinned digest
 
 **The rule.** Computed floating-point outputs (encoder features, calculator features, actor outputs, tracker beliefs)
 may be compared only between runs produced inside one controlled job, on the same device, with the same runtime and
@@ -163,49 +162,20 @@ libraries, and only when that job also shows a self-comparison, the same tree ru
 bit-identical. They are never compared with, or pinned as, a value or fingerprint persisted from another job, run or
 machine. Stored input bytes (a committed fixture's arrays, as written) may be pinned anywhere.
 
-**What the code enforces.**
+**What the code enforces today, and what it does not.** At this commit the tool does not bind an encoding to a job:
 
-- **Job identity.** A job is a random nonce (128 bits) and the runtime fingerprint of the process that creates it:
-  device kinds and count, CPU model, GPU driver, CUDA driver and runtime, cuBLAS and cuDNN versions (recorded as
-  `absent` on CPU, explicitly), Python, jax, jaxlib, numpy, platform and architecture, and `XLA_FLAGS`
-  (`table_gate.new_job`, the `job` command). It is created once per job and passed to every process of the job in
-  `POKEZERO_TABLE_GATE_JOB`.
-- **Every process checks itself.** Before it encodes or writes, a process given a job measures its own fingerprint and
-  refuses unless it equals the job's (`table_gate.current_job`), so a process on another device or runtime cannot
-  claim the job. An encoding made in a job carries the nonce and the fingerprint in its header, with a random id of the
-  process that made it. One made outside any job records none. `save_encoded` writes only an encoding of the writing
-  process's own job.
-- **Every comparison of encodings is bound to one job.** `table_gate.compare`, and everything that calls it (the
-  `compare`, `self-compare` and `verdict` commands, the full gate's base-against-head test), refuses, with no
-  override, unless both encodings carry a nonce, the nonces are equal and the fingerprints are equal. An encoding
-  without a nonce cannot be compared. Two encodings carrying one nonce with different fingerprints (a nonce reused by
-  another job, or claimed on another device) are refused.
-- **In-process comparisons are separate.** Comparisons of two encodings that one process computed itself (bundle A
-  against bundle B, the gate's rows against the direct oracle, the "gate can fail" proofs) go through
-  `table_gate.compare_in_process`. It admits only the exact objects the encoder returned in this process: they are held
-  weakly in a module-private registry keyed by id and checked by identity, so an entry dies with its object and a
-  later object at a reused id is not in it. The mark is not on the encoding (no field, no attribute), so an encoding
-  read by `load_encoded`, a copy (`copy.copy`, `copy.deepcopy`, `dataclasses.replace`), a pickle round-trip and a
-  hand-built `Encoded`, whatever attributes it is given, are all refused. One process is one device, one runtime and
-  one set of libraries, so it needs no job; the nightly subset, which runs outside any job, uses it. Nothing on the
-  job-bound path calls it: `compare`, `self_comparison`, `verdict`, `check_receipt` and the command line run with it
-  made to fail.
-- **The self-comparison is a precondition of the verdict.** In each job the head tree's replay runs twice, in two
-  separate processes, and the two encodings are compared (`self-compare`). The stored record holds the job, whether
-  they are identical, the bytes compared, the differing bytes, the two process ids, the comparison report and the
-  record's digest. The base-against-head verdict (`table_gate.verdict`: the full gate's test and the `verdict`
-  command) refuses, and never passes, unless that stored self-comparison exists, reproduces its digest, is from the
-  same job (nonce and fingerprint), is of two separate processes and of the head's states and actor parameters, and is
-  bit-identical over a nonempty comparison. A difference between base and head is then a difference that the job's
-  own run-to-run noise does not explain. The in-process determinism controls remain as controls.
-- **Receipt.** The `verdict` command's receipt records the verdict, the job's nonce and fingerprint, the
-  self-comparison's digest and the report. `check-receipt` (`table_gate.check_receipt`) checks it afterwards: the
-  encodings and the self-comparison must carry the receipt's job, the self-comparison's digest must be the receipt's,
-  and the verdict recomputed from them must equal the receipt.
+- the full gate's base-against-head test admits any base encoding of the same recording (it checks only that the
+  encoding's `states_from` equals the recording's digest, and both are read from paths given in the environment);
+- `save_encoded` records no job, device or runtime in an encoding's header;
+- the `compare` command compares any two encoding files, wherever and whenever they were made.
 
-What this does not cover: the nonce and fingerprint are what a process declares and measures, not a signature. A
-fingerprint covers the device and libraries listed above, not every setting that can move a float. Which tree each
-encoding came from is in the packet's records, not in the encoding.
+Only the full-gate GPU job's procedure produces both sides in one job on one device: the base tree's encoding and the
+head tree's run in two processes of the same job, one after the other. The determinism controls (bundle A against an
+independently compiled bundle B, in every channel and in the replay) run in ONE process, in the head tree; they are not
+the separate-process self-comparison the rule requires, and the base-against-head verdict does not depend on them. So
+a base-against-head result is evidence under the rule only when the job that produced it is known to have followed
+that procedure, and a non-empty difference cannot yet be told apart from cross-process noise by the tool. Binding
+encodings to a job, and making a separate-process self-comparison a precondition of the verdict, is a separate change.
 
 XLA's CPU float output differs between x86_64 and ARM64 by up to 1 ulp. No digest in S0 that is carried across runs
 covers float bytes:
@@ -216,10 +186,9 @@ covers float bytes:
 - The two pins in `tests/test_table_gate.py` cover integer, boolean and categorical leaves only: the encoder outputs'
   categorical ids, token types, attention and legal-action masks, switch and move targets and error bits on the stored
   fixture, and the integer and boolean leaves of bundle A's observation tables. Their reference architecture is x86_64.
-- Computed floats are compared only within one job: base against head through the job-bound `compare`, and, in one
-  process (`compare_in_process` and the tests' direct comparisons), the direct production encoder, calculator and
-  actor against the gate's rows, every leaf of bundle A against the independently built bundle B, and leg 1's two
-  builds in one command. The actor's identity in an encoding's header is its parameters' structure, dtypes, configuration and
+- Floats are compared in-process, both sides in one job: the direct production encoder, calculator and actor against
+  the gate's rows, every leaf of bundle A against the independently built bundle B, and leg 1's two builds in one
+  command. The actor's identity in an encoding's header is its parameters' structure, dtypes, configuration and
   precision; its float values are compared through its outputs.
 - The fixture header's earlier all-bytes table digest is recorded provenance, not checked. A regenerated fixture records
   the discrete digest and the architecture it was taken on.
@@ -238,8 +207,8 @@ states), with the nightly runner's XLA flags and with none (the flags change not
 
 So, as the section above states, the nightly test pins no digest of floating-point output. It runs unchanged, with
 nothing skipped, on x86_64 Linux (the hosted nightly runner, GitHub's `ubuntu-latest`, and the cluster's CPU nodes),
-on ARM64 Linux and on macOS ARM64. A base-versus-head comparison of encodings (`compare`) and the full gate encode both sides on the same
-platform, in the same job; the tool refuses anything else ([above](#computed-floats-compared-only-within-one-job-never-through-a-pinned-digest)).
+on ARM64 Linux and on macOS ARM64. A base-versus-head comparison of encodings (`compare`) and the full gate must encode both sides on the same
+platform, in the same job; by procedure only, since the tool does not check it ([above](#floats-are-compared-in-process-never-through-a-pinned-digest)).
 
 ## Two forms
 
@@ -249,30 +218,24 @@ the encoder, the calculator and the actor read. It runs on CPU in seconds. `test
 against itself; a change runs it against its base:
 
 ```sh
-# one job, on one machine: create it once, every process below inherits it
-export POKEZERO_TABLE_GATE_JOB="$(python -m gpu_engine.table_gate_world job)"
 # in the base tree
 python -m gpu_engine.table_gate_world encode base.npz
-# in the changed tree, twice, in two processes
-python -m gpu_engine.table_gate_world encode head-1.npz
-python -m gpu_engine.table_gate_world encode head-2.npz
-python -m gpu_engine.table_gate_world self-compare head-1.npz head-2.npz self-comparison.json
-python -m gpu_engine.table_gate_world verdict base.npz head-1.npz self-comparison.json --json receipt.json
+# in the changed tree
+python -m gpu_engine.table_gate_world encode head.npz
+python -m gpu_engine.table_gate_world compare base.npz head.npz --json report.json
 ```
 
-`verdict` prints states compared, bytes compared and differing bytes per channel, the first differences located by game,
-step, seat and position, and the self-comparison it required. It exits 0 when identical, 1 on any difference and 2 when
-it refuses: a missing, foreign or non-identical self-comparison, or encodings of another job or none. Quote those
-numbers in the change's description. Encodings are compared only inside the job that made them (see the rule above);
-`compare` measures two encodings of one job without the self-comparison and is not a verdict.
+`compare` prints states compared, bytes compared and differing bytes per channel, and the first differences located by
+game, step, seat and position. It exits 0 when identical, 1 on any difference and 2 when it refuses. Quote those numbers
+in the change's description. Both encodings must come from one job on one machine: their float fields are compared byte
+for byte, and float output differs across CPU architectures. `compare` does not check where they came from (see the
+rule above).
 
 **Full gate** (`tests/test_table_gate_full.py`), **PROVISIONAL**: it replays the games through the public engine step,
 so the tables the belief fold reads inside the step (the fact masks, the pool mask, the law's tables) are covered too.
 It is base versus head on a common recording: the games are recorded once in the base tree, and the same decision
-coordinates, actions and actor parameters are replayed and encoded in each tree, all in one job: the head tree's
-replay twice, in separate processes, for the job's self-comparison, which the base-against-head test requires
-(`table_gate_world record`, `replay`, `self-compare`, `verdict`; the module docstring of
-`tests/test_table_gate_full.py` has the commands). The engine step's compile does not fit a hosted runner, so it runs on
+coordinates, actions and actor parameters are replayed and encoded in each tree (`table_gate_world record` and
+`replay`; the module docstring has the commands). The engine step's compile does not fit a hosted runner, so it runs on
 an accelerator. The direct oracle compiles the engine programs with the gate's own `CompileSpec` (the one statement of
 their XLA options, `table_gate.CompileSpec`); before compiling it computes the compile-cache key it is about to request
 and refuses, before anything is compiled, unless it is the key the gate's compile requested, so an accelerator run
@@ -334,8 +297,8 @@ The committed fixture is the canonical corpus, bound to its contents by constant
   fixture, every byte of its states and tracker carries.
 
 Both digests are byte-complete digests of stored INPUT bytes, the arrays as written, not of anything computed here, so
-they are the same on every architecture; the rule for computed floats
-([above](#computed-floats-compared-only-within-one-job-never-through-a-pinned-digest)) is unaffected.
+they are the same on every architecture; the in-process rule for computed floats
+([above](#floats-are-compared-in-process-never-through-a-pinned-digest)) is unaffected.
 
 A NEWLY GENERATED fixture (the full gate writes one from its recording when `POKEZERO_TABLE_GATE_FIXTURE_OUT` is set)
 holds tracker floats computed in that run, so it is not held to those pins. It must reproduce the canonical corpus's
