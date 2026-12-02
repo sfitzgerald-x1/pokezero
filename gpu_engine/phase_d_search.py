@@ -16,13 +16,14 @@ import jax.numpy as j
 import numpy as np
 
 from pokezero.live_protocol_actor import ActorContract, _packet
-from pokezero.recorded_encoder_runner import JaxRecordedAdapter
+from pokezero.recorded_encoder_runner import JaxRecordedAdapter, literal_history
 from pokezero.live_protocol_runtime import CompiledEncoderFunctions
 from pokezero.v5_contract import DecisionAddress
 from . import champion, transition, device_public_leaf as leaf
 from . import phase_d_live_worlds as worlds, phase_d_chance as chance
 from . import device_public_world_state as states
 from .benchmark_device_selfplay import request_seats
+from .finite_law import chance_fields
 
 SCHEMA = 'pokezero.phase-d.shared-gpu-search.v1'
 
@@ -160,13 +161,14 @@ class Search:
         adapter.feed(tuple(x for x in lines[len(old):] if not x.startswith('|request|')))
         if not self.saved_root_admission:self.sessions[key]=(adapter,lines)
         packet=_packet(request['own_request_line'],request['owner'])
-        root=worlds.from_b2(adapter,packet,self.source,self.metadata,
-            address=DecisionAddress(request['stream_id'],request['decision_index'],owner))
-        pending.root=root
-        pending.worldset=worlds.sample_worlds(root,self.source,self.tables,count=self.count,seed=self.seed)
-        if not pending.worldset.fully_constructed:
-            raise worlds.Refusal('WORLD_CONSTRUCTOR_REFUSED',';'.join(sorted({r for w in pending.worldset.worlds for r in w.refusals})))
-        pending.legal=tuple(map(bool,adapter.encode(packet,owner_side=owner)['legal_action_mask']))
+        with literal_history(adapter,lines):   # V2 self_moves: B2's own moves/PP read this root's literal history, then cleared
+            root=worlds.from_b2(adapter,packet,self.source,self.metadata,
+                address=DecisionAddress(request['stream_id'],request['decision_index'],owner),lines=lines)
+            pending.root=root
+            pending.worldset=worlds.sample_worlds(root,self.source,self.tables,count=self.count,seed=self.seed)
+            if not pending.worldset.fully_constructed:
+                raise worlds.Refusal('WORLD_CONSTRUCTOR_REFUSED',';'.join(sorted({r for w in pending.worldset.worlds for r in w.refusals})))
+            pending.legal=tuple(map(bool,adapter.encode(packet,owner_side=owner)['legal_action_mask']))
         pending.reports=[]
 
     def _forward_rows(self, rows):
@@ -250,10 +252,10 @@ class Search:
             try:
                 values=[]
                 for _,_,_,_,case,_ in chunk:
-                    v=dict(case.values)
-                    values.append(transition.ChanceInputs(j.asarray([[[v[f'draws.{s}.{k}'] for k in range(12)] for s in range(2)]],j.int32),
-                        **{name:j.asarray([[v[f'{name}.{s}'] for s in range(2)]],j.int32) for name in ('phazing','secondary','sleep_talk','entry_ties')},
-                        initial_tie=j.asarray([v['initial_tie']],j.int32)))
+                    # §6: every field from the enumerated case, effect included; a case lacking one refuses (never
+                    # effect=None, which samples the effect stream from the world's keys).
+                    fields=chance_fields(dict(case.values))
+                    values.append(transition.ChanceInputs(**{name:j.asarray([fields[name]],j.int32) for name in transition.ChanceInputs._fields}))
                 padded=chunk+[chunk[0]]*(self.lanes-len(chunk));values+= [values[0]]*(self.lanes-len(values))
                 stack=lambda rows:jax.tree.map(lambda *x:j.stack(x),*rows)
                 result=jax.block_until_ready(self.advance(stack([r[1].state for r in padded]),stack([r[1].public for r in padded]),

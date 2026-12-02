@@ -4,6 +4,7 @@ This module does not attest files, select rows, start games or qualify player
 visibility. Its caller must stream the complete fixed, hash-attested roster.
 Terminal records are validated separately and never become decision inputs.
 """
+from contextlib import contextmanager
 import hashlib
 import json
 import numpy as np
@@ -41,6 +42,17 @@ def compare_battle(rows,*,battle,stream_id,adapter,tally,with_forward):
         terminal_validated_not_encoded=True)
 
 
+@contextmanager
+def literal_history(adapter,lines):
+    """V2 self_moves: a block in which `adapter`'s encodes read `lines` (the owner's literal history, requests included,
+    ending with the encoded request) as its own_lines. Cleared on exit, also when the block raises, so a session adapter
+    kept across requests never encodes a later request with this root's stale history. A function over any adapter (the
+    protocol constructor's, phase_d_search's, the guard diagnostic's), not a method: their test doubles need no twin."""
+    adapter.own_lines=tuple(lines)
+    try:yield adapter
+    finally:adapter.own_lines=None
+
+
 class JaxRecordedAdapter:
     """Actual device fold/encode with atomic public-boundary host commitment."""
     def __init__(self,catalog,*,model=None,torch_module=None,owner_side=None,compiled_functions=None):
@@ -65,10 +77,19 @@ class JaxRecordedAdapter:
 
     def _check_compiled_functions(self):
         if self.compiled_functions is not None:
-            self.compiled_functions.require_catalog(self.catalog)
+            if not getattr(self,'_catalog_checked',False):self.compiled_functions.require_catalog(self.catalog)
             if (self.step is not self.compiled_functions.step
                     or self.encode_step is not self.compiled_functions.encode_step):
                 raise ValueError('compiled encoder function binding drift')
+
+    @contextmanager
+    def checked_catalog(self):
+        """A block (one live request) in which the compiled catalog's full structure walk runs once, here on entry, instead of on
+        every reset/feed/encode inside it; the function-binding identity check still runs on every call. Outside it, every
+        call checks in full as before."""
+        self._check_compiled_functions();self._catalog_checked=True
+        try:yield self
+        finally:self._catalog_checked=False
 
     def reset(self,*,stream_id,battle_id):
         from gpu_engine import public_wire
@@ -77,6 +98,10 @@ class JaxRecordedAdapter:
                 or not isinstance(battle_id,str) or not battle_id.strip() or battle_id in self.registered.values()):
             raise ValueError('fresh unique stream/battle registration required')
         self.stream_ids=np.array([stream_id],np.int32);self.battle_id=battle_id
+        # V2 self_moves: the owner's protocol history (fed lines plus the requests it encodes, in order) and an explicit
+        # override a caller sets for one block (literal_history); both read only under masks.self_moves.
+        self._own_log=[];self._own_requests=[];self.own_lines=None
+        self._root_set_posterior=None
         owners=None if self.owner_side is None else np.array([self.owner_side],np.int32)
         self.state=self.encoder.initialize(self.catalog,stream_ids=self.jax.numpy.asarray(self.stream_ids),owner_sides=owners)
         self.host=public_wire.WireState();self.bindings=None;self.registered[stream_id]=battle_id
@@ -106,13 +131,43 @@ class JaxRecordedAdapter:
             if np.any(np.asarray(error)!=0):raise ValueError('JAX public fold refused boundary')
         # A late host/device failure leaves both previous public cursors intact.
         self.state,self.host,self.bindings=state,host,bindings
+        self._root_set_posterior=None
+        if getattr(self.catalog,'self_moves',None) is not None:self._own_log.extend(lines)
 
-    def encode(self,request,*,owner_side):
+    def own_history(self,request):
+        """V2 self_moves: the owner's protocol history up to and including `request`: the caller's literal own_lines inside
+        a literal_history(adapter, lines) block (the protocol constructor, phase_d_search, the guard diagnostic), else this adapter's log of
+        fed lines and encoded requests. The log is exact when every own move request is encoded in order (the recorded and
+        live actor flows)."""
+        if self.own_lines is not None:return tuple(self.own_lines)
+        if not (self._own_requests and self._own_requests[-1]==request):
+            self._own_log.append('|request|'+json.dumps(request,separators=(',',':')));self._own_requests.append(request)
+        return tuple(self._own_log)
+
+    def bind_set_posterior(self,payload,*,game_sha256):
+        """Bind a fresh owning-root payload before B2 root extraction encodes it."""
+        from pokezero.set_posterior import feature_rows
+        feature_rows(payload,self.catalog.source,game_sha256=game_sha256)
+        self._root_set_posterior=(json.loads(json.dumps(payload)),game_sha256)
+
+    def encode(self,request,*,owner_side,set_posterior_payload=None,game_sha256=None):
         self._check_compiled_functions()
         if self.owner_side is not None and owner_side != self.owner_side:
             raise ValueError('request owner differs from owning stream')
-        own=self.encoder.parse_own_requests(self.catalog,[request],owner_sides=[owner_side])
-        out=self.encode_step(self.state,own,self.jax.numpy.array([owner_side],self.jax.numpy.int32))
+        own_lines=None if getattr(self.catalog,'self_moves',None) is None else [self.own_history(request)]
+        own=self.encoder.parse_own_requests(self.catalog,[request],owner_sides=[owner_side],own_lines=own_lines)
+        side=self.jax.numpy.array([owner_side],self.jax.numpy.int32)
+        if self.catalog.masks.set_posterior_narrowing:
+            from gpu_engine.set_posterior_features import compile_inputs
+            if set_posterior_payload is None and getattr(self,'_root_set_posterior',None) is not None:
+                set_posterior_payload,game_sha256=self._root_set_posterior
+            if set_posterior_payload is None:raise ValueError('root set posterior payload required')
+            inputs=compile_inputs(set_posterior_payload,self.catalog,self.state,owner=owner_side,game_sha256=game_sha256)
+            if not hasattr(self,'_set_posterior_encode'):
+                self._set_posterior_encode=self.jax.jit(lambda state,own,side,post:
+                    self.encoder.encode(state,own,self.catalog,observer_sides=side,set_posterior=post))
+            out=self._set_posterior_encode(self.state,own,side,inputs)
+        else:out=self.encode_step(self.state,own,side)
         observation=out.observation
         valid=bool(np.asarray(observation.admitted).all()) and not np.asarray(out.pending_numeric_columns).size
         for name,coverage in (('numeric_features','numeric_written'),('categorical_ids','categorical_written')):

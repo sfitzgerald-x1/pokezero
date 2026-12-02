@@ -193,7 +193,7 @@ this probe's k\* usage-map into a learned-summarization design).
   `-r2` (foul-play, adds the play_online flag); reuse-runtime on the m50 training
   base, built from branch `scott/history-truncation-probe-harness` (PR #843).
 - Cluster: the internal GPU environment (identifiers recorded in the private
-  deployment tooling), parallelism capped at 12 GPUs.
+  deployment tooling), with a fixed cap on GPU parallelism.
 - Checkpoints: `metamon-m50-2m-lr10m-ep7/run/iteration-3125` (5M target, written
   2026-07-21) and `emeta-v2-2-lr3m-3m-belief/run/iteration-0625`.
 - Reads: ladder n=1000/opponent (paired, seed band 50000000), foul-play n=1000

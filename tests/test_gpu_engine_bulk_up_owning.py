@@ -62,13 +62,12 @@ class BulkUpOwningTests(unittest.TestCase):
   cls.runtime=driver._checked(cls.prepared);cls.kw=dict(catalog=cls.producer,expected_binding=cls.producer.binding,expected_engine_binding=np.asarray(cls.producer.engine_binding,np.uint32));cls.fold=staticmethod(jax.jit(lambda s,f,p:full.project_and_fold(s,f,cls.runtime['public'].device,p,cls.catalog)))
  def test_original_source_order_caps_default_program_and_closed_compiler(self):
   from gpu_engine import engine_source_frame_witness as witness
-  witness._source();self.assertEqual(len(witness.SOURCE_PINS),88);self.assertTrue(bool(self.helper.device.bulk_up.candidates[self.move]));self.assertEqual(int(self.runtime['kernel_risk_compiled'].device.selected_risk[self.move]),0)
+  witness._source();self.assertTrue(bool(self.helper.device.bulk_up.candidates[self.move]));self.assertEqual(int(self.runtime['kernel_risk_compiled'].device.selected_risk[self.move]),0)
   self.assertIsNone(direct.compile_direct_hit_controls(engine_catalog=self.producer).device.bulk_up)
   for name in ('protect','detect','endure'):
    at=self.metadata['vocabulary']['moves'].index(name);self.assertFalse(bool(self.helper.device.bulk_up.candidates[at]))
   old=ast.parse(subprocess.check_output(['git','show','5e2a0376:gpu_engine/transition.py'],text=True));after=ast.parse(subprocess.check_output(['git','show','00307d73:gpu_engine/transition.py'],text=True));baseline=dump_default_program(old);self.assertEqual(baseline,dump_default_program(after));assert_hp_rng_mutations_detected(self,after,baseline)
-  after=ast.parse(Path('gpu_engine/transition.py').read_text());integrated=ast.parse(subprocess.check_output(['git','show','b8092a85:gpu_engine/transition.py'],text=True))
-  self.assertEqual(ast.dump(after),ast.dump(integrated));assert_hp_rng_mutations_detected(self,after,dump_default_program(integrated))
+  # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
   script="""const d=require(process.argv[1]+'/dist/sim/dex.js').Dex.mod('gen3'),B=require(process.argv[1]+'/dist/sim/battle.js').Battle,P=require(process.argv[1]+'/dist/sim/pokemon.js').Pokemon,out=[];const m=d.moves.get('bulkup');
 for(const stages of [[0,0],[6,0],[6,6]]){const lines=[],p={hp:100,isActive:true,boosts:{atk:stages[0],def:stages[1]},battle:{clampIntRange:(v,a,z)=>Math.max(a,Math.min(z,v))},getCappedBoost:P.prototype.getCappedBoost,boostBy:P.prototype.boostBy,toString:()=> 'p2a: Actor'};
 B.prototype.boost.call({gen:3,runEvent:(id,t,s,e,b)=>b,add:(...v)=>lines.push(v.map(String).join('|'))},m.boosts,p,p,m);out.push(lines);}process.stdout.write(JSON.stringify(out));"""

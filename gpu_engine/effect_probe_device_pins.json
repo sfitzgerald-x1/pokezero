@@ -1,0 +1,446 @@
+{
+ "schema": "effect-probe-device-pins.v1",
+ "note": "The exact (B2, device) pair each ALLOWLIST entry explains, or a B2 refusal's kind and error, recorded from a full device-mode run (gpu_engine/effect_probe_device.py ALLOWLIST; scripts/record_effect_probe_device_pins.py). Record them again when an allowlist entry is added or retired, or when a pinned species' scenario sets change (a belief mask pin is a bit word over the catalog of every scenario's sets).",
+ "pins": [
+  {
+   "scenario": "confusion_status",
+   "case": "selfhit=99,paralysis=0",
+   "step": 3,
+   "field": "1:opportunities",
+   "value": [
+    4,
+    3
+   ]
+  },
+  {
+   "scenario": "confusion_status",
+   "case": "selfhit=99,paralysis=0",
+   "step": 3,
+   "field": "1:opportunity_turn",
+   "value": [
+    4,
+    3
+   ]
+  },
+  {
+   "scenario": "confusion_status",
+   "case": "selfhit=99,paralysis=0",
+   "step": 4,
+   "field": "1:opportunities",
+   "value": [
+    4,
+    3
+   ]
+  },
+  {
+   "scenario": "confusion_status",
+   "case": "selfhit=99,paralysis=0",
+   "step": 4,
+   "field": "1:opportunity_turn",
+   "value": [
+    4,
+    3
+   ]
+  },
+  {
+   "scenario": "confusion_status",
+   "case": "selfhit=99,paralysis=0",
+   "step": 5,
+   "field": "1:opportunities",
+   "value": [
+    4,
+    3
+   ]
+  },
+  {
+   "scenario": "confusion_status",
+   "case": "selfhit=99,paralysis=0",
+   "step": 5,
+   "field": "1:opportunity_turn",
+   "value": [
+    4,
+    3
+   ]
+  },
+  {
+   "scenario": "confusion_status",
+   "case": "selfhit=99,paralysis=0",
+   "step": 6,
+   "field": "1:opportunities",
+   "value": [
+    5,
+    4
+   ]
+  },
+  {
+   "scenario": "confusion_status",
+   "case": "selfhit=99,paralysis=0",
+   "step": 7,
+   "field": "1:opportunities",
+   "value": [
+    6,
+    5
+   ]
+  },
+  {
+   "scenario": "confusion_status",
+   "case": "selfhit=99,paralysis=0",
+   "step": 8,
+   "field": "1:opportunities",
+   "value": [
+    7,
+    6
+   ]
+  },
+  {
+   "scenario": "confusion_status",
+   "case": "selfhit=99,paralysis=99",
+   "step": 3,
+   "field": "1:opportunities",
+   "value": [
+    4,
+    3
+   ]
+  },
+  {
+   "scenario": "confusion_status",
+   "case": "selfhit=99,paralysis=99",
+   "step": 3,
+   "field": "1:opportunity_turn",
+   "value": [
+    4,
+    3
+   ]
+  },
+  {
+   "scenario": "confusion_status",
+   "case": "selfhit=99,paralysis=99",
+   "step": 4,
+   "field": "1:opportunities",
+   "value": [
+    4,
+    3
+   ]
+  },
+  {
+   "scenario": "confusion_status",
+   "case": "selfhit=99,paralysis=99",
+   "step": 4,
+   "field": "1:opportunity_turn",
+   "value": [
+    4,
+    3
+   ]
+  },
+  {
+   "scenario": "confusion_status",
+   "case": "selfhit=99,paralysis=99",
+   "step": 5,
+   "field": "1:opportunities",
+   "value": [
+    4,
+    3
+   ]
+  },
+  {
+   "scenario": "confusion_status",
+   "case": "selfhit=99,paralysis=99",
+   "step": 5,
+   "field": "1:opportunity_turn",
+   "value": [
+    4,
+    3
+   ]
+  },
+  {
+   "scenario": "confusion_status",
+   "case": "selfhit=99,paralysis=99",
+   "step": 6,
+   "field": "1:opportunities",
+   "value": [
+    5,
+    4
+   ]
+  },
+  {
+   "scenario": "confusion_status",
+   "case": "selfhit=99,paralysis=99",
+   "step": 7,
+   "field": "1:opportunities",
+   "value": [
+    6,
+    5
+   ]
+  },
+  {
+   "scenario": "confusion_status",
+   "case": "selfhit=99,paralysis=99",
+   "step": 8,
+   "field": "1:opportunities",
+   "value": [
+    7,
+    6
+   ]
+  },
+  {
+   "scenario": "cutecharm_trace",
+   "case": "base",
+   "step": 2,
+   "field": "1:0:borrowed_ability",
+   "value": [
+    "cutecharm",
+    ""
+   ]
+  },
+  {
+   "scenario": "cutecharm_trace",
+   "case": "base",
+   "step": 2,
+   "field": "1:0:shown_ability",
+   "value": [
+    "cutecharm",
+    ""
+   ]
+  },
+  {
+   "scenario": "destinybond_expire",
+   "case": "base",
+   "step": 2,
+   "field": "b2_refusal",
+   "value": {
+    "kind": "FOLD_ERROR",
+    "error": 6
+   }
+  },
+  {
+   "scenario": "destinybond_ko",
+   "case": "base",
+   "step": 2,
+   "field": "b2_refusal",
+   "value": {
+    "kind": "FOLD_ERROR",
+    "error": 6
+   }
+  },
+  {
+   "scenario": "destinybond_m1_banette_machamp",
+   "case": "crit=0,roll=0",
+   "step": 2,
+   "field": "b2_refusal",
+   "value": {
+    "kind": "FOLD_ERROR",
+    "error": 6
+   }
+  },
+  {
+   "scenario": "destinybond_m1_banette_machamp",
+   "case": "crit=0,roll=15",
+   "step": 2,
+   "field": "b2_refusal",
+   "value": {
+    "kind": "FOLD_ERROR",
+    "error": 6
+   }
+  },
+  {
+   "scenario": "destinybond_m1_banette_machamp",
+   "case": "crit=15,roll=0",
+   "step": 2,
+   "field": "b2_refusal",
+   "value": {
+    "kind": "FOLD_ERROR",
+    "error": 6
+   }
+  },
+  {
+   "scenario": "destinybond_m1_banette_machamp",
+   "case": "crit=15,roll=15",
+   "step": 2,
+   "field": "b2_refusal",
+   "value": {
+    "kind": "FOLD_ERROR",
+    "error": 6
+   }
+  },
+  {
+   "scenario": "destinybond_m3_qwilfish_dusclops",
+   "case": "roll=0",
+   "step": 4,
+   "field": "b2_refusal",
+   "value": {
+    "kind": "FOLD_ERROR",
+    "error": 6
+   }
+  },
+  {
+   "scenario": "destinybond_m3_qwilfish_dusclops",
+   "case": "roll=15",
+   "step": 4,
+   "field": "b2_refusal",
+   "value": {
+    "kind": "FOLD_ERROR",
+    "error": 6
+   }
+  },
+  {
+   "scenario": "destinybond_m4_gengar_vigoroth",
+   "case": "base",
+   "step": 2,
+   "field": "b2_refusal",
+   "value": {
+    "kind": "FOLD_ERROR",
+    "error": 6
+   }
+  },
+  {
+   "scenario": "destinybond_m6_gengar_electrode",
+   "case": "base",
+   "step": 3,
+   "field": "b2_refusal",
+   "value": {
+    "kind": "FOLD_ERROR",
+    "error": 6
+   }
+  },
+  {
+   "scenario": "destinybond_m7_gengar_volbeat",
+   "case": "base",
+   "step": 4,
+   "field": "b2_refusal",
+   "value": {
+    "kind": "FOLD_ERROR",
+    "error": 6
+   }
+  },
+  {
+   "scenario": "destinybond_m9_wobbuffet_dusclops",
+   "case": "base",
+   "step": 3,
+   "field": "b2_refusal",
+   "value": {
+    "kind": "FOLD_ERROR",
+    "error": 6
+   }
+  },
+  {
+   "scenario": "facade_status",
+   "case": "base",
+   "step": 1,
+   "field": "b2_refusal",
+   "value": {
+    "kind": "FOLD_ERROR",
+    "error": 6
+   }
+  },
+  {
+   "scenario": "hyperbeam_roar",
+   "case": "base",
+   "step": 1,
+   "field": "b2_refusal",
+   "value": {
+    "kind": "FOLD_ERROR",
+    "error": 6
+   }
+  },
+  {
+   "scenario": "perishsong_last_faster",
+   "case": "base",
+   "step": 1,
+   "field": "b2_refusal",
+   "value": {
+    "kind": "FOLD_ERROR",
+    "error": 6
+   }
+  },
+  {
+   "scenario": "perishsong_tie",
+   "case": "tie=0",
+   "step": 1,
+   "field": "b2_refusal",
+   "value": {
+    "kind": "FOLD_ERROR",
+    "error": 6
+   }
+  },
+  {
+   "scenario": "perishsong_tie",
+   "case": "tie=1",
+   "step": 1,
+   "field": "b2_refusal",
+   "value": {
+    "kind": "FOLD_ERROR",
+    "error": 6
+   }
+  },
+  {
+   "scenario": "wonderguard_trace",
+   "case": "base",
+   "step": 3,
+   "field": "1:0:borrowed_ability",
+   "value": [
+    "wonderguard",
+    ""
+   ]
+  },
+  {
+   "scenario": "wonderguard_trace",
+   "case": "base",
+   "step": 3,
+   "field": "1:0:shown_ability",
+   "value": [
+    "wonderguard",
+    ""
+   ]
+  },
+  {
+   "scenario": "wonderguard_trace",
+   "case": "base",
+   "step": 4,
+   "field": "1:0:borrowed_ability",
+   "value": [
+    "wonderguard",
+    ""
+   ]
+  },
+  {
+   "scenario": "wonderguard_trace",
+   "case": "base",
+   "step": 4,
+   "field": "1:0:shown_ability",
+   "value": [
+    "wonderguard",
+    ""
+   ]
+  },
+  {
+   "scenario": "wrap_tie",
+   "case": "tie=0",
+   "step": 1,
+   "field": "b2_refusal",
+   "value": {
+    "kind": "FOLD_ERROR",
+    "error": 6
+   }
+  },
+  {
+   "scenario": "wrap_tie",
+   "case": "tie=1",
+   "step": 1,
+   "field": "b2_refusal",
+   "value": {
+    "kind": "FOLD_ERROR",
+    "error": 6
+   }
+  },
+  {
+   "scenario": "wrap_trapper_dragged_back",
+   "case": "base",
+   "step": 1,
+   "field": "b2_refusal",
+   "value": {
+    "kind": "FOLD_ERROR",
+    "error": 6
+   }
+  }
+ ]
+}

@@ -41,12 +41,12 @@ tied: candidate median is 0.7% lower while mean and p95 are slightly higher
 
 The immutable terminal roots are:
 
-- `/shared/scott-experiment/mcts-fullpath-timing-current-cd1fbd57-20260908-d2s256`
-  and `/shared/scott-experiment/mcts-fullpath-timing-baseline-db09c56f-20260908-d2s256`;
-- `/shared/scott-experiment/mcts-fullpath-timing-candidate-repeat-cd1fbd57-20260908-d2s256`
-  and `/shared/scott-experiment/mcts-fullpath-timing-baseline-repeat-db09c56f-20260908-d2s256`;
-- `/shared/scott-experiment/mcts-fullpath-timing-baseline-orderflip-db09c56f-20260908-d2s256-r1`
-  and `/shared/scott-experiment/mcts-fullpath-timing-candidate-orderflip-cd1fbd57-20260908-d2s256-r1`.
+- `<shared-fs>/mcts-fullpath-timing-current-cd1fbd57-20260908-d2s256`
+  and `<shared-fs>/mcts-fullpath-timing-baseline-db09c56f-20260908-d2s256`;
+- `<shared-fs>/mcts-fullpath-timing-candidate-repeat-cd1fbd57-20260908-d2s256`
+  and `<shared-fs>/mcts-fullpath-timing-baseline-repeat-db09c56f-20260908-d2s256`;
+- `<shared-fs>/mcts-fullpath-timing-baseline-orderflip-db09c56f-20260908-d2s256-r1`
+  and `<shared-fs>/mcts-fullpath-timing-candidate-orderflip-cd1fbd57-20260908-d2s256-r1`.
 
 An earlier order-flip root without the frozen corpus failed closed before timing
 and is preserved as a diagnostic; it is not a result.

@@ -49,9 +49,9 @@ continuation RNG seed across the two subject actions.
 
 The run is terminal and structurally independently validated:
 
-- continuation run: `/shared/scott-experiment/mcts-replay-continuation-r3-e63248a2-20260929`
+- continuation run: `<shared-fs>/mcts-replay-continuation-r3-e63248a2-20260929`
   (`SOURCE_ROOT_LEAF_CONTINUATION_PASS`, 7 roots, 448 action outcomes);
-- independent validator: `/shared/scott-experiment/mcts-replay-continuation-r3-e63248a2-20260929-independent-validation`
+- independent validator: `<shared-fs>/mcts-replay-continuation-r3-e63248a2-20260929-independent-validation`
   (`SOURCE_ROOT_LEAF_CONTINUATION_INDEPENDENT_VALIDATION_PASS`);
 - source commit `e63248a2d1c4fdff8f9fcbaafd5b6a1656c0e6b1`, immutable image
   `sha256:e8e4d75a07d86010e148fcdfca162fe8d9ca5ea6fd530743d735adf8541d49af`,
@@ -87,7 +87,7 @@ same action.  The old artifact must not be used to decide whether MCTS beats
 the raw policy.
 
 The corrected terminal artifact is
-`/shared/scott-experiment/mcts-source-root-multireply-raw-anchor-8a4a-20260924-r1`.
+`<shared-fs>/mcts-source-root-multireply-raw-anchor-8a4a-20260924-r1`.
 It completed seven deliberately selected model-leaf/rollout-leaf disagreement
 roots, eight sampled raw-policy opponent replies per root, and 16 seeded
 suffixes per reply, all terminal and uncapped.  The executed target is
@@ -138,7 +138,7 @@ made from an allocation table without that join.
 ## What the large branch-prior count means
 
 The sealed override audit at
-`/shared/scott-experiment/mcts-sealed-override-audit-db4bc213-20260920-r7`
+`<shared-fs>/mcts-sealed-override-audit-db4bc213-20260920-r7`
 contains **1,414** branch-prior fallbacks in its readable, complete ledger.
 An earlier 1,457 figure referred to a different predecessor artifact and must
 not be carried forward as the result of this audit.
@@ -273,7 +273,7 @@ of its overrides are losing.
 ## Completed terminal-only model-leaf shadow
 
 The complete R4 artifact at
-`/shared/scott-experiment/mcts-model-leaf-shadow-repair-a60da9eb-20260922-r4`
+`<shared-fs>/mcts-model-leaf-shadow-repair-a60da9eb-20260922-r4`
 ran the production model-value tree and recorded the learned leaf value beside
 a terminal uniform-continuation result only when that continuation terminated.
 It contains four paired seeds (`2026092004` through `2026092007`), eight games,
@@ -392,7 +392,7 @@ The first `195a89c5` four-pair readout established the direction but did not
 transport the realized rollout partition. A fresh, terminal, zero-restart
 replication under commit `9a21e1b0fdb1aa52d41a056be26a1abeed63cd76` fixed
 that evidence gap. Its complete, hash-linked readout is
-`/shared/scott-experiment/mcts-source-matched-leaf-readout-9a21e1b0-20260923-r2`.
+`<shared-fs>/mcts-source-matched-leaf-readout-9a21e1b0-20260923-r2`.
 
 It uses the same checkpoint, seeds, raw incumbent, own-prior MCTS settings,
 search depth, simulation count, and one-second decision limit. The rollout
@@ -423,7 +423,7 @@ separately accurate leaf evaluator.
 
 The configured `search_time_ms=1000` is not an end-to-end one-second decision
 wall in this diagnostic.  A direct read of the complete per-seed summaries
-under `/shared/scott-experiment/mcts-source-{model,leaf}-telemetry-9a21e1b0-r1`
+under `<shared-fs>/mcts-source-{model,leaf}-telemetry-9a21e1b0-r1`
 shows that every candidate decision in **both** arms reached exactly 16,384
 native iterations (four worlds times the 4,096 simulation cap) and exactly four
 searched worlds.  Therefore the comparison did not give the rollout arm more

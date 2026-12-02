@@ -12,6 +12,7 @@ import jax.numpy as jnp
 
 from . import weather
 from . import mechanics as m
+from . import transform as shift
 
 
 class EntryTable(NamedTuple):
@@ -35,6 +36,7 @@ class EntryTable(NamedTuple):
     spikes_type_count: jax.Array | None = None
     spikes_item_count: jax.Array | None = None
     spikes_boots_item: jax.Array | None = None
+    shed_skin: jax.Array | None = None
 
 
 def from_metadata(metadata):
@@ -51,7 +53,7 @@ def from_metadata(metadata):
         flag({"trace"}),jnp.asarray([[status in cures.get(name,set()) for status in range(7)]
             for name in vocab["abilities"]]),flag({"owntempo"}),flag({"pressure"}),flag({"sturdy","naturalcure","oblivious"}),
         jnp.asarray(len(vocab['types']),jnp.int32),jnp.asarray(len(vocab.get('items',[])),jnp.int32),
-        jnp.asarray(next((i for i,name in enumerate(vocab.get('items',[])) if name=='heavydutyboots'),0),jnp.int32))
+        jnp.asarray(next((i for i,name in enumerate(vocab.get('items',[])) if name=='heavydutyboots'),0),jnp.int32),flag({'shedskin'}))
 
 
 def speed_modifier(table,ability,effective_weather,speed):
@@ -66,11 +68,22 @@ def depart(state,side,table,*,eligible):
     Baton copies its supported fields before calling this. This does not run
     BeforeSwitchOut/Pursuit, which does not apply to a drag or direct Baton.
     """
+    from . import infatuation
+    state=infatuation.source_departed(state,side,eligible=eligible)
     rows=jnp.arange(state.hp.shape[0]);active=state.active[rows,side]
     hp=state.hp[rows,side,active];status=state.status[rows,side,active]
     cure=hp<=0
     if table is not None:
         cure |= table.natural_cure[state.ability[rows,side,active]]
+    # Transform: switchOut's SwitchOut event (a copied Natural Cure, read above) precedes clearVolatile, whose revert
+    # restores the base stats, moves, PP and Hidden Power (ability and types are restored below, as for every departure).
+    # Showdown's truantTurn is a Pokemon field that only a Truant holder's onSwitchIn and residual write: a departing
+    # transformed mon keeps the clock its copied Truant left (entry.enter keeps a non-holder's clock), so a later copy of
+    # Truant resumes from it. Every other departure still resets it (a non-holder's clock is otherwise False).
+    keep_clock=jnp.zeros_like(eligible)
+    if hasattr(state,'transformed'):
+        keep_clock=state.transformed[rows,side]
+        state,_=shift.revert(state,side,eligible)
     # Departure consumers see the current ability first (including a copied
     # Natural Cure). Restore the immutable constructor ability afterwards.
     state=state._replace(ability=state.ability.at[rows,side,active].set(jnp.where(
@@ -82,11 +95,11 @@ def depart(state,side,table,*,eligible):
     counter=state.status_counter[rows,side,active]
     old_clock=state.truant_loaf[rows,side,active]
     state=state._replace(truant_loaf=state.truant_loaf.at[rows,side,active].set(
-        jnp.where(eligible,False,old_clock)))
+        jnp.where(eligible & ~keep_clock,False,old_clock)))
     state=state._replace(status=state.status.at[rows,side,active].set(
         jnp.where(eligible & cure,m.NONE,status)),
         status_counter=state.status_counter.at[rows,side,active].set(
-            jnp.where(eligible & (cure | (status==m.TOX)),0,counter)),
+            jnp.where(eligible & cure,0,counter)),
         sleep_skipped=state.sleep_skipped.at[rows,side,active].set(jnp.where(
             eligible & (cure | (status!=m.SLP)),0,state.sleep_skipped[rows,side,active])),
         rest_origin=state.rest_origin.at[rows,side,active].set(jnp.where(
@@ -96,6 +109,18 @@ def depart(state,side,table,*,eligible):
         value=getattr(state,name);old=value[rows,side,active]
         gate=eligible[:,None] if old.ndim==2 else eligible
         state=state._replace(**{name:value.at[rows,side,active].set(jnp.where(gate,0,old))})
+    # Fidelity M1: switchOut's clearVolatile also ends mustrecharge (a drag included; a recharging
+    # mon cannot switch or Baton Pass itself). States without the leaf (fixtures) skip it.
+    if hasattr(state,'recharge_counter'):
+        state=state._replace(recharge_counter=state.recharge_counter.at[rows,side,active].set(
+            jnp.where(eligible,0,state.recharge_counter[rows,side,active])))
+    # Fidelity M2: and perishsong, yawn and the departing mon's own partiallytrapped (a Baton target got its copies
+    # first). A departing trapper leaves its target's trap to that target's next residual tick, which releases it
+    # silently (data/mods/gen5/conditions.ts:14-20). States without the leaves (fixtures) skip it.
+    if hasattr(state,'perish_counter'):
+        state=state._replace(**{name:getattr(state,name).at[rows,side,active].set(jnp.where(eligible,
+            -1 if name=='partial_trap_source' else 0,getattr(state,name)[rows,side,active]))
+            for name in ('perish_counter','yawn_counter','partial_trap_counter','partial_trap_source')})
     # Remove both ends of linked move traps. A direct Baton remaps/copies its
     # links to the recipient BEFORE departure, so those transferred links stay.
     own=state.trap_source[rows,side,active]
@@ -133,7 +158,7 @@ def enter(state,side,table,*,eligible,hazards=True,startup=False,_weather_trace=
     if _weather_trace is not None:
         _weather_trace=entry_spikes_callbacks.finish(_weather_trace,_entry_spikes_pending,state.hp[rows,side,active])
     # Gen3 runs status SwitchIn even after a hazard KO, before faintMessages.
-    state=restore_sleep(state,side,eligible=eligible)
+    state=switch_in_status(state,side,eligible=eligible)
     starts = eligible & (next_hp > 0)
     if _weather_trace is not None:
         from . import engine_weather_callbacks as callbacks
@@ -151,8 +176,10 @@ def enter(state,side,table,*,eligible,hazards=True,startup=False,_weather_trace=
         # The caller supplies startup context rather than guessing from the
         # step's completed-turn counter during a first-turn action switch.
         clock=table.truant[ability] & ~jnp.asarray(startup)
+        # Only a Truant holder's onSwitchIn writes the clock; a non-holder keeps its own (False unless a transformed
+        # departure kept a copied Truant's clock, see depart).
         state=state._replace(truant_loaf=state.truant_loaf.at[rows,side,active].set(
-            jnp.where(eligible,starts & clock,old_clock)))
+            jnp.where(eligible & table.truant[ability],starts & clock,old_clock)))
     # Gen3 Trace attempts only at Ability Start, after hazards/SwitchIn. Keep
     # the pre-Trace current ability for Start handlers below: gaining weather,
     # Intimidate or Truant through Trace does not run their Start/SwitchIn.
@@ -236,14 +263,17 @@ def enter(state,side,table,*,eligible,hazards=True,startup=False,_weather_trace=
     return state._replace(boosts=boosts),knocked_out
 
 
-def restore_sleep(state,side,*,eligible):
+def switch_in_status(state,side,*,eligible):
     """Gen3 status SwitchIn after hazards, before Ability Start."""
     rows=jnp.arange(state.hp.shape[0]);active=state.active[rows,side]
     skipped=state.sleep_skipped[rows,side,active]
-    sleeping=state.status[rows,side,active]==m.SLP
+    status=state.status[rows,side,active]
     counter=state.status_counter[rows,side,active]
     refunded=counter+skipped
     refunded=jnp.where(state.rest_origin[rows,side,active],jnp.minimum(3,refunded),refunded)
+    # A forced entrant can be installed without running this callback when
+    # the other entrant faints to Spikes. Its retained Toxic stage then ticks.
+    updated=jnp.where(status==m.TOX,0,jnp.where(status==m.SLP,refunded,counter))
     return state._replace(status_counter=state.status_counter.at[rows,side,active].set(
-        jnp.where(eligible & sleeping,refunded,counter)),
+        jnp.where(eligible,updated,counter)),
         sleep_skipped=state.sleep_skipped.at[rows,side,active].set(jnp.where(eligible,0,skipped)))

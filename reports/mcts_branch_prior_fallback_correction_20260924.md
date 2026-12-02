@@ -8,7 +8,7 @@ deterministic raw masked-policy selector, despite much greater search work?
 ## Pre-fix evidence
 
 The sealed override audit at
-`/shared/scott-experiment/mcts-sealed-override-audit-db4bc213-20260920-r7`
+`<shared-fs>/mcts-sealed-override-audit-db4bc213-20260920-r7`
 contains a complete, matched audit of every override in its four-seed panel:
 
 * 65 overrides were observed.  Three are correctly classified as
@@ -52,7 +52,7 @@ action-effect statement.
 ## Stronger leaf-versus-search evidence
 
 The terminal source-root action-quality artifact at
-`/shared/scott-experiment/mcts-source-root-multireply-raw-anchor-8a4a-20260924-r1`
+`<shared-fs>/mcts-source-root-multireply-raw-anchor-8a4a-20260924-r1`
 tests seven deliberately selected roots where the model-leaf and rollout-leaf
 choices disagree.  It binds the actual raw-policy action rather than a prior
 search result, samples eight hidden opponent raw-policy replies per root, and
@@ -98,7 +98,7 @@ detect the scoped failures; it is not strength evidence.
 
 The focused corrected replay completed cleanly with eight terminal games,
 four mirrored pairs, and zero Pod restarts.  Its immutable root receipt is
-`/shared/scott-experiment/mcts-unmapped-action-forensics-8353511-20260924-r3/COMPLETE.json`.
+`<shared-fs>/mcts-unmapped-action-forensics-8353511-20260924-r3/COMPLETE.json`.
 All five historical `2026092006` p2 concentration turns (118, 119, 124, 126,
 and 127) now report zero branch-prior fallbacks; the entire corrected
 `2026092006` pair has zero fallback events.  This is the direct source-bound

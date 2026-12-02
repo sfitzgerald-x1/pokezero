@@ -29,9 +29,15 @@ from . import public_item_nonproc
 from . import public_mudshot
 from . import public_refresh_stream, public_sleep_clause, public_substitute, public_exact, public_switch_evidence
 from . import public_expected_stats,public_hazard_exposure,v4_assembly
+from . import private_self_moves
 
 SCHEMA='pokezero.protocol_v4_encoder.v1'
 PENDING_NUMERIC_COLUMNS=()
+# Mask keys a checkpoint's resolved mask dict may omit (absent resolves False), and the subset that changes encode() only,
+# never the fold, so it stays out of the fold-state binding. A future fold-changing V2 mask (e.g. set-posterior narrowing)
+# is OPTIONAL but NOT encode-only: it must join the binding.
+OPTIONAL_KEYS=frozenset({'self_moves','set_posterior_narrowing'})
+ENCODE_ONLY=frozenset({'self_moves'})
 
 
 @dataclass(frozen=True)
@@ -44,10 +50,17 @@ class Masks:
     tier2_investment: bool
     tier2_residuals: bool
     transition_token_budget: int
+    # V2 (private_self_moves): own moves and PP on the self tokens. An OPTIONAL key: present, it is the
+    # declaration and wins; absent (every checkpoint predating it) it resolves False unless the OBS_SELF_MOVES
+    # measurement override says on (pokezero.observation.resolve_self_moves, as for the Python masks).
+    self_moves: bool = False
+    set_posterior_narrowing: bool = False
 
     @classmethod
     def from_checkpoint(cls,values):
-        if not isinstance(values,dict) or set(values)!=set(cls.__dataclass_fields__):
+        from pokezero.observation import resolve_self_moves
+        required=set(cls.__dataclass_fields__)-OPTIONAL_KEYS
+        if not isinstance(values,dict) or not required<=set(values)<=set(cls.__dataclass_fields__):
             raise ValueError('all resolved champion mask fields required, without defaults')
         for key,value in values.items():
             if key=='transition_token_budget':
@@ -55,7 +68,7 @@ class Masks:
             elif type(value) is not bool:raise ValueError('resolved checkpoint masks must be booleans')
         if values['investment_belief_narrowing']:
             raise ValueError('investment evidence producer is not installed in this encoder')
-        return cls(**values)
+        return cls(**{**values,'self_moves':resolve_self_moves(values.get('self_moves'))})
 
 
 @dataclass(frozen=True, eq=False)
@@ -87,6 +100,7 @@ class Catalog:
     masks: Masks
     binding: object
     checkpoint_sha256: str
+    self_moves: object = None   # private_self_moves.Catalog when masks.self_moves, else None
 
 
 _CATALOGS = weakref.WeakKeyDictionary()
@@ -312,6 +326,8 @@ def compile_encoder(source,dex,vocabulary,*,checkpoint_sha256,feature_masks):
     if not isinstance(checkpoint_sha256,str) or len(checkpoint_sha256)!=64 or any(c not in '0123456789abcdef' for c in checkpoint_sha256):
         raise ValueError('exact champion checkpoint SHA256 required')
     masks=Masks.from_checkpoint(feature_masks)
+    feature_masks=dict(feature_masks)
+    if not masks.set_posterior_narrowing:feature_masks.pop('set_posterior_narrowing',None)
     # Request adapters also consult the dex on host. Freeze their source facts
     # along with device tables so a caller cannot mutate them after binding.
     dex=ShowdownDex(MappingProxyType({k:replace(v,boosts=MappingProxyType(dict(v.boosts))) for k,v in dex.moves.items()}),
@@ -348,7 +364,10 @@ def compile_encoder(source,dex,vocabulary,*,checkpoint_sha256,feature_masks):
     hazard=public_hazard_exposure.compile_hazard(species,dex,vocabulary,feature_tables=features,
         field_tables=field.device,abilities=abilities)
     actions=private_actions.compile_actions(dex,vocabulary)
-    bindings=dict(checkpoint=checkpoint_sha256,masks=feature_masks,schema=SCHEMA,
+    self_moves=private_self_moves.compile_self_moves(moves,features,vocabulary) if masks.self_moves else None
+    # self_moves changes encode() only, never the fold: it stays out of the fold-state binding,
+    # so one fold serves both settings and the off binding is the one every caller has today.
+    bindings=dict(checkpoint=checkpoint_sha256,masks={k:v for k,v in feature_masks.items() if k not in ENCODE_ONLY},schema=SCHEMA,
         context=np.asarray(context.binding).tolist(),features=np.asarray(features.binding).tolist(),
         expected=np.asarray(expected.device.binding).tolist(),hazard=np.asarray(hazard.device.binding).tolist(),
         actions=np.asarray(actions.device.binding).tolist(),substitute=np.asarray(substitute.binding).tolist(),
@@ -356,7 +375,8 @@ def compile_encoder(source,dex,vocabulary,*,checkpoint_sha256,feature_masks):
     digest=hashlib.sha256(json.dumps(bindings,sort_keys=True,separators=(',',':')).encode()).digest()
     binding=jnp.asarray(np.frombuffer(digest,dtype='>u4').astype(np.uint32))
     catalog = Catalog(source,vocabulary,dex,species,moves,abilities,items,field,active,substitute,exact,damage,types,
-        sleep,toxic,tendency,refresh,lifecycle,clause,context,features,expected,hazard,actions,masks,binding,checkpoint_sha256)
+        sleep,toxic,tendency,refresh,lifecycle,clause,context,features,expected,hazard,actions,masks,binding,checkpoint_sha256,
+        self_moves=self_moves)
     seen = set()
     _CATALOGS[catalog] = tuple((f.name, _static_snapshot(getattr(catalog, f.name), seen)) for f in fields(catalog))
     _STATIC_PLANS[catalog] = _compile_static_plan(_CATALOGS[catalog])
@@ -379,6 +399,7 @@ class OwnFacts(NamedTuple):
     hazard: object
     exact_abilities: object
     binding: object
+    self_moves: object = None   # private_self_moves.OwnMoves when parsed with own_lines under masks.self_moves, else None
 
 
 class Encoded(NamedTuple):
@@ -412,9 +433,14 @@ def initialize(catalog,*,stream_ids,owner_sides=None):
     return State(cursor,beliefs,mons,context,jnp.broadcast_to(catalog.binding,(b,8)))
 
 
-def parse_own_requests(catalog,requests,*,owner_sides):
-    """Read only the supplied owning packets, never the opponent request."""
+def parse_own_requests(catalog,requests,*,owner_sides,own_lines=None):
+    """Read only the supplied owning packets, never the opponent request.
+
+    own_lines (V2 self_moves): per request, the owner's protocol history up to and including it (pokezero.own_moves);
+    parsed into OwnFacts.self_moves only under masks.self_moves. Without it the facts carry no own moves, and encode()
+    refuses an on catalog rather than guess."""
     if len(requests)!=len(owner_sides) or not requests:raise ValueError('matching nonempty request/owner rows required')
+    if own_lines is not None and len(own_lines)!=len(requests):raise ValueError('one own line history per request required')
     rows=[]
     for request,owner in zip(requests,owner_sides):
         if type(owner) is not int or owner not in (0,1):raise ValueError('absolute owning side required')
@@ -424,7 +450,9 @@ def parse_own_requests(catalog,requests,*,owner_sides):
             public_expected_stats.parse_own_targets(request,owner_side=owner,catalog=catalog.expected),
             public_hazard_exposure.parse_own_hazard(request,owner_side=owner,catalog=catalog.hazard,vocabulary=catalog.vocabulary),
             public_exact.parse_own_abilities(request,owner_side=owner,catalog=catalog.exact,vocabulary=catalog.vocabulary),
-            catalog.binding))
+            catalog.binding,
+            None if catalog.self_moves is None or own_lines is None else
+                private_self_moves.parse_own_moves(request,owner_side=owner,catalog=catalog.self_moves,lines=own_lines[len(rows)])))
     return jax.tree.map(lambda *values:jnp.stack(values),*rows)
 
 
@@ -483,7 +511,7 @@ def _overlay_active(result,patch,mons,own_status,observer):
     return result
 
 
-def encode(state,own,catalog,*,observer_sides):
+def encode(state,own,catalog,*,observer_sides,set_posterior=None):
     """Run all installed retained writers, preserving their source order/masks."""
     b=state.mons.encounter.shape[0];rows=jnp.arange(b)
     _outer_binding(state.binding,b);_outer_binding(own.binding,b)
@@ -517,6 +545,11 @@ def encode(state,own,catalog,*,observer_sides):
     result=v4_assembly.project_base_sections(facts=own.actions,action_tables=catalog.actions.device,mons=mons,context=context,
         team_tables=catalog.species.device,field_tables=tables.field,tendency=tendency,observer_side=observer,
         vocabulary_binding=catalog.species.device.vocabulary_binding,category_count=catalog.vocabulary.size,exact_state=catalog.masks.exact_state)
+    if catalog.masks.set_posterior_narrowing:
+        if set_posterior is None:raise ValueError('source-bound set posterior inputs required')
+        from .set_posterior_features import apply
+        summary,posterior_ok=apply(summary,set_posterior,state.beliefs,catalog.source.device)
+        valid &= posterior_ok
     beliefs=public_belief_features.project_opponent(state.beliefs,summary,mons,context,catalog.features,
         observer_side=observer,expected_binding=catalog.features.binding,exact_state=catalog.masks.exact_state)
     result=v4_assembly.overlay(result,beliefs.patch,section='opponent')
@@ -563,6 +596,13 @@ def encode(state,own,catalog,*,observer_sides):
         expected_binding=catalog.exact.device.binding,ruled_out_abilities=ruled_out,exact_state=catalog.masks.exact_state)
     result=v4_assembly.overlay(result,exact.own,section='own')
     result=v4_assembly.overlay(result,exact.opponent,section='opponent')
+    if catalog.masks.self_moves:
+        # V2 self_moves (static: the off trace is unchanged). The owner's real moves and exact PP,
+        # parsed on host from its protocol history (private_self_moves, pokezero.own_moves).
+        if catalog.self_moves is None or own.self_moves is None:
+            raise ValueError('self_moves requires the self-move catalog and own move facts (parse_own_requests own_lines)')
+        result=v4_assembly.overlay(result,private_self_moves.project(own.self_moves,mons,own.status,
+            catalog.self_moves.device,observer_side=observer,exact_state=catalog.masks.exact_state),section='own')
     result=v4_assembly.overlay(result,public_damage.project_credits(context.damage,tables.damage,mons,
         observer_side=observer,expected_vocabulary=catalog.species.device.vocabulary_binding),section='field')
     hazard=public_hazard_exposure.project(own.hazard,mons,context,state.beliefs,visible,catalog.source.device,
@@ -571,11 +611,19 @@ def encode(state,own,catalog,*,observer_sides):
     clause=public_sleep_clause.project(context.sleep_clause,tables.sleep_clause,observer_side=observer,
         expected_vocabulary=catalog.species.device.vocabulary_binding,exact_state=catalog.masks.exact_state)
     result=v4_assembly.overlay(result,clause,section='field')
+    posterior=summary.effective[rows,jnp.clip(observer,0,1)]
+    weights=beliefs.posterior_weights
+    if catalog.masks.set_posterior_narrowing:
+        weights=set_posterior.weights
+        from .public_belief_features import _bits
+        selected=_bits(posterior,weights.shape[-1])
+        weight_ok=jnp.all(jnp.isfinite(weights)&(weights>=0)&((weights==0)|selected),axis=(1,2))
+        weight_ok &= jnp.all(jnp.where(result.attention_mask[:,7:13],jnp.abs(weights.sum(-1)-1)<1e-6,weights.sum(-1)==0),axis=-1)
+        valid &= weight_ok
     admitted=result.admitted&valid
     result=result._replace(admitted=admitted,numeric_features=jnp.where(admitted[:,None,None],result.numeric_features,0),
         categorical_ids=jnp.where(admitted[:,None,None],result.categorical_ids,0),attention_mask=result.attention_mask&admitted[:,None],
         legal_action_mask=result.legal_action_mask&admitted[:,None],switch_targets=jnp.where(admitted[:,None],result.switch_targets,-1))
-    posterior=summary.effective[rows,jnp.clip(observer,0,1)]
     return Encoded(result,jnp.where(admitted[:,None,None],posterior,0),
-        jnp.where(admitted[:,None,None],beliefs.posterior_weights,0),beliefs.reason,
+        jnp.where(admitted[:,None,None],weights,0),beliefs.reason,
         jnp.asarray(PENDING_NUMERIC_COLUMNS,jnp.int32),jnp.zeros(b,bool))

@@ -1,4 +1,5 @@
 """Authored source-domain guards; no transitions, panel, or coverage credit."""
+from copy import deepcopy
 from fractions import Fraction
 from functools import partial
 import unittest
@@ -7,7 +8,7 @@ from unittest.mock import patch
 from gpu_engine import chance_consumers as c
 from gpu_engine import future_state as mapping
 from gpu_engine.finite_law import COORDINATES, partition
-from test_gpu_engine_future_state import action_fixture, FAKE
+from test_gpu_engine_future_state import action_fixture, FAKE, nested
 
 
 def fixture():
@@ -27,8 +28,12 @@ def table(meta):
         effects=dict(status=field({"spore": 5}),
             self_boosts=field({"doubleteam": [0, 0, 0, 0, 0, 0, 1], "tailglow": [0,0,2,0,0,0,0]}, [0]*7),
             haze=field({"haze": True}, False), protect=field({"protect": True}, False), endure=field({}),
+            # The actual EffectsTable's M2 flags (effects.py:50-52); a real kernel table always carries them.
+            perishsong=field({}, False), yawn=field({}, False), wrap=field({}, False),
         ), secondary=dict(chance=field({"icebeam": 10, "thunderbolt": 10, "thunder": 30}),
             status=field({"icebeam": 6, "thunderbolt": 1, "thunder": 1}),
+            # SecondaryTable.confusion (fidelity B, Signal Beam): the proof reads it, so the host table supplies it.
+            confusion=field({}, False),
             contact=field({}, False), static=[False]*len(meta['vocabulary']['abilities']),
             synchronize=[False]*len(meta['vocabulary']['abilities'])),
         weather=dict(move_weather=field({"raindance": 1, "sunnyday": 2}), thunder=field({"thunder": True}, False)),
@@ -44,6 +49,33 @@ def table(meta):
 
 
 class ChanceConsumerTests(unittest.TestCase):
+    def test_infatuation_axis_in_both_planners_and_same_turn_closure(self):
+        import sys
+        from gpu_engine import phase_d_chance
+        for planner in (c,phase_d_chance):
+            with self.subTest(planner=planner.__name__),patch.object(sys.modules[__name__],'c',planner):
+                data,meta=fixture();meta['vocabulary']['moves'].append('attract')
+                data['gender']=[[1]*6,[2]*6]
+                t=table(meta);names=meta['vocabulary']['moves']
+                t['infatuation']=dict(attract=[n=='attract' for n in names],
+                    cute_charm=[False]*len(meta['vocabulary']['abilities']))
+                plain=self.plan(data,meta,kernel_table=t)
+                self.assertIsInstance(plain,planner.ConsumerPlan,plain)
+                self.assertEqual(len(self.cells(plain,'effect.0.4')),1)
+                data['volatile'][0][0]|=128
+                held=self.plan(data,meta,kernel_table=t)
+                self.assertIsInstance(held,planner.ConsumerPlan,held)
+                self.assertEqual([x.mass for x in self.cells(held,'effect.0.4')],[Fraction(1,2)]*2)
+                data['volatile'][0][0]=0
+                self.choose(data,meta,1,'attract')
+                same_turn=self.plan(data,meta,kernel_table=t)
+                self.assertIsInstance(same_turn,planner.ConsumerPlan,same_turn)
+                self.assertEqual(len(self.cells(same_turn,'effect.0.4')),2)
+                self.choose(data,meta,1,'sleeptalk');self.choose(data,meta,1,'attract',slot=1)
+                called=self.plan(data,meta,kernel_table=t)
+                self.assertIsInstance(called,planner.ConsumerPlan,called)
+                self.assertEqual(len(self.cells(called,'effect.0.4')),2)
+
     def test_plain_binary64_threshold_refines_actual_integer_rolls(self):
         data,meta=fixture();self.choose(data,meta,0,'return');move=meta['vocabulary']['moves'].index('return')
         t=table(meta);t['accuracy'][move]=80
@@ -355,6 +387,47 @@ class ChanceConsumerTests(unittest.TestCase):
             without_copy=self.plan(data,meta,actions=actions,kernel_table=t)
             self.assertEqual(len(self.cells(without_copy,f'phazing.{actor}')),1)
 
+    def plan_transform(self, data, meta, actions, kernel_table, module=c):
+        """The input mapper refuses a Transform inventory (future_state DYNAMIC_INVENTORY), so bind the native input and actions
+        on a copy whose Transform reads Tackle: the plan's own closure, which reads the actual root, is what the test sees."""
+        names = meta['vocabulary']['moves'];transform, splash = names.index('transform'), names.index('tackle')
+        def strip(state):
+            copy = deepcopy(state)
+            copy['moves'] = [[[splash if m == transform else m for m in row] for row in party] for party in copy['moves']]
+            return copy
+        build, bind = mapping.native_input_from_jax, mapping.native_actions_from_jax
+        with patch.object(module.mapping, 'native_input_from_jax',
+                          side_effect=lambda state, index, metadata: build(strip(state), index, metadata, module=FAKE)), \
+             patch.object(module.mapping, 'native_actions_from_jax',
+                          side_effect=lambda state, index, acts, native, **kw: bind(strip(state), index, acts, native, **kw)):
+            return module.plan_for_state(data, None, actions, kernel_table, meta, cap=100_000_000)
+
+    def test_transform_closure_copies_static_and_evasion_in_both_plan_programs(self):
+        """Transform draws nothing, but a selected Transform copies the foe's ability and stages (gpu_engine/transform.py): a
+        copied Static switches on the foe's contact axis, and a copied +2 evasion refines the foe's accuracy axis. Without the
+        table (or without Transform selected) both stay as before. chance_consumers and phase_d_chance carry the same closure."""
+        from gpu_engine import phase_d_chance
+        for module in (c, phase_d_chance):
+            data, meta = fixture();meta['vocabulary']['abilities'] += ['static']
+            names = meta['vocabulary']['moves'];names.append('bodyslam');body = names.index('bodyslam')
+            transform = names.index('transform')
+            data['moves'][0][0][0] = transform
+            data['moves'][1][0][0] = body
+            data['ability'][1][0] = 2;data['base_ability'][1][0] = 2
+            data['boosts'][1][0][6] = 2                     # the foe's +2 evasion, which a Transform copies
+            t = table(meta)
+            t['secondary']['static'][2] = True
+            t['power'][body] = 85;t['accuracy'][body] = 80;t['secondary']['contact'][body] = True
+            t['transform'] = dict(move=[name == 'transform' for name in names], copied_pp=[5] * len(names))
+            plan = self.plan_transform(data, meta, (0, 0), t, module)
+            self.assertIsInstance(plan, module.ConsumerPlan, plan)
+            self.assertEqual([x.mass for x in self.cells(plan, 'phazing.1')], [Fraction(1, 3), Fraction(2, 3)])
+            with_copy = len(self.cells(plan, 'draws.1.6'))
+            t['transform'] = None
+            plan = self.plan_transform(data, meta, (0, 0), t, module)
+            self.assertEqual(len(self.cells(plan, 'phazing.1')), 1)
+            self.assertLess(len(self.cells(plan, 'draws.1.6')), with_copy)
+
     def test_static_has_exact_thirds_on_one_existing_auxiliary_axis(self):
         data, meta = fixture(); meta['vocabulary']['abilities'].append('static')
         data['ability'][1][0] = 2
@@ -371,6 +444,59 @@ class ChanceConsumerTests(unittest.TestCase):
         data['ability'][1][1] = 2
         plan = self.plan(data, meta, actions=(0, 4), kernel_table=t)
         self.assertEqual(len(self.cells(plan, 'phazing.0')), 2)
+
+    def test_tier_d_contact_abilities_share_the_auxiliary_axis_exactly(self):
+        # Fidelity tier D (secondary.apply_contact): Poison Point / Flame Body at phazing[s] < 20 (1/3) like Static; Effect
+        # Spore at < 6 (1/10) with its slp/par/psn pick draw // 2 (1/30 each), and an Effect Spore sleep's 2+effect[s][2].
+        for name, status, masses in (('poisonpoint', 3, [Fraction(1, 3), Fraction(2, 3)]),
+                                     ('flamebody', 2, [Fraction(1, 3), Fraction(2, 3)]),
+                                     ('effectspore', None, [Fraction(1, 30)] * 3 + [Fraction(9, 10)])):
+            with self.subTest(name):
+                data, meta = fixture(); meta['vocabulary']['abilities'].append(name)
+                data['ability'][1][0] = 2
+                n = len(meta['vocabulary']['abilities'])
+                t = table(meta); t['secondary']['static'] = [False] * n; t['secondary']['synchronize'] = [False] * n
+                t['secondary']['contact_status'] = [0] * n; t['secondary']['effect_spore'] = [False] * n
+                if status is None:t['secondary']['effect_spore'][2] = True
+                else:t['secondary']['contact_status'][2] = status
+                t['secondary']['contact'][meta['vocabulary']['moves'].index('tackle')] = True
+                plan = self.plan(data, meta, actions=(0, 1), kernel_table=t)
+                self.assertIsInstance(plan, c.ConsumerPlan, plan)
+                self.assertEqual(sorted(x.mass for x in self.cells(plan, 'phazing.0')), sorted(masses))
+                self.assertEqual(len(self.cells(plan, 'phazing.1')), 1)
+                self.assertEqual(len(self.cells(plan, 'effect.0.2')), 4 if status is None else 1)
+                self.assertEqual(len(self.cells(plan, 'effect.1.2')), 1)
+                # Effect Spore's paralysis reaches this side's later paralysis gate (the status closure).
+                self.assertEqual(len(self.cells(plan, 'draws.0.2')), 2 if status is None else 1)
+                # No contact move: no axis.
+                t['secondary']['contact'][meta['vocabulary']['moves'].index('tackle')] = False
+                plan = self.plan(data, meta, actions=(0, 1), kernel_table=t)
+                self.assertEqual((len(self.cells(plan, 'phazing.0')), len(self.cells(plan, 'effect.0.2'))), (1, 1))
+
+    def test_tier_d_contact_poison_and_burn_reach_the_residual_status_coin(self):
+        data, meta = fixture(); meta['vocabulary']['abilities'] += ['poisonpoint', 'flamebody']
+        data['ability'][1][0] = 2;data['ability'][0][0] = 3
+        n = len(meta['vocabulary']['abilities'])
+        t = table(meta); t['secondary']['static'] = [False] * n; t['secondary']['synchronize'] = [False] * n
+        t['secondary']['contact_status'] = [0, 0, 3, 2]; t['secondary']['effect_spore'] = [False] * n
+        tackle = meta['vocabulary']['moves'].index('tackle'); t['secondary']['contact'][tackle] = True
+        for seat in (0, 1):self.choose(data, meta, seat, 'tackle')
+        plan = self.plan(data, meta, kernel_table=t)
+        self.assertIsInstance(plan, c.ConsumerPlan, plan)
+        self.assertEqual(len(self.cells(plan, 'draws.1.9')), 2)
+        t['secondary']['contact_status'] = [0] * n
+        self.assertEqual(len(self.cells(self.plan(data, meta, kernel_table=t), 'draws.1.9')), 1)
+
+    def test_tier_d_multihit_contact_move_refuses(self):
+        data, meta = fixture()
+        t = table(meta); tackle = meta['vocabulary']['moves'].index('tackle')
+        t['secondary']['contact'][tackle] = True
+        t['damage_moves'] = {'hits': [1] * len(meta['vocabulary']['moves'])}
+        self.assertIsInstance(self.plan(data, meta, kernel_table=t), c.ConsumerPlan)
+        t['damage_moves']['hits'][tackle] = 2
+        out = self.plan(data, meta, kernel_table=t)
+        self.assertIsInstance(out, mapping.Refused)
+        self.assertEqual(out.gaps[0].code, 'CONTACT_MULTIHIT')
 
     def test_caller_union_refines_shared_phazing_static_axis_without_multiplying_it(self):
         data, meta = fixture(); meta['vocabulary']['abilities'].append('static')
@@ -429,6 +555,169 @@ class ChanceConsumerTests(unittest.TestCase):
         self.assertIsInstance(out, mapping.Refused)
         self.assertIn("LIVE_SUSPENSION_INTERFACE", {g.code for g in out.gaps})
         self.assertTrue(out.raw_jax)
+
+    # §6: the appended effect stream's consumers (transition.py:1158-1198, 2350-2357, 2643-2653, 2688-2709).
+    def plan_live(self, data, meta, actions=(0, 0), *, kernel_table=None, cap=100_000_000, clean=()):
+        """The input mapper refuses a live Yawn, Perish or partial-trap count (future_state.py:495-502). Bind the native
+        input and actions on a copy without those counts, so the plan's own consumer closure, which reads the actual
+        root, is what the test sees."""
+        fields = dict(yawn_counter=nested((2, 6), 0), perish_counter=nested((2, 6), 0),
+                      partial_trap_counter=nested((2, 6), 0), partial_trap_source=nested((2, 6), -1), **dict(clean))
+        def strip(state):
+            copy = deepcopy(state);copy.update(deepcopy(fields))
+            return copy
+        build, bind = mapping.native_input_from_jax, mapping.native_actions_from_jax   # the real ones, before patching
+        with patch.object(c.mapping, "native_input_from_jax",
+                          side_effect=lambda state, index, metadata: build(strip(state), index, metadata, module=FAKE)), \
+             patch.object(c.mapping, "native_actions_from_jax",
+                          side_effect=lambda state, index, acts, native, **kw: bind(strip(state), index, acts, native, **kw)):
+            return c.plan_for_state(data, None, actions, table(meta) if kernel_table is None else kernel_table,
+                meta, cap=cap)
+
+    def effect_fixture(self, *moves):
+        data, meta = fixture()
+        meta['vocabulary']['moves'] += list(moves)
+        return data, meta
+
+    def effect_axes(self, plan):
+        return {a.coordinate: len(self.cells(plan, a.coordinate)) for a in plan.axes
+                if a.coordinate.startswith('effect.') and a.observations}
+
+    def test_bonemerang_second_hit_enumerates_its_own_critical_and_damage_roll(self):
+        data, meta = self.effect_fixture('bonemerang', 'slash')
+        names = meta['vocabulary']['moves'];bone = names.index('bonemerang')
+        self.choose(data, meta, 0, 'bonemerang')
+        t = table(meta);t['power'][bone] = 50;t['accuracy'][bone] = 90
+        single = self.plan(data, meta, actions=(0, 1), kernel_table=t)   # foe's unique Splash slot
+        self.assertIsInstance(single, c.ConsumerPlan, single)
+        self.assertEqual(self.effect_axes(single), {})                    # no multihit table: hit 2 never runs
+        t['damage_moves'] = {'hits': [2 if n == 'bonemerang' else 1 for n in names]}
+        plan = self.plan(data, meta, actions=(0, 1), kernel_table=t)
+        self.assertIsInstance(plan, c.ConsumerPlan, plan)
+        self.assertEqual(self.effect_axes(plan), {'effect.0.0': 2, 'effect.0.1': 16})
+        self.assertEqual([x.mass for x in self.cells(plan, 'effect.0.0')], [Fraction(1, 16), Fraction(15, 16)])
+        self.assertEqual({x.mass for x in self.cells(plan, 'effect.0.1')}, {Fraction(1, 16)})
+        self.assertEqual(plan.cardinality, single.cardinality * 32)
+        self.assertEqual(sum(case.mass for case in plan.bounded_cases()), 1)
+        # A high-crit multihit move cuts its own critical roll below 2 (critical.is_critical); the table decides.
+        t['damage_moves']['hits'][names.index('slash')] = 2
+        t['critical'] = {'high': [n == 'slash' for n in names], 'armor': [False] * len(meta['vocabulary']['abilities'])}
+        self.choose(data, meta, 0, 'slash')
+        high = self.plan(data, meta, actions=(0, 1), kernel_table=t)
+        self.assertEqual([x.members for x in self.cells(high, 'effect.0.0')], [(0, 1), tuple(range(2, 16))])
+        # Only the attacker's own side: the foe's Splash reads no effect column.
+        self.assertFalse(any(a.observations for a in high.axes if a.coordinate.startswith('effect.1.')))
+
+    def test_stick_farfetchd_cuts_its_critical_roll_below_four(self):
+        """Stick (critical.ratio 3, 1/4): the kernel table's stick / farfetchd columns decide; here they mark item 1 and
+        species 1 (the fixture's own names do not matter to the plan). Ratio 4 (a high-crit move) refuses. Both planner
+        copies (chance_consumers and phase_d_chance's plan_for_state)."""
+        from gpu_engine import phase_d_chance
+        for module in (c, phase_d_chance):
+            with self.subTest(module=module.__name__), patch.object(self, 'module', module, create=True):
+                self._stick_case()
+
+    def _stick_case(self):
+        def plan_with(data, meta, actions, kernel_table):
+            construct = partial(mapping.native_input_from_jax, module=FAKE)
+            with patch.object(self.module.mapping, "native_input_from_jax", side_effect=construct):
+                return self.module.plan_for_state(data, None, actions, kernel_table, meta, cap=100_000_000)
+        data, meta = self.effect_fixture('slash', 'bonemerang')
+        names = meta['vocabulary']['moves']
+        count = lambda key: len(meta['vocabulary'][key])
+        t = table(meta);t['power'][names.index('slash')] = 70;t['power'][names.index('bonemerang')] = 50
+        t['critical'] = {'high': [n == 'slash' for n in names], 'armor': [False] * count('abilities'),
+                         'stick': [i == 1 for i in range(count('items'))], 'farfetchd': [i == 1 for i in range(count('species'))]}
+        self.choose(data, meta, 0, 'tackle')
+        members = lambda plan: [x.members for x in self.cells(plan, 'draws.0.4')]
+        three, four = [(0,), (1,), tuple(range(2, 16))], [(0,), (1,), (2, 3), tuple(range(4, 16))]
+        self.assertEqual(data['species'][0][data['active'][0]], 1)
+        self.assertEqual(members(plan_with(data, meta, (0, 1), t)), three)   # no Stick held
+        data['item'][0][data['active'][0]] = 1
+        plan = plan_with(data, meta, (0, 1), t)
+        self.assertEqual(members(plan), four)
+        self.assertEqual([x.mass for x in self.cells(plan, 'draws.0.4')],
+                         [Fraction(1, 16), Fraction(1, 16), Fraction(2, 16), Fraction(12, 16)])
+        self.assertEqual(sum(case.mass for case in plan.bounded_cases()), 1)
+        self.assertFalse(any(a.observations for a in plan.axes if a.coordinate == 'draws.1.4'))   # the foe's Splash
+        # Without the table's Stick columns (a pre-Stick host table) nothing changes.
+        legacy = deepcopy(t);del legacy['critical']['stick'], legacy['critical']['farfetchd']
+        self.assertEqual(members(plan_with(data, meta, (0, 1), legacy)), three)
+        # Another species holding Stick: unchanged.
+        data['species'][0][data['active'][0]] = 2
+        self.assertEqual(members(plan_with(data, meta, (0, 1), t)), three)
+        # A Farfetch'd facing a Stick-holding foe (a Trick may hand it over): the superset cut.
+        data['species'][0][data['active'][0]] = 1;data['item'][0][data['active'][0]] = 0;data['item'][1][data['active'][1]] = 1
+        self.assertEqual(members(plan_with(data, meta, (0, 1), t)), four)
+        # A second hit (Bonemerang) cuts effect.0.0 below 4 too.
+        data['item'][1][data['active'][1]] = 0;data['item'][0][data['active'][0]] = 1
+        t['damage_moves'] = {'hits': [2 if n == 'bonemerang' else 1 for n in names]}
+        self.choose(data, meta, 0, 'bonemerang')
+        bone = plan_with(data, meta, (0, 1), t)
+        self.assertEqual([x.members for x in self.cells(bone, 'effect.0.0')], [(0,), (1, 2, 3), tuple(range(4, 16))])
+        self.assertEqual(members(bone), four)
+        # Stick on a high-crit move is critRatio 4 (1/3): no [0,16) cut, refused.
+        self.choose(data, meta, 0, 'slash')
+        out = plan_with(data, meta, (0, 1), t)
+        self.assertIsInstance(out, mapping.Refused)
+        self.assertEqual(out.gaps[0].code, 'CRIT_RATIO_UNREPRESENTABLE')
+
+    def test_yawn_holder_at_one_enumerates_its_own_sides_duration(self):
+        data, meta = self.effect_fixture()
+        data['yawn_counter'][1][0] = 1
+        plan = self.plan_live(data, meta, actions=(0, 1))
+        self.assertIsInstance(plan, c.ConsumerPlan, plan)
+        self.assertEqual(self.effect_axes(plan), {'effect.1.2': 4})       # the drowsy mon's side only
+        self.assertEqual({x.mass for x in self.cells(plan, 'effect.1.2')}, {Fraction(1, 4)})
+        self.assertEqual(sum(case.mass for case in plan.bounded_cases()), 1)
+        data['yawn_counter'][1][0] = 2                                    # a fresh Yawn ends at the NEXT residual
+        self.assertEqual(self.effect_axes(self.plan_live(data, meta, actions=(0, 1))), {})
+        data['yawn_counter'][1][0] = 1;data['hp'][0][0] = 0;data['forced_switch'][0] = True   # a replacement runs no residual
+        out = self.plan_live(data, meta, actions=(4, 1))
+        self.assertIsInstance(out, c.ConsumerPlan, out)
+        self.assertEqual(self.effect_axes(out), {})
+
+    def test_wrap_pair_tie_needs_both_seats_trapped(self):
+        data, meta = self.effect_fixture('wrap')
+        wrap = meta['vocabulary']['moves'].index('wrap')
+        t = table(meta);t['power'][wrap] = 15;t['accuracy'][wrap] = 85;t['effects']['wrap'][wrap] = True
+        for side in (0, 1):self.choose(data, meta, side, 'wrap')
+        plan = self.plan(data, meta, kernel_table=t)
+        self.assertIsInstance(plan, c.ConsumerPlan, plan)
+        self.assertEqual(self.effect_axes(plan), {'effect.0.3': 2})
+        self.assertEqual({x.mass for x in self.cells(plan, 'effect.0.3')}, {Fraction(1, 2)})
+        self.assertEqual(sum(case.mass for case in plan.bounded_cases()), 1)
+        single = self.plan(data, meta, actions=(0, 1), kernel_table=t)    # only side 1 is trapped
+        self.assertEqual(self.effect_axes(single), {})
+        data['partial_trap_counter'][0][0] = 2;data['partial_trap_source'][0][0] = 0   # side 0 already held
+        held = self.plan_live(data, meta, actions=(0, 1), kernel_table=t)
+        self.assertIsInstance(held, c.ConsumerPlan, held)
+        self.assertEqual(self.effect_axes(held), {'effect.0.3': 2})
+
+    def test_perish_pair_tie_after_perish_song_or_two_counts(self):
+        data, meta = self.effect_fixture('perishsong')
+        song = meta['vocabulary']['moves'].index('perishsong')
+        t = table(meta);t['effects']['perishsong'][song] = True;t['always_hit'][song] = True
+        self.choose(data, meta, 0, 'perishsong')
+        plan = self.plan(data, meta, actions=(0, 1), kernel_table=t)
+        self.assertIsInstance(plan, c.ConsumerPlan, plan)
+        self.assertEqual(self.effect_axes(plan), {'effect.1.3': 2})
+        self.assertEqual(sum(case.mass for case in plan.bounded_cases()), 1)
+        data, meta = self.effect_fixture('perishsong')
+        data['perish_counter'][0][0] = 3
+        self.assertEqual(self.effect_axes(self.plan_live(data, meta, actions=(1, 1), kernel_table=t)), {})
+        data['perish_counter'][1][0] = 2
+        both = self.plan_live(data, meta, actions=(1, 1), kernel_table=t)
+        self.assertIsInstance(both, c.ConsumerPlan, both)
+        self.assertEqual(self.effect_axes(both), {'effect.1.3': 2})
+
+    def test_a_suspended_root_never_enumerates_fresh_effect_coordinates(self):
+        data, meta = fixture()
+        data['pending_residual'] = True
+        self.assertIn('LIVE_SUSPENSION_INTERFACE', {g.code for g in self.plan(data, meta).gaps})   # the mapper, first
+        out = self.plan_live(data, meta, clean={'pending_residual': False})
+        self.assertIsInstance(out, mapping.Refused)
+        self.assertEqual(out.gaps[0].code, 'SUSPENDED_ROOT_SAVED_BLOCKS')
 
     def test_source_changes_are_not_grandfathered_by_prior_review(self):
         with patch.dict(c.SOURCE_PINS, {"transition.py": "not-the-reviewed-source"}):

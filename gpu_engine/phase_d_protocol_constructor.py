@@ -8,21 +8,50 @@ import hashlib
 import json
 from pathlib import Path
 import time
+from dataclasses import dataclass,replace
+from pokezero.joint_budget import defer_joint_gc,new_joint_deadline
 
 from pokezero.live_protocol_actor import ActorContract,_packet
-from pokezero.recorded_encoder_runner import JaxRecordedAdapter
+from pokezero.recorded_encoder_runner import JaxRecordedAdapter,literal_history
 from pokezero.live_protocol_runtime import CompiledEncoderFunctions
 from pokezero.phase_d_search_server import SCHEMA
 from pokezero.v5_contract import DecisionAddress
-from pokezero.v5_teacher_public_root import capture_root
+from collections import OrderedDict
+from pokezero.v5_teacher_public_root import RootSession,capture_root
 from . import phase_d_live_worlds as worlds,phase_d_protocol_world as protocol
+
+
+HELD_ROOTS=64   # roots kept for classify, most recent first (a batch larger than this recomputes the oldest, same value)
+
+
+@dataclass(frozen=True)
+class PreparedRoot:
+    """Per-decision inputs for helper processes; no live adapter or session.
+
+    Helpers supply their own constructor with the same catalog/source/config.
+    Sampling this value never captures or folds the request again. The frozen
+    root includes mapping proxies and read-only arrays; process transport must
+    preserve those, as the engine's prepared-world serializer does (plain
+    multiprocessing pickle is insufficient).
+    """
+    public:object
+    root:object
+    lines:tuple
+    legal:tuple
+    count:int
+    seed:int
+    joint_plan:object=None
 
 
 class ProtocolConstructor:
     def __init__(self,*,catalog,source,metadata,owning_config,count,seed=20261103,
-                 rung='R1',saved_root_admission=True,functions=None,seen=None,sessions=None):
-        if count not in (2,8,16,32)or type(seed)is not int or type(saved_root_admission)is not bool:
+                 rung='R1',saved_root_admission=True,functions=None,seen=None,sessions=None,incremental_roots=False,eager_peer_fold=False,
+                 team_producer='shared-battle',joint_generator=False):
+        if count not in (2,8,16,32,64)or type(seed)is not int or type(saved_root_admission)is not bool:
             raise ValueError('original fixed world budget, seed and saved-root mode required')
+        if type(incremental_roots)is not bool or(incremental_roots and saved_root_admission):
+            raise ValueError('incremental roots need per-battle sessions (saved-root admission off)')
+        if type(eager_peer_fold)is not bool:raise ValueError('eager_peer_fold must be a bool')
         self.catalog,self.source,self.metadata=catalog,source,metadata
         self.owning_config,self.count,self.seed,self.rung=owning_config,count,seed,rung
         self.saved_root_admission=saved_root_admission
@@ -30,8 +59,29 @@ class ProtocolConstructor:
         if self.functions.catalog is not catalog:raise ValueError('same original compiled B2 catalog required')
         self.seen=set()if seen is None else seen
         self.sessions={}if sessions is None else sessions
+        # Incremental public roots (off by default): one RootSession per session key, and the roots prepare captured, by address,
+        # for classify (public_root). Outputs are capture_root's; only the cost changes.
+        self.incremental_roots=incremental_roots;self.root_sessions={};self.roots=OrderedDict()
+        # Eager peer fold (off by default): constructor_worlds.prepare_roots advances each battle's peer wire fold on every root
+        # (advance_peer_fold), so a battle's first private reveal folds only its new lines. The same fold; only the cost moves.
+        self.eager_peer_fold=eager_peer_fold
+        if team_producer not in ('shared-battle','independent-teams'):raise ValueError('explicit supported team producer required')
+        self.team_producer,self.joint_session=team_producer,None
+        if type(joint_generator)is not bool:raise ValueError('joint_generator must be bool')
+        self.joint_generator=joint_generator
+        from pokezero.live_protocol_actor import _mask_values
+        self.actor_contract=ActorContract.champion()
+        if getattr(getattr(catalog,'masks',None),'set_posterior_narrowing',False):
+            self.actor_contract=replace(self.actor_contract,feature_masks=_mask_values(catalog.masks))
 
     def prepare(self,request,index):
+        """The original serial prepare, using one full world range."""
+        prepared=self.prepare_root(request,index)
+        made=protocol.assemble((self.sample_range(prepared,0,self.count),),count=self.count)
+        return made.root,made,prepared.legal
+
+    def prepare_root(self,request,index=0):
+        """Capture, fold B2 and carry one decision, once, before sampling ranges."""
         required={'schema','request_id','battle_id','owner','stream_id','decision_index','generation','prefix_sha256','lines','own_request_line'}
         if set(request)!=required or request['schema']!=SCHEMA or request['owner']not in ('p1','p2'):
             raise worlds.Refusal('MALFORMED_SEARCH_REQUEST')
@@ -50,22 +100,101 @@ class ProtocolConstructor:
         prior=None if self.saved_root_admission else self.sessions.get(key)
         if prior is None:
             adapter=JaxRecordedAdapter(self.catalog,owner_side=owner,compiled_functions=self.functions)
-            adapter.reset(stream_id=request['stream_id'],battle_id=request['battle_id']);old=()
+            old=()
         else:adapter,old=prior
         if lines[:len(old)]!=old or len(lines)<=len(old):raise worlds.Refusal('SEARCH_PREFIX_NOT_ORIGINAL_SUCCESSOR')
-        # Original Python public-root capture checks literal owning request and
-        # exact-foe/split contamination before either constructor can consume it.
-        public=capture_root(config=self.owning_config,contract=ActorContract.champion(),lines=lines,
-            address=DecisionAddress(request['stream_id'],request['decision_index'],owner),battle_id=request['battle_id'],seed=self.seed&0xffffffff)
-        packet=_packet(request['own_request_line'],request['owner'])
-        adapter.feed(tuple(x for x in lines[len(old):]if not x.startswith('|request|')))
-        if not self.saved_root_admission:self.sessions[key]=(adapter,lines)
-        facts=protocol.tail.facts(public,packet,lines)
-        detached=worlds.from_b2(adapter,packet,self.source,self.metadata,address=public.address,defer_sleep=True,protocol_facts=facts)
-        made=protocol.sample(public,detached,lines=lines,catalog=self.catalog,source=self.source,metadata=self.metadata,
-            config=self.owning_config,battle_id=request['battle_id'],seed=self.seed,count=self.count)
-        return made.root,made,tuple(map(bool,adapter.encode(packet,owner_side=owner)['legal_action_mask']))
+        with adapter.checked_catalog():   # the compiled catalog's structure walk once per request, not on every feed/encode
+            if prior is None:adapter.reset(stream_id=request['stream_id'],battle_id=request['battle_id'])
+            # reset clears own_lines; install this decision's history afterwards and clear it on every exit.
+            with literal_history(adapter,lines):
+                # Original Python public-root capture checks literal owning request and
+                # exact-foe/split contamination before either constructor can consume it.
+                public=self._capture(key,address,request,lines,owner)
+                packet=_packet(request['own_request_line'],request['owner'])
+                adapter.feed(tuple(x for x in lines[len(old):]if not x.startswith('|request|')))
+                if not self.saved_root_admission:self.sessions[key]=(adapter,lines)
+                facts=protocol.tail.facts(public,packet,lines)
+                joint_plan=None
+                if protocol.JOINT_POSTERIOR_DRAW and self.joint_generator:
+                    with defer_joint_gc():
+                        deadline=new_joint_deadline()
+                        from pokezero.joint_serving import JointSession
+                        if self.joint_session is None:
+                            self.joint_session=JointSession(self.source.original,producer=self.team_producer,deadline=deadline)
+                        joint_seed=int.from_bytes(hashlib.sha256(json.dumps(('joint-v1',self.seed,request['battle_id'],
+                            request['owner'],protocol.game_lines_sha256(lines)),separators=(',',':')).encode()).digest()[:8],'big')
+                        joint_plan=self.joint_session.prepare(public.context,lines,dex=self.catalog.dex,seed=joint_seed,count=self.count,
+                            binding=self.source.binding_sha256,address=public.address,
+                            features=getattr(self.catalog.masks,'set_posterior_narrowing',False),deadline=deadline)
+                        elapsed,remaining=deadline.elapsed_seconds,deadline.remaining_seconds
+                    joint_plan=JointSession.finish_handoff(joint_plan,deadline,elapsed_seconds=elapsed,remaining_seconds=remaining)
+                feature_kwargs={}
+                if getattr(getattr(self.catalog,'masks',None),'set_posterior_narrowing',False):
+                    if joint_plan is None:raise ValueError('joint feature producer required')
+                    feature_kwargs=dict(set_posterior_payload=joint_plan.feature_payload,game_sha256=joint_plan.game_sha256)
+                    adapter.bind_set_posterior(joint_plan.feature_payload,game_sha256=joint_plan.game_sha256)
+                detached=worlds.from_b2(adapter,packet,self.source,self.metadata,address=public.address,
+                    defer_sleep=True,protocol_facts=facts,lines=lines,bind_joint_root=joint_plan is not None)
+                if detached.source_binding_sha256!=self.source.binding_sha256:
+                    raise worlds.Refusal('SAME_PUBLIC_ROOT_SOURCE_BINDING_REQUIRED')
+                detached=protocol._carried_root(public,detached,lines,self.metadata)
+                if feature_kwargs:
+                    from .set_posterior_features import compile_inputs,attach_root
+                    feature_inputs=compile_inputs(joint_plan.feature_payload,self.catalog,adapter.state,
+                        owner=owner,game_sha256=joint_plan.game_sha256)
+                    detached=attach_root(detached,feature_inputs,owner=owner)
+                return PreparedRoot(public,detached,lines,tuple(map(bool,adapter.encode(packet,owner_side=owner,**feature_kwargs)['legal_action_mask'])),
+                    self.count,self.seed,joint_plan)
 
+    def sample_range(self,prepared,start,stop,*,complete=None):
+        """Build [start, stop) of prepare_root's decision with global world seeds.
+
+        Optional complete(world) runs here, on each constructed world, so a
+        helper can apply constructor_worlds' existing completion chain before
+        returning the range. Leave it unset for prepare's original raw worlds.
+        """
+        if type(prepared)is not PreparedRoot or (prepared.count,prepared.seed)!=(self.count,self.seed):
+            raise ValueError('prepared root with the same world budget and seed required')
+        part=protocol.world_range(prepared.public,prepared.root,start=start,stop=stop,lines=prepared.lines,
+            catalog=self.catalog,source=self.source,metadata=self.metadata,config=self.owning_config,
+            battle_id=prepared.public.context.battle_id,seed=self.seed,count=self.count,joint_plan=prepared.joint_plan)
+        if complete is not None:
+            part=replace(part,worlds=tuple(w if w.state is None else complete(w)for w in part.worlds))
+        return part
+
+
+    def _capture(self,key,address,request,lines,owner):
+        """capture_root's PublicRoot for this request: from scratch, or with incremental_roots through the key's RootSession (a
+        new one, folding from the start, when there is none or the request does not extend it; any error drops it)."""
+        kwargs=dict(contract=self.actor_contract,lines=lines,address=DecisionAddress(request['stream_id'],request['decision_index'],owner),
+            battle_id=request['battle_id'],seed=self.seed&0xffffffff)
+        if not self.incremental_roots:return capture_root(config=self.owning_config,**kwargs)
+        session=self.root_sessions.get(key)
+        if session is None or not session.extends(lines):
+            if session is not None:session.close()
+            session=self.root_sessions[key]=RootSession(config=self.owning_config,contract=kwargs['contract'],battle_id=request['battle_id'],
+                owner=request['owner'],stream_id=request['stream_id'])
+        try:public=session.root(**kwargs)
+        except BaseException:
+            self.root_sessions.pop(key,None);raise
+        self.roots[address]=public;self.roots.move_to_end(address)
+        while len(self.roots)>HELD_ROOTS:self.roots.popitem(last=False)
+        return public
+
+    def public_root(self,request):
+        """The PublicRoot of a protocol request (classify's): the one prepare captured for this very address when it is held
+        (incremental_roots), else capture_root's, recomputed. The same value either way."""
+        lines=tuple(request['lines']);prefix=hashlib.sha256(''.join(x+'\n'for x in lines).encode()).hexdigest()
+        if type(request['stream_id'])is int and type(request['decision_index'])is int:   # True == 1: a bool never matches a held root
+            held=self.roots.get(((self.rung,request['battle_id'],request['owner'],request['stream_id']),request['decision_index'],prefix))
+            if held is not None:return held
+        return capture_root(config=self.owning_config,contract=self.actor_contract,lines=lines,battle_id=request['battle_id'],
+            address=DecisionAddress(request['stream_id'],request['decision_index'],int(request['owner'][1])-1),seed=self.seed&0xffffffff)
+
+    def drop_roots(self,battles=None):
+        """Close and forget the incremental root sessions and held roots of these battle ids (every one when None)."""
+        for key in[k for k in self.root_sessions if battles is None or k[1]in battles]:self.root_sessions.pop(key).close()
+        for address in[a for a in self.roots if battles is None or a[0][1]in battles]:del self.roots[address]
 
     def construct(self,request,index=0):
         """Same full-world test as Search's constructor-only path; no evaluator."""
@@ -128,10 +257,10 @@ def load_inputs(args):
     metadata=read_bound(args.metadata,args.expected_metadata_sha256)
     source=load_gen3_randbat_source_cached(args.showdown_root)
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),load_showdown_dex_cached(args.showdown_root),
-        vocab,checkpoint_sha256=contract.checkpoint_sha256,feature_masks=dict(contract.feature_masks))
+        vocab,checkpoint_sha256=contract.checkpoint_sha256,feature_masks=contract.encoder_masks())
     bound=device_public_worlds.compile_source(source,metadata,expected_source_hash=contract.belief_set_source_hash,
         expected_source_rows_sha256=v5_contract.source_variant_census(source)['source_rows_sha256'])
-    masks=dict(contract.feature_masks);masks['opponent_tendency_stats_block']=masks.pop('stats_block')
+    masks=contract.encoder_masks();masks['opponent_tendency_stats_block']=masks.pop('stats_block')
     config=LocalShowdownConfig(showdown_root=args.showdown_root,node_binary=args.node_binary,observation_spec=v5_contract.V4_SPEC,
         category_vocab=vocab,feature_masks=ObservationFeatureMasks(**masks),set_belief_source=True)
     return catalog,bound,metadata,config

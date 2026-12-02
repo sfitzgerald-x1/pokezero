@@ -21,7 +21,8 @@ from gpu_engine import engine_lifecycle_callbacks as life
 from gpu_engine import engine_retained_encoder_driver as driver
 from gpu_engine import engine_weather_speed_profile as speed_profile
 from gpu_engine import source_provenance, transition, items
-import test_gpu_engine_leftovers_owning_callers as fixture
+import gpu_engine_leftovers_callers_fixture as fixture
+from gpu_engine_eager_frame import eager_call
 
 
 class RegisteredLeftoversDriverTests(unittest.TestCase):
@@ -65,13 +66,14 @@ class RegisteredLeftoversDriverTests(unittest.TestCase):
 
     def frame(self, core, *, mask=None):
         b = core.engine.hp.shape[0]
-        return driver._checked(self.prepared)['frame'](core,
+        # The prepared frame closure's own body, run eagerly (no whole-step compile).
+        return eager_call(driver._checked(self.prepared)['frame'], core,
             j.tile(j.array([[0, 8]], j.int32), (b, 1)), self.chance(b), mask)
 
     def test_actual_strict_cached_speed_defers_only_new_helper_latch(self):
         session, core = self.construct()
         actual = self.frame(core)
-        diagnostic = driver._checked(self.f.prepared)['frame'](core,
+        diagnostic = eager_call(driver._checked(self.f.prepared)['frame'], core,
             j.tile(j.array([[0, 8]], j.int32), (2, 1)), self.chance())
         self.same(actual.state, diagnostic.state)
         self.assertTrue(bool(actual.weather_profile.qualified_birth.all()))
@@ -194,7 +196,7 @@ console.log(JSON.stringify({base,cached,mod:format.mod,formatOverride:!!format.p
         _, core = self.construct()
         r = driver._checked(self.prepared)
         context = r['leftovers_context']
-        calls = [0]
+        calls = [0];fault = [None]
         original = items.consume_pinch
         def transient(table, item, boosts, hp, maximum, *, eligible):
             calls[0] += 1
@@ -202,10 +204,14 @@ console.log(JSON.stringify({base,cached,mod:format.mod,formatOverride:!!format.p
             # Fault two literal numerical item-write results. The first is an
             # unsupported item, the second consumes it back to0. No source
             # history assertion can be recovered from the safe final item.
-            if calls[0] == 2:
+            # The fault is the first call with an eligible row (the first heal
+            # event) and the zero write the next call: R2 traces this handler
+            # only where a heal event can sort, so a call count names no position.
+            if fault[0] is None and bool(j.any(eligible)):
+                fault[0] = calls[0]
                 current = j.where(eligible,
                     len(self.f.metadata['vocabulary']['items']) + 9, current)
-            elif calls[0] == 3:
+            elif fault[0] is not None and calls[0] == fault[0] + 1:
                 current = j.zeros_like(current)
             return current, after
         tape = life._tape(core.cursor, self.f.f.producer, 64)
@@ -214,7 +220,7 @@ console.log(JSON.stringify({base,cached,mod:format.mod,formatOverride:!!format.p
                 self.f.f.table, self.chance(), _public_trace=tape, _lifecycle_trace=True,
                 _weather_hp_context=(core.weather_profile, context.weather_profile_data),
                 _leftovers_context=context)
-        self.assertGreaterEqual(calls[0], 3)
+        self.assertIsNotNone(fault[0]);self.assertGreater(calls[0], fault[0])
         self.assertTrue(bool(j.all((result.step.state.item >= 0) &
             (result.step.state.item < len(self.f.metadata['vocabulary']['items'])))))
         self.assertEqual(result.weather_profile.qualified_birth.tolist(), [False, False])

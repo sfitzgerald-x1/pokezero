@@ -15,8 +15,10 @@ def plan(changes=None):
 
 class FiniteLawTests(unittest.TestCase):
     def test_full_physical_inventory(self):
-        self.assertEqual(len(COORDINATES), 33)
-        self.assertEqual(len(dict(COORDINATES)), 33)
+        # 33 original coordinates, ten effect axes, then two independent residual cure rolls.
+        self.assertEqual(len(COORDINATES), 45)
+        self.assertEqual(len(dict(COORDINATES)), 45)
+        self.assertEqual(COORDINATES[43:], (('shed_skin.0', 100), ('shed_skin.1', 100)))
 
     def test_shared_draw_refines_one_axis_not_independent_coins(self):
         p = plan({'draws.0.2': (Observation('less_than', 25), Observation('less_than', 50))})

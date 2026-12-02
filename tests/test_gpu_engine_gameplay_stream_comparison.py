@@ -12,7 +12,7 @@ from unittest.mock import patch
 import numpy as np
 
 from gpu_engine import engine_gameplay_trace as trace, finite_gameplay_comparison as comparison
-from gpu_engine.state import BattleState
+from gpu_engine.state import BattleState, empty_state
 from gpu_engine import benchmark_retained_games as bench
 from gpu_engine.transition import ChanceInputs
 import test_gpu_engine_benchmark_retained_games as benchmark_fixture
@@ -27,14 +27,19 @@ def chance(batch=1):
 
 
 def state(batch=1, *, hp=100, done=False):
-    # Authored storage, not an engine constructor/initialize/step invocation.
-    fields = {name:np.zeros((batch,),np.int32) for name in BattleState._fields}
+    # Authored storage: engine storage defaults (empty_state), no initialize/step. A field this fixture does not author
+    # takes empty_state's shape, dtype and fill, so a leaf a later tier adds arrives shaped. (Every unauthored field used
+    # to be zeros of shape (batch,), the fidelity M1/M2 per-mon leaves too, and entry.depart indexes those per mon:
+    # recharge_counter in its M1 block, the perish, yawn and partial-trap fields in its M2 block.)
+    fields = {name:np.array(value) for name,value in empty_state(batch)._asdict().items()}
     for name in ('species','level','hidden_power_type','hidden_power_power','happiness','gender','hp','max_hp',
-                 'status','status_counter','sleep_skipped','rest_origin','choice_move','last_move','encore_move','encore_counter',
+                 'status','status_counter','sleep_skipped','choice_move','last_move','encore_move','encore_counter',
                  'charge_move','charge_counter','item','ability','base_ability','volatile','confusion_counter','protect_counter',
-                 'substitute_hp','active_turns','trap_source','truant_loaf'):
+                 'substitute_hp','trap_source'):
         fields[name]=np.zeros((batch,2,6),np.int32)
-    fields.update(species=np.broadcast_to(np.arange(1,13).reshape(1,2,6),(batch,2,6)).copy(),
+    for name in ('rest_origin','truant_loaf'):   # the engine stores both as bool (empty_state)
+        fields[name]=np.zeros((batch,2,6),bool)
+    fields.update(species=np.broadcast_to(np.arange(1,13,dtype=np.int32).reshape(1,2,6),(batch,2,6)).copy(),
         level=np.full((batch,2,6),80,np.int32),hp=np.full((batch,2,6),hp,np.int32),max_hp=np.full((batch,2,6),100,np.int32),
         stats=np.full((batch,2,6,6),100,np.int32),types=np.ones((batch,2,6,2),np.int32),base_types=np.ones((batch,2,6,2),np.int32),
         moves=np.ones((batch,2,6,4),np.int32),pp=np.full((batch,2,6,4),10,np.int32),disabled=np.zeros((batch,2,6,4),bool),
@@ -82,7 +87,44 @@ def write_trace(path, *, frames=2, max_bytes=10**6, batch=1):
     return measured
 
 
+class LiteralStateShapeTests(unittest.TestCase):
+    def test_every_field_has_the_engine_shape(self):
+        # The fixture authors values, not layout: every BattleState leaf has empty_state's shape and dtype, a leaf a later
+        # tier adds included. A per-mon leaf left at (batch,) failed only where entry.depart indexed it per mon, behind a
+        # refusal; rest_origin and truant_loaf were authored as int32 where the engine stores bool, species as int64.
+        for batch in (1, 3):
+            literal, engine = state(batch), empty_state(batch)
+            for name in BattleState._fields:
+                with self.subTest(batch=batch, field=name):
+                    self.assertEqual(np.shape(getattr(literal, name)), np.shape(getattr(engine, name)))
+                    self.assertEqual(np.asarray(getattr(literal, name)).dtype, np.asarray(getattr(engine, name)).dtype)
+
+
 class GameplayCaptureTests(unittest.TestCase):
+    def test_legacy_pending_schema_spools_literal_records_before_per_root_refusal(self):
+        fixture=json.loads((Path(__file__).parent/'fixtures/state_schemas/pre_shed_skin_6caf071b.json').read_text())
+        fields=tuple(fixture['packet']);legacy_type=namedtuple('PreShedSkinState',fields)
+        current_state=state
+        def legacy_state(batch=1,*,hp=100,done=False):
+            current=current_state(batch,hp=hp,done=done)
+            values={name:getattr(current,name) for name in fields}
+            values['effect_draws']=values['effect_draws'][...,:4]
+            values['pending_residual']=np.array([hp==99]+[False]*(batch-1))
+            return legacy_type(**values)
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'trace';spool=Path(tmp)/'spool';spool.mkdir()
+            with patch(__name__+'.state',side_effect=legacy_state), patch.object(trace,'BattleState',legacy_type):
+                measured=write_trace(path,batch=2)
+            header,counts=comparison._spool(path,measured,measured['gameplay_trace']['sha256'],spool)
+            self.assertEqual(counts,{101:2,102:2})
+            rows=[json.loads(line) for line in (spool/'101').read_text().splitlines()]
+            pending=rows[1]['payload']['after']['state']
+            self.assertTrue(pending['pending_residual'][0])
+            self.assertNotIn('shed_skin_draws',pending)
+            self.assertNotIn('shed_skin_draws',header['state_layout'])
+            with self.assertRaisesRegex(ValueError,'legacy suspended state lacks saved Shed Skin draws'):
+                comparison.decode_state(pending,header['state_layout'])
+
     def test_actual_boundaries_semantics_hashchain_terminal_and_bounded_capture(self):
         with tempfile.TemporaryDirectory()as tmp:
             path=Path(tmp)/'trace';measured=write_trace(path,batch=2)
@@ -204,7 +246,7 @@ class GameplayReferenceTests(unittest.TestCase):
             secondary_draws=np.full((1,2),2,np.int32),sleep_talk_draws=np.full((1,2),3,np.int32))
         layout={k:dict(dtype=str(v.dtype),shape=list(v.shape[1:]))for k,v in before._asdict().items()}
         captured=dict(stream_id=101,request=2,before={'state':trace.state_packet(before,0)},
-            chance={k:v.tolist()for k,v in chance()._asdict().items()})
+            chance={k:v.tolist()for k,v in chance()._asdict().items() if v is not None})
         with tempfile.TemporaryDirectory()as tmp:
             control=comparison.ChanceControl(Path(tmp)/'native',comparison.original.LocalShowdownConfig())
             self.assertEqual(control.initialized(),[])
@@ -213,6 +255,20 @@ class GameplayReferenceTests(unittest.TestCase):
             control.audit.write_text(json.dumps({'kind':'UNRESOLVED','role':'NO_NEW_HOOK'})+'\n')
             self.assertEqual(control.end(),[{'kind':'UNRESOLVED','role':'NO_NEW_HOOK'}]);self.assertFalse(control.control.exists())
             self.assertIn('fidelity_bridge.mjs',Path(control.config.bridge_path).read_text())
+
+    def test_chance_control_preserves_historical_effect_width(self):
+        fixture = json.loads((Path(__file__).parent/'fixtures/state_schemas/pre_shed_skin_6caf071b.json').read_text())
+        raw = {k:v.tolist() for k,v in chance()._asdict().items() if v is not None and k != 'shed_skin'}
+        raw['effect'] = [[[0, 0, 0, 1], [15, 0, 3, 0]]]
+        captured = dict(stream_id=101, request=1, before={'state':fixture['packet']}, chance=raw)
+        with tempfile.TemporaryDirectory() as tmp:
+            control = comparison.ChanceControl(Path(tmp)/'native', comparison.original.LocalShowdownConfig())
+            tape = control.begin(captured, fixture['layout'])
+            self.assertEqual(tape['schema'], 'pokezero.gpu_chance_tape.v3')
+            self.assertEqual(tape['effect'], raw['effect'][0])
+            raw['effect'][0][0][3] = 2
+            with self.assertRaisesRegex(ValueError, 'actual original finite chance operands required'):
+                control.begin(captured, fixture['layout'])
 
     def test_incremental_original_backend_ingests_each_owner_delta_once_and_rejects_peer(self):
         calls=[]

@@ -390,7 +390,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     serve.add_argument("--host", default="0.0.0.0", help="Bind host (default 0.0.0.0).")
     serve.add_argument("--port", type=int, default=8600, help="Bind port (default 8600).")
     serve.add_argument("--device", default=None, help="Torch device (default: cuda if available, else cpu).")
-    serve.add_argument("--amp", choices=["bf16"], default=None, help="Run the served forward in bf16 autocast (GB200 tensor cores).")
+    serve.add_argument("--amp", choices=["bf16"], default=None, help="Run the served forward in bf16 autocast (GPU tensor cores).")
     serve.add_argument("--max-batch", type=int, default=64, help="Max requests coalesced into one batched forward (default 64).")
     serve.add_argument("--batch-window-ms", type=float, default=10.0, help="Dynamic-batching wait window in ms (default 10).")
     serve.set_defaults(func=_serve)
@@ -568,6 +568,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "distribution away from every existing checkpoint's. Default for a fresh train: "
             "OFF. With --initial-checkpoint the checkpoint's value wins and an explicitly "
             "disagreeing flag hard-fails."
+        ),
+    )
+    train.add_argument(
+        "--self-moves",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "V2 self_moves: our own Pokemon tokens carry their real movesets and exact PP in the move-belief "
+            "columns (zero on self tokens otherwise). Recorded in the model config (emitted only when on). "
+            "Default: OFF. A checkpoint's stored value wins; a disagreeing explicit flag hard-fails."
         ),
     )
     train.add_argument("--epochs", type=int, default=1, help="Number of training epochs.")
@@ -2101,6 +2111,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "validation."
         ),
     )
+    iterate.add_argument(
+        "--self-moves",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "V2 self_moves: our own Pokemon tokens carry their real movesets and exact PP in the move-belief "
+            "columns (zero on self tokens otherwise). Recorded in the model config (emitted only when on). "
+            "Default: OFF. A checkpoint's stored value wins; a disagreeing explicit flag hard-fails."
+        ),
+    )
     iterate.add_argument("--policy-id", default="entity-transformer-selfplay", help="Base policy id for generated checkpoints.")
     iterate.add_argument(
         "--category-oov-buckets",
@@ -2850,6 +2870,7 @@ _MASK_FLAG_FIELDS = (
         "investment_belief_narrowing",
     ),
     ("--item-belief-narrowing/--no-item-belief-narrowing", "item_belief_narrowing"),
+    ("--self-moves/--no-self-moves", "self_moves"),
 )
 
 
@@ -2872,6 +2893,8 @@ def _explicit_mask_requests(args: argparse.Namespace) -> dict[str, object]:
         requested["investment_belief_narrowing"] = bool(args.investment_belief_narrowing)
     if getattr(args, "item_belief_narrowing", None) is not None:
         requested["item_belief_narrowing"] = bool(args.item_belief_narrowing)
+    if getattr(args, "self_moves", None) is not None:
+        requested["self_moves"] = bool(args.self_moves)
     return requested
 
 
@@ -2943,7 +2966,8 @@ def _require_cache_masks_match_model_config(paths, model_config) -> None:
     Collection stamps the resolved masks into cache metadata (the mask-axis twin of the
     belief-provenance hash); a mismatch means the observations in the cache were encoded
     under different masks than this training run declares — never train through it.
-    Legacy caches and JSONL inputs record none and cannot be checked.
+    Legacy caches may omit mask metadata. A posterior-enabled model requires
+    an explicit declaration from each cache. JSONL inputs have no cache metadata.
     """
     expected = {
         "stats_block": model_config.stats_block_enabled,
@@ -2964,9 +2988,15 @@ def _require_cache_masks_match_model_config(paths, model_config) -> None:
         # getattr: a config without the item-certainty switch trained on candidate sets that
         # discarded the original item after a mutation (same strict latch as the pair above).
         "item_belief_narrowing": getattr(model_config, "item_belief_narrowing", False),
+        # getattr: a config without the V2 self_moves switch trained with zero self-token
+        # move/PP columns (same strict latch).
+        "self_moves": getattr(model_config, "self_moves", False),
+        "set_posterior_narrowing": getattr(model_config, "set_posterior_narrowing", False),
     }
     for cache_path, masks in cache_feature_masks_by_path(paths):
         if masks is None:
+            if expected["set_posterior_narrowing"]:
+                raise ValueError(f"training cache {cache_path} lacks the required set_posterior_narrowing declaration")
             continue
         # Caches collected before the investment channel record no field; they were
         # encoded with the column constant zero, i.e. tier2_investment=False.
@@ -2975,6 +3005,8 @@ def _require_cache_masks_match_model_config(paths, model_config) -> None:
             "feature_pack_last_move": True,
             "investment_belief_narrowing": False,
             "item_belief_narrowing": False,
+            "self_moves": False,
+            "set_posterior_narrowing": False,
             **masks,
         }
         if masks != expected:
@@ -3188,6 +3220,7 @@ def _train(args: argparse.Namespace) -> int:
             item_belief_narrowing=(
                 False if args.item_belief_narrowing is None else bool(args.item_belief_narrowing)
             ),
+            self_moves=bool(getattr(args, "self_moves", None)),
             reward_shaping=shaping_weights_json,
         )
         # Fresh train: --observation-schema SETS the stamped schema + widths (default
@@ -5902,6 +5935,7 @@ def _iterate(args: argparse.Namespace) -> int:
         item_belief_narrowing=(
             False if args.item_belief_narrowing is None else bool(args.item_belief_narrowing)
         ),
+        self_moves=bool(getattr(args, "self_moves", None)),
         reward_shaping=iterate_shaping_json,
         observation_schema_version=iterate_schema_version,
         categorical_feature_count=iterate_schema_spec.categorical_feature_count,

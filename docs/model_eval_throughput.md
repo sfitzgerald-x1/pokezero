@@ -9,8 +9,8 @@ for BOTH model scales, measures the MPS partial-final-batch recompile
 regression with real shapes, and validates the documented-but-unbuilt fix
 (pad-to-batch). Machine: Apple M5 Max laptop (CPU + MPS as the local GPU
 proxy); the cluster-GPU rerun is specced at the end and is a config change,
-not new code. UPDATE 2026-07-19: the cluster rerun HAS RUN (1x NVIDIA GB200,
-torch-reported name; owner-extended to bf16 + a 4-GPU replica-sharding leg)
+not new code. UPDATE 2026-07-19: the cluster rerun HAS RUN (one GPU;
+owner-extended to bf16 + a multi-GPU replica-sharding leg)
 — see "CUDA results" below.
 
 ## Checkpoints (fetched 2026-07-19, sha256-verified; `checkpoints/curated/MANIFEST.json`)
@@ -279,7 +279,7 @@ The open questions MPS cannot answer (each is answered under "CUDA
 results" below):
 
 1. **m50 fp16 tensor-core throughput.** MPS half-rate says nothing about
-   A100/H100/GB200 tensor cores; fp16/bf16 on CUDA is where the m50-at-search
+   datacenter-GPU tensor cores; fp16/bf16 on CUDA is where the m50-at-search
    economics could flip.
 2. **CUDA graph capture / `torch.compile` over the traced module** — MPS has
    no equivalent of CUDA graphs; small-batch launch overhead on CUDA is
@@ -309,7 +309,7 @@ Exact experiment (one job, <30 GPU-minutes):
   artifacts do not functionally require regeneration.)
 - **Image:** the standard training image already used by this repo's cluster
   jobs (it carries the matching torch); no new image work.
-- **Resource ask:** 1 GPU, 8 CPU, 32Gi, runAsJob with `ttlSecondsAfterFinished:
+- **Resource ask:** 1 GPU, runAsJob with `ttlSecondsAfterFinished:
   600` and deletion as the last workflow step (owner rule). Checkpoints are
   already on the mounted artifact store — no data movement.
 - **Job manifest:** lives in the private deploy repo next to the other
@@ -319,18 +319,17 @@ Exact experiment (one job, <30 GPU-minutes):
   libtorch and the findings doc showed TS==eager throughput on both CPU and
   MPS; expectation is the same on CUDA.
 
-## CUDA results (2026-07-19, 1x NVIDIA GB200)
+## CUDA results (2026-07-19, one GPU)
 
-One short batch job, ~8 min wall on a 4-GPU node (~32 GPU-min, inside the
-owner-extended ~45 GPU-min budget). Hardware as reported by torch 2.13.0
-(CUDA 13.0): 4x "NVIDIA GB200", compute capability sm_100, 184 GB each;
-CPU cells ran on the same node's arm64 CPU pinned to 8 torch threads
+One short batch job on a multi-GPU node, inside the owner-extended
+budget, with torch 2.13.0 (CUDA 13.0).
+CPU cells ran on the same node's CPU pinned to 8 torch threads
 (`OMP_NUM_THREADS=8` — the specced 8-vCPU worker shape). Methodology
 identical to the local grids: TorchScript traced in-process per
 (device, dtype), 3 warmups then >=1.5s / >=4 iterations, device-
 synchronized. Owner extension over the original spec: bf16 added to the
-dtype grid (the natural tensor-core dtype on this part), and a 4-GPU
-replica-sharding leg (4 independent bench processes pinned one-per-GPU —
+dtype grid (the natural tensor-core dtype on this part), and a multi-GPU
+replica-sharding leg (independent bench processes pinned one-per-GPU —
 replicas over sharding; NO tensor/model parallelism, which a 10-52M-param
 model does not need).
 
@@ -348,10 +347,10 @@ Two notes the run forced:
 - **fp32 cells are honest CUDA-core fp32**: torch's matmul TF32 default is
   off and the bench does not touch it. The fp32 rows are therefore the
   parity-clean ceiling the crate ships today; fp16/bf16 remain throughput
-  probes with no parity story (and sm_100 also carries fp8 tensor cores — a
+  probes with no parity story (and this GPU also carries fp8 tensor cores — a
   possible future probe, deliberately NOT built here).
 
-### emeta (10.18M, d=512, 3 layers) — evals/s (ms/batch), 1x GB200
+### emeta (10.18M, d=512, 3 layers) — evals/s (ms/batch), one GPU
 
 | device/dtype | batch 1 | batch 16 | batch 64 | batch 128 | batch 256 | batch 512 | batch 1024 |
 |---|---|---|---|---|---|---|---|
@@ -360,7 +359,7 @@ Two notes the run forced:
 | cuda/bf16 (ts, real bf16) | 728/s (1.4ms) | 10,730/s (1.5ms) | 42,999/s (1.5ms) | 51,971/s (2.5ms) | 56,084/s (4.6ms) | 58,399/s (8.8ms) | 60,084/s (17.0ms) |
 | cpu/fp32 (ts, 8 threads) | 107/s (9.3ms) | 156/s (102.7ms) | 152/s (421.9ms) | - | 147/s (1745.1ms) | - | - |
 
-### m50 (51.84M, d=1024, 4 layers) — evals/s (ms/batch), 1x GB200
+### m50 (51.84M, d=1024, 4 layers) — evals/s (ms/batch), one GPU
 
 | device/dtype | batch 1 | batch 16 | batch 64 | batch 128 | batch 256 | batch 512 | batch 1024 | batch 2048 |
 |---|---|---|---|---|---|---|---|---|
@@ -403,17 +402,17 @@ Reading the grids (answers to the four specced questions):
    is an MPS-only workaround. Do not port it to the CUDA path — on CUDA it
    is strictly counterproductive (full-batch compute for proportionally
    cheap partial forwards).**
-4. **The CPU-vs-GPU crossover collapses on the cluster.** The node's arm64
+4. **The CPU-vs-GPU crossover collapses on the cluster.** The node's
    cores at the 8-thread worker shape run emeta at ~147-156 evals/s and m50
    at ~32-35 — roughly 0.4x the M5 Max's CPU rates, so the laptop numbers
-   flattered the CPU option. One GB200 equals ~97 such emeta CPU workers in
+   flattered the CPU option. One GPU equals ~97 such emeta CPU workers in
    fp32 and ~369 in bf16 (m50: ~106 / ~749). emeta-search-on-CPU-workers
    survives only as scavenging of idle cores next to collectors, not as an
    alternative to a GPU slot.
 
-### 4-GPU replica-sharding leg (4 processes, one per GPU, knee batches)
+### Multi-GPU replica-sharding leg (one process per GPU, knee batches)
 
-| model | dtype | batch | per-GPU evals/s (min-max) | summed | vs 4x single-GPU |
+| model | dtype | batch | per-GPU evals/s (min-max) | summed | vs N x single-GPU |
 |---|---|---|---|---|---|
 | emeta | fp32 | 256 | 14,746-14,869 | 59,256 | 100.0% |
 | emeta | fp16 | 256 | 54,521-55,899 | 221,947 | 100.6% |
@@ -423,13 +422,13 @@ Reading the grids (answers to the four specced questions):
 | m50 | bf16 | 256 | 25,417-25,578 | 101,916 | 100.1% |
 
 Replica sharding scales essentially perfectly at saturating batches —
-within noise of 4x the single-GPU rate for BOTH models and all three
+within noise of N x the single-GPU rate for BOTH models and all three
 dtypes (the models are far too small to contend for anything but launch
 resources). Smaller batches show co-start jitter, not contention: at batch
-16-64 the four processes' aggregate lands at 89-95% of 4x single-GPU with
+16-64 the processes' aggregate lands at 89-95% of N x single-GPU with
 wide per-process spread (e.g. emeta fp16@64: 23.5k-44.4k/s per GPU) because
 cells overlap siblings' trace/compile phases — a benchmarking artifact of
-starting four processes simultaneously, gone by batch 256.
+starting the processes simultaneously, gone by batch 256.
 
 This is exactly the production shape for belief search: K worlds are
 independent searches, so each GPU serves a subset of worlds (the same
@@ -444,12 +443,12 @@ decision in ~1.1s on one node.
 
 | model | runtime | batch | evals/s (~sims/s) | s per 1024-sim decision | decisions/min |
 |---|---|---|---|---|---|
-| emeta | 1x GB200 fp32 | 64 | 13,804 | 0.074 | 809 |
-| emeta | 1x GB200 fp32 | 256 | 14,809 | 0.069 | 868 |
-| emeta | 1x GB200 bf16 | 256 | 56,084 | 0.018 | 3,286 |
-| m50 | 1x GB200 fp32 | 64 | 3,536 | 0.290 | 207 |
-| m50 | 1x GB200 fp32 | 256 | 3,605 | 0.284 | 211 |
-| m50 | 1x GB200 bf16 | 256 | 25,466 | 0.040 | 1,492 |
+| emeta | 1 GPU fp32 | 64 | 13,804 | 0.074 | 809 |
+| emeta | 1 GPU fp32 | 256 | 14,809 | 0.069 | 868 |
+| emeta | 1 GPU bf16 | 256 | 56,084 | 0.018 | 3,286 |
+| m50 | 1 GPU fp32 | 64 | 3,536 | 0.290 | 207 |
+| m50 | 1 GPU fp32 | 256 | 3,605 | 0.284 | 211 |
+| m50 | 1 GPU bf16 | 256 | 25,466 | 0.040 | 1,492 |
 | emeta | node CPU fp32 (8T) | 64 | 152 | 6.7 | 8.9 |
 | m50 | node CPU fp32 (8T) | 64 | 34 | 30.1 | 2.0 |
 
@@ -472,8 +471,8 @@ exponent; fp8 a future probe), m50-at-search stops costing "four emetas"
 and becomes "two" — a real shift, not a flip, and contingent on a parity
 story that does not exist today. What DID flip is the CPU option: on
 cluster cores emeta manages ~152 evals/s per 8-thread worker (97-369x
-under one GB200), so CPU-only emeta search is a scavenging play, not a
-plan. And the capstone-scale picture is now trivial: one 4-GPU node at
+under one GPU), so CPU-only emeta search is a scavenging play, not a
+plan. And the capstone-scale picture is now trivial: one multi-GPU node at
 plain fp32 sustains ~870 emeta or ~210 m50 1024-sim decisions/min per GPU
 with perfect replica scaling — the 200-seed paired FoulPlay read and any
 near-term capstone eval fit in minutes of wall-clock, for either model,
@@ -494,7 +493,7 @@ without sharding heroics.
   and the reproducibility cross-check (fp32 cells agree within ~1%).
 - `checkpoints/curated/bench-cuda-20260719/` (gitignored, local-only): the
   CUDA run's raw JSONs — per-checkpoint cuda + cpu grids with partial
-  studies, 4x per-GPU replica-leg JSONs and logs, `env.json` (torch/driver/
+  studies, per-GPU replica-leg JSONs and logs, `env.json` (torch/driver/
   device identification), and the full job log. This doc's CUDA tables
   render from them.
 - `scripts/bench_model_eval.py` (committed): the grid runner (+

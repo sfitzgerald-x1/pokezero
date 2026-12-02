@@ -1,4 +1,4 @@
-"""Selected Gen 3 self/target secondaries and Static, not full event coverage.
+"""Selected Gen 3 self/target secondaries and contact abilities, not full event coverage.
 
 The caller supplies one fixed [0,100) roll and the original Substitute-hit
 flag. Self effects survive Substitute damage and a target KO; target effects
@@ -35,9 +35,28 @@ EFFECTS = {
     "crunch": (20, m.NONE, True, False),
     "psychic": (10, m.NONE, True, False),
     "sacredfire": (50, m.BRN, False, False),
+    # Fidelity patch B: secondary {chance:30, volatileStatus:'flinch'} (data/moves.ts headbutt,
+    # needlearm; gen3 changes only Needle Arm's flags). The flinch path below, unchanged.
+    "headbutt": (30, m.NONE, False, True),
+    "needlearm": (30, m.NONE, False, True),
 }
 
-EXTRA_CHANCES = {"silverwind": 10, "ancientpower": 10, "mudshot": 100}
+EXTRA_CHANCES = {"silverwind": 10, "ancientpower": 10, "mudshot": 100,
+    # Fidelity patch B (apply_chance_effects): data/moves.ts secondary chances, no gen3-8 override.
+    "irontail": 30, "steelwing": 10, "meteormash": 20, "signalbeam": 10}
+
+# Fidelity patch B. secondary.boosts on the target (data/moves.ts irontail: def -1), secondary.self.boosts
+# on the user (steelwing: def +1; meteormash: atk +1, gen5's 100 BP/85% inherited), and secondary
+# volatileStatus confusion (signalbeam; Bug is a Physical type in Gen 3, data/mods/gen3/scripts.ts:5-13).
+# Stage order: atk def spa spd spe acc eva.
+TARGET_DROPS = {"irontail": [0, -1, 0, 0, 0, 0, 0]}
+SELF_BOOSTS = {"steelwing": [0, 1, 0, 0, 0, 0, 0], "meteormash": [1, 0, 0, 0, 0, 0, 0]}
+CONFUSION_MOVES = ("signalbeam",)
+# Fidelity tier D: the 1/3 contact-status abilities besides Static (data/mods/gen3/abilities.ts poisonpoint 135-144,
+# flamebody 21-30, overriding gen4's 3/10).
+CONTACT_STATUS = {"poisonpoint": m.PSN, "flamebody": m.BRN}
+# Effect Spore's sample(['slp', 'par', 'psn']) order (data/mods/gen3/abilities.ts effectspore 12-20).
+EFFECT_SPORE_STATUS = (m.SLP, m.PAR, m.PSN)
 
 
 class SecondaryTable(NamedTuple):
@@ -58,6 +77,14 @@ class SecondaryTable(NamedTuple):
     synchronize: jax.Array       # [A], deterministic reflection of fresh status
     rough_skin: jax.Array        # [A], Gen3 deterministic contact HP damage
     color_change: jax.Array      # [A], original Gen3 inherited DamagingHit
+    # Fidelity patch B (appended; every field above keeps its position and value).
+    target_drops: jax.Array      # [M,7], secondary.boosts on the target (Iron Tail)
+    self_boosts: jax.Array       # [M,7], secondary.self.boosts on the user (Steel Wing, Meteor Mash)
+    confusion: jax.Array         # [M], secondary volatileStatus confusion (Signal Beam)
+    own_tempo: jax.Array         # [A], onTryAddVolatile refuses confusion
+    # Fidelity tier D (appended): the other contact-status abilities (data/mods/gen3/abilities.ts).
+    contact_status: jax.Array    # [A], Poison Point psn / Flame Body brn at 1/3 (0: none; Static keeps `static`)
+    effect_spore: jax.Array      # [A], Effect Spore: 1/10, then slp/par/psn uniformly
 
 
 def from_metadata(metadata):
@@ -65,8 +92,11 @@ def from_metadata(metadata):
     rows = [EFFECTS.get(name, (EXTRA_CHANCES.get(name, 0), m.NONE, False, False)) for name in vocab["moves"]]
     flags = lambda names: jnp.asarray([name in names for name in vocab["abilities"]])
     immunity = np.zeros((len(vocab["abilities"]), 7), bool)
+    # Insomnia/Vital Spirit onSetStatus refuse slp (data/abilities.ts:2129-2135,
+    # 5283-5289; gen3 inherits them): sleep moves fail with -immune [from] ability.
     blocked = {"limber": (m.PAR,), "magmaarmor": (m.FRZ,),
-        "waterveil": (m.BRN,), "immunity": (m.PSN, m.TOX)}
+        "waterveil": (m.BRN,), "immunity": (m.PSN, m.TOX),
+        "insomnia": (m.SLP,), "vitalspirit": (m.SLP,)}
     for index, name in enumerate(vocab["abilities"]):
         for status in blocked.get(name, ()): immunity[index, status] = True
     move_rows = metadata.get('moves')
@@ -74,6 +104,7 @@ def from_metadata(metadata):
         raise ValueError('move metadata/vocabulary mismatch')
     contact = [bool(row and row.get('flags', {}).get('contact')) for row in move_rows] \
         if move_rows is not None else [False]*len(vocab['moves'])
+    stages = lambda chosen: jnp.asarray([chosen.get(name, [0]*7) for name in vocab['moves']], jnp.int32).reshape(len(vocab['moves']), 7)
     return SecondaryTable(jnp.asarray([row[0] for row in rows], jnp.int32),
         jnp.asarray([row[1] for row in rows], jnp.int32),
         jnp.asarray([row[2] for row in rows]), jnp.asarray([row[3] for row in rows]),
@@ -82,7 +113,11 @@ def from_metadata(metadata):
         jnp.asarray(contact), flags({'static'}),
         jnp.asarray([name == 'mudshot' for name in vocab['moves']]),
         jnp.asarray([name in {'silverwind', 'ancientpower'} for name in vocab['moves']]),
-        flags({'synchronize'}),flags({'roughskin'}),flags({'colorchange'}))
+        flags({'synchronize'}),flags({'roughskin'}),flags({'colorchange'}),
+        stages(TARGET_DROPS),stages(SELF_BOOSTS),
+        jnp.asarray([name in CONFUSION_MOVES for name in vocab['moves']]),flags({'owntempo'}),
+        jnp.asarray([CONTACT_STATUS.get(name, m.NONE) for name in vocab['abilities']], jnp.int32),
+        flags({'effectspore'}))
 
 
 def apply_color_change(state,side,move_type,table,*,eligible,_status_trace=None,_direct_hit_context=None,move=None,_device_public=None):
@@ -108,6 +143,23 @@ def apply_color_change(state,side,move_type,table,*,eligible,_status_trace=None,
         _status_trace=callbacks.finish(_status_trace,pending,state)
         return state,_status_trace
     return state
+
+
+def synchronize_reflects(state, source, afflicted, status, table, *, applied):
+    """(reflected status, [B] mask): after_status_event's Synchronize reflection of a fresh status onto its source.
+
+    For Pursuit's intercept reveal masks (apply_contact's _reveal_masks). These statements are after_status_event's own,
+    kept inline there (tests/test_gpu_engine_engine_item_callbacks.py certifies that function's AST against b8092a85);
+    tests/test_gpu_engine_fidelity_tier_d.py pins the two copies equal."""
+    rows=jnp.arange(state.hp.shape[0])
+    own,target=state.active[rows,source],state.active[rows,afflicted]
+    reflected=jnp.where(status==m.TOX,m.PSN,status)
+    reflects=(jnp.asarray(applied) & (source!=afflicted)
+        & table.synchronize[state.ability[rows,afflicted,target]]
+        & ((status==m.PAR)|(status==m.BRN)|(status==m.PSN)|(status==m.TOX))
+        & (state.hp[rows,source,own]>0) & (state.status[rows,source,own]==m.NONE)
+        & status_allowed(table,reflected,state.types[rows,source,own],state.ability[rows,source,own]))
+    return reflected,reflects
 
 
 def after_status_event(state, source, afflicted, status, table, *, applied, item_table=None, _status_trace=None, _device_public=None):
@@ -166,42 +218,91 @@ def after_status_event(state, source, afflicted, status, table, *, applied, item
 
 
 def apply_contact(state, side, move, roll, table, *, eligible, item_table=None, _status_trace=None,
-                  _rough_skin_context=None, _rough_skin_capture=None, _device_public=None):
-    """Gen3 Static and Rough Skin onDamagingHit, before Lum/recoil.
+                  _rough_skin_context=None, _rough_skin_capture=None, _device_public=None, sleep_roll=None,
+                  _reveal_masks=False, infatuation_table=None):
+    """Gen3 contact onDamagingHit abilities (Static, Poison Point, Flame Body, Effect Spore, Rough Skin), before Lum/recoil.
 
-    The existing uniform [0,60) auxiliary draw gives exactly 20/60 = 1/3.
-    It is shared with phazing only across mutually exclusive dispatched moves:
-    the pinned Gen3 Roar/Whirlwind have no contact flag. A source plan rejects
-    a table claiming both consumers for one move. Saved phazing draws already
-    survive interrupted turns. No percentile approximation or extra key draw.
+    The existing uniform [0,60) auxiliary draw (the attacker's phazing[s]) gives Static's, Poison Point's and Flame
+    Body's randomChance(1, 3) exactly as roll < 20 (data/mods/gen3/abilities.ts static, poisonpoint, flamebody).
+    Fidelity tier D: Effect Spore's randomChance(1, 10) is roll < 6 and its following sample(['slp', 'par', 'psn'])
+    is that list's [roll // 2]: 2/60 = 1/30 each, the exact joint law of the two calls (the sample runs only after
+    the chance passed). The roll is shared with phazing only across mutually exclusive dispatched moves: the pinned
+    Gen3 Roar/Whirlwind have no contact flag. A source plan rejects a table claiming both consumers for one move,
+    and one claiming a multi-hit contact move (one roll per action cannot serve one DamagingHit per hit; the Gen 3
+    pool's only multi-hit move, Bonemerang, is not contact). Saved phazing draws already survive interrupted turns.
+    No percentile approximation or extra key draw.
+
+    Each ability calls source.trySetStatus(status, holder): an attacker at 0 HP or already statused is untouched
+    (setStatus: a same status returns false, trySetStatus passes the existing one), then runStatusImmunity (Poison and
+    Steel against psn, Fire against brn; Gen 3 has no par type immunity) and the SetStatus event (Limber, Immunity,
+    Water Veil, Insomnia, Vital Spirit: ability_immunity; Sleep Clause Mod against a foe-made sleep while another
+    living member of the attacker's side sleeps from a foe, data/rulesets.ts sleepclausemod). The Effect Spore sleep's
+    slp onStart (data/mods/gen3/conditions.ts) rolls random(2, 6): `sleep_roll` is the attacker's effect[s][2]
+    (2 + draw), Yawn's residual column. A Yawn sleep of that side reads it again in the same step only if this sleep
+    was cured at once (a Lum Berry; the slept mon is that side's only active between its action and the residual, and a
+    still-asleep holder's yawn finds it statused): the cure discards the first value, so the step's law stays exact.
+    psn/brn/par print -status|ATTACKER|X|[from] ability: NAME|[of] HOLDER (data/conditions.ts), which reveals the
+    holder's ability; Gen 3's slp onStart prints a plain -status|ATTACKER|slp (no [from]), which reveals nothing.
 
     Caller excludes original Substitute damage (even if it broke), misses,
-    immunity, Protect and zero damage. A KO of the Static holder still triggers;
+    immunity, Protect and zero damage. A KO of the ability holder still triggers;
     a fainted attacking source cannot receive status. Shield Dust and Serene
-    Grace do not affect this ability event; Limber and existing status do.
+    Grace do not affect this ability event; the attacker's own Substitute does not either.
+
+    _reveal_masks (Pursuit's intercept, which runs without device hooks): also return the [B] masks of the public
+    ability reveals this event's lines make, (the holder's: a -status [from] ability [of] HOLDER or a Rough Skin -damage
+    line; the attacker's: Synchronize reflecting it), for the caller's device pass.
     """
+    if sleep_roll is None:
+        raise ValueError('sleep_roll required: the attacker\'s effect[s][2] (an Effect Spore sleep\'s 2+draw)')
+    from .effects import sleep_clause_blocked
     rows = jnp.arange(state.hp.shape[0]); foe = 1-side
     own, target = state.active[rows, side], state.active[rows, foe]
     ability = state.ability[rows, side, own]
-    proc = (jnp.asarray(eligible) & table.contact[move]
-        & table.static[state.ability[rows, foe, target]] & (jnp.asarray(roll) < 20)
+    holder = state.ability[rows, foe, target]
+    roll = jnp.asarray(roll)
+    attracted=jnp.zeros_like(jnp.asarray(eligible),dtype=jnp.bool_)
+    if infatuation_table is not None:
+        from . import infatuation
+        state,attracted=infatuation.apply(state,side,infatuation_table,
+            eligible=jnp.asarray(eligible) & table.contact[move]
+                & infatuation_table.cute_charm[holder] & (roll<20))
+        if _device_public is not None:device_public.reveal_ability(_device_public,state,foe,attracted)
+        if _status_trace is not None:
+            from . import engine_status_callbacks as callbacks
+            _status_trace=callbacks.unknown(_status_trace,attracted)
+    spore = table.effect_spore[holder]
+    status = jnp.where(table.static[holder], m.PAR, table.contact_status[holder])
+    status = jnp.where(spore, jnp.asarray(EFFECT_SPORE_STATUS, jnp.int32)[jnp.clip(roll // 2, 0, 2)], status)
+    rolled = jnp.where(spore, roll < 6, roll < 20) & (status != m.NONE)
+    proc = (jnp.asarray(eligible) & table.contact[move] & rolled
         & (state.hp[rows, side, own] > 0) & (state.status[rows, side, own] == m.NONE)
-        & ~table.ability_immunity[ability, m.PAR])
+        & status_allowed(table, status, state.types[rows, side, own], ability)
+        & ~((status == m.SLP) & sleep_clause_blocked(state, side)))
+    slept = proc & (status == m.SLP)
     if _status_trace is not None:
         from . import engine_status_callbacks as callbacks
         _status_trace=callbacks.unknown(_status_trace,proc)
     state=state._replace(
-        status=state.status.at[rows, side, own].set(jnp.where(proc, m.PAR, state.status[rows, side, own])),
+        status=state.status.at[rows, side, own].set(jnp.where(proc, status, state.status[rows, side, own])),
         status_counter=state.status_counter.at[rows, side, own].set(
-            jnp.where(proc, 0, state.status_counter[rows, side, own])))
+            jnp.where(proc, jnp.where(slept, 2 + jnp.asarray(sleep_roll, jnp.int32), 0),
+                state.status_counter[rows, side, own])),
+        sleep_skipped=state.sleep_skipped.at[rows, side, own].set(
+            jnp.where(slept, 0, state.sleep_skipped[rows, side, own])),
+        rest_origin=state.rest_origin.at[rows, side, own].set(
+            state.rest_origin[rows, side, own] & ~slept))
     if _device_public is not None:
-        device_public.reveal_ability(_device_public,state,foe,proc)
+        device_public.reveal_ability(_device_public,state,foe,proc & ~slept)
         device_public.observe(_device_public,state,proc)
+    if _reveal_masks:
+        holder_reveal=(proc & ~slept) | attracted
+        _,attacker_reveal=synchronize_reflects(state,foe,side,status,table,applied=proc)
     if _status_trace is not None:
-        state,_status_trace=after_status_event(state,foe,side,jnp.full(state.hp.shape[0],m.PAR),table,
+        state,_status_trace=after_status_event(state,foe,side,status,table,
             applied=proc,item_table=item_table,_status_trace=_status_trace,_device_public=_device_public)
     else:
-        state=after_status_event(state,foe,side,jnp.full(state.hp.shape[0],m.PAR),table,
+        state=after_status_event(state,foe,side,status,table,
             applied=proc,item_table=item_table,_device_public=_device_public)
     # Original Gen3 roughskin.onDamagingHit: Battle.damage floors and clamps
     # baseMaxhp/16 to at least one, capped by living source HP. No RNG draw.
@@ -218,6 +319,8 @@ def apply_contact(state, side, move, roll, table, *, eligible, item_table=None, 
     if _status_trace is not None:
         _status_trace=rough_callbacks.record(_status_trace,pending,state)
         return state,_status_trace
+    if _reveal_masks:
+        return state,holder_reveal | rough,attacker_reveal
     return state
 
 
@@ -293,3 +396,59 @@ def apply(state, side, move, roll, table, *, eligible, effective_weather=0, subs
                 _secondary_write,_secondary_status_context,table)
         return after_status_event(state,side,foe,status,table,applied=changes,item_table=item_table,_status_trace=_status_trace,_device_public=_device_public)
     return after_status_event(state,side,foe,status,table,applied=changes,item_table=item_table,_device_public=_device_public)
+
+
+def apply_chance_effects(state, side, move, roll, duration_roll, table, *, eligible, substitute_hit=False,
+                         _device_public=None):
+    """Fidelity patch B: Iron Tail, Steel Wing, Meteor Mash and Signal Beam's chance secondaries.
+
+    Called right after apply() (whose AST-pinned call is unchanged) with the same eligibility (a hit
+    that was not missed, protected or type-immune) and the same side's [0,100) roll: each of these
+    moves has ONE secondary entry, and secondaries() (sim/battle-actions.ts:1357-1373) rolls
+    random(100) once per entry, so the shared draw maps one to one. Serene Grace doubles the chance
+    (gen4 abilities.ts onModifyMove, inherited by Gen 3). No chance is drawn here: the confusion
+    duration reads the caller's duration roll, the attacker's draws[s][7] (2+d), which Signal Beam
+    never shares with a primary sleep or Encore. Headbutt and Needle Arm flinch through apply().
+
+    Target entries (Iron Tail's Def -1, Signal Beam's confusion) need a living target that is not
+    behind the Substitute this hit met (spreadMoveHit nulls that target before secondaries) and has
+    no Shield Dust (onModifySecondaries keeps only self entries). Iron Tail's drop goes through
+    boost(): capped at -6 (a no-op), Clear Body and White Smoke delete it with no line because the
+    effect carries secondaries (data/abilities.ts:513-531, 5434-5452); Hyper Cutter and Keen Eye
+    guard stats no row here lowers. Signal Beam's addVolatile('confusion') fails silently on an
+    already confused target (no onRestart) and on Own Tempo (onTryAddVolatile returns null; its onHit
+    -immune line needs a primary volatileStatus); otherwise it starts at random(2,6), 2..5
+    (data/conditions.ts:165-174).
+
+    Self entries (Steel Wing's Def +1, Meteor Mash's Atk +1) survive Shield Dust, the Substitute and a
+    target KO (selfDrops moves the user itself) and need only a living user; +6 is a no-op, and the
+    user's own Clear Body never blocks its own boost (source === target).
+
+    Returns the state and the [B] mask of attempted writes (for the lifecycle trace's refusal).
+    """
+    rows = jnp.arange(state.hp.shape[0]); foe = 1 - side
+    own, target = state.active[rows, side], state.active[rows, foe]
+    get = lambda value: value[rows, foe, target]
+    ability = get(state.ability)
+    chance = table.chance[move] * jnp.where(table.grace[state.ability[rows, side, own]], 2, 1)
+    trigger = jnp.asarray(eligible) & (jnp.asarray(roll) < chance)
+    proc = (trigger & (get(state.hp) > 0) & ~table.dust[ability]
+        & ~jnp.asarray(substitute_hit))
+    drop = table.target_drops[move]
+    dropped = proc & jnp.any(drop != 0, axis=1)
+    old = get(state.boosts)
+    lowered = jnp.clip(old + jnp.where(table.clear_body[ability][:, None] & (drop < 0), 0, drop), -6, 6)
+    raise_ = table.self_boosts[move]
+    raised = trigger & jnp.any(raise_ != 0, axis=1) & (state.hp[rows, side, own] > 0)
+    own_old = state.boosts[rows, side, own]
+    confusing = proc & table.confusion[move]
+    confused = confusing & ~table.own_tempo[ability] & (get(state.confusion_counter) == 0)
+    state = state._replace(
+        boosts=state.boosts.at[rows, foe, target].set(jnp.where(dropped[:, None], lowered, old))
+            .at[rows, side, own].set(jnp.where(raised[:, None], jnp.clip(own_old + raise_, -6, 6), own_old)),
+        confusion_counter=state.confusion_counter.at[rows, foe, target].set(
+            jnp.where(confused, 2 + jnp.asarray(duration_roll, jnp.int32), get(state.confusion_counter))))
+    attempted = dropped | raised | confusing
+    # Publish the stages (the confusion bag is public_move_state's, at the end of the move).
+    if _device_public is not None:device_public.observe(_device_public, state, attempted)
+    return state, attempted

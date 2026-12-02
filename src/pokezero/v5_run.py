@@ -5,11 +5,16 @@ module never draws teams, allocates a job, loads a legacy warm start, evaluates
 a holdout, or promotes an arm. Real execution needs Torch and the separately
 prepared original engine/JAX backend. Source readiness is not qualification.
 """
+from collections.abc import Sequence
+from bisect import bisect_left
 from dataclasses import asdict, dataclass, is_dataclass, replace
+from functools import cached_property
+from itertools import accumulate
 import hashlib
 import json
 import math
 from numbers import Real
+from operator import attrgetter
 import os
 import signal
 from pathlib import Path
@@ -25,7 +30,7 @@ from .v5_loss import V5LossConfig
 
 
 SCHEMA = 'pokezero.finite_run.v5'
-EVALUATION_INTERVAL_GAMES = 500_000
+LEGACY_EVALUATION_INTERVAL_GAMES = 500_000
 
 
 class MissingDependency(RuntimeError):pass
@@ -82,6 +87,64 @@ class Batch:
 
 
 @dataclass(frozen=True)
+class GameRange(Sequence):
+    """An ordered bank slice with the same identities as the literal smoke bank."""
+
+    run_id: str
+    first_ordinal: int
+    game_count: int
+    stream_start: int
+    identity_seed_start: int
+    team_start: int
+
+    def __post_init__(self):
+        if type(self.run_id) is not str or not self.run_id:
+            raise ValueError('game range needs the declared run ID')
+        for value in (self.first_ordinal, self.game_count, self.stream_start, self.identity_seed_start, self.team_start):
+            _seed(value)
+        if (self.game_count == 0 or not 0 < self.stream_start <= self.stream_start + self.game_count - 1 < 2**31
+                or self.team_start + 2 * self.game_count > 2**31
+                or self.identity_seed_start + self.game_count > 2**32):
+            raise ValueError('game range exceeds the constructor or identity integer bounds')
+
+    def __len__(self):
+        return self.game_count
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return tuple(self[i] for i in range(*index.indices(self.game_count)))
+        if index < 0:
+            index += self.game_count
+        if not 0 <= index < self.game_count:
+            raise IndexError(index)
+        team = self.team_start + 2 * index
+        return Game(self.stream_start + index, f'{self.run_id}-{self.first_ordinal + index:05d}',
+                    self.identity_seed_start + index, (team, team + 1))
+
+
+@dataclass(frozen=True)
+class CampaignBatch:
+    games: GameRange
+    constructor_seed: int
+    sampling_seed: int
+    gender_seed: int
+    gender_domain: int
+    gender_root_start: int
+
+    def __post_init__(self):
+        if type(self.games) is not GameRange:
+            raise ValueError('campaign batch must use a game range')
+        for seed in (self.constructor_seed, self.sampling_seed, self.gender_seed, self.gender_domain, self.gender_root_start):
+            _seed(seed)
+        if self.gender_root_start + len(self.games) > 2**32:
+            raise ValueError('gender root range exceeds uint32')
+
+    @property
+    def gender_root_ids(self):
+        return range(self.gender_root_start, self.gender_root_start + len(self.games))
+
+
+@dataclass(frozen=True)
 class Snapshot:
     iteration:int
     checkpoint:str
@@ -101,14 +164,34 @@ class Snapshot:
 
 @dataclass(frozen=True)
 class EvaluationProtocol:
-    """Explicit external panel recipe; never a qualification or launch decision."""
-    protocol_sha256:str
+    """Frozen cadence and execution mode for a declared evaluation protocol."""
 
-    def __post_init__(self):c._binding(self.protocol_sha256)
+    protocol_sha256: str
+    interval_games: int = LEGACY_EVALUATION_INTERVAL_GAMES
+    execution: str = 'legacy'
+    route_declaration_sha256: str | None = None
+
+    def __post_init__(self):
+        c._binding(self.protocol_sha256)
+        if type(self.interval_games) is not int or self.interval_games <= 0:
+            raise ValueError('positive declared evaluation interval required')
+        if self.execution not in ('legacy', 'deferred'):
+            raise ValueError('unknown evaluation execution mode')
+        if self.route_declaration_sha256 is not None:
+            c._binding(self.route_declaration_sha256)
+            if not self.deferred:
+                raise ValueError('S0 route stop requires deferred evaluation')
+
+    @property
+    def deferred(self):
+        return self.execution == 'deferred'
 
     def metadata(self):
-        return dict(protocol_sha256=self.protocol_sha256,interval_games=EVALUATION_INTERVAL_GAMES,
-            progress='DECLARED_GAME_ORDINAL',attempts='RESUME_NOT_ATTEMPTED_NO_CELL_REPLAY')
+        value = dict(protocol_sha256=self.protocol_sha256, interval_games=self.interval_games,
+                     progress='DECLARED_GAME_ORDINAL', attempts='RESUME_NOT_ATTEMPTED_NO_CELL_REPLAY')
+        if self.deferred:
+            value.update(execution='deferred', route_declaration_sha256=self.route_declaration_sha256)
+        return value
 
 
 @dataclass(frozen=True)
@@ -230,16 +313,27 @@ class EvaluationOutcome:
             raise ValueError('evaluation UNKNOWN requires a reason')
 
 
-def evaluation_milestones(iteration_game_counts):
-    """Every fixed 500k boundary must be an exact declared iteration end."""
+def manifest_iteration_game_counts(manifest):
+    """Count a bound declaration's rounds without expanding its campaign ranges."""
+    def batch_size(batch):
+        games = batch['games']
+        return len(GameRange(**games)) if type(games) is dict else len(games)
+
+    return (sum(batch_size(batch) for batch in iteration) for iteration in manifest['iterations'])
+
+
+def evaluation_milestones(iteration_game_counts, interval_games):
+    """Map zero-based iteration ends to their exact declared game milestones."""
+    if type(interval_games) is not int or interval_games <= 0:
+        raise ValueError('positive declared evaluation interval required')
     counts=tuple(iteration_game_counts)
     if not counts or any(type(count) is not int or count<=0 for count in counts):
         raise ValueError('positive declared iteration game counts required')
     total=0;milestones={}
     for iteration,count in enumerate(counts):
         end=total+count
-        boundary=(total//EVALUATION_INTERVAL_GAMES+1)*EVALUATION_INTERVAL_GAMES
-        if boundary<end:raise ValueError('declared iteration crosses an exact500k evaluation checkpoint')
+        boundary=(total//interval_games+1)*interval_games
+        if boundary<end:raise ValueError('declared iteration crosses a declared evaluation milestone')
         if boundary==end:milestones[iteration]=end
         total=end
     return milestones
@@ -268,7 +362,7 @@ class Plan:
     model:V5ModelConfig
     loss:V5LossConfig
     train:training.TrainConfig
-    iterations:tuple[tuple[Batch,...],...]
+    iterations:tuple[tuple[Batch|CampaignBatch,...],...]
     pool_sha256:str
     selection_seed:int
     historical_fraction:float
@@ -278,8 +372,19 @@ class Plan:
     checkpoint_updates:int=32
     discount:float=1.0
     evaluation:EvaluationProtocol|None=None
+    # V2 self_moves: the run's actors encode (and train on) own moves and PP on their self tokens. V5ModelConfig is
+    # source-pinned, so the declaration lives here: the manifest records it only when on (an off plan's declaration,
+    # resume and identity are byte-identical), and every collector, export and actor load of the run follows it.
+    self_moves:bool=False
+    historical_anchor_slots:int=0
+    train_both_seats:bool=False
 
     def __post_init__(self):
+        if type(self.self_moves) is not bool:raise ValueError('explicit bool self_moves required')
+        if type(self.train_both_seats) is not bool:raise ValueError('explicit bool train_both_seats required')
+        if (type(self.historical_anchor_slots) is not int or self.historical_anchor_slots not in (0,8)
+                or self.historical_anchor_slots and self.historical_window!=32):
+            raise ValueError('log-spaced history reserves eight of 32 opponent slots')
         object.__setattr__(self,'iterations',tuple(tuple(x) for x in self.iterations))
         _seed(self.selection_seed);c._binding(self.pool_sha256)
         if isinstance(self.discount,bool) or not isinstance(self.discount,Real) or not math.isfinite(self.discount) or not 0<=self.discount<=1:
@@ -288,7 +393,7 @@ class Plan:
         if (type(self.run_id) is not str or not self.run_id or type(self.model) is not V5ModelConfig
                 or type(self.loss) is not V5LossConfig or type(self.train) is not training.TrainConfig
                 or self.loss.arm!=self.model.arm or type(self.watchdog) is not Watchdog
-                or not self.iterations or any(not x or any(type(b) is not Batch for b in x) for x in self.iterations)):
+                or not self.iterations or any(not x or any(type(b) not in (Batch, CampaignBatch) for b in x) for x in self.iterations)):
             raise ValueError('explicit same-arm scratch model/loss/trainer and finite declaration required')
         if (self.model.width,self.model.layers,self.model.attention_heads,self.model.expert_width,self.model.value_hidden,self.model.value_bins)!=(512,3,8,512,(512,512),101):
             raise ValueError('initial Phase C512x3/three512-role-expert architecture required')
@@ -302,16 +407,49 @@ class Plan:
                 or not math.isfinite(self.historical_fraction) or not 0<=self.historical_fraction<=1
                 or (self.model.arm=='A')!=(self.historical_fraction==0)):
             raise ValueError('declared A selfplay or treatment historical mixture/window required')
-        games=self.games
-        if (len({g.stream_id for g in games})!=len(games) or len({g.battle_id for g in games})!=len(games)
-                or len({t for g in games for t in g.team_indices})!=2*len(games)):
-            raise ValueError('one fixed ordered bank, no reused roots/teams required')
+        if self.compact:
+            ordinal = stream_end = team_end = 0
+            for iteration in self.iterations:
+                for batch in iteration:
+                    if type(batch) is not CampaignBatch:
+                        raise ValueError('campaign declarations require ranges in every batch')
+                    games = batch.games
+                    if (games.run_id != self.run_id or games.first_ordinal != ordinal
+                            or games.stream_start < stream_end or games.team_start < team_end):
+                        raise ValueError('campaign ranges must be ordered and cannot reuse roots or teams')
+                    ordinal += len(games)
+                    stream_end = games.stream_start + len(games)
+                    team_end = games.team_start + 2 * len(games)
+        else:
+            if any(type(batch) is not Batch for iteration in self.iterations for batch in iteration):
+                raise ValueError('literal declarations require literal batches throughout')
+            games=self.games
+            if (len({g.stream_id for g in games})!=len(games) or len({g.battle_id for g in games})!=len(games)
+                    or len({t for g in games for t in g.team_indices})!=2*len(games)):
+                raise ValueError('one fixed ordered bank, no reused roots/teams required')
         if self.evaluation is not None:
             if type(self.evaluation) is not EvaluationProtocol:raise ValueError('typed evaluation protocol required')
-            evaluation_milestones(sum(len(b.games) for b in batches) for batches in self.iterations)
+            self.evaluation_milestones()
+
+    def evaluation_milestones(self):
+        if self.evaluation is None:
+            return {}
+        counts = (sum(len(batch.games) for batch in batches) for batches in self.iterations)
+        return evaluation_milestones(counts, self.evaluation.interval_games)
 
     @property
-    def games(self):return tuple(g for iteration in self.iterations for batch in iteration for g in batch.games)
+    def compact(self):
+        return type(self.iterations[0][0]) is CampaignBatch
+
+    @cached_property
+    def game_offsets(self):
+        return tuple(accumulate((sum(len(batch.games) for batch in iteration) for iteration in self.iterations), initial=0))
+
+    @property
+    def games(self):
+        if self.compact:
+            raise ValueError('campaign games are available one batch at a time')
+        return tuple(g for iteration in self.iterations for batch in iteration for g in batch.games)
 
     def manifest(self):
         value=dict(schema=SCHEMA,run_id=self.run_id,model=self.model.metadata(),loss=self.loss.metadata(),
@@ -322,6 +460,13 @@ class Plan:
             initial_history='EMPTY_POOL_EXPLICIT_SELFPLAY',actor='RAW_POLICY',
             game_seed_scope='TRAJECTORY_IDENTITY_ONLY_BATCH_CONSTRUCTOR_AND_SAMPLING_SEEDS_DRIVE_RNG',scientific_qualification=False)
         if self.evaluation is not None:value['evaluation']=self.evaluation.metadata()
+        if self.self_moves:value['self_moves']=True
+        if self.train_both_seats:value['train_both_seats']=True
+        if self.historical_anchor_slots:
+            rule = ('UNIFORM_24_RECENT_8_EXACT_LOG_AGE_SLOTS_ELSE_CURRENT_AFTER_WARMUP'
+                    if self.compact else 'UNIFORM_24_RECENT_8_LOG_AGE_PAST_SNAPSHOTS_NO_OUTCOME_ADAPTATION')
+            value.update(historical_anchor_slots=self.historical_anchor_slots,
+                         opponent_rule=rule)
         return value
 
 
@@ -354,6 +499,9 @@ class Store:
                 raise ValueError('original ordered run journal changed')
             event['sha256']=digest;self.events.append(event);previous=digest
         if not self.events:self.emit('RUN_STARTED',declaration_sha256=_sha(json.loads(declaration.read_bytes())))
+        if (self.events[0]['kind']!='RUN_STARTED'
+                or self.events[0]['payload'].get('declaration_sha256')!=_sha(json.loads(declaration.read_bytes()))):
+            raise ValueError('RUN_STARTED original declaration binding differs')
 
     def emit(self,kind,**payload):
         with self._journal_lock:return self._emit(kind,**payload)
@@ -385,31 +533,69 @@ class Store:
         self.emit(kind,**value);return value
 
     def checkpoint(self,runtime,*,iteration):
+        if type(runtime.self_moves) is not bool or runtime.self_moves!=self.plan.self_moves:
+            raise ValueError('checkpoint runtime self_moves differs from the plan')
         relative=f'artifacts/train-{iteration}-{uuid.uuid4().hex}.pt';path=self.path/relative;path.parent.mkdir(exist_ok=True)
         receipt=training.save_checkpoint(path,runtime);path.chmod(0o444)
-        value=dict(iteration=iteration,path=relative,sha256=receipt['sha256'],steps=runtime.steps,rows=runtime.rows)
+        value=dict(iteration=iteration,path=relative,sha256=receipt['sha256'],steps=runtime.steps,rows=runtime.rows,
+            **(dict(encoding_receipt=receipt['encoding_receipt']) if 'encoding_receipt' in receipt else {}))
         self.emit('CHECKPOINT',**value);return value
+
+    def checkpoint_provenance(self,checkpoint):
+        from .checkpoint_self_moves import run_checkpoint
+        _,actual,proof=run_checkpoint(self.path,checkpoint['path'],checkpoint['sha256'],iteration=checkpoint['iteration'])
+        if actual!=self.plan.self_moves:raise ValueError('checkpoint self_moves differs from the plan')
+        return proof
 
     def snapshot(self,checkpoint,*,iteration):
         from gpu_engine import v5_model
         path=self.resolve(checkpoint['path'],checkpoint['sha256'])
         relative=f'artifacts/actor-{iteration}-{uuid.uuid4().hex}.npz'
-        metadata=v5_model.export(path,self.path/relative,expected_checkpoint_sha256=checkpoint['sha256'],enable_v5=True)
+        metadata=v5_model.export(path,self.path/relative,expected_checkpoint_sha256=checkpoint['sha256'],enable_v5=True,
+            self_moves=self.plan.self_moves,off_provenance=self.checkpoint_provenance(checkpoint))
+        if self.plan.evaluation is not None and self.plan.evaluation.deferred:
+            from .v5_deferred_evaluation import sync_actor
+            sync_actor(self.path / relative)
         (self.path/relative).chmod(0o444)
         value=Snapshot(iteration=iteration,checkpoint=checkpoint['path'],checkpoint_sha256=checkpoint['sha256'],
             archive=relative,archive_sha256=metadata['weights_archive_sha256'],model_sha256=_sha(self.plan.model.metadata()))
         self.emit('SNAPSHOT',**asdict(value));return value
 
 
-def assignment(plan,game,ordinal,current,past):
+def opponent_history(plan,current,past,*,warmup_floor=None):
+    """Select the same bounded bank for construction, assignment and retention."""
+    slots=getattr(plan,'historical_anchor_slots',0)
+    compact = getattr(plan, 'compact', False)
+    if not slots and not compact:return tuple(past[-plan.historical_window:])
+    recent_count=plan.historical_window-slots
+    if compact:
+        floor = 0 if warmup_floor is None else warmup_floor
+        start = bisect_left(past, floor, key=attrgetter('iteration'))
+        recent = max(start, len(past) - recent_count)
+        anchors = []
+        for slot in range(slots, 0, -1):
+            target = current.iteration - plan.historical_window * 2**slot
+            index = bisect_left(past, target, lo=start, hi=recent, key=attrgetter('iteration'))
+            anchors.append(past[index] if index < recent and past[index].iteration == target else None)
+        return (*anchors, *past[recent:])
+    older=list(past[:-recent_count]);chosen=[]
+    for slot in range(1,min(slots,len(older))+1):
+        target=current.iteration-plan.historical_window*(2**slot)
+        index=min(range(len(older)),key=lambda i:(abs(older[i].iteration-target),older[i].iteration))
+        chosen.append(older.pop(index))
+    return (*sorted(chosen,key=lambda item:item.iteration),*past[-recent_count:])
+
+
+def assignment(plan,game,ordinal,current,past,*,history=None):
     """Stateless declared-seed selection, independent of outcomes and compaction."""
     digest=hashlib.sha256(_json([plan.selection_seed,game.stream_id,ordinal]).encode()).digest()
     draw=int.from_bytes(digest[:8],'big')/2**64
-    history=tuple(past[-plan.historical_window:])
+    if history is None:history=opponent_history(plan,current,past)
     use=plan.model.arm!='A' and bool(history) and draw<plan.historical_fraction
-    opponent=history[int.from_bytes(digest[8:16],'big')%len(history)] if use else current
+    selected=history[int.from_bytes(digest[8:16],'big')%len(history)] if use else None
+    opponent=selected if selected is not None else current
     return dict(stream_id=game.stream_id,learner_side=ordinal%2,opponent=opponent,
-        opponent_kind='HISTORICAL' if use else 'SELFPLAY',selection_digest=digest.hex())
+        opponent_kind='HISTORICAL' if selected is not None else 'SELFPLAY',selection_digest=digest.hex())
 
 
 def require_treatment_ready(plan,backend):
@@ -439,13 +625,12 @@ def learning_rate_window(plan,iteration):
     """Progress uses every DECLARED game ordinal, never accepted/cache rows."""
     if type(plan) is not Plan or type(iteration) is not int or not 0<=iteration<len(plan.iterations):
         raise ValueError('original declared iteration required for schedule window')
-    counts=[sum(len(batch.games) for batch in batches) for batches in plan.iterations]
-    start=sum(counts[:iteration])
-    return training.DeclaredGameWindow(start,start+counts[iteration],sum(counts))
+    offsets = plan.game_offsets
+    return training.DeclaredGameWindow(offsets[iteration], offsets[iteration + 1], offsets[-1])
 
 
 def _evaluation_binding(store,snapshot):
-    milestones=evaluation_milestones(sum(len(b.games) for b in batches) for batches in store.plan.iterations)
+    milestones=store.plan.evaluation_milestones()
     if snapshot.iteration not in milestones:raise ValueError('evaluation requires exact declared milestone snapshot')
     return dict(iteration=snapshot.iteration,declared_games=milestones[snapshot.iteration],
         declaration_sha256=_sha(json.loads((store.path/'declaration.json').read_bytes())),
@@ -475,7 +660,7 @@ def _checked_evaluation_start(store,event):
     if len(checkpoints)!=1:raise ValueError('evaluation snapshot requires original prior checkpoint')
     if store.matching('RUN_STARTED')!=[dict(declaration_sha256=binding['declaration_sha256'])]:
         raise ValueError('original accepted evaluation run declaration required')
-    milestones=evaluation_milestones(sum(len(b.games) for b in batches) for batches in store.plan.iterations)
+    milestones=store.plan.evaluation_milestones()
     for earlier in (i for i in milestones if i<iteration):
         if not any(e['kind'] in ('EVALUATION_RESULT','EVALUATION_UNKNOWN','EVALUATION_DISPATCHED') and e['payload'].get('iteration')==earlier for e in prior):
             raise ValueError('evaluation milestone order differs')
@@ -500,7 +685,7 @@ def _evaluation_history(store):
     declaration_sha256=_sha(json.loads((store.path/'declaration.json').read_bytes()))
     if store.matching('RUN_STARTED')!=[dict(declaration_sha256=declaration_sha256)]:
         raise ValueError('original accepted run declaration binding required')
-    milestones=evaluation_milestones(sum(len(b.games) for b in batches) for batches in store.plan.iterations)
+    milestones=store.plan.evaluation_milestones()
     starts={};closed={};published={};completed={};dispatched=set()
     for event in store.events:
         if event['kind']=='SNAPSHOT':
@@ -650,12 +835,18 @@ def _run(plan,path,*,backend,resume=False,enable_v5=False,evaluation_hook=None,m
     if type(iteration_policy_lag)is not int or iteration_policy_lag not in (0,1):
         raise ValueError('explicit zero or one iteration policy lag required')
     if enable_v5 is not True or type(plan) is not Plan:raise ValueError('explicit v5 finite run enablement required')
-    milestones={}
-    if plan.evaluation is not None:
-        if type(plan.evaluation) is not EvaluationProtocol or not callable(evaluation_hook):
-            raise ValueError('explicit declared evaluation protocol and callable hook required')
-        milestones=evaluation_milestones(sum(len(b.games) for b in batches) for batches in plan.iterations)
-    elif evaluation_hook is not None:raise ValueError('evaluation hook requires opted-in immutable declaration')
+    if plan.compact:
+        raise ValueError('campaign game ranges require the fused V2 runner')
+    if plan.train_both_seats:
+        raise ValueError('both-seat collection requires the fused V2 runner')
+    milestones = plan.evaluation_milestones()
+    deferred = plan.evaluation is not None and plan.evaluation.deferred
+    if deferred and iteration_policy_lag:
+        raise ValueError('deferred route checks require collection to start after its iteration boundary')
+    if not deferred and plan.evaluation is not None and not callable(evaluation_hook):
+        raise ValueError('legacy declaration requires the original evaluation hook')
+    if plan.evaluation is None and evaluation_hook is not None:
+        raise ValueError('evaluation hook requires opted-in immutable declaration')
     require_treatment_ready(plan,backend)
     backend.check_plan(plan)
     store=Store(path,plan,resume=resume)
@@ -673,7 +864,15 @@ def _run(plan,path,*,backend,resume=False,enable_v5=False,evaluation_hook=None,m
             store.emit('RUNTIME_PHASE',scope=scope,wall_seconds=time.perf_counter()-clock,status=status,
                 **(dict(iteration=timing_iteration)if iteration_policy_lag else{}),
                 timing_scope='host wall inclusive of original operation and its data I/O; not pure GPU compute')
-    if plan.evaluation is not None:_evaluation_history(store)
+    if deferred:
+        from .v5_deferred_evaluation import (
+            MilestoneDispatch, retain_full_checkpoints, retained_full_checkpoints, sync_directory,
+        )
+        dispatch = MilestoneDispatch(store.path, plan.evaluation, milestones,
+            store.matching('RUN_STARTED')[0]['declaration_sha256'],
+            report_observer_error=lambda reason: store.emit('EVALUATION_STOP_READ_ERROR', reason=reason))
+    elif plan.evaluation is not None:
+        _evaluation_history(store)
     checkpoints=store.matching('CHECKPOINT')
     if checkpoints:
         checkpoint=checkpoints[-1];verified=store.resolve(checkpoint['path'],checkpoint['sha256'])
@@ -685,14 +884,19 @@ def _run(plan,path,*,backend,resume=False,enable_v5=False,evaluation_hook=None,m
             options=(dict(expected_learning_rate_window=learning_rate_window(plan,checkpoint['iteration']))
                 if scheduled and checkpoint['iteration']>=0 else {})
             runtime=measured('TRAINER_RESUME',training.load_checkpoint,snapshot,enable_v5=True,expected_model_config=plan.model,
-                expected_loss_config=plan.loss,expected_train_config=plan.train,**options)
+                expected_loss_config=plan.loss,expected_train_config=plan.train,expected_self_moves=plan.self_moves,
+                off_provenance=store.checkpoint_provenance(checkpoint),expected_checkpoint_sha256=checkpoint['sha256'],**options)
     else:
-        runtime=measured('TRAINER_CREATE_COLD',training.create,plan.model,plan.loss,plan.train,enable_v5=True)
+        runtime=measured('TRAINER_CREATE_COLD',training.create,plan.model,plan.loss,plan.train,enable_v5=True,
+            self_moves=plan.self_moves)
         checkpoint=measured('CHECKPOINT_WRITE',store.checkpoint,runtime,iteration=-1)
     snapshots=[Snapshot(**value) for value in store.matching('SNAPSHOT')]
     if not snapshots:snapshots=[measured('ACTOR_EXPORT',store.snapshot,checkpoint,iteration=-1)]
+    if deferred:
+        kept_checkpoints = retained_full_checkpoints(checkpoints, milestones)
     for snapshot in snapshots:
-        store.resolve(snapshot['checkpoint'],snapshot['checkpoint_sha256'])
+        if not deferred or snapshot.checkpoint in kept_checkpoints or snapshot.iteration == -1:
+            store.resolve(snapshot.checkpoint, snapshot.checkpoint_sha256)
         store.resolve(snapshot['archive'],snapshot['archive_sha256'])
         if snapshot['model_sha256']!=_sha(plan.model.metadata()):raise ValueError('historical model namespace differs')
     if getattr(backend,'deferred_game_starts',False):backend.recover_game_ends(store)
@@ -720,6 +924,7 @@ def _run(plan,path,*,backend,resume=False,enable_v5=False,evaluation_hook=None,m
     cancel=threading.Event()
     def collect_iteration(iteration,current,past):
         batches=plan.iterations[iteration]
+        history=opponent_history(plan,current,past)
         progress=Progress(plan.watchdog)
         original_check=progress.check
         def check():
@@ -753,7 +958,7 @@ def _run(plan,path,*,backend,resume=False,enable_v5=False,evaluation_hook=None,m
                 return dict(status='STOPPED',reason='CACHE: '+str(error),statuses=statuses)
             remaining=[g.stream_id for g in plan.games if statuses[g.stream_id]=='NOT_ATTEMPTED']
             if [g.stream_id for g in batch.games]!=remaining[:len(batch.games)]:raise ValueError('next fixed not-attempted prefix required')
-            assignments=tuple(assignment(plan,g,ordinal[g.stream_id],current,past) for g in batch.games)
+            assignments=tuple(assignment(plan,g,ordinal[g.stream_id],current,past,history=history) for g in batch.games)
             try:
                 if iteration_policy_lag:progress.check()
                 prepared_batch=backend.prepare_batch(plan,batch,current,assignments,store)
@@ -809,10 +1014,11 @@ def _run(plan,path,*,backend,resume=False,enable_v5=False,evaluation_hook=None,m
             if not recorded:
                 # An authorized transition can retain an old iteration-zero
                 # prefix only when its exact assignments already match.
+                history=opponent_history(plan,current,past)
                 for started in store.matching('BATCH_STARTED',iteration=iteration):
                     for actual in started['assignments']:
                         game=next(g for g in plan.games if g.stream_id==actual['stream_id'])
-                        expected=json.loads(_json(assignment(plan,game,ordinal[game.stream_id],current,past)))
+                        expected=json.loads(_json(assignment(plan,game,ordinal[game.stream_id],current,past,history=history)))
                         if actual!=expected:raise ValueError('existing collector prefix used a different acting policy')
                 store.emit('ITERATION_ACTOR_BINDING',**binding)
         return current,past
@@ -820,11 +1026,27 @@ def _run(plan,path,*,backend,resume=False,enable_v5=False,evaluation_hook=None,m
     from concurrent.futures import ThreadPoolExecutor
     executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='v5-collect-next')if iteration_policy_lag else None
     prefetched={}
+    if deferred and resume:
+        # Repair the hand-off if the trainer died after committing a round.
+        committed = {row['iteration'] for row in store.matching('ITERATION_COMPLETE')}
+        for snapshot in snapshots:
+            if (snapshot.iteration in committed and snapshot.iteration in milestones
+                    and dispatch.request_missing(snapshot)):
+                dispatch.publish_committed(snapshot, report_error=lambda problem: store.emit(
+                    'EVALUATION_REQUEST_ERROR', iteration=snapshot.iteration, reason=problem))
+        retain_full_checkpoints(store.path, checkpoints, milestones)
     try:
         for iteration,batches in enumerate(plan.iterations):
             timing_iteration=iteration
             if store.matching('ITERATION_COMPLETE',iteration=iteration):continue
+            if (deferred and (stop := dispatch.stop_at_boundary(iteration)) is not None
+                    and not store.matching('BATCH_STARTED', iteration=iteration)):
+                store.emit('STOP', iteration=iteration, reason='S0_TRANSFER_FAIL', stop_request=stop)
+                return dict(status='STOPPED', reason='S0_TRANSFER_FAIL', stop_request=stop,
+                            statuses=statuses, steps=runtime.steps, rows=runtime.rows,
+                            scientific_qualification=False)
             current,past=actors(iteration)
+            new_checkpoints = [checkpoint] if deferred else []
             collection=prefetched.pop(iteration,None)
             if collection is None:collection=collect_iteration(iteration,current,past)
             if collection['status']!='COLLECTION_COMPLETE':return collection
@@ -860,6 +1082,8 @@ def _run(plan,path,*,backend,resume=False,enable_v5=False,evaluation_hook=None,m
                     store.emit('TRAIN_PROGRESS',iteration=iteration,steps=runtime.steps,rows=runtime.rows,
                         updates=_journal_diagnostics(report.get('updates',[])))
                     checkpoint=measured('CHECKPOINT_WRITE',store.checkpoint,runtime,iteration=iteration)
+                    if deferred:
+                        new_checkpoints.append(checkpoint)
                     if report['complete']:break
                 current=measured('ACTOR_EXPORT',store.snapshot,checkpoint,iteration=iteration);snapshots.append(current)
             published=Snapshot(**existing[0]) if existing else current
@@ -870,15 +1094,24 @@ def _run(plan,path,*,backend,resume=False,enable_v5=False,evaluation_hook=None,m
                     store.emit('POLICY_LAG_WINDOW_COMPLETE',training_iteration=iteration,collection_iteration=iteration+1,
                         wall_seconds=time.time()-window['time'],original_start_epoch=window['time'],
                         includes_interruption=resume,scope='one full next collection plus five-epoch prior training/checkpoint/export; overlap, not additive')
-            if iteration in milestones and not _evaluate_snapshot(store,published,evaluation_hook):
+            if not deferred and iteration in milestones and not _evaluate_snapshot(store,published,evaluation_hook):
                 store.emit('STOP',iteration=iteration,reason='EVALUATION_UNKNOWN_NO_AUTOMATIC_REPLAY')
                 return dict(status='STOPPED',reason='EVALUATION_UNKNOWN_NO_AUTOMATIC_REPLAY',statuses=statuses,
                     steps=runtime.steps,rows=runtime.rows,scientific_qualification=False)
             store.emit('ITERATION_COMPLETE',iteration=iteration,snapshot=published,
                 counts={name:list(statuses.values()).count(name) for name in ('NOT_ATTEMPTED','RUNNING','COMPLETE','CAPPED','REFUSED','FAILED')})
+            if deferred:
+                sync_directory(store.path / 'journal')
+                dispatch.publish_committed(published, report_error=lambda problem: store.emit(
+                    'EVALUATION_REQUEST_ERROR', iteration=iteration, reason=problem))
+                retain_full_checkpoints(store.path, new_checkpoints, milestones)
     finally:
         cancel.set()
         if executor is not None:executor.shutdown(wait=True,cancel_futures=True)
+    if deferred and (stop := dispatch.stop_at_boundary(len(plan.iterations))) is not None:
+        store.emit('STOP', iteration=len(plan.iterations), reason='S0_TRANSFER_FAIL', stop_request=stop)
+        return dict(status='STOPPED', reason='S0_TRANSFER_FAIL', stop_request=stop,
+                    statuses=statuses, steps=runtime.steps, rows=runtime.rows, scientific_qualification=False)
     return dict(status='COMPLETE_DECLARATION',statuses=statuses,steps=runtime.steps,rows=runtime.rows,
         scientific_qualification=False)
 
@@ -917,8 +1150,7 @@ def supervise_owned(command,*,plan,path,popen=subprocess.Popen,sleep=time.sleep)
     started=time.monotonic();last=started;longest=0.;seen=0;previous=None;phase='PREPARE';last_steps=-1
     evaluation_store=Store.__new__(Store);evaluation_store.path=Path(path);evaluation_store.plan=plan;evaluation_store.events=[];evaluation_store._journal_lock=threading.RLock()
     evaluation_starts={};evaluation_closed={};evaluation_cells={};evaluation_dispatched=set()
-    milestones=(evaluation_milestones(sum(len(b.games) for b in batches) for batches in plan.iterations)
-        if plan.evaluation is not None else {})
+    milestones = plan.evaluation_milestones() if plan.evaluation is not None and not plan.evaluation.deferred else {}
     process=popen(command,start_new_session=True)
     reason=None;observer_error=None
     try:

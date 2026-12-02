@@ -681,9 +681,12 @@ def consume(context, base, mons, source_tables, tables, row, valid, *,
     if summary is not None:
         # Direct declarations refresh even when equal. A proc on a borrowed
         # ability, or an already known equal claim, performs no replacement.
+        # Any line, direct or proc, about a mon running a borrowed ability (Trace copy) or Transformed names the copy:
+        # the Python belief returns before any replacement, so no checkpoint either (B4b).
         target=(rows,jnp.clip(side,0,1),jnp.clip(slot,0,5))
-        proc_call=(before_ability.running[target]==0)&(before_ability.original[target]!=data[:,1])
-        ability_call=valid&is_ability&((data[:,2]==1)|proc_call)
+        borrowing=(before_ability.running[target]>0)|before_ability.transformed[target]
+        proc_call=(before_ability.original[target]!=data[:,1])
+        ability_call=valid&is_ability&~borrowing&((data[:,2]==1)|proc_call)
         summary,base,ok=checkpoint(summary,base,a,slots(side,slot,ability_call));summary_ok &= ok
         same=(actor_side==side)&(actor_slot==slot)
         donor_call=valid&is_trace&(side>=0)&~same&~before_ability.transformed[target]&(before_ability.running[target]==0)
@@ -945,5 +948,9 @@ def consume(context, base, mons, source_tables, tables, row, valid, *,
                 valid=queue_arrival&summary_ok&bound&ok)
             accepted &= ~queue_arrival|(queued&jnp.all(cache_ok,axis=(1,2)))
         accepted &= summary_ok&bound&ok
+    if types is not None:
+        address=(jnp.arange(side.shape[0]),jnp.clip(side,0,1))
+        types=types._replace(type_changed=types.type_changed.at[address].set(
+            jnp.where(valid&accepted&faint,False,types.type_changed[address])))
     return context._replace(refresh=summary,lifecycle=life,sleep_clause=clauses,switches=switches if tables.switches is not None else context.switches,nonproc=nonproc if tables.nonproc is not None else context.nonproc,mudshot=mudshot if tables.mudshot is not None else context.mudshot,abilities=a,moves=m,items=items,field=fields,active=active,damage=damage,types=types,sleep=sleep,
         toxic=toxic,toxic_raw_pending=raw_pending,tendency=tendency,tendency_raw_pending=pending),base,accepted | ~valid

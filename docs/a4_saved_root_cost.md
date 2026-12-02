@@ -48,7 +48,7 @@ or reconstructing real source rows is outside the unit-test/source scope.
 
 Production forwards Foul Play's request before dispatching our search, so its
 think overlaps ours. The proposed cost geometry is twelve match workers, four
-per raw/champion-search/refit-search arm, under one GB300, 12 CPU and 64 GiB.
+per raw/champion-search/refit-search arm, under one GPU.
 Each worker uses the same twenty immutable roots without replacement. An
 opponent think occurs only if the recorded counterpart is requested; one-seat
 boundaries preserve that absence. Sleep or inference-only load is not an

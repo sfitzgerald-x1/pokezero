@@ -187,12 +187,12 @@ reply grid, or claim about the “mid-ground” mechanism.
 
 ## 5. Execution, durability, and cost
 
-- CPU-only on `olfusa`, namespace `scott`; no GPU needed. Use at most two nodes
+- CPU-only on the CPU cluster; no GPU needed. Use a small, bounded number of nodes
   across all concurrent authorized work. Inspect live node health and spare
   engine capacity immediately before scheduling; bind each worker by affinity
-  to its selected arm64 node. Do not reuse a historical node health verdict.
+  to its selected node. Do not reuse a historical node health verdict.
 - Two balanced shards of 200 pairs each may run concurrently, each with exact
-  48 CPU / 32 GiB requests and limits, one game process at a time. If only one
+  CPU and memory requests equal to limits, one game process at a time. If only one
   suitable node is available, run the shards sequentially. Parallelize roster
   checks/readout preparation with preflight where they do not share mutable
   source or timing resources.
@@ -273,4 +273,4 @@ been performed by writing the plan.
   `d4367a992dfeaad70cfd30599b24703cbf6735af49facbe4676f989092dfd5b2`;
   readout SHA-256:
   `efb8c8df5104b7efa28fec2be35d44961d7b74ba4d24122bf0f2c1dd028eebbe`.
-  Root: `/shared/scott-experiment/root-policy-continuation-oracle-b2a-final-enthalf-20260830`.
+  Root: `<shared-fs>/root-policy-continuation-oracle-b2a-final-enthalf-20260830`.

@@ -11,6 +11,7 @@ import jax
 import jax.numpy as j
 import numpy as np
 from gpu_engine import transition as tr,state,mechanics
+from gpu_engine_transition_certification import CURRENT_TRANSITION
 import test_gpu_engine_self_destruct as destruct
 import test_gpu_engine_weather as weather
 import test_gpu_engine_entry as entry
@@ -25,16 +26,31 @@ class FaintBoostResetTests(unittest.TestCase):
         cls.old=types.ModuleType('gpu_engine._original_faint_boost_fixture')
         cls.old.__package__='gpu_engine';sys.modules[cls.old.__name__]=cls.old
         exec(compile(cls.old_source,'<original546-transition>','exec'),vars(cls.old))
+        # This transition predates the Toxic SwitchIn callback and still calls
+        # the sleep-only helper. Restore it only in the historical fixture.
+        old_entry = subprocess.check_output(['git', 'show', BASE + ':gpu_engine/entry.py'], text=True)
+        restore_sleep = next(node for node in ast.parse(old_entry).body
+                             if isinstance(node, ast.FunctionDef) and node.name == 'restore_sleep')
+        arrival = dict(vars(cls.old.arrival))
+        exec(compile(ast.Module(body=[restore_sleep], type_ignores=[]), '<original546-entry>', 'exec'), arrival)
+        cls.old.arrival = types.SimpleNamespace(**arrival)
 
     def chance(self,b):
-        return tr.ChanceInputs(j.zeros((b,2,12),j.int32),*[j.zeros((b,2),j.int32) for _ in range(4)],j.zeros(b,j.int32))
+        z=j.zeros((b,2),j.int32)
+        return tr.ChanceInputs(draws=j.zeros((b,2,12),j.int32),phazing=z,secondary=z,sleep_talk=z,entry_ties=z,initial_tie=j.zeros(b,j.int32),
+            shed_skin=j.broadcast_to(j.array([32,99],j.int32),(b,2)))
 
     def compare_original(self,before,table,actions):
         chance=self.chance(len(actions))
         actual=tr.step_with_chance(before,actions,table,chance)
-        old=self.old.step_with_chance(before,actions,table,chance)
+        # The original uses six-field ChanceInputs and predates the saved effect/cure banks.
+        # Preserve the existing effect exclusion; verify the cure bank save rule separately.
+        old=self.old.step_with_chance(before,actions,table,self.old.ChanceInputs(*chance[:6]))
         for name in actual.state._fields:
-            if name!='boosts':np.testing.assert_array_equal(getattr(actual.state,name),getattr(old.state,name),err_msg=name)
+            if name not in ('boosts','effect_draws','shed_skin_draws'):
+                np.testing.assert_array_equal(getattr(actual.state,name),getattr(old.state,name),err_msg=name)
+        np.testing.assert_array_equal(actual.state.shed_skin_draws,
+            j.where(actual.state.pending_residual[:,None],chance.shed_skin,0))
         np.testing.assert_array_equal(actual.invalid_actions,old.invalid_actions)
         return actual.state,old.state
 
@@ -84,10 +100,10 @@ class FaintBoostResetTests(unittest.TestCase):
         np.testing.assert_array_equal(result.boosts,invalid.boosts)
 
     def test_default_delta_is_exact_boundary_calls_only_and_mutants_remain_visible(self):
-        current=ast.parse(Path(tr.__file__).read_text());original=ast.parse(subprocess.check_output(['git','show','b8092a85:gpu_engine/transition.py'],text=True))
-        # Re-certify the complete integrated program before the feature erasure.
+        current=ast.parse(Path(tr.__file__).read_text());original=ast.parse(subprocess.check_output(['git','show',CURRENT_TRANSITION+':gpu_engine/transition.py'],text=True))
+        # Re-certify the complete program at the reviewed CURRENT_TRANSITION before the feature erasure.
         self.assertEqual(ast.dump(current),ast.dump(original))
-        expected_eligibility=['used','do_switch & ~replacement','eligible','live & move_context','ordinary','eligible']
+        expected_eligibility=['used','do_switch & ~replacement','eligible','live & move_context','ordinary','eligible','_perish_continues']
         calls=[x for x in ast.walk(current) if isinstance(x,ast.Call) and isinstance(x.func,ast.Name) and x.func.id=='_clear_fainted_boosts']
         calls.sort(key=lambda x:x.lineno)
         self.assertEqual([ast.unparse(x.keywords[0].value) for x in calls],expected_eligibility)

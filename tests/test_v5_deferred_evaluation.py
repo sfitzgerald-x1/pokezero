@@ -13,11 +13,39 @@ import test_v5_evaluation as panel_fixture
 
 
 class DeferredEvaluationTests(unittest.TestCase):
+    def test_adoption_recovers_original_milestone_and_honors_its_signed_stop(self):
+        original, successor, route = 'a' * 64, 'b' * 64, 'c' * 64
+        policy = run.EvaluationProtocol('d' * 64, 1_000_000, 'deferred', route)
+        key = b'z' * 32
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            dispatch = deferred.MilestoneDispatch(root, policy, {99: 2_000_000, 149: 3_000_000}, successor,
+                                                  stop_key=key, prior_declarations={99: original})
+            snapshot = run.Snapshot(99, 'full.pt', 'e' * 64, 'actor.npz', 'f' * 64, '0' * 64)
+            self.assertTrue(dispatch.request_missing(snapshot))
+            result = dispatch.publish_committed(snapshot, report_error=self.fail)
+            self.assertFalse(dispatch.request_missing(snapshot))
+            value = json.loads((root / result.request).read_text())
+            self.assertEqual(value['request']['declaration_sha256'], original)
+
+            stop = dict(schema=deferred.STOP, verdict='FAIL', route_schema='s0.transfer.r2',
+                        route_declaration_sha256=route, protocol_sha256=policy.protocol_sha256,
+                        iteration=99, declared_games=2_000_000, declaration_sha256=original,
+                        dispatch_sha256=result.request_sha256, independent_verdict_sha256='1' * 64)
+            path = root / 'evaluation-stop.json'
+            path.write_text(run._json(dict(payload=stop, signature=deferred._signature(stop, key))))
+            self.assertIsNone(dispatch.stop_at_boundary(99))
+            self.assertEqual(dispatch.stop_at_boundary(100), stop)
+
+            wrong_scope = dict(stop, declaration_sha256=successor)
+            path.write_text(run._json(dict(payload=wrong_scope, signature=deferred._signature(wrong_scope, key))))
+            self.assertIsNone(dispatch.stop_at_boundary(100))
+
     def recipe(self,root):
         recipe=fixture.plan();path=Path(root)/'protocol.json'
         path.write_text(run._json({'model_sha256':run._sha(recipe.model.metadata())}))
         reference=evaluation.Artifact(str(path),run._file_sha(path))
-        return replace(recipe,evaluation=run.EvaluationProtocol(reference.sha256)),reference
+        return replace(recipe,evaluation=run.EvaluationProtocol(reference.sha256, 2)),reference
 
     def execute(self,path,recipe,hook,*,resume=False):
         return milestone.MilestoneEvaluationTests().execute(path,recipe,fixture.FakeBackend(),fixture.FakeTraining(),hook,resume=resume)
@@ -54,7 +82,7 @@ class DeferredEvaluationTests(unittest.TestCase):
                 with self.subTest(change=change),self.assertRaises(ValueError):deferred.read_dispatched_result(ref)
 
     def test_dispatch_continues_both_iterations_without_creating_any_result_or_process(self):
-        with patch.object(run,'EVALUATION_INTERVAL_GAMES',2),tempfile.TemporaryDirectory()as folder:
+        with tempfile.TemporaryDirectory()as folder:
             recipe,protocol=self.recipe(folder);path=Path(folder)/'run';requests=[]
             def hook(request):
                 requests.append(request)
@@ -75,7 +103,7 @@ class DeferredEvaluationTests(unittest.TestCase):
             self.execute(path,recipe,lambda _:self.fail('dispatch replayed on resume'),resume=True)
 
     def test_crash_after_dispatch_never_requeues_the_original_panel(self):
-        with patch.object(run,'EVALUATION_INTERVAL_GAMES',2),tempfile.TemporaryDirectory()as folder:
+        with tempfile.TemporaryDirectory()as folder:
             recipe,protocol=self.recipe(folder);path=Path(folder)/'run';original=run.Store.emit
             def hook(request):return deferred.publish_dispatch(request,protocol,request.declaration_sha256)
             def emit(store,kind,**payload):
@@ -92,7 +120,7 @@ class DeferredEvaluationTests(unittest.TestCase):
             self.assertFalse(store.matching('EVALUATION_RESUMED'))
 
     def test_mutated_dispatch_refuses_before_resume_trainer_and_foreign_requests_stop(self):
-        with patch.object(run,'EVALUATION_INTERVAL_GAMES',2),tempfile.TemporaryDirectory()as folder:
+        with tempfile.TemporaryDirectory()as folder:
             recipe,protocol=self.recipe(folder);path=Path(folder)/'run'
             self.execute(path,recipe,lambda q:deferred.publish_dispatch(q,protocol,q.declaration_sha256))
             store=run.Store(path,recipe,resume=True);item=store.matching('EVALUATION_DISPATCHED')[0]['dispatch']
@@ -101,14 +129,14 @@ class DeferredEvaluationTests(unittest.TestCase):
             with patch.object(run.training,'create')as create,patch.object(run.training,'load_checkpoint')as load:
                 with self.assertRaises(ValueError):self.execute(path,recipe,lambda _:None,resume=True)
                 create.assert_not_called();load.assert_not_called()
-        with patch.object(run,'EVALUATION_INTERVAL_GAMES',2),tempfile.TemporaryDirectory()as folder:
+        with tempfile.TemporaryDirectory()as folder:
             recipe,_=self.recipe(folder);path=Path(folder)/'run'
             result=self.execute(path,recipe,lambda _:run.EvaluationDispatch('../foreign.json','f'*64))
             self.assertEqual(result['status'],'STOPPED')
             self.assertFalse(run.Store(path,recipe,resume=True).matching('EVALUATION_DISPATCHED'))
 
     def test_queue_publication_is_idempotent_and_cpu_controller_never_writes_training_journal(self):
-        with patch.object(run,'EVALUATION_INTERVAL_GAMES',2),tempfile.TemporaryDirectory()as folder:
+        with tempfile.TemporaryDirectory()as folder:
             recipe,protocol=self.recipe(folder);path=Path(folder)/'run';requests=[]
             def hook(request):
                 requests.append(request)

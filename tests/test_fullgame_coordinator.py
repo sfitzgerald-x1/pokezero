@@ -373,14 +373,14 @@ class CoordinatorTests(unittest.TestCase):
                 self.assertFalse(coordinator.alive(identity))
 
     def test_transport_rejects_pod_replacement_or_node_change(self):
-        target = dict(name="a", context="fixture", namespace="scott", pod="owned", pod_uid="uid", node_name="node")
+        target = dict(name="a", context="fixture", namespace="fixture-namespace", pod="owned", pod_uid="uid", node_name="node")
         pod = dict(metadata=dict(uid="other"), spec=dict(nodeName="node"), status=dict(phase="Running"))
         with patch.object(coordinator.subprocess, "run", return_value=Mock(stdout=json.dumps(pod))):
             with self.assertRaisesRegex(ValueError, "pod identity"):
                 coordinator.Transport().preflight_pod(target)
 
     def test_every_exec_rechecks_identity_before_start_or_abort(self):
-        target = dict(name="a", context="fixture", namespace="scott", pod="owned", pod_uid="uid", node_name="node")
+        target = dict(name="a", context="fixture", namespace="fixture-namespace", pod="owned", pod_uid="uid", node_name="node")
         pod = dict(metadata=dict(uid="replacement"), spec=dict(nodeName="node"), status=dict(phase="Running"))
         for action in ("start", "refresh", "observe", "abort"):
             with self.subTest(action=action), \
@@ -474,8 +474,8 @@ class CoordinatorTests(unittest.TestCase):
                 coordinator.head_to_head_contract(doc)
 
     def test_permission_denial_is_reported_without_repeated_requests_or_bypass(self):
-        target = dict(name="a", context="fixture", namespace="scott", pod="owned")
-        denied = subprocess.CalledProcessError(1, "kubectl", stderr="Forbidden: cannot get pods in namespace scott")
+        target = dict(name="a", context="fixture", namespace="fixture-namespace", pod="owned")
+        denied = subprocess.CalledProcessError(1, "kubectl", stderr="Forbidden: cannot get pods in namespace fixture-namespace")
         transport = coordinator.Transport()
         with patch.object(coordinator.subprocess, "run", side_effect=denied) as execute:
             for action in ("start", "abort", "observe"):

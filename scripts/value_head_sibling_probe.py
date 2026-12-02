@@ -477,7 +477,7 @@ def estimate_sigma_diff(pairs: Sequence[Mapping[str, Any]],
         # R=8/64/256), and a single 0.5 among 64 trials moves it by 1.7%. Draws and caps
         # are rare -- the comparable 200-game head-to-head had 1 tie and 0 caps -- so the
         # merged coupling figure is exact to well within its own use. Written down because
-        # the alternative was re-running 8 GPUs to recover a difference that is zero.
+        # the alternative was re-running a multi-GPU job to recover a difference that is zero.
         #
         # DIRECTION, when it is not zero: with a 0.5 present the fallback OVERSTATES the
         # independent sum, so the ratio reads lower, i.e. coupling looks stronger and the

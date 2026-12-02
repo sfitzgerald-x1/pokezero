@@ -276,6 +276,6 @@ frontier its two points sit on a continuum, so excluding it would only discard w
   ride on small denominators at early checkpoints. Denominators are surfaced (`carrier_rate`,
   category totals).
 - **A per-game memory climb** (~28 MB/game, framework-side, independent of env lifetime) caps
-  shards at 500 games / 24 GiB; production is sharded accordingly. Documented in `trait_eval.py`.
+  shards at 500 games; production is sharded accordingly. Documented in `trait_eval.py`.
 - **gen3-randbats coverage.** Screen-conditioned traits are absent from the pool by construction
   and are not tracked.
