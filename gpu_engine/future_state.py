@@ -77,6 +77,20 @@ FIELD_POLICY = {
     "done": "derived from all12 party HP; inconsistency refuses",
     "winner": "derived from all12 party HP; inconsistency refuses",
     "truant_loaf": "native active TRUANT residual clock; bench clock overwritten on entry",
+    "item_knocked": "permanent knocked-off flag; native removed item (item none), refused beside a Trick inventory",
+    "shed_skin_draws": "future-reused while suspended; otherwise inactive independent residual cure roll",
+    "effect_draws": "future-reused while suspended; otherwise consumed inactive draws (appended effect stream)",
+    "recharge_counter": "native MUSTRECHARGE duration; a live recharge refuses until the native No Move action mapping is certified",
+    "perish_counter": "native PERISH volatile count; a live count refuses until the native PERISH4..1 mapping is certified",
+    "yawn_counter": "yawn duration; elapsed vs sampled unresolved, so a live yawn refuses",
+    "partial_trap_counter": "hidden sampled duration plus source; a live partial trap refuses",
+    "partial_trap_source": "partial-trap source party index (-1 none); refuses with its counter",
+    "transformed": "Transform flag of the side's active; a live Transform refuses (no certified native pre_transform mapping)",
+    "transform_species": "donor's original species while transformed (0 otherwise); refuses with the flag",
+    "transform_stats": "saved original Atk..Spe for the revert; refuses with the flag",
+    "transform_moves": "saved original move ids for the revert; refuses with the flag",
+    "transform_pp": "saved base PP for the revert; refuses with the flag",
+    "transform_hidden_power": "saved original Hidden Power type and power for the revert; refuses with the flag",
 }
 NATIVE_PATHS = {
     "species": ("side[].pokemon[].id",), "level": ("side[].pokemon[].level",),
@@ -130,6 +144,17 @@ NATIVE_PATHS = {
     "keys": ("EXTERNAL_CHANCE: PRNG address, not exact semantic outcome state",),
     "done": ("derived from complete party HP",), "winner": ("derived from complete party HP",),
     "truant_loaf": ("side[].volatile_statuses.TRUANT",),
+    "item_knocked": ("side[].pokemon[].item: none (no native itemKnockedOff; only Trick reads it)",),
+    "shed_skin_draws": ("EXTERNAL_CHANCE: independent residual cure, saved while suspended",),
+    "effect_draws": ("EXTERNAL_CHANCE: future-reused while suspended; otherwise consumed inactive draw",),
+    "recharge_counter": ("side[].volatile_statuses.MUSTRECHARGE (refused while nonzero)",),
+    "perish_counter": ("side[].volatile_statuses.PERISH4..PERISH1 (refused while nonzero)",),
+    "yawn_counter": ("UNRESOLVED: side[].volatile_status_durations.yawn (refused while nonzero)",),
+    "partial_trap_counter": ("UNRESOLVED: side[].volatile_statuses.PARTIALLYTRAPPED + hidden duration (refused while nonzero)",),
+    "partial_trap_source": ("UNRESOLVED: opposing side.active_index of the trapper (refused unless -1)",),
+    **{name: ("UNRESOLVED: side[].pokemon[].pre_transform + base stats/moves (refused while transformed)",)
+       for name in ("transformed", "transform_species", "transform_stats", "transform_moves", "transform_pp",
+                    "transform_hidden_power")},
 }
 SIDE_NAMES = ("side_one", "side_two")
 BOOST_NAMES = ("attack", "defense", "special_attack", "special_defense", "speed", "accuracy", "evasion")
@@ -139,7 +164,7 @@ CONDITIONS = ("aurora_veil", "crafty_shield", "healing_wish", "light_screen", "l
     "lunar_dance", "mat_block", "mist", "protect", "quick_guard", "reflect", "safeguard",
     "spikes", "stealth_rock", "sticky_web", "tailwind", "toxic_count", "toxic_spikes", "wide_guard")
 DURATIONS = ("confusion", "encore", "lockedmove", "slowstart", "taunt", "yawn")
-VOLATILES = {1: "flinch", 2: "flashfire", 4: "leechseed", 8: "ingrain"}
+VOLATILES = {1: "flinch", 2: "flashfire", 4: "leechseed", 8: "ingrain", 64: "destinybond", 128: "attract"}
 MON_FIELDS = ("id", "level", "type0", "type1", "base_type0", "base_type1", "hp", "maxhp",
     "ability", "base_ability", "item", "nature", "evs", "attack", "defense", "special_attack",
     "special_defense", "speed", "status", "rest_turns", "sleep_turns", "weight_kg")
@@ -151,15 +176,19 @@ DYNAMIC_INVENTORY = frozenset(("transform", "mimic", "sketch", "metronome", "ass
 SHAPES = {name: (2, 6) for name in ("species", "level", "hidden_power_type", "hidden_power_power",
     "happiness", "gender", "hp", "max_hp", "status", "status_counter", "sleep_skipped", "rest_origin", "choice_move", "last_move",
     "encore_move", "encore_counter", "charge_move", "charge_counter", "item", "ability", "base_ability", "volatile",
-    "confusion_counter", "protect_counter", "substitute_hp", "trap_source", "truant_loaf")}
+    "confusion_counter", "protect_counter", "substitute_hp", "trap_source", "truant_loaf", "item_knocked",
+    "recharge_counter", "perish_counter", "yawn_counter", "partial_trap_counter", "partial_trap_source")}
 SHAPES.update({name: (2,) for name in ("active", "entry_pending", "active_turns", "trapped", "forced_switch",
     "last_action_kind", "last_action_index",
     "baton_pass", "queued_actions", "queued_stall", "phazing_draws", "secondary_draws", "sleep_talk_draws",
-    "spikes", "wish_counter", "wish_amount", "keys")})
+    "spikes", "wish_counter", "wish_amount", "keys", "transformed", "transform_species")})
 SHAPES.update({name: () for name in ("queued_actor", "pending_residual", "replacement_count", "weather",
     "weather_counter", "turn", "done", "winner")})
 SHAPES.update(types=(2, 6, 2), base_types=(2, 6, 2), stats=(2, 6, 6), moves=(2, 6, 4), pp=(2, 6, 4), disabled=(2, 6, 4),
-    boosts=(2, 6, 7), residual_draws=(2, 12))
+    boosts=(2, 6, 7), residual_draws=(2, 12), effect_draws=(2, 5), shed_skin_draws=(2,),
+    transform_stats=(2, 5), transform_moves=(2, 4), transform_pp=(2, 4), transform_hidden_power=(2, 2))
+TRANSFORM_FIELDS = ("transformed", "transform_species", "transform_stats", "transform_moves", "transform_pp",
+    "transform_hidden_power")
 
 
 @dataclass(frozen=True)
@@ -330,7 +359,9 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
         if set(dict(original_static)) != required or original_genders is None:
             add("source", "INCOMPLETE_ORIGINAL_STATIC", "All12 constructor records and retained genders required")
             return None, gaps, (), False, False
-    expected = set(FIELD_POLICY) - {"truant_loaf", "gender"}  # legacy fields remain explicitly unknown
+    expected = set(FIELD_POLICY) - {"truant_loaf", "gender", "item_knocked", "effect_draws", "shed_skin_draws", "recharge_counter",
+        "perish_counter", "yawn_counter", "partial_trap_counter", "partial_trap_source",
+        *TRANSFORM_FIELDS}  # legacy fields remain explicitly unknown
     if set(data) - set(FIELD_POLICY) or expected - set(data):
         add("schema", "UNCLASSIFIED_JAX_FIELD", repr(sorted(set(data) ^ expected)))
         return None, gaps, (), False, False
@@ -385,6 +416,11 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
         add("queued_actor", "UNSUPPORTED_SUSPENSION_QUEUE", "Queued actor must be the waiter, or an explicitly empty queue")
     if inventory & DYNAMIC_INVENTORY:
         add("moves", "DYNAMIC_HISTORY_CONTEXT_UNRESOLVED", "Dynamic move acquisition/callers defeat the fixed-inventory inactive-history proof; do not erase lastMove/damage conditioning")
+    for side, side_name in enumerate(SIDE_NAMES):
+        # Transform: the copy is written in place and the saves are only the revert's; native pre_transform is not certified.
+        if data.get("transformed", (False, False))[side] or any(not _all(data.get(name, ((0,),)*2)[side])
+                for name in TRANSFORM_FIELDS[1:]):
+            add(side_name+".transformed", "TRANSFORM_UNREPRESENTED", "A live Transform (or its saved base) needs the native pre_transform mapping, not certified here")
     genders = data.get("gender", ((-1,)*6,)*2)
     if original_genders is not None and genders != original_genders:
         add("gender", "RETAINED_GENDER_CHANGED", "Gender differs from original constructor provenance")
@@ -449,6 +485,23 @@ def _prepare(data, metadata, certificate=None, *, boundary="ordinary",
             for name in ("confusion_counter", "encore_move", "encore_counter"):
                 if data[name][side][p]:
                     add(path+"."+name, "LATENT_DURATION_CONVENTION", "Sampled remaining duration is not an elapsed-hazard/pending-expiry state")
+            knocked = data.get("item_knocked", ((False,)*6,)*2)[side][p]
+            if knocked not in (0, 1):
+                add(path+".item_knocked", "INVALID_KNOCKED_ITEM", "Expected an explicit boolean knocked-off flag")
+            elif knocked and data["item"][side][p]:
+                add(path+".item_knocked", "INVALID_KNOCKED_ITEM", "A knocked-off Pokemon holds no item")
+            elif knocked and "trick" in inventory:
+                add(path+".item_knocked", "KNOCKED_ITEM_TRICK_UNREPRESENTED", "Native has no itemKnockedOff; Trick fails on a knocked-off Pokemon in Showdown")
+            if data.get("recharge_counter", ((0,)*6,)*2)[side][p]:
+                add(path+".recharge_counter", "RECHARGE_UNREPRESENTED", "A live mustrecharge needs the native MUSTRECHARGE volatile and its No Move action mapping, neither certified here")
+            # Fidelity M2: live perish, yawn and partial-trap volatiles refuse (no certified native mapping; the yawn and
+            # partial-trap durations are hidden sampled values, not native elapsed state).
+            if data.get("perish_counter", ((0,)*6,)*2)[side][p]:
+                add(path+".perish_counter", "PERISH_UNREPRESENTED", "A live Perish count needs the native PERISH volatile mapping, not certified here")
+            if data.get("yawn_counter", ((0,)*6,)*2)[side][p]:
+                add(path+".yawn_counter", "YAWN_UNREPRESENTED", "A live Yawn duration is a sampled remaining duration, not native elapsed-hazard state")
+            if data.get("partial_trap_counter", ((0,)*6,)*2)[side][p] or data.get("partial_trap_source", ((-1,)*6,)*2)[side][p] != -1:
+                add(path+".partial_trap_counter", "PARTIAL_TRAP_UNREPRESENTED", "A live partial trap has a hidden sampled duration and a source link, neither certified here")
             if p != active:
                 for name in ("boosts", "volatile", "protect_counter", "substitute_hp", "choice_move", "last_move", "charge_move", "charge_counter", "trap_source"):
                     value = data[name][side][p]
@@ -599,6 +652,8 @@ def _native_input_from_data(data, metadata, *, module=None,
         return Refused(tuple(gaps), raw)
     inactive = tuple((name, data[name]) for name in ("keys", "turn", "queued_actor", "queued_actions", "queued_stall",
         "residual_draws", "phazing_draws", "secondary_draws", "sleep_talk_draws", "replacement_count"))
+    if "effect_draws" in data:inactive += (("effect_draws", data["effect_draws"]),)
+    if "shed_skin_draws" in data:inactive += (("shed_skin_draws", data["shed_skin_draws"]),)
     certificate = Certificate(tuple((k, FIELD_POLICY[k]) for k in sorted(data)),
         tuple((k, NATIVE_PATHS[k]) for k in sorted(data)), raw, static, _metadata_sha(metadata), last, damage, inactive)
     module = import_module("poke_engine") if module is None else module

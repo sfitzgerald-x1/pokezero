@@ -46,6 +46,10 @@ OWN_SIDE_FIELDS = (
     'active', 'last_action_kind', 'last_action_index', 'entry_pending',
     'active_turns', 'trapped', 'forced_switch', 'baton_pass', 'wish_counter',
     'wish_amount',
+    # Transform's per-side leaves (gpu_engine/state.py): our active's flag, donor species and the revert's saves. The
+    # copy's hidden donor facts are rebuilt per world (device_public_world_state), never carried from the actual root.
+    'transformed', 'transform_species', 'transform_stats', 'transform_moves', 'transform_pp',
+    'transform_hidden_power',
 )
 
 
@@ -113,6 +117,7 @@ class Root:
     public: object                 # Owner-safe REDACTED carry; rebase foe cursor.
     source_binding_sha256: str
     reply_private_history_available: bool = False
+    owning_wire: tuple[str, str] | None = None  # Battle ID and literal prefix digest from a joint-enabled B2 capture.
 
 
 def _redact_peer_private(cloned, owner):
@@ -133,7 +138,13 @@ def _redact_peer_private(cloned, owner):
             maximum=history.maximum.at[:, foe].set(0),
             taken=history.taken.at[:, foe, 1].set(0),
             dealt=history.dealt.at[:, owner, 1].set(0))
+    # public_order is public and never redacted. A carry built without it (a
+    # live B2 root) is seeded as identity; nothing reads it during live search.
+    order = cloned.public_order
+    if order is None:
+        order = j.broadcast_to(j.arange(6, dtype=j.int32), (cloned.error.shape[0], 2, 6))
     return cloned._replace(
+        public_order=order,
         damage_history=history,
         public_port=public_port.redact_for_owner(cloned.public_port,owner),
         physical_to_public=cloned.physical_to_public.at[:, foe].set(-1),
@@ -308,6 +319,7 @@ class Plans:
         'HP/status/PP/conditions and own exact cells to hypothetical BattleState; '
         'use original latent treatment or explicit refusal for unavailable '
         'clocks, then SAME device_public_leaf and completed-Q consumer.')
+    joint_diagnostic: object = None
 
 
 def _array(view, name, shape, dtype):
@@ -338,10 +350,17 @@ def _revealed(root, source):
     gender = _array(view, 'gender', (1, 6), np.dtype('int32'))[0]
     level = _array(view, 'level', (1, 6), np.dtype('int32'))[0]
     features = view.get('mon_features')
-    swapped = None if features is None else features.get('item_swapped')
-    if swapped is not None and (swapped.shape != (1, 6) or
-            swapped.dtype not in (np.dtype('int32'), np.dtype('bool'))):
-        raise ValueError('public item mutation facts malformed')
+    # Fidelity M1: the original sampler excludes a mutated current item (determinization: item_mutated ->
+    # revealed_item None), B2's per-mon ledger flag `item_mutated`. The seat's per-stint `item_swapped`
+    # (an arrival resets it) implies a mutation, so a root carry without the ledger (e.g. a live root that
+    # does not import it) still excludes its Trick receipt as before.
+    swapped = None
+    for key in ('item_mutated', 'item_swapped'):
+        flag = None if features is None else features.get(key)
+        if flag is None:continue
+        if flag.shape != (1, 6) or flag.dtype not in (np.dtype('int32'), np.dtype('bool')):
+            raise ValueError('public item mutation facts malformed')
+        swapped = (flag != 0) if swapped is None else swapped | (flag != 0)
     result, seen = [], set()
     for slot in range(6):
         if not present[slot]:
@@ -387,13 +406,25 @@ def _revealed(root, source):
     return tuple(result)
 
 
-def plan_starts(root, source, recipe):
+def plan_starts(root, source, recipe, *, joint_plan=None, public_root=None,
+                joint_session=None, lines=None, dex=None):
     """Original recipe address selection and two shared source fixture draws.
 
     The canonical sampler's revealed draw order is gender then uniform variant;
     hidden slots use its original without-replacement species/variant sampler.
     Source masks never become a synthetic generator-frequency prior. Refused
     slots are retained at weight1/2, never replaced or survivor-renormalized.
+
+    This path does not apply set_posterior's damage-likelihood weights: Root
+    retains an owner-safe snapshot and public carry, but no protocol prefix or
+    historical own request for reconstructing strikes. The surviving revealed
+    variants are therefore uniform even when the protocol constructor's
+    set_posterior path would weight them differently. This affects callers in
+    v5_device_teacher, v2_search_head_to_head and the D3 gates; their source
+    draws are not evidence of parity with damage-weighted protocol worlds.
+    Sharing those weights requires owner-safe strike history on the root (or
+    a validated equivalent likelihood), with uniform draws preserving this
+    RNG call. Missing history must not be recovered from private opponent data.
     """
     if type(root) is not Root or type(source) is not Source or type(recipe) is not Recipe:
         raise ValueError('typed detached root, bound public source and original recipe required')
@@ -401,6 +432,17 @@ def plan_starts(root, source, recipe):
         raise ValueError('root public source/engine namespace binding differs')
     if not recipe.selected(root.address):
         return Plans(root, False, (), source.source_hash, source.source_rows_sha256, 0.0)
+    if joint_plan is not None or joint_session is not None:
+        if public_root is None or lines is None:
+            raise ValueError('owning root evidence required for joint plan')
+        if joint_session is not None:
+            if dex is None:
+                raise ValueError('dex required to prepare joint plan')
+            joint_plan=joint_session.prepare(public_root.context,lines,dex=dex,
+                seed=recipe.world_seed(root.address,0),count=2,binding=source.binding_sha256,address=root.address)
+        from pokezero.joint_serving import validate_plan
+        validate_plan(joint_plan, public_root, root, lines, source_hash=source.source_hash)
+    diagnostic = dict(joint_plan.diagnostic) if joint_plan is not None else None
     try:
         revealed = _revealed(root, source)
         pre_error = None
@@ -411,11 +453,24 @@ def plan_starts(root, source, recipe):
         seed = recipe.world_seed(root.address, world)
         fixtures, indices, failure = [], [], pre_error
         rng = random.Random(seed)
-        if failure is None:
+        if failure is None and joint_plan is not None and joint_plan.teams is not None:
+            from pokezero.joint_serving import opponent_team
+            try:
+                fixtures=list(opponent_team(joint_plan,world,context=public_root.context,source=source.original,rng=rng))
+                from pokezero.randbat import canonical_gen3_randbat_species_id
+                selected={m.species:m.variant_index for m in joint_plan.teams[world]}
+                indices=[(slot,selected[canonical_gen3_randbat_species_id(name)])for slot,_,_,_,name in revealed]
+            except ValueError as error:failure=str(error)
+        elif failure is None:
             for slot, universe, candidates, shown_gender, shown_species in revealed:
                 gender = shown_gender or _sample_gender(shown_species,
                     set_source=source.original, rng=rng)
-                index, variant = candidates[rng.randrange(len(candidates))]
+                if joint_plan is not None:
+                    from pokezero import set_posterior
+                    post=joint_plan.posts[set_posterior.species_key(shown_species)]
+                    index=set_posterior.draw(set_posterior.restrict(post,[i for i,_ in candidates]),rng)
+                    variant=next(v for i,v in candidates if i==index)
+                else:index, variant = candidates[rng.randrange(len(candidates))]
                 fixture = _fixture_from_variant_payload(variant.to_summary(),
                     fallback_species=shown_species, set_source=source.original, gender=gender)
                 if fixture is None:
@@ -434,4 +489,4 @@ def plan_starts(root, source, recipe):
         starts.append(Start(world, seed, None if failure else tuple(fixtures),
             tuple(indices), () if failure is None else (failure,)))
     return Plans(root, True, tuple(starts), source.source_hash, source.source_rows_sha256,
-        sum(start.opponent_fixtures is None for start in starts) / 2)
+        sum(start.opponent_fixtures is None for start in starts) / 2,joint_diagnostic=diagnostic)

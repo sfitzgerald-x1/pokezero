@@ -17,7 +17,7 @@ import jax
 import jax.numpy as jnp
 from . import engine_pinch_item_callbacks as pinch_callbacks
 import numpy as np
-
+from . import residual_order
 from . import mechanics as m
 from . import action_history as history
 from . import items as held
@@ -40,8 +40,12 @@ from . import self_destruct as exploding
 from . import encore as repeating
 from . import solar_beam as charging
 from . import focus_punch as focusing
+from . import infatuation
+from . import transform as shift
+from . import forecast as forecasting
 from .effects import MoveEffects, from_metadata as effects_from_metadata, stall_success, cure_team, weather_healing
 from .state import FLINCH, FOCUS_PUNCH, FOCUS_LOST, BattleState, bench_indices, empty_state, legal_actions, usable_moves
+from .state import DESTINY_BOND, ATTRACT
 
 
 class MoveTable(NamedTuple):
@@ -76,6 +80,9 @@ class MoveTable(NamedTuple):
     focus_punch: focusing.FocusTable | None = None
     solar_beam: charging.SolarTable | None = None
     public_port: object = None
+    infatuation: infatuation.InfatuationTable | None = None
+    transform: shift.TransformTable | None = None
+    forecast: forecasting.ForecastTable | None = None
 
 
 def tables_from_metadata(metadata: dict) -> MoveTable:
@@ -110,7 +117,9 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
         variable.from_metadata(metadata),intercepts.from_metadata(metadata),passing.from_metadata(metadata),
         dragging.from_metadata(metadata),linking.from_metadata(metadata),crits.from_metadata(metadata),
         secondaries.from_metadata(metadata),talking.from_metadata(metadata),exploding.from_metadata(metadata),
-        repeating.from_metadata(metadata),focusing.from_metadata(metadata),charging.from_metadata(metadata),public_port.compile_tables(metadata))
+        repeating.from_metadata(metadata),focusing.from_metadata(metadata),charging.from_metadata(metadata),public_port.compile_tables(metadata),
+        infatuation=infatuation.from_metadata(metadata),transform=shift.from_metadata(metadata),
+        forecast=forecasting.from_metadata(metadata))
 
 
 def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
@@ -144,8 +153,17 @@ def _set_active(value, state, side, update):
     return value.at[rows, side, state.active[rows, side]].set(update)
 
 
-def _lum_update(state,table,eligible,_status_trace=None,*,_device_public=None):
+def _lum_update(state,table,eligible,_status_trace=None,*,_device_public=None,_infatuation_update=True):
     if _device_public is not None:_device_before=state
+    if _status_trace is not None:
+        from . import engine_status_callbacks as status_callbacks
+        # Infatuation has no owning lifecycle receipt yet. Refuse any live
+        # carried relation before it can activate (even on a pass), be cured,
+        # or end on departure. Fresh applications also refuse at their write.
+        _status_trace=status_callbacks.unknown(_status_trace,jnp.asarray(eligible)
+            & jnp.any((state.volatile&jnp.uint32(ATTRACT))!=0,axis=(1,2)))
+    if table.infatuation is not None and _infatuation_update:
+        state=infatuation.update(state,table.infatuation,eligible=eligible,_device_public=_device_public)
     if table.items is None:
         if _status_trace is not None:return state,_status_trace
         return state
@@ -172,6 +190,53 @@ def _lum_update(state,table,eligible,_status_trace=None,*,_device_public=None):
     return state
 
 
+def _white_herb(state,table,side,eligible,*,_device_public=None):
+    """Fidelity WH: one White Herb trigger on `side`'s active (items.white_herb; data/items.ts:7653-7707, Gen 3 = base).
+
+    Showdown f76228a1's Gen 3 triggers, each calling the item's onStart on its holder:
+    - onAnyAfterMove: runMove's runEvent('AfterMove') (sim/battle-actions.ts:311-312) after every move that passed
+      BeforeMove and PP (caller_acts; a miss, a failure or a charge turn included), for BOTH actives, before that
+      runMove's faintMessages (347): a holder KO'd by Destiny Bond still uses it first, one already at 0 HP cannot
+      (useItem, sim/pokemon.ts:1812). Gen 3 Pursuit on a switch runs useMove, not runMove (data/mods/gen4/moves.ts:
+      1053-1080): no AfterMove there.
+    - onAnySwitchIn (priority -2): each entrant's runSwitch (data/mods/gen4/scripts.ts:18-52, inherited by Gen 3) runs
+      runEvent('SwitchIn') after hazards and BEFORE its Ability Start, then the entrant's item Start: an entrant's
+      Intimidate drop on the other active is NOT restored at that switch-in (Gen 5+ runs Intimidate's onStart inside
+      the SwitchIn field event, so there it is); it waits for the next AfterMove, SwitchIn or residual.
+    - onResidual, order 29: needed in Gen 3 because of that Intimidate timing (a turn whose only drop is an
+      Intimidate switch-in and in which no move reaches AfterMove ends with it restored here).
+    Returns (state, used)."""
+    if table.items is None:
+        return state,jnp.zeros(state.hp.shape[0],bool)
+    before=state
+    item,boosts,used=held.white_herb(table.items,_active(state.item,state,side),_active(state.boosts,state,side),
+        _active(state.hp,state,side),eligible=jnp.broadcast_to(jnp.asarray(eligible),(state.hp.shape[0],)))
+    state=state._replace(item=_set_active(state.item,state,side,item),boosts=_set_active(state.boosts,state,side,boosts))
+    if _device_public is not None:device_public.white_herb(_device_public,before,state,side,used)
+    return state,used
+
+
+def _white_herb_pair(state,table,first,eligible,*,_device_public=None):
+    """Fidelity WH: one White Herb trigger on both actives (`first`'s, then the other's), as _white_herb twice; each use
+    touches only its own holder, so one items.white_herb call over both sides gives the same state. The device sees
+    `first`'s use, then the other's, each with its own before/after pair. Returns (state, used [B,2])."""
+    if table.items is None:
+        return state,jnp.zeros(state.active.shape,bool)
+    rows=jnp.arange(state.hp.shape[0])[:,None];sides=jnp.arange(2)[None,:];active=state.active
+    before=state
+    item,boosts,used=held.white_herb(table.items,state.item[rows,sides,active],state.boosts[rows,sides,active],
+        state.hp[rows,sides,active],eligible=jnp.broadcast_to(jnp.asarray(eligible),(state.hp.shape[0],))[:,None])
+    state=state._replace(item=state.item.at[rows,sides,active].set(item),boosts=state.boosts.at[rows,sides,active].set(boosts))
+    if _device_public is not None:
+        first=jnp.broadcast_to(jnp.asarray(first,jnp.int32),(state.hp.shape[0],));own=sides==first[:,None]
+        mid=before._replace(item=jnp.where(own[:,:,None],state.item,before.item),
+            boosts=jnp.where(own[:,:,None,None],state.boosts,before.boosts))
+        r=rows[:,0]
+        device_public.white_herb(_device_public,before,mid,first,used[r,first])
+        device_public.white_herb(_device_public,mid,state,1-first,used[r,1-first])
+    return state,used
+
+
 def _clear_fainted_boosts(state,before_hp,*,eligible):
     """Gen3 faintMessages -> clearVolatile(false), seven boost stages only.
 
@@ -179,7 +244,8 @@ def _clear_fainted_boosts(state,before_hp,*,eligible):
     Previously dead slots and ineligible rows are not new faint transactions.
     """
     fainted=jnp.asarray(eligible)[:,None,None] & (before_hp>0) & (state.hp<=0)
-    return state._replace(boosts=jnp.where(fainted[...,None],0,state.boosts))
+    state=state._replace(boosts=jnp.where(fainted[...,None],0,state.boosts))
+    return infatuation.clear_fainted(state,eligible=eligible)
 
 
 def _speeds(state,table):
@@ -199,6 +265,37 @@ def _speeds(state,table):
     # faintMessages clears boosts; status/ability handlers no longer run for
     # fainted holders. Their pending instaswitch still has an outgoing speed.
     return jnp.where(state.hp[rows,sides,state.active] > 0,live_speed,stats[...,5])
+
+
+def _forecast(state,table,eligible,*,entered=None,departed=None,weather_since=None,fainted_since=None,weather=None,queue_first=None,
+              _public_trace=None,_lifecycle=False,_device_public=None):
+    """Forecast at one Showdown WeatherChange point (gpu_engine/forecast.py). eligible: [B] rows where the point runs; the
+    event that fires there (one keyword): entered=(before, side), one entry's events (forecast.entry_events);
+    departed=(before, side), a living suppressor's End at its switch-out (it, and that side, stop suppressing);
+    weather_since=before, the field weather changed since `before` (setWeather, clearWeather); fainted_since=hp, a
+    suppressor's End at its faint since `hp`; queue_first names the first side in a potentially double-faint queue.
+    None: every eligible row. weather: the field weather the event sees
+    (default the state's). The device writes each re-formed active's |-formechange|...|[from] ability: Forecast as B2
+    folds it (its live types and the Forecast reveal, device_public.forecast); in lifecycle mode a re-formed row's tape
+    takes an unknown-status refusal. Returns (state, tape)."""
+    if table.forecast is None or table.weather is None:return state,_public_trace
+    rows=jnp.arange(state.hp.shape[0]);sides=jnp.arange(2)[None,:]
+    eligible=jnp.broadcast_to(jnp.asarray(eligible,bool),rows.shape)[:,None]
+    ending=None
+    if entered is not None:eligible=eligible & forecasting.entry_events(entered[0],state,entered[1],table.weather)
+    if departed is not None:
+        ending=jnp.broadcast_to(sides==jnp.asarray(departed[1])[...,None],(rows.shape[0],2))
+        eligible=eligible & forecasting.suppressor_departs(*departed,table.weather)[:,None] & ~ending
+    if weather_since is not None:eligible=eligible & (state.weather!=weather_since.weather)[:,None]
+    if fainted_since is not None:eligible=eligible & forecasting.suppressor_fainted(state,fainted_since,table.weather)[:,None]
+    not_fainted=None if queue_first is None else forecasting.faint_recipients(state,fainted_since,queue_first)
+    state,changed=forecasting.update(state,table.forecast,table.weather,eligible=eligible,weather=weather,ending=ending,
+        not_fainted=not_fainted)
+    if _device_public is not None:device_public.forecast(_device_public,state,changed)
+    if _lifecycle:
+        from . import engine_status_callbacks as _forecast_status
+        _public_trace=_forecast_status.unknown(_public_trace,jnp.any(changed,axis=1))
+    return state,_public_trace
 
 
 def initialize(state,table,*,eligible=True,tie_coin=None,_weather_trace=None,_device_public=None):
@@ -221,16 +318,38 @@ def initialize(state,table,*,eligible=True,tie_coin=None,_weather_trace=None,_de
     for order in range(2):
         side = jnp.where(order == 0,first,1-first)
         pending = live & state.entry_pending[rows,side]
+        # Fidelity WH: this lead's runSwitch. Its SwitchIn event runs the other active's White Herb (onAnySwitchIn) before
+        # this lead's Ability Start, and the lead's own after its entry. Only the second lead's own can fire: entry_pending
+        # marks the battle's leads, whose stages start at 0, and a lead's own Ability Start never lowers its own stages,
+        # so the only drop before the second lead's own trigger is the first lead's Intimidate on it.
         if _device_public is not None:_device_entry_before=state
+        _forecast_before=state
         if _weather_trace is not None:
             state,_,_weather_trace = arrival.enter(state,side,table.entry,eligible=pending,
                 hazards=False,startup=state.turn==0,_weather_trace=_weather_trace)
         else:
             state,_ = arrival.enter(state,side,table.entry,eligible=pending,hazards=False,startup=state.turn==0)
         if _device_public is not None:device_public.entry(_device_public,_device_entry_before,state,side,table.entry,pending)
+        # Forecast: this lead's Ability Start (a Castform's own Forecast Start, a weather ability's setWeather), before its
+        # item Start. An installed but not yet started Cloud Nine / Air Lock lead already suppresses (gpu_engine/forecast.py).
+        state,_weather_trace=_forecast(state,table,pending,entered=(_forecast_before,side),_public_trace=_weather_trace,
+            _lifecycle=_weather_trace is not None,_device_public=_device_public)
+        if order == 1:
+            # Fidelity WH: the second lead's own White Herb (its onAnySwitchIn, then its item Start), restoring the first
+            # lead's Intimidate drop; its own Ability Start never lowers its stages, so after the whole entry is the same state.
+            state,_herb=_white_herb(state,table,side,pending,_device_public=_device_public)
+            if _weather_trace is not None:
+                from . import engine_status_callbacks as _herb_status
+                _weather_trace=_herb_status.unknown(_weather_trace,_herb)
         state = state._replace(entry_pending=state.entry_pending.at[rows,side].set(
             state.entry_pending[rows,side] & ~pending))
-    if _weather_trace is not None:return _lum_update(state,table,pending_battle,_device_public=_device_public),_weather_trace
+    if _weather_trace is not None:
+        # Authored pending-entry states may carry a relation that Update cures.
+        # Preserve the conservative refusal before the relation disappears.
+        from . import engine_status_callbacks as status_callbacks
+        _weather_trace=status_callbacks.unknown(_weather_trace,pending_battle
+            & jnp.any((state.volatile&jnp.uint32(ATTRACT))!=0,axis=(1,2)))
+        return _lum_update(state,table,pending_battle,_device_public=_device_public),_weather_trace
     return _lum_update(state,table,pending_battle,_device_public=_device_public)
 
 
@@ -255,6 +374,9 @@ class ChanceInputs(NamedTuple):
     Phazing and contact cannot occur on the same dispatched Gen3 move.
     Saved ordinary-turn draws override these during suspended replacements.
     Reused columns remain shared; enumeration must not break that correlation.
+    ``effect`` (fidelity patch R, design 2.1) is an appended, independent
+    stream with bounds 16,16,4,2,2; None means "the value sample_chance_inputs
+    draws", so six-field explicit callers keep their exact trajectories.
     """
     draws: jax.Array               # [B,2,12]
     phazing: jax.Array             # [B,2]
@@ -262,10 +384,42 @@ class ChanceInputs(NamedTuple):
     sleep_talk: jax.Array          # [B,2]
     entry_ties: jax.Array          # [B,2]
     initial_tie: jax.Array         # [B]
+    effect: jax.Array | None = None  # [B,2,5]; appended, so positional six-field constructors still work
+    shed_skin: jax.Array | None = None  # [B,2], independent uniform [0,100) residual cure rolls
+
+
+# Fidelity patch R (design 2.1): ChanceInputs.effect is fold_in(step key, EFFECT_SALT), drawn from the same
+# split key as `draws` but through its own fold_in, so no existing field and no key advance reads it. The salt
+# differs from 271828, 1618033, 1414213, 314159 and 982451653+n. Columns: [s][0] a second hit's critical roll,
+# [s][1] a second hit's damage roll (85+d) (Bonemerang), [s][2] the residual Yawn sleep duration (2+d), and the
+# residual pair ties [0][3] (partial trap) and [1][3] (Perish); M2 adds the last three consumers.
+# The hand-written CUDA chance kernel (cuda/v2e_ffi.cu) does not draw this field yet: it is deferred to the
+# CUDA option-A work (design 13 item 6), so `v2e_diff chance` and v2e_cuda_check p2 report it as differing.
+EFFECT_SALT = 1732050
+EFFECT_BOUNDS = (16, 16, 4, 2, 2)
+INFATUATION_SALT = 2236067
+SHED_SKIN_SALT = 2449489
+
+
+def shed_skin_chance(keys):
+    """Independent residual stream; preserves every previously sampled coordinate."""
+    return jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,SHED_SKIN_SALT),(2,),0,100))(keys)
+
+
+def effect_chance(keys):
+    """ChanceInputs.effect from the step's split keys (split(state.keys, 2)[:, 1], as sample_chance_inputs uses)."""
+    old=jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,EFFECT_SALT),(2,4),0,
+        jnp.array(EFFECT_BOUNDS[:4],jnp.int32)))(keys)
+    attract=jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,INFATUATION_SALT),(2,1),0,2))(keys)
+    return jnp.concatenate((old,attract),axis=-1)
 
 
 def sample_chance_inputs(state: BattleState) -> ChanceInputs:
-    """The original streams, unchanged; the sampled API owns randomness here."""
+    """The original streams, unchanged; the sampled API owns randomness here.
+
+    The appended `effect` stream (design 2.1) is computed from the same split
+    keys by its own fold_in; the six original expressions are untouched.
+    """
     keys = jax.vmap(lambda key:jax.random.split(key,2))(state.keys)[:,1]
     draw = lambda salt,limit:jax.vmap(lambda key:jax.random.randint(
         jax.random.fold_in(key,salt),(2,),0,limit))(keys)
@@ -276,7 +430,8 @@ def sample_chance_inputs(state: BattleState) -> ChanceInputs:
         jax.vmap(lambda key,count:jax.random.randint(jax.random.fold_in(
             key,jnp.uint32(982451653)+count.astype(jnp.uint32)),(2,),0,2))(
                 state.keys,state.replacement_count),
-        jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,314159),(),0,2))(state.keys))
+        jax.vmap(lambda key:jax.random.randint(jax.random.fold_in(key,314159),(),0,2))(state.keys),
+        effect=effect_chance(keys),shed_skin=shed_skin_chance(keys))
 
 
 def action_mask(state,table):
@@ -450,9 +605,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 raise ValueError('owning birth record and original static weather profile required')
             _weather_hp_record=_weather_observer_context[0]
     batch = state.hp.shape[0]
-    shapes = ((batch,2,12),(batch,2),(batch,2),(batch,2),(batch,2),(batch,))
-    for value,shape in zip(chance_inputs,shapes,strict=True):
-        if value.shape != shape or not jnp.issubdtype(value.dtype,jnp.integer):
+    shapes = ((batch,2,12),(batch,2),(batch,2),(batch,2),(batch,2),(batch,),(batch,2,5),(batch,2))
+    for index,(value,shape) in enumerate(zip(chance_inputs,shapes,strict=True)):
+        if value is None and index>=6:continue   # optional streams derive from keys
+        compatible=(index==6 and value is not None and value.shape==(batch,2,4))
+        if value is None or (value.shape != shape and not compatible) or not jnp.issubdtype(value.dtype,jnp.integer):
             raise ValueError('chance inputs must have declared integer batch shapes')
     if actions.shape != state.active.shape or not jnp.issubdtype(actions.dtype, jnp.integer):
         raise ValueError("actions must be integer [B,2]")
@@ -489,6 +646,18 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     secondary_draws=jnp.where(resuming[:,None],state.secondary_draws,secondary_draws)
     sleep_talk_draws=chance_inputs.sleep_talk
     sleep_talk_draws=jnp.where(resuming[:,None],state.sleep_talk_draws,sleep_talk_draws)
+    # Fidelity patch R (design 2.1): the appended effect stream. A caller without it gets exactly what
+    # sample_chance_inputs draws from these keys; a resumed suspended turn replays its saved block.
+    effect_draws=chance_inputs.effect
+    if effect_draws is None:effect_draws=effect_chance(splits[:,1])
+    elif effect_draws.shape[-1]==4:
+        # Legacy explicit callers did not bind infatuation. Keep their four
+        # coordinates and use the independent sampled column for the new gate.
+        effect_draws=jnp.concatenate((effect_draws,effect_chance(splits[:,1])[...,4:]),axis=-1)
+    effect_draws=jnp.where(resuming[:,None,None],state.effect_draws,effect_draws)
+    shed_skin_draws=chance_inputs.shed_skin
+    if shed_skin_draws is None:shed_skin_draws=shed_skin_chance(splits[:,1])
+    shed_skin_draws=jnp.where(resuming[:,None],state.shed_skin_draws,shed_skin_draws)
     # Replacement requests do not consume another ordinary-turn chance block.
     # A separate counted fold-in distinguishes repeated hazard-KO entry ties.
     entry_ties = chance_inputs.entry_ties
@@ -520,6 +689,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     charge_moves=state.charge_move[rows[:,None],sides,state.active]
     moves=jnp.where(charge_moves>0,charge_moves,moves)
     moves = jnp.where(struggle, table.struggle, moves)
+    # Fidelity M1: a mustrecharge holder's queued action is the pseudo-move 'recharge' (sim/side.ts
+    # chooseMove, getLockedMove). It is no move (dex.moves.get misses): priority 0 and the user's
+    # Speed order it, and no Focus Punch preparation or Pursuit can fire. Move id 0 has exactly that.
+    _recharging = state.recharge_counter[rows[:, None], sides, state.active] > 0
+    moves = jnp.where(_recharging, 0, moves)
     if _lifecycle_trace:_focus_capture=None
     if table.focus_punch is not None:
         if _lifecycle_trace:
@@ -530,8 +704,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         work=focusing.prepare(work,moves,table.focus_punch,ordinary=live & ~replacement,
             move_requests=(actions<4) & ~struggle)
         if _device_public is not None:
-            for _device_side in range(2):
-                device_public.move(_device_public,work,_device_side,moves[:,_device_side],
+            # Two move choices cannot use the ordinary switch-order draw.
+            # Keep it independent of the separate attack-order draw.
+            _focus_first=jnp.where(speed[:,0]==speed[:,1],draws[:,0,11],
+                (speed[:,1]>speed[:,0]).astype(jnp.int32))
+            for _device_side in (_focus_first,1-_focus_first):
+                device_public.move(_device_public,work,_device_side,moves[rows,_device_side],
                     live & ~replacement & ((_active(work.volatile,work,_device_side)&FOCUS_PUNCH)!=0),
                     pp_use=False,count_turn=False,preparation=True)
         if _lifecycle_trace:
@@ -550,19 +728,73 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 & ~initial_loaf)
             _faint_before_hp=work.hp
             if _device_public is not None:_device_pursuit_before=work
-            work,used,fainted = intercepts.intercept(work,side,slot[:,side],moves[:,side],
-                draws[:,side],table,eligible=eligible,contact_roll=phazing_draws[:,side])
+            work,used,fainted,_contact_reveals = intercepts.intercept(work,side,slot[:,side],moves[:,side],
+                draws[:,side],table,eligible=eligible,contact_roll=phazing_draws[:,side],
+                sleep_roll=effect_draws[:,side,2],_reveal_masks=True)   # tier D: an Effect Spore sleep's 2+effect[s][2]
+            if _device_public is not None and device_public.set_posterior_enabled(_device_public):
+                # Use the hard support after the tagged move declaration, before contact ability or item reveals.
+                # The read-only snapshot preserves the normal tracker write order, including with narrowing enabled.
+                _sp_before=_device_pursuit_before;_sp_move=moves[:,side]
+                _sp_crit=draws[:,side][:,4]==0
+                if table.critical is not None:
+                    _sp_crit=crits.is_critical(table.critical,_sp_move,_active(_sp_before.ability,_sp_before,1-side),draws[:,side][:,4])
+                _,_sp_num,_sp_den=intercepts._effectiveness(_sp_before,side,_sp_move,table)
+                _sp_hp,_sp_after=_active(_sp_before.hp,_sp_before,1-side),_active(work.hp,work,1-side)
+                _sp_sub=_active(_sp_before.substitute_hp,_sp_before,1-side)>0
+                _sp_hit=_sp_sub & (_active(work.substitute_hp,work,1-side)<_active(_sp_before.substitute_hp,_sp_before,1-side))
+                _sp_hard=device_public.posterior_move_hard(_device_public,_sp_before,side,_sp_move,used)
+                device_public.set_posterior_strike(_device_public,_sp_before,side,_sp_move,_sp_move,_sp_crit,_sp_sub,
+                    jnp.zeros_like(used),jnp.where(_sp_sub,0,_sp_hp-_sp_after),_sp_hp,_sp_after,_sp_num,_sp_den,
+                    used & ((_sp_hp>_sp_after) | _sp_hit),pursuit=True,hard_mask=_sp_hard)
+            # Tier D: the intercept's public ability reveals (it runs no device hooks): a Wonder Guard holder's TryHit line
+            # on a blocked Pursuit (a Traced one: Pursuit is Dark, super-effective on Shedinja), the target's contact
+            # ability's -status/-damage [from] ability line, and the pursuer's Synchronize. The target has not switched yet.
+            if _device_public is not None:
+                device_public.reveal_ability(_device_public,work,1-side,(used & intercepts.wonder_guard_blocked(work,side,moves[:,side],table))
+                    | _contact_reveals[0])
+                device_public.reveal_ability(_device_public,work,side,_contact_reveals[1])
+            # BUG F (damage credit): the intercept's |-damage|, after its |move|...|[from] Pursuit line, is an untagged hit in the
+            # pursuer's move window: B2 credits it to the pursuer's dealt sums (public_damage.apply) and the switching target's
+            # taken, as the ordinary hit's damage/negative_hp_line/observe triple does below. A Substitute takes the hit with no
+            # -damage line, so the target's HP drop is the credit (0 there).
+            if _device_public is not None:
+                _pursuit_dealt=_active(_device_pursuit_before.hp,_device_pursuit_before,1-side)-_active(work.hp,work,1-side)
+                device_public.damage(_device_public,work,side,_pursuit_dealt,_pursuit_dealt,used)
+                device_public.negative_hp_line(_device_public,work,1-side,used & (_pursuit_dealt>0),
+                    source_class=device_public.negative_items.HP_ACTION)
+                device_public.observe(_device_public,work,used)
+            # END BUG F (damage credit)
             if _lifecycle_trace:
                 _public_trace=status_callbacks.unknown(_public_trace,used)
             if _lifecycle_trace:work,_public_trace=_lum_update(work,table,used,_public_trace,_device_public=_device_public)
             else:work = _lum_update(work,table,used,_device_public=_device_public)
+            # Destiny Bond holds through a switch until switch-out (gen4 pursuit's onBeforeSwitchOut,
+            # inherited by Gen 3, does not remove it, unlike later gens): a Pursuit KO of the bonded
+            # switcher faints the pursuer at faintMessages. useMove runs no BeforeMove, so the
+            # pursuer's own bond is untouched (B2 still expires its bag on the Pursuit move line).
+            _pursuit_bond=(fainted & ((_active(work.volatile,work,1-side)&jnp.uint32(DESTINY_BOND))!=0)
+                & (_active(work.hp,work,side)>0))
+            work=work._replace(hp=_set_active(work.hp,work,side,jnp.where(_pursuit_bond,0,_active(work.hp,work,side))))
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_pursuit_bond)
+            if _device_public is not None:
+                device_public.observe(_device_public,work,_pursuit_bond,record_damage=False)
+                device_public.volatile(_device_public,work,side,'destinybond',jnp.zeros_like(used),used)
             work=_clear_fainted_boosts(work,_faint_before_hp,eligible=used)
             if _device_public is not None:
-                device_public.move(_device_public,work,side,moves[:,side],used,pp_use=True)
+                # BUG F (last move): the intercept's move line carries [from] Pursuit; the device copies B2 (from_tag: no last
+                # move, Choice lock or Truant anchor), and B2's STALL_ATTEMPT 0 on that line (a non-stall move) breaks the
+                # public stall counter, which the ordinary move path below resets for a non-stall move too.
+                device_public.move(_device_public,work,side,moves[:,side],used,pp_use=True,from_tag=True)
+                device_public.feature(_device_public,side,work.active[:,side],'stall_counter',jnp.zeros_like(used,jnp.int32),used)
+                # END BUG F (last move)
                 device_public.port_count(_device_public,side,used,'pursuit')
                 device_public.item_changes(_device_public,_device_pursuit_before,work,used)
             pursuit_used = pursuit_used.at[:,side].set(used)
             pursuit_faint |= fainted
+    # Forecast: a Pursuit KO of a switching Cloud Nine / Air Lock holder runs its End at that faint (no earlier faint in the
+    # step: the step's own HP is the baseline). Its switch then installs with no second End (switchIn's unfaintedActive).
+    work,_public_trace=_forecast(work,table,live,fainted_since=state.hp,_public_trace=_public_trace,_lifecycle=_lifecycle_trace,
+        _device_public=_device_public)
     bench = bench_indices(state.active)
     target = jnp.take_along_axis(bench, jnp.clip(actions - 4, 0, 4)[..., None], axis=2)[..., 0]
     switch_coin = jnp.where(resuming,entry_ties[:,0],draws[:,0,11])
@@ -607,12 +839,17 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _device_depart_before=work
             _device_baton=work.baton_pass[rows,side]
             device_public.switch_decision(_device_public,work,side,do_switch & ~replacement,baton=_device_baton)
+        _forecast_before=work
         work=arrival.depart(work,side,table.entry,eligible=do_switch)
         if _device_public is not None:device_public.depart(_device_public,_device_depart_before,work,side,table.entry,do_switch)
         if _lifecycle_trace:
             _public_trace=natural_cure_callbacks.finish(_public_trace,_natural_cure_pending,work)
         if _lifecycle_trace:
             _public_trace=_flash_end.finish(_public_trace,_flash_pending,work)
+        # Forecast: a living Cloud Nine / Air Lock holder's End at this switch-out (its current ability, a Trace copy too),
+        # before the incoming mon is installed: neither suppresses for this event.
+        work,_public_trace=_forecast(work,table,do_switch,departed=(_forecast_before,side),_public_trace=_public_trace,
+            _lifecycle=_lifecycle_trace,_device_public=_device_public)
         work = work._replace(active=work.active.at[rows,side].set(jnp.where(do_switch,target[rows,side],old_active)),
             baton_pass=work.baton_pass.at[rows,side].set(work.baton_pass[rows,side] & ~do_switch),
             forced_switch=work.forced_switch.at[rows,side].set(jnp.where(do_switch,False,work.forced_switch[rows,side])),
@@ -630,8 +867,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         # Air Lock/Cloud Nine entrant must not re-sort an already queued event.
         callback_speed = callback_speed.at[rows,side].set(_speeds(work,table)[rows,side])
         if table.entry is not None:
+            # Fidelity WH: this ordinary switch's runSwitch (Gen 3 runs each one at once, see below). Its SwitchIn event
+            # runs the other active's White Herb (onAnySwitchIn) after this entrant's Spikes, which touch only the
+            # entrant, and BEFORE this entrant's Ability Start: its Intimidate drop on that active stays for now.
+            work,_herb=_white_herb(work,table,1-side,do_switch & ~replacement,_device_public=_device_public)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_herb)
             if _device_public is not None:_device_entry_before=work
             _faint_before_hp=work.hp
+            _forecast_before=work
             if _lifecycle_trace:
                 work,knocked_out,_public_trace = arrival.enter(work,side,table.entry,
                     eligible=do_switch & ~replacement,_weather_trace=_public_trace)
@@ -639,9 +882,16 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 work,knocked_out = arrival.enter(work,side,table.entry,eligible=do_switch & ~replacement)
             if _device_public is not None:device_public.entry(_device_public,_device_entry_before,work,side,table.entry,do_switch & ~replacement)
             work=_clear_fainted_boosts(work,_faint_before_hp,eligible=do_switch & ~replacement)
+            # Forecast: this entry's events (the entrant's own Forecast Start, a weather its Start set, a suppressor's hazard faint).
+            work,_public_trace=_forecast(work,table,do_switch & ~replacement,entered=(_forecast_before,side),
+                _public_trace=_public_trace,_lifecycle=_lifecycle_trace,_device_public=_device_public)
+            # Fidelity WH: no trigger for this entrant's own White Herb: an ordinary switch-in arrives with every stage 0
+            # (every stage write is at an active, and each departure, drag included, zeroes the leaver's: entry.depart;
+            # faints: _clear_fainted_boosts). Baton Pass, the one stage carrier, sets forced_switch at the end of its step,
+            # so its switch is always a replacement (below); its own Ability Start never lowers its own stages.
             switch_faint |= knocked_out
         else:
-            work=arrival.restore_sleep(work,side,eligible=do_switch)
+            work=arrival.switch_in_status(work,side,eligible=do_switch)
     if table.entry is not None:
         # Forced instaswitch actions(order3) install ALL entrants before any
         # runSwitch callback(order101). Ordinary switch actions(order103) do
@@ -654,8 +904,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             side = jnp.where(order == 0,first_entry,1-first_entry)
             continues = jnp.all(jnp.any(work.hp > 0,axis=2),axis=1)
             eligible = replacement & installed[rows,side] & continues & ~switch_faint
+            # Fidelity WH: as for an ordinary switch, the other active's White Herb at this callback's SwitchIn (before the
+            # Ability Start), then the entrant's own after its entry. With two entrants the first one's Intimidate drop
+            # on the second is restored at the second's own runSwitch.
+            work,_herb=_white_herb(work,table,1-side,eligible,_device_public=_device_public)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_herb)
             if _device_public is not None:_device_entry_before=work
             _faint_before_hp=work.hp
+            _forecast_before=work
             if _lifecycle_trace:
                 work,knocked_out,_public_trace = arrival.enter(work,side,table.entry,
                     eligible=eligible,_weather_trace=_public_trace)
@@ -663,6 +919,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 work,knocked_out = arrival.enter(work,side,table.entry,eligible=eligible)
             if _device_public is not None:device_public.entry(_device_public,_device_entry_before,work,side,table.entry,eligible)
             work=_clear_fainted_boosts(work,_faint_before_hp,eligible=eligible)
+            # Forecast: this callback's events. Every entrant is installed first, so an entering Cloud Nine / Air Lock holder
+            # suppresses before its own Start and its hazard faint (End) re-forms an already started Castform.
+            work,_public_trace=_forecast(work,table,eligible,entered=(_forecast_before,side),_public_trace=_public_trace,
+                _lifecycle=_lifecycle_trace,_device_public=_device_public)
+            work,_herb=_white_herb(work,table,side,eligible,_device_public=_device_public)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_herb)
             # A hazard KO cancels subsequent queued runSwitch callbacks too.
             switch_faint |= knocked_out
     if _lifecycle_trace:work,_public_trace=_lum_update(work,table,live,_public_trace,_device_public=_device_public)
@@ -685,10 +947,19 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     displaced=jnp.zeros_like(state.active,dtype=jnp.bool_)
     work = work._replace(protect_counter=jnp.where(
         (live & ~replacement)[:,None,None],0,work.protect_counter))
+    # Counter/Mirror Coat (design 3.A2.3): the 1-turn volatile's record of the last foe Move hit
+    # on the Pokemon this turn. Priority -5 and Gen 3's faint cancellation keep the hit and the
+    # reply in one step (a suspension follows only a Baton Pass, which deals no damage).
+    _taken_amount=jnp.zeros_like(state.active)
+    _taken_kind=jnp.zeros_like(state.active)    # 0 none, 1 Counter-able, 2 Mirror Coat-able
+    # Narrowing A: [B,2] a side's active was hit by the other side's move earlier this turn (HP or Substitute), the
+    # Revenge condition set_posterior refuses (built only with the producer, so flag-off programs are unchanged).
+    _sp_hit_by=jnp.zeros_like(state.active,dtype=jnp.bool_) if _device_public is not None and device_public.set_posterior_enabled(_device_public) else None
     for order in range(2):
         _faint_before_hp=work.hp
         side = jnp.where(order == 0, first, 1 - first)
         foe = 1 - side
+        _bond_foe_hp=_active(work.hp,work,foe)
         move = moves[rows, side]
         chosen_slot=slot[rows,side]
         move,chosen_slot=repeating.override(work,side,move,chosen_slot,struggle=struggle[rows,side])
@@ -698,6 +969,22 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         move_context = ~replacement | (state.pending_residual & (saved_actor == side))
         eligible = (live & move_context & ~paused & ~moves_cancelled & ~switches[rows, side]
             & ~pursuit_used[rows,side] & ~displaced[rows,side] & (_active(work.hp, work, side) > 0))
+        # Destiny Bond ends at the holder's next move attempt: its onBeforeMove (priority -1), or
+        # MoveAborted when sleep, freeze, flinch, paralysis, a confusion self-hit or Truant stops the
+        # move (data/moves.ts destinybond condition). A Destiny Bond executed below sets it again
+        # (gen6 onPrepareHit, inherited by Gen 3: consecutive uses succeed).
+        work=work._replace(volatile=_set_active(work.volatile,work,side,jnp.where(eligible,
+            _active(work.volatile,work,side)&jnp.uint32(~DESTINY_BOND&0xffffffff),_active(work.volatile,work,side))))
+        if _device_public is not None:device_public.destiny_bond(_device_public,work,side,eligible)
+        # Fidelity M1: mustrecharge's onBeforeMove (data/conditions.ts, priority 11) runs before sleep (10),
+        # freeze, flinch, confusion and Gen 3 Truant: cant|X|recharge, the volatile ends, the move stops
+        # (MoveAborted, so Destiny Bond above still ended). No sleep or confusion tick, Truant not shown.
+        _recharge_turn=eligible & (_active(work.recharge_counter,work,side)>0)
+        work=work._replace(recharge_counter=_set_active(work.recharge_counter,work,side,
+            jnp.where(_recharge_turn,0,_active(work.recharge_counter,work,side))))
+        if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_recharge_turn)
+        if _device_public is not None:device_public.recharge_turn(_device_public,work,side,_recharge_turn)
+        eligible=eligible & ~_recharge_turn
         sleep_usable=jnp.zeros_like(live);early_bird=jnp.zeros_like(live)
         if table.sleep_talk is not None:
             sleep_usable=table.sleep_talk.move[move]
@@ -722,11 +1009,20 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _direct_hit_context if _direct_hit_context is not None and _direct_hit_registered else None,table.sleep_talk,
                 choice_roll=sleep_talk_draws[rows,side],eligible=eligible,sleep_usable=sleep_usable,early_bird=early_bird,loafing=loafing)
         if _device_public is not None:_device_before_move=work
+        # Fidelity WH (C-lite): a defrost move (Sacred Fire). Gen 3's frz onBeforeMove (data/mods/gen4/conditions.ts:
+        # 89-97) consumes the 20% thaw roll first (draws[s][1] < 20 thaws it); failing it, a defrost move still proceeds
+        # frozen (confusion and flinch can then stop it), and frz's onModifyMove thaws it in useMove below. Without the
+        # effects table no move is a defrost move. The lifecycle path refuses a frozen defrost user.
+        _defrost=table.effects.defrost[move] if table.effects is not None else False
         before = m.before_move(_active(work.status, work, side), _active(work.status_counter, work, side),
             _active(work.confusion_counter, work, side), thaw_roll=chance[:, 1],
             paralysis_roll=chance[:, 2], confusion_roll=chance[:, 3],
             flinched=(_active(work.volatile, work, side) & FLINCH) != 0,
-            sleep_usable=sleep_usable,early_bird=early_bird,loafing=loafing)
+            sleep_usable=sleep_usable,early_bird=early_bird,loafing=loafing,defrost_move=_defrost,
+            infatuated=((_active(work.volatile,work,side)&jnp.uint32(ATTRACT))!=0)
+                & (_active(work.hp,work,foe)>0),attract_roll=effect_draws[rows,side,4])
+        if _lifecycle_trace and table.effects is not None:
+            _public_trace=status_callbacks.unknown(_public_trace,eligible & _defrost & (_active(work.status,work,side)==m.FRZ))
         if _device_public is not None:device_public.before_move(_device_public,work,side,before,eligible,loafing=loafing,sleep_usable=sleep_usable)
         if _lifecycle_trace:
             from . import engine_outcome_diagnostics as _before_move_diagnostics
@@ -762,18 +1058,24 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _active(work.item,work,side),_active(work.species,work,side),jnp.ones_like(eligible))
         guts = jnp.zeros_like(eligible)
         hustle = jnp.zeros_like(eligible)
+        confusion_defense_num,confusion_defense_den = (1,1)
         if table.combat is not None:
             ability = _active(work.ability,work,side)
             guts = table.combat.guts[ability]
             hustle = table.combat.hustle[ability]
             confusion_num,confusion_den = traits.attack_modifier(table.combat,ability,
                 _active(work.status,work,side),True,item_num=confusion_num,item_den=confusion_den)
+            # Damage modifiers: the self-hit is getDamage(pokemon, pokemon, 40), so a statused Marvel Scale holder's own
+            # ModifyDef applies (combat.defense_modifier); the typeless move takes no type item.
+            confusion_defense_num,confusion_defense_den = traits.defense_modifier(table.combat,ability,
+                _active(work.status,work,side),True)
         confusion_damage = m.gen3_damage(level=_active(work.level, work, side), power=40,
             attack=own_stats[:, 1], defense=own_stats[:, 2],
             attack_stage=own_boosts[:, 0], defense_stage=own_boosts[:, 1],
             typeless=True, burned=_active(work.status, work, side) == m.BRN,
             guts=guts,hustle=hustle,
             attack_num=confusion_num,attack_den=confusion_den,
+            defense_num=confusion_defense_num,defense_den=confusion_defense_den,
             roll=85 + chance[:, 5])
         hp = _active(work.hp, work, side)
         if _lifecycle_trace:
@@ -781,6 +1083,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 eligible & before.confusion_self_hit,active=live)
         hp = jnp.where(eligible & before.confusion_self_hit, jnp.maximum(0, hp - confusion_damage), hp)
         work = work._replace(hp=_set_active(work.hp, work, side, hp))
+        # Fidelity patch B: the self-hit's -damage|X|..|[from] confusion is an HP line; B2's absent-item evidence
+        # takes it as action-phase HP in either phase (pokezero.belief _ACTION_PHASE_ONLY_HP_TAGS).
+        if _device_public is not None:device_public.hp_line(_device_public,work,side,eligible & before.confusion_self_hit,source_class=device_public.HP_ACTION)
         # Gen 3 singles cancels all queued actions after any faint, not only
         # the fainted mon's move. A confusion self-KO therefore skips the foe.
         moves_cancelled |= eligible & (hp == 0)
@@ -801,6 +1106,15 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         work=history.record_move(work,side,chosen_slot,eligible=acts,struggle=struggle[rows,side])
         placeholders += acts.astype(jnp.int32)
         caller_acts=acts
+        if table.effects is not None:
+            # Fidelity WH (C-lite): frz's onModifyMove (data/conditions.ts:106-111, inherited by Gen 3) runs in useMove's
+            # ModifyMove (data/mods/gen3/scripts.ts:145-153), before the move line, the accuracy roll, Protect and type
+            # immunity: a frozen user of a defrost move thaws even when the move then misses or fails
+            # (-curestatus|X|frz|[from] move: Sacred Fire). Published by the observe just below.
+            _thawed=caller_acts & table.effects.defrost[move] & (_active(work.status,work,side)==m.FRZ)
+            work=work._replace(status=_set_active(work.status,work,side,jnp.where(_thawed,m.NONE,_active(work.status,work,side))),
+                status_counter=_set_active(work.status_counter,work,side,jnp.where(_thawed,0,_active(work.status_counter,work,side))))
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_thawed)
         if _device_public is not None:_device_move_before=work
         if _device_public is not None:
             device_public.observe(_device_public,work,eligible)
@@ -815,9 +1129,19 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             move=jnp.where(sleep_usable,called,move)
             acts &= ~sleep_usable | executes
             placeholders += (acts & sleep_usable).astype(jnp.int32)
+        # BUG G: Gen 3 useMoveInner prints the called move's |move|...|[from] Sleep Talk line right after ModifyMove
+        # (data/mods/gen3/scripts.ts:120-165), before its own TryMove/Try gates: Counter's onTry, Damp's TryMove and the like
+        # fail it only after the line, so the reveal is decided here, ahead of those gates (B2 reveals it, 0 PP charged).
+        _called_line=acts & (move!=caller_move)
         explodes=jnp.zeros_like(acts)
         if table.focus_punch is not None:
             acts &= ~focusing.failed(work,side,move,table.focus_punch)
+        if table.damage_moves is not None:
+            # Counter/Mirror Coat onTry (gen3 moves.ts): no volatile or no qualifying hit -> silent
+            # failure after PP, before accuracy. beforeTurnCallback adds the volatile only for the
+            # move queued at the start of the turn, so a Sleep Talk or same-turn Encore call fails.
+            _counter_kind=table.damage_moves.counter_kind[move]
+            acts &= ~((_counter_kind>0) & ((_taken_kind[rows,side]!=_counter_kind) | (moves[rows,side]!=move)))
         effective_weather=work.weather
         if table.weather is not None:
             effective_weather=climate.effective(table.weather,work.weather,
@@ -835,7 +1159,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             acts &= ~blocked
             explodes=acts & table.self_destruct.move[move]
         if _device_public is not None:
-            device_public.move(_device_public,work,side,move,acts & (move!=caller_move),pp_use=False,count_turn=False)
+            device_public.move(_device_public,work,side,move,_called_line,pp_use=False,count_turn=False)
         if _lifecycle_trace:
             from . import engine_self_move_callbacks as self_move_callbacks
             _self_move_context=_direct_hit_context if _direct_hit_context is not None and _direct_hit_registered else None
@@ -874,20 +1198,33 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             power,typ,physical = variable.resolve(table.variable_moves,move,power,typ,physical,
                 _active(work.hidden_power_type,work,side),_active(work.hidden_power_power,work,side),
                 _active(work.happiness,work,side),_active(work.hp,work,side),_active(work.max_hp,work,side))
+            # Fidelity WH (C-lite): Facade's onBasePower (variable_moves.facade_power): 140 under par/brn/psn/tox. A burned
+            # user still halves its physical damage without Guts (gen3_damage). The lifecycle observers read the move's
+            # static power, so that path refuses a doubled Facade.
+            _facade_power=power
+            power=variable.facade_power(table.variable_moves,move,power,_active(work.status,work,side))
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & (power!=_facade_power))
+        # Struggle's ??? (gen4 struggle onModifyMove) is resolved before the stat events: no type item matches it.
+        is_struggle = move == table.struggle
+        typ = jnp.where(is_struggle, 0, typ)
         attack_num,attack_den = (1,1)
         if table.items is not None:
+            # Damage modifiers: Silk Scarf's Atk factor reads the resolved type (items.attack_modifier).
             attack_num,attack_den = held.attack_modifier(table.items,
-                _active(work.item,work,side),_active(work.species,work,side),physical)
+                _active(work.item,work,side),_active(work.species,work,side),physical,move_type=typ)
         defense_num,defense_den = (1,1)
         if table.items is not None:
             defense_num,defense_den = held.defense_modifier(table.items,
                 _active(work.item,work,foe),_active(work.species,work,foe),physical)
         if table.combat is not None:
             hustle = table.combat.hustle[_active(work.ability,work,side)]
+            # Damage modifiers: the ability and item chain in Q12; Gen 3's Plus/Minus read the foe active (combat.attack_modifier).
             attack_num,attack_den = traits.attack_modifier(table.combat,_active(work.ability,work,side),
-                _active(work.status,work,side),physical,item_num=attack_num,item_den=attack_den)
-        is_struggle = move == table.struggle
-        typ = jnp.where(is_struggle, 0, typ)
+                _active(work.status,work,side),physical,item_num=attack_num,item_den=attack_den,
+                foe_ability=_active(work.ability,work,foe),foe_hp=_active(work.hp,work,foe))
+            # Damage modifiers: the target's Marvel Scale (combat.defense_modifier), chained after its item's Def/SpD factor.
+            defense_num,defense_den = traits.defense_modifier(table.combat,_active(work.ability,work,foe),
+                _active(work.status,work,foe),physical,item_num=defense_num,item_den=defense_den)
         own_types = _active(work.types, work, side)
         foe_types = _active(work.types, work, foe)
         num = table.type_num[typ, foe_types[:, 0]] * table.type_num[typ, foe_types[:, 1]]
@@ -895,6 +1232,15 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         immune = num == 0
         if table.entry is not None:
             immune |= (typ == table.entry.ground_type) & table.entry.levitate[_active(work.ability,work,foe)]
+        # Fidelity tier D: Wonder Guard (combat.wonder_guard_blocks) returns null from TryHit for a typed, non-Status hit
+        # that is not super-effective. Every effect gated on an immune hit (damage, fixed damage and Counter, the
+        # secondaries, contact, Knock Off, drain, recoil, self effects, the second hit) then does nothing, as for a type
+        # immunity; Protect's TryHit runs first and a missed move never reaches it (the reveal below).
+        _wonder=jnp.zeros_like(immune)
+        if table.combat is not None:
+            _wonder=traits.wonder_guard_blocks(table.combat,_active(work.ability,work,foe),move,typ,num,den)
+            immune |= _wonder
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _wonder & ~(num==0))
         weather_num,weather_den = (1,1)
         accuracy,always_hit = table.accuracy[move],table.always_hit[move]
         if table.weather is not None:
@@ -907,10 +1253,17 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         if table.absorption is not None:
             phase1_num,phase1_den = absorb.damage_phase1(table.absorption,typ,_active(work.volatile,work,side))
         if table.combat is not None:
-            power = traits.base_power(table.combat,_active(work.ability,work,foe),typ,power)
+            # Fidelity tier D: the attacker's pinch ability joins Thick Fat's BasePower chain (combat.base_power).
+            power = traits.base_power(table.combat,_active(work.ability,work,foe),typ,power,
+                attacker_ability=_active(work.ability,work,side),hp=_active(work.hp,work,side),max_hp=_active(work.max_hp,work,side))
+            if _lifecycle_trace:
+                _public_trace=status_callbacks.unknown(_public_trace,acts & traits.pinch_boost(table.combat,
+                    _active(work.ability,work,side),typ,_active(work.hp,work,side),_active(work.max_hp,work,side)))
         critical = chance[:,4] == 0
         if table.critical is not None:
-            critical = crits.is_critical(table.critical,move,_active(work.ability,work,foe),chance[:,4])
+            # Stick: the attacker's ModifyCritRatio +2 when a Farfetch'd holds it (critical.ratio; 1/4 is roll < 4).
+            critical = crits.is_critical(table.critical,move,_active(work.ability,work,foe),chance[:,4],
+                item=_active(work.item,work,side),species=_active(work.species,work,side))
         damage = m.gen3_damage(level=_active(work.level, work, side), power=power,
             attack=jnp.where(physical, attack_stats[:, 1], attack_stats[:, 3]),
             defense=jnp.where(physical, defense_stats[:, 2], defense_stats[:, 4]),
@@ -929,6 +1282,53 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         if table.damage_moves is not None:
             damage=special_hits.resolve_fixed(table.damage_moves,move,_active(work.level,work,side),
                 damage,immune=immune)
+        if table.damage_moves is not None:
+            # damageCallback: twice the recorded damage, no crit or roll; type immunity still applies
+            # (Ghost to Counter, Dark to Mirror Coat).
+            damage=jnp.where(table.damage_moves.counter_kind[move]>0,
+                jnp.where(immune,0,special_hits.counter_damage(_taken_amount[rows,side])),damage)
+        # Bonemerang's second hit (design R.2): every hit of Gen 3's multihit loop is its own moveHit, so it
+        # runs its own getDamage: a critical roll and a damage roll, here from the appended effect stream
+        # (effect[s][0], 85+effect[s][1]). Same attacker, target and modifiers as the first hit.
+        _effect=effect_draws[rows,side]
+        critical2=_effect[:,0]==0
+        if table.critical is not None:
+            critical2=crits.is_critical(table.critical,move,_active(work.ability,work,foe),_effect[:,0],
+                item=_active(work.item,work,side),species=_active(work.species,work,side))
+        damage2=m.gen3_damage(level=_active(work.level, work, side), power=power,
+            attack=jnp.where(physical, attack_stats[:, 1], attack_stats[:, 3]),
+            defense=jnp.where(physical, defense_stats[:, 2], defense_stats[:, 4]),
+            attack_stage=jnp.where(physical, attack_boosts[:, 0], attack_boosts[:, 2]),
+            defense_stage=jnp.where(physical, defense_boosts[:, 1], defense_boosts[:, 3]),
+            physical=physical, critical=critical2,halve_defense=explodes & physical,hustle=hustle,
+            attack_num=attack_num,attack_den=attack_den,
+            defense_num=defense_num,defense_den=defense_den,
+            weather_num=weather_num,weather_den=weather_den,
+            phase1_num=phase1_num,phase1_den=phase1_den,
+            stab=jnp.any(own_types == typ[:, None], axis=1) & (typ != 0),
+            typeless=typ == 0,
+            burned=_active(work.status, work, side) == m.BRN,
+            guts=guts,
+            effectiveness_num=num, effectiveness_den=den, immune=immune, roll=85 + _effect[:, 1])
+        # The same second hit after a Color Change on hit 1 (gen4 colorchange onDamagingHit, per hit): the target
+        # is then the move's type alone, so hit 2's effectiveness is the move's type against [type, none].
+        _num_cc=table.type_num[typ,typ]*table.type_num[typ,jnp.zeros_like(typ)]
+        _den_cc=table.type_den[typ,typ]*table.type_den[typ,jnp.zeros_like(typ)]
+        damage2_cc=m.gen3_damage(level=_active(work.level, work, side), power=power,
+            attack=jnp.where(physical, attack_stats[:, 1], attack_stats[:, 3]),
+            defense=jnp.where(physical, defense_stats[:, 2], defense_stats[:, 4]),
+            attack_stage=jnp.where(physical, attack_boosts[:, 0], attack_boosts[:, 2]),
+            defense_stage=jnp.where(physical, defense_boosts[:, 1], defense_boosts[:, 3]),
+            physical=physical, critical=critical2,halve_defense=explodes & physical,hustle=hustle,
+            attack_num=attack_num,attack_den=attack_den,
+            defense_num=defense_num,defense_den=defense_den,
+            weather_num=weather_num,weather_den=weather_den,
+            phase1_num=phase1_num,phase1_den=phase1_den,
+            stab=jnp.any(own_types == typ[:, None], axis=1) & (typ != 0),
+            typeless=typ == 0,
+            burned=_active(work.status, work, side) == m.BRN,
+            guts=guts,
+            effectiveness_num=_num_cc, effectiveness_den=_den_cc, immune=immune, roll=85 + _effect[:, 1])
         # Gen3's Hustle accuracy handler checks TYPE, including Status moves.
         # Hidden Power's actor-owned type has already been resolved above.
         hustle_accuracy = (hustle & table.combat.physical_type[typ]
@@ -981,6 +1381,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _public_trace,_protect_block_capture=protect_callbacks.finish_block(_public_trace,_protect_block_pending,hit)
                 _protect_block_mask=protect_callbacks.captured_block_matches(_public_trace,_protect_block_capture)
             bypass_sub = table.effects.bypass_sub[move]
+        if _device_public is not None:
+            # Fidelity tier D: Wonder Guard's TryHit line, -immune|TARGET|[from] ability: Wonder Guard, prints only for a hit
+            # that passed accuracy and Protect (gen3 tryMoveHit); B2 reveals the holder's ability from it. A natural
+            # immunity on a Wonder Guard holder prints the same tagged line, as WG's TryHit runs before its -immune.
+            device_public.reveal_ability(_device_public,work,foe,acts & hit & _wonder)
         # Gen3 emits a generic -immune for ordinary Ground/Levitate immunity.
         # B2 does not mark an ability revealed without an attribution line;
         # source possibilities can still imply Levitate without that flag.
@@ -1039,8 +1444,40 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 sub_hp - jnp.where(hits_sub,dealt,0)))
         if _device_public is not None:
             device_public.damage(_device_public,work,side,jnp.where(hits_sub,0,dealt),jnp.where(hits_sub,0,dealt),acts)
+            if _sp_hit_by is not None:
+                # Narrowing A: this hit's damage reveal (device_set_posterior.in_tree). Endure's activation is the
+                # capped hit; the observed loss is the HP's, 0 on a Substitute (refused as set_posterior refuses it).
+                device_public.set_posterior_strike(_device_public,work,side,move,caller_move,critical,hits_sub,
+                    acts & hit & ~hits_sub & enduring[rows,foe] & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,
+                    acts & hit & (dealt>0),hit_by=_sp_hit_by[rows,side])
+                _sp_hit_by=_sp_hit_by.at[rows,foe].set(_sp_hit_by[rows,foe] | (acts & hit & (dealt>0)))
             device_public.negative_hp_line(_device_public,work,foe,acts & ~hits_sub & (dealt>0),source_class=device_public.negative_items.HP_ACTION)
             device_public.observe(_device_public,work,acts)
+        if table.damage_moves is not None:
+            # Counter/Mirror Coat's onDamage record (gen3 moves.ts, priority -101, so after Endure):
+            # a foe Move whose damage reaches the Pokemon; the last hit wins. Substitute hits never
+            # reach onDamage. Counter counts physical moves and Hidden Power, Mirror Coat the rest.
+            _taken=acts & hit & ~immune & ~hits_sub & (damage>0)
+            _taken_amount=_taken_amount.at[rows,foe].set(jnp.where(_taken,dealt,_taken_amount[rows,foe]))
+            _taken_kind=_taken_kind.at[rows,foe].set(jnp.where(_taken,
+                jnp.where(physical | table.damage_moves.hidden_power[move],1,2),_taken_kind[rows,foe]))
+        if table.damage_moves is not None:
+            # Giga Drain (drain [1,2]) heals the user from the damage dealt, also through a
+            # Substitute; at full HP the heal is silent. Liquid Ooze (gen4 abilities.ts, the target's
+            # onSourceTryHeal) instead damages the drainer by the same amount, even at full HP, and
+            # an Ooze KO faints the drainer first (instafaint).
+            _drained=acts & hit & ~immune & (dealt>0) & (table.damage_moves.drain_den[move]>0)
+            _ooze=_drained & table.damage_moves.liquid_ooze[_active(work.ability,work,foe)]
+            _drain=special_hits.drain_amount(dealt,hits_sub)
+            _drain_old=_active(work.hp,work,side)
+            _drain_new=jnp.where(_ooze,jnp.maximum(0,_drain_old-_drain),
+                jnp.minimum(_active(work.max_hp,work,side),_drain_old+_drain))
+            work=work._replace(hp=_set_active(work.hp,work,side,jnp.where(_drained,_drain_new,_drain_old)))
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_drained)
+            if _device_public is not None:
+                device_public.reveal_ability(_device_public,work,foe,_ooze)
+                device_public.hp_line(_device_public,work,side,_drained & (_drain_new!=_drain_old),
+                    source_class=device_public.HP_ACTION)
         if _direct_hit_context is not None and _direct_hit_registered:
             _sub_damage_write=substitute_damage_callbacks.Write(power,hit,immune,_risk_protected,
                 enduring[rows,foe],bypass_sub,_risk_absorbed,critical,num,den,sub_hp,
@@ -1074,6 +1511,46 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _public_trace=execution_accounting.capture_direct_hit_write(_public_trace,_direct_ticket,
                 side,work.active[rows,side],work.active[rows,foe],move,_direct_write,
                 requested=_direct_requested & (_direct_write.new_hp!=0) & ~no_damage_callbacks.scheduled(_no_damage_pending,_direct_write),data=_direct_hit_context.data)
+        if table.damage_moves is not None:
+            # Bonemerang (data/moves.ts multihit:2; design R.2). Gen 3's tryMoveHit (data/mods/gen3/scripts.ts)
+            # rolls accuracy once, then hits while `i < hits && target.hp && pokemon.hp`: a first-hit KO ends the
+            # move. Each hit is a full moveHit: the Substitute check (gen4 substitute onTryPrimaryHit), its own
+            # crit and damage roll (above), Endure. When the first hit breaks the Substitute the second hits the
+            # Pokemon (gen4's substitutebroken volatile has no handler). Counter/Mirror Coat's onDamage records
+            # every hit that reaches the Pokemon, so the last one wins; Endure's 0 at 1 HP stops the Damage event
+            # before it (runEvent breaks on a falsy relay), keeping the earlier record. B2 sees one -damage line per
+            # hit and a -hitcount (no tracker reads it). Downstream (Focus Punch, the end-of-move Color Change for a
+            # hit 2 that is the first to reach the Pokemon, the faint cancellation) reads the final hit, which reaches
+            # the Pokemon exactly when either hit did.
+            _second=(acts & hit & ~immune & (table.damage_moves.hits[move]>1)
+                & (_active(work.hp,work,foe)>0) & (_active(work.hp,work,side)>0))
+            # DamagingHit runs after each hit (sim/battle-actions.ts spreadMoveHit): Color Change retypes a target
+            # that hit 1 damaged and left standing, before hit 2's getDamage reads the type (Kecleon after Rock Slide:
+            # Ground hit 1 is 2x, hit 2 against the new Ground type 1x). A later end-of-move call then finds it done.
+            if table.secondary is not None:
+                _types1=_active(work.types,work,foe)
+                work=secondaries.apply_color_change(work,side,typ,table.secondary,
+                    eligible=_second & ~hits_sub & (dealt>0),_device_public=_device_public)
+                damage2=jnp.where(jnp.any(_active(work.types,work,foe)!=_types1,axis=1),damage2_cc,damage2)
+            _hp1=_active(work.hp,work,foe);_sub1=_active(work.substitute_hp,work,foe)
+            _sub2=(_sub1>0) & ~bypass_sub
+            _capacity2=jnp.where(_sub2,_sub1,jnp.where(enduring[rows,foe],jnp.maximum(0,_hp1-1),_hp1))
+            _dealt2=jnp.where(_second,jnp.minimum(_capacity2,damage2),0)
+            _foe_hp2=_hp1-jnp.where(_sub2,0,_dealt2)
+            work=work._replace(hp=_set_active(work.hp,work,foe,_foe_hp2),
+                substitute_hp=_set_active(work.substitute_hp,work,foe,_sub1-jnp.where(_sub2,_dealt2,0)))
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_second)
+            if _device_public is not None:
+                device_public.damage(_device_public,work,side,jnp.where(_sub2,0,_dealt2),jnp.where(_sub2,0,_dealt2),_second)
+                device_public.negative_hp_line(_device_public,work,foe,_second & ~_sub2 & (_dealt2>0),source_class=device_public.negative_items.HP_ACTION)
+                device_public.observe(_device_public,work,_second)
+            _taken2=_second & ~_sub2 & (_dealt2>0)
+            _taken_amount=_taken_amount.at[rows,foe].set(jnp.where(_taken2,_dealt2,_taken_amount[rows,foe]))
+            _taken_kind=_taken_kind.at[rows,foe].set(jnp.where(_taken2,
+                jnp.where(physical | table.damage_moves.hidden_power[move],1,2),_taken_kind[rows,foe]))
+            dealt=jnp.where(_second,_dealt2,dealt)
+            hits_sub=jnp.where(_second,_sub2,hits_sub)
+            foe_hp=jnp.where(_second,_foe_hp2,foe_hp)
         if table.focus_punch is not None:
             work=focusing.hit(work,side,move,table.focus_punch,eligible=acts & hit & ~immune & ~hits_sub)
         # Gen 3 floors recoil from actual damage, including capped sub damage.
@@ -1162,6 +1639,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             hp -= jnp.where(creates_sub,cost,0)
             work = work._replace(substitute_hp=_set_active(work.substitute_hp,work,side,
                 jnp.where(creates_sub,cost,sub_hp)))
+            # Fidelity M2: the Substitute condition's onStart (data/moves.ts:18343-18346; Gen 3 inherits it) ends the
+            # user's partial trap: -end|X|Wrap|[partiallytrapped]|[silent].
+            _sub_freed=creates_sub & (_active(work.partial_trap_counter,work,side)>0)
+            work=work._replace(partial_trap_counter=_set_active(work.partial_trap_counter,work,side,
+                jnp.where(_sub_freed,0,_active(work.partial_trap_counter,work,side))),
+                partial_trap_source=_set_active(work.partial_trap_source,work,side,
+                    jnp.where(_sub_freed,-1,_active(work.partial_trap_source,work,side))))
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_sub_freed)
             restored = jnp.minimum(max_hp,hp + max_hp // 2)
             hp = jnp.where(acts & effects.heal_half[move],restored,hp)
             heal_weather=work.weather
@@ -1172,6 +1657,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             hp=jnp.where(acts & effects.weather_heal[move] & (hp>0),restored,hp)
             rest = (acts & effects.rest[move] & (hp < max_hp)
                     & (_active(work.status,work,side) != m.SLP))
+            # Rest's onTry (data/moves.ts Rest) fails an Insomnia/Vital Spirit user after
+            # its asleep and full-HP checks, with -fail [from] ability (revealed below).
+            _rest_immune=jnp.zeros_like(rest)
+            if table.secondary is not None:
+                _rest_immune=rest & table.secondary.ability_immunity[_active(work.ability,work,side),m.SLP]
+            rest &= ~_rest_immune
             if _lifecycle_trace:
                 _rest_write_ready=self_move_callbacks.rest_write_supported(_public_trace,_rest_pending,rest)
                 _public_trace=status_callbacks.unknown(_public_trace,rest&~_rest_write_ready)
@@ -1185,6 +1676,15 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     jnp.where(rest,0,_active(work.sleep_skipped,work,side))),
                 rest_origin=_set_active(work.rest_origin,work,side,
                     jnp.where(rest,True,_active(work.rest_origin,work,side))))
+            # Refresh (data/moves.ts:14924-14927) fails on no status, slp or frz; otherwise
+            # cureStatus() clears par/brn/psn/tox with its toxic stage. Published by observe below.
+            _refresh_status=_active(work.status,work,side)
+            _refreshed=(acts & effects.refresh[move] & (_active(work.hp,work,side)>0)
+                & ((_refresh_status==m.PAR)|(_refresh_status==m.BRN)|(_refresh_status==m.PSN)|(_refresh_status==m.TOX)))
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_refreshed)
+            work=work._replace(**{name:_set_active(getattr(work,name),work,side,jnp.where(_refreshed,
+                jnp.zeros_like(_active(getattr(work,name),work,side)),_active(getattr(work,name),work,side)))
+                for name in ("status","status_counter","sleep_skipped","rest_origin")})
             if _device_public is not None:
                 # Successful self-heals and Substitute publish a condition
                 # before residual items. Replace the pre-item HP snapshot at
@@ -1195,6 +1695,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     source_class=device_public.HP_ACTION)
                 device_public.observe(_device_public,work,acts,rest_side=side,rest_mask=rest)
                 device_public.feature(_device_public,side,work.active[rows,side],'rest_sleep',jnp.ones_like(move),rest)
+            if _device_public is not None:device_public.reveal_ability(_device_public,work,side,_rest_immune)
             if _lifecycle_trace:
                 _public_trace,_rest_capture=self_move_callbacks.finish(_public_trace,_rest_pending,work)
                 _public_trace,_self_heal_capture=self_heal_callbacks.finish(_public_trace,_self_heal_pending,work,heal_weather,acts&hit&~immune)
@@ -1270,7 +1771,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 from . import engine_self_boost_callbacks as self_boost_callbacks
                 _public_trace,_self_boost_pending=self_boost_callbacks.begin(_public_trace,work,side,move,caller_move,boosts,
                     _direct_hit_context if _direct_hit_registered else None,effects,eligible=caller_acts)
+            # Curse's table row is the non-Ghost form (gen4 onModifyMove, inherited by Gen 3).
+            # A Ghost-type user would take the unported Ghost form: keep its stages (placeholder).
+            _curse_ghost=(acts & effects.curse[move]
+                & jnp.any(_active(work.types,work,side)==effects.ghost_type,axis=1))
+            _curse_kept=boosts
             boosts = jnp.clip(boosts + jnp.where(acts[:,None],effects.self_boosts[move],0),-6,6)
+            boosts = jnp.where(_curse_ghost[:,None],_curse_kept,boosts)
             if _lifecycle_trace:
                 _public_trace,_self_boost_capture=self_boost_callbacks.finish(_public_trace,_self_boost_pending,boosts,acts&hit&~immune)
             if _lifecycle_trace:
@@ -1303,7 +1810,17 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _public_trace=kernel_risks.branch_on_tape(_public_trace,kernel_risks.Branch.HIT_SPA_DROP,
                     drop,active=live)
             boosts = boosts.at[:,2].set(jnp.where(drop,jnp.maximum(-6,boosts[:,2]-2),boosts[:,2]))
+            # Superpower's self boosts: selfDrops runs after the hit (sim/battle-actions.ts:1117,
+            # 1344-1350), on a Substitute hit and a KO too; same gate as the SpA drop. -6 is silent.
+            boosts = jnp.clip(boosts + jnp.where((acts & hit & ~immune)[:,None],effects.hit_self_boosts[move],0),-6,6)
             work = work._replace(boosts=_set_active(work.boosts,work,side,boosts))
+            # Fidelity M1: Hyper Beam's self volatileStatus mustrecharge (data/moves.ts hyperbeam) comes from the
+            # same selfDrops: on a hit, a Substitute hit and a KO, never on a miss, Protect or an immunity.
+            # Duration 2; -mustrecharge is published by public_move_state (0 -> 2).
+            _recharge_set=acts & hit & ~immune & effects.recharge[move]
+            work=work._replace(recharge_counter=_set_active(work.recharge_counter,work,side,
+                jnp.where(_recharge_set,2,_active(work.recharge_counter,work,side))))
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_recharge_set)
             if _lifecycle_trace:
                 _public_trace,_belly_capture=belly_callbacks.finish(_public_trace,_belly_pending,work,acts&hit&~immune)
                 _public_trace=kernel_risks.branch_on_tape(_public_trace,kernel_risks.Branch.BELLY_DRUM,
@@ -1323,6 +1840,16 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     acts & effects.heal_bell[move],active=live,captured_heal_bell=_heal_bell_capture)
             else:
                 work=cure_team(work,side,effects,eligible=acts & effects.heal_bell[move])
+            # Aromatherapy: -cureteam, every living statused member of the user's side,
+            # Soundproof holders included (gen4 onHit inherited by Gen 3); never fails.
+            from .effects import cure_party
+            _aromatherapy=acts & effects.aromatherapy[move]
+            if _lifecycle_trace:
+                _public_trace=status_callbacks.unknown(_public_trace,_aromatherapy
+                    & jnp.any((work.hp[rows,side]>0) & (work.status[rows,side]!=m.NONE),axis=1))
+            work=cure_party(work,side,effects,eligible=_aromatherapy)
+            if _device_public is not None:
+                device_public.party_cure(_device_public,_device_party_before,work,side,_aromatherapy)
             if _device_public is not None:
                 device_public.party_cure(_device_public,_device_party_before,work,side,acts & effects.heal_bell[move],effects)
                 device_public.observe(_device_public,work,acts)
@@ -1333,6 +1860,105 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 old = _active(work.boosts,work,target_side)
                 work = work._replace(boosts=_set_active(work.boosts,work,target_side,
                     jnp.where((acts & effects.haze[move])[:,None],0,old)))
+            if table.items is not None:
+                # Fidelity M1: Trick (data/moves.ts, Gen 3 = base). Accuracy 100 and Protect are in `hit`; a Status
+                # move ignores type immunity (Dark is hit). Sticky Hold is its onTryImmunity (-immune, no ability
+                # line); a Substitute fails it (TryPrimaryHit, no bypasssub). onHit: takeItem fails when either
+                # mon has itemKnockedOff (sim/pokemon.ts, gen<=4) or neither holds an item; otherwise the items
+                # swap, an identical pair included (unchanged state; the device still sees the -item lines).
+                # The Choice lock follows the current item: the lock site below and the end-of-turn unlock.
+                _trick=(acts & hit & table.items.trick[move] & (_active(work.hp,work,side)>0) & (_active(work.hp,work,foe)>0)
+                    & ((_active(work.substitute_hp,work,foe)==0) | effects.bypass_sub[move])
+                    & ~table.items.sticky_hold[_active(work.ability,work,foe)]
+                    & ~_active(work.item_knocked,work,side) & ~_active(work.item_knocked,work,foe)
+                    & ((_active(work.item,work,side)>0) | (_active(work.item,work,foe)>0)))
+                if _device_public is not None:_device_trick_before=work
+                _trick_own=_active(work.item,work,side);_trick_foe=_active(work.item,work,foe)
+                work=work._replace(item=_set_active(work.item,work,side,jnp.where(_trick,_trick_foe,_trick_own)))
+                work=work._replace(item=_set_active(work.item,work,foe,jnp.where(_trick,_trick_own,_trick_foe)))
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_trick)
+                # Fidelity WH: setItem runs the received item's Start inside Trick's onHit (sim/pokemon.ts:1868-1889;
+                # data/moves.ts:19904-19915): the target's first, then the user's, so a receiver with a negative stage
+                # uses a received White Herb there (data/items.ts:7674-7686), before its -item|X|White Herb|[from] move:
+                # Trick line. Its state is the AfterMove trigger's (nothing between reads the holder's item or stages);
+                # the device sees -enditem and -clearnegativeboost first and Trick's -item lines last, as B2 folds them
+                # (a -clearnegativeboost line ends B2's Trick pairing: herb_used drops the partner credits it loses).
+                _trick_swapped=work
+                work,_herb=_white_herb_pair(work,table,foe,_trick,_device_public=_device_public)
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,jnp.any(_herb,axis=1))
+                if _device_public is not None:
+                    device_public.trick(_device_public,_device_trick_before,_trick_swapped,side,_trick,table.items.choice_band,
+                        herb_used=_herb)
+            if table.transform is not None:
+                # Transform (data/moves.ts transform, sim/pokemon.ts transformInto; gpu_engine/transform.py): accuracy true and
+                # no protect flag, so `hit` holds; bypasssub, so no Substitute gate; a Status move ignores type immunity. `move`
+                # is the post-Sleep-Talk move, so a called Transform is covered. PP (Pressure included) was paid above, before
+                # the saves; the Choice lock site below locks on `transform`, as Showdown does.
+                _transform_used=acts & hit & table.transform.move[move]
+                if _device_public is not None:_device_transform_before=work
+                work,_transform_copied=shift.apply(work,side,_transform_used,table.transform)
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_transform_used)
+                if _device_public is not None:
+                    device_public.transform(_device_public,_device_transform_before,work,side,_transform_copied)
+            # Charm's primary boosts (moveHit after TryHit): Protect is already in `hit`; a
+            # Substitute fails it (TryPrimaryHit); status moves ignore type immunity
+            # (tryMoveHit sets ignoreImmunity for Status). The drop is capped first, then
+            # TryBoost: Clear Body/White Smoke delete every negative stage, Hyper Cutter
+            # Attack's, printing -fail [from] ability only for a nonzero capped drop.
+            _drop=effects.target_boosts[move]
+            _drop_old=_active(work.boosts,work,foe)
+            _drop_blocked=effects.drop_block[_active(work.ability,work,foe)] & (_drop<0)
+            _drop_lands=(acts & hit & jnp.any(_drop!=0,axis=1) & (_active(work.hp,work,foe)>0)
+                & ((_active(work.substitute_hp,work,foe)==0) | effects.bypass_sub[move]))
+            work=work._replace(boosts=_set_active(work.boosts,work,foe,jnp.where(_drop_lands[:,None],
+                jnp.clip(_drop_old+jnp.where(_drop_blocked,0,_drop),-6,6),_drop_old)))
+            if _device_public is not None:
+                device_public.reveal_ability(_device_public,work,foe,_drop_lands
+                    & jnp.any(_drop_blocked & (jnp.clip(_drop_old+_drop,-6,6)!=_drop_old),axis=1))
+            if table.infatuation is not None:
+                # Status moves ignore type immunity; Attract has bypasssub.
+                work,_attracted=infatuation.apply(work,foe,table.infatuation,
+                    eligible=acts & hit & table.infatuation.attract[move])
+                # Failed attempts print -immune/-fail too; no owning receipt
+                # exists for those events, so success is not the refusal gate.
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,
+                    acts & table.infatuation.attract[move])
+            # Destiny Bond: volatileStatus destinybond with -singlemove (accuracy true, targets the
+            # user, bypasses a Substitute; Gen 3 reuse never fails).
+            _bond=acts & effects.destinybond[move]
+            work=work._replace(volatile=_set_active(work.volatile,work,side,jnp.where(_bond,
+                _active(work.volatile,work,side)|jnp.uint32(DESTINY_BOND),_active(work.volatile,work,side))))
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_bond)
+            if _device_public is not None:device_public.destiny_bond(_device_public,work,side,_bond)
+            # Fidelity M2: Perish Song (data/moves.ts:13241-13270 onHitField; data/mods/gen4/moves.ts:993-999 order 12).
+            # Accuracy true and target 'all': no accuracy roll, and neither Protect nor a Substitute blocks it. For each
+            # active: Soundproof's onTryHit returns null (-immune [from] ability: Soundproof; data/mods/gen7/abilities.ts:
+            # 98-106 has no target !== source check, so a Soundproof user is blocked too); otherwise one without the volatile
+            # gets duration 4 (-start|X|perish3|[silent]). Nobody getting it is a -fail (no state).
+            _perish_used=acts & effects.perishsong[move]
+            for _perish_side in range(2):
+                _perish_alive=_perish_used & (_active(work.hp,work,_perish_side)>0)
+                _perish_sound=_perish_alive & effects.soundproof[_active(work.ability,work,_perish_side)]
+                _perish_gets=_perish_alive & ~_perish_sound & (_active(work.perish_counter,work,_perish_side)==0)
+                work=work._replace(perish_counter=_set_active(work.perish_counter,work,_perish_side,
+                    jnp.where(_perish_gets,4,_active(work.perish_counter,work,_perish_side))))
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_perish_alive)
+                if _device_public is not None:device_public.reveal_ability(_device_public,work,_perish_side,_perish_sound)
+            # Fidelity M2: Yawn (data/moves.ts:21141-21172; data/mods/gen4/moves.ts:1527-1533 order 10, subOrder 19).
+            # Accuracy true; Protect is in `hit`; a Status move ignores type immunity. Its onTryHit fails a statused target,
+            # a Substitute fails it (TryPrimaryHit), addVolatile fails on an existing yawn (no onRestart), then Insomnia
+            # and Vital Spirit's onTryAddVolatile print -immune [from] ability. Otherwise duration 2 (-start|T|move: Yawn).
+            _yawn_try=(acts & hit & effects.yawn[move] & (_active(work.hp,work,foe)>0)
+                & (_active(work.status,work,foe)==m.NONE)
+                & ((_active(work.substitute_hp,work,foe)==0) | effects.bypass_sub[move])
+                & (_active(work.yawn_counter,work,foe)==0))
+            _yawn_immune=jnp.zeros_like(_yawn_try)
+            if table.secondary is not None:
+                _yawn_immune=_yawn_try & table.secondary.ability_immunity[_active(work.ability,work,foe),m.SLP]
+            work=work._replace(yawn_counter=_set_active(work.yawn_counter,work,foe,
+                jnp.where(_yawn_try & ~_yawn_immune,2,_active(work.yawn_counter,work,foe))))
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_yawn_try)
+            if _device_public is not None:device_public.reveal_ability(_device_public,work,foe,_yawn_immune)
             status = effects.status[move]
             target_types = _active(work.types,work,foe)
             status_immune = jnp.any(effects.status_immunity[status[:,None],target_types],axis=1)
@@ -1355,9 +1981,16 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 status_immune |= ~secondaries.status_allowed(table.secondary,status,target_types,
                     _active(work.ability,work,foe))
             status_immune |= effects.thunderwave[move] & jnp.any(target_types == effects.ground_type,axis=1)
+            # Sleep Clause Mod (data/rulesets.ts:1386-1401): onSetStatus refuses a foe's
+            # sleep while another living member of the target's side sleeps from a foe's
+            # move; Rest's sleep does not count. Checked after accuracy, Protect, the
+            # Substitute and an existing status; the duration roll is then never drawn.
+            from .effects import sleep_clause_blocked
+            _sleep_clause=(status==m.SLP) & sleep_clause_blocked(work,foe)
             apply_status = (acts & hit & (status != m.NONE) & ~status_immune
                 & (_active(work.hp,work,foe) > 0) & (_active(work.status,work,foe) == m.NONE)
                 & ((_active(work.substitute_hp,work,foe) == 0) | effects.bypass_sub[move]))
+            apply_status &= ~_sleep_clause
             if _toxic_context is not None:
                 _toxic_requested=acts & (move==_toxic_context.data.move_id)
                 if _lifecycle_trace:
@@ -1517,6 +2150,19 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _public_trace=kernel_risks.branch_on_tape(_public_trace,kernel_risks.Branch.LINK_TRAP,
                     acts & hit & table.linked_traps.move[move],active=live)
             work=linking.apply(work,side,move,table.linked_traps,eligible=acts & hit)
+        if table.effects is not None:
+            # Fidelity M2: Wrap's volatileStatus partiallytrapped (data/moves.ts:21091-21104, accuracy 85 from
+            # data/mods/gen4/moves.ts:1515-1518), applied by runMoveEffects after the hit: never on a miss, Protect, an
+            # immunity or a Substitute hit, and addVolatile fails on a fainted target and on one already trapped (no
+            # onRestart: no new duration roll). Duration random(3,7) (data/mods/gen4/conditions.ts:110-118) = 3+draws[s][7],
+            # the attacker's column: Wrap never also uses primary sleep, Encore or Signal Beam. -activate|T|move: Wrap.
+            _wrap_set=(acts & hit & ~immune & ~hits_sub & table.effects.wrap[move]
+                & (_active(work.hp,work,foe)>0) & (_active(work.partial_trap_counter,work,foe)==0))
+            work=work._replace(partial_trap_counter=_set_active(work.partial_trap_counter,work,foe,
+                jnp.where(_wrap_set,3+chance[:,7],_active(work.partial_trap_counter,work,foe))),
+                partial_trap_source=_set_active(work.partial_trap_source,work,foe,
+                    jnp.where(_wrap_set,work.active[rows,side],_active(work.partial_trap_source,work,foe))))
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_wrap_set)
         if table.encore is not None:
             # Duration uses the existing uniform [0,4) status-duration column:
             # a dispatched Encore cannot also inflict a primary sleep status.
@@ -1546,6 +2192,28 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 work=secondaries.apply(work,side,move,secondary_draws[rows,side],table.secondary,
                     eligible=acts & hit & ~immune,effective_weather=effective_weather,
                     substitute_hit=hits_sub,item_table=table.items,_device_public=_device_public)
+        if table.secondary is not None:
+            # Fidelity patch B: Iron Tail's Def drop, Steel Wing's and Meteor Mash's self boost and Signal Beam's
+            # confusion, on the same roll (one secondary entry per move); confusion lasts 2+draws[s][7].
+            work,_chance_secondary=secondaries.apply_chance_effects(work,side,move,secondary_draws[rows,side],chance[:,7],
+                table.secondary,eligible=acts & hit & ~immune,substitute_hit=hits_sub,_device_public=_device_public)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_chance_secondary)
+        if table.items is not None:
+            # Knock Off (gen4 moves.ts onAfterHit, inherited by Gen 3): AfterHit runs after the
+            # secondaries and, in Gen 3, before DamagingHit; only for a damaged non-Substitute target,
+            # with the attacker still up, also when the hit KOs. TakeItem: Sticky Hold blocks with
+            # -activate (gen4 abilities.ts, no HP check). The item is gone for good (itemKnockedOff).
+            _knock=(acts & hit & ~immune & ~hits_sub & table.items.knock_off[move]
+                & (_active(work.item,work,foe)>0) & (_active(work.hp,work,side)>0))
+            _sticky=_knock & table.items.sticky_hold[_active(work.ability,work,foe)]
+            _knocked=_knock & ~_sticky
+            if _device_public is not None:_device_knock_before=work
+            work=work._replace(item=_set_active(work.item,work,foe,jnp.where(_knocked,0,_active(work.item,work,foe))),
+                item_knocked=_set_active(work.item_knocked,work,foe,_active(work.item_knocked,work,foe) | _knocked))
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_knock)
+            if _device_public is not None:
+                device_public.reveal_ability(_device_public,work,foe,_sticky)
+                device_public.knock_off(_device_public,_device_knock_before,work,foe,_knocked)
         if table.absorption is not None:
             # Gen 3 onDamagingHit follows secondaries: a frozen target cannot
             # receive this Fire hit's burn, then thaws. Original-catalog Fire
@@ -1565,10 +2233,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     _rough_skin_context=_direct_hit_context if _direct_hit_context is not None and _direct_hit_registered else None,
                     _rough_skin_capture=(kernel_risks.CapturedDirectHit(_direct_hit_context,_direct_ticket,side,
                         work.active[rows,side],work.active[rows,foe],move,_direct_write)
-                        if _direct_hit_context is not None and _direct_hit_registered else None),_device_public=_device_public)
+                        if _direct_hit_context is not None and _direct_hit_registered else None),_device_public=_device_public,
+                    sleep_roll=effect_draws[rows,side,2],infatuation_table=table.infatuation)
             else:
+                # Fidelity tier D: an Effect Spore sleep lasts 2+effect[s][2], the attacker's column (secondary.apply_contact).
                 work = secondaries.apply_contact(work,side,move,phazing_draws[rows,side],table.secondary,
-                    eligible=acts & hit & (dealt>0) & ~hits_sub,item_table=table.items,_device_public=_device_public)
+                    eligible=acts & hit & (dealt>0) & ~hits_sub,item_table=table.items,_device_public=_device_public,
+                    sleep_roll=effect_draws[rows,side,2],infatuation_table=table.infatuation)
         if table.secondary is not None:
             if _lifecycle_trace:
                 work,_public_trace=secondaries.apply_color_change(work,side,typ,table.secondary,
@@ -1577,8 +2248,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             else:
                 work=secondaries.apply_color_change(work,side,typ,table.secondary,
                     eligible=acts & hit & (dealt>0) & ~hits_sub,_device_public=_device_public)
-        if _lifecycle_trace:work,_public_trace=_lum_update(work,table,live & move_context,_public_trace,_device_public=_device_public)
-        else:work = _lum_update(work,table,live & move_context,_device_public=_device_public)
+        if _lifecycle_trace:work,_public_trace=_lum_update(work,table,live & move_context,_public_trace,_device_public=_device_public,_infatuation_update=False)
+        else:work = _lum_update(work,table,live & move_context,_device_public=_device_public,_infatuation_update=False)
         # Gen3 applies contact DamagingHit (and immediate Lum cure) before
         # recoil. A source about to faint can still consume its berry first.
         if _recoil_context is not None:
@@ -1598,8 +2269,29 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _public_trace=recoil_callbacks.record_device(_public_trace,_recoil_pending,recoil_callbacks.Write(
                 _recoil_before.actor_physical,_recoil_before.target_physical,_recoil_before.ability,
                 _recoil_before.old_hp,_active(work.hp,work,side),_recoil_before.maximum,_recoil_before.status))
+        if table.infatuation is not None:
+            # Gen3 tryMoveHit Update follows recoil. A recoil KO cannot use
+            # Mental Herb, unlike a Lum consumed immediately by a status event.
+            work=infatuation.update(work,table.infatuation,eligible=live & move_context,_device_public=_device_public)
+        # Fidelity WH: the move's runMove reached AfterMove (it passed BeforeMove and PP: caller_acts, a miss, a failure or a
+        # charge turn included), so every active White Herb holder's onAnyAfterMove runs (sim/battle-actions.ts:311-312),
+        # after all of the move's effects (recoil included) and before runMove's faintMessages: a holder at 0 HP cannot
+        # use it, and a Destiny Bond KO below comes after the user's restore. The user's here; the target's after a drag
+        # (below), since a dragged-out mon is no longer active at AfterMove and the drag's Intimidate comes after it.
+        work,_herb=_white_herb(work,table,side,caller_acts,_device_public=_device_public)
+        if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_herb)
+        # Destiny Bond onFaint: the bonded foe fainted from this actor's move (every foe HP loss in
+        # the actor's action is its move's), so the attacker faints after it at faintMessages.
+        # Residual, recoil, confusion or Liquid Ooze faints are not Move effects and never trigger.
+        _bond_trigger=(acts & (_bond_foe_hp>0) & (_active(work.hp,work,foe)==0)
+            & ((_active(work.volatile,work,foe)&jnp.uint32(DESTINY_BOND))!=0) & (_active(work.hp,work,side)>0))
+        work=work._replace(hp=_set_active(work.hp,work,side,jnp.where(_bond_trigger,0,_active(work.hp,work,side))))
+        hp=jnp.where(_bond_trigger,0,hp)
+        if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_bond_trigger)
+        if _device_public is not None:device_public.observe(_device_public,work,_bond_trigger,record_damage=False)
         if _device_public is not None:_device_weather_before=work
         if table.weather is not None:
+            _forecast_before=work
             if _lifecycle_trace:
                 weather,counter,_public_trace = climate.set_move(work.weather,work.weather_counter,
                     table.weather.move_weather[move],eligible=acts,_weather_trace=_public_trace,
@@ -1609,6 +2301,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     table.weather.move_weather[move],eligible=acts)
             work = work._replace(weather=weather,weather_counter=counter)
             if _device_public is not None:device_public.weather(_device_public,_device_weather_before,work,acts,side=side)
+            # Forecast: setWeather's eachEvent('WeatherChange') on both actives, mid-action: the foe's later move this
+            # step meets the new forme. A same-weather move fails without the event (no change).
+            work,_public_trace=_forecast(work,table,acts,weather_since=_forecast_before,_public_trace=_public_trace,
+                _lifecycle=_lifecycle_trace,_device_public=_device_public)
         if table.entry is not None:
             old_layers = work.spikes[rows,foe]
             if _spikes_context is not None:
@@ -1646,6 +2342,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             device_public.public_move_state(_device_public,_device_move_before,work,side,move,caller_acts)
             _device_drag_before=work
         if table.phazing is not None:
+            _forecast_before=work
             _whirlwind_pending=None
             if _lifecycle_trace and _direct_hit_registered and _direct_hit_context.data.whirlwind is not None:
                 from . import engine_whirlwind_callbacks as whirlwind_callbacks
@@ -1658,10 +2355,21 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 work,changed,hazard_ko=dragging.drag(work,foe,move,phazing_draws[rows,side],
                     table.phazing,table.entry,eligible=acts & hit & (hp>0))
             if _device_public is not None:device_public.drag(_device_public,_device_drag_before,work,foe,table.entry,changed)
+            # Forecast, in Showdown's order: a dragged-out living Cloud Nine / Air Lock holder's End (before the entrant is
+            # installed: the pre-drag weather, no suppressor on that side), then the entrant's runSwitch events.
+            work,_public_trace=_forecast(work,table,changed,departed=(_forecast_before,foe),weather=_forecast_before.weather,
+                _public_trace=_public_trace,_lifecycle=_lifecycle_trace,_device_public=_device_public)
+            work,_public_trace=_forecast(work,table,changed,entered=(_forecast_before,foe),_public_trace=_public_trace,
+                _lifecycle=_lifecycle_trace,_device_public=_device_public)
             displaced=displaced.at[rows,foe].set(displaced[rows,foe] | changed)
             moves_cancelled |= hazard_ko
             if _lifecycle_trace:work,_public_trace=_lum_update(work,table,changed,_public_trace,_device_public=_device_public)
             else:work=_lum_update(work,table,changed,_device_public=_device_public)
+        # Fidelity WH: the target side's onAnyAfterMove, on whoever is its active at AfterMove. Gen 3 runs a dragged-in mon's
+        # runSwitch as a queued action after this runMove (sim/battle-actions.ts:150-158, gen < 5), so that entrant's
+        # Intimidate drop on the user above waits for the next trigger, and the entrant itself has no stage to restore.
+        work,_herb=_white_herb(work,table,foe,caller_acts,_device_public=_device_public)
+        if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_herb)
         if table.baton is not None:
             bench_alive = jnp.any(
                 (work.hp[rows,side] > 0) & (jnp.arange(6)[None,:] != work.active[rows,side,None]),axis=1)
@@ -1681,7 +2389,20 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             paused |= passed
         # All move effects, including self-KO/recoil and forced-entry hazards,
         # finish before the original runAction faint queue is processed.
+        # Forecast runs at this queue's suppressor End. A target KO precedes recoil/Destiny Bond; Explosion instead
+        # queues the actor first. The second queued mon is still active even at zero HP (getAllActive checks fainted).
+        work,_public_trace=_forecast(work,table,live & move_context,fainted_since=_faint_before_hp,
+            queue_first=jnp.where(explodes,side,foe),_public_trace=_public_trace,
+            _lifecycle=_lifecycle_trace,_device_public=_device_public)
         work=_clear_fainted_boosts(work,_faint_before_hp,eligible=live & move_context)
+        if table.transform is not None and table.effects is not None:
+            # Gen < 5 eachEvent('Update') after the action (sim/battle.ts:2938): a copied curing ability or Own Tempo acts now.
+            work,_transform_cured,_transform_unconfused=shift.update_cure(work,side,_transform_copied,table.entry)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_transform_cured|_transform_unconfused)
+            if _device_public is not None:
+                # -activate|X|ability: ... (B2 ignores a transformed mon's ability claim), then -curestatus or -end confusion.
+                device_public.observe(_device_public,work,_transform_cured)
+                device_public.confusion_end(_device_public,work,side,_transform_unconfused)
     # Gen 3 action-phase faints request replacement BEFORE the residual action.
     # A KO cancels queued moves; direct Baton retains at most one selected foe
     # move. Both pause residuals, including hazard-KO recovery chains.
@@ -1748,12 +2469,16 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _public_trace,_wish_tick_capture=self_move_callbacks.finish(_public_trace,_wish_tick_pending,work)
     if table.weather is not None:
         ordinary = residual_ready & jnp.all(jnp.any(work.hp > 0,axis=2),axis=1)
+        _forecast_before=work
         if _lifecycle_trace:
             weather,counter,_public_trace = climate.residual_clock(work.weather,work.weather_counter,
                 eligible=ordinary,_weather_trace=_public_trace)
         else:
             weather,counter = climate.residual_clock(work.weather,work.weather_counter,eligible=ordinary)
         work = work._replace(weather=weather,weather_counter=counter)
+        # Forecast: clearWeather's eachEvent('WeatherChange') when the clock ends the weather (no chip follows then).
+        work,_public_trace=_forecast(work,table,ordinary,weather_since=_forecast_before,_public_trace=_public_trace,
+            _lifecycle=_lifecycle_trace,_device_public=_device_public)
         active_abilities = work.ability[rows[:,None],sides,work.active]
         active_hp = work.hp[rows[:,None],sides,work.active]
         effective_weather = climate.effective(table.weather,weather,active_abilities,active_hp)
@@ -1790,24 +2515,33 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _public_trace=_weather_segment.tape
                 _weather_hp_record=_weather_segment.record
         work=_clear_fainted_boosts(work,_faint_before_hp,eligible=ordinary)
-    # Selected order10/priority0 handlers snapshot SPEED before suborder.
-    # Equal-speed Speed Boost(3), Leftovers(4), seed(5), status(6) use independent ties.
-    # Ability boosts do not re-sort the already queued residual handlers.
-    event_sides = jnp.array([0,1,0,1,0,1,0,1,0,1])
-    event_suborder = jnp.array([3,3,4,4,5,5,6,6,14,14])
+    # Selected order10/priority0 handlers snapshot SPEED before suborder; ability boosts do not re-sort the queued handlers.
+    # Equal-speed Speed Boost(3), Leftovers(4), seed(5), status(6) use independent ties. Fidelity M2 (design 2.3):
+    # partiallytrapped (subOrder 9, events 8-9) and Yawn (19, events 12-13) join the list (14 events; Encore moves to 10-11).
+    # Showdown's comparePriority sorts by speed, then subOrder (sim/battle.ts:404-411); the multiplier is 64 as 2*19+1 > 31,
+    # and the old events keep their relative order (subOrder*2+tie <= 29 < 32). An equal-Speed Wrap pair takes effect[0][3];
+    # the inert Yawn pair (each handler touches only its holder) the fixed tie `sides`. The constants live in residual_order:
+    # a position is a rank of all 14 keys and the loop never reorders (its invariants a, b), so POSITIONS gates each handler.
+    _all_positions = _lifecycle_trace and table.entry is None   # R2: lifecycle mode without Speed Boost's accounting call
+    event_sides = jnp.array(residual_order.EVENT_SIDES)
+    event_suborder = jnp.array(residual_order.EVENT_SUBORDER)
     tie = jnp.concatenate((draws[:,1,0,None] ^ sides,
         draws[:,0,9,None] ^ sides,draws[:,0,10,None] ^ sides,draws[:,1,9,None] ^ sides,
-        draws[:,1,11,None] ^ sides),axis=1)
-    event_keys = -end_speed[:,event_sides]*32 + event_suborder[None,:]*2 + tie
+        effect_draws[:,0,3,None] ^ sides,draws[:,1,11,None] ^ sides,
+        jnp.broadcast_to(sides,(draws.shape[0],2))),axis=1)
+    event_keys = residual_order.event_key(end_speed[:,event_sides],event_suborder[None,:],tie)
     event_order = jnp.argsort(event_keys,axis=1)
-    for order in range(10):
+    for order in range(residual_order.EVENTS):
         _faint_before_hp=work.hp
         event = event_order[:,order]
         side = event % 2
-        ability_event = event < 2
-        heal_event = (event >= 2) & (event < 4)
-        seed_event = (event >= 4) & (event < 6)
-        status_event = (event >= 6) & (event < 8)
+        ability_event = residual_order.is_kind(event,'ability')
+        heal_event = residual_order.is_kind(event,'heal')
+        seed_event = residual_order.is_kind(event,'seed')
+        status_event = residual_order.is_kind(event,'status')
+        wrap_event = residual_order.is_kind(event,'wrap')
+        encore_event = residual_order.is_kind(event,'encore')
+        yawn_event = residual_order.is_kind(event,'yawn')
         battle_continues = jnp.all(jnp.any(work.hp > 0, axis=2), axis=1)
         eligible = residual_ready & battle_continues
         if _device_public is not None:_device_residual_before=work
@@ -1816,19 +2550,38 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if _status_registered:
                 _weather_hp_record=status_residual_callbacks.retain_profile_device(_weather_hp_record,
                     work,_public_trace.stream_id,_status_residual_context.weather_profile_data,hypothetical=_hypothetical,eligible=eligible)
-        if table.entry is not None:
-            boosts = _active(work.boosts,work,side)
-            speed_boost = (eligible & ability_event & (hp > 0)
-                & (work.active_turns[rows,side] > 0)
-                & table.entry.speed_boost[_active(work.ability,work,side)])
-            if _lifecycle_trace:
-                # The attempt exists at stage+6 too, even if min leaves no write.
-                _public_trace=execution_accounting.unhandled_attempt(_public_trace,
-                    execution_accounting.Site.SPEED_BOOST,side,active=speed_boost)
-            boosts = boosts.at[:,4].set(jnp.where(speed_boost,jnp.minimum(6,boosts[:,4]+1),boosts[:,4]))
-            work = work._replace(boosts=_set_active(work.boosts,work,side,boosts))
-        if _device_public is not None and table.entry is not None:
-            device_public.reveal_ability(_device_public,work,side,speed_boost & (_active(work.boosts,work,side)[:,4]!=_active(_device_residual_before.boosts,_device_residual_before,side)[:,4]))
+        # R2: like Wrap and Yawn (R1), the older handlers run only at the positions their events can sort to. Elsewhere the
+        # kind mask is all false: a handler writes back what it read and enters, appends and refuses nothing. Lifecycle mode
+        # skips those accounting calls too; one with a false mask only re-ORs the ledger's sticky refusal into the tape, which
+        # Speed Boost's call at position 0 (the loop's first) has done. Without the entry table _all_positions keeps them all.
+        if order in residual_order.POSITIONS['ability'] or _all_positions:
+            if table.entry is not None:
+                boosts = _active(work.boosts,work,side)
+                speed_boost = (eligible & ability_event & (hp > 0)
+                    & (work.active_turns[rows,side] > 0)
+                    & table.entry.speed_boost[_active(work.ability,work,side)])
+                if _lifecycle_trace:
+                    # The attempt exists at stage+6 too, even if min leaves no write.
+                    _public_trace=execution_accounting.unhandled_attempt(_public_trace,
+                        execution_accounting.Site.SPEED_BOOST,side,active=speed_boost)
+                boosts = boosts.at[:,4].set(jnp.where(speed_boost,jnp.minimum(6,boosts[:,4]+1),boosts[:,4]))
+                work = work._replace(boosts=_set_active(work.boosts,work,side,boosts))
+            if _device_public is not None and table.entry is not None:
+                device_public.reveal_ability(_device_public,work,side,speed_boost & (_active(work.boosts,work,side)[:,4]!=_active(_device_residual_before.boosts,_device_residual_before,side)[:,4]))
+            # f76228a1: Gen3 inherits Gen4 order 10/subOrder 3 and the base 33/100 cure.
+            # This shares the ability pair with Speed Boost, but has no active-turn restriction.
+            # end_speed was frozen before the loop: curing paralysis cannot reorder this queue.
+            if table.entry is not None and table.entry.shed_skin is not None:
+                _shed_skin_cure=(eligible & ability_event & (hp>0) & (_active(work.status,work,side)!=m.NONE)
+                    & table.entry.shed_skin[_active(work.ability,work,side)] & (shed_skin_draws[rows,side]<33))
+                if _lifecycle_trace:
+                    _public_trace=status_callbacks.unknown(_public_trace,_shed_skin_cure)
+                work=work._replace(**{name:_set_active(getattr(work,name),work,side,
+                    jnp.where(_shed_skin_cure,jnp.zeros_like(_active(getattr(work,name),work,side)),_active(getattr(work,name),work,side)))
+                    for name in ('status','status_counter','sleep_skipped','rest_origin')})
+                if _device_public is not None:
+                    device_public.reveal_ability(_device_public,work,side,_shed_skin_cure)
+                    device_public.observe(_device_public,work,_shed_skin_cure)
         healed = hp
         if _leftovers_context is not None:
             # Literal BEFORE values precede both the numerical heal and item
@@ -1841,208 +2594,358 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if _leftovers_registered:
                 _weather_hp_record=leftovers_callbacks.retain_profile_device(_weather_hp_record,
                     work,_public_trace.stream_id,_leftovers_context.weather_profile_data,hypothetical=_hypothetical,eligible=eligible)
-        if table.items is not None:
+        if order in residual_order.POSITIONS['heal'] or _all_positions:   # R2: elsewhere heal_event is all false (healed stays hp)
+            if table.items is not None:
+                if _lifecycle_trace:
+                    _execution_item=_active(work.item,work,side)
+                    _execution_leftovers_requested=(eligible & heal_event & (hp>0)
+                        & table.items.leftovers[_execution_item])
+                    _execution_old_heal_hp=hp
+                    _public_trace,_execution_leftovers_ticket=execution_accounting.open_attempt(
+                        _public_trace,execution_accounting.Site.LEFTOVERS,side,
+                        active=_execution_leftovers_requested)
+                    _pinch_pending=None
+                    if _direct_hit_context is not None and _direct_hit_registered and _direct_hit_context.data.pinch_item is not None:
+                        _public_trace,_pinch_pending=pinch_callbacks.begin(_public_trace,work,side,
+                            _execution_item,_active(work.boosts,work,side),hp,_active(work.max_hp,work,side),
+                            table.items,_direct_hit_context,eligible=eligible & heal_event)
+                    else:
+                        _public_trace=execution_accounting.unhandled_attempt(_public_trace,
+                            execution_accounting.Site.PINCH_ITEM,side,
+                            active=eligible & heal_event & (hp>0)
+                            & (hp*4<=_active(work.max_hp,work,side)) & (table.items.pinch_stat[_execution_item]>=0))
+                    if _leftovers_context is not None:
+                        if _leftovers_registered and _leftovers_context.no_output_tables is not None:
+                            _execution_full_hp_before=_leftovers_no_output.capture_before_device(
+                                _public_trace,_execution_leftovers_ticket,work,event,_weather_hp_record,
+                                _leftovers_context.no_output_tables,
+                                requested=_execution_leftovers_requested&(hp==_active(work.max_hp,work,side)),hypothetical=_hypothetical)
+                healed = held.leftovers_heal(table.items,_active(work.item,work,side),hp,
+                    _active(work.max_hp,work,side),eligible=eligible & heal_event)
+                if _device_public is not None:
+                    device_public.reveal_item(_device_public,work,side,_active(work.item,work,side),eligible & heal_event & (healed>hp))
+                item,boosts=held.consume_pinch(table.items,_active(work.item,work,side),
+                    _active(work.boosts,work,side),hp,_active(work.max_hp,work,side),
+                    eligible=eligible & heal_event)
+                work=work._replace(item=_set_active(work.item,work,side,item),
+                    boosts=_set_active(work.boosts,work,side,boosts))
+                if _device_public is not None:device_public.item_changes(_device_public,_device_residual_before,work,eligible & heal_event)
+                if _lifecycle_trace:
+                    _public_trace=pinch_callbacks.finish(_public_trace,_pinch_pending,item,boosts)
+                if _leftovers_context is not None:
+                    if _leftovers_registered:
+                        _weather_hp_record=leftovers_callbacks.retain_profile_device(_weather_hp_record,
+                            work,_public_trace.stream_id,_leftovers_context.weather_profile_data,hypothetical=_hypothetical,
+                            eligible=eligible & heal_event)
+        if order in residual_order.POSITIONS['status'] or _all_positions:   # R2: elsewhere status_event is all false
             if _lifecycle_trace:
-                _execution_item=_active(work.item,work,side)
-                _execution_leftovers_requested=(eligible & heal_event & (hp>0)
-                    & table.items.leftovers[_execution_item])
-                _execution_old_heal_hp=hp
-                _public_trace,_execution_leftovers_ticket=execution_accounting.open_attempt(
-                    _public_trace,execution_accounting.Site.LEFTOVERS,side,
-                    active=_execution_leftovers_requested)
-                _pinch_pending=None
-                if _direct_hit_context is not None and _direct_hit_registered and _direct_hit_context.data.pinch_item is not None:
-                    _public_trace,_pinch_pending=pinch_callbacks.begin(_public_trace,work,side,
-                        _execution_item,_active(work.boosts,work,side),hp,_active(work.max_hp,work,side),
-                        table.items,_direct_hit_context,eligible=eligible & heal_event)
+                _execution_status=_active(work.status,work,side)
+                _execution_status_requested=(eligible & status_event & (hp>0)
+                    & ((_execution_status==m.BRN)|(_execution_status==m.PSN)|(_execution_status==m.TOX)))
+                if _status_residual_context is not None and _status_registered:
+                    _public_trace,_execution_status_ticket=execution_accounting.open_attempt(_public_trace,
+                        execution_accounting.Site.STATUS_RESIDUAL,side,active=_execution_status_requested)
                 else:
                     _public_trace=execution_accounting.unhandled_attempt(_public_trace,
-                        execution_accounting.Site.PINCH_ITEM,side,
-                        active=eligible & heal_event & (hp>0)
-                        & (hp*4<=_active(work.max_hp,work,side)) & (table.items.pinch_stat[_execution_item]>=0))
-                if _leftovers_context is not None:
-                    if _leftovers_registered and _leftovers_context.no_output_tables is not None:
-                        _execution_full_hp_before=_leftovers_no_output.capture_before_device(
-                            _public_trace,_execution_leftovers_ticket,work,event,_weather_hp_record,
-                            _leftovers_context.no_output_tables,
-                            requested=_execution_leftovers_requested&(hp==_active(work.max_hp,work,side)),hypothetical=_hypothetical)
-            healed = held.leftovers_heal(table.items,_active(work.item,work,side),hp,
-                _active(work.max_hp,work,side),eligible=eligible & heal_event)
-            if _device_public is not None:
-                device_public.reveal_item(_device_public,work,side,_active(work.item,work,side),eligible & heal_event & (healed>hp))
-            item,boosts=held.consume_pinch(table.items,_active(work.item,work,side),
-                _active(work.boosts,work,side),hp,_active(work.max_hp,work,side),
-                eligible=eligible & heal_event)
-            work=work._replace(item=_set_active(work.item,work,side,item),
-                boosts=_set_active(work.boosts,work,side,boosts))
-            if _device_public is not None:device_public.item_changes(_device_public,_device_residual_before,work,eligible & heal_event)
-            if _lifecycle_trace:
-                _public_trace=pinch_callbacks.finish(_public_trace,_pinch_pending,item,boosts)
+                        execution_accounting.Site.STATUS_RESIDUAL,side,active=_execution_status_requested)
+            if _status_residual_context is not None:
+                # Literal BEFORE values at this exact numerical assignment. The
+                # kernel-site ticket may capture its exact appended span later;
+                # no ticket is consumed or physically qualified by this write.
+                _status_physical=work.active[rows,side]
+                _status_old_hp=_active(work.hp,work,side)
+                _status_maximum=_active(work.max_hp,work,side)
+                _status_old_status=_active(work.status,work,side)
+                _status_old_counter=_active(work.status_counter,work,side)
+                if _status_registered:
+                    _status_lethal_pending=status_residual_callbacks.begin_lethal_device(_public_trace,work,
+                        _execution_status_ticket,side,_status_residual_context.data,requested=_execution_status_requested)
+                if _status_registered:
+                    _weather_hp_record=status_residual_callbacks.retain_profile_device(_weather_hp_record,
+                        work,_public_trace.stream_id,_status_residual_context.weather_profile_data,hypothetical=_hypothetical,
+                        eligible=_execution_status_requested)
+            residual = m.major_status_residual(hp,
+                _active(work.max_hp, work, side), _active(work.status, work, side),
+                _active(work.status_counter, work, side), active=eligible & status_event)
+            work = work._replace(hp=_set_active(work.hp, work, side,jnp.where(heal_event,healed,residual.hp)),
+                status_counter=_set_active(work.status_counter, work, side, residual.counter))
+        elif order in residual_order.POSITIONS['heal']:
+            # R2: no status event sorts here. major_status_residual with active all false deals 0 and returns the counter,
+            # so the shared write above reduces to the heal's HP (the counter write is the identity).
+            work = work._replace(hp=_set_active(work.hp,work,side,jnp.where(heal_event,healed,hp)))
+        if _device_public is not None:
+            # Leftovers has its own source-local notification. This baseline
+            # update prevents a later status loss being netted against healing.
+            if order in residual_order.POSITIONS['heal'] or _all_positions:device_public.observe(_device_public,work,eligible & heal_event)
+            if order in residual_order.POSITIONS['status'] or _all_positions:
+                device_public.hp_line(_device_public,work,side,
+                    eligible & status_event & (residual.hp<hp),source_class=device_public.HP_POST_ITEM)
+        if order in residual_order.POSITIONS['heal'] or _all_positions:
             if _leftovers_context is not None:
+                if _leftovers_registered and _leftovers_context.no_output_tables is not None:
+                    if table.items is not None:
+                        _execution_full_hp_after=_leftovers_no_output.finish_device(_execution_full_hp_before,
+                            _public_trace,work,_weather_hp_record,_leftovers_context.no_output_tables,hypothetical=_hypothetical)
+                        _public_trace=execution_accounting.capture_leftovers_full_hp(_public_trace,
+                            _execution_full_hp_after,no_output_tables=_leftovers_context.no_output_tables)
+                        # Only this exact entered full-HP branch uses its typed
+                        # no-output receipt; failed proofs remain sticky/unhandled.
+                        _execution_leftovers_requested &= ~_execution_full_hp_before.requested
+        if order in residual_order.POSITIONS['status'] or _all_positions:
+            if _status_residual_context is not None:
+                # Read AFTER the SAME HP/counter write, before later handlers. No
+                # damage/stage formula, final-state reconstruction or faint event.
+                _status_new_hp=_active(work.hp,work,side)
+                _status_defer=False
+                if _status_registered:
+                    _weather_hp_record=status_residual_callbacks.retain_profile_device(_weather_hp_record,
+                        work,_public_trace.stream_id,_status_residual_context.weather_profile_data,hypothetical=_hypothetical,
+                        eligible=_execution_status_requested)
+                    # Selected kernel-event coverage only. Original-hook/history
+                    # equivalence is deliberately not inferred from speed membership.
+                    _status_singleton_ok=status_residual_callbacks.singleton_queue_matches(_public_trace,
+                        _status_residual_context.data,_status_queue,side,_status_physical,_status_old_hp,_active(work.status,work,side))
+                    _status_guard_valid=(_profile_qualified(_weather_hp_record) & (_status_cached_speed_ok|_status_singleton_ok)
+                        & ((_public_trace.refusal&~public_callbacks.UNINSTRUMENTED)==0))
+                    from . import engine_outcome_diagnostics as _residual_diagnostics
+                    _public_trace=_residual_diagnostics.record_residual_on_tape(_public_trace,
+                        side,_status_physical,_profile_qualified(_weather_hp_record),_status_cached_speed_ok,
+                        end_speed,_status_guard_valid,active=_execution_status_requested)
+                    _status_defer=_status_guard_valid
+                    _status_lethal_write=status_residual_callbacks.LethalWrite(_status_lethal_pending,work,_status_guard_valid)
+                _public_trace=status_residual_callbacks.record_status_residual_device(_public_trace,
+                    side,_status_physical,_status_old_hp,_active(work.hp,work,side),_status_maximum,
+                    _status_old_status,_status_old_counter,_active(work.status_counter,work,side),
+                    _status_residual_context.data,eligible=eligible & status_event & (_status_old_hp>0)
+                    & ((_status_old_status==m.BRN)|(_status_old_status==m.PSN)|(_status_old_status==m.TOX)),
+                    _defer_own_unknown=_status_defer,_lethal_write=_status_lethal_write if _status_registered else None)
+                if _status_registered:
+                    _status_lethal_requested=_status_lethal_pending.requested&(_status_new_hp==0)
+                    _public_trace=status_residual_callbacks.finish_lethal_device(_public_trace,_status_lethal_write)
+                    _status_execution=getattr(_public_trace,'execution',None)
+                    if _status_execution is not None:
+                        _status_ledger=execution_accounting.unhandled(_status_execution.ledger,
+                            _execution_status_ticket,active=_execution_status_requested & ~_status_guard_valid,
+                            tables=_status_execution.tables)
+                        _public_trace=execution_accounting._put_context(_public_trace,_status_ledger,_status_execution)
+                    _public_trace=execution_accounting.capture_status_residual_write(_public_trace,
+                        _execution_status_ticket,requested=_execution_status_requested & _status_guard_valid & ~_status_lethal_requested,
+                        positive_write=(_status_new_hp<_status_old_hp)&(_status_new_hp>0))
+        if order in residual_order.POSITIONS['heal'] or _all_positions:
+            if _leftovers_context is not None:
+                # Record immediately AFTER this exact HP assignment. The immutable
+                # Diagnostic mode retains UNKNOWN. The registered actual context
+                # defers ONLY this new emitter latch; all prior refusals survive.
+                _leftovers_new_hp=_active(work.hp,work,side)
+                _leftovers_defer=False
                 if _leftovers_registered:
                     _weather_hp_record=leftovers_callbacks.retain_profile_device(_weather_hp_record,
                         work,_public_trace.stream_id,_leftovers_context.weather_profile_data,hypothetical=_hypothetical,
                         eligible=eligible & heal_event)
-        if _lifecycle_trace:
-            _execution_status=_active(work.status,work,side)
-            _execution_status_requested=(eligible & status_event & (hp>0)
-                & ((_execution_status==m.BRN)|(_execution_status==m.PSN)|(_execution_status==m.TOX)))
-            if _status_residual_context is not None and _status_registered:
-                _public_trace,_execution_status_ticket=execution_accounting.open_attempt(_public_trace,
-                    execution_accounting.Site.STATUS_RESIDUAL,side,active=_execution_status_requested)
-            else:
-                _public_trace=execution_accounting.unhandled_attempt(_public_trace,
-                    execution_accounting.Site.STATUS_RESIDUAL,side,active=_execution_status_requested)
-        if _status_residual_context is not None:
-            # Literal BEFORE values at this exact numerical assignment. The
-            # kernel-site ticket may capture its exact appended span later;
-            # no ticket is consumed or physically qualified by this write.
-            _status_physical=work.active[rows,side]
-            _status_old_hp=_active(work.hp,work,side)
-            _status_maximum=_active(work.max_hp,work,side)
-            _status_old_status=_active(work.status,work,side)
-            _status_old_counter=_active(work.status_counter,work,side)
-            if _status_registered:
-                _status_lethal_pending=status_residual_callbacks.begin_lethal_device(_public_trace,work,
-                    _execution_status_ticket,side,_status_residual_context.data,requested=_execution_status_requested)
-            if _status_registered:
-                _weather_hp_record=status_residual_callbacks.retain_profile_device(_weather_hp_record,
-                    work,_public_trace.stream_id,_status_residual_context.weather_profile_data,hypothetical=_hypothetical,
-                    eligible=_execution_status_requested)
-        residual = m.major_status_residual(hp,
-            _active(work.max_hp, work, side), _active(work.status, work, side),
-            _active(work.status_counter, work, side), active=eligible & status_event)
-        work = work._replace(hp=_set_active(work.hp, work, side,jnp.where(heal_event,healed,residual.hp)),
-            status_counter=_set_active(work.status_counter, work, side, residual.counter))
-        if _device_public is not None:
-            # Leftovers has its own source-local notification. This baseline
-            # update prevents a later status loss being netted against healing.
-            device_public.observe(_device_public,work,eligible & heal_event)
-            device_public.hp_line(_device_public,work,side,
-                eligible & status_event & (residual.hp<hp),source_class=device_public.HP_POST_ITEM)
-        if _leftovers_context is not None:
-            if _leftovers_registered and _leftovers_context.no_output_tables is not None:
+                    _leftovers_defer=_profile_qualified(_weather_hp_record) & _leftovers_cached_speed_ok
+                _public_trace=leftovers_callbacks.record_leftovers_heal_device(_public_trace,
+                    side,_leftovers_physical,_leftovers_item,_leftovers_old_hp,_leftovers_new_hp,
+                    _leftovers_maximum,_leftovers_status,_leftovers_context.data,
+                    eligible=eligible & heal_event & (_leftovers_new_hp>_leftovers_old_hp),
+                    _defer_own_unknown=_leftovers_defer)
+            if _lifecycle_trace:
                 if table.items is not None:
-                    _execution_full_hp_after=_leftovers_no_output.finish_device(_execution_full_hp_before,
-                        _public_trace,work,_weather_hp_record,_leftovers_context.no_output_tables,hypothetical=_hypothetical)
-                    _public_trace=execution_accounting.capture_leftovers_full_hp(_public_trace,
-                        _execution_full_hp_after,no_output_tables=_leftovers_context.no_output_tables)
-                    # Only this exact entered full-HP branch uses its typed
-                    # no-output receipt; failed proofs remain sticky/unhandled.
-                    _execution_leftovers_requested &= ~_execution_full_hp_before.requested
-        if _status_residual_context is not None:
-            # Read AFTER the SAME HP/counter write, before later handlers. No
-            # damage/stage formula, final-state reconstruction or faint event.
-            _status_new_hp=_active(work.hp,work,side)
-            _status_defer=False
-            if _status_registered:
-                _weather_hp_record=status_residual_callbacks.retain_profile_device(_weather_hp_record,
-                    work,_public_trace.stream_id,_status_residual_context.weather_profile_data,hypothetical=_hypothetical,
-                    eligible=_execution_status_requested)
-                # Selected kernel-event coverage only. Original-hook/history
-                # equivalence is deliberately not inferred from speed membership.
-                _status_singleton_ok=status_residual_callbacks.singleton_queue_matches(_public_trace,
-                    _status_residual_context.data,_status_queue,side,_status_physical,_status_old_hp,_active(work.status,work,side))
-                _status_guard_valid=(_profile_qualified(_weather_hp_record) & (_status_cached_speed_ok|_status_singleton_ok)
-                    & ((_public_trace.refusal&~public_callbacks.UNINSTRUMENTED)==0))
-                from . import engine_outcome_diagnostics as _residual_diagnostics
-                _public_trace=_residual_diagnostics.record_residual_on_tape(_public_trace,
-                    side,_status_physical,_profile_qualified(_weather_hp_record),_status_cached_speed_ok,
-                    end_speed,_status_guard_valid,active=_execution_status_requested)
-                _status_defer=_status_guard_valid
-                _status_lethal_write=status_residual_callbacks.LethalWrite(_status_lethal_pending,work,_status_guard_valid)
-            _public_trace=status_residual_callbacks.record_status_residual_device(_public_trace,
-                side,_status_physical,_status_old_hp,_active(work.hp,work,side),_status_maximum,
-                _status_old_status,_status_old_counter,_active(work.status_counter,work,side),
-                _status_residual_context.data,eligible=eligible & status_event & (_status_old_hp>0)
-                & ((_status_old_status==m.BRN)|(_status_old_status==m.PSN)|(_status_old_status==m.TOX)),
-                _defer_own_unknown=_status_defer,_lethal_write=_status_lethal_write if _status_registered else None)
-            if _status_registered:
-                _status_lethal_requested=_status_lethal_pending.requested&(_status_new_hp==0)
-                _public_trace=status_residual_callbacks.finish_lethal_device(_public_trace,_status_lethal_write)
-                _status_execution=getattr(_public_trace,'execution',None)
-                if _status_execution is not None:
-                    _status_ledger=execution_accounting.unhandled(_status_execution.ledger,
-                        _execution_status_ticket,active=_execution_status_requested & ~_status_guard_valid,
-                        tables=_status_execution.tables)
-                    _public_trace=execution_accounting._put_context(_public_trace,_status_ledger,_status_execution)
-                _public_trace=execution_accounting.capture_status_residual_write(_public_trace,
-                    _execution_status_ticket,requested=_execution_status_requested & _status_guard_valid & ~_status_lethal_requested,
-                    positive_write=(_status_new_hp<_status_old_hp)&(_status_new_hp>0))
-        if _leftovers_context is not None:
-            # Record immediately AFTER this exact HP assignment. The immutable
-            # Diagnostic mode retains UNKNOWN. The registered actual context
-            # defers ONLY this new emitter latch; all prior refusals survive.
-            _leftovers_new_hp=_active(work.hp,work,side)
-            _leftovers_defer=False
-            if _leftovers_registered:
-                _weather_hp_record=leftovers_callbacks.retain_profile_device(_weather_hp_record,
-                    work,_public_trace.stream_id,_leftovers_context.weather_profile_data,hypothetical=_hypothetical,
-                    eligible=eligible & heal_event)
-                _leftovers_defer=_profile_qualified(_weather_hp_record) & _leftovers_cached_speed_ok
-            _public_trace=leftovers_callbacks.record_leftovers_heal_device(_public_trace,
-                side,_leftovers_physical,_leftovers_item,_leftovers_old_hp,_leftovers_new_hp,
-                _leftovers_maximum,_leftovers_status,_leftovers_context.data,
-                eligible=eligible & heal_event & (_leftovers_new_hp>_leftovers_old_hp),
-                _defer_own_unknown=_leftovers_defer)
-        if _lifecycle_trace:
-            if table.items is not None:
-                _public_trace=execution_accounting.capture_leftovers_write(_public_trace,
-                    _execution_leftovers_ticket,requested=_execution_leftovers_requested,
-                    positive_write=_active(work.hp,work,side)>_execution_old_heal_hp)
-        if table.sustain is not None:
-            foe = 1-side
-            if _lifecycle_trace:
-                from . import engine_leech_seed_callbacks as leech_callbacks
-                _leech_pending=None;_leech_capture=None;_leech_heal_pending=None
-                _leech_registered=(_direct_hit_context is not None and _direct_hit_registered and _direct_hit_context.data.leech_seed is not None)
-                if _leech_registered:
-                    _public_trace,_leech_pending=leech_callbacks.begin_drain(_public_trace,work,side,
-                        _direct_hit_context,eligible=eligible & seed_event)
-                else:
-                    _execution_seed_attempt=(eligible & seed_event & (_active(work.hp,work,side)>0)
-                        & ((_active(work.volatile,work,side)&_execution_leech_seed)!=0))
-                    _public_trace=execution_accounting.unhandled_attempt(_public_trace,
-                        execution_accounting.Site.LEECH_DRAIN,side,active=_execution_seed_attempt)
-                    _public_trace=execution_accounting.unhandled_attempt(_public_trace,
-                        execution_accounting.Site.LEECH_HEAL,foe,
-                        active=_execution_seed_attempt & (_active(work.hp,work,foe)>0))
-            drained = recovery.leech(_active(work.hp,work,side),_active(work.max_hp,work,side),
-                _active(work.volatile,work,side),_active(work.hp,work,foe),_active(work.max_hp,work,foe),
-                eligible=eligible & seed_event)
-            work = work._replace(hp=_set_active(work.hp,work,side,drained.hp))
-            if _lifecycle_trace:
-                _public_trace,_leech_capture=leech_callbacks.finish_drain(_public_trace,_leech_pending,work,drained)
-                _public_trace,_leech_heal_pending=leech_callbacks.begin_heal(_public_trace,work,_leech_capture)
-            work = work._replace(hp=_set_active(work.hp,work,foe,drained.recipient_hp))
+                    _public_trace=execution_accounting.capture_leftovers_write(_public_trace,
+                        _execution_leftovers_ticket,requested=_execution_leftovers_requested,
+                        positive_write=_active(work.hp,work,side)>_execution_old_heal_hp)
+        if order in residual_order.POSITIONS['seed'] or _all_positions:   # R2: elsewhere seed_event is all false
+            if table.sustain is not None:
+                foe = 1-side
+                if _lifecycle_trace:
+                    from . import engine_leech_seed_callbacks as leech_callbacks
+                    _leech_pending=None;_leech_capture=None;_leech_heal_pending=None
+                    _leech_registered=(_direct_hit_context is not None and _direct_hit_registered and _direct_hit_context.data.leech_seed is not None)
+                    if _leech_registered:
+                        _public_trace,_leech_pending=leech_callbacks.begin_drain(_public_trace,work,side,
+                            _direct_hit_context,eligible=eligible & seed_event)
+                    else:
+                        _execution_seed_attempt=(eligible & seed_event & (_active(work.hp,work,side)>0)
+                            & ((_active(work.volatile,work,side)&_execution_leech_seed)!=0))
+                        _public_trace=execution_accounting.unhandled_attempt(_public_trace,
+                            execution_accounting.Site.LEECH_DRAIN,side,active=_execution_seed_attempt)
+                        _public_trace=execution_accounting.unhandled_attempt(_public_trace,
+                            execution_accounting.Site.LEECH_HEAL,foe,
+                            active=_execution_seed_attempt & (_active(work.hp,work,foe)>0))
+                drained = recovery.leech(_active(work.hp,work,side),_active(work.max_hp,work,side),
+                    _active(work.volatile,work,side),_active(work.hp,work,foe),_active(work.max_hp,work,foe),
+                    eligible=eligible & seed_event)
+                if table.damage_moves is not None:
+                    # Liquid Ooze on Leech Seed (gen4 abilities.ts liquidooze onSourceTryHeal, inherited by Gen 3:
+                    # 'leechseed' is in canOoze): the seeder takes the drained amount instead of healing it, also at full
+                    # HP (TryHeal runs before heal's full-HP check), and the seeded Ooze holder is revealed.
+                    _seed_amount=_active(work.hp,work,side)-drained.hp
+                    _seed_ooze=(_seed_amount>0) & table.damage_moves.liquid_ooze[_active(work.ability,work,side)]
+                    drained=drained._replace(recipient_hp=jnp.where(_seed_ooze,
+                        jnp.maximum(0,_active(work.hp,work,foe)-_seed_amount),drained.recipient_hp))
+                    if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_seed_ooze)
+                work = work._replace(hp=_set_active(work.hp,work,side,drained.hp))
+                if _lifecycle_trace:
+                    _public_trace,_leech_capture=leech_callbacks.finish_drain(_public_trace,_leech_pending,work,drained)
+                    _public_trace,_leech_heal_pending=leech_callbacks.begin_heal(_public_trace,work,_leech_capture)
+                work = work._replace(hp=_set_active(work.hp,work,foe,drained.recipient_hp))
+                if _device_public is not None:
+                    device_public.hp_line(_device_public,work,side,
+                        eligible & seed_event & (drained.hp<_active(_device_residual_before.hp,_device_residual_before,side)),
+                        source_class=device_public.HP_UNKNOWN)
+                    device_public.hp_line(_device_public,work,foe,
+                        eligible & seed_event & (drained.recipient_hp!=_active(_device_residual_before.hp,_device_residual_before,foe)),
+                        source_class=device_public.HP_UNKNOWN)
+                    # -damage|seeder|..|[from] ability: Liquid Ooze|[of] holder (B2 attributes the ability to the holder).
+                    if table.damage_moves is not None:device_public.reveal_ability(_device_public,work,side,_seed_ooze)
+                if _lifecycle_trace:
+                    _public_trace,_leech_heal_capture=leech_callbacks.finish_heal(_public_trace,_leech_heal_pending,work)
+        if order in residual_order.POSITIONS['wrap']:   # R1: elsewhere no wrap event sorts here (wrap_event is all false)
+            # Fidelity M2: partiallytrapped's residual (data/mods/gen4/conditions.ts:110-118, data/mods/gen5/conditions.ts:
+            # 8-23). fieldEvent lowers the duration first; at 0 its onEnd ends it (-end|X|Wrap|[partiallytrapped], no damage)
+            # (sim/battle.ts:515-523). Otherwise a trapper that is not the foe's active, has fainted or has activeTurns 0
+            # releases it silently; else the holder takes baseMaxhp/16, at least 1 (spreadDamage's clamp). A duration d thus
+            # gives d-1 ticks. A fainted holder's handler is skipped.
+            _wrap_counter=_active(work.partial_trap_counter,work,side);_wrap_source=_active(work.partial_trap_source,work,side)
+            _wrap_holder=eligible & wrap_event & (_active(work.hp,work,side)>0) & (_wrap_counter>0)
+            _wrap_held=((_wrap_source==work.active[rows,1-side]) & (_active(work.hp,work,1-side)>0)
+                & (work.active_turns[rows,1-side]>0))
+            _wrap_tick=_wrap_holder & (_wrap_counter>1) & _wrap_held
+            _wrap_end=_wrap_holder & ~_wrap_tick
+            _wrap_hp=_active(work.hp,work,side)
+            _wrap_damage=jnp.minimum(_wrap_hp,jnp.maximum(1,_active(work.max_hp,work,side)//16))
+            work=work._replace(hp=_set_active(work.hp,work,side,jnp.where(_wrap_tick,_wrap_hp-_wrap_damage,_wrap_hp)),
+                partial_trap_counter=_set_active(work.partial_trap_counter,work,side,
+                    jnp.where(_wrap_tick,_wrap_counter-1,jnp.where(_wrap_end,0,_wrap_counter))),
+                partial_trap_source=_set_active(work.partial_trap_source,work,side,jnp.where(_wrap_end,-1,_wrap_source)))
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_wrap_holder)
             if _device_public is not None:
-                device_public.hp_line(_device_public,work,side,
-                    eligible & seed_event & (drained.hp<_active(_device_residual_before.hp,_device_residual_before,side)),
-                    source_class=device_public.HP_UNKNOWN)
-                device_public.hp_line(_device_public,work,foe,
-                    eligible & seed_event & (drained.recipient_hp!=_active(_device_residual_before.hp,_device_residual_before,foe)),
-                    source_class=device_public.HP_UNKNOWN)
-            if _lifecycle_trace:
-                _public_trace,_leech_heal_capture=leech_callbacks.finish_heal(_public_trace,_leech_heal_pending,work)
-        if table.encore is not None:
-            if _lifecycle_trace:
-                from . import engine_encore_callbacks as encore_callbacks
-                _encore_residual_pending=None;_encore_residual_capture=None
-                _encore_attempt=eligible & (event>=8) & (_active(work.hp,work,side)>0) & (_active(work.encore_counter,work,side)>0)
-                if _direct_hit_context is not None and _direct_hit_registered and _direct_hit_context.data.encore is not None:
-                    _public_trace,_encore_residual_pending=encore_callbacks.begin(_public_trace,work,side,
-                        jnp.zeros_like(side),_direct_hit_context,table.encore,eligible=_encore_attempt,residual=True)
-            work=repeating.residual(work,side,eligible=eligible & (event>=8))
-            if _lifecycle_trace:
-                _public_trace,_encore_residual_capture=encore_callbacks.finish(_public_trace,_encore_residual_pending,work)
-                _public_trace=kernel_risks.branch_on_tape(_public_trace,kernel_risks.Branch.ENCORE,
-                    _encore_attempt,active=live,captured_encore=_encore_residual_capture)
+                device_public.hp_line(_device_public,work,side,_wrap_tick,source_class=device_public.HP_POST_ITEM)
+        if order in residual_order.POSITIONS['yawn']:   # R1: elsewhere no yawn event sorts here (yawn_event is all false)
+            # Fidelity M2: Yawn's countdown (data/moves.ts:21156-21167; no onResidual, a duration only). At 0 its onEnd
+            # prints -end|X|move: Yawn|[silent] and calls trySetStatus('slp', source): a statused holder stays as it is
+            # (setStatus of its own status fails silently), Sleep Clause Mod refuses it while another living member sleeps
+            # from a foe (the source is the foe; data/rulesets.ts:1386-1401), Insomnia and Vital Spirit refuse it (onSetStatus),
+            # and Safeguard is not consulted. slp's onStart (data/mods/gen3/conditions.ts) rolls random(2,6) with no active
+            # move: 2+effect[side][2], the drowsy mon's side. A Lum Berry cures it at once (AfterSetStatus).
+            _yawn_counter=_active(work.yawn_counter,work,side)
+            _yawn_holder=eligible & yawn_event & (_active(work.hp,work,side)>0) & (_yawn_counter>0)
+            work=work._replace(yawn_counter=_set_active(work.yawn_counter,work,side,jnp.where(_yawn_holder,_yawn_counter-1,_yawn_counter)))
+            from .effects import sleep_clause_blocked as _yawn_clause
+            _yawn_sleep=(_yawn_holder & (_yawn_counter==1) & (_active(work.status,work,side)==m.NONE)
+                & ~_yawn_clause(work,side))
+            if table.secondary is not None:
+                _yawn_sleep&=~table.secondary.ability_immunity[_active(work.ability,work,side),m.SLP]
+            work=work._replace(status=_set_active(work.status,work,side,jnp.where(_yawn_sleep,m.SLP,_active(work.status,work,side))),
+                status_counter=_set_active(work.status_counter,work,side,
+                    jnp.where(_yawn_sleep,2+effect_draws[rows,side,2],_active(work.status_counter,work,side))),
+                sleep_skipped=_set_active(work.sleep_skipped,work,side,jnp.where(_yawn_sleep,0,_active(work.sleep_skipped,work,side))),
+                rest_origin=_set_active(work.rest_origin,work,side,_active(work.rest_origin,work,side) & ~_yawn_sleep))
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_yawn_holder)
+            if table.secondary is not None:
+                if _lifecycle_trace:
+                    work,_public_trace=secondaries.after_status_event(work,1-side,side,jnp.full_like(side,m.SLP),table.secondary,
+                        applied=_yawn_sleep,item_table=table.items,_status_trace=_public_trace,_device_public=_device_public)
+                else:
+                    work=secondaries.after_status_event(work,1-side,side,jnp.full_like(side,m.SLP),table.secondary,
+                        applied=_yawn_sleep,item_table=table.items,_device_public=_device_public)
+            elif _device_public is not None:device_public.observe(_device_public,work,_yawn_sleep)
+        # R2: in lifecycle mode Encore runs at every position (its kernel-risk branch counts each visit).
+        if order in residual_order.POSITIONS['encore'] or _lifecycle_trace:
+            if table.encore is not None:
+                if _lifecycle_trace:
+                    from . import engine_encore_callbacks as encore_callbacks
+                    _encore_residual_pending=None;_encore_residual_capture=None
+                    _encore_attempt=eligible & encore_event & (_active(work.hp,work,side)>0) & (_active(work.encore_counter,work,side)>0)
+                    if _direct_hit_context is not None and _direct_hit_registered and _direct_hit_context.data.encore is not None:
+                        _public_trace,_encore_residual_pending=encore_callbacks.begin(_public_trace,work,side,
+                            jnp.zeros_like(side),_direct_hit_context,table.encore,eligible=_encore_attempt,residual=True)
+                work=repeating.residual(work,side,eligible=eligible & encore_event)
+                if _lifecycle_trace:
+                    _public_trace,_encore_residual_capture=encore_callbacks.finish(_public_trace,_encore_residual_pending,work)
+                    _public_trace=kernel_risks.branch_on_tape(_public_trace,kernel_risks.Branch.ENCORE,
+                        _encore_attempt,active=live,captured_encore=_encore_residual_capture)
+        else:
+            # R2: no Encore event sorts here. residual() with eligible all false keeps the counter and sets encore_move to
+            # where(counter > 0, encore_move, 0), which clears only a stale move; that clear stays, as at every position.
+            if table.encore is not None:
+                work=work._replace(encore_move=_set_active(work.encore_move,work,side,
+                    jnp.where(_active(work.encore_counter,work,side)>0,_active(work.encore_move,work,side),0)))
+        # fieldEvent runs faintMessages after EACH callback. Preserve a Forecast reveal even when Castform faints in
+        # a later callback, and latch its lifecycle refusal before later residual handlers qualify their writes.
+        if order in residual_order.POSITIONS['seed'] | residual_order.POSITIONS['status'] | residual_order.POSITIONS['wrap']:
+            work,_public_trace=_forecast(work,table,eligible,fainted_since=_faint_before_hp,_public_trace=_public_trace,
+                _lifecycle=_lifecycle_trace,_device_public=_device_public)
         work=_clear_fainted_boosts(work,_faint_before_hp,eligible=eligible)
+    # Fidelity M2 (design 2.3): Perish Song's residual (data/mods/gen4/moves.ts:993-999, order 12), after the order-10
+    # list. Faster first; an equal-Speed pair takes effect[1][3] & 1 (that side first). The duration falls; at 0 its onEnd
+    # prints perish0 and faints the holder (faint() queues it), else -start|X|perishN. A fainted holder is skipped. The end
+    # path runs no faintMessages before the next handler (sim/battle.ts:515-523), so both holders resolve even when the
+    # first faint empties a side (Gen 3 checkWin with both sides empty is a tie): the pass is gated once, at its start.
+    if _device_public is not None:
+        # BUG F1 (snapshot): each active alive at the Perish pass's start and its perish counter (_perish_upkeep_line).
+        _upkeep_alive=work.hp[rows[:,None],sides,work.active]>0
+        _upkeep_count=work.perish_counter[rows[:,None],sides,work.active]
+    _perish_continues=residual_ready & jnp.all(jnp.any(work.hp>0,axis=2),axis=1)
+    _perish_first=jnp.where(end_speed[:,0]!=end_speed[:,1],(end_speed[:,1]>end_speed[:,0]).astype(jnp.int32),effect_draws[:,1,3] & 1)
+    _forecast_perish_hp=work.hp
+    for order in range(2):
+        side=jnp.where(order==0,_perish_first,1-_perish_first)
+        _faint_before_hp=work.hp
+        _perish_counter=_active(work.perish_counter,work,side)
+        _perish_holder=_perish_continues & (_active(work.hp,work,side)>0) & (_perish_counter>0)
+        _perish_faint=_perish_holder & (_perish_counter==1)
+        work=work._replace(perish_counter=_set_active(work.perish_counter,work,side,jnp.where(_perish_holder,_perish_counter-1,_perish_counter)),
+            hp=_set_active(work.hp,work,side,jnp.where(_perish_faint,0,_active(work.hp,work,side))))
+        if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_perish_holder)
+        # perish0 then faint: a faint line, no -damage (as Destiny Bond's and Self-Destruct's faints).
+        if _device_public is not None:device_public.observe(_device_public,work,_perish_faint,record_damage=False)
+        work=_clear_fainted_boosts(work,_faint_before_hp,eligible=_perish_continues)
+    if _device_public is not None:
+        # BUG F1: a battle ended by the Perish pass's queued faints still prints |upkeep (unless a later handler's
+        # faintMessages ends it first), so the device's upkeep is "the residual printed |upkeep", not residual_ready & ~done.
+        _upkeep_perish_end,_upkeep_living=_perish_upkeep_line(work,table,_perish_continues,_perish_first,_upkeep_alive,_upkeep_count)
+    # Fidelity WH: White Herb's onResidual (order 29, after every Gen 3 handler above; data/items.ts:7697-7700). fieldEvent
+    # skips a fainted holder and stops once the battle has ended (sim/battle.ts:510-514, 565-566). An equal-Speed pair is
+    # inert (each restore touches only its own holder). Reached in Gen 3 when an Intimidate switch-in's drop met no later
+    # AfterMove or SwitchIn this turn (see _white_herb).
+    _herb_residual=residual_ready & jnp.all(jnp.any(work.hp>0,axis=2),axis=1)
+    work,_herb=_white_herb_pair(work,table,0,_herb_residual,_device_public=_device_public)
+    if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,jnp.any(_herb,axis=1))
+    # Perish's duration-end callbacks both queue before faintMessages; the later queued recipient remains active at
+    # the earlier suppressor's End, even if its HP is already zero. The next ordinary callback flushes the queue.
+    work,_public_trace=_forecast(work,table,_perish_continues,fainted_since=_forecast_perish_hp,queue_first=_perish_first,
+        _public_trace=_public_trace,_lifecycle=_lifecycle_trace,_device_public=_device_public)
+    # Fidelity M1 (design 2.3): mustrecharge has a duration and no residual handler, so the Residual event
+    # still decrements it, last (order false sorts after every numbered handler, sim/battle.ts). At 0 it ends
+    # silently: a recharge action cancelled by a Gen 3 faint expires here. Fainted holders are cleared below;
+    # a residual faint that ends the battle stops the Residual event first (checkWin, `if (this.ended) return`).
+    _recharge_tick=residual_ready & jnp.all(jnp.any(work.hp>0,axis=2),axis=1)
+    work=work._replace(recharge_counter=jnp.where(_recharge_tick[:,None,None] & (work.recharge_counter>0),
+        work.recharge_counter-1,work.recharge_counter))
     work=linking.prune(work)
+    work=infatuation.clear_fainted(work,eligible=live)
     work=work._replace(volatile=jnp.where(work.hp>0,work.volatile,
         work.volatile & jnp.uint32(~(FOCUS_PUNCH|FOCUS_LOST)&0xffffffff)))
     work=work._replace(**{name:jnp.where(work.hp>0,getattr(work,name),0)
         for name in ("last_move","encore_move","encore_counter","charge_move","charge_counter")})
+    # faintMessages -> clearVolatile(false) empties the volatiles, the Substitute too
+    # (sim/battle.ts faintMessages, sim/pokemon.ts clearVolatile). The fainted holder
+    # stays the active token until replaced; its replacement request sees no Substitute.
+    work=work._replace(substitute_hp=jnp.where(work.hp>0,work.substitute_hp,0))
+    # Fidelity B: the same clearVolatile ends confusion (reachable since Signal Beam starts it) and the Choice
+    # lock (choicelock), so a forced-replacement request sees neither; departure clears both later anyway.
+    work=work._replace(**{name:jnp.where(work.hp>0,getattr(work,name),0) for name in ("confusion_counter","choice_move")})
+    # clearVolatile at the faint also ends Destiny Bond (design 2.4).
+    work=work._replace(volatile=jnp.where(work.hp>0,work.volatile,work.volatile & jnp.uint32(~DESTINY_BOND&0xffffffff)))
+    # Fidelity M1: and mustrecharge (design 2.4).
+    work=work._replace(recharge_counter=jnp.where(work.hp>0,work.recharge_counter,0))
+    # Fidelity M2: and perishsong, yawn and partiallytrapped (design 2.4). A trapper's faint leaves its target's trap
+    # until that target's next residual tick releases it silently (data/mods/gen5/conditions.ts:14-20).
+    work=work._replace(**{name:jnp.where(work.hp>0,getattr(work,name),0) for name in ("perish_counter","yawn_counter","partial_trap_counter")},
+        partial_trap_source=jnp.where(work.hp>0,work.partial_trap_source,-1))
+    # Transform: and the copy of a transformed active (transform.faint_revert, gated on the flag), so the replacement's
+    # outgoing Speed (_speeds) and every step boundary see its original, as in Showdown.
+    if table.transform is not None:work=shift.faint_revert(work)
     alive = jnp.any(work.hp > 0, axis=2)
     done = ~jnp.all(alive, axis=1)
     winner = jnp.where(alive[:, 0], 0, jnp.where(alive[:, 1], 1, 2))
@@ -2062,6 +2965,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         forced_switch=((jnp.take_along_axis(work.hp, work.active[..., None], axis=2)[..., 0] <= 0)
             | work.baton_pass) & alive,
         baton_pass=work.baton_pass & ~done[:,None])
+    # The effect stream is saved with the other blocks for a suspended turn (design 2.1), zero otherwise.
+    work = work._replace(effect_draws=jnp.where(defer_residual[:,None,None],effect_draws,0),
+        shed_skin_draws=jnp.where(defer_residual[:,None],shed_skin_draws,0))
     if _lifecycle_trace:
         from . import engine_baton_pass_callbacks as baton_callbacks
         _public_trace=baton_callbacks.finalize_request(_public_trace,work)
@@ -2087,10 +2993,22 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         _public_trace=kernel_risks.end_on_tape(_public_trace,work,active=live)
     work = work._replace(volatile=jnp.where(ordinary[:, None, None],
         work.volatile & jnp.uint32(~(FLINCH|FOCUS_PUNCH|FOCUS_LOST) & 0xffffffff), work.volatile))
+    if table.items is not None:
+        # endTurn's DisableMove: choicelock's onDisableMove (data/conditions.ts) removes a lock whose
+        # holder no longer holds a Choice item (a Knock Off). endTurn runs when the turn's queue
+        # empties with no replacement request pending: exactly when a TURN line follows (an
+        # end-of-turn faint defers it to the replacement step). Identity otherwise: a lock is only
+        # set while the holder has Choice Band, and departure clears it.
+        _end_turn=~work.done & ~work.pending_residual & ~jnp.any(work.forced_switch,axis=1)
+        work=work._replace(choice_move=jnp.where(_end_turn[:,None,None] & ~table.items.choice_band[work.item],
+            0,work.choice_move))
+    if table.transform is not None:
+        # The same DisableMove drops a transformed holder's lock on a move it no longer has (transform.choice_unlock).
+        work=shift.choice_unlock(work,~work.done & ~work.pending_residual & ~jnp.any(work.forced_switch,axis=1))
     work = jax.tree.map(lambda old, new: jnp.where(live.reshape((-1,) + (1,) * (old.ndim - 1)), new, old), state, work)
     if _device_public is not None:
-        device_public.turn_end(_device_public,state,work,ordinary,upkeep=residual_ready & ~work.done,
-            leftovers=None if table.items is None else table.items.leftovers)
+        device_public.turn_end(_device_public,state,work,ordinary,upkeep=residual_ready & (~work.done | _upkeep_perish_end),
+            leftovers=None if table.items is None else table.items.leftovers,residual=residual_ready,upkeep_living=_upkeep_living)
     result = StepResult(work, invalid, placeholders)
     if _device_public is not None:return device_public.PublicStepResult(result,_device_public.trackers)
     if _lifecycle_trace:
@@ -2113,3 +3031,43 @@ def step_with_public(state,actions,table,trackers,*,belief_tables=None,chance_in
     context=device_public.Context(trackers,belief_tables,port_tables=getattr(table,'public_port',None))
     chance=sample_chance_inputs(state) if chance_inputs is None else chance_inputs
     return step_with_chance(state,actions,table,chance,_device_public=context)
+
+
+def _perish_upkeep_line(state,table,perish_continues,perish_first,alive,count):
+    """BUG F1: (ended [B], living [B,2]). ended: the lanes on which a battle ended by Perish Song's end path still prints
+    |upkeep. living: each side's Perish faint whose |faint| line follows |upkeep (runAction's faintMessages, sim/battle.ts:2856):
+    B2's non-proc sweep at |upkeep still sees that mon alive (engine_device_negative_items.upkeep's `living`).
+
+    Showdown's residual prints |upkeep after fieldEvent('Residual') unless the battle has ended (`if (!this.ended)
+    this.add('upkeep')`, sim/battle.ts:2838). The battle ends at a checkWin, which runs only in faintMessages: a handler
+    callback's faintMessages (sim/battle.ts:565-566; a damaging residual's KO, so no |upkeep), or runAction's after the
+    residual (2856). Perish Song's count reaching 0 takes the duration end path (515-520): its condition's onEnd prints perish0
+    and only queues the faint (data/moves.ts:13262-13264; Gen 4's mod, inherited by Gen 3, only sets onResidualOrder 12,
+    data/mods/gen4/moves.ts:993-999), and the path skips faintMessages. So a battle ended by Perish faints
+    prints |upkeep before its |faint| lines, unless a later handler of the same Residual event reaches the loop's
+    faintMessages first. Handlers are collected at the event's start and only a `.fainted` holder is skipped; a queued
+    faint is not yet `.fainted`. Showdown runs that first later handler's own callback before its faintMessages ends the
+    battle; the engine gates White Herb, the Truant flip and the recharge tick on the battle continuing, so it skips it,
+    which is inert: a done state is never expanded or encoded. The Gen 3 handlers after Perish Song's order 12 that the
+    engine models:
+    - the other holder's Perish tick (count >= 2, a callback) after the first holder's end path (Speed order, perish_first);
+    - Truant's onResidual (order 27, data/mods/gen3/abilities.ts:197-213) and White Herb's (order 29, data/items.ts);
+    - the duration-only volatiles (order false, last) that do not end at this tick: stall (duration 2, set by a successful
+      Protect/Detect/Endure this turn: protect_counter > 0), mustrecharge at duration 2 (recharge_counter == 2) and
+      twoturnmove on Solar Beam's charge turn (charge_counter == 2; data/conditions.ts).
+    Not modelled by the engine, so not here: the other order-false duration volatiles (lockedmove, Lock-On, Charge, Bide,
+    Gen 3 Disable, Rollout, Fury Cutter).
+
+    state: the step's state right after the Perish pass (items, abilities and counters before White Herb, the recharge tick
+    and Solar Beam's residual). alive [B,2]: each active alive when the pass started (not fainted earlier, so its handlers
+    run); count [B,2]: their perish counters then."""
+    rows=jnp.arange(state.hp.shape[0]);first=jnp.asarray(perish_first,jnp.int32)
+    holder=perish_continues[:,None] & alive & (count>0)
+    later=(holder & (count==1))[rows,first] & (holder & (count>1))[rows,1-first]
+    pick=lambda value:value[rows[:,None],jnp.arange(2)[None,:],state.active]
+    handlers=(pick(state.protect_counter)>0) | (pick(state.recharge_counter)==2) | (pick(state.charge_counter)==2)
+    if table.entry is not None and table.entry.truant is not None:handlers |= table.entry.truant[pick(state.ability)]
+    if table.items is not None:handlers |= table.items.white_herb[pick(state.item)]
+    later |= jnp.any(alive & handlers,axis=1)
+    ended=perish_continues & ~jnp.all(jnp.any(state.hp>0,axis=2),axis=1)
+    return ended & ~later,holder & (count==1) & ~later[:,None]

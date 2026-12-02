@@ -1,0 +1,93 @@
+name: DepthN behavioral checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Optional branch, tag or commit to test
+        type: string
+  workflow_call:
+    inputs:
+      source:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+
+jobs:
+  depthn-light:
+    name: DepthN light tests
+    runs-on: ubuntu-latest
+    # Successful runs since 2026-11-02 took at most 13 min (p95 8).
+    timeout-minutes: 25
+    env:
+      JAX_PLATFORMS: cpu
+      PYTHONPATH: src:.
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      XLA_FLAGS: '--xla_cpu_parallel_codegen_split_count=1 --xla_backend_optimization_level=3'
+      POKEZERO_SHOWDOWN_ROOT: ${{ github.workspace }}/.ci/pokemon-showdown
+    steps:
+      # Full history: rr_reprice resolves its live commit and live_panel reads the checkout.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.source || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/checkout@v5
+        with:
+          repository: smogon/pokemon-showdown
+          ref: f76228a1354b5d0f307ca2d16101294ad3a2308b
+          path: .ci/pokemon-showdown
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22.22.2'
+          cache: npm
+          cache-dependency-path: .ci/pokemon-showdown/package-lock.json
+      - name: Install CPU test environment and build pinned Showdown
+        run: |
+          set -o pipefail
+          python -m pip install 'jax==0.12.0' 'numpy==2.5.4' 'scipy==1.18.1' 'websockets==15.0.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.13.0+cpu'
+          python -c 'import jax, numpy, scipy, torch; print("CPU dependencies:", jax.__version__, numpy.__version__, scipy.__version__, torch.__version__); assert torch.version.cuda is None'
+          npm ci --prefix "$POKEZERO_SHOWDOWN_ROOT"
+          npm run build --prefix "$POKEZERO_SHOWDOWN_ROOT"
+          test -f "$POKEZERO_SHOWDOWN_ROOT/dist/sim/dex.js"
+      - name: Run DepthN tests without skips
+        id: depthn
+        run: |
+          set -o pipefail
+          memory_dir="$RUNNER_TEMP/depthn-memory/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          mkdir -p "$memory_dir"
+          echo "memory_report_dir=$memory_dir" >> "$GITHUB_OUTPUT"
+          tests=()
+          for file in tests/test_depthn_*.py; do
+            # Historical carry-citation audit, retained for manual reproduction.
+            [[ "$file" == tests/test_depthn_carry_audit.py ]] && continue
+            module=${file##*/}
+            tests+=("tests.${module%.py}")
+          done
+          # The same memory gate as the component shards: 75% of runner memory.
+          python scripts/run_component_memory_check.py --output "$memory_dir" --label depthn --summary "$GITHUB_STEP_SUMMARY" -- \
+            python -m unittest -v "${tests[@]}" 2>&1 | tee "$memory_dir/depthn.log"
+          # Every dependency is installed above, so a skip means one went missing: fail rather than pass silently.
+          # Anchored: the unittest summary line, or a verbose per-test, per-class or per-module skip. unittest prints the
+          # reason with repr, so a reason holding an apostrophe comes in double quotes.
+          if grep -Eq "^(OK|FAILED) \(.*skipped=[1-9]|\.\.\. skipped ['\"]" "$memory_dir/depthn.log"; then
+            echo '::error::DepthN tests skipped; torch, node, the built Showdown or full git history is missing'
+            exit 1
+          fi
+      - name: Retain memory report and test log
+        if: ${{ always() && steps.depthn.outputs.memory_report_dir != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: depthn-memory-attempt-${{ github.run_attempt }}
+          path: ${{ steps.depthn.outputs.memory_report_dir }}
+          if-no-files-found: error
+          retention-days: 14

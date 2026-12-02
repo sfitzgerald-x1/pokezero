@@ -199,7 +199,7 @@ countervailing evidence.
   PASS/NONPASS result, source/hardware receipts, and a handoff that can be
   independently checked. A job loss must retain completed units and diagnostic
   state; no partial result can be scored as a completed study.
-- Run at most two nodes in namespace `scott` on `olfusa`. CPU-heavy work first
+- Run on a small, bounded number of nodes in the assigned namespace. CPU-heavy work first
   selects a node with measured spare engine capacity and pins affinity there.
   Any GPU job requests multiple GPUs together and never fragments a node.
 - Use only new development inputs for mechanism and timing work. Keep protected

@@ -8,7 +8,7 @@ only outperforming an intentionally uniform-prior MCTS control?
 
 The completed own-prior study is a prerequisite, not an answer to this
 question.  Its source-bound derived readout is
-`/shared/scott-experiment/mcts-own-prior-191af857-20260917-strength-derived-readout/READOUT.json`
+`<shared-fs>/mcts-own-prior-191af857-20260917-strength-derived-readout/READOUT.json`
 (SHA-256 `5eb3433cd11e20fbeb5cc106e4c048fef594fdf9d580d4db8c1fe6f809c70759`).
 It establishes that using model priors in the registered search configuration
 matters relative to uniform priors.  This protocol tests the resulting search

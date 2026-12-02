@@ -16,27 +16,78 @@ from pathlib import Path
 
 from . import carry_law as algebra, chance_consumers, conditioned_future, future_state as mapping
 from .fidelity_panel import JaxCaseExecutor, WholeSlotUnknown, chunks
-from .finite_law import Axis, COORDINATES, DRAW_BOUNDS, CardinalityRefusal, Observation, Plan
+from .finite_law import Axis, COORDINATES, DRAW_BOUNDS, EFFECT_BOUNDS, CardinalityRefusal, Observation, Plan, chance_fields
 
 
-# Complete transition-domain proof, including the four copy/zero assignments
-# in transition.step_with_chance. A numeric representative alone is not proof.
-DOMAIN_SHA256 = '9d2d21a53bd50ab2beb7b335841223b906328736584a130bfbecc8371d4094a2'
+# Complete transition-domain proof, including the copy/zero assignments in
+# transition.step_with_chance (the four saved blocks and, since §6, the effect
+# block at :2969-2970). A numeric representative alone is not proof.
+# One whole-file sha256 per module, in chance_consumers.DOMAIN_MODULES order (it replaced a single DOMAIN_SHA256 over
+# them; _source_certificate still returns that digest, computed from the same bytes).
+DOMAIN_PINS = {
+    'absorption.py': '2d684602eb9aa69bc470b215c188533b0e1c4d8495dd5b71ca2508dc38f20623',
+    'action_history.py': 'a47bdb2712f7eadaed12d91ede70be2ebe9f1c1ae3f70fe56495437997212407',
+    'baton.py': 'f86ad12ae0d59c1c8f89eb3f84f2d0519e1214ae4a4506d5cb700c6e0c20fa01',
+    'combat.py': '2d3ad693aebf879dc4b26cd992e9357fcc0e7a9fcf22bf1274e33869cd684aa7',
+    'critical.py': '7f8be9394e5a5473df5e6e9e9dcd242947ac0970cf5f46d50e27b27658e58f72',
+    'damage_moves.py': 'c2427b88dc7f7b643625659f12498e1c06412c6875c60d548fa573f6e7a45e72',
+    'effects.py': '47f549d608b60d46e8cc4db7bad5be249ae728a4aab2a0ef28f105f3614e40e2',
+    'encore.py': '63da39bbd181a8c6371b3bca853322291a03674c60f535ad0eacdbe1a440e0dd',
+    'entry.py': '688cc4eaa0266f71faf22c78fa2d91f2ee0fd8b875171e88fe4c2304c66aa285',
+    'focus_punch.py': '881bd17a84dc22576aa618256ada2b0f67bee29224dbb50508925b55e119585f',
+    'forecast.py': '3c08324c4012ab60b8aa33f1a3d217c820783c4b85e0e0f5b0bdc2feade97bcf',
+    'infatuation.py': '6d25d2cfe1f45e0cee4334e89b66ae2ff3ca92de141b2825d9345aec04bc3ffa',
+    'items.py': '4a936d5d4e92036155bce8a1ae19005ca7555996cb23a6359cdd4c128fa93490',
+    'linked_traps.py': '743c01ee69509162e7829ae555b85f069f1c20ec9bd19cec0779d066894bade4',
+    'mechanics.py': 'fa63643594e8e01cae573c324fbd442fd82ddf63e4514bc23c2e3a4c337e3444',
+    'phazing.py': '8004d4880991a074480b6a7e9be6f6cb980577a61d2388c4c8c56d9a1ab2f26a',
+    'pressure.py': '73eefb16678fedf1885a4e11cbc8954d15706592742caa6b0b673fb4d63d698c',
+    'pursuit.py': '31a6805d9a6b0032c849877efcb2b5a2447b9abc29fbe5170e687b0abe1fbb55',
+    'residual_order.py': 'd49fbd0f47ffe4fa1c98bba49eeaacfb5e16518c2ef938aa7ff311d996a0df94',
+    'secondary.py': 'a3058e796b8affc38f5aa0d188bf52cc554d6c07cc8b4e83ac792ed70734001a',
+    'self_destruct.py': 'b3c9df0ea093eca7c0960b4c4ffd4277e289a0ded6f32f914466c0752fa9b739',
+    'sleep_talk.py': '968a78ddde87158b13f68dfcacc2158f07336d82c1be472d2283421e8583c154',
+    'solar_beam.py': '5463e103392e24df7cc560003740b7e425aba766a0d1bba90ff4428606849155',
+    'state.py': '4cb9d910e8eb8cd70e80185fe4352132fd8933321a9fb00132623077b5993387',
+    'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
+    'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
+    'transition.py': 'e86226e51f4ec2941d8ce793c6eaadae6deafaf591e2bd057eac1f03ce0e0a97',
+    'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
+    'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',
+}
 # Filled only after reviewed implementation stabilizes; drift must refuse.
-MAPPING_PINS = {'carry_law.py': '19bb86991bc09212a46d849bdd3d7629044512c1d8b78f0e79487ddeae45237e', 'chance_consumers.py': '549a1ecc5f7f3c1fe5a759ba8ada020d8765cf5c562b8f3e5a4d6cc91e42223d', 'conditioned_future.py': 'b3d8c647f0aca36204e1dcd521a1ce17fee7463f683217f3d0830eb9e44c2e11', 'fidelity_panel.py': 'ce67f0d036d0daf8b6d72e1727a7fc5aa22e73dacb2e4dbd4d496a94a8c1973e', 'finite_law.py': '34317244b8430387ab46c148c578828f4d94da6ebb80d3556b197613f92703f0', 'future_state.py': 'c22e4ee4978c0a5c59b9be33c1bae217f86a902f4a29a16e779195347c35c996'}
-BANK = tuple([(f'residual_draws.{s}.{i}', f'draws.{s}.{i}', bound)
+MAPPING_PINS = {
+    'carry_law.py': '19bb86991bc09212a46d849bdd3d7629044512c1d8b78f0e79487ddeae45237e',
+    'chance_consumers.py': 'fbc62ed9ecd186c6456324f9fd353838c248192a3ad119190b0f61a6e39a326c',
+    'conditioned_future.py': 'bee60d69d535f4d9982c027f75ea6c49906787fc6c1754a9ac4d1a4548c2b8d6',
+    'fidelity_panel.py': '728c1d14c3cc5e95de63d6d3770d143263d58c0d5d7dec8a444b64c5b829099f',
+    'finite_law.py': '6adba87e46cc027d0b45fe4e4d5602dd36ac3bb00e66156774e0705fcabb8231',
+    'future_state.py': 'a79bc6e0b9e18bf679404444e7d6ac5a148bd4e3a893b5628c909e307ed30bd2',
+}
+NATIVE_BANK = tuple([(f'residual_draws.{s}.{i}', f'draws.{s}.{i}', bound)
     for s in range(2) for i,bound in enumerate(DRAW_BOUNDS)]
     + [(f'{field}_draws.{s}', f'{field}.{s}', bound)
         for field,bound in (('phazing',60),('secondary',100),('sleep_talk',60)) for s in range(2)])
+# §6: the saved effect block (fidelity R) is the bank's last rows. It is JAX-only: the native wire (CAPSULE_FIELDS, the
+# ordinary-step chance and bank) has no effect stream, so a native output takes it by the engine's save rule.
+EFFECT_BANK = tuple((f'{conditioned_future.SAVED_BLOCK}.{s}.{c}', f'effect.{s}.{c}', bound)
+    for s in range(2) for c,bound in enumerate(EFFECT_BOUNDS[:4])) + tuple(
+        (f'{conditioned_future.SAVED_BLOCK}.{s}.4',f'effect.{s}.4',2) for s in range(2)) + tuple(
+        (f'{conditioned_future.SAVED_CURE}.{s}',f'shed_skin.{s}',100) for s in range(2))
+BANK = NATIVE_BANK + EFFECT_BANK
 SPACE = algebra.OutputSpace(tuple((name,bound) for name,_,bound in BANK))
-BANK_FIELDS = {'residual_draws','phazing_draws','secondary_draws','sleep_talk_draws'}
+BANK_FIELDS = {'residual_draws','phazing_draws','secondary_draws','sleep_talk_draws',conditioned_future.SAVED_BLOCK,conditioned_future.SAVED_CURE}
+CAPSULE = (*conditioned_future.CAPSULE_FIELDS,conditioned_future.SAVED_BLOCK,conditioned_future.SAVED_CURE)
 
 
 def _source_certificate():
     root=Path(__file__).parent
-    digest=hashlib.sha256(b''.join(name.encode()+b'\0'+(root/(name+'.py')).read_bytes()+b'\0'
-        for name in chance_consumers.DOMAIN_MODULES)).hexdigest()
-    if digest!=DOMAIN_SHA256:raise ValueError('ORDINARY_CONSUMER_DOMAIN_DRIFT')
+    if tuple(DOMAIN_PINS)!=tuple(name+'.py' for name in chance_consumers.DOMAIN_MODULES):
+        raise ValueError('ORDINARY_CONSUMER_DOMAIN_DRIFT: DOMAIN_MODULES')
+    data={name:(root/(name+'.py')).read_bytes() for name in chance_consumers.DOMAIN_MODULES}
+    for name in chance_consumers.DOMAIN_MODULES:
+        if hashlib.sha256(data[name]).hexdigest()!=DOMAIN_PINS[name+'.py']:raise ValueError('ORDINARY_CONSUMER_DOMAIN_DRIFT: '+name+'.py')
+    digest=hashlib.sha256(b''.join(name.encode()+b'\0'+data[name]+b'\0' for name in chance_consumers.DOMAIN_MODULES)).hexdigest()
     if not MAPPING_PINS:raise ValueError('ORDINARY_MAPPING_PROOF_NOT_REGISTERED')
     for name,expected in MAPPING_PINS.items():
         if hashlib.sha256((root/name).read_bytes()).hexdigest()!=expected:
@@ -77,12 +128,12 @@ def refine(jax_plan, native_requirements, *, cap):
 
 
 def _capsule(values):
-    if type(values) is not dict or set(values)!={*conditioned_future.CAPSULE_FIELDS,'version','schema'}:
+    if type(values) is not dict or set(values)!={*CAPSULE,'version','schema'}:
         raise ValueError('ORDINARY_CAPSULE_FIELDS')
     if type(values['version']) is not int or values['version']!=1 or values['schema']!='pokezero.suspended-turn':
         raise ValueError('ORDINARY_CAPSULE_SCHEMA')
     out={}
-    for name in conditioned_future.CAPSULE_FIELDS:
+    for name in CAPSULE:
         value=mapping._freeze(values[name]);wanted=bool if name in ('pending_residual','forced_switch','baton_pass') else int
         if mapping._shape(value)!=mapping.SHAPES[name] or any(type(v) is not wanted for v in conditioned_future._leaves(value)):
             raise ValueError('ORDINARY_CAPSULE_TYPE_OR_SHAPE: '+name)
@@ -95,7 +146,7 @@ def _capsule(values):
             raise ValueError('ORDINARY_CAPSULE_ADDRESS: '+name)
     for name,_,bound in BANK:
         if not 0<=_bank_value(out,name)<bound:raise ValueError('ORDINARY_CAPSULE_BANK: '+name)
-    return tuple((name,out[name]) for name in conditioned_future.CAPSULE_FIELDS)
+    return tuple((name,out[name]) for name in CAPSULE)
 
 
 def _bank_value(capsule,name):
@@ -128,7 +179,7 @@ def _jax_output(state,index,metadata,certificate):
     if gaps:raise WholeSlotUnknown('UNSUPPORTED_POSITIVE_JAX_OUTPUT',asdict(mapping.Refused(tuple(gaps))))
     if (last,damage)!=(certificate.conditional_last,certificate.conditional_damage):
         raise ValueError('ORDINARY_CONDITIONAL_HISTORY_CHANGED')
-    capsule=_capsule({**{name:data[name] for name in conditioned_future.CAPSULE_FIELDS},
+    capsule=_capsule({**{name:data[name] for name in CAPSULE},
         'version':1,'schema':'pokezero.suspended-turn'})
     # Source proof: admitted roots are live ordinary requests, hence not
     # resuming; transition copies these exact fresh inputs iff defer_residual.
@@ -139,7 +190,7 @@ def _jax_output(state,index,metadata,certificate):
     return Output(tuple(mapping._flat(expected)),capsule,expressions)
 
 
-def _native_output(branch,certificate):
+def _native_output(branch,certificate,values):
     if type(branch) is not dict or set(branch)!={'percentage','state','capsule','bank','instructions'}:
         raise ValueError('ORDINARY_NATIVE_BRANCH_SCHEMA')
     if type(branch['percentage']) not in (int,float) or branch['percentage']!=100:
@@ -147,11 +198,20 @@ def _native_output(branch,certificate):
     physical=mapping._canonical_native_future(branch['state'],certificate,boundary='coupled-output')
     if isinstance(physical,mapping.Refused):
         raise WholeSlotUnknown('UNSUPPORTED_POSITIVE_NATIVE_OUTPUT',asdict(physical))
-    capsule=_capsule(branch['capsule'])
-    if type(branch['bank']) is not list or len(branch['bank'])!=len(BANK):
+    native_capsule=branch['capsule']
+    if type(native_capsule) is not dict or set(native_capsule)!={*conditioned_future.CAPSULE_FIELDS,'version','schema'}:
+        raise ValueError('ORDINARY_CAPSULE_FIELDS')
+    # The engine's save rule (transition.py:2969-2970): a suspended successor saves the case's effect and cure blocks, any other
+    # carries 0. The native engine draws no effect stream, so its output takes the block by that rule.
+    pending=native_capsule.get('pending_residual') is True
+    effect=chance_fields(values)['effect']
+    saved=[[value if pending else 0 for value in row] for row in effect]
+    capsule=_capsule({**native_capsule,conditioned_future.SAVED_BLOCK:saved,
+        conditioned_future.SAVED_CURE:[values[f'shed_skin.{side}'] if pending else 0 for side in range(2)]})
+    if type(branch['bank']) is not list or len(branch['bank'])!=len(NATIVE_BANK):
         raise ValueError('COMPLETE_NATIVE_BANK_OUTPUT_REQUIRED')
     expressions=[]
-    for row,(name,_,_) in zip(branch['bank'],BANK,strict=True):
+    for row,(name,_,_) in zip(branch['bank'],NATIVE_BANK,strict=True):
         if type(row) is not dict or set(row) not in ({'value','copy'},{'value','constant'}):
             raise ValueError('NATIVE_BANK_EXPRESSION_SCHEMA')
         if type(row['value']) is not int or row['value']!=_bank_value(dict(capsule),name):
@@ -164,6 +224,7 @@ def _native_output(branch,certificate):
             if type(row['constant']) is not int:raise ValueError('NATIVE_BANK_CONSTANT_TYPE')
             expression=algebra.Constant(row['constant'])
         expressions.append((name,expression))
+    expressions.extend((name,algebra.Copy(coordinate) if pending else algebra.Constant(0)) for name,coordinate,_ in EFFECT_BANK)
     return Output(physical.key,capsule,tuple(expressions))
 
 
@@ -277,9 +338,9 @@ def compare_plan(plan,state,actions,table,*,cap,batch_size,max_nodes,retain_evid
                 validate_output_address(output,plan.address)
                 reference.append(output.term(plan.law,cell))
                 v=dict(cell.case.values)
-                chance={'draws':[[v[f'draws.{s}.{i}'] for i in range(12)] for s in range(2)],
-                    **{field:[v[f'{field}.{s}'] for s in range(2)] for field in ('phazing','secondary','sleep_talk','entry_ties')},
-                    'initial_tie':v['initial_tie']}
+                # The native ordinary-step wire carries only the six original fields. The JAX executor
+                # receives both JAX-only banks explicitly; their native carry is supplied by _native_output.
+                chance={name:value for name,value in chance_fields(v).items() if name not in ('effect','shed_skin')}
                 request={'version':1,'schema':'pokezero.ordinary-step','actions':plan.native_actions.raw_actions,
                     'chance':chance,'address':dict(plan.address)}
                 report=json.loads(module.conditioned_step(plan.native_input.raw_native,json.dumps(request)))
@@ -287,7 +348,7 @@ def compare_plan(plan,state,actions,table,*,cap,batch_size,max_nodes,retain_evid
                     raise ValueError('ORDINARY_NATIVE_REPORT_SCHEMA')
                 if type(report['branches']) is not list or len(report['branches'])!=1:
                     raise ValueError('FIXED_NATIVE_CASE_MUST_BE_DETERMINISTIC')
-                native_output=_native_output(report['branches'][0],plan.native_input.certificate)
+                native_output=_native_output(report['branches'][0],plan.native_input.certificate,v)
                 validate_output_address(native_output,plan.address)
                 native.append(native_output.term(plan.law,cell))
                 if retain_evidence:

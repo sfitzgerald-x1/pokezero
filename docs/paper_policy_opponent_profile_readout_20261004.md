@@ -16,18 +16,17 @@ authorize a restarted study, continuations, strength claims, or deployment.
 
 ## Authoritative execution
 
-- Cluster/namespace: OLFUSA/scott; Job
+- Cluster: the CPU cluster; Job
   `paper-policy-profile-1c16419b-20261004-r1`.
 - Job Complete/succeeded=1 at `2026-10-04T14:21:30Z`; Pod
   `paper-policy-profile-1c16419b-20261004-r1-zsmfz` exited 0, zero restarts.
-- ARM64 node `np-3e1f0c18-33.eu-iceland1-a.compute.internal`; exactly 2 CPU,
-  8Gi requested/limited, no GPU.
+- One node; CPU and memory requested equal to limits, no GPU.
 - Source `1c16419b19c513deda7c918c103619be91fd7c4f`; immutable image digest
   `sha256:a24a7d6a4ba5f0ecef2ba20fe3ffdbf5fa416bf54b6bc8af648ec0057be90c3d`.
 - Registration SHA-256
   `fbd5aeb8c5140cdc3932d4baa595822911173959fa475ee0da84148feeb5c6c4`.
 - Durable root:
-  `/shared/scott-experiment/paper-policy-profile-1c16419b-20261004-r1/profile`.
+  `<shared-fs>/paper-policy-profile-1c16419b-20261004-r1/profile`.
 - `PROFILE_READOUT.json` SHA-256
   `3e3483c511cfe3a6676c8c22a7bdb38906e0c11d8e18c685fbfec852ab90870c`;
   `PROCESS_TERMINAL.json` SHA-256

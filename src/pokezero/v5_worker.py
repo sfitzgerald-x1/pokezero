@@ -82,6 +82,11 @@ def _plan(document,profile,arm,category_vocabulary):
     for iteration in document['iterations']:
         batches=[]
         for batch in iteration:
+            if type(batch['games']) is dict:
+                _keys(batch, (f.name for f in fields(run.CampaignBatch)))
+                _keys(batch['games'], (f.name for f in fields(run.GameRange)))
+                batches.append(run.CampaignBatch(**dict(batch, games=run.GameRange(**batch['games']))))
+                continue
             _keys(batch,(f.name for f in fields(run.Batch)))
             games=[]
             for game in batch['games']:
@@ -89,22 +94,30 @@ def _plan(document,profile,arm,category_vocabulary):
             batches.append(run.Batch(**dict(batch,games=tuple(games))))
         iterations.append(tuple(batches))
     extras={}
+    if 'historical_anchor_slots' in document:
+        extras['historical_anchor_slots']=document['historical_anchor_slots']
+    if 'train_both_seats' in document:
+        extras['train_both_seats']=document['train_both_seats']
     if 'evaluation' in document:
         if not hasattr(run,'EvaluationProtocol'):raise run.MissingDependency('reviewed milestone source is not integrated')
-        extras['evaluation']=run.EvaluationProtocol(document['evaluation']['protocol_sha256'])
+        evaluation = document['evaluation']
+        extras['evaluation'] = run.EvaluationProtocol(
+            evaluation['protocol_sha256'], evaluation['interval_games'],
+            evaluation.get('execution', 'legacy'), evaluation.get('route_declaration_sha256'))
     result=run.Plan(document['run_id'],model,loss,train,tuple(iterations),document['pool_sha256'],
         document['selection_seed'],document['historical_fraction'],document['historical_window'],
         document['max_requests'],run.Watchdog(**document['watchdog']),
         checkpoint_updates=document['checkpoint_updates'],discount=document['discount'],**extras)
     if run._json(result.manifest())!=run._json(document):raise ValueError('full original plan differs; no default or discarded fields')
-    expected=phase.bind_plan(profile,model.label_vocabulary,category_vocabulary=category_vocabulary,run_id=result.run_id,arm=model.arm,
+    bind = phase.bind_campaign_plan if result.compact else phase.bind_plan
+    expected=bind(profile,model.label_vocabulary,category_vocabulary=category_vocabulary,run_id=result.run_id,arm=model.arm,
         replicate=model.replicate,iterations=result.iterations,pool_sha256=result.pool_sha256,selection_seed=result.selection_seed)
     if extras:expected=replace(expected,**extras)
     if expected!=result:raise ValueError('declared controls differ from Phase C direct9375 recipe')
     return result
 
 
-def _runtime_metadata(runtime_document,*,expected_pool_sha256):
+def _runtime_metadata(runtime_document,*,expected_pool_sha256, verify_pool_file=True):
     """Shared original artifact validation, without a training Plan."""
     _keys(runtime_document,('schema','source_commit','control_inventory','category_vocabulary','constructor_pool',
         'gender_policy','showdown','versions','memory_policy','precision_policy'))
@@ -114,7 +127,8 @@ def _runtime_metadata(runtime_document,*,expected_pool_sha256):
     inventory=runtime_document['control_inventory'];_record(inventory)
     profile=phase.ChampionProfile.read(inventory['path'],expected_sha256=inventory['sha256'])
     vocabulary=_record(runtime_document['category_vocabulary'])
-    _record(runtime_document['constructor_pool'],json_value=False)
+    if verify_pool_file:
+        _record(runtime_document['constructor_pool'],json_value=False)
     if runtime_document['constructor_pool']['sha256']!=expected_pool_sha256:
         raise ValueError('original declared constructor pool differs')
     gender=None if runtime_document['gender_policy'] is None else _record(runtime_document['gender_policy'])
@@ -142,13 +156,40 @@ def _runtime_metadata(runtime_document,*,expected_pool_sha256):
     return profile,vocabulary,gender,resolved
 
 
-def load_inputs(*,declaration,expected_declaration_sha256,runtime,expected_runtime_sha256,arm,enable_v5=False):
+def _declared_plan(document,profile,arm,category_vocabulary):
+    """_plan of the declaration, with V2 self_moves: an on declaration records `self_moves: true` (Plan.manifest writes the
+    key only when on). The rest of the document is the reviewed Phase C recipe _plan checks; the declared plan's manifest
+    must reproduce the whole document, so a present false or non-bool value is refused (no default or discarded field)."""
+    from . import v5_run as run
+    if 'self_moves' not in document:return _plan(document,profile,arm,category_vocabulary)
+    rest={k:v for k,v in document.items() if k!='self_moves'}
+    plan=replace(_plan(rest,profile,arm,category_vocabulary),self_moves=document['self_moves'])
+    if run._json(plan.manifest())!=run._json(document):raise ValueError('full original plan differs; no default or discarded fields')
+    return plan
+
+
+def load_inputs(*,declaration,expected_declaration_sha256,runtime,expected_runtime_sha256,arm,enable_v5=False,material=None):
     """Hash/read only; no source compiler, engine constructor or model allocation."""
     if enable_v5 is not True:raise ValueError('explicit v5 worker enablement required before artifact access')
     declaration_document=_record(dict(path=str(declaration),sha256=expected_declaration_sha256))
     runtime_document=_record(dict(path=str(runtime),sha256=expected_runtime_sha256))
-    profile,vocabulary,gender,resolved=_runtime_metadata(runtime_document,expected_pool_sha256=declaration_document['pool_sha256'])
-    plan=_plan(declaration_document,profile,arm,resolved)
+    pool_sha = declaration_document['pool_sha256']
+    if material is not None:
+        plan_sha, base, segment = material
+        if (pool_sha != plan_sha or runtime_document['constructor_pool'] != base['parent_pool']
+                or runtime_document['gender_policy'] != base['gender_policy']
+                or runtime_document['showdown'] != base['showdown']):
+            raise ValueError('the declared runtime differs from the material plan')
+        pool_sha = base['parent_pool']['sha256']
+    profile,vocabulary,gender,resolved=_runtime_metadata(
+        runtime_document, expected_pool_sha256=pool_sha, verify_pool_file=material is None)
+    if material is not None:
+        segment_gender = _record(segment['gender_policy'])
+        from gpu_engine.v2_material_contract import gender_semantics
+        if gender_semantics(gender, pool_sha) != gender_semantics(segment_gender, segment['pool']['sha256']):
+            raise ValueError('segment changes the original gender assignment policy')
+        gender = segment_gender
+    plan=_declared_plan(declaration_document,profile,arm,resolved)
     uses_gender=any(b.gender_seed is not None for iteration in plan.iterations for b in iteration)
     if uses_gender!=(gender is not None):raise ValueError('explicit gender policy must match declared gender recipe')
     return Inputs(plan,profile,json.dumps(runtime_document,sort_keys=True,allow_nan=False),
@@ -213,24 +254,35 @@ def _source(runtime):
 
 def prepare_runtime(inputs):
     """Original training wrapper; compilation is shared with nontraining capture."""
+    if getattr(inputs.plan,'self_moves',False):raise ValueError(SELF_MOVES_DEVICE_ONLY)
     return _prepare_runtime(inputs.runtime,inputs.vocabulary,expected_pool_sha256=inputs.plan.pool_sha256)
 
 
-def prepare_device_runtime(inputs):
+# V2 self_moves: a run that declares it collects on the device route only. The Python routes (prepare_runtime and
+# v5_python_backend) encode with the champion contract's off masks and do not thread the owner's line history.
+SELF_MOVES_DEVICE_ONLY='a self_moves plan collects on the device route only (prepare_device_runtime); the Python routes are not threaded'
+
+
+def prepare_device_runtime(inputs, *, material_pool=None):
     """Static device preparation only; no retained-FULL driver or actor load."""
     from .category_vocab import CategoryVocabulary
     from .dex import load_showdown_dex_cached
     from .randbat import load_gen3_randbat_source_cached
     from .live_protocol_actor import ActorContract
     from gpu_engine import source_provenance,public_belief,v4_encoder,v5_device_backend
-    runtime=inputs.runtime;v=inputs.vocabulary;show=runtime['showdown'];contract=ActorContract.champion()
+    # V2 self_moves: the plan declares it (absent = off: gate scripts pass a bare pool binding); the catalog, and so the
+    # prepared device tables every collector encodes with, follow it.
+    runtime=inputs.runtime;v=inputs.vocabulary;show=runtime['showdown']
+    contract=replace(ActorContract.champion(),self_moves=bool(getattr(inputs.plan,'self_moves',False)))
     vocabulary=CategoryVocabulary(tuple(v['tokens']),v['oov_buckets'],v['aliases'])
     source=load_gen3_randbat_source_cached(show['root']);dex=load_showdown_dex_cached(show['root'])
     if source.metadata.source_hash!=contract.belief_set_source_hash:raise ValueError('original public belief source differs')
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),dex,vocabulary,
-        checkpoint_sha256=contract.checkpoint_sha256,feature_masks=dict(contract.feature_masks))
-    pool=source_provenance.load_constructor_pool(runtime['constructor_pool']['path']);metadata=pool.metadata()
-    if (source_provenance._pool(pool,rehash=True)['pool_sha256']!=inputs.plan.pool_sha256
+        checkpoint_sha256=contract.checkpoint_sha256,feature_masks=contract.encoder_masks())
+    pool_ref = runtime['constructor_pool'] if material_pool is None else material_pool
+    expected = inputs.plan.pool_sha256 if material_pool is None else pool_ref['sha256']
+    pool=source_provenance.load_constructor_pool(pool_ref['path']);metadata=pool.metadata()
+    if (source_provenance._pool(pool,rehash=True)['pool_sha256']!=expected
             or metadata['compiled_tree']['sha256']!=show['compiled_tree_sha256']):
         raise ValueError('original constructor source binding differs')
     prepared=v5_device_backend.prepare(catalog,source,pool,source_commit=runtime['source_commit'])
@@ -280,7 +332,7 @@ def _prepare_runtime(runtime,vocabulary,*,expected_pool_sha256):
     belief=load_gen3_randbat_source_cached(show['root']);dex=load_showdown_dex_cached(show['root'])
     if belief.metadata.source_hash!=contract.belief_set_source_hash:raise ValueError('original public belief source differs')
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(belief),dex,vocabulary,
-        checkpoint_sha256=contract.checkpoint_sha256,feature_masks=dict(contract.feature_masks))
+        checkpoint_sha256=contract.checkpoint_sha256,feature_masks=contract.encoder_masks())
     pool=source_provenance.load_constructor_pool(runtime['constructor_pool']['path'])
     metadata=pool.metadata()
     if (source_provenance._pool(pool,rehash=True)['pool_sha256']!=expected_pool_sha256
@@ -349,7 +401,7 @@ def execute(inputs,run_root,*,resume=False,evaluation_hook=None,device_rollout=F
     if device_rollout and inputs.plan.model.arm=='D' and not device_teacher:
         raise run.MissingDependency('device D teacher is default closed; no FULL fallback')
     # No fake/default executor, zero-result success or panel bypass.
-    if getattr(inputs.plan,'evaluation',None) is None or not callable(evaluation_hook):
+    if inputs.plan.evaluation is None or not (inputs.plan.evaluation.deferred or callable(evaluation_hook)):
         raise run.MissingDependency('declared reviewed evaluation protocol and genuine panel executor required')
     _source(inputs.runtime);_memory(inputs.runtime['memory_policy'],apply=True);_probe(inputs.runtime)
     if python_rollout:
@@ -399,8 +451,10 @@ def main(argv=None,*,evaluation_hook=None):
         runtime=args.runtime,expected_runtime_sha256=args.expected_runtime_sha256,arm=args.arm,enable_v5=args.enable_v5)
     if (args.evaluation_protocol is None)!=(args.expected_evaluation_protocol_sha256 is None):
         raise ValueError('explicit evaluation protocol path and digest required together')
-    if args.external_evaluation and args.evaluation_protocol is None:
+    if args.external_evaluation and args.evaluation_protocol is None and not (inputs.plan.evaluation and inputs.plan.evaluation.deferred):
         raise ValueError('external CPU panels require the original declared evaluation protocol')
+    if args.evaluation_protocol is not None and inputs.plan.evaluation and inputs.plan.evaluation.deferred:
+        raise ValueError('deferred plans consume the bound protocol in the separate evaluator')
     if args.evaluation_protocol is not None:
         from .v5_evaluation import Artifact,EvaluationHook
         if (evaluation_hook is not None or inputs.plan.evaluation is None

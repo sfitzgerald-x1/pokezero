@@ -510,9 +510,8 @@ remain outstanding. No experiment has been launched by this measurement work.
 
 ### Frozen source-prefix preflight
 
-Read-only access was verified on OLFUSA through the explicitly pinned `kx`
-context (its minified context and cluster are both `olfusa`; the global default
-context remains unrelated). The registered source shard's durable terminal
+Read-only access was verified on the CPU cluster through an explicitly pinned
+kubectl context (the global default context remains unrelated). The registered source shard's durable terminal
 matches SHA-256 `dde2d620c973cd330014b853bfb29ea0a1960b07fbfa6e7773059f8903c96f78`.
 Only the 155 distinct required files were copied to local scratch
 `/tmp/pokezero-paper-root-source.PUme82`, not the full source cohort.
@@ -674,7 +673,7 @@ this launcher verification and historical artifacts remain unchanged.
 
 Source `1c16419b19c513deda7c918c103619be91fd7c4f` passed all twelve PR checks,
 published the immutable `a24a7d6a` image with complete v8 receipt and Showdown
-sidecar, and executed the original 32-root profile on OLFUSA. Job
+sidecar, and executed the original 32-root profile on the CPU cluster. Job
 `paper-policy-profile-1c16419b-20261004-r1` completed at 14:21:30 UTC with
 succeeded=1, exit 0 and zero restarts. The diagnostic took 1064.381 seconds
 including initialization and reserved 0.591323 CPU-hours. It is not a strength

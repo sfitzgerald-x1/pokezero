@@ -3,6 +3,7 @@ import ast
 import io
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -14,7 +15,8 @@ from unittest import mock
 
 from scripts.run_gpu_component_shard import (
     partition_suite, run_suite, run_process_blocks, _valid_receipt, _digest, _resource_snapshot,
-    _manifest, _isolation_units, _one_case_suite,
+    _manifest, _isolation_units, _one_case_suite, _discover_modules, partition_tier, load_heavy_modules,
+    load_extended_modules, HEAVY_MANIFEST, EXTENDED_MANIFEST,
 )
 
 
@@ -22,75 +24,44 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ComponentShardTests(unittest.TestCase):
-    def test_status_phase_cleanup_synchronizes_before_releasing_and_keeps_original_consume(self):
-        path=ROOT/'tests/test_gpu_engine_status_kernel_owner_drain.py'
-        case=next(node for node in ast.parse(path.read_text()).body if isinstance(node,ast.ClassDef))
-        selected=[node for node in case.body if isinstance(node,ast.FunctionDef)
-            and node.name in ('release_compilers','completed_phase','construct')]
-        events=[];sentinel=object()
-        def original(runtime,state,frame,**kwargs):
-            self.assertEqual((runtime,state,frame),('runtime','state','frame'))
-            self.assertIs(kwargs['timing_callback'],sentinel);events.append('original_consume');return 'unchanged_result'
-        driver=types.SimpleNamespace(_consume=original)
-        def construct(owner):
-            events.append('source_construct')
-            return driver._consume('runtime','state','frame')
-        namespace=dict(jax=types.SimpleNamespace(block_until_ready=lambda values:events.append(('ready',values)),
-                clear_caches=lambda:events.append('clear')),gc=types.SimpleNamespace(collect=lambda:events.append('collect')),
-            patch=mock.patch,d=driver,fixtures=types.SimpleNamespace(StatusResidualRuntimeTests=types.SimpleNamespace(construct=construct)))
-        exec(compile(ast.Module(body=selected,type_ignores=[]),str(path),'exec'),namespace)
-        release=namespace['release_compilers'].__func__
-        release('physical','rng');self.assertEqual(events,[('ready',('physical','rng')),'clear','collect'])
-        events.clear();owner=types.SimpleNamespace(release_compilers=release,completed_phase=sentinel)
-        self.assertEqual(namespace['construct'](owner),'unchanged_result')
-        self.assertEqual(events,['source_construct',('ready',('state','frame')),'clear','collect','original_consume'])
-        self.assertIs(driver._consume,original)
-        events.clear();owner.release_compilers=lambda:events.append('release')
-        for name in ('engine','requests','public_p1','public_p2','encode_p1','admission_p1','encode_p2','admission_p2'):
-            namespace['completed_phase'](owner,name,0.)
-        self.assertEqual(events,['release']*4)
-
-    def test_heavy_runtime_cache_boundaries_keep_class_inputs_and_failed_cases(self):
-        # Exercise the real fixture hook through unittest without importing JAX,
-        # constructing a source session, or executing the scientific test body.
-        fixtures = (
-            ('test_gpu_engine_execution_runtime_plumbing.py', 'ExecutionRuntimePlumbingTests'),
-            ('test_gpu_engine_status_residual_runtime.py', 'StatusResidualRuntimeTests'),
-            ('test_gpu_engine_status_kernel_owner_drain.py', 'StatusKernelOwnerDrainTests'),
-        )
-        for filename, name in fixtures:
-            with self.subTest(fixture=name):
-                path = ROOT / 'tests' / filename
-                source = ast.parse(path.read_text())
-                case = next(node for node in source.body if isinstance(node, ast.ClassDef) and node.name == name)
-                hook = next(node for node in case.body if isinstance(node, ast.FunctionDef) and node.name == 'setUp')
-                events = []
-                namespace = {
-                    'jax': mock.Mock(clear_caches=lambda: events.append('clear')),
-                    'gc': mock.Mock(collect=lambda: events.append('collect')),
-                }
-                exec(compile(ast.Module(body=[hook], type_ignores=[]), str(path), 'exec'), namespace)
-                shared_input = object()
-                class Synthetic(unittest.TestCase):
-                    setUp = namespace['setUp']
-                    @classmethod
-                    def setUpClass(cls):
-                        events.append('class_setup')
-                        cls.prepared = shared_input
-                    def test_first(self):
-                        self.assertIs(self.prepared, shared_input)
-                        events.append('first')
-                        self.fail('intentional control')
-                    def test_second(self):
-                        self.assertIs(self.prepared, shared_input)
-                        events.append('second')
-                result = unittest.TestResult()
-                unittest.TestSuite([Synthetic('test_first'), Synthetic('test_second')]).run(result)
-                self.assertEqual(events, ['class_setup', 'clear', 'collect', 'first', 'clear', 'collect', 'second'])
-                self.assertEqual(result.testsRun, 2)
-                self.assertEqual(len(result.failures), 1)
-                self.assertEqual(result.errors, [])
-                self.assertEqual(result.skipped, [])
+    def test_runtime_cache_boundaries_keep_class_inputs_and_failed_cases(self):
+        # Exercise a real fixture hook through unittest without importing JAX, constructing a source session, or
+        # executing the scientific test body: ColorChangeOwningTests' setUp releases compiled heaps before each case.
+        path = ROOT / 'tests' / 'test_gpu_engine_color_change_owning.py'
+        source = ast.parse(path.read_text())
+        case = next(node for node in source.body if isinstance(node, ast.ClassDef) and node.name == 'ColorChangeOwningTests')
+        hooks = [node for node in case.body if isinstance(node, ast.FunctionDef) and node.name in ('setUp', 'release_compilers')]
+        self.assertEqual(sorted(node.name for node in hooks), ['release_compilers', 'setUp'])
+        events = []
+        namespace = {
+            'jax': mock.Mock(clear_caches=lambda: events.append('clear'),
+                block_until_ready=lambda values: events.append(('ready', values))),
+            'gc': mock.Mock(collect=lambda: events.append('collect')),
+        }
+        exec(compile(ast.Module(body=hooks, type_ignores=[]), str(path), 'exec'), namespace)
+        shared_input = object()
+        class Synthetic(unittest.TestCase):
+            setUp = namespace['setUp']
+            release_compilers = namespace['release_compilers']
+            @classmethod
+            def setUpClass(cls):
+                events.append('class_setup')
+                cls.prepared = shared_input
+            def test_first(self):
+                self.assertIs(self.prepared, shared_input)
+                events.append('first')
+                self.fail('intentional control')
+            def test_second(self):
+                self.assertIs(self.prepared, shared_input)
+                events.append('second')
+        result = unittest.TestResult()
+        unittest.TestSuite([Synthetic('test_first'), Synthetic('test_second')]).run(result)
+        release = [('ready', ()), 'clear', 'collect']
+        self.assertEqual(events, ['class_setup', *release, 'first', *release, 'second'])
+        self.assertEqual(result.testsRun, 2)
+        self.assertEqual(len(result.failures), 1)
+        self.assertEqual(result.errors, [])
+        self.assertEqual(result.skipped, [])
 
     def isolated(self, root, index=0, count=1, resource_interval_seconds=0, isolate_standard_classes=(),
                  low_optimization_cases=()):
@@ -387,29 +358,32 @@ raise SystemExit(run_process_blocks(suite, int(sys.argv[2]), int(sys.argv[3]), s
         unauthorized = dict(plan, execution_units=[])
         self.assertFalse(_valid_receipt(dict(receipt, plan_sha256=_digest(unauthorized)), unauthorized, 0, 0))
 
-    def test_real_heavy_class_source_keeps_all_six_case_objects_and_nested_manifests(self):
-        name = 'test_gpu_engine_execution_runtime_plumbing'
+    def test_real_isolated_class_source_keeps_every_case_object_and_nested_manifests(self):
+        # A real class whose low-optimization case isolates every case of it in the workflow.
+        name, class_name = 'test_gpu_engine_color_change_owning', 'ColorChangeOwningTests'
         path = ROOT / 'tests' / (name + '.py')
         tree = ast.parse(path.read_text())
         case = next(node for node in tree.body if isinstance(node, ast.ClassDef)
-            and node.name == 'ExecutionRuntimePlumbingTests')
+            and node.name == class_name)
+        count = sum(isinstance(node, ast.FunctionDef) and node.name.startswith('test') for node in case.body)
+        self.assertGreater(count, 1)
         module = types.ModuleType(name); module.unittest = unittest
         # Method bodies remain unexecuted: no JAX/source fixture imports or setup.
         with mock.patch.dict(sys.modules, {name: module}):
             exec(compile(ast.Module(body=[case], type_ignores=[]), str(path), 'exec'), module.__dict__)
-            suite = unittest.TestSuite([unittest.TestLoader().loadTestsFromTestCase(module.ExecutionRuntimePlumbingTests)])
+            suite = unittest.TestSuite([unittest.TestLoader().loadTestsFromTestCase(getattr(module, class_name))])
             original = list(next(iter(suite)))
-            units, decisions = _isolation_units([suite], [0], [name + '.ExecutionRuntimePlumbingTests'])
-            self.assertEqual(len(units), 6)
+            units, decisions = _isolation_units([suite], [0], [name + '.' + class_name])
+            self.assertEqual(len(units), count)
             self.assertTrue(decisions[0]['case_isolation'])
-            self.assertEqual([row['case_index'] for row in units], list(range(6)))
+            self.assertEqual([row['case_index'] for row in units], list(range(count)))
             ids = []
-            for offset in range(6):
+            for offset in range(count):
                 selected = _one_case_suite(suite, offset)
                 self.assertIs(next(iter(next(iter(selected)))), original[offset])
                 ids.append(_manifest(selected)['children'][0]['children'][0]['id'])
             self.assertEqual(ids, [unittest.TestCase.id(case) for case in original])
-            self.assertEqual(_manifest(suite)['count'], 6)
+            self.assertEqual(_manifest(suite)['count'], count)
 
     def test_resource_samples_preserve_real_success_skip_and_crash_dispositions(self):
         for body, expected, child_exit in [('pass', 0, 0), ("self.skipTest('control')", 1, 1),
@@ -688,6 +662,229 @@ class Case(unittest.TestCase):
             self.assertEqual(sum(suite.countTestCases() for suite in parts), 3)
             for suite in parts:
                 self.assertEqual(run_suite(suite, stream=io.StringIO()), 0)
+
+    def test_light_and_heavy_tiers_are_disjoint_complete_and_all_is_unchanged(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(sys.modules):   # the fixture modules leave with the directory
+            root = Path(tmp); self.fixture(root)
+            (root / 'test_gpu_engine_gamma.py').write_text('import unittest\nclass Case(unittest.TestCase):\n def test_g(self):pass\n')
+            (root / 'test_gpu_engine_broken.py').write_text('raise ImportError("fixture import failure")\n')
+            (root / 'test_gpu_engine_skipped.py').write_text('import unittest\nraise unittest.SkipTest("fixture import-time skip")\n')
+            sys.path.insert(0, str(root))
+            try:
+                suite, modules = _discover_modules(dict(start_dir=str(root), pattern='test_gpu_engine*.py'))
+            finally:
+                sys.path.remove(str(root))
+            self.assertEqual(modules, ['test_gpu_engine_alpha', 'test_gpu_engine_beta', 'test_gpu_engine_broken',
+                                       'test_gpu_engine_gamma', 'test_gpu_engine_skipped', 'zz_shard_package'])
+            # a heavy module that fails to import is still light: its import failure must fail per pull request
+            heavy = frozenset({'test_gpu_engine_beta', 'zz_shard_package', 'test_gpu_engine_broken'})
+            def tier(name, count):   # every shard of a tier, an empty shard (more shards than blocks) refused
+                out = []
+                for k in range(count):
+                    try:out += partition_tier(suite, modules, k, count, name, heavy)[1]
+                    except ValueError as error:self.assertIn('empty component shard', str(error))
+                return out
+            for count in (1, 2, 3):
+                with self.subTest(count=count):
+                    light, heavy_ix = tier('light', count), tier('heavy', count)
+                    self.assertEqual(sorted(light), [0, 2, 3, 4]);self.assertEqual(sorted(heavy_ix), [1, 5])
+                    self.assertEqual(len(light), len(set(light)));self.assertEqual(len(heavy_ix), len(set(heavy_ix)))
+                    self.assertEqual(sorted(light + heavy_ix), list(range(len(modules))))
+                    for k in range(count):   # the default tier is partition_suite's own selection
+                        self.assertEqual(partition_tier(suite, modules, k, count)[1], partition_suite(suite, k, count)[1])
+            with self.assertRaises(ValueError):partition_tier(suite, modules, 2, 3, 'heavy', heavy)   # an empty tier shard
+            with self.assertRaisesRegex(ValueError, 'does not have'):partition_tier(suite, modules, 0, 1, 'light', heavy | {'test_gpu_engine_gone'})
+            with self.assertRaises(ValueError):partition_tier(suite, modules[:-1] + [None], 0, 1, 'light', heavy)
+            with self.assertRaises(ValueError):partition_tier(suite, modules, 0, 1, 'medium', heavy)
+
+    def test_light_heavy_and_extended_tiers_are_disjoint_and_complete(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(sys.modules):   # the fixture modules leave with the directory
+            root = Path(tmp); self.fixture(root)
+            (root / 'test_gpu_engine_gamma.py').write_text('import unittest\nclass Case(unittest.TestCase):\n def test_g(self):pass\n')
+            (root / 'test_gpu_engine_broken.py').write_text('raise ImportError("fixture import failure")\n')
+            (root / 'test_gpu_engine_skipped.py').write_text('import unittest\nraise unittest.SkipTest("fixture import-time skip")\n')
+            sys.path.insert(0, str(root))
+            try:
+                suite, modules = _discover_modules(dict(start_dir=str(root), pattern='test_gpu_engine*.py'))
+            finally:
+                sys.path.remove(str(root))
+            heavy = frozenset({'test_gpu_engine_beta', 'zz_shard_package'})
+            # an extended module that fails to import is light too: its import failure must fail per pull request
+            extended = frozenset({'test_gpu_engine_gamma', 'test_gpu_engine_broken'})
+            def tier(name, count):
+                out = []
+                for k in range(count):
+                    try:out += partition_tier(suite, modules, k, count, name, heavy, extended)[1]
+                    except ValueError as error:self.assertIn('empty component shard', str(error))
+                return out
+            for count in (1, 2, 3):
+                with self.subTest(count=count):
+                    got = {name: tier(name, count) for name in ('light', 'heavy', 'extended')}
+                    self.assertEqual({name: sorted(ix) for name, ix in got.items()},
+                                     dict(light=[0, 2, 4], heavy=[1, 5], extended=[3]))
+                    every = [i for ix in got.values() for i in ix]   # each block in exactly one tier, none dropped
+                    self.assertEqual(sorted(every), list(range(len(modules))))
+            # without an extended manifest the light tier is unchanged
+            self.assertEqual(partition_tier(suite, modules, 0, 1, 'light', heavy)[1], [0, 2, 3, 4])
+            with self.assertRaisesRegex(ValueError, 'both the heavy and extended'):
+                partition_tier(suite, modules, 0, 1, 'light', heavy, extended | {'test_gpu_engine_beta'})
+            with self.assertRaisesRegex(ValueError, 'extended manifest names modules discovery does not have'):
+                partition_tier(suite, modules, 0, 1, 'extended', heavy, extended | {'test_gpu_engine_gone'})
+
+    def test_fresh_process_honors_nightly_exclusions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            log = self.fixture(root)
+            code = """
+import sys, unittest
+from scripts.run_gpu_component_shard import run_process_blocks
+suite = unittest.TestLoader().discover(sys.argv[1], 'test_gpu_engine*.py')
+raise SystemExit(run_process_blocks(suite, 0, 1, start_dir=sys.argv[1], tier='light',
+    excluded={'test_gpu_engine_beta'}))
+"""
+            result = subprocess.run([sys.executable, '-c', code, str(root)], cwd=ROOT,
+                                    text=True, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            events = [json.loads(line) for line in log.read_text().splitlines()]
+            self.assertEqual([event['label'] for event in events],
+                             ['custom_reverse', 'alpha_b', 'alpha_a', 'custom_package', 'package', 'nested'])
+
+    def test_real_extended_process_blocks_run_only_their_tier(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); log = self.fixture(root)
+            code = """
+import json, sys, unittest
+from scripts.run_gpu_component_shard import run_process_blocks
+suite = unittest.TestLoader().discover(sys.argv[1], 'test_gpu_engine*.py')
+raise SystemExit(run_process_blocks(suite, 0, 1, start_dir=sys.argv[1], tier=sys.argv[2],
+    heavy=frozenset({'test_gpu_engine_beta'}), extended=frozenset({'test_gpu_engine_alpha'})))
+"""
+            environment = dict(os.environ)
+            environment['PYTHONPATH'] = os.pathsep.join([str(ROOT / 'src'), str(ROOT), environment.get('PYTHONPATH', '')])
+            seen = {}
+            for tier in ('light', 'heavy', 'extended'):
+                result = subprocess.run([sys.executable, '-c', code, str(root), tier], cwd=ROOT, env=environment, text=True,
+                                        capture_output=True, timeout=30)
+                terminal = [json.loads(l) for l in result.stdout.splitlines() if l.startswith('{') and 'process_blocks_terminal' in l]
+                self.assertEqual(result.returncode, 0, result.stderr);self.assertTrue(terminal[0]['passed'])
+                seen[tier] = terminal[0]['selected_blocks']
+            self.assertEqual(seen, dict(light=[2], heavy=[1], extended=[0]))
+            labels = [json.loads(line)['label'] for line in log.read_text().splitlines()]
+            self.assertEqual(labels.count('alpha_a'), 1);self.assertEqual(labels.count('beta'), 1);self.assertEqual(labels.count('nested'), 1)
+
+    def test_real_tiered_process_blocks_run_only_their_tier(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); log = self.fixture(root)
+            code = """
+import json, sys, unittest
+from scripts.run_gpu_component_shard import run_process_blocks
+suite = unittest.TestLoader().discover(sys.argv[1], 'test_gpu_engine*.py')
+raise SystemExit(run_process_blocks(suite, 0, 1, start_dir=sys.argv[1], tier=sys.argv[2], heavy=frozenset({'test_gpu_engine_beta'})))
+"""
+            environment = dict(os.environ)
+            environment['PYTHONPATH'] = os.pathsep.join([str(ROOT / 'src'), str(ROOT), environment.get('PYTHONPATH', '')])
+            seen = {}
+            for tier in ('light', 'heavy'):
+                result = subprocess.run([sys.executable, '-c', code, str(root), tier], cwd=ROOT, env=environment, text=True,
+                                        capture_output=True, timeout=30)
+                terminal = [json.loads(l) for l in result.stdout.splitlines() if l.startswith('{') and 'process_blocks_terminal' in l]
+                self.assertEqual(result.returncode, 0, result.stderr);self.assertTrue(terminal[0]['passed'])
+                seen[tier] = terminal[0]['selected_blocks']
+            self.assertEqual(seen, dict(light=[0, 2], heavy=[1]))
+            labels = [json.loads(line)['label'] for line in log.read_text().splitlines()]
+            self.assertEqual(labels.count('beta'), 1);self.assertEqual(labels.count('nested'), 1)
+
+    def test_heavy_manifest_names_existing_unique_modules_with_their_measurements(self):
+        heavy = load_heavy_modules()
+        self.assertTrue(heavy)
+        for name in heavy:
+            self.assertTrue((ROOT / 'tests' / f'{name}.py').is_file(), name)
+        data = json.loads(HEAVY_MANIFEST.read_text())
+        for entry in data['modules']:
+            self.assertIn(entry['reason'], ('wall', 'memory', 'wall+memory'), entry['module'])
+        for bad in ({'schema': 'x', 'modules': [{'module': 'test_gpu_engine_a'}]}, {'schema': 'gpu-component-heavy.v1', 'modules': []},
+                    {'schema': 'gpu-component-heavy.v1', 'modules': [{'module': 'test_gpu_engine_a'}, {'module': 'test_gpu_engine_a'}]},
+                    {'schema': 'gpu-component-heavy.v1', 'modules': [{'module': 'other_a'}]},
+                    {'schema': 'gpu-component-heavy.v1', 'modules': ['test_gpu_engine_a']}):
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / 'heavy.json';path.write_text(json.dumps(bad))
+                with self.assertRaises(ValueError):load_heavy_modules(path)
+
+    def test_extended_manifest_names_existing_light_modules_disjoint_from_heavy(self):
+        extended, heavy = load_extended_modules(), load_heavy_modules()
+        self.assertTrue(extended);self.assertFalse(extended & heavy)
+        for name in extended:   # discovery has every listed module (checked by file, without importing the engine)
+            self.assertTrue((ROOT / 'tests' / f'{name}.py').is_file(), name)
+        data = json.loads(EXTENDED_MANIFEST.read_text())
+        self.assertEqual([e['module'] for e in data['modules']], sorted(e['module'] for e in data['modules']))
+        self.assertEqual(sorted(e['rank'] for e in data['modules']), list(range(1, len(data['modules']) + 1)))
+        for entry in data['modules']:
+            self.assertEqual(entry['reason'], 'pull-request wall budget', entry['module'])
+            if 'hosted_wall_min' in entry:
+                # Hosted rebalancing records the actual containing-shard memory
+                # gate; it must not relabel that measurement as an isolated peak.
+                self.assertNotIn('isolated_wall_min', entry)
+                self.assertNotIn('isolated_peak_gib', entry)
+                self.assertGreater(entry['hosted_wall_min'], 0, entry['module'])
+                self.assertGreater(entry['hosted_shard_peak_gib'], 0, entry['module'])
+                self.assertLessEqual(entry['hosted_shard_peak_gib'], entry['hosted_shard_bar_gib'], entry['module'])
+                self.assertLessEqual(entry['hosted_shard_bar_gib'], 12, entry['module'])
+                self.assertGreater(entry['hosted_run_id'], 0)
+                self.assertGreater(entry['hosted_job_id'], 0)
+                self.assertRegex(entry['hosted_head'], r'^[0-9a-f]{40}$')
+                self.assertIn('complete containing shard', entry['measurement_scope'])
+            else:
+                self.assertLessEqual(entry['isolated_wall_min'], 10, entry['module'])
+                self.assertLessEqual(entry['isolated_peak_gib'], 10.5, entry['module'])
+        for bad in ({'schema': 'gpu-component-heavy.v1', 'modules': [{'module': 'test_gpu_engine_a'}]},
+                    {'schema': 'gpu-component-extended.v1', 'modules': []},
+                    {'schema': 'gpu-component-extended.v1', 'modules': [{'module': 'test_gpu_engine_a'}, {'module': 'test_gpu_engine_a'}]},
+                    {'schema': 'gpu-component-extended.v1', 'modules': [{'module': 'other_a'}]},
+                    {'schema': 'gpu-component-extended.v1', 'modules': ['test_gpu_engine_a']}):
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / 'extended.json';path.write_text(json.dumps(bad))
+                with self.assertRaises(ValueError):load_extended_modules(path)
+
+    def test_extended_tier_runs_nightly_and_by_hand(self):
+        workflow = (ROOT / '.github' / 'workflows' / 'gpu-engine-components-extended.yml').read_text()
+        self.assertEqual(workflow.count('python scripts/run_gpu_component_shard.py'), 1)
+        self.assertIn("python scripts/run_gpu_component_shard.py --tier extended --index '${{ matrix.shard }}' --count 4"
+                      " --process-blocks", workflow)
+        self.assertIn('        shard: [0, 1, 2, 3]\n', workflow)
+        triggers = workflow[workflow.index('\non:\n'):workflow.index('\npermissions:')]
+        self.assertNotIn('push:', triggers)
+        self.assertIn('  workflow_dispatch:\n', triggers)
+        self.assertIn('  workflow_call:\n', triggers)
+        self.assertNotIn('pull_request:', triggers)
+        nightly = (ROOT / '.github' / 'workflows' / 'ci-nightly.yml').read_text()
+        self.assertIn('  schedule:', nightly)
+        self.assertIn('    uses: ./.github/workflows/gpu-engine-components-extended.yml', nightly)
+        self.assertIn('python scripts/run_component_memory_check.py', workflow)   # the same memory gate as the light tier
+        self.assertEqual(workflow.count('runs-on: ubuntu-latest'), 2)
+        light = (ROOT / '.github' / 'workflows' / 'gpu-engine-components.yml').read_text()
+        # Moving a module must preserve every existing case-specific compiler setting.
+        cases = re.findall(r'--low-optimization-case (test_gpu_engine_\S+)', light)
+        self.assertTrue(cases)
+        expected = {case for case in cases if case.split('.')[0] in load_extended_modules()}
+        actual = re.findall(r'--low-optimization-case (test_gpu_engine_\S+)', workflow)
+        self.assertEqual(len(actual), len(set(actual)))
+        self.assertEqual(set(actual), expected)
+
+    def test_nightly_light_excludes_archival_and_manual_modules(self):
+        workflow = (ROOT / '.github' / 'workflows' / 'gpu-engine-components.yml').read_text()
+        self.assertNotIn('pull_request:', workflow)
+        self.assertIn('    uses: ./.github/workflows/gpu-engine-components.yml',
+                      (ROOT / '.github' / 'workflows' / 'ci-nightly.yml').read_text())
+        cases = unittest.TestSuite([unittest.FunctionTestCase(lambda: None) for _ in range(4)])
+        modules = ['test_gpu_engine_live', 'test_gpu_engine_archive',
+                   'test_gpu_engine_extended', 'test_gpu_engine_heavy']
+        kwargs = dict(heavy={modules[3]}, extended={modules[2]})
+        _, indices, _ = partition_tier(cases, modules, 0, 1, 'light', **kwargs)
+        self.assertEqual(indices, [0, 1])
+        _, indices, _ = partition_tier(cases, modules, 0, 1, 'light', excluded={modules[1]}, **kwargs)
+        self.assertEqual(indices, [0])
+        with self.assertRaises(ValueError):
+            partition_tier(cases, modules, 0, 1, 'extended', excluded={modules[2]}, **kwargs)
 
     def test_invalid_partition_and_empty_discovery_fail(self):
         suite = unittest.TestSuite([unittest.TestSuite()])

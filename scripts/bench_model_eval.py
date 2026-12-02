@@ -34,7 +34,7 @@ datatype in MPSNDArrayMatrixMultiplication", torch 2.12.1 / macOS 25.5) —
 so --fp16-runtime auto falls back to EAGER AUTOCAST on MPS (fp32 weights,
 per-op fp16 cast: the same probe docs/model_export_findings.md measured).
 bf16 is always a REAL bfloat16 weight copy traced to TorchScript — the
-natural tensor-core dtype on modern CUDA parts (B200/H100); it is intended
+natural tensor-core dtype on modern CUDA parts; it is intended
 for CUDA and skipped on cpu like fp16 (no MPS fallback path is provided).
 
 Usage:

@@ -52,24 +52,88 @@ def registry():
     group('sleeptalk','Selected caller eligibility, PP/Choice/Encore and deferred move scheduling','sleep_talk','sleep_talk')
     group('batonpass','Direct Baton transfers represented boosts/volatiles, suspends and resumes original turn',
         'baton','baton ko_residual')
-    group('wish leechseed','Side-slot Wish and singles Leech Seed residuals; Liquid Ooze outside selected scope',
+    group('wish','Side-slot Wish and singles Leech Seed residuals; Liquid Ooze outside selected scope',
         'sustain','sustain')
+    group('leechseed','Side-slot Wish and singles Leech Seed residuals; Liquid Ooze outside selected scope',
+        'sustain','sustain residual_order')
     group('spikes','Layer placement, grounded entry damage and hazard-KO replacement scheduling','entry','entry ko_residual')
     group('synthesis morningsun moonlight','Gen3 fractional healing under live effective weather','effects','weather_healing')
     group('raindance sunnyday sandstorm','Five ordinary-turn weather clocks and represented weather interactions','weather','weather')
-    group('encore','Gen3 last caller, duration/PP and ordinary-turn scheduling','encore','encore')
+    group('encore','Gen3 last caller, duration/PP and ordinary-turn scheduling','encore','encore residual_order')
     group('focuspunch','Queued preparation, hit/PP/Choice veto and deferred-turn state','focus_punch','focus_punch')
     group('healbell','Living own-party major-status cure, including per-holder Soundproof','effects','heal_bell')
     group('roar whirlwind','Selected phazing, grounded entry hazards and represented blockers','phazing','phazing')
     group('meanlook spiderweb block','Stable party-index move-trap links and Baton/ordinary departure cleanup','linked_traps','linked_traps')
     group('pursuit','Gen3 pre-switch interception and ordinary-hit fallback','pursuit','pursuit')
     group('crosschop razorleaf leafblade','Ordinary damage with catalog high-crit stage','critical','critical')
-    group('rapidspin','Gen3 damage and represented Leech Seed/Spikes cleanup','sustain','rapid_spin',
-        partial='Partial-trap damage/clocks are not represented or cleared')
+    group('rapidspin','Gen3 damage and represented Leech Seed/Spikes/partial-trap cleanup (fidelity M2: Wrap released, a '
+        'Substitute hit included)','sustain','rapid_spin fidelity_m2')
     group('brickbreak','Ordinary Fighting damage','mechanics','mechanics',
         partial='Reflect/Light Screen removal is not represented')
     group('sing','Primary sleep status application','effects','effects',
         partial='Soundproof admission guard is missing for this sound move')
+    # Fidelity patch A1. The status group above also gained Sleep Clause Mod and
+    # Insomnia/Vital Spirit admission (its text predates them and is unchanged).
+    group('lovelykiss','Primary sleep at 75% accuracy, Sleep Clause Mod and Insomnia/Vital Spirit admission',
+        'effects','fidelity_a1')
+    group('curse','Non-Ghost user +1 Atk/+1 Def/-1 Spe with +/-6 clamps (no pool Ghost user)','effects','fidelity_a1')
+    group('superpower','Ordinary damage plus user -1 Atk/-1 Def after a successful hit, Substitute and KO included; '
+        'a White Herb holder (Deoxys forms always hold one) restores them once at the move\'s AfterMove (fidelity WH)',
+        'effects','fidelity_a1 fidelity_wh')
+    group('charm','Target Attack -2 with Protect/Substitute gates and Clear Body/White Smoke/Hyper Cutter blocks',
+        'effects','fidelity_a1')
+    group('aromatherapy','Living own-party major-status cure, Soundproof holders included','effects','fidelity_a1')
+    group('refresh','User paralysis/burn/poison cure; sleep and freeze fail','effects','fidelity_a1')
+    # Fidelity patch A2.
+    group('knockoff','Ordinary Dark damage plus permanent target item removal after the hit (KO included), '
+        'Sticky Hold block and Substitute exemption; end-of-turn Choice Band unlock','items','fidelity_a2')
+    group('gigadrain','Ordinary damage plus drain max(1,floor(dealt/2)) (ceil through a Substitute) and Liquid Ooze reversal',
+        'damage_moves','fidelity_a2')
+    group('counter mirrorcoat','Priority -5, twice the last physical-or-Hidden-Power (Counter) or special (Mirror Coat) foe hit '
+        'this turn; silent failure without one; Ghost/Dark immunity','damage_moves','fidelity_a2')
+    group('destinybond','Volatile until the next move attempt; a foe move KO (Pursuit included) faints the attacker',
+        'effects','fidelity_a2')
+    # Fidelity patch R.
+    group('bonemerang','Two hits after one accuracy roll, each with its own critical and damage roll (the second from the '
+        'appended effect stream); a first-hit KO ends it; Substitute per hit (a broken one lets the second hit reach the '
+        'Pokemon); Endure per hit; Counter/Mirror Coat read the last hit','damage_moves','fidelity_r')
+    # Fidelity patch B (chance secondaries on the shared secondary roll; Serene Grace doubles each).
+    group('irontail','Ordinary damage plus 30% target Def -1; Shield Dust, a Substitute hit or a fainted target blocks it, '
+        'Clear Body/White Smoke delete it silently, -6 is a no-op','secondary','fidelity_b')
+    group('steelwing meteormash','Ordinary damage plus 10% user Def +1 (Steel Wing) or 20% user Atk +1 (Meteor Mash), '
+        'which survives Shield Dust, a Substitute and a KO; +6 is a no-op','secondary','fidelity_b')
+    group('headbutt needlearm','Ordinary damage plus 30% flinch: Inner Focus, Focus Punch\'s focus, Shield Dust, a Substitute '
+        'or a fainted target blocks it; it matters only before the target moves','secondary','fidelity_b')
+    group('signalbeam','Ordinary damage plus 10% confusion for 2-5 moves (the attacker\'s draws[s][7]): Own Tempo, Shield '
+        'Dust, a Substitute hit, a fainted or already confused target block it; 50% 40 BP typeless self-hit, snap-out, '
+        'Lum Berry and Own Tempo cures, Baton Pass carry','secondary','fidelity_b')
+    # Fidelity patch M1.
+    group('hyperbeam','Ordinary damage plus mustrecharge after a hit (Substitute and KO included): the next action is '
+        'the priority-0 recharge pseudo-move, ahead of sleep, freeze, flinch, confusion and Truant, with only that '
+        'request lane legal and switching trapped; it expires after the next residual and ends on a switch or faint',
+        'effects','fidelity_m1')
+    group('trick','Item swap between the actives (an identical pair included); fails on a miss, Protect, a Substitute, '
+        'Sticky Hold, a knocked-off item on either side or no item on both; the Choice Band lock follows the current '
+        'item','items','fidelity_m1')
+    # Fidelity patch M2 (the residual scheduler: order-10 list of 14 events, the order-12 Perish pass).
+    group('perishsong','Every active without the volatile and without Soundproof (the user included) counts 4, 3, 2, 1 at '
+        'the order-12 residual and faints at 0; Protect and a Substitute do not block it; both ends resolve before '
+        'faintMessages; Baton Pass carries it, a switch clears it','effects','fidelity_m2')
+    group('yawn','Drowsy for 2 residuals (subOrder 19), then trySetStatus(slp) for 2+effect[s][2]: silent if statused, '
+        'Sleep Clause Mod applies; fails on a status, Protect, a Substitute, an existing yawn and Insomnia/Vital Spirit; a '
+        'switch clears it, Baton Pass does not carry it','effects','fidelity_m2 residual_order')
+    group('wrap','Ordinary damage plus a partial trap of 3+draws[s][7] (no restart, not on a Substitute hit): '
+        'max(1,maxhp/16) per residual (subOrder 9, after Leftovers), d-1 ticks, a silent release once the trapper is not '
+        'the active; switches illegal while the trapper is the living foe active; Rapid Spin and the holder\'s own '
+        'Substitute end it; Baton Pass carries it with its source','effects','fidelity_m2 residual_order')
+    # Fidelity WH (White Herb, generally, and C-lite: Sacred Fire's thaw and Facade).
+    group('psychoboost overheat','Ordinary damage plus user SpA -2 after a successful hit; a White Herb holder restores every '
+        'negative stage once (its item gone) at any move\'s AfterMove, at a SwitchIn event (after hazards, before the '
+        'entrant\'s Intimidate in Gen 3) or at residual order 29; a holder at 0 HP cannot','effects','fidelity_wh')
+    group('sacredfire','Ordinary Fire damage plus 50% burn; a frozen user (after the 20% thaw roll fails) still moves, '
+        'thawed in useMove even when the move misses or fails','effects','fidelity_wh')
+    group('facade','Ordinary damage at 140 base power when the user has par, brn, psn or tox (not slp; a frozen user '
+        'cannot use it); Gen 3 burn halving still applies without Guts','variable_moves','fidelity_wh')
     return result
 
 
@@ -99,7 +163,7 @@ def ledger(metadata,*,root):
         weighted_status_shares=shares,game_qualified_move_share=None,
         top49_selection_share=sum(r['count'] for r in rows[:49])/total,
         qualification='Selected-effect source assessment only; tests/references do not establish full-game correctness or the divergence gate. Partial moves receive no whole-move credit.',
-        scope='Gen3 singles measurement subset. No Sleep/Freeze Clause, production encoder, full ability/contact/item/event coverage, or all volatile cross-products. Each move row states bounded selected support. Full-game qualification remains separate.')
+        scope='Gen3 singles measurement subset. Sleep Clause Mod only (no Freeze Clause); no production encoder, full ability/contact/item/event coverage, or all volatile cross-products. Each move row states bounded selected support. Full-game qualification remains separate.')
 
 
 def measure(pool_path,expected_sha):

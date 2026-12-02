@@ -276,7 +276,7 @@ switch-event counts ≤ total switches) all pass.
 - Phase 2 now: 5 × 5,000 self-play (≈ 16 collect-iterations of volume, run as
   sharded CPU/GPU jobs mirroring collect parallelism) + 5 × 1,000 FoulPlay
   games (equal to one hi-fi foul-play battery per checkpoint; reuse the hi-fi
-  GPU shard sizing: ≤8 shards, 4 CPU / 16 Gi, standard deadlines).
+  GPU shard sizing: ≤8 shards, standard resource requests and deadlines).
 - Nothing here touches the training namespace's GPU quota while a training run
   is in its train step; wrappers submit at the same priority class as hi-fi
   evals.

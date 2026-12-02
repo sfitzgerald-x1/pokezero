@@ -7,7 +7,7 @@ artifacts, not a new statistical analysis.
 ## What the completed comparison establishes
 
 The source-bound own-prior strength readout at
-`/shared/scott-experiment/mcts-own-prior-191af857-20260917-strength-derived-readout/READOUT.json`
+`<shared-fs>/mcts-own-prior-191af857-20260917-strength-derived-readout/READOUT.json`
 has SHA-256
 `5eb3433cd11e20fbeb5cc106e4c048fef594fdf9d580d4db8c1fe6f809c70759`.
 Its completion receipt has SHA-256
@@ -29,7 +29,7 @@ the only registered contrast that can answer that question.
 ## Matched-state diagnostic
 
 The replay PASS artifact at
-`/shared/scott-experiment/mcts-own-prior-191af857-20260917-replay-r2/PASS.json`
+`<shared-fs>/mcts-own-prior-191af857-20260917-replay-r2/PASS.json`
 has SHA-256
 `bc7b71d23de4721f8ceee51c586864c3e8ac7897717efb08c70006d43d30146f`.
 It replays 16 fixed public decisions in both execution orders, producing 32

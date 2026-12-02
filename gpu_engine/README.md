@@ -54,7 +54,8 @@ blocks Roar only, and a represented Ingrain root blocks dragging/voluntary
 switching (the Ingrain move itself remains a placeholder). Natural Cure and
 outgoing volatile cleanup share the ordinary switch path. Hazard KO suspends
 the original turn until a healthy replacement; incoming Lum/weather/Intimidate
-resolve at entry. Broader reflection, partial traps and event effects remain pending.
+resolve at entry. Broader reflection and event effects remain pending (partial
+traps landed with fidelity M2).
 
 Mean Look, Spider Web and Block now record the opposing owner's stable party
 index rather than setting an anonymous trapped flag. Protect/Substitute block
@@ -85,10 +86,9 @@ Select the CUDA wheel against the installed driver using the
 The probe requires exactly one visible GPU and waits for a compiled operation.
 It is a capability check, not an engine throughput measurement.
 
-On October 21, 2026, JAX 0.12.0 on one NVIDIA GB200 (ARM64, driver 580.178.04)
-passed the synchronized GPU probe and all nine state/action-mask tests. CUDA
-reported an unavailable FABRIC memory-handle path and successfully retried with
-simpler handle types; no permission or driver setting was changed. This proves
+On October 21, 2026, JAX 0.12.0 on one GPU
+passed the synchronized GPU probe and all nine state/action-mask tests; no
+permission or driver setting was changed. This proves
 the first device capability, not engine speed or game correctness.
 
 ## Generate the offline team pool
@@ -122,6 +122,233 @@ Heal Bell cures living own-party major status and sleep bookkeeping, leaving
 confusion/other volatiles and the opposing party unchanged. Gen 3 Soundproof
 blocks each holder's cure, including the user; fainted party members are not
 cured. This is selected component support, not qualified move/game coverage.
+
+Fidelity patch A1 (status, boost and cure effects; no new state or chance):
+- Curse (non-Ghost, the only pool form): +1 Atk, +1 Def, -1 Spe on the user,
+  silent at the caps. A Ghost-type user's Curse stays an unported placeholder.
+- Superpower: -1 Atk, -1 Def on the user after a successful hit, Substitute
+  hits and KOs included; not on a miss, Protect or type immunity. A White Herb
+  holder (gen3 randbats gives every Deoxys and Deoxys-Attack one) restores the
+  drop once at the move's AfterMove: fidelity WH, below.
+- Charm: target Attack -2, blocked by Protect and Substitute, never by type
+  immunity; Clear Body, White Smoke and Hyper Cutter block it (revealed only
+  when the capped drop was nonzero).
+- Lovely Kiss: primary sleep at 75% accuracy through the status table.
+- Sleep Clause Mod (the comparator's `gen3customgame@@@sleepclausemod`): a
+  foe's sleep move fails while another living member of the target's side
+  sleeps from a foe; Rest's sleep (rest_origin) does not count.
+- Insomnia and Vital Spirit refuse sleep moves (revealed) and fail Rest.
+- Aromatherapy: Heal Bell's party cure without the Soundproof exemption.
+- Refresh: cures the user's paralysis, burn or poison, not sleep or freeze.
+- A fainted mon's Substitute is cleared with its other volatiles, so the
+  forced-replacement request no longer sees it.
+
+Fidelity patch A2 (damage-changing effects and Destiny Bond; new state
+`item_knocked` and volatile bit `DESTINY_BOND`=64, no new chance):
+- Knock Off: after the secondaries (Gen 3 AfterHit), a hit on the Pokemon (not
+  a Substitute, KOs included) removes its item for good (`item_knocked`), so
+  Leftovers, berries and Choice Band stop working; Sticky Hold blocks it
+  (revealed). A Choice Band lock without the Band ends at endTurn (no TURN
+  line yet while a replacement is pending). Device: the removed item is shown
+  and marked removed, B2's removal credit counts per victim side, and the
+  mon's item narrowing is rebuilt without the item (B2 drops a mutated item).
+- Giga Drain: heals max(1, floor(dealt/2)), or ceil(sub damage/2) on a
+  Substitute; silent at full HP. Liquid Ooze turns it into that much damage to
+  the drainer, also at full HP, and can KO it (revealed).
+- Counter and Mirror Coat: priority -5, twice the last foe hit on the Pokemon
+  this turn (Counter: physical or any Hidden Power; Mirror Coat: special, not
+  Hidden Power); Substitute hits, status moves and a called (Sleep Talk) or
+  Encore-swapped Counter fail silently after PP; Ghost/Dark type immunity.
+- Destiny Bond: set when it executes (reuse succeeds), cleared at the holder's
+  next move attempt (a cant included), on switch-out and at a faint, never
+  Baton-passed. A foe's move (Pursuit on the switching holder included) that
+  KOs the holder faints the attacker; residual, recoil and Liquid Ooze KOs do
+  not. Device: the destinybond bag bit follows B2 (expired on the holder's
+  move line, Pursuit's included).
+
+Fidelity patch R (the appended effect chance stream and Bonemerang; new state
+`effect_draws`):
+- `ChanceInputs.effect` ([B,2,4], bounds 16,16,4,2) is an appended stream:
+  `fold_in(split key, 1732050)`, drawn beside the original fields without
+  changing any of them or the key advance. A caller that omits it gets exactly
+  the sampled value. A suspended turn saves it in `effect_draws` and its
+  resumed step replays it, like the other saved blocks. The hand-written CUDA
+  chance kernel does not draw it yet (deferred to CUDA option A), so
+  `v2e_diff chance` and `v2e_cuda_check p2` report `effect` as differing.
+- The exact-chance enumerators (`phase_d_chance`, `chance_consumers`,
+  `ordinary_law`, `conditional_law`) have no `effect` axis: `finite_law`
+  carries only the twelve draws and the auxiliary streams, and the consumer
+  inventories list the effect coordinates without one. They refuse today on
+  the stale `transition.py` pin; whoever re-pins it must add the coordinates.
+- A root built without the leaf, or a capture that predates it, resumes a
+  suspended turn with `effect_draws` 0, which is a second-hit critical for a
+  queued Bonemerang. Root materialization should sample or carry the block.
+  The conditioned native capsule (`conditioned_future.CAPSULE_FIELDS`, the
+  Rust wire schema) does not carry it either; it joins the suspended-future
+  keys instead.
+- Bonemerang hits twice after one accuracy roll: the first hit uses
+  `draws[s][4..5]`, the second `effect[s][0]` (critical) and `effect[s][1]`
+  (damage roll). A first-hit KO ends the move. Each hit meets the Substitute
+  on its own (a first hit that breaks it lets the second reach the Pokemon)
+  and Endure on its own. Color Change runs after each hit, so a target
+  retyped by the first hit meets the second as the move's type alone.
+  Counter and Mirror Coat return twice the last hit that reached the
+  Pokemon. Device: one damage line per hit.
+
+Fidelity patch B (chance secondaries, and confusion switched on; no new state
+or chance). Each move has one secondary entry, so the side's existing
+`secondary_draws` roll is Showdown's single random(100) for it; Serene Grace
+doubles the chance (Dunsparce's Headbutt: 60%):
+- Iron Tail: 30% target Def -1. A Substitute hit, Shield Dust or a fainted
+  target blocks it; Clear Body and White Smoke delete it with no line (the
+  effect carries secondaries), so nothing is revealed; -6 is a no-op.
+- Steel Wing (10% user Def +1) and Meteor Mash (20% user Atk +1): self
+  entries, so they survive Shield Dust, the target's Substitute and a KO; +6
+  is a no-op.
+- Headbutt and Needle Arm: 30% flinch through the existing flinch path
+  (Inner Focus, Focus Punch's focus, Shield Dust, Substitute); a flinch only
+  stops a target that has not moved yet.
+- Signal Beam: 10% confusion for 2+d moves, d the attacker's `draws[s][7]`
+  (Signal Beam never also uses it for sleep or Encore). Own Tempo, Shield
+  Dust, a Substitute hit, a fainted or an already confused target (no
+  restart) block it. This switches on the existing confusion code: each move
+  attempt decrements it first (not while asleep without Sleep Talk, frozen,
+  loafing or flinched), 0 snaps out and the move proceeds, otherwise
+  `draws[s][3] >= 50` is a 40 BP typeless physical self-hit with the
+  confused mon's own stats, stages, Guts/Hustle/Huge Power, Choice Band and
+  burn, its own `draws[s][5]` roll and no crit, through its Substitute; a
+  self-KO cancels the foe's queued move. A Lum Berry eats it at once, Own
+  Tempo cures a Baton-passed one on entry, and Baton Pass carries the clock.
+- A faint's clearVolatile now also ends the fainted active's confusion and
+  Choice lock at the step end (before, only its departure did), so a
+  forced-replacement request sees neither, as in Showdown.
+- Device: B2's `-end|X|confusion` (bag entry off, CONFUSION_TURNS reset) at
+  the before-move snap-out, a Lum cure and an Own Tempo cure; the self-hit's
+  `-damage ... [from] confusion` line feeds B2's absent-Leftovers evidence as
+  action-phase HP.
+
+Fidelity patch M1 (Hyper Beam's recharge and Trick; new state `recharge_counter`,
+no new chance):
+- Hyper Beam (move flag `recharge`): a hit sets `recharge_counter` 2 (Showdown's
+  `mustrecharge` duration), a Substitute hit and a KO included, never a miss,
+  Protect or an immunity. The next request is the single Recharge row (lane 0
+  only, switching trapped); its action is the pseudo-move `recharge`, priority 0
+  at the user's Speed (move id 0: no Focus Punch preparation, no Pursuit). At
+  BeforeMove priority 11 it is `cant|X|recharge` ahead of sleep, freeze, flinch,
+  confusion and Truant: no sleep or confusion tick, no Truant line, no PP or
+  history, Destiny Bond ends. The counter falls by one at each completed
+  residual, last (it has no handler), so a recharge cancelled by a Gen 3 faint
+  expires there silently. A switch-out (a drag included) and a faint clear it.
+  Slaking, the pool's only user, has Truant: the recharge turn is its loaf turn,
+  and the loaf clock still flips at that residual.
+- Trick: accuracy 100, Protect and a Substitute block it, a Status move ignores
+  type immunity (Dark is hit), Sticky Hold makes it `-immune` (no ability line).
+  It fails when either mon's item was knocked off (gen <= 4 takeItem) or neither
+  holds one; otherwise the actives' items swap, an identical pair included. The
+  Choice Band lock follows the current item: the Tricker no longer locks, a
+  slower receiver locks into its move this turn, a faster one on its next move,
+  an Encored one into its Encore move; a stale lock ends at endTurn.
+- Device: the `mustrecharge` bag bit is set when the counter starts and cleared
+  by the recharge turn (`recharge_turn`), an arrival or a faint, never at a silent
+  expiry: B2's stale bit, matched on purpose (design 13 item 3). The recharge
+  request collapses like the charge case (`move:recharge`, no mechanics, PP 1).
+  Trick: B2's per-mon item ledger (`item_mutated`, `item_original`, Knock Off's
+  removal included) and per-stint seat flags (`item_swapped` column 41,
+  `choice_public`, `choice_locked` column 40 set on the holder's next own move
+  line); an identical swap still counts (B2 folds its `-item` lines); a mutated
+  item never narrows the belief again (design 13 item 4). The absent-Leftovers
+  rule and the world sampler read the per-mon `item_mutated`.
+
+Fidelity patch M2 (Perish Song, Yawn, Wrap and the residual scheduler; new state
+`perish_counter`, `yawn_counter`, `partial_trap_counter`, `partial_trap_source`):
+- Residual scheduler: the order-10 sorted list is 14 events (partiallytrapped at
+  subOrder 9 and Yawn at 19 join Speed Boost 3, Leftovers 4, Leech Seed 5, status
+  6 and Encore 14), keyed by Speed then subOrder with the multiplier 64; the old
+  events keep their relative order. An equal-Speed Wrap pair takes `effect[0][3]`,
+  the Yawn pair a fixed (inert) order. Perish Song is a two-event order-12 pass
+  after the list (`effect[1][3]` on a tie). A faint clears all four leaves.
+  The keys' constants live in the jax-free `residual_order.py`, which derives the
+  positions each kind can sort to (Speed Boost 0, 1, 7; Leftovers and the pinch
+  berries 1, 2, 3, 8; Leech Seed 2, 4, 5, 9; brn/psn/tox 3, 6, 7, 10; Wrap 4, 8, 9,
+  11; Encore 5, 10, 11, 12; Yawn 6, 12, 13); to bound the compiled step, each
+  handler is traced only at its positions (R1: Wrap and Yawn; R2: the rest). The
+  lifecycle-tape mode keeps Encore at every position (its kernel-risk branch counts
+  each visit), and every handler when the table has no entry table.
+- Perish Song: every active without the volatile and not Soundproof (the user
+  included) counts 4, then 3, 2, 1 at the order-12 residual, and faints at 0. Its
+  end path runs no faintMessages, so both holders resolve even when the first
+  faint empties a side (two last mons tie whichever goes first). Protect and a
+  Substitute never block it; Baton Pass carries it; a switch clears it.
+- Yawn: accuracy true, Protect and a Substitute block it, it fails on a status, an
+  existing yawn and Insomnia/Vital Spirit (`-immune`, revealed on the device).
+  Two residuals later `trySetStatus(slp)`: silent if statused, Sleep Clause Mod
+  applies, sleep 2+`effect[s][2]`, Lum Berry cures at once. Not Baton-passed.
+- Wrap: accuracy 85; a hit on a target that is not already trapped (never through
+  a Substitute) traps it for 3+`draws[s][7]` (the attacker's column). Each
+  residual lowers the count first; at 0 the trap ends, otherwise a trapper that is
+  not the foe's living active (or entered this turn) releases it silently, else
+  the holder takes max(1, maxhp/16) after Leftovers. Switches are illegal while
+  the trapper is the foe's living active. Rapid Spin (a Substitute hit included)
+  and the holder's own Substitute end it; Baton Pass carries it and its source.
+- Device: `derived_volatiles` writes B2's perishN, yawn and partiallytrapped bag
+  entries from the counters at each move and turn end, and B2's WRAP_TRAP_TURNS
+  (column 33, `wrap_trap_turns`) counts TURN lines while trapped, resets on every
+  `-end`, an arrival without Baton Pass and a faint, and rides a Baton Pass.
+
+Fidelity WH (White Herb, generally, and C-lite: Sacred Fire's thaw and Facade;
+no new state, no new chance):
+- White Herb (`data/items.ts` whiteherb, the base item in Gen 3): when its holder
+  has a negative stage and lives, `useItem()` consumes it (`-enditem`) and every
+  negative stage goes to 0 (positive stages stay). Gen 3 triggers: every move
+  that passed BeforeMove and PP (onAnyAfterMove, both actives, before runMove's
+  faintMessages, so a Destiny Bond KO of the user comes after its restore); each
+  entrant's runSwitch, whose SwitchIn event runs after hazards and before the
+  entrant's Ability Start (so an entrant's Intimidate drop is not restored there,
+  unlike Gen 5+); and residual order 29 (that drop with no later trigger in the
+  turn). Gen 3 Pursuit on a switch is useMove: no AfterMove. A dragged-in mon's
+  runSwitch is queued after the Roar's AfterMove. An equal-Speed pair is inert.
+  Trick: a receiver with a negative stage uses a received herb at the swap.
+- Sacred Fire (the move flag `defrost`): the 20% thaw roll comes first; failing
+  it, a frozen user still moves and frz's onModifyMove thaws it in useMove, before
+  accuracy, Protect and immunity (a miss or a failure still thaws it).
+- Facade: base power 140 when the user has par, brn, psn or tox at getDamage (not
+  slp; frozen users cannot use it); Gen 3 burn halving still applies without Guts.
+- Device: `white_herb` folds B2's `-enditem` consumption (revealed, removed, no
+  ledger mutation, ITEM_END flags) and `-clearnegativeboost` on the holder. A
+  White Herb received by Trick is used inside Trick's onHit (setItem's Start),
+  before the receiver's `-item` line, so the device runs `white_herb` first and
+  `trick` (with the swapped pre-herb state) last, as B2 folds the four lines.
+
+Transform (`transform.py`; new per-side state `transformed`, `transform_species`,
+`transform_stats`, `transform_moves`, `transform_pp`, `transform_hidden_power`; no
+new chance):
+- The move: accuracy true, no protect flag, bypasssub, so Protect, a Substitute
+  and type immunity never stop it; it fails (`-fail`, PP spent) on a transformed
+  target, and a transformed user may re-transform (Gen < 5). The copy is written
+  in place: Atk..Spe (HP and max HP stay), the donor's current types, moves at
+  min(5, pp), nothing disabled, ability (no Start: a copied Intimidate or weather
+  ability does nothing), Hidden Power and all stages. `species` keeps the
+  original; the saves hold the base (a re-transform keeps the first).
+- Every executed Transform sets its side's history slot to -1 (failencore: a later
+  Encore fails); a Choice holder locks on Transform and endTurn's DisableMove drops
+  the lock unless the copied moves include it. The gen < 5 Update right after the
+  action cures a status a copied Immunity, Limber, Insomnia, Vital Spirit, Water
+  Veil or Magma Armor prevents, and a copied Own Tempo ends confusion.
+- clearVolatile reverts at every departure (after the SwitchOut read, so a copied
+  Natural Cure cures; a drag and Baton Pass included) and at a faint (once, at the
+  step's end, before any replacement reads the outgoing Speed). A departing
+  transformed mon keeps its own Truant clock (Showdown's truantTurn is a Pokemon
+  field); entry writes the clock only for a Truant holder.
+- Device: B2's Transform mark and donor species, the donor's species types, the
+  running ability per fold (the donor owner also knows a private Pressure start),
+  no move reveal or public PP charge while transformed (copied uses counted for
+  device worlds, cleared at departure and faint), ability claims ignored; the
+  traced column shows Trace copies only (B2's `traced`), never a Transform copy;
+  the observation shows a transformed foe's and our own species and base stats as
+  the donor's (base HP its own), our ACTUAL stats from the saves and the copied
+  slots' PP over the request's maxpp. A device world rebuilds our copy's hidden
+  Atk..Spe and ability from its sampled donor (refusing one whose moves or copied
+  Hidden Power differ from our request) and a foe's copy from our donor.
 
 The existing fixed critical roll now resolves ordinary 1/16 and catalog +1
 high-crit 1/8 chances. Battle Armor and Shell Armor veto critical hits in both
@@ -376,8 +603,9 @@ No training, policy-quality or full-fidelity claim follows from this spike.
 Rapid Spin uses Gen 3 power 20 and clears represented Leech Seed/own Spikes
 after a successful nonimmune hit, including unbroken Substitute and Endure at
 one HP. Miss/Protect/Ghost leave them intact; Mean Look/ability/Ingrain traps
-remain, and there is no modern Speed boost. Partial-trap clocks/damage are not
-represented, so this does not qualify all of Rapid Spin or move/game coverage.
+remain, and there is no modern Speed boost. Since fidelity M2 it also ends the
+spinner's own partial trap (Wrap), a Substitute hit included; this still does not
+qualify move/game coverage.
 
 ## Selected Solar Beam integration
 
@@ -495,9 +723,9 @@ continuation guard is unchanged and still refuses any nonzero Wish tuple.
 --out LEDGER.json` reconciles frequencies against every nonempty tensor move
 slot and reports source-assessed selected effects, partial effects and
 placeholders. Rows name runtime dispatch, authored check references and missing
-intrinsic effects. Brick Break's screen removal, Rapid Spin's partial-trap
-cleanup and Sing's Soundproof admission remain partial, with no whole-move
-credit. Hidden Power aliases contribute their actual counts once each.
+intrinsic effects. Brick Break's screen removal and Sing's Soundproof admission
+remain partial, with no whole-move credit (Rapid Spin's partial-trap cleanup
+landed with fidelity M2). Hidden Power aliases contribute their actual counts once each.
 This is the declared singles measurement subset, not every ability, clause or
 volatile cross-product. Implementation assessment is not qualified gameplay;
 game-qualified coverage remains unset pending the separate divergence check.

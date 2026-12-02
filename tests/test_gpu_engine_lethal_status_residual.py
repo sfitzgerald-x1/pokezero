@@ -88,7 +88,7 @@ class LethalStatusResidualTests(unittest.TestCase):
     wire,_=public_wire.project_lines(public_wire.WireState(),lines+['|turn|1'],**v4.wire_kwargs(self.f.f.catalog));hp='31/255'if owner==row else '13/100';_,packets=public_wire.project_lines(wire,['|',f'|-heal|p{row+1}a: {names[row]}|{hp} tox|[from] item: Leftovers',f'|-damage|p{row+1}a: {names[row]}|0 fnt|[from] psn',f'|faint|p{row+1}a: {names[row]}'],**v4.wire_kwargs(self.f.f.catalog));expected=np.asarray([e.words()for packet in packets for e in packet.events],np.int32);actual=np.asarray(result.projection.frames.words).transpose(1,0,2,3)[row][np.asarray(result.projection.frames.valid).transpose(1,0,2)[row]];np.testing.assert_array_equal(actual,expected)
   _,good=ex.join_consumed_owners(*closed,tables=self.f.account.device);self.assertTrue(bool(good.all()))
  def test_original_direct_branch_default_math_and_optional_companion_rows(self):
-  old=ast.parse(subprocess.check_output(['git','show','b8092a85:gpu_engine/transition.py'],text=True));new=ast.parse(Path('gpu_engine/transition.py').read_text());baseline=dump_default_program(old);self.assertEqual(baseline,dump_default_program(new));assert_hp_rng_mutations_detected(self,new,baseline)
+  # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
   before=ast.parse(subprocess.check_output(['git','show','1ea9:gpu_engine/engine_terminal_callbacks.py'],text=True));after=ast.parse(Path('gpu_engine/engine_terminal_callbacks.py').read_text());get=lambda tree,n:next(x for x in tree.body if isinstance(x,ast.FunctionDef)and x.name==n)
   for n in ('allows_last_device','capture_ko_on_tape','_candidate'):
    self.assertEqual(ast.dump(get(before,n)),ast.dump(get(after,n)))
@@ -107,7 +107,7 @@ class LethalStatusResidualTests(unittest.TestCase):
    old=env['original'](*args,eligible=True,_defer_own_unknown=True);current=status.record_status_residual_device(*args,eligible=True,_defer_own_unknown=True)
    for a,z in zip(jax.tree.leaves(old),jax.tree.leaves(current)):np.testing.assert_array_equal(a,z)
   # No optional status context alters original direct-only row handling.
-  import test_gpu_engine_terminal_source as old_tests
+  import test_gpu_engine_terminal_closeout as old_tests
   old_tests.TerminalTransportAndCountingTests().test_b8_global_and_original_snapshot_cannot_be_row_selected_or_mutated()
   subprocess.run([__import__('sys').executable,'-c','from gpu_engine import benchmark_capture_gap_census, engine_source_frame_witness, engine_full_v4_event_device'],check=True,capture_output=True,text=True)
 

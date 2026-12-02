@@ -29,7 +29,7 @@ class BatonParalysisGuards(unittest.TestCase):
         before=cb.snapshot(s)
         after=cb.departed_private(cb.copied_private(before,side,old,old+3),side,old)
         np.testing.assert_array_equal(after.status,before.status)
-        self.assertEqual(after.status_counter[r,side,old].tolist(),[0,0,1,0,0,0,0,0])
+        np.testing.assert_array_equal(after.status_counter[r,side,old],counter)
         self.assertEqual(after.status[r,side,old+3].tolist(),[0]*b)
         mutated=s._replace(status=s.status.at[1,1,0].set(0))
         self.assertEqual(cb.equal(before,cb.snapshot(mutated)).tolist(),[True,False,True,True,True,True,True,True])
@@ -64,16 +64,25 @@ console.log(JSON.stringify({clear:H(clear),copy:H(copy),par:H(par.onBeforeMove),
         self.assertEqual(v['outgoing'],['par',dict(id='par',turn=7),65])
         self.assertEqual(v['incoming'],['',dict(id='',turn=7),100])
         self.assertEqual(v['boost'],2)
-        for n in ('transition.py','entry.py','baton.py','state.py','mechanics.py','engine_retained_encoder_driver.py','engine_kernel_frame_risk.py','engine_full_v4_event_device.py','engine_lifecycle_event_device.py'):
-            self.assertEqual(Path('gpu_engine',n).read_bytes(),subprocess.check_output(['git','show','b8092a85:gpu_engine/'+n]),n)
+        # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
+        # entry.py, baton.py and state.py are byte-certified against the reviewed SOURCE_PINS by transition_observer_wiring.
+        for n in ('mechanics.py','engine_retained_encoder_driver.py','engine_kernel_frame_risk.py','engine_full_v4_event_device.py','engine_lifecycle_event_device.py'):
+            self.assertEqual(Path('gpu_engine',n).read_bytes(),subprocess.check_output(['git','show',('233bf444:gpu_engine/' if n=='mechanics.py' else 'b8092a85:gpu_engine/')+n]),n)
         from gpu_engine import engine_source_frame_witness as witness
         witness._source()
-        self.assertEqual(len(witness.SOURCE_PINS),88)
-        # Rollback/claimed snapshot consumers remain exactly their original AST.
+        # Rollback/claimed snapshot consumers remain exactly their original AST. suspension_shape gained fidelity R's
+        # saved effect block (reviewed; the file is byte-certified against SOURCE_PINS above).
         old=ast.parse(subprocess.check_output(['git','show','b8092a85:gpu_engine/engine_baton_pass_callbacks.py'],text=True));new=ast.parse(Path(cb.__file__).read_text())
-        changed={'compile_data','_quiet','begin_start','before_copy'}
+        changed={'compile_data','_quiet','begin_start','before_copy','suspension_shape'}
         dump=lambda tree:{n.name:ast.dump(n,include_attributes=False)for n in tree.body if isinstance(n,ast.FunctionDef)and n.name not in changed}
-        self.assertEqual(dump(old),dump(new))
+        expected = dump(old)
+        # #2000 moved the Toxic reset from departure to the actual SwitchIn callback.
+        toxic_reset = ast.parse(subprocess.check_output(
+            ['git', 'show', 'fd26beec5e7f801594d540cbb2bb47e10af70d79:gpu_engine/engine_baton_pass_callbacks.py'],
+            text=True,
+        ))
+        expected['departed_private'] = dump(toxic_reset)['departed_private']
+        self.assertEqual(expected,dump(new))
 
 class BatonParalysisComponent(unittest.TestCase):
     setUpClass=classmethod(OriginalFixture.setUpClass.__func__)

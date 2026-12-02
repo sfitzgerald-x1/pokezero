@@ -15,6 +15,11 @@ LEECH_SEED = 4  # volatile bit 2; opposite singles slot receives the drain
 ROOTED = 8  # represented Ingrain condition; the move itself remains pending
 FOCUS_PUNCH = 16  # original queued move prepared before the ordinary turn
 FOCUS_LOST = 32   # direct damaging hit landed since that preparation
+# volatiles.destinybond (data/moves.ts Destiny Bond): set when the move executes,
+# cleared at the holder's next move attempt (BeforeMove or MoveAborted), on
+# switch-out (depart zeroes volatile) and at a faint; never Baton-passed.
+DESTINY_BOND = 64
+ATTRACT = 128  # noCopy; source is the opposing active, cleared on its departure
 
 
 class BattleState(NamedTuple):
@@ -78,6 +83,24 @@ class BattleState(NamedTuple):
     done: jax.Array                # [B]
     winner: jax.Array              # [B], -1 undecided,0/1 seat,2 tie
     truant_loaf: jax.Array         # [B,2,6] explicit Gen3 residual clock, not action history
+    item_knocked: jax.Array        # [B,2,6] bool, pokemon.itemKnockedOff; never reset (sim/pokemon.ts)
+    effect_draws: jax.Array        # [B,2,5], saved effect stream; column 4 is infatuation
+    recharge_counter: jax.Array    # [B,2,6], volatiles.mustrecharge.duration: 2 after a Hyper Beam hit, 1 after its residual (fidelity M1)
+    # Fidelity M2 (design 2.2): each counter equals Showdown's volatile duration at every step boundary.
+    perish_counter: jax.Array      # [B,2,6], volatiles.perishsong.duration: 4 at Perish Song, -1 per order-12 residual, faint at 0
+    yawn_counter: jax.Array        # [B,2,6], volatiles.yawn.duration: 2 at Yawn, -1 at residual subOrder 19, sleep attempt at 0
+    partial_trap_counter: jax.Array  # [B,2,6], volatiles.partiallytrapped.duration: 3+draws[s][7] at Wrap, -1 at subOrder 9
+    partial_trap_source: jax.Array   # [B,2,6], effectState.source as an opposing party index; -1 none
+    # Transform (sim/pokemon.ts transformInto/clearVolatile). Only an active can be transformed, so the saves are per side.
+    # `species` keeps the original (item gates, identity); the copy is written in place into stats[1:6], types, moves, pp,
+    # disabled, ability, hidden_power_* and boosts, and these leaves hold what the revert restores (gpu_engine/transform.py).
+    transformed: jax.Array             # [B,2] bool, pokemon.transformed of the side's active
+    transform_species: jax.Array       # [B,2], pokemon.species while transformed (the donor's original species), else 0
+    transform_stats: jax.Array         # [B,2,5], saved original Atk..Spe (baseStoredStats)
+    transform_moves: jax.Array         # [B,2,4], saved original move ids (baseMoveSlots)
+    transform_pp: jax.Array            # [B,2,4], saved base PP, Transform's own cost already paid
+    transform_hidden_power: jax.Array  # [B,2,2], saved original Hidden Power type and power
+    shed_skin_draws: jax.Array     # [B,2], independent residual cure rolls saved across suspended turns
 
 
 def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
@@ -119,7 +142,14 @@ def empty_state(batch_size: int, *, seed: int = 0) -> BattleState:
         phazing_draws=side(), secondary_draws=side(), sleep_talk_draws=side(),
         spikes=side(), wish_counter=side(),wish_amount=side(),weather=battle(), weather_counter=battle(), turn=battle(),
         keys=keys, done=jnp.ones((b,), jnp.bool_), winner=jnp.full((b,), -1, jnp.int32),
-        truant_loaf=jnp.zeros((b,2,6),jnp.bool_))
+        truant_loaf=jnp.zeros((b,2,6),jnp.bool_),item_knocked=jnp.zeros((b,2,6),jnp.bool_),
+        effect_draws=jnp.zeros((b,2,5),jnp.int32),recharge_counter=mon(),
+        perish_counter=mon(),yawn_counter=mon(),partial_trap_counter=mon(),
+        partial_trap_source=jnp.full((b,2,6),-1,jnp.int32),
+        transformed=jnp.zeros((b,2),jnp.bool_),transform_species=side(),
+        transform_stats=jnp.zeros((b,2,5),jnp.int32),transform_moves=jnp.zeros((b,2,4),jnp.int32),
+        transform_pp=jnp.zeros((b,2,4),jnp.int32),transform_hidden_power=jnp.zeros((b,2,2),jnp.int32),
+        shed_skin_draws=side())
 
 
 def bench_indices(active: jax.Array) -> jax.Array:
@@ -151,7 +181,34 @@ def usable_moves(state: BattleState) -> jax.Array:
     # Baton can copy the charge even when its recipient does not know the move.
     charge_slots=charge_slots.at[...,0].set(charge_slots[...,0]|~jnp.any(charge_slots,axis=-1))
     moves=jnp.where(charge[...,None]>0,charge_slots,moves)
+    # Fidelity M1: a mustrecharge holder's request is the single pseudo-move Recharge
+    # (sim/pokemon.ts getMoves: lockedMove 'recharge'), sent as slot 0; it overrides the
+    # Choice, Encore and PP filters. Structs without the leaf (request fixtures) skip it.
+    recharge=getattr(state,'recharge_counter',None)
+    if recharge is not None:
+        recharging=jnp.take_along_axis(recharge,state.active[...,None],axis=2)[...,0]>0
+        moves=jnp.where(recharging[...,None],jnp.arange(4)==0,moves)
     return moves
+
+
+def recharging(state: BattleState) -> jax.Array:
+    """[B,2] the active must recharge (fidelity M1): getMoveRequestData's hard lock sets
+    trapped (sim/pokemon.ts getLockedMove), so switches are illegal too."""
+    recharge=getattr(state,'recharge_counter',None)
+    if recharge is None:return jnp.zeros(state.active.shape,jnp.bool_)
+    return jnp.take_along_axis(recharge,state.active[...,None],axis=2)[...,0]>0
+
+
+def partially_trapped(state: BattleState) -> jax.Array:
+    """[B,2] the active is held by a partial trap (fidelity M2, Wrap): partiallytrapped's onTrapPokemon
+    (data/conditions.ts) traps only while effectState.source is active, so the source must be the foe's current,
+    living active (a fainted source is inactive). Structs without the leaves (request fixtures) are never trapped."""
+    counter=getattr(state,'partial_trap_counter',None);source=getattr(state,'partial_trap_source',None)
+    if counter is None or source is None:return jnp.zeros(state.active.shape,jnp.bool_)
+    held=jnp.take_along_axis(counter,state.active[...,None],axis=2)[...,0]>0
+    owner=jnp.take_along_axis(source,state.active[...,None],axis=2)[...,0]
+    foe_hp=jnp.take_along_axis(state.hp,state.active[...,None],axis=2)[...,0][:,::-1]
+    return held & (owner>=0) & (owner==state.active[:,::-1]) & (foe_hp>0)
 
 
 def legal_actions(state: BattleState) -> jax.Array:
@@ -168,6 +225,8 @@ def legal_actions(state: BattleState) -> jax.Array:
     linked=(source>=0) & (source==state.active[:,::-1]) & (active_hp[:,::-1]>0)
     # Gen 3 has no later-generation Ghost exemption for these move traps.
     charge=jnp.take_along_axis(state.charge_move,state.active[...,None],axis=2)[...,0]>0
+    charge|=recharging(state)
+    charge|=partially_trapped(state)
     switches = (bench_hp > 0) & (~(state.trapped | rooted | linked | charge) | forced)[..., None]
     mask = jnp.concatenate((moves, switches), axis=-1)
     return mask & ~state.done[:, None, None]

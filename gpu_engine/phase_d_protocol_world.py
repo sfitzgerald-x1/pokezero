@@ -5,25 +5,69 @@ Session, witness or History. The original materialize route for retained-driver
 roots is untouched; its explicit protocol route calls the same typed
 battle_spec_from_payload -> map_spec construction and rebases B2 public carry only.
 """
-from dataclasses import dataclass,replace
+import copy
+from dataclasses import dataclass,field,replace
 import hashlib
 import json
 import random
 
+import jax
 import jax.numpy as j
 import numpy as np
 
 from pokezero.dex import normalize_id
+from pokezero.tier2 import canonical_move_id
 from pokezero.engine_world import battle_spec_from_payload,EngineWorldUnsupported,unpack_team,_engine_species_id
 from pokezero.env import BattleStartOverride
 from pokezero.v5_teacher_public_root import PublicRoot,capture_root
-from pokezero.determinization import _gen3_randbat_belief_start_override_result
+from pokezero.determinization import _gen3_randbat_belief_start_override_result,player_belief_view_from_payload
+from pokezero import set_posterior
+# The game-line rule (and its hash) moved to set_posterior, whose provenance hashes the same lines; re-exported here.
+from pokezero.set_posterior import NON_GAME_LINE_TAGS,game_lines_sha256
 from . import device_public_worlds as public_worlds,device_public_world_state as states
-from . import phase_d_live_worlds as live,phase_d_tail as tail
+from . import phase_d_live_worlds as live,phase_d_tail as tail,phase_d_transform as transform_facts
 from .v5_hypothetical_state import map_spec
 from .phase_d_constructor_rules import public_hp_bin,request_ordered_packed,own_pp_carry,sleep_support
+from .state import partially_trapped
 
 SCHEMA='pokezero.phase-d.protocol-materialization.v1'
+
+
+# Each world is built on the host (NumPy, from a host empty-state template and its batched world key) and transferred once
+# (_device), instead of ~800 eager device ops per world. False keeps the eager device build, the byte-for-byte reference
+# the parity tests compare against.
+HOST_WORLDS=True
+
+
+# set_posterior on the protocol route, three switches:
+# - SET_POSTERIOR_DRAW: each revealed foe's set is drawn from set_posterior (its hard facts, today's reveals, times the damage
+#   likelihood of its public strikes on our active) instead of uniformly over the hard-fact survivors. With equal weights the
+#   draw is today's call, so the worlds of roots without damage narrowing are byte-identical. False: today's uniform draw.
+# - SET_POSTERIOR_CHECK: the hard support is checked against B2's public posterior in both directions (_check_set_posterior),
+#   beside today's one-way sampled-foe check. False: the one-way check alone.
+# - SET_POSTERIOR_CHECK_FATAL: a disagreement refuses the root's worlds (PUBLIC_SET_POSTERIOR_B2_DISAGREEMENT); False writes
+#   the same row, non-fatal, and the world goes on.
+# Every world either switch touches carries a non-fatal PUBLIC_SET_POSTERIOR row (_set_posterior_row).
+SET_POSTERIOR_DRAW=True
+SET_POSTERIOR_CHECK=True
+SET_POSTERIOR_CHECK_FATAL=True
+JOINT_POSTERIOR_DRAW=True
+
+
+def _device(state):
+    """A host-built world state's NumPy leaves as device arrays, as map_spec's own j.asarray made them: same values, dtypes."""
+    return jax.tree_util.tree_map(lambda x:j.asarray(x) if isinstance(x,np.ndarray) else x,state)
+
+
+def _device_carry(carry):
+    """_rebase_host's carry with exactly the leaves _rebase writes made device arrays, as _rebase's scatters made them; every
+    other leaf is the root's own, unchanged. Equal placement holds because the protocol route's root carry is uncommitted
+    (from_b2 builds it with j.asarray/j.zeros and eager scatters): a scatter keeps an uncommitted input on the default device,
+    exactly where j.asarray puts the converted leaf. A committed root carry would need its device passed here."""
+    history=carry.damage_history
+    if history is not None:history=history._replace(hp=j.asarray(history.hp),maximum=j.asarray(history.maximum))
+    return carry._replace(damage_history=history,physical_to_public=j.asarray(carry.physical_to_public),
+        active_physical=j.asarray(carry.active_physical),own_order=j.asarray(carry.own_order))
 
 
 @dataclass(frozen=True)
@@ -33,6 +77,21 @@ class ProtocolInputs:
     catalog:object
     metadata:dict
     source:object
+    # One root's world-independent line scans, computed once for its worlds (_once); not part of the inputs' identity.
+    memo:dict=field(default_factory=dict,compare=False,repr=False)
+    joint_plan:object=None
+
+
+def _once(inputs,root,name,compute,*,shared=False):
+    """compute() once per (inputs, root) for every world of one sample(): the same value (a deep copy per world unless shared,
+    for read-only results) or the same exception re-raised at the same call site, exactly as computing it in every world."""
+    key=(name,id(root))
+    if key not in inputs.memo:
+        try:inputs.memo[key]=(True,compute())
+        except Exception as error:inputs.memo[key]=(False,error)
+    ok,value=inputs.memo[key]
+    if not ok:raise value.with_traceback(None)   # each raise starts a fresh traceback: the memo keeps one world's frames at most
+    return value if shared else copy.deepcopy(value)
 
 
 @dataclass(frozen=True)
@@ -59,10 +118,13 @@ def _chronology(lines):
 
 def preflight_checks(payload,removed=None):
     """Same predicates used by production and collect-all; missing is UNKNOWN."""
-    checks=[dict(kind='native-probed-hard-trapped-own-request',status='TRIGGERED' if payload.get('selfActiveRequestState',{}).get('trapped') else 'CLEAR',fatal=True),
-        dict(kind='deferred-baton-phase',status='TRIGGERED' if payload.get('pendingBatonPassSides') else 'CLEAR',fatal=True)]
+    # A request `trapped` is not probed here: battle_spec_from_payload requires the sampled world to reproduce it
+    # (engine_world._require_world_reproduces_trap) and the device derives it per request (transition.action_mask).
+    checks=[dict(kind='deferred-baton-phase',status='TRIGGERED' if payload.get('pendingBatonPassSides') else 'CLEAR',fatal=True)]
     for seat,side in payload['sides'].items():
-        fail=bool(side.get('meanlookTrap') or set(side['volatiles'])&{'trapped','solarbeam','encore'})
+        # Encore's count is drawn from the public posterior; each side's Mean Look flag is linked to this world's
+        # opposing active after mapping. An unnamed owner and unclassified trapped/solarbeam volatiles still refuse.
+        fail=bool(side.get('meanlookTrap') and payload.get('selfPlayer') not in ('p1','p2') or set(side['volatiles'])&{'trapped','solarbeam'})
         checks.append(dict(kind='native-probed-or-hidden-volatile-clock',status='TRIGGERED' if fail else 'CLEAR',side=seat,fatal=True))
         blockers=side.get('materializationBlockers',())
         failed=[kind for kind in blockers if not (str(kind).startswith('item-state-removed:') and normalize_id(str(kind).split(':',1)[1]) in (removed or {}).get(seat,()))]
@@ -158,6 +220,283 @@ def _defer_sleep(payload):
     return projected,tuple(sleepers)
 
 
+def _defer_yawn(payload,lines):
+    """The payload without its public Yawn volatiles, and (side, count) for each side whose active holds one.
+
+    Showdown's Yawn (data/moves.ts: volatileStatus yawn, duration 2) starts at |-start|<target>|move: Yawn in a move phase;
+    each residual decrements the duration (sim/battle.ts residualEvent, the |upkeep| that ends it) and at 0 the holder
+    falls asleep. The count is therefore 2 before that turn's residual (a replacement boundary) and 1 after it: public,
+    with no hidden roll. The engine holds it as yawn_counter (fidelity M2, the same duration), so the protocol world
+    writes it there instead of passing a clock the CPU materializer cannot express exactly.
+    """
+    projected=json.loads(json.dumps(payload));yawns=[]
+    for seat,side in projected['sides'].items():
+        if 'yawn' not in side.get('volatiles',()):continue
+        rows=[str(x).split('|') for x in lines]
+        start=max((i for i,p in enumerate(rows) if len(p)>3 and p[1]=='-start' and p[2].startswith(seat+'a') and p[3]=='move: Yawn'),default=None)
+        if start is None:raise ValueError('PUBLIC_YAWN_START_UNAVAILABLE')
+        count=2-sum(1 for p in rows[start+1:] if len(p)>1 and p[1]=='upkeep')
+        if not 1<=count<=2:raise ValueError('PUBLIC_YAWN_COUNT_UNAVAILABLE')
+        side['volatiles']=[v for v in side['volatiles'] if v!='yawn'];yawns.append((int(seat[1])-1,count))
+    return projected,tuple(yawns)
+
+
+def _perish_counts(lines):
+    """Per side (p1, p2): the Perish Song duration Showdown holds on that side's active, from the side's latest
+    |-start|<side>a: X|perishN line, or None without one.
+
+    Showdown's Perish Song (data/moves.ts) adds volatiles.perishsong with duration 4 and prints a SILENT
+    |-start|X|perish3|[silent] at the use; each residual decrements the duration, then prints |-start|X|perishN (not
+    silent) before that turn's |upkeep|. So a side whose latest line is the silent use line has had no residual since:
+    4 (a replacement boundary in the Song's own turn); otherwise N. A Baton Pass copies the duration to the recipient
+    (copyVolatileFrom) with no new line, so the side's latest line still gives the recipient's count.
+    """
+    counts=[None,None]
+    for line in lines:
+        p=str(line).split('|')
+        if len(p)>3 and p[1]=='-start' and p[2][:3] in ('p1a','p2a') and p[3] in ('perish0','perish1','perish2','perish3'):
+            n=int(p[3][-1]);counts[int(p[2][1])-1]=4 if n==3 and '[silent]' in p[4:] else n
+    return tuple(counts)
+
+
+def encore_support(k,b):
+    """The remaining Encore count Showdown can hold after k residuals since the start, b = 1 when the target had already
+    acted that turn: Gen 3 rolls D = random(3, 7) (data/mods/gen3/moves.ts), onStart adds one when the target no longer
+    has a queued move (data/moves.ts: !this.queue.willMove(target)), and each residual decrements before the end check. Still
+    active after k residuals means D + b > k, so the remaining count r = D + b - k is uniform on this support (empty: the
+    lines contradict an active Encore). Pre-registered against Showdown f76228a1 (tests/fixtures/phase_d_held_volatiles)."""
+    return tuple(range(max(1,3+b-k),7+b-k))
+
+
+def _encore_facts(lines):
+    """Per side (p1, p2): (k, b) of the side's latest |-start|<side>a: X|Encore line, or None without one, or when the lines
+    show it over (a later |-end|<side>a: ...|Encore) or name another mon than the side's current active. k counts the
+    residuals (|upkeep|) since it; b = 1 when that side had already acted earlier in the same turn: its own |move| or |cant|
+    line, or a Gen 3 confusion self-hit (|-activate|<side>a: X|confusion, which uses the action and prints neither; the
+    replacement phase's rule, phase_d_tail)."""
+    rows=[str(x).split('|') for x in lines];out=[None,None]
+    for side in (0,1):
+        seat=f'p{side+1}a'
+        start=max((i for i,p in enumerate(rows) if len(p)>3 and p[1]=='-start' and p[2].startswith(seat) and p[3]=='Encore'),default=None)
+        if start is None:continue
+        if any(len(p)>3 and p[1]=='-end' and p[2].startswith(seat) and p[3]=='Encore' for p in rows[start+1:]):continue
+        active=max((i for i,p in enumerate(rows) if len(p)>2 and p[1] in ('switch','drag','replace') and p[2].startswith(seat)),default=None)
+        if active is None or rows[active][2]!=rows[start][2] or active>start:continue
+        turn=max((i for i in range(start) if rows[i][1:2]==['turn']),default=-1)
+        acted=any(len(p)>2 and p[2].startswith(seat) and (p[1] in ('move','cant') or p[1]=='-activate' and len(p)>3 and normalize_id(p[3])=='confusion')
+            for p in rows[turn+1:start])
+        out[side]=(sum(1 for p in rows[start+1:] if p[1:2]==['upkeep']),int(acted))
+    return tuple(out)
+
+
+def _mapped_encores(physical):
+    """(side, active, locked move, its slot) for each side whose active map_spec marked encored (held_volatiles)."""
+    out=[]
+    for side in (0,1):
+        at=int(physical.active[0,side])
+        if int(physical.encore_counter[0,side,at])>0:
+            out.append((side,at,int(physical.encore_move[0,side,at]),int(physical.last_action_index[0,side])))
+    return tuple(out)
+
+
+def _write_encores(physical,encored,facts,seed,*,replacement,owner):
+    """The world with each encored active's lock and a remaining count drawn uniformly from encore_support. The draw uses
+    its own RNG per world and side, so no other draw of the world changes. Refuses: no start line, a support the lines
+    rule out, a last action that is not the lock, or the locked move at 0 PP at an ordinary decision (Showdown's residual
+    ends an Encore whose move has no PP before any request; a replacement boundary comes before that residual).
+
+    Our own encored active: Showdown's request marks every move but the lock disabled (Encore's onDisableMove), and the own
+    update copied those flags into the world, where nothing clears them, so the mon would stay locked after the drawn count
+    ends. The engine masks the lock itself (encore_move/encore_counter), Choice (choice_move) and empty PP (pp) on its own,
+    so once the request shows exactly that pattern (the lock enabled, every other move disabled or out of PP) the flags are
+    cleared; any other pattern refuses."""
+    for side,at,move,slot in encored:
+        if facts[side] is None:raise ValueError('PUBLIC_ENCORE_START_UNAVAILABLE')
+        support=encore_support(*facts[side])
+        if not support:raise ValueError('PUBLIC_ENCORE_COUNT_UNAVAILABLE')
+        if int(physical.last_action_kind[0,side])!=2 or int(physical.last_action_index[0,side])!=slot or int(physical.moves[0,side,at,slot])!=move:
+            raise ValueError('PUBLIC_ENCORE_LOCK_DISAGREEMENT')
+        if int(physical.pp[0,side,at,slot])==0 and not replacement:raise ValueError('PUBLIC_ENCORE_ZERO_PP')
+        if side==owner:
+            ids=np.asarray(physical.moves)[0,side,at];off=np.asarray(physical.disabled)[0,side,at];pp=np.asarray(physical.pp)[0,side,at]
+            if off[slot] or any(ids[k]>0 and not off[k] and pp[k]>0 for k in range(len(ids)) if k!=slot):
+                raise ValueError('PUBLIC_ENCORE_REQUEST_DISAGREEMENT')
+            physical=physical._replace(disabled=tail._put(physical.disabled,(0,side,at),False))
+        count=random.Random(f'encore:{seed}:{side}').choice(support)
+        physical=physical._replace(encore_move=tail._put(physical.encore_move,(0,side,at),move),
+            encore_counter=tail._put(physical.encore_counter,(0,side,at),count))
+    return physical
+
+
+def _write_held_counts(physical,yawns,perish):
+    """The mapped world with Yawn's public count (_defer_yawn) and Perish Song's duration (_perish_counts) on each side's
+    active; neither is an own field. map_spec wrote the shown perishN; a count the lines do not explain refuses."""
+    for side,count in yawns:
+        physical=physical._replace(yawn_counter=tail._put(physical.yawn_counter,(0,side,int(physical.active[0,side])),count))
+    for side in (0,1):
+        at=int(physical.active[0,side]);shown=int(physical.perish_counter[0,side,at])
+        if not shown:continue
+        if perish[side] is None or min(perish[side],3)!=shown:raise ValueError('PUBLIC_PERISH_COUNT_UNAVAILABLE')
+        physical=physical._replace(perish_counter=tail._put(physical.perish_counter,(0,side,at),perish[side]))
+    return physical
+
+
+PARTIAL_TRAP_MOVES=frozenset(('wrap','bind','clamp','firespin','whirlpool','sandtomb'))   # pokezero.showdown._PARTIAL_TRAP_MOVES
+
+
+def wrap_support(k):
+    """The remaining partial-trap duration Showdown can hold after k residual ticks since the trap started: Gen 3 inherits
+    gen4's partiallytrapped durationCallback, random(3, 7) (data/mods/gen4/conditions.ts:110-118); each residual lowers the
+    duration first and at 0 ends it with |-end|X|<move>|[partiallytrapped] and no damage (sim/battle.ts:515-523, onEnd at
+    data/conditions.ts:245-247), else its onResidual (data/mods/gen5/conditions.ts:14-22) damages the holder,
+    |-damage|X|<hp>|[from] move: <move>|[partiallytrapped] (sim/battle.ts:2140-2141). Still trapped after k ticks means
+    D > k, so the remaining duration r = D - k (the engine's partial_trap_counter, transition.py's residual) is uniform on
+    this support (empty: the lines contradict a live trap)."""
+    return tuple(range(max(1,3-k),7-k))
+
+
+def _wrap_facts(lines):
+    """Per side (p1, p2): that side's live partial trap as the lines show it, or None without one. The trap starts at the
+    side's latest |-activate|<side>a: X|move: M|[of] <trapper> (partiallytrapped's onStart, data/conditions.ts:229-232; a
+    repeat hit on a trapped mon adds nothing and prints no line); it is over at a later |-end|<side>a: X|M|[partiallytrapped]
+    (silent or not: the duration, Rapid Spin, the holder's Substitute, a trapper gone at a residual) or a faint of the
+    side, and not this active's when the side's current active arrived after it or is another mon (a Baton Pass carries
+    the trap with no new line). The fact: k, the |-damage|<side>a: X|..|[partiallytrapped] ticks since the start; upkeeps,
+    the |upkeep| lines since (each residual since ticks or ends it, so a live trap has k == upkeeps); turns, the |turn|
+    lines since (B2's wrap_trap_turns, public_active.py's TURN clock); trapper_active, whether the [of] mon is the opposing
+    side's current active (its latest switch-in precedes the start)."""
+    rows=[str(x).split('|') for x in lines];out=[None,None]
+    arrivals=lambda seat:max((i for i,p in enumerate(rows) if len(p)>2 and p[1] in ('switch','drag','replace') and p[2].startswith(seat)),default=None)
+    for side in (0,1):
+        seat=f'p{side+1}a'
+        start=max((i for i,p in enumerate(rows) if len(p)>3 and p[1]=='-activate' and p[2].startswith(seat)
+            and p[3].startswith('move: ') and normalize_id(p[3][len('move: '):]) in PARTIAL_TRAP_MOVES),default=None)
+        if start is None:continue
+        later=rows[start+1:]
+        if any(len(p)>3 and p[1]=='-end' and p[2].startswith(seat) and normalize_id(p[3].removeprefix('move: ')) in PARTIAL_TRAP_MOVES
+                or len(p)>2 and p[1]=='faint' and p[2].startswith(seat) for p in later):continue
+        active=arrivals(seat)
+        if active is None or active>start or rows[active][2]!=rows[start][2]:continue
+        of=[x[len('[of] '):] for x in rows[start][4:] if x.startswith('[of] ')];trapper=arrivals(f'p{2-side}a')
+        out[side]=dict(k=sum(1 for p in later if len(p)>4 and p[1]=='-damage' and p[2].startswith(seat) and '[partiallytrapped]' in p[4:]),
+            upkeeps=sum(1 for p in later if p[1:2]==['upkeep']),turns=sum(1 for p in later if p[1:2]==['turn']),
+            trapper_active=len(of)==1 and trapper is not None and trapper<start and rows[trapper][2]==of[0])
+    return tuple(out)
+
+
+def _defer_traps(payload,owner):
+    """Typed bridge projection: the payload without each side's partiallytrapped volatile (the CPU materializer refuses it,
+    volatile_unsupported, as its remaining duration is hidden; _write_wraps draws it per world) and without our own Mean
+    Look flag (meanlookTrap: the CPU materializer would add the native-probed trapped volatile; _write_own_meanlook links the
+    world's trapper instead). When either cause is ours, our request's `trapped` leaves the projection too: the CPU world no
+    longer holds its cause (engine_world._require_world_reproduces_trap would refuse it), and the finished world's root mask
+    is checked against the request instead (OWN_REQUEST_TRAP_REPRODUCED). Returns (projection, our Mean Look, wrapped sides);
+    the payload itself when there is nothing to defer. Own Ingrain leaves the projected bag after exact ROOTED agreement;
+    the original B2 bit is restored after typed mapping, and the final device mask reproduces its request trap."""
+    seat=f'p{owner+1}'
+    wrapped=tuple(sorted(int(name[1])-1 for name,side in payload['sides'].items() if 'partiallytrapped' in side['volatiles']))
+    meanlook=bool(payload['sides'][seat].get('meanlookTrap'))
+    rooted='ingrain' in payload['sides'][seat]['volatiles']
+    if not wrapped and not meanlook and not rooted:return payload,False,()
+    projected=json.loads(json.dumps(payload))
+    for name,side in projected['sides'].items():side['volatiles']=[v for v in side['volatiles'] if v!='partiallytrapped' and not (name==seat and v=='ingrain')]
+    if meanlook:projected['sides'][seat]['meanlookTrap']=False
+    request=projected.get('selfActiveRequestState')
+    if (meanlook or rooted or owner in wrapped) and isinstance(request,dict) and request.get('trapped'):request['trapped']=False
+    return projected,meanlook,wrapped
+
+
+def _rooted_agreement(payload,detached,owner):
+    """The owning payload and B2's exact active volatile agree before deferring an Ingrain request trap."""
+    shown='ingrain' in payload['sides'][f'p{owner+1}']['volatiles']
+    at=int(np.asarray(detached.own['active']))
+    held=bool(int(np.asarray(detached.own['volatile'])[at])&live.ROOTED)
+    if shown!=held:raise ValueError('OWN_INGRAIN_B2_PAYLOAD_DISAGREEMENT')
+    return shown
+
+
+def _defer_foe_meanlook(payload,owner):
+    """Remove only the opponent's Mean Look flag for mapping; retain our own request's trap constraint."""
+    seat=f'p{2-owner}';held=bool(payload['sides'][seat].get('meanlookTrap'))
+    if not held:return payload,False
+    projected=json.loads(json.dumps(payload));projected['sides'][seat]['meanlookTrap']=False
+    return projected,True
+
+
+def _wrap_agreement(facts,wrapped,detached,owner):
+    """Lines, payload and B2 agree on every side's partial trap: the payload holds partiallytrapped exactly where the lines
+    show a live trap (else PUBLIC_WRAP_PAYLOAD_DISAGREEMENT; payload without lines is _write_wraps' START refusal), and B2's
+    fold holds it on that active exactly there too, with its wrap_trap_turns (public turns elapsed) equal to the lines'
+    |turn| count since the start (else PUBLIC_WRAP_B2_DISAGREEMENT)."""
+    view=detached.view;bit=live.hooks.VOLATILE_NAMES.index('partiallytrapped');foe=1-owner
+    if any(view.get(name) is None for name in ('active','own_volatiles','volatiles')):
+        # A carry without B2's bags holds no partial trap: only lines and a payload that show none agree with it.
+        if wrapped or any(fact is not None for fact in facts):raise ValueError('PUBLIC_WRAP_B2_DISAGREEMENT')
+        return
+    own_at=int(np.asarray(detached.own['active']));shown=np.asarray(view['active'])[0].astype(bool)
+    held={owner:bool(np.asarray(view['own_volatiles'])[0,own_at,bit]),foe:bool((np.asarray(view['volatiles'])[0,:,bit]&shown).any())}
+    if not wrapped and not any(held.values()) and all(fact is None for fact in facts):return
+    clocks={owner:np.asarray(view['own_mon_features']['wrap_trap_turns'])[0,[own_at]],foe:np.asarray(view['mon_features']['wrap_trap_turns'])[0,shown]}
+    for side in (0,1):
+        if facts[side] is not None and side not in wrapped:raise ValueError('PUBLIC_WRAP_PAYLOAD_DISAGREEMENT')
+        if held[side]!=(side in wrapped):raise ValueError('PUBLIC_WRAP_B2_DISAGREEMENT')
+        if held[side] and facts[side] is not None and [int(x) for x in clocks[side]]!=[facts[side]['turns']]:
+            raise ValueError('PUBLIC_WRAP_B2_DISAGREEMENT')
+
+
+def _write_wraps(physical,wrapped,facts,seed,*,sources=None):
+    """The world with each wrapped active's remaining partial-trap duration drawn uniformly from wrap_support (its own RNG
+    per world and side, as _write_encores) and its trapper, the opposing active, as this world's party index (the engine's
+    partial_trap_source: transition.py's residual releases the trap once that index is not the foe's living active, and
+    state.partially_trapped traps only while it is). Refuses: no live trap on the lines (PUBLIC_WRAP_START_UNAVAILABLE), a
+    support the lines rule out (PUBLIC_WRAP_COUNT_UNAVAILABLE), ticks that are not one per residual since the start
+    (PUBLIC_WRAP_TICK_DISAGREEMENT), or an inactive trapper without an exact public party join at a pending replacement
+    boundary (PUBLIC_WRAP_TRAPPER_NOT_ACTIVE). Such a joined source keeps its identity until the engine's residual."""
+    for side in wrapped:
+        fact=facts[side]
+        if fact is None:raise ValueError('PUBLIC_WRAP_START_UNAVAILABLE')
+        support=wrap_support(fact['k'])
+        if not support:raise ValueError('PUBLIC_WRAP_COUNT_UNAVAILABLE')
+        if fact['k']!=fact['upkeeps']:raise ValueError('PUBLIC_WRAP_TICK_DISAGREEMENT')
+        source=int(physical.active[0,1-side]) if fact['trapper_active'] else (sources or {}).get(side)
+        if type(source)is not int or not 0<=source<6 or not fact['trapper_active'] and int(physical.hp[0,1-side,source])<=0:raise ValueError('PUBLIC_WRAP_TRAPPER_NOT_ACTIVE')
+        at=int(physical.active[0,side]);count=random.Random(f'wrap:{seed}:{side}').choice(support)
+        physical=physical._replace(partial_trap_counter=tail._put(physical.partial_trap_counter,(0,side,at),count),
+            partial_trap_source=tail._put(physical.partial_trap_source,(0,side,at),source))
+    return physical
+
+
+def _write_own_meanlook(physical,detached,meanlook,owner):
+    """Our active's Mean Look / Spider Web / Block trap, linked to this world's trapper. B2's fold and the payload both clear
+    the flag at any switch, drag or faint of either active (pokezero.showdown._update_meanlook_trap and its parse loop), so
+    a live one was set by the opposing current active, and the trap has no clock (it lasts until either leaves). from_b2
+    wrote the link as 0, a coordinate of no world; it becomes the opposing active's party index here, as
+    device_public_world_state's materializer rebases it (the engine traps while trap_source is the foe's living active,
+    state.legal_actions). Refuses when B2 and the payload disagree (OWN_MEANLOOK_B2_PAYLOAD_DISAGREEMENT)."""
+    if bool((np.asarray(detached.own.get('trap_source',-1))>=0).any())!=meanlook:raise ValueError('OWN_MEANLOOK_B2_PAYLOAD_DISAGREEMENT')
+    if not meanlook:return physical
+    at=int(np.asarray(detached.own['active']))
+    if int(np.asarray(detached.own['trap_source'])[at])<0:raise ValueError('OWN_MEANLOOK_B2_PAYLOAD_DISAGREEMENT')
+    return physical._replace(trap_source=tail._put(physical.trap_source,(0,owner,at),int(physical.active[0,1-owner])))
+
+
+def _write_foe_meanlook(physical,detached,meanlook,owner):
+    """B2's public opponent flag must agree with the payload; the source is this world's own active, never a donor slot.
+    The parser clears the flag when either active leaves, just as for _write_own_meanlook. No hidden clock is needed."""
+    features=detached.view.get('mon_features') or {};flags=features.get('meanlook_trap')
+    if flags is None:
+        if meanlook:raise ValueError('OPPONENT_MEANLOOK_B2_PAYLOAD_DISAGREEMENT')
+        return physical
+    flags=np.asarray(flags)
+    if flags.shape!=(1,6):raise ValueError('OPPONENT_MEANLOOK_B2_PAYLOAD_DISAGREEMENT')
+    if not meanlook and not flags.any():return physical
+    active=np.asarray(detached.view.get('active')).astype(bool)
+    if active.shape!=(1,6) or int(active.sum())!=1 or bool(flags[active].any())!=meanlook or flags[~active].any():
+        raise ValueError('OPPONENT_MEANLOOK_B2_PAYLOAD_DISAGREEMENT')
+    foe=1-owner;at=int(physical.active[0,foe])
+    return physical._replace(trap_source=tail._put(physical.trap_source,(0,foe,at),int(physical.active[0,owner])))
+
+
 def _restore_sleep(physical,detached,metadata,sleepers,origins,rng,base_abilities,*,diagnostics=None):
     """Restore known status and draw hidden clock; no partial world escapes."""
     carry=detached.public;public_species=np.asarray(carry.species);present=np.asarray(carry.present)
@@ -187,8 +526,8 @@ def _restore_sleep(physical,detached,metadata,sleepers,origins,rng,base_abilitie
             rates=tuple(2 if (ability if ability is not None else base)=='earlybird' else 1 for ability in attempts)
             support=sleep_support(count,rest,early_bird=early,skipped=skipped,pending=evidence['pending'],refunded=refunded,attempt_rates=rates,attempt_refunds=evidence['attempt_refunds'])
             counter=support[0] if len(support)==1 else rng.choice(support)
-            restored=restored._replace(status=restored.status.at[0,side,at].set(5),status_counter=restored.status_counter.at[0,side,at].set(counter),
-                rest_origin=restored.rest_origin.at[0,side,at].set(rest),sleep_skipped=restored.sleep_skipped.at[0,side,at].set(skipped))
+            restored=restored._replace(status=tail._put(restored.status,(0,side,at),5),status_counter=tail._put(restored.status_counter,(0,side,at),counter),
+                rest_origin=tail._put(restored.rest_origin,(0,side,at),rest),sleep_skipped=tail._put(restored.sleep_skipped,(0,side,at),skipped))
             restored_slots.add((side,at))
             diagnostics.append(dict(kind='public-sleep-posterior',status='CLEAR',fatal=False,side=side,slot=at,support=list(support),sampled_counter=counter,rest=rest,skipped=skipped,
                 validation='HIDDEN_CLOCK_SUPPORT_NOT_EXACT_OWN_EQUALITY'))
@@ -203,6 +542,7 @@ def _restore_sleep(physical,detached,metadata,sleepers,origins,rng,base_abilitie
 def _carry_public_foe(physical,detached,metadata,world,foe,rng,diagnostics):
     """Original postmap carries; collect every independently evaluable guard."""
     assignment={};pp=np.array(physical.pp,copy=True);hp=np.array(physical.hp,copy=True);failures=[]
+    saved_pp=np.array(physical.transform_pp,copy=True)
     present=np.asarray(detached.view['present'])[0];species=np.asarray(detached.view['species'])[0]
     moves=np.asarray(detached.view['revealed_moves'])[0];used=np.asarray(detached.view['move_pp_used'])[0]
     move_identity=lambda mid:live._source_move(metadata['vocabulary']['moves'][int(mid)])
@@ -222,16 +562,19 @@ def _carry_public_foe(physical,detached,metadata,world,foe,rng,diagnostics):
             hp[0,foe,slot]=rng.randint(lo,hi)
             record('PUBLIC_FOE_HP_BIN',False,slot=slot,lower=lo,upper=hi)
         except (ValueError,KeyError,TypeError,IndexError) as error:record(str(error),True,slot=slot)
-        for index,mid in enumerate(np.asarray(physical.moves)[0,foe,slot]):
+        transformed=bool(physical.transformed[0,foe]) and slot==int(physical.active[0,foe])
+        base_moves=physical.transform_moves[0,foe] if transformed else physical.moves[0,foe,slot]
+        ledger=saved_pp[0,foe] if transformed else pp[0,foe,slot]
+        for index,mid in enumerate(np.asarray(base_moves)):
             charge=sum(int(n)for known,n in zip(moves[public],used[public])
                 if int(known)>0 and int(mid)>0 and move_identity(known)==move_identity(mid))
-            failed=charge>pp[0,foe,slot,index]
+            failed=charge>ledger[index]
             record('public-opponent-PP-charge-exceeds-source-max',failed,slot=slot,move=index)
-            if not failed:pp[0,foe,slot,index]-=charge
+            if not failed:ledger[index]-=charge
         if int(physical.status[0,foe,slot])==4:
             try:
                 counter=live._physical_toxic_counter(detached.view['mon_features']['toxic_stage'][0,public])
-                physical=physical._replace(status_counter=physical.status_counter.at[0,foe,slot].set(counter))
+                physical=physical._replace(status_counter=tail._put(physical.status_counter,(0,foe,slot),counter))
                 record('PUBLIC_TOXIC_STAGE_INVALID',False,slot=slot)
             except ValueError as error:record(getattr(error,'kind',str(error)),True,slot=slot)
     active=int(physical.active[0,foe]);active_public=[p for p,v in assignment.items()if v==active]
@@ -239,11 +582,13 @@ def _carry_public_foe(physical,detached,metadata,world,foe,rng,diagnostics):
     if len(active_public)==1:
         try:
             counter=live._physical_protect_counter(detached.view['mon_features']['stall_counter'][0,active_public[0]])
-            physical=physical._replace(protect_counter=physical.protect_counter.at[0,foe,active].set(counter))
+            physical=physical._replace(protect_counter=tail._put(physical.protect_counter,(0,foe,active),counter))
             record('PUBLIC_PROTECT_STREAK_INVALID',False)
         except ValueError as error:record(getattr(error,'kind',str(error)),True)
     else:diagnostics.append(dict(kind='PUBLIC_PROTECT_STREAK_INVALID',status='NOT_EVALUABLE',fatal=True,reason='Actual active public join unavailable'))
-    return physical._replace(pp=j.asarray(pp),hp=j.asarray(hp)),assignment,active,failures
+    host=isinstance(physical.hp,np.ndarray)   # a host-built world keeps NumPy until its one transfer
+    return physical._replace(pp=pp if host else j.asarray(pp),hp=hp if host else j.asarray(hp),
+        transform_pp=saved_pp if host else j.asarray(saved_pp)),assignment,active,failures
 
 
 def _downstream_unknowns(diagnostics,reason):
@@ -252,27 +597,115 @@ def _downstream_unknowns(diagnostics,reason):
             diagnostics.append(dict(kind=kind,status='NOT_EVALUABLE',fatal=True,reason=reason))
 
 
-def materialize_protocol(root,start,*,inputs,seed):
+def _host_arrays(seed,key):
+    """empty_state(1, seed=seed) on the host: the cached constant template and this seed's key (world_keys, computed for all of
+    a root's worlds in one call by sample()). The seed is checked as empty_state checks it, and map_spec calls this builder where
+    empty_state would run, so a bad seed refuses with the same error at the same point."""
+    if type(seed) is not int or not 0<=seed<2**32:raise ValueError('seed must be an unsigned 32-bit integer')
+    arrays=states._empty_arrays()
+    if key is None:key=states.world_keys([seed])[0]
+    arrays['keys']=np.array(key,np.uint32).reshape(arrays['keys'].shape)
+    return arrays
+
+
+def _set_posteriors(inputs,root):
+    """The root's set posteriors (set_posterior.posterior over its owning lines and the belief view the start sampler filters
+    with), computed once per root and shared by its worlds."""
+    if inputs.joint_plan is not None:
+        return inputs.joint_plan.posts
+    def compute():
+        context=root.context
+        view=player_belief_view_from_payload(context.observation.metadata.get('belief_view'))
+        if view is None:raise ValueError('PUBLIC_SET_POSTERIOR_BELIEF_UNAVAILABLE')
+        return set_posterior.posterior(inputs.lines,context.public_materialization_state.self_request,source=inputs.source.original,
+            owner=view.self_slot,beliefs=view.opponent_pokemon,format_id=context.format_id,dex=inputs.catalog.dex,
+            binding=inputs.source.binding_sha256)
+    return _once(inputs,root,'set_posterior',compute,shared=True)
+
+
+def _check_set_posterior(inputs,root,rows,diagnostics):
+    """The reverse of the sampled-foe check, at root level: set_posterior's hard support must equal B2's public posterior
+    (_revealed's eligible variants, `rows`) for every revealed foe species, as full variant identity (the source index, so
+    Hidden Power type too), in both directions. A disagreement writes a TRIGGERED row with the species and the variants only
+    one side holds; with SET_POSTERIOR_CHECK_FATAL every world of the root then refuses PUBLIC_SET_POSTERIOR_B2_DISAGREEMENT.
+    Damage-excluded variants are a strict subset by design, so the hard support is compared, never the weighted one. Returns
+    whether the two agree (the caller refuses)."""
+    b2={set_posterior.species_key(name):tuple(index for index,_ in candidates) for slot,universe,candidates,gender,name in rows}
+    posts=_set_posteriors(inputs,root);checked=set_posterior.two_way(posts,b2)
+    bad=[key for key,post in checked.items() if post.refusals]
+    if bad:
+        ours=lambda key:{i for i,h in enumerate(posts[key].hard) if h} if key in posts else set()
+        diagnostics.append(dict(kind=set_posterior.B2_DISAGREEMENT,status='TRIGGERED',fatal=SET_POSTERIOR_CHECK_FATAL,species=[dict(species=key,
+            set_posterior_only=sorted(ours(key)-set(b2.get(key,()))),b2_only=sorted(set(b2.get(key,()))-ours(key))) for key in bad]))
+    return not bad
+
+
+def _drawn_indices(source,mon):
+    """The source indices of the variants a sampled foe holds (its level, moves, ability and item): one, or several equal
+    variants of two roles; () when the start cannot be joined to the source."""
+    try:
+        moves=sorted(canonical_move_id(x) for x in mon.moves);universe=source.original.universe_for(mon.species)
+        return tuple(i for i,v in enumerate(universe.variants) if v.level==mon.level and sorted(canonical_move_id(x) for x in v.moves)==moves
+            and normalize_id(v.ability or '')==normalize_id(mon.ability or '') and normalize_id(v.item or '')==normalize_id(mon.item or ''))
+    except (AttributeError,KeyError,TypeError,ValueError):return ()
+
+
+def _set_posterior_row(inputs,root,rows,foes,diagnostics):
+    """The non-fatal PUBLIC_SET_POSTERIOR row of one world, for the replay: per revealed foe species set_posterior's hard and
+    weighted support sizes, strikes admitted and refused by reason (off-model drops among them), the variants this world
+    drew and their weight (0, a zero-weight draw: restrict's off-model fallback under the weighted draw, or a damage-excluded
+    set under today's uniform draw; TRIGGERED, still non-fatal), and the root's provenance; then the
+    two-way check when SET_POSTERIOR_CHECK. A posterior the root cannot give (no belief view) is NOT_EVALUABLE here unless
+    the fatal check needs it."""
+    try:posts=_set_posteriors(inputs,root)
+    except (ValueError,KeyError,IndexError,TypeError,AttributeError) as error:
+        diagnostics.append(dict(kind='PUBLIC_SET_POSTERIOR',status='NOT_EVALUABLE',fatal=False,reason=str(error)))
+        if SET_POSTERIOR_CHECK and SET_POSTERIOR_CHECK_FATAL:raise
+        return
+    species=[]
+    for key,post in posts.items():
+        row=set_posterior.summary(post);row.pop('provenance')
+        drawn=next((_drawn_indices(inputs.source,mon) for mon in foes if set_posterior.species_key(getattr(mon,'species',''))==key),None)
+        row.update(drawn=None if drawn is None else list(drawn),drawn_weight=None if not drawn else max(post.weights[i] for i in drawn))
+        species.append(row)
+    zero=[row['species'] for row in species if row['drawn_weight']==0]
+    record=dict(kind='PUBLIC_SET_POSTERIOR',status='TRIGGERED' if zero else 'CLEAR',fatal=False,
+        drawn_by='set_posterior' if SET_POSTERIOR_DRAW else 'uniform',zero_weight_draws=zero,
+        provenance=next((post.provenance for post in posts.values()),None),species=species,b2_agrees=None)
+    diagnostics.append(record)
+    if SET_POSTERIOR_CHECK:
+        record['b2_agrees']=_check_set_posterior(inputs,root,rows,diagnostics)
+        if not record['b2_agrees'] and SET_POSTERIOR_CHECK_FATAL:raise ValueError(set_posterior.B2_DISAGREEMENT)
+
+
+def materialize_protocol(root,start,*,inputs,seed,key=None):
     """Pure typed mapping with exact own request and no true-opponent donor."""
     if type(root)is not PublicRoot or type(start)is not BattleStartOverride or type(inputs)is not ProtocolInputs:
         raise ValueError('typed genuine public root/start/protocol inputs required')
     detached=inputs.root;catalog=inputs.catalog;metadata=inputs.metadata;owner=detached.address.owner;foe=1-owner
     diagnostics=[]
     try:
-        if root.address!=detached.address or root.owner_lines_sha256!=hashlib.sha256(''.join(x+'\n'for x in inputs.lines).encode()).hexdigest():
+        if root.address!=detached.address or root.owner_lines_sha256!=_once(inputs,root,'prefix',lambda:hashlib.sha256(''.join(x+'\n'for x in inputs.lines).encode()).hexdigest()):
             raise ValueError('same genuine owning prefix/address required')
         if catalog.source.source_hash!=root.context.public_materialization_state.belief_engine.set_source.metadata.source_hash:
             raise ValueError('same public source namespace required')
         state=root.context.public_materialization_state
-        tail_facts=tail.facts(root,state.self_request,inputs.lines)
-        removed=_removed_items(root.materialization_payload,detached,metadata,inputs.lines)
+        tail_facts=_once(inputs,root,'tail_facts',lambda:tail.facts(root,state.self_request,inputs.lines))
+        removed=_once(inputs,root,'removed',lambda:_removed_items(root.materialization_payload,detached,metadata,inputs.lines))
         diagnostics.extend(preflight_checks(root.materialization_payload,removed))
         _preflight(root.materialization_payload,removed)
         projected,sleepers=_defer_sleep(root.materialization_payload)
         projected=tail.defer_substitutes(projected,tail_facts['fresh_substitutes'])
-        origins=_sleep_origins(inputs.lines)
-        revealed={normalize_id(name):candidates for slot,universe,candidates,gender,name in public_worlds._revealed(detached,inputs.source)}
-        for mon in unpack_team(start.player_teams[f'p{foe+1}']):
+        projected,yawns=_defer_yawn(projected,inputs.lines)
+        own_rooted=_rooted_agreement(projected,detached,owner)
+        projected,own_meanlook,wrapped=_defer_traps(projected,owner)
+        projected,foe_meanlook=_defer_foe_meanlook(projected,owner)
+        origins=_once(inputs,root,'origins',lambda:_sleep_origins(inputs.lines))
+        rows=_once(inputs,root,'revealed',lambda:tuple(public_worlds._revealed(detached,inputs.source)),shared=True)
+        foes=unpack_team(start.player_teams[f'p{foe+1}'])
+        if SET_POSTERIOR_DRAW or SET_POSTERIOR_CHECK:_set_posterior_row(inputs,root,rows,foes,diagnostics)
+        revealed={normalize_id(name):candidates for slot,universe,candidates,gender,name in rows}
+        for mon in foes:
             candidates=revealed.get(normalize_id(mon.species))
             if candidates is None:continue
             move_key=lambda xs:tuple(sorted(live._source_move(x)for x in xs))
@@ -288,7 +721,8 @@ def materialize_protocol(root,start,*,inputs,seed):
         teams[own_key]=request_ordered_packed(teams[own_key],sampled_names,own_names)
         start=replace(start,player_teams=teams)
         world=battle_spec_from_payload(projected,start,dex=catalog.dex,approximate_sleep_turns=False,
-            approximate_substitute_health=False,approximate_partial_trap_turns=False,approximate_hidden_duration_volatiles=False,removed_item_species=removed)
+            approximate_substitute_health=False,approximate_partial_trap_turns=False,approximate_hidden_duration_volatiles=False,removed_item_species=removed,
+            transformed_slots=transform_facts.public_slots(detached.public,metadata['vocabulary']))
         if any(len(x.pokemon)!=6 for x in (world.spec.side_one,world.spec.side_two)):raise ValueError('full-source-six-world-required')
         mood=[]
         for seat in ('p1','p2'):
@@ -301,13 +735,30 @@ def materialize_protocol(root,start,*,inputs,seed):
         mood[owner]=tuple(map(int,detached.own['happiness']))
         mapping_spec,cursors=tail.mapping_spec(world.spec,tail_facts['replacement'])
         mapped=map_spec(mapping_spec,metadata=metadata,dex=catalog.dex,seed=seed,
-            turn=root.materialization_payload['turn'],active_turns=_chronology(inputs.lines),happiness=tuple(mood))
+            transform_last_moves=tuple(projected['sides'][seat].get('lastUsedMove','') for seat in ('p1','p2')),
+            turn=root.materialization_payload['turn'],active_turns=_once(inputs,root,'chronology',lambda:_chronology(inputs.lines)),happiness=tuple(mood),held_volatiles=True,
+            arrays=(lambda:_host_arrays(seed,key)) if HOST_WORLDS else None)
         if mapped.state is None:
             _downstream_unknowns(diagnostics,'Typed mapper refused: '+repr(mapped.refusals))
             return ProtocolWorld(None,None,mapped.refusals,mapper_diagnostics=tuple(diagnostics))
         physical=tail.restore(mapped.state,world.spec,cursors,tail_facts,metadata=metadata,checks=diagnostics)
+        physical=_write_held_counts(physical,yawns,_perish_counts(inputs.lines))
+        encored=_mapped_encores(physical)   # read before the own update, which writes our own (zero) clock
         maximum_pp={live._source_move(metadata['vocabulary']['moves'][int(mid)]):int(metadata['moves'][int(mid)]['pp'])*8//5 for row in detached.own['moves'] for mid in row if mid}
-        own=dict(detached.own);own['pp']=np.asarray(own_pp_carry(inputs.lines,state.self_request,maximum_pp),np.int32)
+        own=dict(detached.own);own['pp']=np.asarray(_once(inputs,root,'own_pp',lambda:own_pp_carry(inputs.lines,state.self_request,maximum_pp,transform_base=True)[0]),np.int32)
+        if bool(own['transformed']):
+            from .phase_d_transform import donor_slot,check_donor
+            at=int(own['active']);d=donor_slot(physical.species[0,foe],own['transform_species'])
+            donor=transform_facts.donor_values(physical._asdict(),foe,d)
+            check_donor(own['moves'][at],own['hidden_power_type'][at],own['hidden_power_power'][at],
+                donor['moves'],*donor['hidden'],metadata['vocabulary']['moves'])
+            for name in ('stats','ability'):
+                own[name]=np.array(own[name],copy=True)
+            own['stats'][at,1:]=donor['stats']
+            own['ability'][at]=donor['ability']
+            for name in ('transformed','transform_species','transform_stats','transform_moves','transform_hidden_power'):
+                if not np.array_equal(np.asarray(getattr(physical,name))[0,owner],own[name]):
+                    raise ValueError('own-request-mapper-disagreement:'+name)
         # Exact facts were read from the owning packet by B2's detached root.
         # Check all mapper-provided literal own fields before preserving the
         # complete own packet state (including exact private request flags).
@@ -329,7 +780,7 @@ def materialize_protocol(root,start,*,inputs,seed):
             source='LATEST_OWN_ACTIVE_REQUEST_PLUS_PUBLIC_POST_SNAPSHOT_COSTS',
             entries=[dict(slot=int(a),move=int(b),mapped=int(physical.pp[0,owner,a,b]),carried=int(own['pp'][a,b])) for a,b in zip(*np.where(np.asarray(physical.pp)[0,owner]!=own['pp']))]))
         if not failures:
-            updates={name:getattr(physical,name).at[0,owner].set(j.asarray(own[name]))
+            updates={name:tail._put(getattr(physical,name),(0,owner),np.asarray(own[name]))
                 for name in public_worlds.OWN_MON_FIELDS+public_worlds.OWN_SIDE_FIELDS}
             physical=physical._replace(**updates)
         # A known public PP charge subtracts from sampled source max; no
@@ -343,13 +794,56 @@ def materialize_protocol(root,start,*,inputs,seed):
         except (ValueError,KeyError,IndexError,TypeError) as error:
             failures.append(str(error));diagnostics.append(dict(kind='PUBLIC_SLEEP_WORLD_POSTERIOR',status='TRIGGERED',fatal=True,reason=str(error)))
         else:diagnostics.append(dict(kind='PUBLIC_SLEEP_WORLD_POSTERIOR',status='CLEAR',fatal=True,applicability='CURRENT_SLEEP' if sleepers else 'NO_CURRENT_SLEEP'))
+        try:physical=_write_encores(physical,encored,_once(inputs,root,'encore_facts',lambda:_encore_facts(inputs.lines)) if encored else (None,None),
+            seed,replacement=tail_facts['replacement'] is not None,owner=owner)
+        except ValueError as error:failures.append(str(error))
+        # Traps with no public clock in the payload: our Mean Look link, and each side's partial trap (drawn per world).
+        try:
+            physical=_write_own_meanlook(physical,detached,own_meanlook,owner)
+            physical=_write_foe_meanlook(physical,detached,foe_meanlook,owner)
+            wrap_facts=_once(inputs,root,'wrap_facts',lambda:_wrap_facts(inputs.lines),shared=True)
+            _wrap_agreement(wrap_facts,wrapped,detached,owner)
+            from .phase_d_wrap_source import inactive_sources
+            sources=inactive_sources(physical,wrapped,wrap_facts,lines=inputs.lines,request=state.self_request,detached=detached,
+                metadata=metadata,assignment=assignment,owner=owner,replacement=tail_facts['replacement'])
+            physical=_write_wraps(physical,wrapped,wrap_facts,seed,sources=sources)
+        except ValueError as error:
+            failures.append(str(error))
+            if wrapped:diagnostics.append(dict(kind='PUBLIC_WRAP_WORLD_POSTERIOR',status='TRIGGERED',fatal=True,reason=str(error)))
+        else:
+            if wrapped:diagnostics.append(dict(kind='PUBLIC_WRAP_WORLD_POSTERIOR',status='CLEAR',fatal=True,
+                supports={side:list(wrap_support(wrap_facts[side]['k'])) for side in wrapped},
+                drawn={side:int(physical.partial_trap_counter[0,side,int(physical.active[0,side])]) for side in wrapped}))
+        if tail_facts['replacement'] is None and ((state.self_request.get('active')or[{}])[0]).get('trapped'):
+            # A known request trap must be this world's own: the device's root mask (ability traps, Mean Look's link,
+            # Ingrain, a charge) allows no switch. maybeTrapped accepts either outcome (it leaks nothing).
+            from types import SimpleNamespace
+            from . import combat,transition
+            mask=np.asarray(transition.action_mask(physical,SimpleNamespace(combat=combat.from_metadata(metadata))))[0,owner]
+            fail=bool(mask[4:].any())
+            diagnostics.append(dict(kind='OWN_REQUEST_TRAP_REPRODUCED',status='TRIGGERED' if fail else 'CLEAR',fatal=True))
+            if fail:failures.append('OWN_REQUEST_TRAP_NOT_REPRODUCED')
+        elif tail_facts['replacement'] is None and (own_meanlook or own_rooted or owner in wrapped and bool(np.asarray(partially_trapped(_device(physical)))[0,owner])):
+            # The other direction for a trap written on our active: Showdown traps it (tryTrap: trapped = true) and its
+            # request shows `trapped` whenever we have a living bench to switch to (getMoveRequestData's canSwitchIn).
+            at=int(physical.active[0,owner])
+            if any(int(physical.hp[0,owner,k])>0 for k in range(6) if k!=at):failures.append('OWN_TRAP_REQUEST_DISAGREEMENT')
         if failures:raise ValueError(failures[0])
-        carry=states._rebase(detached,assignment,active,state=physical)
+        host=isinstance(physical.hp,np.ndarray)
+        carry=(states._rebase_host if host else states._rebase)(detached,assignment,active,state=physical)
+        if bool(np.asarray(physical.transformed).any()):
+            from types import SimpleNamespace
+            from . import constructor_worlds as completion
+            facts=_once(inputs,root,'transform_line_facts',lambda:completion.line_facts(inputs.lines,owner))
+            tables=SimpleNamespace(move_names=metadata['vocabulary']['moves'])
+            physical=completion.fix_copied_pp(physical,owner,facts,tables)
+            carry=completion.fill_copied_pp(physical,carry,owner,facts,tables)
+            physical=_transform_history(physical,detached,metadata)
         diagnostics.append(dict(kind='FINAL_PUBLIC_CARRY',status='CLEAR',fatal=True))
         body=dict(schema=SCHEMA,prefix=root.owner_lines_sha256,address=vars(root.address),seed=seed,
             public_source=catalog.source.source_hash,sampled_teams=dict(start.player_teams))
         digest=hashlib.sha256(json.dumps(body,sort_keys=True,separators=(',',':')).encode()).hexdigest()
-        return ProtocolWorld(physical,carry,(),world,digest,tuple(diagnostics))
+        return ProtocolWorld(_device(physical) if host else physical,_device_carry(carry) if host else carry,(),world,digest,tuple(diagnostics))
     except EngineWorldUnsupported as error:
         _downstream_unknowns(diagnostics,'Original public mapper refused: '+error.reason)
         return ProtocolWorld(None,None,('original-public-mapper:'+error.reason,),mapper_diagnostics=tuple(diagnostics))
@@ -360,8 +854,35 @@ def materialize_protocol(root,start,*,inputs,seed):
 
 def _carried_root(public,detached,lines,metadata):
     maximum={live._source_move(metadata['vocabulary']['moves'][int(mid)]):int(metadata['moves'][int(mid)]['pp'])*8//5 for row in detached.own['moves'] for mid in row if mid}
-    carried=np.asarray(own_pp_carry(lines,public.context.public_materialization_state.self_request,maximum),np.int32)
-    return replace(detached,own=public_worlds._freeze({**detached.own,'pp':carried}))
+    carried,saved=own_pp_carry(lines,public.context.public_materialization_state.self_request,maximum,transform_base=True)
+    own={**detached.own,'pp':np.asarray(carried,np.int32)}
+    if bool(own['transformed']):
+        ledger=saved[int(own['active'])]
+        if ledger is None:raise live.Refusal('OWN_TRANSFORM_EVIDENCE_DISAGREES')
+        own['transform_pp']=np.asarray([pp for _,pp in ledger]+[0]*(4-len(ledger)),np.int32)
+    return replace(detached,own=public_worlds._freeze(own))
+
+
+def _transform_history(physical,detached,metadata):
+    """A transformed side's last action indexes its current copy, except Transform itself (-1)."""
+    from .phase_d_transform import restore_truant
+    arrays={name:np.array(value,copy=True) for name,value in physical._asdict().items()}
+    restore_truant(arrays,detached.public,metadata['vocabulary'])
+    physical=physical._replace(truant_loaf=j.asarray(arrays['truant_loaf']))
+    foe=1-detached.address.owner
+    if not bool(physical.transformed[0,foe]):return physical
+    slot=int(np.asarray(detached.public.active_slot)[0,foe]);move=int(np.asarray(detached.public.last_moves)[0,foe,slot])
+    if move<=0:return physical
+    at=int(physical.active[0,foe]);names=metadata['vocabulary']['moves']
+    matches=[k for k,m in enumerate(physical.moves[0,foe,at]) if m and live._source_move(names[int(m)])==live._source_move(names[move])]
+    index=-1 if live._source_move(names[move])=='transform' else matches[0] if len(matches)==1 else None
+    if index is None:raise ValueError('PUBLIC_TRANSFORM_LAST_MOVE_UNAVAILABLE')
+    if index>=0:move=int(physical.moves[0,foe,at,index])
+    updates={name:tail._put(getattr(physical,name),address,value) for name,address,value in (
+        ('last_action_kind',(0,foe),2),('last_action_index',(0,foe),index),('last_move',(0,foe,at),move))}
+    if normalize_id(metadata['vocabulary']['items'][int(physical.item[0,foe,at])])=='choiceband':
+        updates['choice_move']=tail._put(physical.choice_move,(0,foe,at),move if matches else 0)
+    return physical._replace(**updates)
 
 
 def diagnostic_inputs(public,detached,*,lines,metadata):
@@ -394,30 +915,110 @@ def diagnostic_inputs(public,detached,*,lines,metadata):
     return tuple(checks)
 
 
+def world_seeds(root,detached,game_lines,seed,index):
+    """World `index`'s (world_seed, kernel_seed): sha256 over the run's seed, the battle, the game content of the owner's lines
+    (game_lines = game_lines_sha256(lines), never the exact bytes: |t:| would make the same state draw different worlds in
+    each run), the decision address and the index. world_seed drives the start sampler, kernel_seed everything after it."""
+    identity=(SCHEMA,seed,root.context.battle_id,game_lines,detached.address.stream,detached.address.frame,detached.address.owner,index)
+    digest=hashlib.sha256(json.dumps(identity,separators=(',',':')).encode()).digest()
+    return int.from_bytes(digest[:8],'big'),int.from_bytes(digest[8:12],'big')
+
+
 def sample(root,detached,*,lines,catalog,source,metadata,config,battle_id,seed,count):
     """Same public posterior draws and their prefix at all ladder budgets."""
-    from . import v5_public_world
-    if count not in (2,8,16,32):raise ValueError('declared2/8/16/32 world budget required')
+    if count not in (2,8,16,32,64):raise ValueError('declared2/8/16/32/64 world budget required')
     if detached.source_binding_sha256!=source.binding_sha256:
         raise live.Refusal('SAME_PUBLIC_ROOT_SOURCE_BINDING_REQUIRED')
     detached=_carried_root(root,detached,lines,metadata)
-    inputs=ProtocolInputs(detached,tuple(lines),catalog,metadata,source)
-    result=[];seeds=[];diagnostics=[]
-    for index in range(count):
-        identity=(SCHEMA,seed,root.context.battle_id,root.owner_lines_sha256,detached.address.stream,detached.address.frame,detached.address.owner,index)
-        digest=hashlib.sha256(json.dumps(identity,separators=(',',':')).encode()).digest()
-        world_seed=int.from_bytes(digest[:8],'big');kernel_seed=int.from_bytes(digest[8:12],'big');seeds.append(world_seed)
+    return assemble((world_range(root,detached,start=0,stop=count,lines=lines,catalog=catalog,source=source,metadata=metadata,
+        config=config,battle_id=battle_id,seed=seed,count=count),),count=count)
+
+
+@dataclass(frozen=True)
+class WorldRange:
+    """Worlds [start, stop), with global indices and one carried root's provenance.
+
+    Completion may replace worlds in this range before assemble; it must retain
+    the indices, seeds, diagnostics and binding. Empty ranges are allowed.
+    """
+    start:int
+    stop:int
+    binding:tuple
+    root:object
+    worlds:tuple
+    seeds:tuple
+    requested_worlds:int
+    mapper_diagnostics:tuple
+
+
+def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,battle_id,seed,count,joint_plan=None):
+    """Sample [start, stop) of an already carried root, without capture or B2 work.
+
+    Use ProtocolConstructor.prepare_root to obtain the carried root. Each range
+    owns its ProtocolInputs memo and batches its keys; the global world index
+    determines both seeds independently of the range and total world budget.
+    """
+    from . import v5_public_world
+    if type(count)is not int or count not in (2,8,16,32,64):raise ValueError('declared2/8/16/32/64 world budget required')
+    if type(start)is not int or type(stop)is not int or not 0<=start<=stop<=count:
+        raise ValueError('world range must satisfy 0 <= start <= stop <= count')
+    if detached.source_binding_sha256!=source.binding_sha256:
+        raise live.Refusal('SAME_PUBLIC_ROOT_SOURCE_BINDING_REQUIRED')
+    if joint_plan is not None:
+        from pokezero.joint_serving import validate_plan
+        validate_plan(joint_plan, root, detached, lines, source_hash=source.source_hash)
+    inputs=ProtocolInputs(detached,tuple(lines),catalog,metadata,source,joint_plan=joint_plan)
+    result=[];seeds=[];diagnostics=[];game=game_lines_sha256(lines)
+    binding=(root.context.battle_id,root.owner_lines_sha256,detached.address,source.binding_sha256,seed,game)
+    if joint_plan is not None:binding+=(joint_plan.diagnostic['law_sha256'],)
+    pairs=[world_seeds(root,detached,game,seed,index) for index in range(start,stop)]
+    keys=states.world_keys([kernel for _,kernel in pairs]) if HOST_WORLDS else [None]*len(pairs)
+    for offset,(world_seed,kernel_seed) in enumerate(pairs):
+        index=start+offset
+        seeds.append(world_seed)
         try:
-            start,reason=_gen3_randbat_belief_start_override_result(context=root.context,set_source=source.original,
-                rng=random.Random(world_seed),team_size=6,canonicalize_revealed_variants=True)
-            if start is None:
+            joint = {}
+            if joint_plan is not None and joint_plan.teams is not None:
+                from pokezero.joint_serving import opponent_team
+                joint['joint_opponent_team'] = lambda rng: opponent_team(joint_plan,index,
+                    context=root.context,source=source.original,rng=rng)
+            sampled_start,reason=_gen3_randbat_belief_start_override_result(context=root.context,set_source=source.original,
+                rng=random.Random(world_seed),team_size=6,canonicalize_revealed_variants=True,
+                **(dict(set_posteriors=lambda:_set_posteriors(inputs,root)) if SET_POSTERIOR_DRAW else {}),**joint)
+            if sampled_start is None:
                 unknown=[];_downstream_unknowns(unknown,'Original public sampler unavailable: '+str(reason))
                 made=ProtocolWorld(None,None,(reason or 'public-sampler-unavailable',),mapper_diagnostics=tuple(unknown))
-            else:made=v5_public_world.materialize(root,start,prepared=inputs,history=None,own_static=None,seed=kernel_seed)
-            diagnostics.append(dict(world=index,checks=list(made.mapper_diagnostics)))
+            else:made=v5_public_world.materialize(root,sampled_start,prepared=inputs,history=None,own_static=None,seed=kernel_seed,host_key=keys[offset])
+            checks=list(made.mapper_diagnostics)
+            if joint_plan is not None:checks.append(dict(joint_plan.diagnostic))
+            diagnostics.append(dict(world=index,checks=checks))
             result.append(states.World(index,made.state,made.public,made.refusals,kernel_seed,False))
         except (ValueError,KeyError,TypeError,IndexError)as error:
             unknown=[];_downstream_unknowns(unknown,'Production sample prerequisite refused: '+str(error))
             diagnostics.append(dict(world=index,checks=unknown))
             result.append(states.World(index,None,None,(str(error),),kernel_seed,False))
-    return live.WorldSet(detached,tuple(result),tuple(seeds),count,tuple(diagnostics))
+    return WorldRange(start,stop,binding,detached,tuple(result),tuple(seeds),count,tuple(diagnostics))
+
+
+def assemble(ranges,*,count):
+    """Gather one root's disjoint ranges in index order into the serial WorldSet.
+
+    Reject gaps, overlaps, mixed roots/budgets and changed world ordering rather
+    than silently dropping, duplicating or relabelling helper results.
+    """
+    ranges=tuple(ranges)
+    if type(count)is not int or count not in (2,8,16,32,64):raise ValueError('declared2/8/16/32/64 world budget required')
+    if not ranges or any(type(r)is not WorldRange for r in ranges):raise ValueError('WorldRange results required')
+    ranges=sorted(ranges,key=lambda r:(r.start,r.stop));first=ranges[0];cursor=0
+    worlds=[];seeds=[];diagnostics=[]
+    for part in ranges:
+        if part.binding!=first.binding or part.requested_worlds!=count:raise ValueError('same root and world budget required')
+        if type(part.start)is not int or type(part.stop)is not int or not cursor==part.start<=part.stop<=count:
+            raise ValueError('world ranges must cover the budget exactly once')
+        indices=tuple(range(part.start,part.stop))
+        if (tuple(w.index for w in part.worlds)!=indices or len(part.seeds)!=len(indices)
+                or tuple(d['world']for d in part.mapper_diagnostics)!=indices):
+            raise ValueError('world range indices, seeds and diagnostics must align')
+        worlds.extend(part.worlds);seeds.extend(part.seeds);diagnostics.extend(part.mapper_diagnostics);cursor=part.stop
+    if cursor!=count:raise ValueError('world ranges must cover the budget exactly once')
+    return live.WorldSet(first.root,tuple(worlds),tuple(seeds),count,tuple(diagnostics))

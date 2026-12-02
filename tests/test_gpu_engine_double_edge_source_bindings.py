@@ -11,11 +11,29 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
  def test_device_port_recertification_keeps_guards_and_inventory(self):
   # Re-certify the already integrated device/driver source, without changing
   # the consumer inventory, partition math, mapper or source-drift rejection.
-  baseline='b8092a85d9c1f2ed9c0daf4c4bd8e833a94a2380'
-  constants={'SOURCE_PINS','MAPPING_PINS','DOMAIN_SHA256','KERNEL_SHA256'}
-  for file in ('chance_consumers.py','ordinary_law.py','conditional_law.py',
+  # Baseline: the integration commit main (#1819) merged into. Main certified b8092a85; after it, the
+  # reviewed Fidelity R and B batches changed the chance_consumers.py and phase_d_chance.py bodies.
+  # The other three files have the same body and mappings at both commits.
+  baseline='0a3711dc9a833790a7b54547dda61cb4547cc88b'
+  # Fidelity M2 (#1930, covered by its Opus review) re-certifies three bodies at its own reviewed commits; their
+  # mappings are unchanged. 7cc1d9f6 changed chance_consumers.py's and phase_d_chance.py's CONSUMERS rows (Wrap's
+  # duration on draws.{s}.7, Yawn's sleep on effect column 2, the Wrap and Perish pair ties on effect column 3) and
+  # plan_for_state's draws[s][7] for a selected Wrap. 7476bce7 changed engine_source_frame_witness.py's Encore cutpoint
+  # geometry (12 to 16, one per residual event). No later commit (M2's R1 included) changes these bodies.
+  # §6 (the effect-coordinate chance proof) re-certifies four bodies and the pinned-file inventories at its own commits:
+  # 72670171 and 3b0cc40e (plan_for_state's effect axes and SUSPENDED_ROOT_SAVED_BLOCKS, conditional_law's saved
+  # effect block, residual_order.py in SOURCE_PINS and the domain lists) and 53dc3add (ordinary_law's effect bank).
+  # Certify the integrated gate bodies and pin inventories at the merge commit.
+  certified={'chance_consumers.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
+             'chance_consumers_pins.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
+             'phase_d_chance.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
+             'conditional_law.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
+             'engine_source_frame_witness.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
+             'ordinary_law.py':'790a9715be8bc49181a43a3f763422e89936c5b2'}
+  constants={'SOURCE_PINS','MAPPING_PINS','DOMAIN_PINS','KERNEL_PINS','DOMAIN_SHA256','KERNEL_SHA256'}
+  for file in ('chance_consumers.py','chance_consumers_pins.py','ordinary_law.py','conditional_law.py',
                'engine_source_frame_witness.py','phase_d_chance.py'):
-   old=ast.parse(subprocess.check_output(['git','show',baseline+':gpu_engine/'+file],cwd=ROOT,text=True))
+   old=ast.parse(subprocess.check_output(['git','show',certified.get(file,baseline)+':gpu_engine/'+file],cwd=ROOT,text=True))
    current=ast.parse((ROOT/'gpu_engine'/file).read_text())
    def body(tree):
     return [ast.dump(node) for node in tree.body if not (
@@ -25,13 +43,14 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
    def mappings(tree):
     return {target.id:tuple(ast.literal_eval(node.value)) for node in tree.body
      if isinstance(node,ast.Assign) for target in node.targets
-     if isinstance(target,ast.Name) and target.id in ('SOURCE_PINS','MAPPING_PINS')}
+     if isinstance(target,ast.Name) and target.id in ('SOURCE_PINS','MAPPING_PINS','DOMAIN_PINS','KERNEL_PINS')}
    self.assertEqual(mappings(old),mappings(current),file)
  def test_all_three_domain_guards_and_every_owned_mapping_pin(self):
-  modules='action_history absorption baton combat critical damage_moves effects encore entry focus_punch items linked_traps mechanics phazing pressure pursuit secondary self_destruct sleep_talk solar_beam state sustain transition variable_moves weather'.split()
-  domain=hashlib.sha256(b''.join(n.encode()+b'\0'+(ROOT/'gpu_engine'/(n+'.py')).read_bytes()+b'\0'for n in modules)).hexdigest()
-  for file,key in [('conditional_law.py','KERNEL_SHA256'),('chance_consumers.py','DOMAIN_SHA256'),('ordinary_law.py','DOMAIN_SHA256')]:self.assertEqual(constant(file,key),domain,(file,key))
-  for file,key in [('engine_source_frame_witness.py','SOURCE_PINS'),('chance_consumers.py','SOURCE_PINS'),('conditional_law.py','MAPPING_PINS'),('ordinary_law.py','MAPPING_PINS')]:
+  modules='absorption action_history baton combat critical damage_moves effects encore entry focus_punch forecast infatuation items linked_traps mechanics phazing pressure pursuit residual_order secondary self_destruct sleep_talk solar_beam state sustain transform transition variable_moves weather'.split()
+  # the per-module domain pins (they replaced one KERNEL_SHA256 / DOMAIN_SHA256 over these modules): every module, in order
+  domain=[(n+'.py',hashlib.sha256((ROOT/'gpu_engine'/(n+'.py')).read_bytes()).hexdigest())for n in modules]
+  for file,key in [('conditional_law.py','KERNEL_PINS'),('chance_consumers_pins.py','DOMAIN_PINS'),('ordinary_law.py','DOMAIN_PINS'),('phase_d_chance.py','DOMAIN_PINS')]:self.assertEqual(list(constant(file,key).items()),domain,(file,key))
+  for file,key in [('engine_source_frame_witness.py','SOURCE_PINS'),('chance_consumers_pins.py','SOURCE_PINS'),('conditional_law.py','MAPPING_PINS'),('ordinary_law.py','MAPPING_PINS')]:
    for name,want in constant(file,key).items():self.assertEqual(hashlib.sha256((ROOT/'gpu_engine'/name).read_bytes()).hexdigest(),want,(file,name))
  def test_literal_only_repair_leaves_all_guard_and_helper_bodies_exact(self):
   # This regression binds the historical repair, not later reviewed source batches.

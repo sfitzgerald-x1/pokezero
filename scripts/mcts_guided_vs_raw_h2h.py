@@ -243,7 +243,7 @@ REGISTERED_DEEP_OPPONENT_PRIOR_SELECTIVE_ORDER_ENGINE_CONFIG = {
 # Every search knob, own prior, world count, and source-bound input is shared
 # with REGISTERED_DEEP_ENGINE_CONFIG.  Only the native model leaf is replaced
 # by reproducible uniform-rollout prices.  Twelve rollout workers per GPU
-# process fill the 48 CPU allocation across the four GPU processes; the crate
+# process fill the CPU allocation across the GPU processes; the crate
 # test surface establishes that this changes throughput, not rollout values.
 REGISTERED_DEEP_ROLLOUT_LEAF_ENGINE_CONFIG = {
     **REGISTERED_DEEP_ENGINE_CONFIG,
