@@ -29,8 +29,13 @@ class LiveTypesTests(unittest.TestCase):
             self.assertFalse(host.refusals)
             for name in ('types','base_types'):
                 np.testing.assert_array_equal(np.asarray(getattr(host.state,name)),np.asarray(getattr(admitted.state,name)))
-            forged = replace(changed,side_one=replace(changed.side_one,pokemon=(replace(changed.side_one.pokemon[0],base_types=('ice',)),)))
-            self.assertIn('base-types-differ-original-species',mapping.map_spec(forged,**args,live_types=True).refusals)
+            # A base that is not the dex row refuses under the opt-in: equal to the live type, or a third type (which only the
+            # opt-in lets past the spec pre-check).
+            for forged_base in (('ice',),('fire',)):
+                forged = replace(changed,side_one=replace(changed.side_one,pokemon=(replace(changed.side_one.pokemon[0],base_types=forged_base),)))
+                self.assertIn('base-types-differ-original-species',mapping.map_spec(forged,**args,live_types=True).refusals)
+            forged = replace(changed,side_one=replace(changed.side_one,pokemon=(replace(changed.side_one.pokemon[0],base_types=('fire',)),)))
+            self.assertIn('transformed-types:0:0',mapping.map_spec(forged,**args).refusals)
             # Without a dex there is no original base to keep: the opt-in does not admit it.
             self.assertIsNone(mapping.map_spec(changed,**dict(args,dex=None),live_types=True).state)
 
@@ -61,6 +66,64 @@ class OriginalRouteRetypeTests(unittest.TestCase):
                 with self.subTest(owner=owner,side=side),patch.object(public_context,'observation_boundary_copy',side_effect=retyped):
                     with self.assertRaisesRegex(live.Refusal,'PUBLIC_LIVE_RETYPE_NOT_MATERIALIZED'):call()
                     self.assertIsNotNone(call(defer_sleep=True,protocol_facts=facts))
+
+
+class RetypeRouteRuleTests(unittest.TestCase):
+    """live_retype_unmaterialized: the original route refuses every retype; the protocol route only a side whose active is
+    both transformed and retyped (a Color Change after the copy)."""
+    def context(self,retyped,transformed=(),active=(0,0)):
+        flags=np.zeros((1,2,6),bool)
+        for side,slot in transformed:flags[0,side,slot]=True
+        return NS(types=NS(overridden=np.array([retyped],bool)),abilities=NS(transformed=flags)),NS(active=np.array([active],np.int32))
+
+    def test_routes(self):
+        from gpu_engine.phase_d_live_worlds import live_retype_unmaterialized as rule
+        for retyped,transformed,active,original,protocol_route in (
+                ((False,False),(),(0,0),False,False),
+                ((True,False),(),(0,0),True,False),
+                ((False,True),(),(2,3),True,False),
+                ((False,True),((1,3),),(2,3),True,True),     # the retyped side's active is transformed
+                ((False,True),((1,0),),(2,3),True,False),    # a benched slot's flag is not the active's
+                ((True,False),((1,3),),(2,3),True,False),    # transformed and retyped on different sides
+                ((False,True),((1,3),),(2,-1),True,False)):  # no public active on the retyped side
+            ctx,mons=self.context(retyped,transformed,active)
+            with self.subTest(retyped=retyped,transformed=transformed,active=active):
+                self.assertIs(rule(ctx,mons,protocol=False),original)
+                self.assertIs(rule(ctx,mons,protocol=True),protocol_route)
+
+
+class OwnLiveTypesTests(unittest.TestCase):
+    """The own update keeps our active's live type (the mapper's) over B2's species types only when the bases agree."""
+    def physical(self,types,base):
+        t=np.zeros((1,2,6,2),np.int32);b=np.zeros((1,2,6,2),np.int32)
+        t[0,0,1]=types;b[0,0,1]=base
+        return NS(types=t,base_types=b)
+
+    def own(self,types,base):
+        t=np.zeros((6,2),np.int32);b=np.zeros((6,2),np.int32)
+        t[1]=types;b[1]=base
+        return {'active':np.int32(1),'types':t,'base_types':b}
+
+    def test_live_type_kept_only_over_an_agreeing_base(self):
+        own=self.own([1,0],[1,0]);before=own['types'].copy()
+        out=protocol._own_live_types(own,self.physical([2,0],[1,0]),0)
+        self.assertEqual(out['types'][1].tolist(),[2,0])
+        np.testing.assert_array_equal(own['types'],before)   # the detached root's array is not written
+        self.assertIs(out['base_types'],own['base_types'])
+        for physical in (self.physical([2,0],[3,0]),self.physical([1,0],[1,0])):   # bases differ; no retype
+            with self.subTest(physical=physical):self.assertIs(protocol._own_live_types(own,physical,0),own)
+
+
+class OwnPressureTests(unittest.TestCase):
+    def test_base_or_running_ability(self):
+        metadata={'vocabulary':{'abilities':['_none','pressure','intimidate']}}
+        def own(ability,base):
+            return NS(own={'ability':np.array([ability,0,0,0,0,0]),'base_ability':np.array([base,0,0,0,0,0])})
+        self.assertTrue(protocol._own_pressure(own(1,1),metadata))
+        self.assertTrue(protocol._own_pressure(own(1,2),metadata))    # running Pressure (a copied ability)
+        self.assertTrue(protocol._own_pressure(own(2,1),metadata))    # base Pressure
+        self.assertFalse(protocol._own_pressure(own(2,2),metadata))
+        self.assertFalse(protocol._own_pressure(own(0,0),metadata))
 
 
 class PressureTests(unittest.TestCase):

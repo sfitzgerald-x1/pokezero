@@ -278,6 +278,22 @@ def _exact_own(request, state, catalog, source, metadata, owner, *, defer_sleep=
     return own, joined
 
 
+def live_retype_unmaterialized(ctx, mons, *, protocol):
+    """Whether B2's boundary context holds a live public retype the route cannot build (PUBLIC_LIVE_RETYPE_NOT_MATERIALIZED).
+
+    The protocol route builds an untransformed active's retype (Color Change's typechange, Forecast's forme): the CPU
+    materializer applies the observed live type (engine_world._apply_live_typechange, _apply_forecast_types) and
+    map_spec(live_types=True) keeps base_types from the original dex row. A side whose active is both transformed and
+    retyped (a Color Change after the copy) still refuses there. The original phase_d_search route (no protocol_facts)
+    refuses every retype: its materializer writes species types."""
+    retyped = _host(ctx.types.overridden)[0].astype(bool)
+    if not protocol:
+        return bool(retyped.any())
+    transformed, active = _host(ctx.abilities.transformed)[0], _host(mons.active)[0]
+    return any(bool(retyped[side]) and 0 <= int(active[side]) < transformed.shape[-1] and bool(transformed[side, int(active[side])])
+               for side in range(2))
+
+
 def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, protocol_facts=None, lines=(),
             bind_joint_root=False):
     """One original owning fold plus own request; no engine donor accepted."""
@@ -316,11 +332,7 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
     transform_facts=transform.history(lines)
     if np.any(_host(ctx.abilities.transformed)):
         transform.check_evidence(state,catalog,transform_facts)
-    # A live public retype (Color Change's typechange, Forecast's forme) is not refused on the protocol route: the CPU
-    # materializer applies the observed live type (engine_world._apply_live_typechange, _apply_forecast_types) and
-    # map_spec(live_types=True) keeps base_types from the original dex row. The original phase_d_search route passes no
-    # protocol_facts and its materializer writes species types, so it keeps the refusal.
-    if np.any(_host(ctx.types.overridden)) and protocol_facts is None:
+    if live_retype_unmaterialized(ctx,mons,protocol=protocol_facts is not None):
         raise Refusal('PUBLIC_LIVE_RETYPE_NOT_MATERIALIZED')
     z = np.zeros((1,2,6),np.int32)
     present = _host(mons.encounter) > 0

@@ -539,6 +539,19 @@ def _restore_sleep(physical,detached,metadata,sleepers,origins,rng,base_abilitie
     return restored,tuple(diagnostics)
 
 
+def _own_live_types(own,physical,owner):
+    """The own update with our active's live public type (Color Change, Forecast): the mapper wrote the observed live type
+    over the original dex base (map_spec live_types), while B2's own packet holds the species types (the donor's when
+    transformed). The live type is kept when the two base types agree; otherwise, or without a retype (the two types are
+    then equal), `own` is returned as it is. Its arrays are never written in place (they are the detached root's)."""
+    at=int(own['active']);live_types=np.asarray(physical.types)[0,owner,at]
+    if (not np.array_equal(np.asarray(physical.base_types)[0,owner,at],np.asarray(own['base_types'])[at])
+            or np.array_equal(live_types,np.asarray(own['types'])[at])):
+        return own
+    types=np.array(own['types'],copy=True);types[at]=live_types
+    return {**own,'types':types}
+
+
 def _own_pressure(detached,metadata):
     """Whether a member of our own party has Pressure (own request: base or running ability)."""
     names=metadata['vocabulary']['abilities']
@@ -783,13 +796,7 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
             for name in ('transformed','transform_species','transform_stats','transform_moves','transform_hidden_power'):
                 if not np.array_equal(np.asarray(getattr(physical,name))[0,owner],own[name]):
                     raise ValueError('own-request-mapper-disagreement:'+name)
-        # Our active's live public type (Color Change, Forecast): the mapper wrote the observed live type over the original
-        # dex base (map_spec live_types); B2's own packet holds the species types (the donor's when transformed). Keep the
-        # live type when the bases agree; without a retype the two are equal.
-        at=int(own['active']);live_types=np.asarray(physical.types)[0,owner,at]
-        if (np.array_equal(np.asarray(physical.base_types)[0,owner,at],np.asarray(own['base_types'])[at])
-                and not np.array_equal(live_types,np.asarray(own['types'])[at])):
-            own['types']=np.array(own['types'],copy=True);own['types'][at]=live_types
+        own=_own_live_types(own,physical,owner)
         # Exact facts were read from the owning packet by B2's detached root.
         # Check all mapper-provided literal own fields before preserving the
         # complete own packet state (including exact private request flags).

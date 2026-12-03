@@ -429,8 +429,8 @@ def _trackers(public,what='public carry'):
 def fill_shown_types(state,public,tables):
     """The public carry with only shown_types filled (module docstring): per (side, public slot) whose row is (0, 0), the
     hook's species_types[species] for a known species (0 < species < S), or, for a side's active whose engine types differ
-    from its base types, those types (the color_change hook's write); any other row unchanged. Host numpy; the same
-    carry object when nothing changes. CarryLayoutError on another layout."""
+    from its base types, those types (the color_change, forecast and transform hooks' writes); any other row unchanged.
+    Host numpy; the same carry object when nothing changes. CarryLayoutError on another layout."""
     b=_trackers(public);st=tables.species_types if type(tables)is CarryTables else None
     if st is None:raise CarryLayoutError('CarryTables required')
     for name,value,shape in(('species',public.species,(b,2,6)),('physical_to_public',public.physical_to_public,(b,2,6)),
