@@ -20,11 +20,11 @@ dict keys and leaves two members None). This module turns prepared roots into De
     the side other than the observer read 0 (<pad>), at the root and at every node and leaf. The hook rule
     (engine_device_public_hooks.install: species_types[clip(species)] where 0 < species < len(species_types), else 0) is
     applied to each (side, public slot) whose row is still (0, 0); a side's active whose engine types differ from its
-    base types (a type change the state carries) takes those types instead (the color_change hook's write, the only
-    device write of shown_types besides install's; no hook writes it for Transform). A non-zero row is never touched.
-    Today that branch cannot fire: from_b2 refuses a root whose active is retyped (PUBLIC_LIVE_RETYPE_NOT_MATERIALIZED:
-    Color Change, Forecast) or transformed (PUBLIC_TRANSFORM_NOT_MATERIALIZED), and the worlds' engine types are their
-    base types. species_types is the executor's own table:
+    base types (a type change the state carries) takes those types instead (the device's color_change and forecast
+    hooks write the active's live types, its transform hook the donor's species types). A non-zero row is never touched.
+    Protocol-route worlds reach that branch: their roots admit a live public retype (Color Change, Forecast: map_spec
+    live_types writes the live types over the dex base) and Transform, so an active's engine types can differ from its
+    base types at the root. species_types is the executor's own table:
     engine_device_belief.compile_tables(metadata, catalog), which engine_device_observation.compile_tables builds the
     executor's observation (and belief) tables with, here from the constructor's metadata and catalog (the binding
     check makes them the pricer's); the tracker's species are engine ids (from_b2 remaps B2's into the same
@@ -429,8 +429,8 @@ def _trackers(public,what='public carry'):
 def fill_shown_types(state,public,tables):
     """The public carry with only shown_types filled (module docstring): per (side, public slot) whose row is (0, 0), the
     hook's species_types[species] for a known species (0 < species < S), or, for a side's active whose engine types differ
-    from its base types, those types (the color_change hook's write); any other row unchanged. Host numpy; the same
-    carry object when nothing changes. CarryLayoutError on another layout."""
+    from its base types, those types (the color_change, forecast and transform hooks' writes); any other row unchanged.
+    Host numpy; the same carry object when nothing changes. CarryLayoutError on another layout."""
     b=_trackers(public);st=tables.species_types if type(tables)is CarryTables else None
     if st is None:raise CarryLayoutError('CarryTables required')
     for name,value,shape in(('species',public.species,(b,2,6)),('physical_to_public',public.physical_to_public,(b,2,6)),

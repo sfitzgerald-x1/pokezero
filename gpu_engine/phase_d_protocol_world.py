@@ -539,8 +539,44 @@ def _restore_sleep(physical,detached,metadata,sleepers,origins,rng,base_abilitie
     return restored,tuple(diagnostics)
 
 
-def _carry_public_foe(physical,detached,metadata,world,foe,rng,diagnostics):
-    """Original postmap carries; collect every independently evaluable guard."""
+def _own_live_types(own,physical,owner):
+    """The own update with our active's live public type (Color Change, Forecast): the mapper wrote the observed live type
+    over the original dex base (map_spec live_types), while B2's own packet holds the species types (the donor's when
+    transformed). The live type is kept when the two base types agree; otherwise, or without a retype (the two types are
+    then equal), `own` is returned as it is. Its arrays are never written in place (they are the detached root's)."""
+    at=int(own['active']);live_types=np.asarray(physical.types)[0,owner,at]
+    if (not np.array_equal(np.asarray(physical.base_types)[0,owner,at],np.asarray(own['base_types'])[at])
+            or np.array_equal(live_types,np.asarray(own['types'])[at])):
+        return own
+    types=np.array(own['types'],copy=True);types[at]=live_types
+    return {**own,'types':types}
+
+
+def _own_pressure(detached,metadata):
+    """Whether a member of our own party has Pressure (own request: base or running ability)."""
+    names=metadata['vocabulary']['abilities']
+    return any(normalize_id(names[int(x)])=='pressure' for key in ('ability','base_ability') for x in np.asarray(detached.own[key]).ravel() if int(x)>0)
+
+
+def _leppa_side(lines,side):
+    """Whether the lines show a Leppa Berry of that side consumed: Showdown's eat line (|-enditem|<mon>|Leppa Berry|[eat]) or
+    its PP restore (|-activate|<mon>|item: Leppa Berry|<move>). A consumed Leppa is always announced and an unconsumed one
+    restored nothing, so only these protocol lines (never a belief that it might hold one) turn the PP floor off."""
+    seat=f'p{side+1}'
+    return any(len(p)>3 and p[2].startswith(seat) and 'leppaberry' in normalize_id(p[3]) and
+        (p[1]=='-activate' or p[1]=='-enditem' and '[eat]' in p[4:]) for p in (str(line).split('|') for line in lines))
+
+
+def _carry_public_foe(physical,detached,metadata,world,foe,rng,diagnostics,*,pressure=False,leppa=True):
+    """Original postmap carries; collect every independently evaluable guard.
+
+    A public opponent PP charge of exactly the ledger's PP + 1 is its last point under our Pressure: Showdown's
+    Pokemon.deductPP floors at 0 (`if (ppData.pp < 0) { amount += ppData.pp; ppData.pp = 0; }`), so the extra Pressure
+    point of a use made at 1 PP is counted by B2's charge but not spent, and a move at 0 PP cannot be used again (ledger + 2
+    is impossible). Accepted only with a Pressure member on our side and no Leppa Berry consumed on theirs (it restores
+    PP); the move's PP is then 0. The ledger is the one the charge is read against: a transformed active's saved original
+    PP (transform_pp), otherwise the slot's own PP. Any other charge above the ledger still refuses.
+    """
     assignment={};pp=np.array(physical.pp,copy=True);hp=np.array(physical.hp,copy=True);failures=[]
     saved_pp=np.array(physical.transform_pp,copy=True)
     present=np.asarray(detached.view['present'])[0];species=np.asarray(detached.view['species'])[0]
@@ -568,9 +604,10 @@ def _carry_public_foe(physical,detached,metadata,world,foe,rng,diagnostics):
         for index,mid in enumerate(np.asarray(base_moves)):
             charge=sum(int(n)for known,n in zip(moves[public],used[public])
                 if int(known)>0 and int(mid)>0 and move_identity(known)==move_identity(mid))
-            failed=charge>ledger[index]
-            record('public-opponent-PP-charge-exceeds-source-max',failed,slot=slot,move=index)
-            if not failed:ledger[index]-=charge
+            floored=pressure and not leppa and charge==int(ledger[index])+1
+            failed=charge>ledger[index] and not floored
+            record('public-opponent-PP-charge-exceeds-source-max',failed,slot=slot,move=index,**({'pressure_floor':True}if floored else{}))
+            if not failed:ledger[index]=max(0,int(ledger[index])-charge)
         if int(physical.status[0,foe,slot])==4:
             try:
                 counter=live._physical_toxic_counter(detached.view['mon_features']['toxic_stage'][0,public])
@@ -737,7 +774,7 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         mapped=map_spec(mapping_spec,metadata=metadata,dex=catalog.dex,seed=seed,
             transform_last_moves=tuple(projected['sides'][seat].get('lastUsedMove','') for seat in ('p1','p2')),
             turn=root.materialization_payload['turn'],active_turns=_once(inputs,root,'chronology',lambda:_chronology(inputs.lines)),happiness=tuple(mood),held_volatiles=True,
-            arrays=(lambda:_host_arrays(seed,key)) if HOST_WORLDS else None)
+            arrays=(lambda:_host_arrays(seed,key)) if HOST_WORLDS else None,live_types=True)
         if mapped.state is None:
             _downstream_unknowns(diagnostics,'Typed mapper refused: '+repr(mapped.refusals))
             return ProtocolWorld(None,None,mapped.refusals,mapper_diagnostics=tuple(diagnostics))
@@ -759,6 +796,7 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
             for name in ('transformed','transform_species','transform_stats','transform_moves','transform_hidden_power'):
                 if not np.array_equal(np.asarray(getattr(physical,name))[0,owner],own[name]):
                     raise ValueError('own-request-mapper-disagreement:'+name)
+        own=_own_live_types(own,physical,owner)
         # Exact facts were read from the owning packet by B2's detached root.
         # Check all mapper-provided literal own fields before preserving the
         # complete own packet state (including exact private request flags).
@@ -786,7 +824,8 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         # A known public PP charge subtracts from sampled source max; no
         # unknown peer-private ledger or exact HP history is synthesized.
         hp_rng=random.Random(seed)
-        physical,assignment,active,foe_failures=_carry_public_foe(physical,detached,metadata,world,foe,hp_rng,diagnostics)
+        physical,assignment,active,foe_failures=_carry_public_foe(physical,detached,metadata,world,foe,hp_rng,diagnostics,
+            pressure=_own_pressure(detached,metadata),leppa=_leppa_side(inputs.lines,foe))
         failures.extend(foe_failures)
         diagnostics.append(dict(kind='PUBLIC_FOE_SLOT_CARRIES',status='TRIGGERED' if foe_failures else 'CLEAR',fatal=True))
         base_abilities={(side,normalize_id(mon.species)):normalize_id(mon.ability or '') for side in (0,1) for mon in unpack_team(start.player_teams['p'+str(side+1)])}
