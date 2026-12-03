@@ -23,8 +23,14 @@ class Mapping:
     refusals: tuple[str, ...]
 
 
-def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, held_volatiles=False, arrays=None, transform_last_moves=None):
+def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, held_volatiles=False, arrays=None, transform_last_moves=None,
+             live_types=False):
     """Trusted lower mapping; the public-root factory supplies source inputs.
+
+    ``live_types`` admits an untransformed mon whose types differ from its original static species types (a public Color
+    Change ``typechange`` or Forecast forme the CPU materializer applied, engine_world._apply_live_typechange and
+    _apply_forecast_types): types are written live and base_types from the original dex row, never from the live value.
+    It needs ``dex``. Off, such a mon refuses.
 
     ``held_volatiles`` maps the public volatiles the engine holds since fidelity A2/M2 instead of refusing them:
     destinybond to the DESTINY_BOND bit (Showdown volatiles.destinybond: presence only, cleared at the holder's next
@@ -74,7 +80,8 @@ def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, h
                 if slot!=side.active_index:reasons.append(f'transformed-bench:{seat}:{slot}')
                 if mon.pre_transform.pre_transform is not None:reasons.append(f'nested-transform:{seat}:{slot}')
             else:
-                if mon.base_types not in (None,mon.types):reasons.append(f'transformed-types:{seat}:{slot}')
+                if mon.base_types not in (None,mon.types) and not (live_types and dex is not None):
+                    reasons.append(f'transformed-types:{seat}:{slot}')
                 if mon.base_ability not in (None,mon.ability):reasons.append(f'copied-ability:{seat}:{slot}')
             if mon.status=='sleep' or mon.rest_turns or mon.rest_sleep_pending_refund or mon.sleep_turns:
                 reasons.append(f'sleep-clock:{seat}:{slot}')
@@ -189,7 +196,8 @@ def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, h
                 base=[identity('types',value,none=True) for value in base]
                 if not 1<=len(base)<=2:raise ValueError('base-type-count')
                 base=base+[0]*(2-len(base))
-                if mon.pre_transform is None and base!=arrays['types'][address].tolist():raise ValueError('changed-types-base-unavailable')
+                if mon.pre_transform is None and base!=arrays['types'][address].tolist() and not (live_types and dex is not None):
+                    raise ValueError('changed-types-base-unavailable')
                 arrays['base_types'][address]=base
                 mood=happiness[seat][slot]
                 if type(mood) is not int or not 0<=mood<=255:raise ValueError('packed-happiness')

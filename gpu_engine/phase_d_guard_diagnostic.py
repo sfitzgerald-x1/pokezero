@@ -171,7 +171,7 @@ def _scan(adapter,request,public,source,metadata,*,lines,checks=None):
         c.add('OPPONENT_LITERAL_PUBLIC_PERCENT_REQUIRED',bool(present[0,foe,slot] and ((num[0,foe,slot]!=0 or den[0,foe,slot]!=0) if w._host(mons.fainted)[0,foe,slot] else den[0,foe,slot]!=100)),slot=slot,numerator=int(num[0,foe,slot]),denominator=int(den[0,foe,slot]),bare_fainted=bool(num[0,foe,slot]==den[0,foe,slot]==0))
     if boundary_ok:
         c.add('PUBLIC_TRANSFORM_NOT_MATERIALIZED',False)
-        c.add('PUBLIC_LIVE_RETYPE_NOT_MATERIALIZED',bool(np.any(w._host(ctx.types.overridden))))
+        c.add('PUBLIC_LIVE_RETYPE_NOT_MATERIALIZED',False)   # the protocol route materializes a live retype (map_spec live_types)
         slots=w._host(mons.active)
         for seat,name in tail['fresh_substitutes'].items():
             side=int(seat[1])-1;at=int(slots[0,side])
