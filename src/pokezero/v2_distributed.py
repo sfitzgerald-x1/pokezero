@@ -90,7 +90,7 @@ def layout_batch_stats(keys, layout):
 def canonical_layout(keys, batches, global_batch, world_size, permutation=None):
     """Address rows by (block, frame, row-in-block, owner), never collection order.
 
-    ``permutation=(seed, round)`` (opt-in, 2026-12-01 SHUFFLE fork) instead orders ALL of the round's rows by
+    ``permutation=(seed, round)`` (opt-in) instead orders ALL of the round's rows by
     ``row_permutation_keys`` (ties broken by the global address): one segment, one short final batch, and every
     global batch mixes games and game phases. Identical on every rank because the keys are global.
     """

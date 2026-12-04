@@ -181,7 +181,7 @@ def verify_adopted_dispatches(out, digests):
 
 BRANCH_RECEIPT = 'branch.json'
 BRANCH_SCHEMA = 'pokezero.v2-fused-branch.v1'
-# Declared-contract keys a branch may add on top of its source run's contract (2026-12-01 R2 forks).
+# Declared-contract keys a branch may add on top of its source run's contract.
 BRANCH_DECLARED_KEYS = frozenset({'branch', 'loss_override', 'row_permutation',
                                   # 2026-12-02 next-run item 2 options (recorded only when on)
                                   'cap_as_tie', 'loop_telemetry',

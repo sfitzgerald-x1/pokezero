@@ -149,7 +149,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(layout.digest, reordered.digest)
 
     def test_row_permutation_is_one_global_segment_independent_of_input_order_and_world_size(self):
-        """2026-12-01 SHUFFLE fork: seeded global order over the round, one short final batch."""
+        """Row permutation: seeded global order over the round, one short final batch."""
         rng = np.random.default_rng(0)
         batches = [list(range(100, 110)), list(range(110, 120)), list(range(120, 123))]
         keys = np.array([[s, f, o] for s in range(100, 123) for f in range(int(rng.integers(1, 9)))

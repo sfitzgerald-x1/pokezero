@@ -29,7 +29,7 @@ from .dex import normalize_id
 from .generator_weights import load_generator_weights, source_manifest
 
 SCHEMA = 'pokezero.set_posterior_tables.v1'
-DECLARED = dict(Cd=6, Ca=6, Cs=4, pool=14)   # M's ruling on T1 (2026-12-03): Leftovers stays in the defender key
+DECLARED = dict(Cd=6, Ca=6, Cs=4, pool=14)   # T1: Leftovers stays in the defender key
 PINCH = {'overgrow': 'Grass', 'blaze': 'Fire', 'torrent': 'Water', 'swarm': 'Bug'}
 RECOIL = frozenset({'doubleedge', 'submission', 'takedown', 'volttackle'})
 HP_DEPENDENT = frozenset({'flail', 'reversal'})
@@ -50,7 +50,7 @@ def context_free(table, key) -> bool:
 
 
 P1_CONTEXTS_SCHEMA = 'pokezero.set_posterior_p1_contexts.v1'
-# The frozen K1 prior (lead's acceptance of the sampled fallback, 2026-12-03): its prior_sha256, the context-count data
+# The frozen K1 prior (the sampled fallback): its prior_sha256, the context-count data
 # file's own hash and the tables payload hash it produced at T1.
 K1_PRIOR_SHA256 = '5301b80edf7966dbcd1d129d49ace9cda8356c393fb406b8deaf2653bd6c21fc'
 K1_TABLES_SHA256 = '20cbe0f2b3438b127959bcdc8f3d8eb77220ee2185a6a83a28d0ca90cdc3bd16'

@@ -440,7 +440,7 @@ def argument_parser():
         help='cooldown child: every game is against the frozen parent actor; only the learner seat trains')
     parser.add_argument('--learner-dropout', type=float,
         help='learner-only dropout override (actors never use dropout); must match on resume')
-    # 2026-12-01 R2 forks: branch from a retained mid-run checkpoint, with learner-only overrides.
+    # Branches: start from a retained mid-run checkpoint, with learner-only overrides.
     parser.add_argument('--branch-from', metavar='SOURCE_OUT',
         help='branch this output from a committed round of another compact run (same declaration and parents)')
     parser.add_argument('--branch-round', type=int, help='completed source rounds the branch inherits (>= 1)')
@@ -515,7 +515,7 @@ def argument_parser():
         help='opt in to the 50M/75M LR cuts and automatic 90M–100M cooldown; requires LR-start warmup')
     parser.add_argument('--advance-campaign-step-at', type=int,
         help='apply an authorized advance at this exact committed game boundary on resume')
-    # 2026-12-02 next-run recipe item 1: a continuous LR decay in place of the 50M/75M cuts and the final cooldown.
+    # 2026-12-02 next-run recipe item 1: a continuous LR decay in place of the step cuts and the final cooldown.
     parser.add_argument('--lr-decay', metavar='SPEC',
         help='with --campaign-anneal: a continuous decay, ContinuousSchedule fields as shape:name=value,... (e.g. '
              'polynomial:end_game=100000000,end_fraction=0.009,exponent=0.6956) or a JSON object; recorded in the '

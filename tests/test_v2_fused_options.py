@@ -238,7 +238,7 @@ if __name__ == '__main__':
 
 
 class ForkOptionsTests(unittest.TestCase):
-    """2026-11-30 forks from main-100M: re-warmed LR, frozen opponent and learner dropout flags."""
+    """Fork options: re-warmed LR, frozen opponent and learner dropout flags."""
 
     def parse(self, *options):
         return parse_args(['--reference-run', 'reference', '--out', 'output', '--lr-start', 'sqrt',
@@ -264,7 +264,7 @@ class ForkOptionsTests(unittest.TestCase):
 
 
 class BranchOptionsTests(unittest.TestCase):
-    """2026-12-01 R2 forks: branch, learner-only loss override and row permutation options."""
+    """Branch, learner-only loss override and row permutation options."""
 
     def parse(self, *options):
         return parse_args(['--declaration', 'declaration.json', '--reference-run', 'reference', '--out', 'output',
@@ -334,7 +334,7 @@ class BehaviorCountTests(unittest.TestCase):
         self.assertEqual(combined['layout'], dict(batches=1))
 
 class ChainedForkTests(unittest.TestCase):
-    """2026-11-30 continuation of a completed re-warmed fork (dropout-off main line from FIX at 110M)."""
+    """Continuation of a completed re-warmed fork (a chained re-warmed fork)."""
 
     def test_chained_parent_resolves_fork_final_checkpoint_with_global_history(self):
         from pokezero.v2_campaign_schedule import CampaignSchedule, CheckpointAnchor, Cooldown

@@ -1,8 +1,8 @@
 """The scalar Bayesian reference of the shared set-posterior law (laws 2 and 3): gate R's fixtures.
 
-Pure Python: the pinned Showdown dex and gen3 randbats source, no engine, JAX or Showdown process. Fixtures are the real
-screen r5a roots in tests/fixtures/set_posterior (see test_depthn_set_posterior), plus line edits for the law-3 rules r5a
-roots do not exercise (off-model, evidence restart, H5 choice lock, H3b Knock Off, H6 ability exclusions).
+Pure Python: the pinned Showdown dex and gen3 randbats source, no engine, JAX or Showdown process. Fixtures are the
+recorded roots in tests/fixtures/set_posterior (see test_depthn_set_posterior), plus line edits for the law-3 rules
+those roots do not exercise (off-model, evidence restart, H5 choice lock, H3b Knock Off, H6 ability exclusions).
 """
 from fractions import Fraction
 import hashlib

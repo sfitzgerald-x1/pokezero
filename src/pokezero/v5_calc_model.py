@@ -6,7 +6,7 @@ keys and no code path, so existing checkpoints and archives stay bitwise unchang
 On, every block (BLOCKS) reads a set of calculator cells per token, arranged [B, tokens, slots, cells, features]:
   h_c = gelu(x_c W1 + b1) (64 wide), zeroed where the cell is absent;
   per slot, sum and max over its present cells (max of none = 0): a 128-wide pooled vector;
-  out_token = sum over slots of pooled @ W_shared, + bias (lead's ruling 2026-12-03: no per-slot maps).
+  out_token = sum over slots of pooled @ W_shared, + bias (no per-slot maps).
 W1 and b1 are drawn from the block's own seeded generator (never the model's init stream); W_shared and the bias start at
 zero, so update 0 is exactly the model without the layer while both layers receive gradients from the first update. The
 block outputs are added to the token embeddings after the embedding sum and before the mask, where v1 adds
@@ -111,7 +111,7 @@ def features_of(cats, nums, tables, ops, rung=None, *, a3='default'):
 
 
 def declaration(calc_declaration, *, width, slot_maps=False, map_rank=None):
-    """The layer's declaration: the calculator's own (v5_calc spec, tables, rung), the layer's shape and the ruling's
+    """The layer's declaration: the calculator's own (v5_calc spec, tables, rung), the layer's shape and its fixed
     defaults (slot_maps false, map_rank None)."""
     if slot_maps is not False or map_rank is not None:
         raise ValueError('the 2026-12-03 ruling fixes slot_maps=false, map_rank=None (the fallback needs its own ruling)')

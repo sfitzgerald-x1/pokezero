@@ -1,8 +1,8 @@
 """The host fold of the shared set-posterior law (workstream P, P4): per-decision law state for B2, the Python writer and
 the sampler, from the owner's protocol lines. Pure Python.
 
-The fold reuses the scalar reference's incremental law machinery (set_posterior_reference.Reference; lead's ruling
-2026-12-03, PREREG v2 amendment 7): at a decision it returns, per revealed opponent species, the source-order support
+The fold reuses the scalar reference's incremental law machinery (set_posterior_reference.Reference;
+PREREG v2 amendment 7): at a decision it returns, per revealed opponent species, the source-order support
 bits, the int32 loglik, the conflict bit, the reason and the float32 lane weights, plus the prior and validity rows of
 the frozen K1 tables. Two independent checks keep it honest:
 - `x1_host_bound`: the integer law's lanes against the reference's exact Fraction posterior (P1 * prod(count/16)), a

@@ -433,8 +433,8 @@ def _expect(o, f, per, pc, hits, extra=(), need=None, a3=None):
 # - the two-hit expectations (a [32, 32] sum per cell) run only on two-hit cells.
 
 # budget per decision: share of a call's cells per row (ko3, two) or of the 6 x M (their slot, candidate) units
-# per row (jm, candidate compaction); sized on rows (PREREG-M-I log)
-# census-sized on production rows (PREREG-M-I 2026-12-03): 0 overflow calls on census and held-out rows
+# per row (jm, candidate compaction). Past its cap a call evaluates every cell (a3_eval), so a budget changes the
+# cost of a call, never its values (PREREG-M-I).
 A3 = dict(ko3=0.25, two=0.04, jm=0.45)
 PC_TABLE = (0.0,) + dc.CRIT_PROBABILITY_F32[1:]   # every crit chance a cell can carry (crit_chance, fixed damage 0)
 
@@ -1213,7 +1213,7 @@ def mix(o, cols, q, valid, p_mod=None):
     return {k: o.where(ok, o.f32(v), 0.0) for k, v in out.items()}, ok
 
 
-K_ACTIVE, K_BENCH = 3, 2      # class budget per slot (lead decision 2026-12-03): cells involving their active / bench
+K_ACTIVE, K_BENCH = 3, 2      # class budget per slot: cells involving their active / bench
 
 
 def top_classes(o, q, valid, active, k_active=K_ACTIVE, k_bench=K_BENCH):
@@ -1812,7 +1812,7 @@ def compute(cats, nums, T, ops, *, law_lanes=False, classes=None, held=None, hel
         dfn_t = dict(dfn_t, possible5=own_e['possible5'][:, None, None, :, :])
         _merge_status(o, theirs, status_block(o, att_t, mv_t, dfn_t, wx,
                                               spikes['sleep_blocks_opp'][:, None, None, None], status_t))
-        # setup blocks (dated lead decision 2026-12-03): stages after 1 and 2 uses of the chosen boosting move
+        # setup blocks: stages after 1 and 2 uses of the chosen boosting move
         A = lambda d: {k: v[:, :, None, None] for k, v in d.items()}      # attacker axis 1
         D = lambda d: {k: v[:, None, None, :] for k, v in d.items()}      # defender axis 3
         off = ('atk', 'spa')

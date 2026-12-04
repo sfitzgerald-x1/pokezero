@@ -362,7 +362,7 @@ def descriptors(d, weather, foe_active, dex):
     return out
 
 
-# Setup blocks (v5_calc.setup_block; dated lead decision 2026-12-03). Boosting moves of the gen3 pool and their stages
+# Setup blocks (v5_calc.setup_block). Boosting moves of the gen3 pool and their stages
 # per use, from the pinned source: data/moves.ts boosts, data/mods/gen4 (inherited by gen3) Tail Glow +2 and Curse
 # (onModifyMove: a non-Ghost user gets self boosts atk +1, def +1, spe -1; a Ghost user's Curse is not a boost);
 # Belly Drum onHit: fails if hp <= maxhp / 2 or atk >= 6, else directDamage(maxhp / 2) and boost({atk: 12}).
@@ -699,7 +699,7 @@ def pool_move_probability(sp, p, lanes):
     return sum(float(lanes[v]) for v, e in enumerate(sp['var_exists']) if e and sp['var_has_move'][v][p])
 
 
-K_ACTIVE, K_BENCH = 3, 2     # the class budget (lead decision 2026-12-03)
+K_ACTIVE, K_BENCH = 3, 2     # the class budget
 
 
 def kept_classes(weights, active):

@@ -146,10 +146,9 @@ COL = {name: i for i, name in enumerate(COLUMNS)}
 assert K == 67 and len(set(COLUMNS)) == K
 
 # Normalization (fixed, recorded in PREREG.md and in every archive's calculator spec). A continuous column is
-# standardized, z = (x - mu) / sd, where its validity holds, and is 0 elsewhere. Constants measured on the first
-# stream block of an earlier experiment (rounded to 4 decimals) are reused for the columns it shared; the new fraction
-# columns share one fixed scale (mu 0.8, sd 0.9, typical of the earlier fraction columns). Probabilities, flags and
-# signs pass unchanged.
+# standardized, z = (x - mu) / sd, where its validity holds, and is 0 elsewhere. Fixed constants carried over from an
+# earlier feature set (rounded to 4 decimals) are reused for the columns it shared; the new fraction columns share one
+# fixed scale (mu 0.8, sd 0.9, typical of the earlier fraction columns). Probabilities, flags and signs pass unchanged.
 FRACTION_NORM = (0.8, 0.9)
 NORM = {
     'A_log2_eff': (-0.2275, 0.9401), 'A_min_frac': (0.6795, 0.8352), 'A_max_frac': (0.7811, 0.9011),

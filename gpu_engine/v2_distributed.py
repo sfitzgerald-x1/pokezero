@@ -97,7 +97,7 @@ class Distribution:
             combined[key] = {name: sum(r[key].get(name, 0) for r in reports)
                 for name in set().union(*(r[key] for r in reports))}
         if 'behavior' in report:
-            # Per-rank counts of sampled-action probability bands (2026-12-01 R2 forks); a sum over ranks.
+            # Per-rank counts of sampled-action probability bands; a sum over ranks.
             combined['behavior'] = {name: sum(r['behavior'][name] for r in reports) for name in report['behavior']}
         if 'layout' in report and any(r.get('layout') != report['layout'] for r in reports):
             raise ValueError('ranks disagree about the global batch layout')
@@ -375,8 +375,8 @@ def main(argv=None):
                              'window before the first round; default: the 900 s idle window, as before)')
     parser.add_argument('--gpu-preflight-max-foreign-gib', type=float, default=None,
                         help='before any rank starts: log each allocated GPU (nvidia-smi, compute apps, UUID, bus id, '
-                             'mem_get_info) and exit 75 with no outcome if more than this many GiB are already used '
-                             '(other tenants pinned to our GPUs; lead rule 2026-12-02)')
+                             'mem_get_info) and refuse to start (exit 75, no outcome) if another process already '
+                             'holds more than this many GiB on an assigned GPU')
     args, fused_args = parser.parse_known_args(argv)
     if args.timeout_seconds <= 0 or args.collective_timeout <= 0:
         raise ValueError('positive finite worker/collective deadlines required')

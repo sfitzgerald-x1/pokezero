@@ -174,7 +174,7 @@ class CampaignSchedule:
         """Branch a fork with a declared rate from any completed campaign checkpoint after warmup.
 
         Unlike ``fork_cooldown`` the rate does not derive from the parent's applied rate, so a fork may
-        branch from a parent that has already decayed (e.g. the final 100M checkpoint). Step-downs
+        branch from a parent that has already decayed (e.g. a completed campaign's final checkpoint). Step-downs
         before the parent stay recorded; the parent's future knots and final cooldown do not apply.
         A re-warmed fork may itself be continued (chained) from its final checkpoint, i.e. once the
         parent's own re-warmed cooldown has reached its declared end game.

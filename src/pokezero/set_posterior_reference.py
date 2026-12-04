@@ -501,7 +501,7 @@ def _is_decision(line: str) -> bool:
 
 class _H6:
     """The H6 candidate sub-rules (set_posterior_law.H6_CANDIDATES) read from the protocol. `fired` counts every candidate's
-    firings (stage-0 M1); `excluded` (species key -> abilities proven absent) holds only the `built` ones, by default the
+    firings; `excluded` (species key -> abilities proven absent) holds only the `built` ones, by default the
     law version's H6_RULES. Only the two-ability species are scanned for (H6_SPECIES); every rule only removes an ability
     the line proves absent (handlers cited through the gen3 mod chain in PREREG v2 1.3)."""
 

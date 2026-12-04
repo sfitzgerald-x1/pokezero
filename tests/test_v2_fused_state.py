@@ -184,7 +184,7 @@ def compact_run(root, rounds, contract, *, campaign=None, parent=None):
 
 
 class BranchTests(unittest.TestCase):
-    """2026-12-01 R2 forks: a new output branched from a committed mid-run round of a live source run."""
+    """A new output branched from a committed mid-run round of a live source run."""
 
     contract = dict(schema='v2-fused-distributed.v1', world_size=4, declared=dict(recipe='R2x1', learner_dropout=0.))
 

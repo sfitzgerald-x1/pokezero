@@ -1,4 +1,4 @@
-"""The v5 calculator model layer (pokezero.v5_calc_model; PREREG-M-I 3.2 with the 2026-12-03 output-map ruling).
+"""The v5 calculator model layer (pokezero.v5_calc_model; PREREG-M-I 3.2, no per-slot output maps).
 
 - parameter shapes and count (W_shared only, no per-slot maps);
 - update 0 is exactly neutral (the maps and bias start at zero), and the first backward reaches the maps;

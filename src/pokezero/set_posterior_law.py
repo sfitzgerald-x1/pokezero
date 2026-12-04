@@ -57,8 +57,8 @@ REFUSALS = PRECONDITION_REFUSALS + SUPPORT_REFUSALS + (OFF_MODEL,)
 # Engine-gap guard: (item ids, ability ids) a strike is refused for whenever a support variant carries one. The engine
 # models Silk Scarf and Twisted Spoon (gpu_engine/items.py TYPE_BOOST_ITEMS), Marvel Scale and Plus/Minus
 # (gpu_engine/combat.py), but PREREG v2's R6 removes a modifier from the guard only with at least 100 admitted strikes in
-# each full-truth corpus. On r5a the true variant held Silk Scarf in 18 admitted strikes and Twisted Spoon in 69, so both
-# stay guarded; Marvel Scale and Plus/Minus clear the bar there (290 and 644) and are pending engine self-play.
+# each full-truth corpus. Silk Scarf and Twisted Spoon stay guarded until they meet that bar; Marvel Scale and
+# Plus/Minus are not guarded (ENGINE_GAP_ABILITIES is empty), pending their engine self-play check.
 ENGINE_GAP_ITEMS: frozenset[str] = frozenset({'silkscarf', 'twistedspoon'})
 # A gap item is active on a strike when it boosts the attacker's move type (the variant's own Hidden Power type for
 # Hidden Power). Only the attacker's items act, so the guard reads the subject's support on incoming strikes (D7) and
@@ -70,8 +70,8 @@ HARD_RULES = ('moves', 'ability', 'item-unmutated', 'items-ruled-out', 'intimida
               'H5-choice-lock')
 # H6 candidate sub-rules (PREREG v2 1.3): (name, species, excluded abilities), each cited through the gen3 mod chain. The
 # protocol scan counts their firings; a candidate is built only once it also fires >= 200 times on full-truth corpora
-# (R7). Stage 0 counted fewer than 20 firings of each per corpus, so this law version builds none of them: all six are
-# deferred to the next law version, not dropped.
+# (R7). None has met that bar, so this law version builds none of them: all six are deferred to the next law
+# version, not dropped.
 H6_CANDIDATES = (('H6a-crit', ('kabutops', 'omastar'), ('battlearmor', 'shellarmor')),
                  ('H6b-poison', ('snorlax',), ('immunity',)),
                  ('H6c-sleep', ('ariados',), ('insomnia',)),

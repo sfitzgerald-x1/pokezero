@@ -103,7 +103,7 @@ class StoreTests(unittest.TestCase):
                          'jitted mixtures exceed 3 h)')
     def test_jax_store_is_chunk_invariant(self):
         # the JAX calculator (the actor's) builds the store through DLPack: a padded chunk size gives bitwise the one-chunk
-        # store, dense and packed (same backend; GPU Torch and JAX mixtures differ in last bits, as rows1 measured)
+        # store, dense and packed (same backend; GPU Torch and JAX mixtures differ in last bits)
         import types
         from pokezero import v5_calc_model as cm
         c, x = self.c.cuda(), self.x.cuda()      # the store's rows live on the GPU, so DLPack hands JAX GPU arrays

@@ -3,7 +3,7 @@ immunity).
 
 Seismic Toss (Fighting) and Night Shade (Ghost) deal the user's level. v5_calc tables them with base power 0, which
 damage_calc.damage() reports as not computed and so never immune: a Seismic Toss into a Ghost or a Night Shade into a
-Normal type was predicted to deal the level (r5a wires 66/68 turn 5: a Lv 74 Deoxys-Defense Seismic Toss into
+Normal type was predicted to deal the level (in a recorded game: a Lv 74 Deoxys-Defense Seismic Toss into
 Misdreavus, |-immune| in the protocol, predicted 74). The calculator now applies the hit's immunity itself
 (v5_calc._immune): the type chart and Wonder Guard on a hit that is not super effective, as Showdown does (sim
 runImmunity; data/mods/gen4/abilities.ts wonderguard, inherited by Gen 3, a traced Wonder Guard included); the
@@ -306,7 +306,7 @@ class FixedDamageCellTests(unittest.TestCase):
         return cells
 
     def test_evidence_wire(self):
-        """r5a wires 66/68 turn 5: Lv 74 Deoxys-Defense's Seismic Toss into Misdreavus (Ghost, Levitate) is immune, and
+        """A recorded game: Lv 74 Deoxys-Defense's Seismic Toss into Misdreavus (Ghost, Levitate) is immune, and
         the twins agree; a Night Shade into a Normal type and a Seismic Toss into a traced Wonder Guard likewise; Night
         Shade into Shedinja (super effective) hits for the level."""
         cells = self.duels((('deoxysdefense', 'misdreavus', None, 'seismictoss', 74, None),

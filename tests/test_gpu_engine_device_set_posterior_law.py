@@ -5,7 +5,7 @@
   set_posterior._public_hp_bounds.
 - D7 law ports (device_set_posterior.strike's optional inputs): a Sleep Talk callee outside a variant's set fits 0 and is
   not a core refusal; a hit on our fresh, unbroken Substitute fits 0 < roll < its HP.
-Authored tables and dex as tests/test_gpu_engine_device_set_posterior.py; the production parity on r5a is a separate script.
+Authored tables and dex as tests/test_gpu_engine_device_set_posterior.py; the production parity is a separate script.
 """
 import random
 import unittest

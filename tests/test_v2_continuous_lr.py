@@ -37,7 +37,7 @@ class Start:
 
 
 def step_schedule_fraction(game):
-    """The 100M production step schedule's multiplier (x0.3 at 50M and 75M, linear 90M->100M cooldown to 10%)."""
+    """The step schedule's multiplier (x0.3 at each step cut, then a linear final cooldown to 10%)."""
     if game < 50 * MILLION:
         return 1.
     if game < 75 * MILLION:
