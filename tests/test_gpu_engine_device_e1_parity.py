@@ -1,6 +1,6 @@
 """E1 device/B2 parity fixes on the device encoder (workstream P): a transformed mon's BASE_* columns use B2's exact
 normalisation. The Early Bird pin and the stall reset at a |cant| line are hook-level and are checked against B2 by the
-effect probe's device mode (gpu_engine/effect_probes/earlybird_rest, shedskin_rest_wake, stall_cant_par)."""
+effect probe's device mode (gpu_engine/effect_probes/e1_earlybird_rest, e1_shedskin_rest_wake, e1_stall_cant_par)."""
 import unittest
 
 import jax
