@@ -569,7 +569,11 @@ class Provenance(Base):
         self.assertNotEqual(self.post(data, binding='b' * 64)['snorlax'].provenance, post.provenance)
         changed = list(lines);changed.insert(-1, '|-weather|none')
         self.assertNotEqual(self.post(data, changed)['snorlax'].provenance, post.provenance)
+        # A non-mapping generator_weights is still refused as stage 1's uniform prior; a mapping is a joint-features
+        # payload and is validated, so a malformed one is refused on provenance.
         with self.assertRaisesRegex(ValueError, 'uniform prior'):
+            self.post(data, generator_weights=(1,))
+        with self.assertRaisesRegex(ValueError, 'provenance mismatch'):
             self.post(data, generator_weights={'snorlax': (1,)})
         with self.assertRaisesRegex(ValueError, SP.DUPLICATE_SPECIES):
             SP.posterior(lines, None, source=self.src, owner=data['owner'], beliefs=beliefs(data) * 2, format_id=data['format_id'], dex=self.dex)
