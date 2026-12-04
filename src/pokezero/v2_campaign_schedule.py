@@ -81,17 +81,35 @@ class CheckpointAnchor:
 class Cooldown:
     parent: CheckpointAnchor
     end_game: int
+    # Optional declared re-warm (see ``CampaignSchedule.fork_rewarm``): hold ``hold_rate`` through
+    # ``hold_end_game``, then decay linearly to ``final_rate`` at ``end_game``. All three or none.
+    hold_rate: float | None = None
+    hold_end_game: int | None = None
+    final_rate: float | None = None
 
     def __post_init__(self):
         parent = CheckpointAnchor(**self.parent) if type(self.parent) is dict else self.parent
         if type(parent) is not CheckpointAnchor or type(self.end_game) is not int or self.end_game <= parent.declared_games:
             raise ValueError('finite cooldown must end after the committed parent boundary')
         object.__setattr__(self, 'parent', parent)
+        declared = (self.hold_rate, self.hold_end_game, self.final_rate)
+        if any(value is not None for value in declared):
+            if (not _positive_rate(self.hold_rate) or not _positive_rate(self.final_rate)
+                    or type(self.hold_end_game) is not int
+                    or not parent.declared_games <= self.hold_end_game < self.end_game):
+                raise ValueError('re-warmed fork needs positive hold/final rates and a hold end inside the fork')
+            object.__setattr__(self, 'hold_rate', float(self.hold_rate))
+            object.__setattr__(self, 'final_rate', float(self.final_rate))
 
     def rate_at_game(self, game):
         origin = self.parent.declared_games
         if not origin <= game <= self.end_game:
             raise ValueError('game coordinate is outside the finite cooldown')
+        if self.hold_rate is not None:
+            if game <= self.hold_end_game:
+                return self.hold_rate
+            fraction = (game - self.hold_end_game) / (self.end_game - self.hold_end_game)
+            return self.hold_rate + (self.final_rate - self.hold_rate) * fraction
         fraction = (game - origin) / (self.end_game - origin)
         return self.parent.applied_lr * (1 - .9 * fraction)
 
@@ -151,6 +169,30 @@ class CampaignSchedule:
             raise ValueError('parent applied LR differs from its stable campaign rate')
         return CampaignSchedule(inherited, Cooldown(parent, end_game), final_cooldown=None)
 
+    def fork_rewarm(self, start: LRStart, parent: CheckpointAnchor, *, end_game, hold_rate, hold_end_game,
+                    final_rate):
+        """Branch a fork with a declared rate from any completed campaign checkpoint after warmup.
+
+        Unlike ``fork_cooldown`` the rate does not derive from the parent's applied rate, so a fork may
+        branch from a parent that has already decayed (e.g. the final 100M checkpoint). Step-downs
+        before the parent stay recorded; the parent's future knots and final cooldown do not apply.
+        A re-warmed fork may itself be continued (chained) from its final checkpoint, i.e. once the
+        parent's own re-warmed cooldown has reached its declared end game.
+        """
+        _validate_start(start)
+        if type(parent) is not CheckpointAnchor:
+            raise ValueError('re-warmed fork needs an original completed campaign checkpoint')
+        if self.cooldown is not None and (self.cooldown.hold_rate is None
+                                          or self.cooldown.end_game != parent.declared_games):
+            raise ValueError('re-warmed fork needs an original completed campaign checkpoint '
+                             'or the final checkpoint of a completed re-warmed fork')
+        if parent.completed_updates < start.warmup_updates:
+            raise ValueError('re-warmed fork cannot start before warmup completes')
+        inherited = tuple(game for game in self.step_down_games if game < parent.declared_games)
+        return CampaignSchedule(inherited, Cooldown(parent, end_game, hold_rate=hold_rate,
+                                                    hold_end_game=hold_end_game, final_rate=final_rate),
+                                final_cooldown=None)
+
     def validate_next_window(self, start: LRStart, window, completed_updates):
         """Validate a newly bound window. Resume reuses the original cursor/window."""
         _validate_start(start)
@@ -195,3 +237,121 @@ def _window_game(window, offset, updates):
     if type(offset) is not int or type(updates) is not int or not 0 <= offset < updates:
         raise ValueError('invalid update cursor within the cooldown window')
     return window.start_game + (window.end_game - window.start_game) * offset / updates
+
+
+# ---------------------------------------------------------------------------
+# Continuous LR decay (next-run recipe item 1, 2026-12-02).
+
+CONTINUOUS_SHAPES = ('power', 'polynomial')
+
+
+@dataclass(frozen=True)
+class ContinuousSchedule:
+    """Smooth multiplier on the scaled peak LR in absolute declared games; replaces step-downs and the final cooldown.
+
+    ``shape='power'``: hold the peak through ``knee_game``, then ``(game / knee_game) ** -alpha`` with alpha derived
+    so the multiplier is exactly ``end_fraction`` at ``end_game`` (a power law in games after a stable phase).
+    ``shape='polynomial'``: ``end_fraction + (1 - end_fraction) * (1 - game / end_game) ** exponent`` from game 0 (a
+    power law in games-to-go; ``exponent`` < 1 keeps the rate high longer and decays fastest near the end).
+
+    The rate of an update is evaluated at the left edge of the update inside its bound window, like the final
+    cooldown, so it is a pure function of (window, update offset, window updates, completed updates) and a resumed
+    run reproduces every rate. During LR-start warmup the warmup rate is multiplied by the same factor. A separate
+    type (not a CampaignSchedule field) so serialized step schedules of existing runs stay byte-identical.
+    """
+    shape: str
+    end_game: int
+    end_fraction: float
+    knee_game: int | None = None
+    exponent: float | None = None
+
+    def __post_init__(self):
+        if self.shape not in CONTINUOUS_SHAPES or type(self.end_game) is not int or self.end_game <= 0:
+            raise ValueError('continuous decay needs a known shape and a positive integer end game')
+        if not _positive_rate(self.end_fraction) or not self.end_fraction < 1:
+            raise ValueError('continuous decay end fraction must lie in (0, 1)')
+        object.__setattr__(self, 'end_fraction', float(self.end_fraction))
+        if self.shape == 'power':
+            if (type(self.knee_game) is not int or not 0 < self.knee_game < self.end_game
+                    or self.exponent is not None):
+                raise ValueError('power decay needs an integer knee game inside (0, end game) and no exponent')
+        else:
+            if self.knee_game is not None or not _positive_rate(self.exponent):
+                raise ValueError('polynomial decay needs a positive exponent and no knee game')
+            object.__setattr__(self, 'exponent', float(self.exponent))
+
+    # Interface shared with CampaignSchedule ------------------------------------------------------------
+    step_down_games = ()
+    final_cooldown = None
+    cooldown = None
+
+    @property
+    def alpha(self):
+        """Power-law exponent of ``shape='power'`` (derived from the end constraint)."""
+        if self.shape != 'power':
+            raise ValueError('alpha is defined for power decay only')
+        return math.log(1 / self.end_fraction) / math.log(self.end_game / self.knee_game)
+
+    def fraction_at(self, game):
+        """LR multiplier (of the scaled peak) at an absolute declared game in [0, end_game]."""
+        if isinstance(game, bool) or not isinstance(game, Real) or not 0 <= game <= self.end_game:
+            raise ValueError('game coordinate is outside the continuous decay')
+        if self.shape == 'power':
+            if game <= self.knee_game:
+                return 1.
+            return (game / self.knee_game) ** -self.alpha
+        return self.end_fraction + (1 - self.end_fraction) * (1 - game / self.end_game) ** self.exponent
+
+    def area(self, start_game=0, end_game=None):
+        """Closed-form integral of the multiplier over [start_game, end_game] in games (peak-LR game units)."""
+        end_game = self.end_game if end_game is None else end_game
+        if not 0 <= start_game <= end_game <= self.end_game:
+            raise ValueError('area bounds must lie inside the continuous decay')
+        if self.shape == 'power':
+            knee, alpha = self.knee_game, self.alpha
+            held = max(0, min(end_game, knee) - start_game)
+            lo, hi = max(start_game, knee), end_game
+            if hi <= lo:
+                return float(held)
+            return held + knee / (1 - alpha) * ((hi / knee) ** (1 - alpha) - (lo / knee) ** (1 - alpha))
+        p, total, rest = self.exponent, self.end_game, 1 - self.end_fraction
+        def primitive(game):
+            return self.end_fraction * game - rest * total * (1 - game / total) ** (p + 1) / (p + 1)
+        return primitive(end_game) - primitive(start_game)
+
+    def advance_next_step(self, committed_game):
+        if type(committed_game) is not int or committed_game <= 0:
+            raise ValueError('positive committed game boundary required to advance a step')
+        raise ValueError('a continuous decay has no step-down to advance')
+
+    def fork_cooldown(self, start, parent, *, end_game):
+        raise ValueError('continuous decay does not support cooldown children')
+
+    def fork_rewarm(self, start, parent, *, end_game, hold_rate, hold_end_game, final_rate):
+        raise ValueError('continuous decay does not support re-warmed forks')
+
+    def validate_next_window(self, start: LRStart, window, completed_updates):
+        _validate_start(start)
+        if type(completed_updates) is not int or completed_updates < 0:
+            raise ValueError('nonnegative global completed-update cursor required')
+        if not 0 <= window.start_game < window.end_game <= self.end_game:
+            raise ValueError('continuous decay window must lie inside [0, end game]')
+
+    def window_rate(self, start: LRStart, window, *, completed_updates, offset, window_updates):
+        """Rate at an update's left edge in a bound window (pure function of the cursor; resume-exact)."""
+        factor = self.fraction_at(_window_game(window, offset, window_updates))
+        if completed_updates < start.warmup_updates:
+            return start.rate_at(completed_updates) * factor
+        return start.initial_lr * factor
+
+
+def campaign_from_dict(raw):
+    """A persisted campaign record (``asdict`` of either schedule type) back to its typed schedule."""
+    if type(raw) is not dict:
+        raise ValueError('campaign record must be a JSON object')
+    if 'shape' in raw:
+        return ContinuousSchedule(**raw)
+    return CampaignSchedule(**raw)
+
+
+CAMPAIGN_TYPES = (CampaignSchedule, ContinuousSchedule)

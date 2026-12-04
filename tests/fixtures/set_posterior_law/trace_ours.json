@@ -1,0 +1,92 @@
+{
+ "extra": {
+  "ability": "Pickup"
+ },
+ "format_id": "gen3randombattle",
+ "generator": "scripts/set_posterior_law_battle.cjs",
+ "lines": [
+  "|t:|1796298136",
+  "|gametype|singles",
+  "|player|p1|p1||",
+  "|player|p2|p2||",
+  "|gen|3",
+  "|tier|[Gen 3] Custom Game",
+  "|rule|HP Percentage Mod: HP is shown in percentages",
+  "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+  "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
+  "|",
+  "|t:|1796298136",
+  "|teamsize|p1|1",
+  "|teamsize|p2|1",
+  "|start",
+  "|switch|p1a: Gardevoir|Gardevoir, M|298/298",
+  "|switch|p2a: Aipom|Aipom, L93, F|100/100",
+  "|-ability|p1a: Gardevoir|Pickup|Trace|[from] ability: Trace|[of] p2a: Aipom",
+  "|turn|1",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":64,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Gardevoir\",\"details\":\"Gardevoir, M\",\"condition\":\"298/298\",\"active\":true,\"stats\":{\"atk\":187,\"def\":187,\"spa\":307,\"spd\":287,\"spe\":217},\"moves\":[\"splash\"],\"baseAbility\":\"trace\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}",
+  "|",
+  "|t:|1796298136",
+  "|move|p1a: Gardevoir|Splash|p1a: Gardevoir",
+  "|-nothing",
+  "|move|p2a: Aipom|Brick Break|p1a: Gardevoir",
+  "|-resisted|p1a: Gardevoir",
+  "|-damage|p1a: Gardevoir|274/298",
+  "|",
+  "|upkeep",
+  "|turn|2",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":63,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Gardevoir\",\"details\":\"Gardevoir, M\",\"condition\":\"274/298\",\"active\":true,\"stats\":{\"atk\":187,\"def\":187,\"spa\":307,\"spd\":287,\"spe\":217},\"moves\":[\"splash\"],\"baseAbility\":\"trace\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}"
+ ],
+ "lines_sha256": "001efcf984cde092d66c722168311ec05e489bd6439c7f05cd98135579490080",
+ "name": "trace_ours",
+ "note": "Our Trace copying their ability: a reveal of the mon traced from (it narrows their ability).",
+ "owner": "p1",
+ "recipe": {
+  "format": "gen3customgame@@@sleepclausemod",
+  "owner": "p1",
+  "seed": [
+   1,
+   2,
+   3,
+   1
+  ],
+  "teams": [
+   [
+    {
+     "ability": "Trace",
+     "item": "",
+     "level": 100,
+     "moves": [
+      "splash"
+     ],
+     "species": "Gardevoir"
+    }
+   ],
+   [
+    {
+     "ability": "Pickup",
+     "item": "Leftovers",
+     "level": 93,
+     "moves": [
+      "brickbreak",
+      "return",
+      "shadowball",
+      "thunderwave"
+     ],
+     "species": "Aipom"
+    }
+   ]
+  ],
+  "turns": [
+   [
+    "move splash",
+    "move brickbreak"
+   ]
+  ]
+ },
+ "schema": "pokezero.set_posterior_law.gate_r_battle.v1",
+ "source_hash": "f5a5265143d423af",
+ "truth": {
+  "key": "aipom",
+  "variant": "aipom-1-variant-1"
+ }
+}

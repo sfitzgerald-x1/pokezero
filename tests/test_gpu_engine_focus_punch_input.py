@@ -98,6 +98,16 @@ class FocusPunchInputTests(unittest.TestCase):
    self.assertEqual(cb.matches_selected(t,capture,after,x.actor,x.move,x.move).tolist(),[False]+[True]*7)
    emitted,_=cb.finish(x.opened,forged,after);self.assertEqual(cb.owned(emitted,1).tolist(),[False]+[True]*7)
    self.assertEqual(int(emitted.count[0]),1);self.assertEqual(int(emitted.execution.ledger.stage[0,1]),1);self.assertTrue(bool((emitted.refusal[0]&256)!=0))
+ def test_preparation_line_is_a_reveal_only_move_row(self):
+  # The -singleturn preparation is public: the wire adds one MOVE row for the actor with public_moves.PREPARATION and
+  # has_from (no PP charge, no selection, no last move); belief.ingest_event reveals it at the same line.
+  from gpu_engine import public_inputs,public_moves
+  names={side:self.catalog.species.names[side+1]for side in (0,1)};ids={side:f'p{side+1}a: '+names[side]for side in (0,1)}
+  wire,_=public_wire.project_lines(public_wire.WireState(),[f'|switch|{ids[side]}|{names[side]}, L80, M|100/100'for side in (0,1)]+['|turn|1'],**v4.wire_kwargs(self.catalog))
+  _,packets=public_wire.project_lines(wire,['|','|t:|1',f'|-singleturn|{ids[1]}|move: Focus Punch'],**v4.wire_kwargs(self.catalog))
+  rows=[e.words() for e in packets[-1].events if e.kind==public_inputs.Kind.MOVE]
+  self.assertEqual(len(rows),1);w=[int(x) for x in rows[0]]
+  self.assertEqual(w[4:12],[1,0,-1,-1,1,self.catalog.moves.ids['focuspunch'],public_moves.PREPARATION,1])
  def test_cold_import_orders(self):
   for names in [('gpu_engine.benchmark_retained_games','gpu_engine.engine_focus_punch_callbacks','gpu_engine.engine_full_v4_event_device'),('gpu_engine.engine_full_v4_event_device','gpu_engine.engine_focus_punch_callbacks','gpu_engine.benchmark_retained_games')]:
    r=subprocess.run([sys.executable,'-B','-c','import importlib;'+''.join('importlib.import_module('+repr(n)+');'for n in names)],env=dict(os.environ,PYTHONDONTWRITEBYTECODE='1'),capture_output=True,text=True,timeout=30);self.assertEqual(r.returncode,0,r.stderr)

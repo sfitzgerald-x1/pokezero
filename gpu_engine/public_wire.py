@@ -396,7 +396,7 @@ def project_line(state, line, *, species_catalog, source, moves, abilities, item
             source=source, phase=state.phase, baton_pass=side is not None and state.pending_baton[side],
             damage_metadata=damage_tables is not None,boost_metadata=context_tables is not None and context_tables.mudshot is not None)
         events.extend(projected.events)
-    if kind in CONTEXT_KINDS:
+    if kind in CONTEXT_KINDS or (annotation=='target' and public_context_protocol.focus_preparation(line)):
         projected = public_context_protocol.project_line(line, sequence=state.next_sequence + len(events),
             turn=state.turn, phase=state.phase, addresses=addresses, moves=moves, abilities=abilities)
         events.extend(projected.events)

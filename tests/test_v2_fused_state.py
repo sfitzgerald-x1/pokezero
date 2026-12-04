@@ -156,5 +156,135 @@ class FusedStateTests(unittest.TestCase):
             self.assertEqual(list(out.iterdir()), [receipt])
 
 
+
+def compact_run(root, rounds, contract, *, campaign=None, parent=None):
+    """A committed compact run with `rounds` rounds (the source of a branch)."""
+    root.mkdir(parents=True, exist_ok=True)
+    end = 0
+    reports = []
+    for index in range(rounds):
+        row = dict(iteration=index, snapshot=dict(iteration=index, checkpoint=f'artifacts/train-{index}.pt',
+                                                   checkpoint_sha256=f'{index + 1:064x}'),
+                   training=dict(steps=10 * (index + 1)), ranks=[dict(rows=100)])
+        if campaign is not None:
+            row['training']['campaign_schedule'] = campaign
+        reports.append(row)
+        end = state.append_round(root, end, row, dict(path=f'/out/artifacts/train-{index}.pt.encoding.json',
+                                                      sha256=f'{index:064x}'))
+    pointer = dict(row_order='file', declaration_sha256='d' * 64, lr_start=dict(scaling='sqrt', warmup_updates=2),
+                   distribution=contract, segment_job='source-job:1',
+                   round_ledger=dict(schema=state.SCHEMA, committed_bytes=end, completed_rounds=rounds,
+                                     initializer=dict(iteration=-1), latest_snapshot=reports[-1]['snapshot']))
+    if campaign is not None:
+        pointer['campaign_schedule'] = campaign
+    if parent is not None:
+        pointer['cooldown_parent'] = parent
+    (root / 'state.json').write_text(json.dumps(pointer))
+    return reports
+
+
+class BranchTests(unittest.TestCase):
+    """2026-12-01 R2 forks: a new output branched from a committed mid-run round of a live source run."""
+
+    contract = dict(schema='v2-fused-distributed.v1', world_size=4, declared=dict(recipe='R2x1', learner_dropout=0.))
+
+    def arm(self, **extra):
+        return dict(self.contract, declared=dict(self.contract['declared'], branch=dict(rounds=3), **extra))
+
+    def test_branch_copies_the_committed_prefix_and_never_writes_the_source(self):
+        with TemporaryDirectory() as directory:
+            source, out = Path(directory, 'source'), Path(directory, 'out')
+            parent = dict(snapshot=dict(iteration=99), origin=[1, 2, 3])
+            reports = compact_run(source, 5, self.contract, campaign=dict(hold=1), parent=parent)
+            # An uncommitted tail in the source is ignored.
+            state.append_round(source, (source / state.REPORTS).stat().st_size, dict(iteration=5), 'orphan')
+            before = {path.name: path.read_bytes() for path in source.iterdir()}
+            out.mkdir()
+            contract = self.arm(loss_override=dict(entropy_coefficient=0.00735, uniform_kl_coefficient=0.))
+            published = []
+            receipt = state.write_branch(out, source, 3, f'{3:064x}', contract=contract, parent_binding=parent,
+                                         segment_job='arm-job:1', publish_parent=lambda: published.append(True))
+            self.assertEqual(published, [True])
+            self.assertEqual({path.name: path.read_bytes() for path in source.iterdir()}, before)
+            self.assertEqual(receipt['rounds'], 3)
+            self.assertEqual(receipt['overrides'], dict(branch=dict(rounds=3), loss_override=dict(
+                entropy_coefficient=0.00735, uniform_kl_coefficient=0.)))
+            self.assertEqual(receipt['source_contract'], self.contract)
+            branched = state.read_state(out)
+            self.assertEqual(branched['reports'], [dict(r) for r in reports[:3]])
+            self.assertEqual(branched['snapshots'][-1], reports[2]['snapshot'])
+            self.assertEqual(branched['distribution'], contract)
+            self.assertEqual((branched['segment_job'], branched['cooldown_parent'], branched['campaign_schedule']),
+                             ('arm-job:1', parent, dict(hold=1)))
+            self.assertEqual(branched['checkpoint_encoding_receipts'][f'{3:064x}']['sha256'], f'{2:064x}')
+            prefix = (source / state.REPORTS).read_bytes()[:branched['round_ledger']['committed_bytes']]
+            self.assertEqual((out / state.REPORTS).read_bytes(), prefix)
+            # The output appends after the prefix like any committed run.
+            end = state.append_round(out, len(prefix), dict(iteration=3, snapshot=dict(iteration=3)), 'own')
+            self.assertGreater(end, len(prefix))
+            self.assertEqual(state.read_branch(out, source=source, rounds=3, checkpoint_sha256=f'{3:064x}',
+                                               contract=contract)['prefix_sha256'],
+                             hashlib.sha256(prefix).hexdigest())
+            self.assertEqual(state.branch_owner(receipt, out, 2), source.resolve())
+            self.assertEqual(state.branch_owner(receipt, out, 3), out)
+            self.assertEqual(state.branch_owner(None, out, 0), out)
+            with self.assertRaisesRegex(ValueError, 'branch arguments differ'):
+                state.read_branch(out, source=source, rounds=4, checkpoint_sha256=f'{4:064x}', contract=contract)
+            with self.assertRaisesRegex(ValueError, 'original --branch-from'):
+                state.read_branch(out)
+            with self.assertRaisesRegex(ValueError, 'already holds a committed pointer'):
+                state.write_branch(out, source, 3, f'{3:064x}', contract=contract, parent_binding=parent)
+
+    def test_branch_refuses_contract_checkpoint_or_round_changes(self):
+        with TemporaryDirectory() as directory:
+            source = Path(directory, 'source')
+            compact_run(source, 4, self.contract)
+
+            def attempt(name, rounds=2, sha=f'{2:064x}', contract=None, parent=None):
+                out = Path(directory, name); out.mkdir()
+                return state.write_branch(out, source, rounds, sha, contract=contract or self.arm(), parent_binding=parent)
+
+            with self.assertRaisesRegex(ValueError, 'beyond its declared overrides'):
+                attempt('a', contract=self.arm(learner_dropout=0.1))
+            with self.assertRaisesRegex(ValueError, 'beyond its declared overrides'):
+                attempt('b', contract=dict(self.arm(), global_batch_size=1024))
+            with self.assertRaisesRegex(ValueError, 'not the committed snapshot'):
+                attempt('c', sha=f'{3:064x}')
+            with self.assertRaisesRegex(ValueError, 'must be committed'):
+                attempt('d', rounds=5, sha=f'{5:064x}')
+            with self.assertRaisesRegex(ValueError, 'cooldown parent binding'):
+                attempt('e', parent=dict(snapshot=1))
+            for name in 'abcde':
+                self.assertEqual(list(Path(directory, name).iterdir()), [])
+            receipt = attempt('f', contract=self.arm(row_permutation=dict(seed=1)))
+            self.assertEqual(receipt['overrides']['row_permutation'], dict(seed=1))
+            self.assertNotIn('geometry', receipt['overrides'])
+            self.assertNotIn('campaign_schedule', json.loads(Path(directory, 'f', 'state.json').read_text()))
+            # 2026-12-02: a branch may run on another rank geometry (recorded) and with the item-2 options.
+            item2 = dict(cap_as_tie='CAPPED_IS_TIE_OUTCOME_0_ELIGIBLE', loop_telemetry='v1')
+            two = dict(self.arm(**item2), world_size=2, local_batch_size=1024)
+            receipt = attempt('g', contract=two)
+            self.assertEqual(receipt['overrides']['geometry'], dict(world_size=2, local_batch_size=1024))
+            self.assertEqual(receipt['overrides']['loop_telemetry'], item2['loop_telemetry'])
+            self.assertEqual(state.read_branch(Path(directory, 'g'), source=source, rounds=2,
+                                               checkpoint_sha256=f'{2:064x}', contract=two)['rounds'], 2)
+            with self.assertRaisesRegex(ValueError, 'branch arguments differ'):
+                state.read_branch(Path(directory, 'g'), source=source, rounds=2, checkpoint_sha256=f'{2:064x}',
+                                  contract=dict(two, world_size=1))
+            # 2026-12-03: a branch may warm-start the v5 calculator layer (recorded as an override).
+            v5 = self.arm(**item2, v5_calc=dict(version='pokezero.v5_calc_model.1', width=512))
+            receipt = attempt('h', contract=v5)
+            self.assertEqual(receipt['overrides']['v5_calc'], v5['declared']['v5_calc'])
+            self.assertEqual(state.read_branch(Path(directory, 'h'), source=source, rounds=2,
+                                               checkpoint_sha256=f'{2:064x}', contract=v5)['rounds'], 2)
+
+    def test_unbranched_committed_output_cannot_become_a_branch(self):
+        with TemporaryDirectory() as directory:
+            out = Path(directory)
+            (out / 'state.json').write_text('{}')
+            self.assertIsNone(state.read_branch(out))
+            with self.assertRaisesRegex(ValueError, 'cannot become a branch'):
+                state.read_branch(out, source=out, rounds=1, checkpoint_sha256='a' * 64, contract=self.arm())
+
 if __name__ == '__main__':
     unittest.main()

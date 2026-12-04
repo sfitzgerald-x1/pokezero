@@ -1,0 +1,121 @@
+{
+ "extra": {
+  "move": "firepunch"
+ },
+ "format_id": "gen3randombattle",
+ "generator": "scripts/set_posterior_law_battle.cjs",
+ "lines": [
+  "|t:|1796298135",
+  "|gametype|singles",
+  "|player|p1|p1||",
+  "|player|p2|p2||",
+  "|gen|3",
+  "|tier|[Gen 3] Custom Game",
+  "|rule|HP Percentage Mod: HP is shown in percentages",
+  "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+  "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
+  "|",
+  "|t:|1796298136",
+  "|teamsize|p1|1",
+  "|teamsize|p2|1",
+  "|start",
+  "|switch|p1a: Blissey|Blissey, F|672/672",
+  "|switch|p2a: Alakazam|Alakazam, L76, M|100/100",
+  "|turn|1",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Substitute\",\"id\":\"substitute\",\"pp\":16,\"maxpp\":16,\"target\":\"self\",\"disabled\":false},{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":64,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Blissey\",\"details\":\"Blissey, F\",\"condition\":\"672/672\",\"active\":true,\"stats\":{\"atk\":77,\"def\":77,\"spa\":207,\"spd\":327,\"spe\":167},\"moves\":[\"substitute\",\"splash\"],\"baseAbility\":\"naturalcure\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}",
+  "|",
+  "|t:|1796298136",
+  "|move|p2a: Alakazam|Fire Punch|p1a: Blissey",
+  "|-damage|p1a: Blissey|639/672",
+  "|move|p1a: Blissey|Substitute|p1a: Blissey",
+  "|-start|p1a: Blissey|Substitute",
+  "|-damage|p1a: Blissey|471/672",
+  "|",
+  "|upkeep",
+  "|turn|2",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Substitute\",\"id\":\"substitute\",\"pp\":15,\"maxpp\":16,\"target\":\"self\",\"disabled\":false},{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":64,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Blissey\",\"details\":\"Blissey, F\",\"condition\":\"471/672\",\"active\":true,\"stats\":{\"atk\":77,\"def\":77,\"spa\":207,\"spd\":327,\"spe\":167},\"moves\":[\"substitute\",\"splash\"],\"baseAbility\":\"naturalcure\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}",
+  "|",
+  "|t:|1796298136",
+  "|move|p2a: Alakazam|Fire Punch|p1a: Blissey",
+  "|-activate|p1a: Blissey|Substitute|[damage]",
+  "|move|p1a: Blissey|Splash|p1a: Blissey",
+  "|-nothing",
+  "|",
+  "|upkeep",
+  "|turn|3",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Substitute\",\"id\":\"substitute\",\"pp\":15,\"maxpp\":16,\"target\":\"self\",\"disabled\":false},{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":63,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Blissey\",\"details\":\"Blissey, F\",\"condition\":\"471/672\",\"active\":true,\"stats\":{\"atk\":77,\"def\":77,\"spa\":207,\"spd\":327,\"spe\":167},\"moves\":[\"substitute\",\"splash\"],\"baseAbility\":\"naturalcure\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}",
+  "|",
+  "|t:|1796298136",
+  "|move|p2a: Alakazam|Fire Punch|p1a: Blissey",
+  "|-crit|p1a: Blissey",
+  "|-activate|p1a: Blissey|Substitute|[damage]",
+  "|move|p1a: Blissey|Splash|p1a: Blissey",
+  "|-nothing",
+  "|",
+  "|upkeep",
+  "|turn|4",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Substitute\",\"id\":\"substitute\",\"pp\":15,\"maxpp\":16,\"target\":\"self\",\"disabled\":false},{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":62,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Blissey\",\"details\":\"Blissey, F\",\"condition\":\"471/672\",\"active\":true,\"stats\":{\"atk\":77,\"def\":77,\"spa\":207,\"spd\":327,\"spe\":167},\"moves\":[\"substitute\",\"splash\"],\"baseAbility\":\"naturalcure\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}"
+ ],
+ "lines_sha256": "c230574e59da826dc85a004f1040fc664b76f0130536d5be9e244189ac3b6450",
+ "name": "d7_fresh_substitute",
+ "note": "D7 fresh Substitute: their hit on our own unbroken fresh Substitute (0 < r < its HP).",
+ "owner": "p1",
+ "recipe": {
+  "format": "gen3customgame@@@sleepclausemod",
+  "owner": "p1",
+  "seed": [
+   1,
+   2,
+   3,
+   1
+  ],
+  "teams": [
+   [
+    {
+     "ability": "Natural Cure",
+     "item": "",
+     "level": 100,
+     "moves": [
+      "substitute",
+      "splash"
+     ],
+     "species": "Blissey"
+    }
+   ],
+   [
+    {
+     "ability": "Synchronize",
+     "item": "Leftovers",
+     "level": 76,
+     "moves": [
+      "calmmind",
+      "encore",
+      "firepunch",
+      "psychic"
+     ],
+     "species": "Alakazam"
+    }
+   ]
+  ],
+  "turns": [
+   [
+    "move substitute",
+    "move firepunch"
+   ],
+   [
+    "move splash",
+    "move firepunch"
+   ],
+   [
+    "move splash",
+    "move firepunch"
+   ]
+  ]
+ },
+ "schema": "pokezero.set_posterior_law.gate_r_battle.v1",
+ "source_hash": "f5a5265143d423af",
+ "truth": {
+  "key": "alakazam",
+  "variant": "alakazam-1-variant-1"
+ }
+}

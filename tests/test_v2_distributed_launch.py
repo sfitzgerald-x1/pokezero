@@ -57,6 +57,24 @@ class IdleGuardTests(unittest.TestCase):
                 self.assertEqual(evidence.stalled(now, started=0), now > 900)
         self.assertFalse(evidence.stalled(1200, started=400))
 
+    def test_startup_window_defers_the_guard_and_defaults_to_the_idle_window(self):
+        # 2026-12-02: a bounded cold-compile allowance (--s0-idle-guard-startup-seconds); default unchanged.
+        evidence = v2_distributed._IdleEvidence(100)
+        ranks = [(1, 20, (10, 0))]
+        for now in range(0, 3001, 15):
+            evidence.observe_gpu(now, True)
+            if now % 300 == 0:
+                evidence.observe_progress(now, (3, 20), ranks)
+                self.assertEqual(evidence.stalled(now, started=0), now > 900)
+                self.assertEqual(evidence.stalled(now, 0, 2700), now >= 2700)
+        with self.assertRaisesRegex(ValueError, 'startup-seconds'):
+            v2_distributed.main(['--ranks', '1', '--timeout-seconds', '100', '--s0-idle-guard-startup-seconds', '50',
+                                 '--out', '/tmp/unused', '--reference-run', 'unused'])
+        with self.assertRaisesRegex(ValueError, 'startup-seconds'):
+            v2_distributed.main(['--ranks', '1', '--timeout-seconds', '100', '--s0-idle-guard',
+                                 '--s0-idle-guard-startup-seconds', '100', '--out', '/tmp/unused',
+                                 '--reference-run', 'unused'])
+
     def test_activity_and_unknown_samples_reset_the_idle_window(self):
         cases = ('busy-gpu', 'missing-gpu', 'cpu', 'cache', 'log', 'pid', 'missing-progress', 'timing-gap')
         for interruption in cases:

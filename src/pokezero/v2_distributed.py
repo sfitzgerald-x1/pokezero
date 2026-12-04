@@ -41,8 +41,59 @@ class Layout:
     local_batch: int
 
 
-def canonical_layout(keys, batches, global_batch, world_size):
-    """Address rows by (block, frame, row-in-block, owner), never collection order."""
+_MIX_INCREMENT = 0x9E3779B97F4A7C15
+
+
+def _mix64(values):
+    """SplitMix64 finalizer on a uint64 array (wrapping arithmetic, platform independent)."""
+    values = values ^ (values >> np.uint64(30))
+    values = values * np.uint64(0xBF58476D1CE4E5B9)
+    values = values ^ (values >> np.uint64(27))
+    values = values * np.uint64(0x94D049BB133111EB)
+    return values ^ (values >> np.uint64(31))
+
+
+def row_permutation_keys(keys, seed, iteration):
+    """Seeded hash of (seed, round, stream, frame, owner) for every row: the global shuffle sort key.
+
+    A function of the row's global address only, so every rank (and any world size) derives the same order.
+    """
+    if (type(seed) is not int or type(iteration) is not int or not 0 <= seed < 2**63 or not 0 <= iteration < 2**63):
+        raise ValueError('nonnegative integer row permutation seed and round required')
+    keys = np.asarray(keys, dtype=np.int64)
+    with np.errstate(over='ignore'):
+        hashed = _mix64(np.full(len(keys), seed, dtype=np.uint64) + np.uint64(_MIX_INCREMENT))
+        for index, value in enumerate((np.full(len(keys), iteration, dtype=np.int64), keys[:, 0], keys[:, 1],
+                                       keys[:, 2]), start=1):
+            hashed = _mix64((hashed + np.uint64(_MIX_INCREMENT) * np.uint64(index)) ^ value.astype(np.uint64))
+    return hashed
+
+
+def layout_batch_stats(keys, layout):
+    """Rows, games and frames per global optimizer batch (descriptive; identical on every rank)."""
+    keys = np.asarray(keys, dtype=np.int64)
+    batch = layout.slots // layout.local_batch   # a rank-local slot // local batch is the global batch index
+    if len(keys) != len(batch):
+        raise ValueError('one layout slot per input row required')
+    count = len(layout.counts)
+    pairs = np.unique(np.stack([batch, keys[:, 0]], 1), axis=0)
+    games = np.bincount(pairs[:, 0], minlength=count)
+    frames = np.bincount(batch, weights=keys[:, 1].astype(np.float64), minlength=count) / np.maximum(
+        np.bincount(batch, minlength=count), 1)
+    return dict(batches=count, rows_min=int(min(layout.counts)), rows_last=int(layout.counts[-1]),
+                segments=len(layout.segments), games_min=int(games.min()), games_p10=float(np.percentile(games, 10)),
+                games_median=float(np.median(games)), games_mean=float(games.mean()), games_max=int(games.max()),
+                batches_under_300_games=int((games < 300).sum()), frame_mean_min=float(frames.min()),
+                frame_mean_max=float(frames.max()), frame_mean_sd=float(frames.std()))
+
+
+def canonical_layout(keys, batches, global_batch, world_size, permutation=None):
+    """Address rows by (block, frame, row-in-block, owner), never collection order.
+
+    ``permutation=(seed, round)`` (opt-in, 2026-12-01 SHUFFLE fork) instead orders ALL of the round's rows by
+    ``row_permutation_keys`` (ties broken by the global address): one segment, one short final batch, and every
+    global batch mixes games and game phases. Identical on every rank because the keys are global.
+    """
     if (type(global_batch) is not int or type(world_size) is not int or world_size < 1
             or global_batch <= 0 or global_batch % world_size):
         raise ValueError('global optimizer batch must divide exactly across ranks')
@@ -63,11 +114,18 @@ def canonical_layout(keys, batches, global_batch, world_size):
         raise ValueError('duplicate global training row')
     block = np.asarray([position[int(s)][0] for s in keys[:, 0]], np.int64)
     row = np.asarray([position[int(s)][1] for s in keys[:, 0]], np.int64)
-    order = np.lexsort((keys[:, 2], row, keys[:, 1], block))
+    if permutation is None:
+        order = np.lexsort((keys[:, 2], row, keys[:, 1], block))
+        groups = np.bincount(block, minlength=len(batches))
+    else:
+        seed, iteration = permutation
+        hashed = row_permutation_keys(keys, seed, iteration)
+        order = np.lexsort((keys[:, 2], keys[:, 1], keys[:, 0], hashed))
+        groups = (len(keys),)
     local = global_batch // world_size
     destinations = np.empty(len(keys), np.int64); slots = np.empty(len(keys), np.int64)
     counts = []; segments = []; offset = 0; step = 0
-    for n in np.bincount(block, minlength=len(batches)):
+    for n in groups:
         n = int(n)
         if not n:
             continue
@@ -92,12 +150,13 @@ def gather(value, runtime):
     return values
 
 
-def distribute_store(store, keys, batches, runtime):
+def distribute_store(store, keys, batches, runtime, *, permutation=None):
     """All-to-all real rows, then pad each rank's slice of each global batch.
 
     Only compact row addresses/statuses are replicated on the host. Feature
     tensors stay on the devices and are exchanged one column at a time. The
     input store is consumed to avoid holding two full copies after exchange.
+    ``permutation`` is passed to ``canonical_layout`` (None: production order).
     """
     torch = v2._torch()
     if runtime.v2_config.order != 'ordered' or not runtime.v2_config.distributed_rows:
@@ -114,7 +173,9 @@ def distribute_store(store, keys, batches, runtime):
         raise ValueError('all ranks must share row columns and namespace')
     lengths = [len(p['keys']) for p in parts]; offsets = np.cumsum([0, *lengths])
     all_keys = np.concatenate([p['keys'] for p in parts])
-    layout = canonical_layout(all_keys, batches, runtime.train_config.batch_size, runtime.world_size)
+    layout = canonical_layout(all_keys, batches, runtime.train_config.batch_size, runtime.world_size,
+                              permutation=permutation)
+    layout_stats = layout_batch_stats(all_keys, layout)
     start, end = offsets[runtime.rank:runtime.rank + 2]
     local_dest = layout.destinations[start:end]
     send_indices = np.argsort(local_dest, kind='stable')
@@ -158,6 +219,7 @@ def distribute_store(store, keys, batches, runtime):
         store_id=v2._sha(dict(original=store.store_id, keys=layout.digest, counts=layout.counts,
             global_batch=runtime.train_config.batch_size, world_size=runtime.world_size)))
     result.distributed_layout = layout
+    result.layout_stats = dict(layout_stats, permutation=None if permutation is None else list(permutation))
     return result
 
 

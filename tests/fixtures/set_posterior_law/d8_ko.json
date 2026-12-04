@@ -1,0 +1,88 @@
+{
+ "extra": {
+  "ko": true
+ },
+ "format_id": "gen3randombattle",
+ "generator": "scripts/set_posterior_law_battle.cjs",
+ "lines": [
+  "|t:|1796298341",
+  "|gametype|singles",
+  "|player|p1|p1||",
+  "|player|p2|p2||",
+  "|gen|3",
+  "|tier|[Gen 3] Custom Game",
+  "|rule|HP Percentage Mod: HP is shown in percentages",
+  "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+  "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
+  "|",
+  "|t:|1796298342",
+  "|teamsize|p1|1",
+  "|teamsize|p2|1",
+  "|start",
+  "|switch|p1a: Slaking|Slaking, M|462/462",
+  "|switch|p2a: Aggron|Aggron, L85, F|100/100",
+  "|turn|1",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Earthquake\",\"id\":\"earthquake\",\"pp\":16,\"maxpp\":16,\"target\":\"allAdjacent\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Slaking\",\"details\":\"Slaking, M\",\"condition\":\"462/462\",\"active\":true,\"stats\":{\"atk\":377,\"def\":257,\"spa\":247,\"spd\":187,\"spe\":257},\"moves\":[\"earthquake\"],\"baseAbility\":\"truant\",\"item\":\"choiceband\",\"pokeball\":\"pokeball\"}]}}",
+  "|",
+  "|t:|1796298342",
+  "|move|p1a: Slaking|Earthquake|p2a: Aggron",
+  "|-supereffective|p2a: Aggron",
+  "|-damage|p2a: Aggron|0 fnt",
+  "|faint|p2a: Aggron",
+  "|",
+  "|win|p1"
+ ],
+ "lines_sha256": "e73a4ba1d31cf807de48f2ef0ef12200428b8a4e2ebacbd661a458b9d67a260b",
+ "name": "d8_ko",
+ "note": "",
+ "owner": "p1",
+ "recipe": {
+  "format": "gen3customgame@@@sleepclausemod",
+  "owner": "p1",
+  "seed": [
+   1,
+   2,
+   3,
+   1
+  ],
+  "teams": [
+   [
+    {
+     "ability": "Truant",
+     "item": "Choice Band",
+     "level": 100,
+     "moves": [
+      "earthquake"
+     ],
+     "species": "Slaking"
+    }
+   ],
+   [
+    {
+     "ability": "Rock Head",
+     "item": "Choice Band",
+     "level": 85,
+     "moves": [
+      "doubleedge",
+      "earthquake",
+      "irontail",
+      "rockslide"
+     ],
+     "species": "Aggron"
+    }
+   ]
+  ],
+  "turns": [
+   [
+    "move earthquake",
+    "move doubleedge"
+   ]
+  ]
+ },
+ "schema": "pokezero.set_posterior_law.gate_r_battle.v1",
+ "source_hash": "f5a5265143d423af",
+ "truth": {
+  "key": "aggron",
+  "variant": "aggron-1-variant-1"
+ }
+}

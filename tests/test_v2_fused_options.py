@@ -235,3 +235,178 @@ class ResumeOptionsTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ForkOptionsTests(unittest.TestCase):
+    """2026-11-30 forks from main-100M: re-warmed LR, frozen opponent and learner dropout flags."""
+
+    def parse(self, *options):
+        return parse_args(['--reference-run', 'reference', '--out', 'output', '--lr-start', 'sqrt',
+                           '--lr-warmup-updates', '24000', '--campaign-anneal', *options])
+
+    def test_fork_flags_go_together_on_a_cooldown_child(self):
+        child = ('--cooldown-child', 'parent', '--cooldown-parent-sha256', 'a' * 64)
+        args = self.parse(*child, '--fork-lr', '3.54e-5', '--fork-hold-games', '9000000', '--fork-final-lr', '3.45e-6',
+                          '--frozen-opponent', '--learner-dropout', '0')
+        self.assertEqual((args.fork_lr, args.fork_hold_games, args.fork_final_lr, args.frozen_opponent,
+                          args.learner_dropout), (3.54e-5, 9_000_000, 3.45e-6, True, 0.))
+        defaults = self.parse(*child)
+        self.assertEqual((defaults.fork_lr, defaults.frozen_opponent, defaults.learner_dropout), (None, False, None))
+        for options in (('--fork-lr', '1e-5'),
+                        (*child, '--fork-lr', '1e-5', '--fork-hold-games', '10'),
+                        (*child, '--fork-lr', '0', '--fork-hold-games', '10', '--fork-final-lr', '1e-6'),
+                        ('--frozen-opponent',),
+                        ('--learner-dropout', '1'),
+                        ('--learner-dropout', '-0.1')):
+            with self.subTest(options=options), self.assertRaises(SystemExit):
+                self.parse(*options)
+        self.assertEqual(self.parse('--learner-dropout', '0').learner_dropout, 0.)
+
+
+class BranchOptionsTests(unittest.TestCase):
+    """2026-12-01 R2 forks: branch, learner-only loss override and row permutation options."""
+
+    def parse(self, *options):
+        return parse_args(['--declaration', 'declaration.json', '--reference-run', 'reference', '--out', 'output',
+                           *options])
+
+    def test_branch_flags_go_together(self):
+        branch = ('--branch-from', 'source', '--branch-round', '1750', '--branch-checkpoint-sha256', 'f' * 64)
+        args = self.parse(*branch, '--require-resume')
+        self.assertEqual((args.branch_from, args.branch_round, args.branch_checkpoint_sha256),
+                         ('source', 1750, 'f' * 64))
+        defaults = self.parse()
+        self.assertEqual((defaults.branch_from, defaults.loss_override, defaults.row_permutation_seed), (None, {}, None))
+        for options in (branch[:2], branch[:4], (*branch[:4], '--branch-checkpoint-sha256', 'xyz'),
+                        ('--branch-from', 'source', '--branch-round', '0', '--branch-checkpoint-sha256', 'f' * 64)):
+            with self.subTest(options=options), self.assertRaises(SystemExit):
+                self.parse(*options)
+        with self.assertRaises(SystemExit):
+            parse_args(['--config', 'c.json', '--reference-run', 'r', '--out', 'o', *branch])
+
+    def test_loss_override_names_known_coefficients_once(self):
+        args = self.parse('--loss-override', 'uniform_kl_coefficient=0', '--loss-override', 'entropy_coefficient=0.00735')
+        self.assertEqual(args.loss_override, dict(entropy_coefficient=0.00735, uniform_kl_coefficient=0.))
+        self.assertEqual(list(args.loss_override), ['entropy_coefficient', 'uniform_kl_coefficient'])
+        for options in (('--loss-override', 'value_weight=1'), ('--loss-override', 'entropy_coefficient=-1'),
+                        ('--loss-override', 'entropy_coefficient=nan'), ('--loss-override', 'entropy_coefficient=x'),
+                        ('--loss-override', 'entropy_coefficient=1', '--loss-override', 'entropy_coefficient=2')):
+            with self.subTest(options=options), self.assertRaises(SystemExit):
+                self.parse(*options)
+
+    def test_row_permutation_seed(self):
+        self.assertEqual(self.parse('--row-permutation-seed', '1').row_permutation_seed, 1)
+        with self.assertRaises(SystemExit):
+            self.parse('--row-permutation-seed', '-1')
+
+    def test_override_reaches_the_runtime_loss_without_touching_the_plan_check(self):
+        from pokezero.v5_loss import V5LossConfig
+        declared = V5LossConfig(arm='B', entropy_coefficient=0.0147, uniform_kl_coefficient=0.01)
+        changed = v2_fused.replace(declared, entropy_coefficient=0.00735, uniform_kl_coefficient=0.)
+        self.assertEqual((changed.entropy_coefficient, changed.uniform_kl_coefficient, changed.value_weight),
+                         (0.00735, 0., declared.value_weight))
+
+class BehaviorCountTests(unittest.TestCase):
+    def test_counts_sampled_contested_rows_by_band_and_sum_over_ranks(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest('torch required')
+        tensors = dict(action_probabilities=torch.tensor([0.005, 0.015, 0.03, 0.5, 1.0, 0.01], dtype=torch.float64),
+                       training_weights=torch.tensor([1., 1., 1., 1., 1., 0.]),
+                       ppo_advantage_mask=torch.tensor([True, True, True, True, True, True]),
+                       legal_action_mask=torch.tensor([[1, 1], [1, 1], [1, 1], [1, 1], [1, 0], [1, 1]], dtype=torch.bool))
+        counts = v2_fused.behavior_counts(tensors)
+        self.assertEqual({k: v for k, v in counts.items() if k != 'contested_neg_log_p_sum'},
+                         {'trainable': 5, 'sampled': 5, 'contested': 4, 'contested_p_lt_0.01': 1,
+                          'contested_p_lt_0.02': 2, 'contested_p_lt_0.05': 3})
+        import math
+        self.assertAlmostEqual(counts['contested_neg_log_p_sum'],
+                               -(math.log(0.005) + math.log(0.015) + math.log(0.03) + math.log(0.5)), places=9)
+        from gpu_engine.v2_distributed import Distribution
+        distribution = Distribution(0, 1, None)
+        distribution.games_by_round = [4]
+        rank = dict(snapshot=dict(iteration=0), training=dict(steps=1, rows=1), games=4, rows=6, iteration=0,
+                    dispositions={}, opponents={}, iteration_seconds=1., steady_seconds=1., phase_seconds={},
+                    audit=[], games_matching_reference=None, behavior=counts, layout=dict(batches=1))
+        combined = distribution.reduce_report(rank)
+        self.assertEqual(combined['behavior'], counts)
+        self.assertEqual(combined['layout'], dict(batches=1))
+
+class ChainedForkTests(unittest.TestCase):
+    """2026-11-30 continuation of a completed re-warmed fork (dropout-off main line from FIX at 110M)."""
+
+    def test_chained_parent_resolves_fork_final_checkpoint_with_global_history(self):
+        from pokezero.v2_campaign_schedule import CampaignSchedule, CheckpointAnchor, Cooldown
+
+        policy = dict(scaling='sqrt', warmup_updates=8000)
+        model = 'c' * 64
+        with TemporaryDirectory() as directory:
+            ancestor_root, fork_root = Path(directory, 'ancestor'), Path(directory, 'fork')
+            ancestor_root.mkdir(); fork_root.mkdir()
+            main = [v5_run.Snapshot(i, f'ckpt-{i}', f'{i + 2:064x}', f'actor-{i}', f'{i + 9000:064x}', model)
+                    for i in range(-1, 5000)]
+            main_reports = [dict(iteration=i, training=dict(steps=240 * (i + 1), rows=980 * (i + 1),
+                                 lr_start=dict(declared_window=dict(end_game=20_000 * (i + 1))),
+                                 campaign_schedule=asdict(CampaignSchedule()))) for i in range(5000)]
+            (ancestor_root / 'state.json').write_text(v5_run._json(dict(
+                snapshots=[asdict(s) for s in main], lr_start=policy, row_order='file', reports=main_reports)))
+            ancestor = v2_fused.cooldown_parent(ancestor_root, main[-1].checkpoint_sha256, model, policy, 10_000_000)
+            binding = dict(snapshot=asdict(ancestor['snapshot']), origin=list(ancestor['origin']),
+                           history_sha256=v5_run._sha(ancestor['history']))
+            steps, rows = ancestor['origin'][:2]
+            fork_campaign = CampaignSchedule((50_000_000, 75_000_000), Cooldown(
+                CheckpointAnchor(main[-1].checkpoint_sha256, 100_000_000, steps, 1e-6), 110_000_000,
+                hold_rate=3.54e-5, hold_end_game=108_000_000, final_rate=3.45e-6), final_cooldown=None)
+            own = [v5_run.Snapshot(i, f'artifacts/train-{i}', f'{i + 20000:064x}', f'artifacts/actor-{i}',
+                                   f'{i + 30000:064x}', model) for i in range(500)]
+            fork_reports = [dict(iteration=i, training=dict(
+                steps=steps + 10 * (i + 1), rows=rows + 50 * (i + 1),
+                lr_start=dict(declared_window=dict(end_game=100_000_000 + 20_000 * (i + 1))),
+                campaign_schedule=asdict(fork_campaign))) for i in range(500)]
+            fork_state = dict(snapshots=[asdict(v2_fused.replace(main[-1], iteration=-1)), *map(asdict, own)],
+                              lr_start=policy, row_order='file', reports=fork_reports, cooldown_parent=binding,
+                              campaign_schedule=asdict(fork_campaign))
+            state_path = fork_root / 'state.json'
+            state_path.write_text(v5_run._json(fork_state))
+            final = own[-1]
+
+            def resolve(snapshot=final, games=40_000_000, ancestor_root=ancestor_root):
+                return v2_fused.cooldown_parent(fork_root, snapshot.checkpoint_sha256, model, policy, games,
+                                                ancestor_root=ancestor_root)
+
+            chained = resolve()
+            self.assertEqual(chained['snapshot'], v2_fused.replace(final, iteration=5499))
+            self.assertEqual(chained['origin'], (steps + 5000, rows + 25000, 110_000_000))
+            self.assertEqual(chained['campaign'], fork_campaign)
+            self.assertEqual(chained['ancestor'], binding)
+            history = chained['history']
+            self.assertEqual(len(history), len(ancestor['history']) + 1 + 499)
+            self.assertEqual([item.iteration for item in history[-501:-498]], [4998, 4999, 5000])
+            self.assertEqual(history[-1], v2_fused.replace(own[-2], iteration=5498))
+            self.assertEqual(chained['roots'][main[-1].archive_sha256], ancestor_root.resolve())
+            self.assertEqual(chained['roots'][main[100].archive_sha256], ancestor_root.resolve())
+            self.assertEqual(chained['roots'][own[0].archive_sha256], fork_root.resolve())
+            self.assertEqual(chained['roots'][final.archive_sha256], fork_root.resolve())
+            with self.assertRaisesRegex(ValueError, 'needs its --fork-ancestor'):
+                resolve(ancestor_root=None)
+            with self.assertRaisesRegex(ValueError, 'final checkpoint of its completed fork'):
+                resolve(snapshot=own[-2])
+            with self.assertRaisesRegex(ValueError, 'cooldown duration differs'):
+                resolve(games=10_000_000)
+            with self.assertRaisesRegex(ValueError, 'applies only to a parent that is itself a fork'):
+                v2_fused.cooldown_parent(ancestor_root, main[-1].checkpoint_sha256, model, policy, 10_000_000,
+                                         ancestor_root=fork_root)
+            fork_state['cooldown_parent'] = dict(binding, history_sha256='0' * 64)
+            state_path.write_text(v5_run._json(fork_state))
+            with self.assertRaisesRegex(ValueError, 'does not reproduce the parent fork binding'):
+                resolve()
+
+    def test_fork_ancestor_needs_a_cooldown_child(self):
+        base = ['--reference-run', 'reference', '--out', 'output', '--lr-start', 'sqrt', '--lr-warmup-updates',
+                '24000', '--campaign-anneal']
+        with self.assertRaises(SystemExit):
+            parse_args([*base, '--fork-ancestor', 'ancestor'])
+        args = parse_args([*base, '--cooldown-child', 'parent', '--cooldown-parent-sha256', 'a' * 64,
+                           '--fork-ancestor', 'ancestor'])
+        self.assertEqual(args.fork_ancestor, 'ancestor')

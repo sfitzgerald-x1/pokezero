@@ -699,8 +699,12 @@ def main(argv=None):
     parser.add_argument('--set-posterior', action='store_true',
                         help='device mode with set_posterior_narrowing\'s producer on: the pins against set_posterior '
                         '(gpu_engine/effect_probe_set_posterior.py)')
+    parser.add_argument('--set-posterior-law', type=int, choices=(2, 3), default=None,
+                        help='device mode with the shared set-posterior law declared on the belief tables '
+                        '(engine_device_belief.enable_law): the law\'s device fixes are traced')
     args = parser.parse_args(argv)
     if args.set_posterior and not args.device:parser.error('--set-posterior is a device mode')
+    if args.set_posterior_law and not args.device:parser.error('--set-posterior-law is a device mode')
     out = Path(args.out)
     if out.exists():raise FileExistsError(f'{out} exists')
     scenarios = [load_scenario(p) for p in args.scenarios]
@@ -712,13 +716,17 @@ def main(argv=None):
     if args.device:
         device = Device.for_scenarios(scenarios, showdown, args.showdown_root, metadata, args.lanes,
                                       set_posterior=args.set_posterior)
+        if args.set_posterior_law:
+            from gpu_engine import engine_device_belief
+            device.belief_tables = engine_device_belief.enable_law(device.belief_tables, args.set_posterior_law)
         engine.enable_device(device.belief_tables, LOW_OPTIMIZATION if args.device_low_optimization else None,
                              eager=args.device_eager)
     out.mkdir(parents=True)
     source = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
     dirty = subprocess.run(['git', '-C', str(ROOT), 'status', '--porcelain', '--', 'gpu_engine', 'src'], capture_output=True, text=True).stdout
     summary = dict(schema=RESULT_SCHEMA + '.summary', source_commit=source, source_dirty=bool(dirty.strip()), pool_sha256=pool_sha,
-        showdown_root=str(args.showdown_root), scenarios={}, **({'set_posterior': True} if args.set_posterior else {}))
+        showdown_root=str(args.showdown_root), scenarios={}, **({'set_posterior': True} if args.set_posterior else {}),
+        **({'set_posterior_law': args.set_posterior_law} if args.set_posterior_law else {}))
     try:
         for path, scenario in zip(args.scenarios, scenarios):
             result = run_scenario(scenario, engine, showdown, metadata, device=device)

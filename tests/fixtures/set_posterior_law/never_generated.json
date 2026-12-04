@@ -1,0 +1,139 @@
+{
+ "extra": {
+  "moves": [
+   "firepunch",
+   "psychic",
+   "recover",
+   "thunderpunch"
+  ]
+ },
+ "format_id": "gen3randombattle",
+ "generator": "scripts/set_posterior_law_battle.cjs",
+ "lines": [
+  "|t:|1796298135",
+  "|gametype|singles",
+  "|player|p1|p1||",
+  "|player|p2|p2||",
+  "|gen|3",
+  "|tier|[Gen 3] Custom Game",
+  "|rule|HP Percentage Mod: HP is shown in percentages",
+  "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+  "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
+  "|",
+  "|t:|1796298136",
+  "|teamsize|p1|1",
+  "|teamsize|p2|1",
+  "|start",
+  "|switch|p1a: Blissey|Blissey, F|672/672",
+  "|switch|p2a: Alakazam|Alakazam, L76, M|100/100",
+  "|turn|1",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":64,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Blissey\",\"details\":\"Blissey, F\",\"condition\":\"672/672\",\"active\":true,\"stats\":{\"atk\":77,\"def\":77,\"spa\":207,\"spd\":327,\"spe\":167},\"moves\":[\"splash\"],\"baseAbility\":\"naturalcure\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}",
+  "|",
+  "|t:|1796298136",
+  "|move|p2a: Alakazam|Fire Punch|p1a: Blissey",
+  "|-damage|p1a: Blissey|639/672",
+  "|move|p1a: Blissey|Splash|p1a: Blissey",
+  "|-nothing",
+  "|",
+  "|upkeep",
+  "|turn|2",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":63,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Blissey\",\"details\":\"Blissey, F\",\"condition\":\"639/672\",\"active\":true,\"stats\":{\"atk\":77,\"def\":77,\"spa\":207,\"spd\":327,\"spe\":167},\"moves\":[\"splash\"],\"baseAbility\":\"naturalcure\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}",
+  "|",
+  "|t:|1796298136",
+  "|move|p2a: Alakazam|Psychic|p1a: Blissey",
+  "|-damage|p1a: Blissey|579/672",
+  "|move|p1a: Blissey|Splash|p1a: Blissey",
+  "|-nothing",
+  "|",
+  "|upkeep",
+  "|turn|3",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":62,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Blissey\",\"details\":\"Blissey, F\",\"condition\":\"579/672\",\"active\":true,\"stats\":{\"atk\":77,\"def\":77,\"spa\":207,\"spd\":327,\"spe\":167},\"moves\":[\"splash\"],\"baseAbility\":\"naturalcure\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}",
+  "|",
+  "|t:|1796298136",
+  "|move|p2a: Alakazam|Recover||[still]",
+  "|-fail|p2a: Alakazam|heal",
+  "|debug|move failed because it did nothing",
+  "|move|p1a: Blissey|Splash|p1a: Blissey",
+  "|-nothing",
+  "|",
+  "|upkeep",
+  "|turn|4",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":61,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Blissey\",\"details\":\"Blissey, F\",\"condition\":\"579/672\",\"active\":true,\"stats\":{\"atk\":77,\"def\":77,\"spa\":207,\"spd\":327,\"spe\":167},\"moves\":[\"splash\"],\"baseAbility\":\"naturalcure\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}",
+  "|",
+  "|t:|1796298136",
+  "|move|p2a: Alakazam|Thunder Punch|p1a: Blissey",
+  "|-damage|p1a: Blissey|547/672",
+  "|-status|p1a: Blissey|par",
+  "|move|p1a: Blissey|Splash|p1a: Blissey",
+  "|-nothing",
+  "|",
+  "|upkeep",
+  "|turn|5",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":60,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Blissey\",\"details\":\"Blissey, F\",\"condition\":\"547/672 par\",\"active\":true,\"stats\":{\"atk\":77,\"def\":77,\"spa\":207,\"spd\":327,\"spe\":167},\"moves\":[\"splash\"],\"baseAbility\":\"naturalcure\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}"
+ ],
+ "lines_sha256": "2adefd0cb850a12e7273b193d598b760ba7182df038d353fd9fed0c62fd5397e",
+ "name": "never_generated",
+ "note": "Fallback 3: the opponent plays a never-generated source variant whose moves exclude every generated one.",
+ "owner": "p1",
+ "recipe": {
+  "format": "gen3customgame@@@sleepclausemod",
+  "owner": "p1",
+  "seed": [
+   1,
+   2,
+   3,
+   1
+  ],
+  "teams": [
+   [
+    {
+     "ability": "Natural Cure",
+     "item": "",
+     "level": 100,
+     "moves": [
+      "splash"
+     ],
+     "species": "Blissey"
+    }
+   ],
+   [
+    {
+     "ability": "Synchronize",
+     "item": "Leftovers",
+     "level": 76,
+     "moves": [
+      "firepunch",
+      "psychic",
+      "recover",
+      "thunderpunch"
+     ],
+     "species": "Alakazam"
+    }
+   ]
+  ],
+  "turns": [
+   [
+    "move splash",
+    "move firepunch"
+   ],
+   [
+    "move splash",
+    "move psychic"
+   ],
+   [
+    "move splash",
+    "move recover"
+   ],
+   [
+    "move splash",
+    "move thunderpunch"
+   ]
+  ]
+ },
+ "schema": "pokezero.set_posterior_law.gate_r_battle.v1",
+ "source_hash": "f5a5265143d423af",
+ "truth": {
+  "key": "alakazam",
+  "variant": "alakazam-1-variant-14"
+ }
+}

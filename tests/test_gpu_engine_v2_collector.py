@@ -364,4 +364,147 @@ def roster_games(blocks):
     return sum(len(b.streams) for _, b, _ in blocks)
 
 
+def calc_stub(params, inputs, config, *, ops=None):
+    """Row-local stand-in for the damage-calculator features (a float16 group and an index tree)."""
+    x = inputs['numeric_features'][:, 0, 0, :4]
+    c = inputs['categorical_ids'][:, 0, 0, 0]
+    return {'theirs': (x * 0.37 + c[:, None]).astype(j.float16), 'index': {'cell': (c * 3 + 1).astype(j.int32)}}
+
+
+def forward_calc(params, inputs, config, *, compute_dtype, calc_features=None):
+    out = forward(params, inputs, config, compute_dtype=compute_dtype)
+    f = calc_features['theirs'].astype(j.float32).sum(-1) + calc_features['index']['cell'].astype(j.float32)
+    bonus = ((j.floor(f)[:, None] + 3 * j.arange(9, dtype=j.float32)[None, :]) % 5) / 4     # action-dependent
+    return out._replace(policy_logits=out.policy_logits + bonus, value=j.clip(out.value + (f % 3) / 64, -.95, .95))
+
+
+class SkipDeadActorsTests(unittest.TestCase):
+    """Tail layouts skip the forward of an actor whose lanes have all finished: rows, live lane-steps and game records
+    are bitwise the run that computes every actor (with and without the calculator layer)."""
+
+    def test_skipping_dead_actors_keeps_every_row_and_live_frame(self):
+        import torch
+        opponents = (0, 1, 2, 0, 1, 1, 0, 2, 0)
+        blocks, labels, config, bindings = declaration(opponents)
+        for calc in (False, True):
+            runs = {}
+            with seams():
+                stack = [patch.object(v5_model, 'calc_features', calc_stub), patch.object(v5_model, 'forward', forward_calc)] if calc else []
+                for p_ in stack:
+                    p_.start()
+                try:
+                    for skip in (False, True):
+                        runs[skip] = run_v2(blocks, labels, config, lanes=10, emit_frames=True, shrink_factor=2,
+                                            min_lanes=1, skip_dead_actors=skip, calc_gate=2 if calc else None)
+                finally:
+                    for p_ in stack:
+                        p_.stop()
+            (_, collector, base, base_store), (_, _, got, got_store) = runs[False], runs[True]
+            self.assertTrue(base.stats['compactions'], 'tail layouts exercised')
+            self.assertGreater(len(collector.levels[-1].forward), 1, 'several actors in the tail')
+            np.testing.assert_array_equal(got_store.keys(), base_store.keys())
+            want, have = base_store.to_torch(), got_store.to_torch()
+            for name, value in want.items():
+                if isinstance(value, torch.Tensor):
+                    self.assertTrue(torch.equal(have[name], value), f'calc={calc} {name}')
+                else:
+                    self.assertEqual(have[name], value)
+            want_frames = live_frames([f for f, _ in base.frames], v2_frames=True)
+            got_frames = live_frames([f for f, _ in got.frames], v2_frames=True)
+            self.assertEqual(set(got_frames), set(want_frames))
+            for key, fields in want_frames.items():
+                for name, value in fields.items():
+                    np.testing.assert_array_equal(got_frames[key][name], value, err_msg=f'calc={calc} {key} {name}')
+            records = v2.game_records(got), v2.game_records(base)
+            for name in ('status', 'terminal_frame', 'winner'):
+                np.testing.assert_array_equal(records[0][name], records[1][name])
+
+
+class SkipDiagnosticsTests(unittest.TestCase):
+    def test_counters_show_no_served_row_skipped_and_running_actors_agree(self):
+        opponents = (0, 1, 2, 0, 1, 1, 0, 2, 0)
+        blocks, labels, config, bindings = declaration(opponents)
+        with seams():
+            _, _, result, _ = run_v2(blocks, labels, config, lanes=10, shrink_factor=2, min_lanes=1,
+                                     skip_dead_actors=True, skip_diagnostics=True)
+            _, _, plain, _ = run_v2(blocks, labels, config, lanes=10, shrink_factor=2, min_lanes=1)
+        stats = result.stats['skip_stats']
+        self.assertIsNone(plain.stats['skip_stats'])
+        self.assertEqual(result.stats['not_ended'], 0)
+        self.assertEqual(plain.stats['not_ended'], 0)
+        self.assertGreater(stats['forwards'], stats['skipped_forwards'])
+        self.assertGreater(stats['skipped_forwards'], 0, 'the tail skipped some finished actors')
+        self.assertEqual((stats['skipped_live_rows'], stats['skipped_requested_rows']), (0, 0))
+        self.assertGreater(stats['greedy_total'], 0)
+        self.assertEqual(stats['greedy_agree'], stats['greedy_total'])
+        self.assertEqual(stats['max_ulp'], 0.0)
+        with self.assertRaises(ValueError):
+            v2.RefillCollector(None, None, config, labels, None, lanes=4, skip_diagnostics=True)
+
+
+class LiveLaneCalcGateTests(unittest.TestCase):
+    """Live-lane gating of the calculator features (PREREG-M-I, 2026-12-03 training path): only live lanes' rows are
+    computed, in calls of a static row budget per level; rows and every live lane-step are bitwise the ungated run."""
+
+    def test_gated_features_are_the_full_features_on_wanted_rows(self):
+        n = 11
+        inputs = {'numeric_features': jax.random.normal(jax.random.PRNGKey(3), (n, 1, 29, 132)),
+                  'categorical_ids': jax.random.randint(jax.random.PRNGKey(4), (n, 1, 29, 41), 0, 50)}
+        with patch.object(v5_model, 'calc_features', calc_stub):
+            full = calc_stub(None, inputs, None)
+            for wanted in (np.zeros(n, bool), np.ones(n, bool), np.arange(n) % 3 == 1, np.arange(n) >= 9):
+                for cap, full_above in ((1, None), (2, None), (4, None), (11, None), (16, None), (4, 8), (2, 4), (4, 0)):
+                    got = jax.jit(lambda x, w, cap=cap, f=full_above: v2.gated_calc_features(
+                        None, x, None, w, cap, full_above=f))(inputs, wanted)
+                    for k, want in (('theirs', full['theirs']), ('cell', full['index']['cell'])):
+                        value = got['theirs'] if k == 'theirs' else got['index']['cell']
+                        expected = np.where(wanted.reshape((n,) + (1,) * (want.ndim - 1)), np.asarray(want), 0)
+                        np.testing.assert_array_equal(np.asarray(value), expected, err_msg=f'{k} cap {cap}')
+        with patch.object(v5_model, 'calc_features', lambda *a, **k: None):
+            self.assertIsNone(v2.gated_calc_features(None, inputs, None, j.ones(n, bool), 4))
+        self.assertEqual([v2.calc_rows_cap(4096, g) for g in (None, 1, 4, 8, 3)], [None, None, 1024, 512, 1366])
+        self.assertEqual([v2.calc_full_above(4096, g) for g in (None, 1, 4, 2)], [None, None, 3072, 2048])
+        with self.assertRaises(ValueError):
+            v2.calc_rows_cap(8, 0)
+
+    def test_gated_collection_rows_and_live_frames_are_the_ungated_run(self):
+        blocks, labels, config, bindings = declaration()
+        runs = {}
+        with seams(), patch.object(v5_model, 'calc_features', calc_stub), patch.object(v5_model, 'forward', forward_calc):
+            for gate in (None, 2, 4):
+                runs[gate] = run_v2(blocks, labels, config, lanes=3, emit_frames=True, shrink_factor=2, min_lanes=1,
+                                    calc_gate=gate)
+        with seams():
+            _, _, _, plain = run_v2(blocks, labels, config, lanes=3, shrink_factor=2, min_lanes=1)
+        _, collector, base, base_store = runs[None]
+        self.assertTrue(base.stats['compactions'], 'tail shrink exercised')
+        self.assertEqual(base.stats['calc_calls'], base.stats['ticks'])          # ungated: one call per tick
+        self.assertEqual(base.stats['calc_overflow'], 0)                        # the stand-in has no A3 sites
+        for gate in (2, 4):     # at most gate - 1 calls per tick (else one full call), fewer once lanes die
+            self.assertLessEqual(runs[gate][2].stats['calc_calls'], (gate - 1) * runs[gate][2].stats['ticks'])
+        self.assertLess(base.stats['occupancy'], 1.0, 'dead lanes exercised')
+        want_rows = base_store.to_torch()
+        import torch
+        self.assertTrue(any(v.shape != want_rows[k].shape or not torch.equal(want_rows[k], v)
+                            for k, v in plain.to_torch().items() if isinstance(v, torch.Tensor) and k in want_rows),
+                        'the stand-in features change the rows')
+        want_frames = live_frames([f for f, _ in base.frames], v2_frames=True)
+        for gate in (2, 4):
+            _, _, result, store = runs[gate]
+            np.testing.assert_array_equal(store.keys(), base_store.keys())
+            got_rows = store.to_torch()
+            self.assertEqual(set(got_rows), set(want_rows))
+            for name, value in want_rows.items():
+                if isinstance(value, torch.Tensor):
+                    self.assertEqual((got_rows[name].dtype, tuple(got_rows[name].shape)), (value.dtype, tuple(value.shape)))
+                    self.assertTrue(torch.equal(got_rows[name], value), f'{gate} {name}')
+                else:
+                    self.assertEqual(got_rows[name], value)
+            got_frames = live_frames([f for f, _ in result.frames], v2_frames=True)
+            self.assertEqual(set(got_frames), set(want_frames))
+            for key, fields in want_frames.items():
+                for name, value in fields.items():
+                    np.testing.assert_array_equal(got_frames[key][name], value, err_msg=f'{gate} {key} {name}')
+
+
 if __name__ == '__main__':unittest.main()

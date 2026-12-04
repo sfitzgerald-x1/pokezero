@@ -443,6 +443,8 @@ def _feature_masks_payload(feature_masks) -> dict | None:
         for key in ("self_moves", "set_posterior_narrowing"):
             if payload.get(key) is False:
                 del payload[key]
+        if payload.get("set_posterior_law", None) is None:
+            payload.pop("set_posterior_law", None)
         # Wire-format compat: the serialized key stays "stats_block" (frozen in existing
         # checkpoint cache metadata + the golden corpus) even though the attribute was
         # renamed to opponent_tendency_stats_block. Remap on the way out until the corpus

@@ -9,11 +9,11 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import threading
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
 from .belief import CandidateSetSummary
+from .node_json import run_node_json
 from .paths import portable_path
 
 
@@ -1122,23 +1122,14 @@ for (const species of dex.species.all()) {
 }
 console.log(JSON.stringify(out));
 """
-    try:
-        result = subprocess.run(
-            ["node", "-e", script, str(root)],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return {}, {}
-    payload = json.loads(result.stdout)
-    moves = payload.get("moves") if isinstance(payload, Mapping) else {}
-    species = payload.get("species") if isinstance(payload, Mapping) else {}
-    return (
-        moves if isinstance(moves, dict) else {},
-        species if isinstance(species, dict) else {},
-    )
+    # The resolved metadata enters the source hash every artifact binds: a timeout or crash must raise, never
+    # substitute empty metadata (which silently changed the hash on cold shared-filesystem reads).
+    payload = run_node_json(script, str(root), what=f"Gen 3 Showdown metadata from {root}")
+    moves = payload.get("moves") if isinstance(payload, Mapping) else None
+    species = payload.get("species") if isinstance(payload, Mapping) else None
+    if not isinstance(moves, dict) or not isinstance(species, dict) or not moves or not species:
+        raise ValueError(f"Showdown metadata from {root} is missing moves or species")
+    return moves, species
 
 
 def _audit_source_paths(root: Path, primary_paths: Iterable[Path]) -> tuple[Path, ...]:

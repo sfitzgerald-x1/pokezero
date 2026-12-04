@@ -12,7 +12,7 @@ from pokezero.belief import _confirmed_ability_from_event, _trace_copy_source, _
 from pokezero.showdown import _public_event_from_line, _slot_from_ident
 
 from .public_inputs import PublicEvent, Kind, Phase
-from .public_moves import lexical_move_tags
+from .public_moves import PREPARATION, lexical_move_tags
 
 
 @dataclass(frozen=True)
@@ -70,6 +70,13 @@ class ContextProjection:
     full_line_consumers_complete: bool = False
 
 
+def focus_preparation(line):
+    """The exact Gen 3 `|-singleturn|pXa: NAME|move: Focus Punch` preparation line (public_annotations' 'target')."""
+    parts=line.split("|") if isinstance(line,str) else ()
+    return (len(parts)==4 and parts[:2]==["","-singleturn"] and parts[3]=="move: Focus Punch"
+            and _slot_from_ident(parts[2]) in ("p1","p2"))
+
+
 def project_line(line, *, sequence, turn, phase=Phase.ACTION, addresses, moves, abilities):
     """Decode one supported line without discarding tags or raw provenance.
 
@@ -96,6 +103,12 @@ def project_line(line, *, sequence, turn, phase=Phase.ACTION, addresses, moves, 
         target=addresses.resolve(event.target_ident) if event.target_slot else None
         caller,has_from=lexical_move_tags(line)
         emit(Kind.MOVE,[actor.encounter,moves.move_id(event.primary),caller,int(has_from)],actor,target)
+    elif focus_preparation(line):
+        # Focus Punch's start-of-turn preparation names the user's own move before its |move| line (which a faint or
+        # lost focus can pre-empt): a reveal only, with no PP charge, selection or last move (belief.ingest_event).
+        # Like a |move| line, a namespace without Focus Punch refuses it rather than dropping the reveal.
+        actor=addresses.resolve(event.actor_ident)
+        emit(Kind.MOVE,[actor.encounter,moves.move_id("Focus Punch"),PREPARATION,1],actor)
     elif kind=="-transform" and event.actor_slot and event.primary:
         actor=addresses.resolve(event.actor_ident);target=addresses.transform_target(event.primary)
         emit(Kind.TRANSFORM,[actor.encounter,target.encounter],actor,target)

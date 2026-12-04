@@ -179,8 +179,7 @@ def row_to_dict(row):
         result={name:getattr(value,name) for name in (*INPUTS,'legal_action_mask','view','schema_version')}
         result['address']=asdict(value.address)
         result['category_vocabulary_sha256']=value.category_vocabulary_sha256
-        result['posteriors']=[{name:getattr(p,name) for name in
-            ('species','effective_mask','prior_weights','reason','pin_conflict')} for p in value.posteriors]
+        result['posteriors']=[c.posterior_to_dict(p) for p in value.posteriors]
         return result
     return dict(schema=ROW_SCHEMA,battle_id=row.battle_id,seed=row.seed,format_id=row.format_id,
         step=_step_to_dict(row.step),observation=observation(row.observation),labels=asdict(row.labels),

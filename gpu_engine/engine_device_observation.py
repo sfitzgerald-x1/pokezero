@@ -72,6 +72,12 @@ class PublicView(NamedTuple):
     own_shown_types: object = None          # the own six's carried shown types (the own transformed active's TYPE_1/2)
     set_posterior_weights: object = None
     set_posterior_prior: object = None
+    # The shared set-posterior law's fold state for the observer's six (engine_device_belief.project reads them under
+    # the law; None: the law's identity, i.e. no H5 / H3b exclusion, every evidence bit set, loglik 0, no conflict).
+    law_hard: object = None
+    law_evid: object = None
+    law_loglik: object = None
+    law_conflict: object = None
 
 
 class Tables(NamedTuple):
@@ -306,7 +312,9 @@ def encode(state, public, tables, *, observer_sides, legal_action_mask, self_mov
         if tables.original_hp is not None:
             own_hp = _lookup(tables.original_hp, original)
             base = base.at[..., 0].set(j.where(own_hp != 0, own_hp, base[..., 0]))
-        return j.minimum(1, base / 200)
+        # B2's exact normalisation (encoder_numeric.normalized: an integer LUT), not a float division, which XLA may
+        # rewrite as a multiply by the rounded reciprocal (1 ulp low, e.g. 85 / 200 -> 0.42499998).
+        return en.normalized(base, 200)
     if own_transformed is not None:
         # Our transformed active (v4_encoder's own overlay: species, base stats and types of the donor; request HP, level,
         # gender, actual stats, item and ability stay). Its types are the carry's shown types (the donor's species types,
@@ -457,6 +465,11 @@ def encode(state, public, tables, *, observer_sides, legal_action_mask, self_mov
         certain = belief_result.certain_ability
         trapper = _lookup(tables.belief.trapper, certain) & (certain > 0)
         foe_num = foe_num.at[..., _index('TRAPPER_ALIVE')].set(public.present & ~public.active & ~public.fainted & trapper)
+        if tables.belief.law is not None:
+            # The shared set-posterior law's HELD bit (showdown.NUMERIC_ITEM_HELD): 1 while the opponent mon publicly
+            # holds an item, 0 once it publicly holds nothing (the carry's item_removed, B2's ctx.items.removed).
+            removed = j.zeros_like(public.present) if getattr(public, 'item_removed', None) is None else public.item_removed
+            foe_num = foe_num.at[..., _index('ITEM_HELD')].set(public.present & ~removed)
         own_ability = _lookup(tables.belief.engine_ability, own['ability'])
         own_trapper = _lookup(tables.belief.trapper, own_ability) & (own_ability > 0)
         num = num.at[:, 1:7, _index('TRAPPER_ALIVE')].set(gather(present & ~active & alive & own_trapper))
@@ -478,8 +491,14 @@ def encode(state, public, tables, *, observer_sides, legal_action_mask, self_mov
         raise ValueError('public posterior requires Bx6x64 float32 or None')
     posterior_ok = j.all(j.isfinite(posterior) & (posterior >= 0), axis=(1, 2))
     posterior = j.where(public.present[..., None] & j.isfinite(posterior), posterior, 0)
+    prior_count = j.where(public.present, _lookup(tables.prior_counts, public.species) / 64, 0)
+    if belief_result is not None and belief_result.law_prior is not None:
+        # The shared set-posterior law (K1): lanes 64-127 are the species' P1 float32 lanes and lane 128 its valid
+        # (P1 > 0) variant count, in place of the uniform source prior and the source count.
+        prior = belief_result.law_prior
+        prior_count = belief_result.law_count.astype(j.float32) / j.float32(64)
     tail = j.zeros((b, 6, 132), j.float32).at[..., :64].set(posterior).at[..., 64:128].set(prior)
-    tail = tail.at[..., 128].set(j.where(public.present, _lookup(tables.prior_counts, public.species) / 64, 0))
+    tail = tail.at[..., 128].set(prior_count)
     if belief_result is not None:
         tail = tail.at[..., 129].set(belief_result.count / 64).at[..., 130].set(belief_result.reason / 3).at[..., 131].set(belief_result.pin_conflict)
     if tables.features is not None:

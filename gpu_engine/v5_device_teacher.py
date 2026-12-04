@@ -106,7 +106,8 @@ class Provider:
         self.declaration_sha256=_sha(plan.manifest())
         self.source=worlds.compile_source(prepared.source,json.loads(prepared.metadata_json),
             expected_source_hash=prepared.source.metadata.source_hash,
-            expected_source_rows_sha256=plan.model.label_vocabulary.source_binding_sha256)
+            expected_source_rows_sha256=plan.model.label_vocabulary.source_binding_sha256,
+            set_posterior_law=worlds.law_of_tables(prepared.observation_tables))
         self.materializer=states.compile_tables(self.source,json.loads(prepared.metadata_json))
         self.executor=teacher.make_executor(prepared.engine_tables,prepared.observation_tables,
             enable_device_teacher=True,batch_joint=batch_joint)

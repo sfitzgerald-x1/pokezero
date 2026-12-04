@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 import hashlib
 from itertools import permutations
 import json
@@ -1298,6 +1298,103 @@ def _fixture_team_with_index_constraints(
     return None
 
 
+@dataclass(frozen=True)
+class LawPosterior:
+    """One revealed foe's row of the shared set-posterior law (set_posterior_law_fold rows.v1) for the world sampler.
+
+    Under the law the sampler draws the foe's set from these float32 lane weights over the law's support, the support the
+    belief tokens and the calculator read, with no evidence of its own: the opponent's recorded move-slot indices (private
+    action coordinates) only arrange the drawn set's moves, and the exact public max-HP filter (which a player view never
+    gives for the opponent) is not applied. ``notes`` (shared per root, not part of the identity) counts drawn sets that
+    the slot constraints could not arrange (expected 0; such a set is arranged without them) and drawn sets without a
+    source fixture."""
+
+    variant_ids: tuple[str, ...]
+    support: tuple[bool, ...]
+    weights: tuple[float, ...]
+    notes: dict | None = field(default=None, compare=False, hash=False, repr=False)
+
+    def __post_init__(self) -> None:
+        if not (len(self.variant_ids) == len(self.support) == len(self.weights)) or not any(self.support):
+            raise ValueError("law posterior rows need aligned variant ids, a nonempty support and its weights")
+        if any((w > 0) != bool(s) or not math.isfinite(w) for w, s in zip(self.weights, self.support)):
+            raise ValueError("law weights are positive exactly on the support")
+
+    @classmethod
+    def from_row(cls, row: Mapping[str, Any], *, notes: dict | None = None) -> "LawPosterior":
+        return cls(tuple(str(x) for x in row["variant_ids"]), tuple(bool(x) for x in row["support"]),
+                   tuple(float(x) for x in row["weights"]), notes)
+
+    def draw(self, rng: random.Random) -> int:
+        """A source index drawn in proportion to the law's weights (one rng.random() call, source order)."""
+        total = math.fsum(self.weights)
+        target = rng.random() * total
+        running = 0.0
+        last = None
+        for index, (weight, alive) in enumerate(zip(self.weights, self.support)):
+            if not alive:
+                continue
+            last = index
+            running += weight
+            if target < running:
+                return index
+        return last
+
+
+def law_unarrangeable(
+    posterior: LawPosterior,
+    pokemon: RevealedPokemonBelief,
+    *,
+    set_source: Gen3RandbatSource,
+    move_slot_constraints: Mapping[int, str] | None,
+) -> tuple[int, ...]:
+    """The support variants the foe's move-slot constraints cannot arrange (gate Y3 counts them; expected none)."""
+    if not move_slot_constraints:
+        return ()
+    universe = set_source.universe_for(pokemon.species)
+    return tuple(index for index, (variant, alive) in enumerate(zip(universe.variants, posterior.support)) if alive
+                 and _fixture_from_variant_payload(variant.to_summary(), fallback_species=pokemon.species,
+                                                   set_source=set_source, move_slot_constraints=move_slot_constraints,
+                                                   gender=pokemon.gender) is None)
+
+
+def _law_revealed_fixture(
+    pokemon: RevealedPokemonBelief,
+    posterior: LawPosterior,
+    *,
+    set_source: Gen3RandbatSource,
+    format_id: str,
+    rng: random.Random,
+    species_constraints: Mapping[int, str],
+    sampled_gender: str | None,
+    witnessed_fallback: bool,
+) -> FixturePokemon | None:
+    """The law route of _sample_revealed_opponent_fixture (P6): one draw from the law, then arrange."""
+    from .set_posterior import SAMPLER_DISAGREEMENT
+
+    universe = set_source.universe_for(pokemon.species) if set_source.supports(format_id) else None
+    if universe is None or tuple(v.variant_id for v in universe.variants) != posterior.variant_ids:
+        raise ValueError(SAMPLER_DISAGREEMENT)
+    payload = universe.variants[posterior.draw(rng)].to_summary()
+    fixture = _fixture_from_variant_payload(payload, fallback_species=pokemon.species, set_source=set_source,
+                                            move_slot_constraints=species_constraints, gender=sampled_gender)
+    if fixture is None and species_constraints:
+        if posterior.notes is not None:
+            posterior.notes["unarrangeable"] = posterior.notes.get("unarrangeable", 0) + 1
+        fixture = _fixture_from_variant_payload(payload, fallback_species=pokemon.species, set_source=set_source,
+                                                gender=sampled_gender)
+    if fixture is not None:
+        return fixture
+    if posterior.notes is not None:
+        posterior.notes["no_fixture"] = posterior.notes.get("no_fixture", 0) + 1
+    return (
+        _witnessed_opponent_fixture(pokemon, set_source=set_source, format_id=format_id, rng=rng,
+                                    move_slot_constraints=species_constraints)
+        if witnessed_fallback
+        else None
+    )
+
+
 def _sample_revealed_opponent_fixture(
     pokemon: RevealedPokemonBelief,
     *,
@@ -1310,6 +1407,17 @@ def _sample_revealed_opponent_fixture(
     set_posterior: Any = None,
 ) -> FixturePokemon | None:
     sampled_gender = pokemon.gender or _sample_gender(pokemon.species, set_source=set_source, rng=rng)
+    if isinstance(set_posterior, LawPosterior):
+        return _law_revealed_fixture(
+            pokemon,
+            set_posterior,
+            set_source=set_source,
+            format_id=format_id,
+            rng=rng,
+            species_constraints=(move_slot_constraints or {}).get(_normalize_species_id(pokemon.species), {}),
+            sampled_gender=sampled_gender,
+            witnessed_fallback=witnessed_fallback,
+        )
     if canonicalize_revealed_variants:
         # Candidate variants are serialized observation cache data and can be
         # stale or incomplete. V2 Root-PUCT revalidates them against the local

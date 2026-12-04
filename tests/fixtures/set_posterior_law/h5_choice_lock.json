@@ -1,0 +1,109 @@
+{
+ "extra": {
+  "moves": [
+   "brickbreak",
+   "doubleedge"
+  ]
+ },
+ "format_id": "gen3randombattle",
+ "generator": "scripts/set_posterior_law_battle.cjs",
+ "lines": [
+  "|t:|1796298135",
+  "|gametype|singles",
+  "|player|p1|p1||",
+  "|player|p2|p2||",
+  "|gen|3",
+  "|tier|[Gen 3] Custom Game",
+  "|rule|HP Percentage Mod: HP is shown in percentages",
+  "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+  "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
+  "|",
+  "|t:|1796298136",
+  "|teamsize|p1|1",
+  "|teamsize|p2|1",
+  "|start",
+  "|switch|p1a: Blissey|Blissey, F|672/672",
+  "|switch|p2a: Beedrill|Beedrill, L93, M|100/100",
+  "|turn|1",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":64,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Blissey\",\"details\":\"Blissey, F\",\"condition\":\"672/672\",\"active\":true,\"stats\":{\"atk\":77,\"def\":77,\"spa\":207,\"spd\":327,\"spe\":167},\"moves\":[\"splash\"],\"baseAbility\":\"naturalcure\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}",
+  "|",
+  "|t:|1796298136",
+  "|move|p2a: Beedrill|Brick Break|p1a: Blissey",
+  "|-supereffective|p1a: Blissey",
+  "|-damage|p1a: Blissey|403/672",
+  "|move|p1a: Blissey|Splash|p1a: Blissey",
+  "|-nothing",
+  "|",
+  "|upkeep",
+  "|turn|2",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":63,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Blissey\",\"details\":\"Blissey, F\",\"condition\":\"403/672\",\"active\":true,\"stats\":{\"atk\":77,\"def\":77,\"spa\":207,\"spd\":327,\"spe\":167},\"moves\":[\"splash\"],\"baseAbility\":\"naturalcure\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}",
+  "|",
+  "|t:|1796298136",
+  "|move|p2a: Beedrill|Double-Edge|p1a: Blissey",
+  "|-damage|p1a: Blissey|189/672",
+  "|-damage|p2a: Beedrill|74/100|[from] Recoil|[of] p1a: Blissey",
+  "|move|p1a: Blissey|Splash|p1a: Blissey",
+  "|-nothing",
+  "|",
+  "|upkeep",
+  "|turn|3",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":62,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Blissey\",\"details\":\"Blissey, F\",\"condition\":\"189/672\",\"active\":true,\"stats\":{\"atk\":77,\"def\":77,\"spa\":207,\"spd\":327,\"spe\":167},\"moves\":[\"splash\"],\"baseAbility\":\"naturalcure\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}"
+ ],
+ "lines_sha256": "a738c38fbeadad181056105273c0b4dea5b2e75a8ae149c224197214b28b5c96",
+ "name": "h5_choice_lock",
+ "note": "H5: two different freely selected moves in one stay rule Choice Band out; law 2 keeps a Choice Band variant.",
+ "owner": "p1",
+ "recipe": {
+  "format": "gen3customgame@@@sleepclausemod",
+  "owner": "p1",
+  "seed": [
+   1,
+   2,
+   3,
+   1
+  ],
+  "teams": [
+   [
+    {
+     "ability": "Natural Cure",
+     "item": "",
+     "level": 100,
+     "moves": [
+      "splash"
+     ],
+     "species": "Blissey"
+    }
+   ],
+   [
+    {
+     "ability": "Swarm",
+     "item": "Salac Berry",
+     "level": 93,
+     "moves": [
+      "brickbreak",
+      "doubleedge",
+      "sludgebomb",
+      "swordsdance"
+     ],
+     "species": "Beedrill"
+    }
+   ]
+  ],
+  "turns": [
+   [
+    "move splash",
+    "move brickbreak"
+   ],
+   [
+    "move splash",
+    "move doubleedge"
+   ]
+  ]
+ },
+ "schema": "pokezero.set_posterior_law.gate_r_battle.v1",
+ "source_hash": "f5a5265143d423af",
+ "truth": {
+  "key": "beedrill",
+  "variant": "beedrill-2-variant-6"
+ }
+}

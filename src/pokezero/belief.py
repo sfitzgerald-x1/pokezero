@@ -629,6 +629,36 @@ class PublicBattleBeliefEngine:
                 )
             return
 
+        if (
+            event_type == "-singleturn"
+            and actor_slot
+            and primary == "move: Focus Punch"
+            and raw_line is not None
+            and len(raw_line.split("|")) == 4
+        ):
+            # Focus Punch's start-of-turn preparation (gen3 beforeTurnCallback) publicly names the move
+            # before its |move| line, which a faint or a lost focus can pre-empt. It is a reveal only:
+            # no PP charge (the |move| line pays), no Choice selection, no last move, no sleep or
+            # Mud Shot bookkeeping. A transformed user's copied move reveals nothing of its set.
+            species = self._active_species(actor_slot) or _species_from_ident(actor_ident)
+            if species:
+                belief = self._upsert(showdown_slot=actor_slot, species=species)
+                if belief.transformed:
+                    return
+                revealed_moves = _append_unique(belief.revealed_moves, "Focus Punch")
+                evidence = belief.evidence
+                if revealed_moves != belief.revealed_moves:
+                    evidence = _append_evidence(
+                        evidence,
+                        BeliefEvidence(
+                            kind="revealed-move",
+                            detail="Observed Focus Punch preparing; incompatible set variants were removed.",
+                            source_line=raw_line,
+                        ),
+                    )
+                self._replace_belief(belief, revealed_moves=revealed_moves, evidence=evidence)
+            return
+
         if event_type == "move" and actor_slot and primary:
             self._resolve_pending_mudshot()
             species = self._active_species(actor_slot) or _species_from_ident(actor_ident)

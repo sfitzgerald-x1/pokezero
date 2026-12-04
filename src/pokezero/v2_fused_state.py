@@ -179,6 +179,164 @@ def verify_adopted_dispatches(out, digests):
             raise ValueError(f'original {games} dispatch differs from its bound digest')
 
 
+BRANCH_RECEIPT = 'branch.json'
+BRANCH_SCHEMA = 'pokezero.v2-fused-branch.v1'
+# Declared-contract keys a branch may add on top of its source run's contract (2026-12-01 R2 forks).
+BRANCH_DECLARED_KEYS = frozenset({'branch', 'loss_override', 'row_permutation',
+                                  # 2026-12-02 next-run item 2 options (recorded only when on)
+                                  'cap_as_tie', 'loop_telemetry',
+                                  # 2026-12-02 next-run item 3 (calculator branch): a warm-started input layer
+                                  'damage_calc',
+                                  # 2026-12-03 v5 inputs: the v5 calculator layer, warm-started on a branch (zero maps)
+                                  'v5_calc'})
+# A branch may also run on another rank geometry (2026-12-02: pre-flight forks at a smaller world size).
+BRANCH_GEOMETRY_KEYS = ('world_size', 'local_batch_size', 'lanes_per_rank')
+
+
+def _durable_write(path, data):
+    temporary = Path(str(path) + '.tmp')
+    with temporary.open('wb') as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temporary, path)
+
+
+def committed_prefix(source, rounds, checkpoint_sha256):
+    """Read the first ``rounds`` committed rounds of a compact run without writing to it.
+
+    Returns the exact report-ledger bytes of those rounds and the snapshot of round ``rounds - 1``, which must
+    name ``checkpoint_sha256``. The source may still be appending: only its committed pointer is read.
+    """
+    source = Path(source).resolve()
+    pointer = (source / 'state.json').read_bytes()
+    state = json.loads(pointer)
+    ledger = state.get('round_ledger') if type(state) is dict else None
+    if type(ledger) is not dict or ledger.get('schema') != SCHEMA:
+        raise ValueError('a branch source must be a compact fused run')
+    if type(rounds) is not int or rounds < 1 or ledger['completed_rounds'] < rounds:
+        raise ValueError('a branch round must be committed in its source run')
+    end = ledger['committed_bytes']
+    lines = []
+    with (source / REPORTS).open('rb') as stream:
+        for index in range(rounds):
+            remaining = end - stream.tell()
+            line = stream.readline(remaining) if remaining > 0 else b''
+            if not line.endswith(b'\n'):
+                raise ValueError('truncated committed source report prefix')
+            report = json.loads(line)['report']
+            if report['iteration'] != index or report['snapshot']['iteration'] != index:
+                raise ValueError('source report prefix is out of order')
+            lines.append(line)
+    final = json.loads(lines[-1])['report']
+    if final['snapshot']['checkpoint_sha256'] != checkpoint_sha256:
+        raise ValueError('branch checkpoint is not the committed snapshot of the branch round')
+    return dict(state=state, pointer_sha256=hashlib.sha256(pointer).hexdigest(), prefix=b''.join(lines),
+                latest_snapshot=final['snapshot'], initializer=ledger['initializer'],
+                campaign_schedule=final.get('training', {}).get('campaign_schedule'))
+
+
+def _strip_branch_keys(contract):
+    if type(contract) is not dict or type(contract.get('declared')) is not dict:
+        raise ValueError('branch requires a declared training contract')
+    return {**{key: value for key, value in contract.items() if key not in BRANCH_GEOMETRY_KEYS},
+            'declared': {key: value for key, value in contract['declared'].items() if key not in BRANCH_DECLARED_KEYS}}
+
+
+def _geometry_change(contract, source_contract):
+    if type(source_contract) is not dict:
+        return {}
+    return {key: contract.get(key) for key in BRANCH_GEOMETRY_KEYS if contract.get(key) != source_contract.get(key)}
+
+
+def branch_receipt(source, rounds, checkpoint_sha256, contract, source_contract=None):
+    """The receipt a branched output records; also checked against the arguments on every restart.
+
+    A changed rank geometry (world size, local batch, lanes per rank) is recorded as ``overrides.geometry``; an
+    unchanged one adds nothing, so same-geometry receipts equal the original format.
+    """
+    overrides = {key: contract['declared'][key] for key in sorted(BRANCH_DECLARED_KEYS) if key in contract['declared']}
+    geometry = _geometry_change(contract, source_contract)
+    if geometry:
+        overrides['geometry'] = geometry
+    return dict(schema=BRANCH_SCHEMA, source=str(Path(source).resolve()), rounds=rounds,
+                checkpoint_sha256=checkpoint_sha256, overrides=overrides)
+
+
+def write_branch(out, source, rounds, checkpoint_sha256, *, contract, parent_binding=None, segment_job=None,
+                 publish_parent=None):
+    """Branch a new compact output from a committed mid-run round of a source run (read-only on the source).
+
+    The output's committed pointer is the source's first ``rounds`` rounds: their report ledger (copied
+    byte-for-byte), initializer and latest snapshot (the branch checkpoint), with the source's row order,
+    declaration, LR-start policy, cooldown parent and the campaign schedule of the branch round. Its
+    distribution contract is ``contract``, which must equal the source's except for BRANCH_DECLARED_KEYS.
+    Archives and the branch checkpoint stay in the source run (see ``branch_owner``). ``state.json`` is
+    written last; an output without it holds no committed branch and is rewritten.
+    """
+    out = Path(out)
+    source = Path(source).resolve()
+    if (out / 'state.json').exists():
+        raise ValueError('branch output already holds a committed pointer')
+    prefix = committed_prefix(source, rounds, checkpoint_sha256)
+    state = prefix['state']
+    if state.get('adopted_prefix') is not None:
+        raise ValueError('a branch source cannot carry an adopted prefix')
+    source_contract = state.get('distribution')
+    if type(source_contract) is not dict or {key: value for key, value in source_contract.items()
+                                             if key not in BRANCH_GEOMETRY_KEYS} != _strip_branch_keys(contract):
+        raise ValueError('branch changes the source training contract beyond its declared overrides')
+    if state.get('cooldown_parent') != parent_binding:
+        raise ValueError('branch must keep its source cooldown parent binding')
+    receipt = dict(branch_receipt(source, rounds, checkpoint_sha256, contract, state['distribution']),
+                   source_pointer_sha256=prefix['pointer_sha256'], prefix_bytes=len(prefix['prefix']),
+                   prefix_sha256=hashlib.sha256(prefix['prefix']).hexdigest(),
+                   source_contract=state['distribution'], latest_snapshot=prefix['latest_snapshot'])
+    if publish_parent is not None:
+        publish_parent()
+    _durable_write(out / REPORTS, prefix['prefix'])
+    _durable_write(out / BRANCH_RECEIPT, (json.dumps(receipt, indent=1, sort_keys=True) + '\n').encode())
+    pointer = {key: state[key] for key in ('row_order', 'declaration_sha256', 'lr_start', 'cooldown_parent')
+               if key in state}
+    if prefix['campaign_schedule'] is not None:
+        pointer['campaign_schedule'] = prefix['campaign_schedule']
+    elif 'campaign_schedule' in state:
+        raise ValueError('branch round report lacks the campaign schedule')
+    pointer['distribution'] = contract
+    if segment_job is not None:
+        pointer['segment_job'] = segment_job
+    pointer['round_ledger'] = dict(schema=SCHEMA, committed_bytes=len(prefix['prefix']), completed_rounds=rounds,
+                                   initializer=prefix['initializer'], latest_snapshot=prefix['latest_snapshot'])
+    _durable_write(out / 'state.json', (json.dumps(pointer, indent=1) + '\n').encode())
+    return receipt
+
+
+def read_branch(out, *, source=None, rounds=None, checkpoint_sha256=None, contract=None):
+    """The output's branch receipt (None if unbranched); with arguments, require them to match it."""
+    path = Path(out) / BRANCH_RECEIPT
+    requested = source is not None
+    if not path.exists():
+        if requested and (Path(out) / 'state.json').exists():
+            raise ValueError('a committed output without a branch receipt cannot become a branch')
+        return None
+    receipt = json.loads(path.read_bytes())
+    if receipt.get('schema') != BRANCH_SCHEMA:
+        raise ValueError('unknown branch receipt schema')
+    if not requested:
+        raise ValueError('a branched output requires its original --branch-from arguments')
+    expected = branch_receipt(source, rounds, checkpoint_sha256, contract, receipt.get('source_contract'))
+    if {key: receipt.get(key) for key in expected} != expected:
+        raise ValueError('branch arguments differ from the output branch receipt')
+    return receipt
+
+
+def branch_owner(receipt, out, snapshot_iteration):
+    """Root holding a snapshot's artifacts: the source run before the branch round, else this output."""
+    if receipt is not None and snapshot_iteration < receipt['rounds']:
+        return Path(receipt['source'])
+    return Path(out)
+
+
 def read_state(out, *, include_full_reports=True, pointer_data=None):
     """Read legacy state or reconstruct the committed prefix from a compact pointer."""
     out = Path(out)

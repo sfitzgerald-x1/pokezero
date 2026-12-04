@@ -154,6 +154,9 @@ class ActorContract:
     # V2 self_moves: the served checkpoint's declaration (its model config / archive metadata). Recorded in the contract
     # identity only when on (namespace omits it when False), so every existing contract hash is unchanged.
     self_moves: bool = False
+    # Workstream P's set-posterior law (pokezero.posterior_law_flag): 2 or 3 when the served checkpoint declares it, None
+    # = off. Recorded in the identity and the encoder masks only when declared, so every existing hash is unchanged.
+    set_posterior_law: int | None = None
 
     def __post_init__(self):
         _require(all(_hex(v) for v in (self.checkpoint_sha256,
@@ -179,6 +182,8 @@ class ActorContract:
         _require(masks['transition_token_budget'] == 0 and not masks['investment_belief_narrowing'],
                  'installed one-frame V4 masks required')
         _require(type(self.self_moves) is bool, 'self_moves must be a bool')
+        from .posterior_law_flag import check as check_law
+        check_law(self.set_posterior_law, context='actor contract')
 
     @classmethod
     def champion(cls):
@@ -193,6 +198,7 @@ class ActorContract:
         prespec, a provenance document) records it, never asdict(contract) or contract.__dict__."""
         identity = dict(self.__dict__)
         if not identity['self_moves']:del identity['self_moves']
+        if identity['set_posterior_law'] is None:del identity['set_posterior_law']
         return identity
 
     @property
@@ -204,7 +210,10 @@ class ActorContract:
         OPTIONAL key, here self_moves, always declared (so an OBS_SELF_MOVES measurement override cannot flip a served
         catalog). THE single place optional mask keys are added. See gpu_engine.v4_encoder OPTIONAL_KEYS / ENCODE_ONLY: a
         future optional key that changes the fold (e.g. set-posterior narrowing) must stay IN the fold binding."""
-        return dict(self.feature_masks, self_moves=self.self_moves)
+        masks = dict(self.feature_masks, self_moves=self.self_moves)
+        if self.set_posterior_law is not None:
+            masks['set_posterior_law'] = self.set_posterior_law   # fold-changing: joins the encoder's binding
+        return masks
 
 
 def _vocab_sha(vocab):
@@ -378,6 +387,7 @@ class PythonBackend(OwnedProvider):
             and config.category_vocab.size == contract.categorical_vocab_size
             and _mask_values(config.feature_masks) == contract.feature_masks
             and bool(getattr(config.feature_masks, 'self_moves', False)) == contract.self_moves
+            and getattr(config.feature_masks, 'set_posterior_law', None) == contract.set_posterior_law
             and config.set_belief_source is True, 'Python encoder contract differs')
         self.owner, self.env = owner, LocalShowdownEnv(config)
         _require(self.env._process is None and self.env._battle_token is None
@@ -412,6 +422,7 @@ class PythonBackend(OwnedProvider):
             and _vocab_sha(self.env.config.category_vocab) == self.contract.category_vocab_sha256
             and _mask_values(self.env.config.feature_masks) == self.contract.feature_masks
             and bool(getattr(self.env.config.feature_masks, 'self_moves', False)) == self.contract.self_moves
+            and getattr(self.env.config.feature_masks, 'set_posterior_law', None) == self.contract.set_posterior_law
             and self.env._parser.hp_visibility == {self.owner:'exact',
                 'p2' if self.owner=='p1' else 'p1':'percentage'}, 'Python namespace drift')
 
@@ -431,7 +442,8 @@ class JaxBackend(OwnedProvider):
             and _vocab_sha(catalog.vocabulary) == contract.category_vocab_sha256
             and catalog.vocabulary.size == contract.categorical_vocab_size
             and _mask_values(catalog.masks) == contract.feature_masks
-            and bool(getattr(catalog.masks,'self_moves',False)) == contract.self_moves,
+            and bool(getattr(catalog.masks,'self_moves',False)) == contract.self_moves
+            and getattr(catalog.masks,'set_posterior_law',None) == contract.set_posterior_law,
             'JAX encoder contract differs')
         _require(owner in ('p1','p2'), 'absolute owning side required')
         self.catalog, self.owner = catalog, owner
@@ -456,6 +468,7 @@ class JaxBackend(OwnedProvider):
             and _vocab_sha(self.catalog.vocabulary) == self.contract.category_vocab_sha256
             and _mask_values(self.catalog.masks) == self.contract.feature_masks
             and bool(getattr(self.catalog.masks,'self_moves',False)) == self.contract.self_moves
+            and getattr(self.catalog.masks,'set_posterior_law',None) == self.contract.set_posterior_law
             and np.array_equal(np.asarray(self.catalog.binding),self._catalog_binding), 'JAX namespace drift')
         _require(not self.adapter.jax.config.jax_enable_x64
             and self.adapter.jax.config.jax_default_matmul_precision == 'highest', 'JAX precision drift')

@@ -7,7 +7,10 @@ SETUP=('|player|p1|One|1','|player|p2|Two|2|1000','|teamsize|p1|6','|teamsize|p2
 ANNOTATIONS=('|-miss|p1a: Nick|p2a: Absol','|-crit|p2a: Absol','|-supereffective|p2a: Absol','|-resisted|p2a: Absol',
              '|-hitcount|p2a: Absol|1','|-hitcount|p2a: Absol|5','|-hint|Sleep Clause Mod activated.',
              '|-message|A public announcement.','|-fieldactivate|move: Perish Song',
-             '|-activate|p2a: Absol|move: Heal Bell','|-singleturn|p1a: Nick|move: Focus Punch')
+             '|-activate|p2a: Absol|move: Heal Bell')
+# Lexically an exact-target annotation, but also Focus Punch's public preparation: a reveal-only MOVE row on the wire
+# (public_context_protocol), refused like any |move| line where the namespace lacks the move (as in this fixture).
+FOCUS_PREPARATION='|-singleturn|p1a: Nick|move: Focus Punch'
 
 
 class AnnotationLexicalTests(unittest.TestCase):
@@ -171,7 +174,7 @@ class AnnotationLexicalTests(unittest.TestCase):
 
     def test_bounded_canonical_shapes_and_refusals(self):
         from gpu_engine.public_annotations import classify
-        for line in (*SETUP,*ANNOTATIONS):self.assertIsNotNone(classify(line),line)
+        for line in (*SETUP,*ANNOTATIONS,FOCUS_PREPARATION):self.assertIsNotNone(classify(line),line)
         self.assertEqual(classify('|-activate|p2a: Gengar|move: Destiny Bond'),'fainted_target')
         for line in ('|gen|4','|gametype|doubles','|tier|gen9randombattle','|start|extra',
                 '|teamsize|p1|7','|teamsize|p3|6','|player|p3|Three','|player|p1|',
@@ -256,6 +259,8 @@ class AnnotationStreamTests(unittest.TestCase):
                 '|-miss|p1a: Nick|p2a: Absol|extra','|-crit|p2a: Unknown','|-hitcount|p2: Absol|2','|-fieldactivate|move: Mud Sport',
                 '|gen|4','|gametype|doubles','|request|{}'):
             with self.assertRaises(ValueError):public_wire.project_line(host,line,**self.f.e.wire_kwargs(self.f.catalog))
+        self.assertNotIn('focuspunch',self.f.catalog.moves.ids)
+        with self.assertRaises(ValueError):public_wire.project_line(host,FOCUS_PREPARATION,**self.f.e.wire_kwargs(self.f.catalog))
         self.assertEqual(host.player_names,(None,None))
 
     def test_destiny_bond_activation_requires_current_fainted_identity_and_retains_raw_consumers(self):

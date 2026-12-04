@@ -32,6 +32,10 @@ class Tables(NamedTuple):
     variant_valid: object         # [source species including0,64], full original order
     counts: object
     binding: object
+    # The shared set-posterior law (catalog masks set_posterior_law 2 or 3), None when off: lanes 64-127 hold the frozen K1
+    # P1 float32 lanes [source species including0,64] and lane 128 the valid (P1 > 0) variant count [source species].
+    law_prior: object = None
+    law_counts: object = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -43,7 +47,7 @@ class Adapter:
 _ADAPTERS = weakref.WeakKeyDictionary()
 
 
-def compile_adapter(catalog, *, model_config):
+def compile_adapter(catalog, *, model_config, law_prior=None):
     """Bind the actual retained catalog and complete original source row axis.
 
     SourceTables has no variant-frequency field. Its original variant_weights
@@ -80,14 +84,45 @@ def compile_adapter(catalog, *, model_config):
     prior = belief.variant_weights(summary, source.device)
     prior = j.pad(prior, ((0, 0), (0, 64 - width)))
     valid = j.pad(source.device.variant_valid, ((0, 0), (0, 64 - width)))
-    digest = contract._sha(dict(schema=SCHEMA, category=category_sha, label=model_config.label_vocabulary.sha256,
+    document = dict(schema=SCHEMA, category=category_sha, label=model_config.label_vocabulary.sha256,
         source_rows=source_sha, source=np.asarray(source.device.binding).tolist(),
-        encoder=np.asarray(catalog.binding).tolist(), prior=np.asarray(prior).tolist()))
+        encoder=np.asarray(catalog.binding).tolist(), prior=np.asarray(prior).tolist())
+    law = getattr(catalog.masks, 'set_posterior_law', None)
+    law_lanes = law_counts = None
+    if law is not None:
+        law_lanes, law_counts = law_tables(source, prior=law_prior)
+        document.update(set_posterior_law=law, law_prior=np.asarray(law_lanes).tolist())
+    digest = contract._sha(document)
     tables = Tables(source.device.binding, catalog.binding, prior, valid, count_array,
-        j.asarray(np.frombuffer(bytes.fromhex(digest), dtype='>u4').astype(np.uint32)))
+        j.asarray(np.frombuffer(bytes.fromhex(digest), dtype='>u4').astype(np.uint32)), law_lanes, law_counts)
     adapter = Adapter(model_config, tables)
     _ADAPTERS[adapter] = (weakref.ref(catalog), tables)
     return adapter
+
+
+def law_tables(source_tables, source=None, prior=None):
+    """[S,64] float32 K1 P1 lanes and [S] int32 valid counts on the compiled source's species axis (row 0 empty), from the
+    hash-pinned K1 prior of the bound Gen3RandbatSource (set_posterior_tables.k1_prior). `prior` (species key ->
+    source-order Fractions) replaces K1 only for a literal test source, which K1 does not cover."""
+    from pokezero import set_posterior_law as LAW, set_posterior_tables as T
+    from pokezero.randbat import canonical_gen3_randbat_species_id
+    if prior is None:
+        from .device_set_posterior import bound_source
+        prior = T.k1_prior(bound_source(source_tables.source_hash, source))
+    lanes = np.zeros((len(source_tables.species_names), 64), np.float32)
+    counts = np.zeros(len(source_tables.species_names), np.int32)
+    for sid, name in enumerate(source_tables.species_names):
+        if not sid:continue
+        row = prior[canonical_gen3_randbat_species_id(name)]
+        if len(row) != len(source_tables.variants[sid]):raise ValueError('K1 prior row and source variants differ')
+        lanes[sid, :len(row)] = LAW.p1_lanes(row)
+        counts[sid] = LAW.valid_count(row)
+    return j.asarray(lanes), j.asarray(counts)
+
+
+def adapter_law(adapter):
+    """The set_posterior_law (2, 3 or None) of a live adapter's retained catalog."""
+    return getattr(check_adapter(adapter).masks, 'set_posterior_law', None)
 
 
 def check_adapter(adapter):
@@ -128,6 +163,12 @@ def append_device(encoded,public_state,adapter,*,observer_sides):
 def append_posterior_device(encoded,public_state,adapter,*,observer_sides,set_posterior):
     """Opt-in adapter for validated, source-bound root-evidence weights."""
     return _append_device(encoded,public_state,adapter,observer_sides=observer_sides,set_posterior=set_posterior)
+
+
+def append_law_device(encoded,public_state,adapter,*,observer_sides,law_inputs):
+    """The set_posterior_law adapter: the same host-fold law inputs the B2 encode consumed
+    (set_posterior_features.LawInputs) give the tail's support, weights, reason and conflict; lanes 64-128 are K1's."""
+    return _append_device(encoded,public_state,adapter,observer_sides=observer_sides,set_posterior=law_inputs)
 
 
 def _append_device(encoded, public_state, adapter, *, observer_sides,set_posterior=None):
@@ -176,7 +217,14 @@ def _append_device(encoded, public_state, adapter, *, observer_sides,set_posteri
     context, copied, copy_ok = public_context.observation_boundary_copy(public_state.context,
         public_state.beliefs, public_state.mons, catalog.source.device, catalog.context, valid=a.admitted)
     summary, cache_ok = snapshot.read(context.refresh.controller.visible, copied, catalog.source.device)
-    if catalog.masks.set_posterior_narrowing:
+    law = getattr(catalog.masks, 'set_posterior_law', None)
+    if law is not None:
+        from .set_posterior_features import LawInputs, apply_law
+        if type(set_posterior) is not LawInputs or tables.law_prior is None:
+            raise ValueError('set_posterior_law needs the host fold law inputs and the K1 law tables')
+        summary, post_ok = apply_law(summary, set_posterior, copied, catalog.source.device)
+        copy_ok &= post_ok
+    elif catalog.masks.set_posterior_narrowing:
         if set_posterior is None:raise ValueError('root set posterior inputs required for v5 weights')
         from .set_posterior_features import apply
         summary,post_ok=apply(summary,set_posterior,copied,catalog.source.device)
@@ -186,7 +234,7 @@ def _append_device(encoded, public_state, adapter, *, observer_sides,set_posteri
     safe_species = j.clip(species, 0, tables.prior.shape[0] - 1)
     present = a.attention_mask[:, 7:13]
     expected_weights = belief.variant_weights(summary, catalog.source.device)[rows, observer]
-    if catalog.masks.set_posterior_narrowing:expected_weights=set_posterior.weights
+    if law is not None or catalog.masks.set_posterior_narrowing:expected_weights=set_posterior.weights
     expected_weights = j.where(present[..., None], expected_weights, 0)
     reason = summary.reason[rows, observer]
     effective = summary.effective[rows, observer]
@@ -211,10 +259,12 @@ def _append_device(encoded, public_state, adapter, *, observer_sides,set_posteri
     admitted = error == 0
     use_prior = present & ~unknown
     prior = j.where(use_prior[..., None], tables.prior[safe_species], 0)
-    if catalog.masks.set_posterior_narrowing:
+    if law is not None:
+        prior = j.where(use_prior[..., None], tables.law_prior[safe_species], 0)
+    elif catalog.masks.set_posterior_narrowing:
         prior=j.pad(set_posterior.prior,((0,0),(0,0),(0,64-set_posterior.prior.shape[-1])))
     posterior = j.pad(encoded.posterior_weights, ((0, 0), (0, 0), (0, 64 - encoded.posterior_weights.shape[-1])))
-    prior_count = j.where(use_prior, tables.counts[safe_species], 0)
+    prior_count = j.where(use_prior, (tables.counts if law is None else tables.law_counts)[safe_species], 0)
     summaries = j.stack((prior_count.astype(j.float32) / j.float32(64),
         count.astype(j.float32) / j.float32(64), reason.astype(j.float32) / j.float32(3),
         conflict.astype(j.float32)), axis=-1)
