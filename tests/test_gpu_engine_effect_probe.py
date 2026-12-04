@@ -204,7 +204,7 @@ class TapeV6AdapterTests(unittest.TestCase):
             # run_scenario resets and feeds through the Device wrapper (B2 plus the optional narrowing), not b2 directly
             def reset(self,owners):self.b2.reset(owners)
             def feed(self,deltas):return self.b2.feed(deltas)
-            def compare(self,scenario,record,*args):record['device']['steps_compared']+=1
+            def compare(self,scenario,record,*args,state=None):record['device']['steps_compared']+=1
         data=scenario(format=probe.SLEEP_CLAUSE_FORMAT,seed=[1,2,3,4],expect=dict(exact=True),
             tape={'initial_tie':1,'entry_ties.0':0,'entry_ties.1':1,'effect.0.4':0,'phazing.0':19},
             tape_steps={'1':{'initial_tie':0,'entry_ties.0':1,'entry_ties.1':0,'effect.0.4':1,'phazing.0':20}})
