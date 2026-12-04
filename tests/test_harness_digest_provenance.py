@@ -120,10 +120,16 @@ _EXPECTED_HARNESS_CLOSURE = frozenset(
         # World/adapter boundaries now persist failures through this shared sink.
         "src/pokezero/failure_capture.py",
         "src/pokezero/gen3_damage.py",
+        # The shared set-posterior law (workstream P): the Python 23-token writer reads the host fold's support under
+        # set_posterior_law (showdown.normalize_for_player -> set_posterior_law_fold.law_view), which reaches the law,
+        # its scalar reference, the K1 tables / prior loader and the generator weight table behind them.
+        "src/pokezero/generator_weights.py",
         "src/pokezero/golden_corpus.py",
         "src/pokezero/golden_corpus_fold.py",
         "src/pokezero/inference_service.py",
         "src/pokezero/investment.py",
+        "src/pokezero/joint_budget.py",
+        "src/pokezero/joint_generator.py",
         "src/pokezero/linear_policy.py",
         "src/pokezero/local_showdown.py",
         "src/pokezero/mcts_diagnostics.py",
@@ -147,6 +153,8 @@ _EXPECTED_HARNESS_CLOSURE = frozenset(
         "src/pokezero/poke_engine_adapter.py",
         "src/pokezero/poke_engine_backend.py",
         "src/pokezero/policy.py",
+        # K3: the set_posterior_law declaration module (observation masks and the v5 runtime read it).
+        "src/pokezero/posterior_law_flag.py",
         # engine_search's opt-in opponent model imports this three-module path. They
         # belong to the measuring instrument even when its default is off.
         "src/pokezero/policy_action_contract.py",
@@ -179,6 +187,10 @@ _EXPECTED_HARNESS_CLOSURE = frozenset(
         "src/pokezero/selfplay.py",
         # The opponent-world sampler reaches the damage-conditioned set weights.
         "src/pokezero/set_posterior.py",
+        "src/pokezero/set_posterior_law.py",
+        "src/pokezero/set_posterior_law_fold.py",
+        "src/pokezero/set_posterior_reference.py",
+        "src/pokezero/set_posterior_tables.py",
         "src/pokezero/shaping.py",
         "src/pokezero/showdown.py",
         "src/pokezero/showdown_fixture.py",

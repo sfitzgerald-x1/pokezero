@@ -1,0 +1,110 @@
+{
+ "extra": {
+  "item": "Leftovers",
+  "move": "earthquake"
+ },
+ "format_id": "gen3randombattle",
+ "generator": "scripts/set_posterior_law_battle.cjs",
+ "lines": [
+  "|t:|1796298135",
+  "|gametype|singles",
+  "|player|p1|p1||",
+  "|player|p2|p2||",
+  "|gen|3",
+  "|tier|[Gen 3] Custom Game",
+  "|rule|HP Percentage Mod: HP is shown in percentages",
+  "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+  "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
+  "|",
+  "|t:|1796298136",
+  "|teamsize|p1|1",
+  "|teamsize|p2|1",
+  "|start",
+  "|switch|p1a: Alakazam|Alakazam, M|272/272",
+  "|switch|p2a: Aggron|Aggron, L85, F|100/100",
+  "|turn|1",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Trick\",\"id\":\"trick\",\"pp\":16,\"maxpp\":16,\"target\":\"normal\",\"disabled\":false},{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":64,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Alakazam\",\"details\":\"Alakazam, M\",\"condition\":\"272/272\",\"active\":true,\"stats\":{\"atk\":157,\"def\":147,\"spa\":327,\"spd\":227,\"spe\":297},\"moves\":[\"trick\",\"splash\"],\"baseAbility\":\"synchronize\",\"item\":\"lumberry\",\"pokeball\":\"pokeball\"}]}}",
+  "|",
+  "|t:|1796298136",
+  "|move|p1a: Alakazam|Trick|p2a: Aggron",
+  "|-activate|p1a: Alakazam|move: Trick|[of] p2a: Aggron",
+  "|-item|p2a: Aggron|Lum Berry|[from] move: Trick",
+  "|-item|p1a: Alakazam|Leftovers|[from] move: Trick",
+  "|move|p2a: Aggron|Earthquake|p1a: Alakazam",
+  "|-damage|p1a: Alakazam|173/272",
+  "|",
+  "|-heal|p1a: Alakazam|190/272|[from] item: Leftovers",
+  "|upkeep",
+  "|turn|2",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Trick\",\"id\":\"trick\",\"pp\":15,\"maxpp\":16,\"target\":\"normal\",\"disabled\":false},{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":64,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Alakazam\",\"details\":\"Alakazam, M\",\"condition\":\"190/272\",\"active\":true,\"stats\":{\"atk\":157,\"def\":147,\"spa\":327,\"spd\":227,\"spe\":297},\"moves\":[\"trick\",\"splash\"],\"baseAbility\":\"synchronize\",\"item\":\"leftovers\",\"pokeball\":\"pokeball\"}]}}",
+  "|",
+  "|t:|1796298136",
+  "|move|p1a: Alakazam|Splash|p1a: Alakazam",
+  "|-nothing",
+  "|move|p2a: Aggron|Earthquake|p1a: Alakazam",
+  "|-damage|p1a: Alakazam|85/272",
+  "|",
+  "|-heal|p1a: Alakazam|102/272|[from] item: Leftovers",
+  "|upkeep",
+  "|turn|3",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Trick\",\"id\":\"trick\",\"pp\":15,\"maxpp\":16,\"target\":\"normal\",\"disabled\":false},{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":63,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Alakazam\",\"details\":\"Alakazam, M\",\"condition\":\"102/272\",\"active\":true,\"stats\":{\"atk\":157,\"def\":147,\"spa\":327,\"spd\":227,\"spe\":297},\"moves\":[\"trick\",\"splash\"],\"baseAbility\":\"synchronize\",\"item\":\"leftovers\",\"pokeball\":\"pokeball\"}]}}"
+ ],
+ "lines_sha256": "f9f316fa4e268c03eeb062837dda44823f4d6256dfab9110be69e24e5652daf6",
+ "name": "trick_h3b_then_strike",
+ "note": "H3b by Trick (cross-attributed), then a strike by the Tricked mon (refused: item changed).",
+ "owner": "p1",
+ "recipe": {
+  "format": "gen3customgame@@@sleepclausemod",
+  "owner": "p1",
+  "seed": [
+   1,
+   2,
+   3,
+   1
+  ],
+  "teams": [
+   [
+    {
+     "ability": "Synchronize",
+     "item": "Lum Berry",
+     "level": 100,
+     "moves": [
+      "trick",
+      "splash"
+     ],
+     "species": "Alakazam"
+    }
+   ],
+   [
+    {
+     "ability": "Rock Head",
+     "item": "Leftovers",
+     "level": 85,
+     "moves": [
+      "earthquake",
+      "irontail",
+      "rockslide",
+      "thunderwave"
+     ],
+     "species": "Aggron"
+    }
+   ]
+  ],
+  "turns": [
+   [
+    "move trick",
+    "move earthquake"
+   ],
+   [
+    "move splash",
+    "move earthquake"
+   ]
+  ]
+ },
+ "schema": "pokezero.set_posterior_law.gate_r_battle.v1",
+ "source_hash": "f5a5265143d423af",
+ "truth": {
+  "key": "aggron",
+  "variant": "aggron-1-variant-2"
+ }
+}

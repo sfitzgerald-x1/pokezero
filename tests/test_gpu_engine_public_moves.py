@@ -94,6 +94,26 @@ class PublicMovesTests(unittest.TestCase):
                     state, beliefs = result.state, result.beliefs
                 self.compare_reference(state, beliefs, lines)
 
+    def test_focus_punch_preparation_reveals_without_charge_or_last_move(self):
+        # `-singleturn|X|move: Focus Punch` (public_context_protocol: PREPARATION, has_from) reveals the own-set move
+        # with no PP and no last move; a later |move| line pays once, as belief.ingest_event does.
+        state, beliefs, mons = self.initial()
+        prepared = self.p.record_move(state, beliefs, mons, self.tables, self.host.device, side=0, slot=0, encounter=1,
+            move_id=self.catalog.move_id("Body Slam"), caller=self.p.PREPARATION, has_from=True, opposing_pressure=True)
+        self.assertTrue(bool(prepared.admitted[0])); self.assertTrue(bool(prepared.revealed[0]))
+        self.assertEqual(int(prepared.charge[0]), 0)
+        self.assertEqual(int(prepared.state.last_kind[0, 0]), int(state.last_kind[0, 0]))
+        self.assertEqual(int(prepared.state.last_id[0, 0]), 0)
+        self.assertEqual([self.catalog.names[i] for i in prepared.state.move_ids[0, 0, 0].tolist() if i], ["bodyslam"])
+        self.assertEqual(prepared.state.uses[0, 0, 0].tolist()[0], 0)
+        line = "|move|p1a: Snorlax|Body Slam|p2a: Absol"
+        paid = self.apply_line(prepared.state, prepared.beliefs, mons, line)
+        self.assertEqual(int(paid.charge[0]), 1)
+        self.assertEqual(paid.state.uses[0, 0, 0].tolist()[0], 1)
+        transformed = self.p.record_move(state, beliefs, mons, self.tables, self.host.device, side=0, slot=0, encounter=1,
+            move_id=self.catalog.move_id("Body Slam"), caller=self.p.PREPARATION, has_from=True, transformed=True)
+        self.assertTrue(bool(transformed.admitted[0])); self.assertFalse(bool(transformed.revealed[0]))
+
     def test_pressure_is_move_based_even_with_blank_or_self_wire_target(self):
         state, beliefs, mons = self.initial()
         prefix = ["|-ability|p2a: Absol|Pressure"]

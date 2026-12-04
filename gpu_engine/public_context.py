@@ -599,6 +599,8 @@ def consume(context, base, mons, source_tables, tables, row, valid, *,
         a=inferred.state;summary_ok &= ~(valid&arrival&(claim>0))|inferred.admitted
     a, fa = ability.faint(a, mons, tables.abilities, side=side, slot=slot, encounter=data[:, 0], valid=valid & faint)
     is_move, is_ability, is_trace, is_transform = (k == x for x in (move_kind, ability_kind, trace_kind, transform_kind))
+    # A Focus Punch preparation (-singleturn, NOOP frame) is a reveal-only MOVE row: no frame main and no damage clock.
+    preparing = is_move & (data[:, 2] == move.PREPARATION)
     transformed, pressure, ca = ability.move_context(a, mons, tables.abilities,
         side=actor_side, slot=actor_slot, encounter=data[:, 0], valid=valid & is_move)
     if summary is None:
@@ -700,7 +702,7 @@ def consume(context, base, mons, source_tables, tables, row, valid, *,
         for seat in (0,1):
             active=context.sleep.active[:,seat];use=valid&(k==turn_kind)&context.sleep.live[:,seat]
             summary,base,ok=checkpoint(summary,base,a,slots(jnp.full(batch,seat,jnp.int32),active,use));summary_ok &= ok
-        for code,use in ((refresh_stream.ARRIVAL,arrival),(refresh_stream.MOVE,is_move),
+        for code,use in ((refresh_stream.ARRIVAL,arrival),(refresh_stream.MOVE,is_move&~preparing),
                 (refresh_stream.TURN,k==turn_kind),(refresh_stream.ABILITY,is_ability&(data[:,2]==1)),
                 (refresh_stream.TRACE,is_trace),(refresh_stream.TRANSFORM,is_transform)):
             source_side=jnp.where((code==refresh_stream.MOVE)|(code==refresh_stream.TRACE)|(code==refresh_stream.TRANSFORM),actor_side,
@@ -823,8 +825,9 @@ def consume(context, base, mons, source_tables, tables, row, valid, *,
     damage=context.damage
     if damage is not None:
         is_turn=k==turn_kind;control=k==damage_kind
-        relevant=arrival|is_move|is_turn|control
-        op=jnp.where(arrival,damage_api.ARRIVE,jnp.where(is_move,damage_api.MOVE,
+        declared=is_move&~preparing
+        relevant=arrival|declared|is_turn|control
+        op=jnp.where(arrival,damage_api.ARRIVE,jnp.where(declared,damage_api.MOVE,
             jnp.where(is_turn,damage_api.TURN,data[:,0])))
         targeted=arrival|is_move
         damage,da=damage_api.apply(damage,tables.damage,mons,operation=op,

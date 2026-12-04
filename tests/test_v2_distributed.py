@@ -148,6 +148,55 @@ class LayoutTests(unittest.TestCase):
         reordered = vd.canonical_layout(keys[::-1], [[11, 12], [13]], 4, 2)
         self.assertEqual(layout.digest, reordered.digest)
 
+    def test_row_permutation_is_one_global_segment_independent_of_input_order_and_world_size(self):
+        """Row permutation: seeded global order over the round, one short final batch."""
+        rng = np.random.default_rng(0)
+        batches = [list(range(100, 110)), list(range(110, 120)), list(range(120, 123))]
+        keys = np.array([[s, f, o] for s in range(100, 123) for f in range(int(rng.integers(1, 9)))
+                         for o in (0, 1) if (s + f + o) % 3], dtype=np.int64)
+        n = len(keys)
+        layout = vd.canonical_layout(keys, batches, 8, 2, permutation=(7, 1750))
+        self.assertEqual(layout.segments, ((n + 7) // 8 * 4,))
+        self.assertEqual(layout.counts, tuple([8] * (n // 8) + ([n % 8] if n % 8 else [])))
+        batch = layout.slots // layout.local_batch
+        # Every row sits in exactly one global batch slot.
+        global_slots = batch * 8 + layout.destinations * layout.local_batch + layout.slots % layout.local_batch
+        self.assertEqual(sorted(global_slots.tolist()), list(range(n)))
+        # Same batch membership at any world size and for any input row order.
+        one = vd.canonical_layout(keys, batches, 8, 1, permutation=(7, 1750))
+        shuffled = rng.permutation(n)
+        reordered = vd.canonical_layout(keys[shuffled], batches, 8, 4, permutation=(7, 1750))
+        for k in range((n + 7) // 8):
+            want = {tuple(r) for r in keys[batch == k]}
+            self.assertEqual({tuple(r) for r in keys[(one.slots // one.local_batch) == k]}, want)
+            self.assertEqual({tuple(r) for r in keys[shuffled][(reordered.slots // reordered.local_batch) == k]}, want)
+        self.assertEqual(layout.digest, reordered.digest)
+        # The order differs by seed and by round, and differs from the production order.
+        production = vd.canonical_layout(keys, batches, 8, 2)
+        self.assertNotEqual(layout.digest, production.digest)
+        self.assertNotEqual(layout.digest, vd.canonical_layout(keys, batches, 8, 2, permutation=(8, 1750)).digest)
+        self.assertNotEqual(layout.digest, vd.canonical_layout(keys, batches, 8, 2, permutation=(7, 1751)).digest)
+        self.assertGreater(len(production.segments), 1)
+        # Batches mix declared blocks (production batches never cross a block).
+        block = np.searchsorted([110, 120], keys[:, 0], side='right')
+        mixed = sum(len(set(block[batch == k].tolist())) > 1 for k in range(len(layout.counts)))
+        self.assertGreater(mixed, len(layout.counts) // 2)
+        stats = vd.layout_batch_stats(keys, layout)
+        self.assertEqual((stats['batches'], stats['segments'], stats['rows_last']),
+                         (len(layout.counts), 1, layout.counts[-1]))
+        production_stats = vd.layout_batch_stats(keys, production)
+        self.assertEqual(production_stats['segments'], 3)
+        with self.assertRaises(ValueError):
+            vd.canonical_layout(keys, batches, 8, 2, permutation=(-1, 0))
+
+    def test_row_permutation_keys_are_a_pure_function_of_the_address(self):
+        keys = np.array([[5, 0, 0], [5, 0, 1], [6, 3, 0]], dtype=np.int64)
+        first = vd.row_permutation_keys(keys, 1, 2)
+        self.assertEqual(first.dtype, np.uint64)
+        self.assertEqual(first.tolist(), vd.row_permutation_keys(keys.copy(), 1, 2).tolist())
+        self.assertEqual(vd.row_permutation_keys(keys[::-1], 1, 2).tolist(), first[::-1].tolist())
+        self.assertEqual(len(set(first.tolist())), 3)
+
     def test_duplicate_foreign_and_invalid_rows_fail_closed(self):
         for keys in ([[[1, 0, 0], [1, 0, 0]]], [[[2, 0, 0]]], [[[1, -1, 0]]], [[[1, 0, 2]]]):
             with self.assertRaises(ValueError):

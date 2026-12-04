@@ -170,7 +170,7 @@ def record_move(state,move_state,basis,full_beliefs,mons,source_tables,move_tabl
     ok &= jnp.all((state.first_selected>=0)&(state.first_selected<move_tables.predicate.shape[0]),axis=(1,2))
     first=state.first_selected[rows,seat,target]
     ok &= (first>=0)&(first<move_tables.predicate.shape[0])
-    selected=probe.revealed&(caller!=moves.SLEEP_TALK)
+    selected=probe.revealed&(caller!=moves.SLEEP_TALK)&(caller!=moves.PREPARATION)
     exclude=selected&narrow&(first>0)&(first!=mid)
     exclude &= ~item_mutated[rows,seat,target]&~item_revealed[rows,seat,target]&~state.choice_excluded[rows,seat,target]
     skip=(caller==moves.NONE)&tables.sleep_usable[safe]&sleep_pending[rows,seat,target]

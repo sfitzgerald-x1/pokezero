@@ -253,6 +253,7 @@ class Lanes(NamedTuple):
     learner: object   # [L,2] bool learner seats of the lane's game
     position: object  # [L,2] int32 learner rows already emitted for the game
     bad: object       # [L,2] bool requested learner seat that was not trainable
+    loops: object = None  # LoopLanes with loop telemetry on (2026-12-02), else None
 
 
 class Book(NamedTuple):
@@ -268,6 +269,10 @@ class Book(NamedTuple):
     live: object             # () int32 live lane-steps
     physical: object         # () int32 lane-steps executed
     requested: object        # () int32 requested seat views
+    loops: object = None     # LoopBook with loop telemetry on (2026-12-02), else None
+    calc_calls: object = None     # () int32 v5 calculator calls (ticks x calls per tick)
+    calc_overflow: object = None  # () int32 A3 capped call sites that fell back to the full enumeration
+    skip_stats: object = None     # dict of () counters with skip diagnostics on (tail skip gate), else None
 
 
 class Rows(NamedTuple):
@@ -309,6 +314,43 @@ def allocate_rows(capacity, model_config=None):
 ROW_BYTES = sum(int(np.prod(spec[:-1])) * np.dtype(spec[-1]).itemsize for spec in row_shapes(None))
 
 
+# --------------------------------------------------------------------------
+# Optional next-run feature (2026-12-02, recipe item 2): loop telemetry.
+# A trace-time option: with it off every kernel, row and report field is the original one.
+
+
+def selfplay_games(roster):
+    """Bool per roster game: its static actor pair is (0, 0), the current actor against itself."""
+    pairs = np.asarray(roster.groups, np.int32)[roster.group_of_game]
+    return (pairs[:, 0] == 0) & (pairs[:, 1] == 0)
+
+
+class LoopLanes(NamedTuple):
+    """Per lane and seat loop telemetry of the lane's current game."""
+    run: object        # [L,2] int32 current voluntary-switch run
+    longest: object    # [L,2] int32 longest voluntary-switch run
+    struggle: object   # [L,2] bool the seat used Struggle at least once
+    switches: object   # [L,2] int32 voluntary switches
+    voluntary: object  # [L,2] int32 voluntary decisions
+    longest_value: object  # [L,2] float32 the mover's own value at the first switch of its longest run
+    start_value: object    # [L,2] float32 the mover's own value at the first switch of its current run
+
+
+class LoopBook(NamedTuple):
+    """Per roster game and seat, written when the game ends."""
+    longest: object
+    struggle: object
+    switches: object
+    voluntary: object
+    longest_value: object
+
+
+def _empty_loop_lanes(size):
+    return LoopLanes(j.zeros((size, 2), j.int32), j.zeros((size, 2), j.int32), j.zeros((size, 2), bool),
+                     j.zeros((size, 2), j.int32), j.zeros((size, 2), j.int32), j.zeros((size, 2), j.float32),
+                     j.zeros((size, 2), j.float32))
+
+
 def sample_keys(streams, frames, seeds):
     """sample_keys(streams, frames, sampling_seed) with one seed per lane."""
     def one(seed, root, request):
@@ -325,11 +367,82 @@ def _segment_sum(values, segments, count):
     return jax.ops.segment_sum(values, j.asarray(segments), num_segments=count)
 
 
+SKIP_STATS = ('skipped_forwards', 'skipped_live_rows', 'skipped_requested_rows', 'compared_rows', 'greedy_total',
+              'greedy_agree', 'forwards', 'max_ulp')
+
+
+def calc_rows_cap(rows, gate):
+    """Rows per calculator call of a level with ``rows`` tick rows under live-lane gate ``gate`` (None: ungated)."""
+    if gate is None:
+        return None
+    if type(gate) is not int or gate < 1:
+        raise ValueError('live-lane calculator gate: a positive integer divisor of the tick rows, or None')
+    return None if gate == 1 else -(-rows // gate)
+
+
+def calc_full_above(rows, gate):
+    """The live-row count above which the gated tick makes one full call instead of ``gate`` calls of rows / gate
+    (a ladder of two static budgets per level: the full tick, or up to gate - 1 calls of rows / gate)."""
+    cap = calc_rows_cap(rows, gate)
+    return None if cap is None else cap * (gate - 1)
+
+
+def _counted_calc(params, inputs, config):
+    """(features, A3 overflow count of the call) or (None, 0) without the layer."""
+    from pokezero import damage_calc as dc
+    ops = dc.JaxOps()
+    ops.a3_overflow = j.zeros((), j.int32)
+    features = v5_model.calc_features(params, inputs, config, ops=ops)
+    return features, ops.a3_overflow
+
+
+def gated_calc_features(params, inputs, config, wanted, cap, *, counters=False, full_above=None):
+    """v5_model.calc_features of a tick's rows, computed only for the ``wanted`` rows ([rows] bool) in
+    ceil(wanted / cap) calls of ``cap`` rows (one calculator program in a loop); the other rows are zero. With
+    ``full_above``, more wanted rows than that make one call on every row instead (unwanted rows then zeroed). The
+    calculator is row-local (A3's pooled budgets fall back to the full enumeration past their cap), so every wanted row
+    is bitwise its ungated value. ``cap`` None: every row, one call. ``counters``: also return (calls, A3 overflows)."""
+    n = inputs['categorical_ids'].shape[0]
+    if cap is None:
+        features, overflow = _counted_calc(params, inputs, config)
+        return (features, (j.ones((), j.int32), overflow)) if counters else features
+    slots = -(-n // cap) * cap
+    order = j.nonzero(wanted, size=slots, fill_value=n)[0].astype(j.int32)     # wanted rows first, then n (dropped)
+    calls = (j.sum(wanted.astype(j.int32)) + cap - 1) // cap
+
+    def rows_of(at):
+        return jax.tree.map(lambda x: x[j.minimum(at, n - 1)], inputs)
+    shapes = jax.eval_shape(lambda x: v5_model.calc_features(params, x, config), rows_of(order[:cap]))
+    if shapes is None:
+        return (None, (j.zeros((), j.int32), j.zeros((), j.int32))) if counters else None
+
+    def body(i, carry):
+        out, overflow = carry
+        at = jax.lax.dynamic_slice(order, (i * cap,), (cap,))
+        features, more = _counted_calc(params, rows_of(at), config)
+        return jax.tree.map(lambda o, v: o.at[at].set(v, mode='drop'), out, features), overflow + more
+    def looped():
+        init = jax.tree.map(lambda s: j.zeros((n,) + tuple(s.shape[1:]), s.dtype), shapes)
+        features, overflow = jax.lax.fori_loop(0, calls, body, (init, j.zeros((), j.int32)))
+        return features, (calls.astype(j.int32), overflow)
+
+    def whole():
+        features, overflow = _counted_calc(params, inputs, config)
+        keep = lambda v: j.where(wanted.reshape((n,) + (1,) * (v.ndim - 1)), v, j.zeros((), v.dtype))
+        return jax.tree.map(keep, features), (j.ones((), j.int32), overflow)
+
+    if full_above is None:
+        features, count = looped()
+    else:
+        features, count = jax.lax.cond(j.sum(wanted.astype(j.int32)) > full_above, whole, looped)
+    return (features, count) if counters else features
+
+
 # --------------------------------------------------------------------------
 # One tick: original advance semantics, then book, row compaction, refill.
 
 def _make_tick(engine_tables, observation_tables, model_config, labels, bindings, level, *,
-        max_requests, emit_frames):
+        max_requests, emit_frames, telemetry=False, calc_gate=None, skip_dead_actors=False, skip_diagnostics=False):
     move_classes = len(bindings.label_vocabulary.moves)
     lane_actor = level.lane_actor
     G = len(level.layout)
@@ -352,16 +465,68 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
         inputs = jax.tree.map(lambda *xs: j.stack(xs, axis=1).reshape((2*b,) + xs[0].shape[1:]),
             *(encoder.actor_inputs(o) for o in observations))
         raw_logits = j.zeros((2*b, 9), j.float32);values = j.zeros(2*b, j.float32);finite = j.zeros(2*b, bool)
+        skip_acc = dict(skipped_forwards=0, skipped_live_rows=0, skipped_requested_rows=0, compared_rows=0,
+                        greedy_total=0, greedy_agree=0, forwards=0, max_ulp=j.zeros((), j.float32))
+        # Damage-calculator layer (absent = None): its features depend only on the rows and the run's tables, so they are
+        # computed once per tick for every lane rather than once per actor group (one copy of the calculator per program).
+        # Live-lane gate: only live lanes' rows (a dead lane requests nothing and writes no row), in calls of a static
+        # number of rows per level, or one full call when more than gate - 1 calls would be needed.
+        features, (calc_calls, calc_overflow) = gated_calc_features(
+            params[level.forward[0][0]], inputs, model_config, j.repeat(live, 2), calc_rows_cap(2 * b, calc_gate),
+            counters=True, full_above=calc_full_above(2 * b, calc_gate))
+        extra = dict(calc_calls=calc_calls, calc_overflow=calc_overflow)
+        extra_skip = extra
+        calc = {} if features is None else dict(calc_features=features)
         for actor, indices in level.forward:
             if indices is None:
-                out = v5_model.forward(params[actor], inputs, model_config, compute_dtype='bfloat16')
+                out = v5_model.forward(params[actor], inputs, model_config, compute_dtype='bfloat16', **calc)
                 raw_logits = raw_logits.at[:].set(out.policy_logits);values = values.at[:].set(out.value)
                 finite = finite.at[:].set(output_finite(out))
             else:
                 at = j.asarray(indices, j.int32)
-                out = v5_model.forward(params[actor], jax.tree.map(lambda x: x[at], inputs), model_config, compute_dtype='bfloat16')
+                sliced = {} if features is None else dict(calc_features=jax.tree.map(lambda x: x[at], features))
+                group = lambda actor=actor, at=at, sliced=sliced: v5_model.forward(
+                    params[actor], jax.tree.map(lambda x: x[at], inputs), model_config, compute_dtype='bfloat16',
+                    **sliced)
+                if skip_dead_actors:
+                    # Tail layouts: an actor whose rows are all on finished lanes is not run (its rows request nothing
+                    # and write no row); its outputs stay at their zero initial values, as for any dead row.
+                    shapes = jax.eval_shape(group)
+                    zero = lambda: jax.tree.map(lambda s_: j.zeros(s_.shape, s_.dtype), shapes)
+                    rows_live = j.repeat(live, 2)[at]
+                    run_ = j.any(rows_live)
+                    out = jax.lax.cond(run_, group, zero)
+                    if skip_diagnostics:
+                        # the gate's counters: rows a skipped actor would have served, and the running actors'
+                        # outputs inside the conditional against the same forward inline, on identical inputs
+                        direct = group()
+                        rows_req = requested.reshape(-1)[at]
+                        legal_rows = j.stack([o.legal_action_mask for o in observations], axis=1).reshape(2 * b, 9)[at]
+                        greedy = lambda lg: j.argmax(j.where(legal_rows, lg, -j.inf), axis=-1)
+                        same = greedy(out.policy_logits) == greedy(direct.policy_logits)
+                        compare = rows_live & run_
+                        def ulps(x, y):
+                            big = j.maximum(j.abs(x), j.abs(y))
+                            _, e = j.frexp(big)
+                            unit = j.ldexp(j.ones_like(big), e - 8)          # bf16 spacing at that magnitude
+                            return j.where(big > 0, j.abs(x - y) / unit, 0.)
+                        worst = j.maximum(j.max(j.where(compare[:, None], ulps(out.policy_logits, direct.policy_logits), 0.)),
+                                          j.max(j.where(compare, ulps(out.value, direct.value), 0.)))
+                        add = dict(skipped_forwards=(~run_).astype(j.int32),
+                                   skipped_live_rows=j.where(run_, 0, j.sum(rows_live, dtype=j.int32)),
+                                   skipped_requested_rows=j.where(run_, 0, j.sum(rows_req, dtype=j.int32)),
+                                   compared_rows=j.sum(compare, dtype=j.int32),
+                                   greedy_total=j.sum(rows_req & run_, dtype=j.int32),
+                                   greedy_agree=j.sum(rows_req & run_ & same, dtype=j.int32),
+                                   forwards=j.ones((), j.int32))
+                        skip_acc = {k: skip_acc[k] + v for k, v in add.items()} | dict(
+                            max_ulp=j.maximum(skip_acc['max_ulp'], worst.astype(j.float32)))
+                else:
+                    out = group()
                 raw_logits = raw_logits.at[at].set(out.policy_logits);values = values.at[at].set(out.value)
                 finite = finite.at[at].set(output_finite(out))
+        if skip_diagnostics:
+            extra_skip['skip'] = {k: j.asarray(v, j.float32 if k == 'max_ulp' else j.int32) for k, v in skip_acc.items()}
         raw_logits = raw_logits.reshape(b, 2, 9);values = values.reshape(b, 2);finite = finite.reshape(b, 2)
         legal = j.stack([o.legal_action_mask for o in observations], axis=1)
         safe_logits = j.where(legal, j.nan_to_num(raw_logits, nan=0., posinf=0., neginf=0.), -j.inf)
@@ -406,9 +571,18 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
         record = rollout.Frames(stack('numeric_features'), stack('categorical_ids'), stack('token_type_ids'), stack('attention_mask'),
             legal, c.streams, c.frames, state.turn, requested, trainable, valid, errors, actions, engine_actions, probabilities, values, finite, live & ~refused, physical,
             opponent_targets, opponent_mask, hidden, hs, hm, j.asarray(lane_actor, j.int32), lanes.learner, None)
-        return carry, record, ended
+        if telemetry:
+            # Voluntary decision: the seat acts, at least one move (policy actions 0-3) is legal and more than one
+            # action is legal. Struggle: a move dispatch with no usable move and no charge lock.
+            acting = requested & ~refused[:, None]
+            voluntary = acting & j.any(legal[..., :4], axis=-1) & (j.sum(legal, axis=-1) >= 2)
+            extra['voluntary'] = voluntary
+            extra['switched'] = voluntary & (actions >= 4)
+            extra['struggled'] = acting & (engine_actions < 4) & (charge == 0) & ~j.any(usable_moves(state), axis=-1)
+            extra['value'] = values
+        return carry, record, ended, extra
 
-    def compact(rows, count, record, lanes):
+    def compact(rows, count, record, lanes, extra):
         # Trainable learner rows only, in (lane, owner) order, written as one
         # contiguous slab at the running count. Host guarantees slack >= 2L.
         b = len(lanes.game);flat = record.trainable.reshape(-1)
@@ -428,7 +602,7 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
         return rows, count + j.sum(flat, dtype=j.int32)
 
     def tick(lanes, book, rows, roster, params):
-        carry, record, ended = advance(lanes, params)
+        carry, record, ended, extra = advance(lanes, params)
         live = lanes.carry.status == RUNNING
         n = book.status.shape[0]
         bad = lanes.bad | (record.requested & lanes.learner & ~record.trainable)
@@ -442,8 +616,23 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
             terminal_max_hp=book.terminal_max_hp.at[index].set(carry.terminal_max_hp, mode='drop'),
             bad=book.bad.at[index].set(bad, mode='drop'),
             ticks=book.ticks + 1, live=book.live + j.sum(live, dtype=j.int32),
-            physical=book.physical + len(lanes.game), requested=book.requested + j.sum(record.requested, dtype=j.int32))
-        rows, count = compact(rows, book.rows, record, lanes)
+            physical=book.physical + len(lanes.game), requested=book.requested + j.sum(record.requested, dtype=j.int32),
+            calc_calls=book.calc_calls + extra['calc_calls'], calc_overflow=book.calc_overflow + extra['calc_overflow'])
+        if book.skip_stats is not None and 'skip' in extra:
+            book = book._replace(skip_stats={k: (j.maximum(v, extra['skip'][k]) if k == 'max_ulp' else v + extra['skip'][k])
+                                             for k, v in book.skip_stats.items()})
+        if telemetry:
+            old = lanes.loops
+            run = j.where(extra['voluntary'], j.where(extra['switched'], old.run + 1, 0), old.run)
+            start = j.where(extra['switched'] & (old.run == 0), extra['value'].astype(j.float32), old.start_value)
+            longer = run > old.longest
+            loops = LoopLanes(run, j.maximum(old.longest, run), old.struggle | extra['struggled'],
+                old.switches + extra['switched'].astype(j.int32), old.voluntary + extra['voluntary'].astype(j.int32),
+                j.where(longer, start, old.longest_value), start)
+            book = book._replace(loops=LoopBook(*(getattr(book.loops, name).at[index].set(getattr(loops, name), mode='drop')
+                for name in LoopBook._fields)))
+            lanes = lanes._replace(loops=loops)
+        rows, count = compact(rows, book.rows, record, lanes, extra)
         book = book._replace(rows=count)
         lanes = lanes._replace(carry=carry, position=lanes.position + record.trainable.astype(j.int32), bad=bad)
         if level.refill:lanes, book = refill(lanes, book, roster, ended | (lanes.game < 0))
@@ -473,9 +662,10 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
         game = j.where(fill, index, j.where(available, -1, lanes.game))
         carry = carry._replace(status=j.where(game < 0, EMPTY, carry.status),
             state=carry.state._replace(done=carry.state.done | (game < 0)))
+        loops = None if lanes.loops is None else LoopLanes(*(j.where(fill[:, None], j.zeros_like(x), x) for x in lanes.loops))
         lanes = Lanes(carry, game, j.where(fill, roster.seeds[index], lanes.seed),
             j.where(fill[:, None], roster.learner[index], lanes.learner),
-            j.where(fill[:, None], 0, lanes.position), j.where(fill[:, None], False, lanes.bad))
+            j.where(fill[:, None], 0, lanes.position), j.where(fill[:, None], False, lanes.bad), loops)
         book = book._replace(cursor=book.cursor + _segment_sum(fill.astype(j.int32), level.group_of_lane, G))
         return lanes, book
 
@@ -502,8 +692,20 @@ class RefillCollector:
 
     def __init__(self, engine_tables, observation_tables, model_config, labels, roster, *, lanes,
             max_requests=4096, chunk_steps=8, shrink_factor=4, min_lanes=128, rows_per_game=DEFAULT_ROWS_PER_GAME,
-            emit_frames=False, donate=True, layout_counts=None):
+            emit_frames=False, donate=True, layout_counts=None, telemetry=False, calc_gate=None,
+            skip_dead_actors=False, skip_diagnostics=False):
+        if skip_diagnostics and not skip_dead_actors:
+            raise ValueError('skip diagnostics need skip_dead_actors')
+        self.skip_diagnostics = bool(skip_diagnostics)
         bindings = roster.bindings
+        if type(skip_dead_actors) is not bool:
+            raise ValueError('boolean skip_dead_actors option required')
+        self.skip_dead_actors = skip_dead_actors
+        calc_rows_cap(1, calc_gate)          # validates the gate
+        self.calc_gate = calc_gate
+        if type(telemetry) is not bool:
+            raise ValueError('boolean loop telemetry option required')
+        self.telemetry = telemetry
         if type(model_config) is not V5ModelConfig or type(bindings) is not rollout.Bindings:
             raise ValueError('explicit model/config bindings required')
         if model_config.arm == 'D':raise ValueError('V2-a refill collector covers A/B; D teacher roots are not retained')
@@ -545,7 +747,10 @@ class RefillCollector:
     # -- jitted pieces (compiled executables are preferred when present) -----
     def _tick(self, level):
         return _make_tick(self.engine_tables, self.observation_tables, self.model_config, self.labels, self.roster.bindings,
-            self.levels[level], max_requests=self.max_requests, emit_frames=self.emit_frames)
+            self.levels[level], max_requests=self.max_requests, emit_frames=self.emit_frames,
+            telemetry=self.telemetry, calc_gate=self.calc_gate,
+            skip_dead_actors=self.skip_dead_actors and not self.levels[level].refill,
+            skip_diagnostics=self.skip_diagnostics and not self.levels[level].refill)
 
     def _cached(self, key, build):
         if key in self._exe:return self._exe[key]
@@ -576,10 +781,13 @@ class RefillCollector:
                 carry = rollout.Carry(state._replace(done=j.ones(L, bool)), take(roster.public), j.zeros(L, j.int32), z,
                     j.full(L, EMPTY, j.int32), j.full(L, -1, j.int32), z, j.zeros_like(state.hp), j.zeros_like(state.max_hp), take(roster.truth))
                 lanes = Lanes(carry, j.full(L, -1, j.int32), j.zeros(L, j.uint32), j.zeros((L, 2), bool),
-                    j.zeros((L, 2), j.int32), j.zeros((L, 2), bool))
+                    j.zeros((L, 2), j.int32), j.zeros((L, 2), bool), _empty_loop_lanes(L) if self.telemetry else None)
                 zn = j.zeros(N, j.int32);zero = j.zeros((), j.int32)
                 book = Book(j.zeros(G, j.int32), j.full(N, NOT_ENDED, j.int32), j.full(N, -1, j.int32), zn,
-                    j.zeros((N, 2, 6), j.int32), j.zeros((N, 2, 6), j.int32), j.zeros((N, 2), bool), zero, zero, zero, zero, zero)
+                    j.zeros((N, 2, 6), j.int32), j.zeros((N, 2, 6), j.int32), j.zeros((N, 2), bool), zero, zero, zero, zero, zero,
+                    LoopBook(*_empty_loop_lanes(N)[1:6]) if self.telemetry else None, zero, zero,
+                    {k: j.zeros((), j.float32 if k == 'max_ulp' else j.int32) for k in SKIP_STATS}
+                    if self.skip_diagnostics else None)
                 return refill(lanes, book, roster, j.ones(L, bool))
             return jax.jit(start)
         return self._cached(('start',), build)
@@ -684,6 +892,9 @@ class RefillCollector:
             tail_ticks=None if queue_end is None else int(host.ticks) - queue_end['ticks'],
             ticks=int(host.ticks), live_lane_steps=int(host.live), physical_lane_steps=int(host.physical),
             requested_views=int(host.requested), occupancy=int(host.live) / max(1, int(host.physical)),
+            calc_calls=int(host.calc_calls), calc_overflow=int(host.calc_overflow),
+            skip_stats=None if host.skip_stats is None else {k: float(v) for k, v in host.skip_stats.items()},
+            not_ended=int(jax.device_get(j.sum(book.status == NOT_ENDED))),
             rows=sum(c for _, c in segments))
         for entry in stats['levels']:
             entry['seconds_per_tick'] = None if not entry['ticks'] else entry['seconds'] / entry['ticks']
@@ -797,14 +1008,20 @@ class RowStore:
         return out
 
 
-def finalize(result, *, loss_config, discount=1.):
-    """Build the iteration row store once all roster games have ended."""
+def finalize(result, *, loss_config, discount=1., cap_as_tie=False):
+    """Build the iteration row store once all roster games have ended.
+
+    ``cap_as_tie`` (2026-12-02, recipe item 2): a turn-capped game ends in a tie (terminal outcome 0) and its learner
+    rows become eligible for PPO advantages and value targets, as Showdown scores its turn limit. Off: the original
+    row store.
+    """
     from pokezero.v5_loss import V5LossConfig
     if type(result) is not RunResult or type(loss_config) is not V5LossConfig:raise ValueError('run result and original loss recipe required')
     if isinstance(discount, bool) or not isinstance(discount, (int, float)) or not np.isfinite(discount) or not 0 <= discount <= 1:
         raise ValueError('finite declared discount required')
     begin = time.perf_counter();roster = result.roster;bindings = roster.bindings
-    book = jax.device_get(result.book._replace(rows=None, ticks=None, live=None, physical=None, requested=None, cursor=None))
+    book = jax.device_get(result.book._replace(rows=None, ticks=None, live=None, physical=None, requested=None, cursor=None,
+                                               calc_calls=None, calc_overflow=None, skip_stats=None))
     status = np.asarray(book.status);winner = np.asarray(book.winner)
     hp = np.asarray(book.terminal_hp);maximum = np.asarray(book.terminal_max_hp);bad = np.asarray(book.bad)
     if np.any(status == NOT_ENDED):raise ValueError('every declared roster game must end before finalization')
@@ -836,8 +1053,12 @@ def finalize(result, *, loss_config, discount=1.):
     if not np.array_equal(p_sorted, expected):raise ValueError('duplicate or noncontiguous actual decision address')
     keys = np.stack([np.asarray(small['streams']), np.asarray(small['frames']), owners], axis=1)
     if len(np.unique(keys, axis=0)) != n:raise ValueError('duplicate actual decision address')
-    eligible = complete[games] & ~bad[games, owners]
+    capped = status == CAPPED
+    ended = (complete | capped) if cap_as_tie else complete
+    eligible = ended[games] & ~bad[games, owners]
     outcome_host = np.where(winner[games] == 2, 0., np.where(winner[games] == owners, 1., -1.)).astype(np.float32)
+    if cap_as_tie:
+        outcome_host = np.where(capped[games], np.float32(0.), outcome_host).astype(np.float32)
     capacity = rows.games.shape[0]
     advantage = np.zeros(capacity, np.float32);value_target = np.zeros(capacity, np.float32)
     if eligible.any():
@@ -863,7 +1084,10 @@ def finalize(result, *, loss_config, discount=1.):
     stats = dict(rows=n, trajectories=int(len(np.unique(trajectory))), ppo_rows=int(eligible.sum()),
         finalize_seconds=time.perf_counter() - begin,
         dispositions={name: int((status == code).sum()) for code, name in enumerate(STATUS)})
+    if cap_as_tie:
+        stats['capped_eligible_rows'] = int((eligible & capped[games]).sum())
     return RowStore(arrays, n, binding, stats)
+
 
 
 def game_records(result):
@@ -877,3 +1101,95 @@ def terminal_records(roster, book):
     ))
     return dict(streams=roster.streams, status=np.asarray(status), terminal_frame=np.asarray(frame),
         winner=np.asarray(winner), terminal_hp=np.asarray(hp), terminal_max_hp=np.asarray(max_hp))
+
+
+# --------------------------------------------------------------------------
+# Per-round loop telemetry (2026-12-02, recipe item 2): caps, game-length tail, Struggle, voluntary-switch runs.
+
+LOOP_CLASSES = ('selfplay', 'historical')
+LOOP_TAIL = 512        # longest games kept per class and rank (exact p99 while games per class <= 51,200)
+LOOP_RUNS = (8, 10, 20)
+_LOOP_SUMS = ('games', 'complete', 'capped', 'refused', 'ties', 'length_sum', 'trajectories', 'own_struggle',
+              'opponent_struggle', 'voluntary', 'voluntary_switches', 'games_any_run_ge_10', 'capped_any_run_ge_10',
+              'own_runs_ge_10_value_negative', 'own_runs_ge_10_value_nonnegative',
+              *(f'own_runs_ge_{k}' for k in LOOP_RUNS))
+
+
+def loop_summary(result):
+    """Mergeable per-class loop counts of one collected round (None without loop telemetry).
+
+    Classes: self-play games and historical games. Lengths are frames
+    (requests; the cap is max_requests). Own/opponent are relative to each learner trajectory (game, learner seat).
+    """
+    roster = result.roster
+    if result.book.loops is None:
+        return None
+    status, frames, winner, loops = jax.device_get((result.book.status, result.book.terminal_frame,
+                                                    result.book.winner, result.book.loops))
+    status, frames, winner = np.asarray(status), np.asarray(frames), np.asarray(winner)
+    longest, struggle = np.asarray(loops.longest), np.asarray(loops.struggle, bool)
+    longest_value = np.asarray(loops.longest_value)
+    switches, voluntary = np.asarray(loops.switches), np.asarray(loops.voluntary)
+    selfplay = selfplay_games(roster)
+    learner = np.asarray(roster.learner, bool)
+    out = {}
+    for name, members in (('selfplay', selfplay), ('historical', ~selfplay)):
+        index = np.flatnonzero(members)
+        game, owner = np.nonzero(learner[index])
+        game = index[game]
+        own_run = longest[game, owner]
+        any_run = longest[index].max(axis=1) if len(index) else np.zeros(0, np.int32)
+        capped = status[index] == CAPPED
+        row = dict(games=len(index), complete=int((status[index] == COMPLETE).sum()), capped=int(capped.sum()),
+                   refused=int((status[index] == REFUSED).sum()),
+                   ties=int(((status[index] == COMPLETE) & (winner[index] == 2)).sum()),
+                   length_sum=int(frames[index].sum()), length_max=int(frames[index].max(initial=0)),
+                   length_tail=sorted(map(int, frames[index]), reverse=True)[:LOOP_TAIL],
+                   trajectories=len(game), own_struggle=int(struggle[game, owner].sum()),
+                   opponent_struggle=int(struggle[game, 1 - owner].sum()),
+                   voluntary=int(voluntary[game, owner].sum()), voluntary_switches=int(switches[game, owner].sum()),
+                   own_run_max=int(own_run.max(initial=0)), games_any_run_ge_10=int((any_run >= 10).sum()),
+                   capped_any_run_ge_10=int(((any_run >= 10) & capped).sum()))
+        for k in LOOP_RUNS:
+            row[f'own_runs_ge_{k}'] = int((own_run >= k).sum())
+        negative = longest_value[game, owner] < 0
+        row['own_runs_ge_10_value_negative'] = int(((own_run >= 10) & negative).sum())
+        row['own_runs_ge_10_value_nonnegative'] = int(((own_run >= 10) & ~negative).sum())
+        out[name] = row
+    return out
+
+
+def combine_loops(parts):
+    """Merge per-rank loop summaries (sums, maxima, top-LOOP_TAIL lengths)."""
+    parts = [p for p in parts if p is not None]
+    if not parts:
+        return None
+    out = {}
+    for name in LOOP_CLASSES:
+        rows = [p[name] for p in parts]
+        merged = {key: sum(r[key] for r in rows) for key in _LOOP_SUMS}
+        merged.update(length_max=max(r['length_max'] for r in rows), own_run_max=max(r['own_run_max'] for r in rows),
+                      length_tail=sorted((x for r in rows for x in r['length_tail']), reverse=True)[:LOOP_TAIL])
+        out[name] = merged
+    return out
+
+
+def derive_loops(raw):
+    """Rates and the length tail (p99 from the merged top lengths) for a combined round summary."""
+    if raw is None:
+        return None
+    out = {}
+    for name, row in raw.items():
+        games, trajectories = row['games'], row['trajectories']
+        rank = games - math.ceil(.99 * games)  # 0-based index from the longest game
+        derived = dict(row, length_p99=(row['length_tail'][rank] if games and rank < len(row['length_tail']) else None),
+                       length_mean=row['length_sum'] / games if games else None,
+                       cap_rate=row['capped'] / games if games else None,
+                       own_struggle_rate=row['own_struggle'] / trajectories if trajectories else None,
+                       opponent_struggle_rate=row['opponent_struggle'] / trajectories if trajectories else None,
+                       own_run_ge_10_rate=row['own_runs_ge_10'] / trajectories if trajectories else None,
+                       voluntary_switch_share=row['voluntary_switches'] / row['voluntary'] if row['voluntary'] else None)
+        derived['length_tail'] = row['length_tail'][:16]
+        out[name] = derived
+    return out
+

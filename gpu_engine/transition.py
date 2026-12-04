@@ -746,6 +746,22 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 device_public.set_posterior_strike(_device_public,_sp_before,side,_sp_move,_sp_move,_sp_crit,_sp_sub,
                     jnp.zeros_like(used),jnp.where(_sp_sub,0,_sp_hp-_sp_after),_sp_hp,_sp_after,_sp_num,_sp_den,
                     used & ((_sp_hp>_sp_after) | _sp_hit),pursuit=True,hard_mask=_sp_hard)
+            if _device_public is not None and device_public.law3_enabled(_device_public):
+                # Set-posterior law 3: the intercept's damage reveal (engine_device_law.strike), on the hard support after
+                # the tagged move declaration, as narrowing A reads it.
+                _lw_before=_device_pursuit_before;_lw_move=moves[:,side]
+                _lw_crit=draws[:,side][:,4]==0
+                if table.critical is not None:
+                    _lw_crit=crits.is_critical(table.critical,_lw_move,_active(_lw_before.ability,_lw_before,1-side),draws[:,side][:,4])
+                _,_lw_num,_lw_den=intercepts._effectiveness(_lw_before,side,_lw_move,table)
+                _lw_hp,_lw_after=_active(_lw_before.hp,_lw_before,1-side),_active(work.hp,work,1-side)
+                _lw_sub0=_active(_lw_before.substitute_hp,_lw_before,1-side);_lw_sub1=_active(work.substitute_hp,work,1-side)
+                _lw_sub=_lw_sub0>0;_lw_hit=_lw_sub & (_lw_sub1<_lw_sub0)
+                _lw_hard=device_public.law_move_hard(_device_public,_lw_before,side,_lw_move,used)
+                device_public.law_strike(_device_public,_lw_before,side,_lw_move,_lw_move,_lw_crit,_lw_sub,
+                    jnp.zeros_like(used),jnp.where(_lw_sub,0,_lw_hp-_lw_after),_lw_hp,_lw_after,_lw_num,_lw_den,
+                    used & ((_lw_hp>_lw_after) | _lw_hit),sub_before=_lw_sub0,sub_after=_lw_sub1,pursuit=True,
+                    hard_mask=_lw_hard)
             # Tier D: the intercept's public ability reveals (it runs no device hooks): a Wonder Guard holder's TryHit line
             # on a blocked Pursuit (a Traced one: Pursuit is Dark, super-effective on Shedinja), the target's contact
             # ability's -status/-damage [from] ability line, and the pursuer's Synchronize. The target has not switched yet.
@@ -955,6 +971,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # Narrowing A: [B,2] a side's active was hit by the other side's move earlier this turn (HP or Substitute), the
     # Revenge condition set_posterior refuses (built only with the producer, so flag-off programs are unchanged).
     _sp_hit_by=jnp.zeros_like(state.active,dtype=jnp.bool_) if _device_public is not None and device_public.set_posterior_enabled(_device_public) else None
+    # Set-posterior law 3 (engine_device_law): the same Revenge record for the law's strike verdicts.
+    _law_hit_by=jnp.zeros_like(state.active,dtype=jnp.bool_) if _device_public is not None and device_public.law3_enabled(_device_public) else None
     for order in range(2):
         _faint_before_hp=work.hp
         side = jnp.where(order == 0, first, 1 - first)
@@ -1425,12 +1443,21 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 _active(work.volatile,work,foe),eligible=acts & hit & targets_mon)
             if _lifecycle_trace:
                 _risk_absorbed=absorbed.blocked
+            _law_absorb=_device_public is not None and device_public.law_enabled(_device_public)
+            _absorb_hp_before=_active(work.hp,work,foe) if _law_absorb else None
             work = work._replace(hp=_set_active(work.hp,work,foe,absorbed.hp),
                 volatile=_set_active(work.volatile,work,foe,absorbed.volatile))
             if _direct_hit_context is not None and _direct_hit_registered:
                 _no_damage_pending=no_damage_callbacks.observed_absorption(_no_damage_pending,absorbed)
             if _device_public is not None:
                 device_public.reveal_ability(_device_public,work,foe,absorbed.blocked)
+                if _law_absorb:
+                    # Set-posterior law (2, 3): a Water / Volt Absorb heal is an action-phase -heal line, so it replaces
+                    # the pre-item HP snapshot (B2 and the Python belief update it: belief._hp_snapshot_action). Without
+                    # it a heal back to full left the damaged snapshot, and the upkeep ruled out the true Leftovers
+                    # (or a pinch berry above a quarter). Absent the law, the original behaviour is kept bitwise.
+                    device_public.negative_hp_line(_device_public,work,foe,absorbed.blocked & (absorbed.hp>_absorb_hp_before),
+                        source_class=device_public.negative_items.HP_ACTION)
                 device_public.observe(_device_public,work,acts)
             hit &= ~absorbed.blocked
         hp = _active(work.hp, work, foe)
@@ -1451,6 +1478,14 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     acts & hit & ~hits_sub & enduring[rows,foe] & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,
                     acts & hit & (dealt>0),hit_by=_sp_hit_by[rows,side])
                 _sp_hit_by=_sp_hit_by.at[rows,foe].set(_sp_hit_by[rows,foe] | (acts & hit & (dealt>0)))
+            if _law_hit_by is not None:
+                # Set-posterior law 3: this hit's damage reveal for both observers (D7 on the attacker's set from our
+                # exact loss; D8 on the defender's set from its shown percent), engine_device_law.strike.
+                device_public.law_strike(_device_public,work,side,move,caller_move,critical,hits_sub,
+                    acts & hit & ~hits_sub & enduring[rows,foe] & (damage>=hp),jnp.where(hits_sub,0,dealt),hp,foe_hp,num,den,
+                    acts & hit & (dealt>0),sub_before=sub_hp,sub_after=sub_hp-jnp.where(hits_sub,dealt,0),
+                    hit_by=_law_hit_by[rows,side],locked=charge_locked)
+                _law_hit_by=_law_hit_by.at[rows,foe].set(_law_hit_by[rows,foe] | (acts & hit & (dealt>0)))
             device_public.negative_hp_line(_device_public,work,foe,acts & ~hits_sub & (dealt>0),source_class=device_public.negative_items.HP_ACTION)
             device_public.observe(_device_public,work,acts)
         if table.damage_moves is not None:
@@ -1751,6 +1786,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             hp=hp-jnp.where(drum,max_hp//2,0)
             boosts=boosts.at[:,0].set(jnp.where(drum,6,boosts[:,0]))
             work=work._replace(hp=_set_active(work.hp,work,side,hp))
+            if _device_public is not None and device_public.law_enabled(_device_public):
+                # Set-posterior law (2, 3): Belly Drum's direct HP cost is an action-phase -damage line, so it replaces the
+                # pre-item HP snapshot as B2 and the Python belief do (without it the turn's upkeep had no snapshot and the
+                # absent-Leftovers / pinch-berry evidence was missed). Absent the law, the original behaviour is kept bitwise.
+                device_public.negative_hp_line(_device_public,work,side,drum,source_class=device_public.negative_items.HP_ACTION)
             if _calm_mind_context is not None:
                 _calm_mind_old_spa,_calm_mind_old_spd=boosts[:,2],boosts[:,3]
                 _calm_mind_requested=caller_acts & (caller_move==_calm_mind_context.data.move_id)
@@ -3010,7 +3050,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         device_public.turn_end(_device_public,state,work,ordinary,upkeep=residual_ready & (~work.done | _upkeep_perish_end),
             leftovers=None if table.items is None else table.items.leftovers,residual=residual_ready,upkeep_living=_upkeep_living)
     result = StepResult(work, invalid, placeholders)
-    if _device_public is not None:return device_public.PublicStepResult(result,_device_public.trackers)
+    if _device_public is not None:
+        device_public.law_settle(_device_public)   # set_posterior_law 3: the eager ladder before the step's readouts
+        return device_public.PublicStepResult(result,_device_public.trackers)
     if _lifecycle_trace:
         if _weather_observer_context is not None:
             return WeatherProfileTracedStep(result,_public_trace,_weather_hp_record)
@@ -3021,6 +3063,7 @@ def initialize_with_public(state,table,*,belief_tables=None,eligible=True,tie_co
     """Initialize actual entries and their public knowledge in one transaction."""
     context=device_public.initialize(state,belief_tables,port_tables=getattr(table,'public_port',None))
     result=initialize(state,table,eligible=eligible,tie_coin=tie_coin,_device_public=context)
+    device_public.law_settle(context)   # set_posterior_law 3: the eager ladder before the first readout
     return device_public.Initialized(result,context.trackers)
 
 

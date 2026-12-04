@@ -155,6 +155,13 @@ class StrikeInputs(NamedTuple):
     ko: object                  # bool
     effectiveness: object       # the printed line: -1 resisted, 0 none, 1 supereffective
     precondition: object        # int32 bitmask of caller refusals (bit(name))
+    # The shared set-posterior law's D7 ports (workstream P; None: today's kernel, traced unchanged):
+    # sleep_talk [B] bool: the move is a Sleep Talk callee, admitted as set_posterior does: a variant whose set lacks it
+    # fits 0 rolls (no core refusal, nothing else evaluated); the caller does not pass the 'called' bit for it.
+    # sub_hp [B] int32: > 0 on a hit absorbed by our fresh Substitute of that exact HP, unbroken (set_posterior's
+    # 'substitute' observation): a roll fits when 0 < roll < sub_hp; the caller does not pass 'hit-substitute' for it.
+    sleep_talk: object = None
+    sub_hp: object = None
 
 
 class StrikeResult(NamedTuple):
@@ -166,6 +173,9 @@ class StrikeResult(NamedTuple):
     effdis: object       # [B,64] bool: rolls fit but the variant's own effectiveness line differs from the printed one
     typeboost: object    # [B,64] bool: an engine-unmodeled type-boost item is active
     move_bits: object    # [B] int32 the static move-class refusals (incl. Eruption / Water Spout below full HP)
+    # [B,64] bool: the variant's item boosts its version of the move's type (any type-boost item, modelled or not): the
+    # law's engine-gap guard reads it for the gap items. None from kernels that do not report it.
+    boosted: object = None
 
 
 class Reduced(NamedTuple):
@@ -416,13 +426,21 @@ def strike(tables, x):
         immune=e(immune), roll=roll)
     rolls = j.where(e(valid), rolls, 0)
     fit = j.where(col(x.ko)[..., None], rolls >= x.hp_before[:, None, None], rolls == x.observed[:, None, None])
+    if x.sub_hp is not None:
+        sub = j.asarray(x.sub_hp)[:, None, None]
+        fit = j.where(sub > 0, (rolls > 0) & (rolls < sub), fit)
     counts = j.sum(fit, axis=-1, dtype=j.int32)
+    if x.sleep_talk is not None:
+        absent = col(x.sleep_talk) & ~has_move   # set_posterior._counts: a callee outside the set fits 0, nothing else
+        counts = j.where(absent, 0, counts)
+        unsupported, ambiguous = unsupported & ~absent, ambiguous & ~absent
+        immune, typeboost = immune & ~absent, typeboost & ~absent
     line = j.where(num > den, 1, j.where(num < den, -1, 0))   # supereffective / resisted / neither (immune: never fits)
     effdis = (counts > 0) & (line != col(x.effectiveness))
     full = tables.full_hp[mv] & (pct < 100)
     move_bits = tables.move_class[mv] | j.where(full, 1 << CODE['conditional-power'], 0)
     return StrikeResult(rolls, counts, unsupported, ambiguous, immune & ~unsupported, effdis, typeboost & ~unsupported,
-        move_bits.astype(j.int32))
+        move_bits.astype(j.int32), boosted=(tables.boost_type[item] > 0) & (tables.boost_type[item] == typ) & ~unsupported)
 
 
 def reduce(result, hard, precondition, *, guard):
@@ -446,6 +464,43 @@ def reduce(result, hard, precondition, *, guard):
         code = j.where(code > 0, code, unmodeled)
     fit = pack((result.counts > 0) & hard_bits & (code == 0)[:, None])
     return Reduced(code.astype(j.int32), fit)
+
+
+class LawVerdict(NamedTuple):
+    """The shared set-posterior law's verdict on one strike per row (law_reduce)."""
+    reason: object       # [B] int32 code (0: the core evaluated it cleanly over the support)
+    counts: object       # [B,64] int32 fitting rolls on the support (0 elsewhere; 0 unless admitted)
+    admitted: object     # [B] bool: edits the fold (loglik += LOG_Q[count] where count > 0, evidence cleared where 0)
+    conflict: object     # [B] bool: sets the sticky conflict bit, never edits (an off-model drop, or a single-variant
+                         #           support whose clean evaluation fits 0 rolls)
+
+
+def law_reduce(result, support, precondition, *, normal):
+    """set_posterior_reference.Reference._strike's verdict order over the law's event-time support ([B,2] uint32 bits;
+    `normal` [B] bool: the support ladder is on its first rung): the first caller or move-class refusal; else
+    no-support (an empty support or a ladder fallback); else single-variant (S1: evaluated, never edits; a clean
+    evaluation fitting 0 rolls sets the conflict bit); else the first support variant in source order that is
+    core-unsupported, ambiguous or disagrees on effectiveness; else admitted when some support variant fits, and the
+    off-model drop (conflict, no edit) when none does. No engine-gap guard: the law's guard lists are empty."""
+    bits = unpack(support)
+    code = _lowest(j.asarray(precondition, j.int32) | result.move_bits)
+    size = j.sum(bits, axis=-1)
+    unsupported, ambiguous, effdis = result.unsupported & bits, result.ambiguous & bits, result.effdis & bits
+    stop = unsupported | ambiguous | effdis
+    first = j.argmax(stop, axis=-1)
+    take = lambda a:j.take_along_axis(a, first[:, None], axis=-1)[:, 0]
+    core = j.where(take(unsupported), CODE['core-unsupported'], j.where(take(ambiguous), CODE['ambiguous-band'],
+        CODE['effectiveness-disagreement']))
+    clean = ~j.any(stop, axis=-1)
+    fits = j.any((result.counts > 0) & bits, axis=-1)
+    empty = (size == 0) | ~j.asarray(normal, bool)
+    single = (code == 0) & ~empty & (size == 1)
+    code = j.where(code > 0, code, j.where(empty, CODE['no-support'], j.where(size == 1, CODE['single-variant'],
+        j.where(clean, 0, core))))
+    admitted = (code == 0) & fits
+    conflict = (single & clean & ~fits) | ((code == 0) & ~fits)
+    counts = j.where(admitted[:, None] & bits, result.counts, 0).astype(j.int32)
+    return LawVerdict(code.astype(j.int32), counts, admitted, conflict)
 
 
 def narrow(pin, pin_active, conflicts, fit, admitted):

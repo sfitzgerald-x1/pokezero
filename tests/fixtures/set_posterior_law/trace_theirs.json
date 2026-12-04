@@ -1,0 +1,92 @@
+{
+ "extra": {
+  "copied": "thickfat"
+ },
+ "format_id": "gen3randombattle",
+ "generator": "scripts/set_posterior_law_battle.cjs",
+ "lines": [
+  "|t:|1796298135",
+  "|gametype|singles",
+  "|player|p1|p1||",
+  "|player|p2|p2||",
+  "|gen|3",
+  "|tier|[Gen 3] Custom Game",
+  "|rule|HP Percentage Mod: HP is shown in percentages",
+  "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+  "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
+  "|",
+  "|t:|1796298136",
+  "|teamsize|p1|1",
+  "|teamsize|p2|1",
+  "|start",
+  "|switch|p1a: Snorlax|Snorlax, M|482/482",
+  "|switch|p2a: Gardevoir|Gardevoir, L79, F|100/100",
+  "|-ability|p2a: Gardevoir|Thick Fat|Trace|[from] ability: Trace|[of] p1a: Snorlax",
+  "|turn|1",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":64,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Snorlax\",\"details\":\"Snorlax, M\",\"condition\":\"482/482\",\"active\":true,\"stats\":{\"atk\":277,\"def\":187,\"spa\":187,\"spd\":277,\"spe\":117},\"moves\":[\"splash\"],\"baseAbility\":\"thickfat\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}",
+  "|",
+  "|t:|1796298136",
+  "|move|p2a: Gardevoir|Calm Mind|p2a: Gardevoir",
+  "|-boost|p2a: Gardevoir|spa|1",
+  "|-boost|p2a: Gardevoir|spd|1",
+  "|move|p1a: Snorlax|Splash|p1a: Snorlax",
+  "|-nothing",
+  "|",
+  "|upkeep",
+  "|turn|2",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":63,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Snorlax\",\"details\":\"Snorlax, M\",\"condition\":\"482/482\",\"active\":true,\"stats\":{\"atk\":277,\"def\":187,\"spa\":187,\"spd\":277,\"spe\":117},\"moves\":[\"splash\"],\"baseAbility\":\"thickfat\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}"
+ ],
+ "lines_sha256": "53c6f65ea9f755cb19ce9a8c8ca77275d369087dfd0419a63ed521264706670f",
+ "name": "trace_theirs",
+ "note": "Their Trace copying our ability: no narrowing of the copier to the copied ability.",
+ "owner": "p1",
+ "recipe": {
+  "format": "gen3customgame@@@sleepclausemod",
+  "owner": "p1",
+  "seed": [
+   1,
+   2,
+   3,
+   1
+  ],
+  "teams": [
+   [
+    {
+     "ability": "Thick Fat",
+     "item": "",
+     "level": 100,
+     "moves": [
+      "splash"
+     ],
+     "species": "Snorlax"
+    }
+   ],
+   [
+    {
+     "ability": "Trace",
+     "item": "Leftovers",
+     "level": 79,
+     "moves": [
+      "calmmind",
+      "firepunch",
+      "hypnosis",
+      "psychic"
+     ],
+     "species": "Gardevoir"
+    }
+   ]
+  ],
+  "turns": [
+   [
+    "move splash",
+    "move calmmind"
+   ]
+  ]
+ },
+ "schema": "pokezero.set_posterior_law.gate_r_battle.v1",
+ "source_hash": "f5a5265143d423af",
+ "truth": {
+  "key": "gardevoir",
+  "variant": "gardevoir-1-variant-1"
+ }
+}

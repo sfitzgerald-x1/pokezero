@@ -204,7 +204,7 @@ class PublicEvent:
             if not (resolved or absent and self.kind != Kind.TRANSFORM):
                 raise ValueError("context event requires a resolved or explicitly absent target")
             d = self.payload
-            if self.kind == Kind.MOVE and not (d[0] > 0 and d[1] > 0 and 0 <= d[2] <= 4 and d[3] in (0, 1) and not any(d[4:])):
+            if self.kind == Kind.MOVE and not (d[0] > 0 and d[1] > 0 and 0 <= d[2] <= 5 and d[3] in (0, 1) and not any(d[4:])):
                 raise ValueError("invalid public move payload")
             if self.kind == Kind.TRACE and not (d[0] > 0 and d[1] > 0 and (d[2] == 0 if absent else d[2] > 0) and d[3] in (0, 1) and not any(d[4:])):
                 raise ValueError("invalid public Trace payload")
@@ -833,7 +833,7 @@ def fold_chunk(cursor: StreamCursor, beliefs: public_belief.BeliefState,
             payload_ok &= ~((kind==Kind.SET_REVEAL)&replaceable)
             if context_tables.refresh is not None:
                 payload_ok &= ~fact
-            move_payload = (d[:, 0] > 0) & (d[:, 1] > 0) & (d[:, 2] >= 0) & (d[:, 2] <= 4) & ((d[:, 3] == 0) | (d[:, 3] == 1)) & jnp.all(d[:, 4:] == 0, axis=1)
+            move_payload = (d[:, 0] > 0) & (d[:, 1] > 0) & (d[:, 2] >= 0) & (d[:, 2] <= 5) & ((d[:, 3] == 0) | (d[:, 3] == 1)) & jnp.all(d[:, 4:] == 0, axis=1)
             ability_payload = (d[:, 0] > 0) & (d[:, 1] > 0) & ((d[:, 2] == 0) | (d[:, 2] == 1)) & jnp.all(d[:, 3:] == 0, axis=1)
             trace_payload = (d[:, 0] > 0) & (d[:, 1] > 0) & jnp.where(absent_target, d[:, 2] == 0, d[:, 2] > 0) & ((d[:, 3] == 0) | (d[:, 3] == 1)) & jnp.all(d[:, 4:] == 0, axis=1)
             transform_payload = (d[:, 0] > 0) & (d[:, 1] > 0) & jnp.all(d[:, 2:] == 0, axis=1)

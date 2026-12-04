@@ -660,6 +660,63 @@ def _set_posteriors(inputs,root):
     return _once(inputs,root,'set_posterior',compute,shared=True)
 
 
+def _law(inputs):
+    """The shared set-posterior law the root's B2 catalog declares (2 or 3), None when off."""
+    return getattr(getattr(inputs.catalog,'masks',None),'set_posterior_law',None)
+
+
+_K1_PRIORS={}
+
+
+def _k1_prior(source):
+    """The frozen K1 prior of a bound source (set_posterior_tables.k1_prior, hash-pinned), once per process."""
+    key=source.metadata.source_hash
+    if key not in _K1_PRIORS:
+        from pokezero.set_posterior_tables import k1_prior
+        _K1_PRIORS[key]=k1_prior(source)
+    return _K1_PRIORS[key]
+
+
+def _law_posteriors(inputs,root):
+    """The root's law posteriors for the world sampler (P6): the host fold of the shared law over the owning lines (the
+    rows the belief tokens read), one determinization.LawPosterior per revealed foe of the root's belief view, keyed as the
+    sampler looks them up, sharing one notes counter. Computed once per root and shared by its worlds."""
+    def compute():
+        from pokezero.determinization import LawPosterior,_normalize_species_id
+        from pokezero.randbat import canonical_gen3_randbat_species_id
+        from pokezero.set_posterior_law_fold import HostFold
+        context=root.context
+        view=player_belief_view_from_payload(context.observation.metadata.get('belief_view'))
+        if view is None:raise ValueError('PUBLIC_SET_POSTERIOR_BELIEF_UNAVAILABLE')
+        fold=HostFold(source=inputs.source.original,dex=inputs.catalog.dex,prior=_k1_prior(inputs.source.original),
+            owner=view.self_slot,law=_law(inputs),format_id=context.format_id)
+        state=fold.state(inputs.lines);notes={}
+        posts={}
+        for belief in view.opponent_pokemon:
+            row=state['rows'].get(canonical_gen3_randbat_species_id(belief.species))
+            if row is not None:posts[_normalize_species_id(belief.species)]=LawPosterior.from_row(row,notes=notes)
+        return dict(posts=posts,notes=notes,law_sha256=state['law_sha256'],rows=state['rows'])
+    return _once(inputs,root,'set_posterior_law',compute,shared=True)
+
+
+def _law_row(inputs,root,foes,diagnostics):
+    """The non-fatal PUBLIC_SET_POSTERIOR_LAW row of one world: per revealed foe the law support size, the source variants
+    the world drew and whether they lie in the support, and the root's sampler notes (unarrangeable draws, draws without a
+    fixture). A root whose law the host fold cannot give is NOT_EVALUABLE."""
+    try:law=_law_posteriors(inputs,root)
+    except (ValueError,KeyError,IndexError,TypeError,AttributeError) as error:
+        diagnostics.append(dict(kind='PUBLIC_SET_POSTERIOR_LAW',status='NOT_EVALUABLE',fatal=False,reason=str(error)));return
+    from pokezero.randbat import canonical_gen3_randbat_species_id
+    species=[]
+    for key,row in law['rows'].items():
+        drawn=next((_drawn_indices(inputs.source,mon) for mon in foes if canonical_gen3_randbat_species_id(getattr(mon,'species',''))==key),None)
+        species.append(dict(species=key,support=sum(map(bool,row['support'])),reason=row['reason'],conflict=row['conflict'],
+            drawn=None if drawn is None else list(drawn),in_support=None if not drawn else any(row['support'][i] for i in drawn)))
+    outside=[row['species'] for row in species if row['in_support'] is False]
+    diagnostics.append(dict(kind='PUBLIC_SET_POSTERIOR_LAW',status='TRIGGERED' if outside or law['notes'] else 'CLEAR',fatal=False,
+        law_sha256=law['law_sha256'],drawn_outside_support=outside,notes=dict(law['notes']),species=species))
+
+
 def _check_set_posterior(inputs,root,rows,diagnostics):
     """The reverse of the sampled-foe check, at root level: set_posterior's hard support must equal B2's public posterior
     (_revealed's eligible variants, `rows`) for every revealed foe species, as full variant identity (the source index, so
@@ -740,7 +797,8 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         origins=_once(inputs,root,'origins',lambda:_sleep_origins(inputs.lines))
         rows=_once(inputs,root,'revealed',lambda:tuple(public_worlds._revealed(detached,inputs.source)),shared=True)
         foes=unpack_team(start.player_teams[f'p{foe+1}'])
-        if SET_POSTERIOR_DRAW or SET_POSTERIOR_CHECK:_set_posterior_row(inputs,root,rows,foes,diagnostics)
+        if _law(inputs) is not None:_law_row(inputs,root,foes,diagnostics)   # the law replaces the stage-1 draw and its checks
+        elif SET_POSTERIOR_DRAW or SET_POSTERIOR_CHECK:_set_posterior_row(inputs,root,rows,foes,diagnostics)
         revealed={normalize_id(name):candidates for slot,universe,candidates,gender,name in rows}
         for mon in foes:
             candidates=revealed.get(normalize_id(mon.species))
@@ -1023,7 +1081,8 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
                     context=root.context,source=source.original,rng=rng)
             sampled_start,reason=_gen3_randbat_belief_start_override_result(context=root.context,set_source=source.original,
                 rng=random.Random(world_seed),team_size=6,canonicalize_revealed_variants=True,
-                **(dict(set_posteriors=lambda:_set_posteriors(inputs,root)) if SET_POSTERIOR_DRAW else {}),**joint)
+                **(dict(set_posteriors=lambda:_law_posteriors(inputs,root)['posts']) if _law(inputs) is not None else
+                   dict(set_posteriors=lambda:_set_posteriors(inputs,root)) if SET_POSTERIOR_DRAW else {}),**joint)
             if sampled_start is None:
                 unknown=[];_downstream_unknowns(unknown,'Original public sampler unavailable: '+str(reason))
                 made=ProtocolWorld(None,None,(reason or 'public-sampler-unavailable',),mapper_diagnostics=tuple(unknown))
