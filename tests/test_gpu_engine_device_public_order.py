@@ -43,7 +43,8 @@ class PublicOrderTests(unittest.TestCase):
         fields = tr.Trackers._fields
         t = fields.index('type_changed')
         self.assertEqual(fields[t - 1], 'transform_borrowed')
-        self.assertLessEqual(set(fields[t + 1:]), {'set_posterior_weights', 'set_posterior_prior', 'law'})
+        self.assertIn(fields[t + 1:], (('set_posterior_weights', 'set_posterior_prior'),
+                                       ('set_posterior_weights', 'law', 'set_posterior_prior')))
         s = put_active(state(), 1, j.array([3, 0], j.int32))
         for t in (tr.initialize(s), h.initialize(s).trackers):
             self.assertEqual(t.public_order.dtype, j.int32)
