@@ -39,8 +39,11 @@ class PublicOrderTests(unittest.TestCase):
         self.assertEqual(tr.SCHEMA, 'pokezero.engine_device_public_trackers.v3')
         k = tr.Trackers._fields.index('public_order')   # appended after the v2 fields; Transform's optional leaves follow it
         self.assertEqual(tr.Trackers._fields[k - 1:k + 2], ('public_port', 'public_order', 'transformed'))
-        # Transform's leaves end at type_changed; the optional set-posterior leaves are appended after it.
-        self.assertEqual(tr.Trackers._fields[-3:], ('type_changed', 'set_posterior_weights', 'set_posterior_prior'))
+        # Transform's leaves end at type_changed; only the optional set-posterior (and law) leaves are appended after it.
+        fields = tr.Trackers._fields
+        t = fields.index('type_changed')
+        self.assertEqual(fields[t - 1], 'transform_borrowed')
+        self.assertLessEqual(set(fields[t + 1:]), {'set_posterior_weights', 'set_posterior_prior', 'law'})
         s = put_active(state(), 1, j.array([3, 0], j.int32))
         for t in (tr.initialize(s), h.initialize(s).trackers):
             self.assertEqual(t.public_order.dtype, j.int32)
