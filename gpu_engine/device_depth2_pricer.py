@@ -50,30 +50,9 @@ ERROR_REASONS={1:'hypothetical original action route invalid',2:'hypothetical te
     3:'current direct-encoder input error',4:'current public actor output refused/nonfinite',
     PEER_VIEW_ERROR:'opponent child view direct-encoder input error',PEER_PRIOR_REFUSED:'opponent child prior refused/nonfinite'}
 
-# The turn-1 pre check (pre codes 3+): each world's own-view inputs, encoded inside the priced batch's vmapped program,
-# must equal the root's expected inputs. The posterior-law lanes (numeric_features belief tokens 23-28, columns 0-63) are
-# float32 weights that a differently shaped program can round 1 ulp apart (a two-root batch encodes its worlds in a larger
-# program than the expected inputs were encoded in), so they match under the S-A1b tolerance: |difference| <= 1e-6 and the
-# same nonzero support. Every other cell and every other input key stays bitwise (pre-ladder item 18, 2026-12-06).
-LAW_TOKENS=(23,29);LAW_COLUMNS=(0,64);LAW_TOLERANCE=1e-6
-
-
-def law_lane_cells(shape):
-    """[tokens, columns] bool mask of the law lanes for numeric inputs [..., tokens, columns]; None for a layout without
-    them (fewer than 29 tokens or 64 columns)."""
-    if len(shape)<2 or shape[-2]<LAW_TOKENS[1] or shape[-1]<LAW_COLUMNS[1]:return None
-    cells=np.zeros(tuple(shape[-2:]),bool);cells[LAW_TOKENS[0]:LAW_TOKENS[1],LAW_COLUMNS[0]:LAW_COLUMNS[1]]=True
-    return cells
-
-
-def inputs_match(key,value,expected,xp=np):
-    """Per leading row, whether the own-view input `key` equals the expected one: bitwise, except numeric_features' law
-    lanes under the S-A1b tolerance (above). `xp`: jax.numpy inside programs, numpy for checks on the host."""
-    axes=tuple(range(1,value.ndim))
-    lanes=law_lane_cells(value.shape)if key=='numeric_features'else None
-    if lanes is None:return xp.all(value==expected,axis=axes)
-    close=(xp.abs(value-expected)<=LAW_TOLERANCE)&((value!=0)==(expected!=0))
-    return xp.all(xp.where(xp.asarray(lanes),close,value==expected),axis=axes)
+# The turn-1 pre check's law-lane tolerance (pre-ladder item 18) lives with the teacher batch's identical check.
+LAW_TOKENS,LAW_COLUMNS,LAW_TOLERANCE=batch.LAW_TOKENS,batch.LAW_COLUMNS,batch.LAW_TOLERANCE
+law_lane_cells,inputs_match=batch.law_lane_cells,batch.inputs_match
 
 
 @dataclass(frozen=True)

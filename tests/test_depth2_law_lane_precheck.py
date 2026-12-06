@@ -1,4 +1,5 @@
-"""The turn-1 pre check's law-lane tolerance (gpu_engine.device_depth2_pricer.inputs_match; pre-ladder item 18).
+"""The pre check's law-lane tolerance (gpu_engine.device_public_teacher_batch.inputs_match, used by the teacher/D3 batch
+kernel and by device_depth2_pricer's turn 1; pre-ladder item 18).
 
 Each world's own-view inputs, encoded inside the priced batch's program, must equal the root's expected inputs. In a
 two-root (bucket-2) batch the posterior-law lanes (numeric_features belief tokens 23-28, columns 0-63) of some roots came
@@ -15,7 +16,7 @@ import unittest
 
 import numpy as np
 
-from gpu_engine import device_depth2_pricer as depth2
+from gpu_engine import device_depth2_pricer as depth2, device_public_teacher_batch as teacher
 
 HAS_JAX = importlib.util.find_spec('jax') is not None
 
@@ -105,10 +106,14 @@ class LawLanePrecheckTests(unittest.TestCase):
         expected = rows();value = expected.copy();value[0, ..., 25, 1] = np.nan
         self.assertFalse(self.match('numeric_features', value, expected)[0])
 
-    def test_turn1_uses_the_tolerant_check(self):
-        source = inspect.getsource(depth2.make_turn1_stage)
-        self.assertIn('inputs_match(key,value,expected,j)', source)
-        self.assertNotIn('same=j.all(value==expected', source)
+    def test_both_pre_checks_use_the_tolerant_check(self):
+        # device_depth2_pricer's turn 1 and the teacher/D3 batch kernel share one helper
+        self.assertIs(depth2.inputs_match, teacher.inputs_match)
+        for builder in (depth2.make_turn1_stage, teacher.make_kernel):
+            source = inspect.getsource(builder)
+            self.assertIn('inputs_match(key,value,expected,j)', source, builder.__name__)
+            self.assertNotIn('same=j.all(value==expected', source, builder.__name__)
+        self.assertEqual((teacher.LAW_TOKENS, teacher.LAW_COLUMNS, teacher.LAW_TOLERANCE), ((23, 29), (0, 64), 1e-6))
         self.assertEqual((depth2.LAW_TOKENS, depth2.LAW_COLUMNS, depth2.LAW_TOLERANCE), ((23, 29), (0, 64), 1e-6))
 
 
