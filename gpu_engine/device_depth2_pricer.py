@@ -50,6 +50,31 @@ ERROR_REASONS={1:'hypothetical original action route invalid',2:'hypothetical te
     3:'current direct-encoder input error',4:'current public actor output refused/nonfinite',
     PEER_VIEW_ERROR:'opponent child view direct-encoder input error',PEER_PRIOR_REFUSED:'opponent child prior refused/nonfinite'}
 
+# The turn-1 pre check (pre codes 3+): each world's own-view inputs, encoded inside the priced batch's vmapped program,
+# must equal the root's expected inputs. The posterior-law lanes (numeric_features belief tokens 23-28, columns 0-63) are
+# float32 weights that a differently shaped program can round 1 ulp apart (a two-root batch encodes its worlds in a larger
+# program than the expected inputs were encoded in), so they match under the S-A1b tolerance: |difference| <= 1e-6 and the
+# same nonzero support. Every other cell and every other input key stays bitwise (pre-ladder item 18, 2026-12-06).
+LAW_TOKENS=(23,29);LAW_COLUMNS=(0,64);LAW_TOLERANCE=1e-6
+
+
+def law_lane_cells(shape):
+    """[tokens, columns] bool mask of the law lanes for numeric inputs [..., tokens, columns]; None for a layout without
+    them (fewer than 29 tokens or 64 columns)."""
+    if len(shape)<2 or shape[-2]<LAW_TOKENS[1] or shape[-1]<LAW_COLUMNS[1]:return None
+    cells=np.zeros(tuple(shape[-2:]),bool);cells[LAW_TOKENS[0]:LAW_TOKENS[1],LAW_COLUMNS[0]:LAW_COLUMNS[1]]=True
+    return cells
+
+
+def inputs_match(key,value,expected,xp=np):
+    """Per leading row, whether the own-view input `key` equals the expected one: bitwise, except numeric_features' law
+    lanes under the S-A1b tolerance (above). `xp`: jax.numpy inside programs, numpy for checks on the host."""
+    axes=tuple(range(1,value.ndim))
+    lanes=law_lane_cells(value.shape)if key=='numeric_features'else None
+    if lanes is None:return xp.all(value==expected,axis=axes)
+    close=(xp.abs(value-expected)<=LAW_TOLERANCE)&((value!=0)==(expected!=0))
+    return xp.all(xp.where(xp.asarray(lanes),close,value==expected),axis=axes)
+
 
 @dataclass(frozen=True)
 class Depth2Frame:
@@ -219,7 +244,7 @@ def make_turn1_stage(executor,model,*,params,capacity,k1_own=9,k1_opp=9,digest=F
         for index,key in enumerate(k for k in INPUT_KEYS if k in a['expected']):
             if key not in own_inputs:continue
             expected=j.repeat(a['expected'][key],2,axis=0);value=own_inputs[key]
-            same=j.all(value==expected,axis=tuple(range(1,value.ndim)))
+            same=inputs_match(key,value,expected,j)
             pre=j.where((pre==0)&~same,3+index,pre)
         pre=j.where((pre==0)&(peer.error[:,0]!=0),8,pre)
         logits,pv,valid=grouped_forward(peer_inputs,a['peer_rows'])
