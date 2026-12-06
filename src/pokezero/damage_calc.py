@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import sys
 
 import numpy as np
 
@@ -647,8 +648,37 @@ def device_tables(tables, ops):
 # ----------------------------------------------------------------------------------------------------------------------
 # Vectorized calculator (int32 damage chain; float32 probabilities)
 
+def _integer(x):
+    """x is a Python int or an integer array (numpy, Torch or JAX); never a float or bool."""
+    if type(x) is int:
+        return True
+    dtype = getattr(x, 'dtype', None)
+    if dtype is None:
+        return False
+    if hasattr(dtype, 'is_floating_point'):            # torch.dtype
+        return not dtype.is_floating_point and not dtype.is_complex and str(dtype) != 'torch.bool'
+    return np.issubdtype(np.dtype(dtype), np.integer)
+
+
 def _fdiv(a, b):
-    """Floor division of nonnegative int32 values (identical in every backend)."""
+    """Floor division of int32 values by a positive divisor (identical in every backend).
+
+    Integer operands only take the short forms (anything else is ``a // b`` as before): a power-of-two constant
+    divisor is an arithmetic right shift, floor division for either sign in numpy, Torch and JAX alike (one operation
+    instead of JAX's floor_divide, a jitted helper of a dozen); under JAX any other divisor is truncation less one where
+    the remainder is negative (the divisor is positive), exactly floor_divide in five operations."""
+    if not (_integer(a) and _integer(b)):
+        return a // b
+    if type(b) is int and b > 0 and not b & (b - 1):
+        return a >> (b.bit_length() - 1)
+    jax = sys.modules.get('jax')
+    if jax is not None and (isinstance(a, jax.Array) or isinstance(b, jax.Array)):
+        jnp, lax = jax.numpy, jax.lax
+        a = jnp.asarray(a)
+        b = jnp.asarray(b, a.dtype)
+        shape = jnp.broadcast_shapes(a.shape, b.shape)
+        a, b = jnp.broadcast_to(a, shape), jnp.broadcast_to(b, shape)
+        return lax.div(a, b) - (lax.rem(a, b) < 0).astype(a.dtype)
     return a // b
 
 
