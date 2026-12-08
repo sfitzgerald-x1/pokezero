@@ -6,11 +6,13 @@ roots is untouched; its explicit protocol route calls the same typed
 battle_spec_from_payload -> map_spec construction and rebases B2 public carry only.
 """
 from collections import Counter
+from contextlib import contextmanager
 import copy
 from dataclasses import dataclass,field,replace
 import hashlib
 import json
 import random
+from threading import local
 
 import jax
 import jax.numpy as j
@@ -53,6 +55,24 @@ SET_POSTERIOR_DRAW=True
 SET_POSTERIOR_CHECK=True
 SET_POSTERIOR_CHECK_FATAL=True
 JOINT_POSTERIOR_DRAW=True
+
+
+class _StockWorld(local):
+    receive = None
+
+
+_stock_world = _StockWorld()
+
+
+@contextmanager
+def capture_first_world(receive):
+    """Observe one mapper input on this thread after its stock restore succeeds."""
+    previous = _stock_world.receive
+    _stock_world.receive = receive
+    try:
+        yield
+    finally:
+        _stock_world.receive = previous
 
 
 def _device(state):
@@ -907,6 +927,9 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
             _downstream_unknowns(diagnostics,'Typed mapper refused: '+repr(mapped.refusals))
             return ProtocolWorld(None,None,mapped.refusals,mapper_diagnostics=tuple(diagnostics))
         physical=tail.restore(mapped.state,world.spec,cursors,tail_facts,metadata=metadata,checks=diagnostics)
+        if (receive := _stock_world.receive) is not None:
+            _stock_world.receive = None
+            receive(mapped.state)
         physical=_write_held_counts(physical,yawns,_range_fact(inputs,root,_perish_counts,inputs.lines))
         encored=_mapped_encores(physical)   # read before the own update, which writes our own (zero) clock
         maximum_pp={live._source_move(metadata['vocabulary']['moves'][int(mid)]):int(metadata['moves'][int(mid)]['pp'])*8//5 for row in detached.own['moves'] for mid in row if mid}

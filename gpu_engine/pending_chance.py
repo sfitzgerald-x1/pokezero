@@ -1,0 +1,121 @@
+"""Prewarm the six chance streams consumed by the DN2W32 host constructor."""
+from collections import namedtuple
+from functools import lru_cache
+from threading import local
+
+import numpy as np
+
+_Inputs = namedtuple("_Inputs", "keys replacement_count")
+_Residual = namedtuple("_Residual", "draws phazing secondary sleep_talk effect shed_skin")
+
+
+class _Queue(local):
+    active = None
+
+
+_queue = _Queue()
+
+
+def consumed(chance):
+    return _Residual(*(getattr(chance, field) for field in _Residual._fields))
+
+
+def _host_inputs(state):
+    return (
+        type(state.hp) is np.ndarray
+        and type(state.keys) is np.ndarray
+        and state.keys.shape == (1, 2) and state.keys.dtype == np.uint32
+        and type(state.replacement_count) is np.ndarray
+        and state.replacement_count.shape == (1,) and state.replacement_count.dtype == np.int32
+    )
+
+
+def sample_chance_inputs(state):
+    from . import transition
+
+    active = _queue.active
+    if active is not None:
+        state_type, device, sampler, program = active
+        if (type(state) is state_type and _host_inputs(state)
+                and transition.jax.config.jax_default_device == device
+                and transition.sample_chance_inputs is sampler):
+            try:
+                return program(state.keys, state.replacement_count)
+            except (AttributeError, TypeError, ValueError, RuntimeError):
+                # Only this worker degrades. The original sampler owns the request and any exception.
+                _queue.active = None
+    return transition.sample_chance_inputs(state)
+
+
+def _same_output(a, b, device):
+    return (
+        a is not None and b is not None and type(a) is type(b)
+        and a.shape == b.shape and a.dtype == b.dtype and a.aval.weak_type == b.aval.weak_type
+        and a.committed == b.committed and a.sharding == b.sharding and a.devices() == b.devices() == {device}
+        and np.asarray(a).tobytes() == np.asarray(b).tobytes()
+    )
+
+
+@lru_cache(maxsize=1)
+def _program(sampler):
+    import jax
+
+    @jax.jit
+    def residual_draws(keys, replacement_count):
+        return consumed(sampler(_Inputs(keys, replacement_count)))
+
+    return residual_draws
+
+
+def supported(constructor, device):
+    masks = getattr(getattr(constructor, "catalog", None), "masks", None)
+    return (
+        device == "cpu" and getattr(constructor, "rung", None) == "DN2W32"
+        and getattr(constructor, "count", None) == 32
+        and getattr(masks, "set_posterior_law", None) == 3 and getattr(masks, "self_moves", False) is True
+    )
+
+
+def warm(constructor, device, mode, state):
+    """Run on the serving executor after stock warmup. Return its achieved mode."""
+    _queue.active = None
+    if mode not in ("warm", "jit") or not supported(constructor, device):
+        return "off"
+    try:
+        return _warm_cpu(mode, state)
+    except Exception:
+        # Optional startup only. Stock warmup and serving have their own error paths.
+        return "off"
+
+
+def _warm_cpu(mode, state):
+    import jax
+    from . import phase_d_protocol_world as world, state as engine, transition
+
+    if (not getattr(world, "HOST_WORLDS", False) or not callable(getattr(world, "_host_arrays", None))
+            or not callable(getattr(jax, "block_until_ready", None))
+            or not {"effect_draws", "shed_skin_draws"}.issubset(engine.BattleState._fields)
+            or not set(_Residual._fields).issubset(getattr(getattr(transition, "ChanceInputs", None), "_fields", ()))
+            or getattr(jax.config, "jax_enable_x64", True) or getattr(jax.config, "jax_disable_jit", True)
+            or getattr(jax.config, "jax_default_prng_impl", None) != "threefry2x32"):
+        return "off"
+
+    cpu, *_ = jax.devices("cpu")
+    with jax.default_device(cpu):
+        if type(state) is not engine.BattleState or not _host_inputs(state):
+            return "off"
+        jax.block_until_ready(world._device(state))
+        sampler = transition.sample_chance_inputs
+        reference = consumed(jax.block_until_ready(sampler(state)))
+        if mode == "warm" or any(x is None for x in reference):
+            return "warm"
+
+        try:
+            residual_draws = _program(sampler)
+            result = jax.block_until_ready(residual_draws(state.keys, state.replacement_count))
+            if all(_same_output(a, b, cpu) for a, b in zip(reference, result, strict=True)):
+                _queue.active = (type(state), cpu, sampler, residual_draws)
+                return "jit"
+        except (AttributeError, TypeError, ValueError, RuntimeError):
+            pass
+        return "warm"

@@ -185,7 +185,7 @@ def restore(state,original_spec,cursors,tail,*,metadata,checks):
         if phase['pending_residual']:
             # Unchanged finite law, same kernel key. This is a hypothetical
             # future capsule; it is NEVER labeled recovered original draws.
-            from .transition import sample_chance_inputs
+            from .pending_chance import sample_chance_inputs
             chance=sample_chance_inputs(state)
             state=state._replace(residual_draws=chance.draws,phazing_draws=chance.phazing,
                 secondary_draws=chance.secondary,sleep_talk_draws=chance.sleep_talk)

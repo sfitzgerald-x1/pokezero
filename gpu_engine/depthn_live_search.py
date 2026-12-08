@@ -119,6 +119,7 @@ jit's tracing caches are emptied, the heap is collected once and each bucket's w
 READY only after it.
 """
 from collections import OrderedDict
+from contextlib import nullcontext
 import gc
 import math
 import time
@@ -838,7 +839,7 @@ class DepthNLiveSearch:
             gather=lambda k:k[0]=='gather'and k[1]==2*cap*dn.LANES,leaf=lambda k:k[0]=='leaf')
         return[name for name,test in want.items()if not any(test(k)for k in keys)]
 
-    def warmup(self,requests,warm_in=(),warm_in_saved=False):
+    def warmup(self,requests,warm_in=(),warm_in_saved=False,*,on_first_world=None):
         """The full path on saved requests (their eight address keys) once cold and once warm per bucket, each forced to that
         bucket, so every program compiles before READY. Windows of the saved requests are tried until one prices at the bucket
         with every program of a live call compiled (missing_programs; RuntimeError if none does, e.g. saved roots whose every
@@ -857,6 +858,7 @@ class DepthNLiveSearch:
         in-process prepare slot, whose prepares the pool's workers would otherwise make): the saved requests themselves first,
         as their own pass, held to the workers' rule (an address or format refusal is counted, not fatal: a saved file may
         repeat an address or go back in a battle, as warmup's windows allow); the list's passes keep the strict rule."""
+        # on_first_world receives the mapper input from the first successful restore in stock B1 attempt zero.
         trace_release.caches()   # a JAX that moved jit's tracing caches fails here, not after the lowering
         keys=PROTOCOL_KEYS[2:];pool=[];listed=[]
         for r in requests:
@@ -880,7 +882,9 @@ class DepthNLiveSearch:
         thresholds=gc.get_threshold();gc.set_threshold(thresholds[0],thresholds[1],1<<30)
         try:
             try:
-                report,batches=self._warm_buckets(pool);labels=self._hold_to_reference(pool)
+                capture = {} if on_first_world is None else {"on_first_world": on_first_world}
+                report,batches=self._warm_buckets(pool, **capture)
+                labels=self._hold_to_reference(pool)
                 mode_report,mode_batches=self._warm_modes(pool);batches.update(mode_batches)
                 warmed=self.prepare_warm_in(listed,lenient=lenient)if listed else None
             finally:self.warming=False;self.reset_sessions()
@@ -1033,13 +1037,20 @@ class DepthNLiveSearch:
         self.reset_sessions()
         return report,batches
 
-    def _warm_buckets(self,pool):
+    def _warm_buckets(self,pool,*,on_first_world=None):
         report={};batches={}
         for b in self.buckets:
             for attempt in range(-(-len(pool)//b)):
                 batch=[dict(pool[(attempt*b+j)%len(pool)],schema=SCHEMA,request_id=f'warmup-b{b}-{attempt}-{j}',rung=self.rung,budget_seconds=WARMUP_BUDGET)
                     for j in range(b)]
-                self.reset_sessions();clock=time.perf_counter();rows=self._batch(batch,bucket=b);cold=time.perf_counter()-clock
+                self.reset_sessions();clock=time.perf_counter()
+                capture = nullcontext()
+                if b == 1 and attempt == 0 and on_first_world is not None:
+                    from .phase_d_protocol_world import capture_first_world
+                    capture = capture_first_world(on_first_world)
+                with capture:
+                    rows = self._batch(batch, bucket=b)
+                cold=time.perf_counter()-clock
                 odd=[r['refusal']for r in rows if str(r['refusal']or'').startswith('WORLD_STRUCTURE_MISMATCH')]
                 if odd:raise RuntimeError(f'warmup: every warmup root must share one carry structure; against the reference root {self.carry["root"]}: '+'; '.join(odd))
                 if any(r['bucket']==b for r in rows)and not self.missing_programs(b):break

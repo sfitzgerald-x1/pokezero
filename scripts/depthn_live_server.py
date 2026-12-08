@@ -303,6 +303,31 @@ def matmul_precision():
     return str(jax.config.jax_default_matmul_precision)
 
 
+def _warm_search(search, server, requests, pool, warm_in, warm_saved):
+    options = {}
+    if warm_in:
+        options["warm_in"] = warm_in
+    if warm_saved:
+        options["warm_in_saved"] = True
+
+    mode = os.environ.get("POKEZERO_SEARCH_PENDING_CHANCE")
+    if mode not in ("warm", "jit"):
+        return search.warmup(requests, **options)
+
+    from gpu_engine import pending_chance
+    captured = []
+    if (pool is None and server.max_requests == 1 and getattr(search, "pool", None) is None
+            and getattr(search, "rung", None) == "DN2W32"
+            and pending_chance.supported(getattr(search, "constructor", None), getattr(search, "device", None))):
+        options["on_first_world"] = captured.append
+    report = search.warmup(requests, **options)
+    ready = "off"
+    if captured:
+        state, = captured
+        ready = server.executor.submit(pending_chance.warm, search.constructor, search.device, mode, state).result()
+    return dict(report, pending_chance=dict(requested=mode, ready=ready))
+
+
 def run(search,*,host,port,warmup_requests,max_requests,batch_wait_seconds=.005,queue_limit=256,telemetry=None,header=None,log=_print,on_server=None,
         server_id=None,pool=None,pipeline_options=None,warm_in=()):
     """Build the Server (Codex's queue checks), warm `search` up, then serve until stopped; READY is logged (and recorded)
@@ -328,7 +353,8 @@ def run(search,*,host,port,warmup_requests,max_requests,batch_wait_seconds=.005,
                 atomic_cache={w.index:(w.ident or{}).get('atomic_cache')for w in pool.workers})
             if(pipeline_options or{}).get('reply_forward')=='device'and getattr(search,'reply',None)is not None:
                 search.reply_batches=tuple(search.buckets)   # warmup compiles each bucket's batched reply forward, both seats
-        warm=search.warmup(warmup_requests,**({'warm_in':warm_in}if warm_in else{}),**({'warm_in_saved':True}if warm_saved else{}));buckets=warm.get('buckets',{})
+        warm = _warm_search(search, server, warmup_requests, pool, warm_in, warm_saved)
+        buckets=warm.get('buckets',{})
         if (cache:=getattr(search,'program_cache',None)) is not None:
             from gpu_engine.depthn_aot import heap_stats
             warm=dict(warm,aot=dict(cache.stats(),heap=heap_stats()))
