@@ -6,6 +6,7 @@ requires neither a champion archive nor a forward, search object or GPU.
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 import time
 from dataclasses import dataclass,replace
@@ -164,7 +165,11 @@ class ProtocolConstructor:
         """
         if type(prepared)is not PreparedRoot or (prepared.count,prepared.seed)!=(self.count,self.seed):
             raise ValueError('prepared root with the same world budget and seed required')
-        part=protocol.world_range(prepared.public,prepared.root,start=start,stop=stop,lines=prepared.lines,
+        options = {}
+        if (os.getenv('POKEZERO_SEARCH_BATCH_HOST_STATES') == '1'
+                and self.rung == 'DN2W32' and start == 0 and stop == self.count == 32):
+            options['batch_host_states'] = True
+        part=protocol.world_range(prepared.public,prepared.root,start=start,stop=stop,lines=prepared.lines,**options,
             catalog=self.catalog,source=self.source,metadata=self.metadata,config=self.owning_config,
             battle_id=prepared.public.context.battle_id,seed=self.seed,count=self.count,joint_plan=prepared.joint_plan,law_state=prepared.law_state)
         if complete is not None:

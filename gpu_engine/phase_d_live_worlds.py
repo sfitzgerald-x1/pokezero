@@ -8,6 +8,7 @@ Unsupported clocks are named refusals. No true opponent request/state API exists
 from dataclasses import dataclass, replace
 import hashlib
 import json
+import os
 import random
 import re
 
@@ -139,8 +140,12 @@ def _exact_own(request, state, catalog, source, metadata, owner, *, defer_sleep=
         raise Refusal('OWN_COMPLETE_ORDINARY_REQUEST_REQUIRED')
     if request.get('wait') or request.get('teamPreview') or (any(request.get('forceSwitch', ())) and not replacement):
         raise Refusal('SUSPENDED_OR_REPLACEMENT_BOUNDARY')
-    template = empty_state(1)
-    own = {name: np.array(getattr(template, name)[0, owner], copy=True)
+    # Only blank defaults come from the template. Each request owns its writable slices.
+    if protocol_facts is not None and os.environ.get('POKEZERO_SEARCH_HOST_EXTRACT') == '1':
+        template = materializer._empty_arrays()
+    else:
+        template = empty_state(1)._asdict()
+    own = {name: np.array(template[name][0, owner], copy=True)
            for name in original.OWN_MON_FIELDS + original.OWN_SIDE_FIELDS}
     v = source.vocabulary
     active = [i for i, mon in enumerate(party) if mon.get('active') is True]

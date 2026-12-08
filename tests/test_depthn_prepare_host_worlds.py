@@ -139,6 +139,8 @@ class EndToEndMaterialize(unittest.TestCase):
                     patch.object(protocol, 'map_spec', return_value=NS(state=state)), patch.object(protocol, 'unpack_team', side_effect=unpack), \
                     patch.object(protocol.public_worlds, '_revealed', return_value=()), patch.object(protocol, '_set_posteriors', return_value={}):
                 made[host] = protocol.materialize_protocol(public, start, inputs=inputs, seed=17)
+                if host:
+                    self.check_search_range(public, start, inputs)
         a, b = made[False], made[True]
         self.assertIsNotNone(a.state, a.refusals);self.assertEqual(a.refusals, b.refusals)
         self.assertEqual((a.mapper_diagnostics, a.origin_sha256), (b.mapper_diagnostics, b.origin_sha256))
@@ -155,7 +157,58 @@ class EndToEndMaterialize(unittest.TestCase):
                 else:self.assertEqual(u, v, name)
 
 
+    def check_search_range(self, public, start, inputs):
+        """Exercise the DN2W32 entry with refused slots between genuine host mappings."""
+        from types import SimpleNamespace as NS
+        from unittest.mock import patch
+        import os
+        from gpu_engine import phase_d_protocol_constructor as pc, prepare_pool
+
+        public.context.battle_id = 'host-batch-test'
+        constructor = pc.ProtocolConstructor(catalog=inputs.catalog, functions=NS(catalog=inputs.catalog),
+            source=NS(binding_sha256=inputs.root.source_binding_sha256, original=None),
+            metadata=inputs.metadata, owning_config=None, rung='DN2W32', count=32, seed=17)
+        prepared = pc.PreparedRoot(public, inputs.root, inputs.lines, (True, False), 32, 17)
+        physical = protocol.map_spec.return_value.state
+        def map_with_world_key(spec, *, arrays, **kwargs):
+            return NS(state=physical._replace(keys=arrays()['keys']))
+
+        runs = []
+        for switch in ('0', '1'):
+            draws = []
+            def sample(*, rng, **kwargs):
+                draws.append(rng.getrandbits(64))
+                return (None, 'fixture-refusal') if len(draws) in (3, 17) else (start, None)
+
+            with patch.dict(os.environ, POKEZERO_SEARCH_BATCH_HOST_STATES=switch), \
+                    patch.object(protocol, 'map_spec', side_effect=map_with_world_key), \
+                    patch.object(protocol, '_gen3_randbat_belief_start_override_result', side_effect=sample), \
+                    patch.object(protocol, '_device', wraps=protocol._device) as scalar, \
+                    patch.object(protocol, '_place_range_states', wraps=protocol._place_range_states) as batch:
+                part = constructor.sample_range(prepared, 0, 32)
+            self.assertEqual([w.index for w in part.worlds if w.state is None], [2, 16])
+            self.assertEqual(len({np.asarray(w.state.keys).tobytes() for w in part.worlds if w.state is not None}), 30)
+            self.assertEqual(len(draws), 32)
+            self.assertEqual(scalar.call_count, 30 if switch == '0' else 0)
+            self.assertEqual(batch.call_count, int(switch))
+            runs.append((draws, prepare_pool.digest(part)))
+        self.assertEqual(runs[0], runs[1])
+
+
 class DeviceTransfer(unittest.TestCase):
+    def test_bulk_error_preserves_scalar_refusal_and_later_slot(self):
+        from unittest.mock import patch
+        worlds = [states.World(i, i, 'carry', (), 20 + i, False) for i in range(3)]
+        worlds[1] = states.World(1, None, None, ('sampler-refused',), 21, False)
+        with patch.object(protocol.jax, 'device_put', side_effect=RuntimeError('bulk unavailable')), \
+                patch.object(protocol, '_device', side_effect=[ValueError('bad state'), 'placed']), \
+                patch.object(protocol, '_device_carry', return_value='placed carry') as carry:
+            protocol._place_range_states(worlds, [0, 2])
+        self.assertEqual(worlds, [states.World(0, None, None, ('bad state',), 20, False),
+                                  states.World(1, None, None, ('sampler-refused',), 21, False),
+                                  states.World(2, 'placed', 'placed carry', (), 22, False)])
+        carry.assert_called_once_with('carry')
+
     def test_device_leaves_keep_dtype_and_bytes(self):
         import jax
         spec, metadata = mapping_tests.TypedMappingTests().fixture()

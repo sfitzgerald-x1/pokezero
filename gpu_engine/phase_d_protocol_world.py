@@ -29,7 +29,7 @@ from . import device_public_worlds as public_worlds,device_public_world_state as
 from . import phase_d_live_worlds as live,phase_d_tail as tail,phase_d_transform as transform_facts
 from .v5_hypothetical_state import map_spec
 from .phase_d_constructor_rules import public_hp_bin,request_ordered_packed,own_pp_carry,sleep_support
-from .state import partially_trapped
+from .state import BattleState,partially_trapped
 
 SCHEMA='pokezero.phase-d.protocol-materialization.v1'
 
@@ -83,6 +83,7 @@ class ProtocolInputs:
     joint_plan:object=None
     law_notes:dict=field(default_factory=dict,compare=False,repr=False)
     law_state:bytes|None=None
+    batch_host_states:bool=field(default=False,compare=False,repr=False)
 
 
 def _once(inputs,root,name,compute,*,shared=False):
@@ -105,6 +106,35 @@ class ProtocolWorld:
     source_world:object|None=None
     origin_sha256:str|None=None
     mapper_diagnostics:tuple=()
+
+
+class _UnplacedWorld(ProtocolWorld):
+    """A successful host mapping whose final state and carry transfers belong to this range."""
+
+
+_STATE_DTYPES = frozenset(np.dtype(t) for t in (np.int32, np.uint32, np.bool_))
+
+
+def _place_range_states(worlds, slots):
+    """Place strong, native NumPy state leaves with one device_put under prepare_roots' default device.
+
+    device_put preserves each namedtuple and its per-world shapes. A batch-specific failure
+    falls back to the original per-world conversions, in their original order, without sampling again.
+    """
+    try:
+        placed_states = jax.device_put(tuple(worlds[slot].state for slot in slots))
+    except (ValueError, KeyError, TypeError, IndexError, RuntimeError):
+        placed_states = (None,) * len(slots)
+    for slot, state in zip(slots, placed_states):
+        world = worlds[slot]
+        try:
+            if state is None:
+                state = _device(world.state)
+            worlds[slot] = replace(world, state=state, public=_device_carry(world.public))
+        except (ValueError, KeyError, TypeError, IndexError) as error:
+            # All four _downstream_unknowns checks are present by FINAL_PUBLIC_CARRY.
+            # A transfer refusal keeps those diagnostics (including a later joint-law row).
+            worlds[slot] = replace(world, state=None, public=None, refusals=(str(error),))
 
 
 def _chronology(lines):
@@ -961,6 +991,9 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         body=dict(schema=SCHEMA,prefix=root.owner_lines_sha256,address=vars(root.address),seed=seed,
             public_source=catalog.source.source_hash,sampled_teams=dict(start.player_teams))
         digest=hashlib.sha256(json.dumps(body,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        if inputs.batch_host_states and host and type(physical) is BattleState and all(
+                type(leaf) is np.ndarray and leaf.dtype in _STATE_DTYPES for leaf in physical):
+            return _UnplacedWorld(physical,carry,(),world,digest,tuple(diagnostics))
         return ProtocolWorld(_device(physical) if host else physical,_device_carry(carry) if host else carry,(),world,digest,tuple(diagnostics))
     except EngineWorldUnsupported as error:
         _downstream_unknowns(diagnostics,'Original public mapper refused: '+error.reason)
@@ -1092,7 +1125,8 @@ def validate_world_range_header(part, *, start, stop, count):
         raise ValueError('world range seeds and diagnostic indices must align')
 
 
-def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,battle_id,seed,count,joint_plan=None,law_state=None):
+def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,battle_id,seed,count,joint_plan=None,law_state=None,
+                batch_host_states=False):
     """Sample [start, stop) of an already carried root, without capture or B2 work.
 
     Use ProtocolConstructor.prepare_root to obtain the carried root. Each range
@@ -1113,7 +1147,9 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
         # the offsets from earlier ranges in global world order.
         joint_plan = replace(joint_plan, diagnostic=dict(joint_plan.diagnostic))
         joint_baseline = joint_plan.diagnostic.get('unarrangeable', 0)
-    inputs=ProtocolInputs(detached,tuple(lines),catalog,metadata,source,joint_plan=joint_plan,law_state=law_state)
+    inputs=ProtocolInputs(detached,tuple(lines),catalog,metadata,source,joint_plan=joint_plan,law_state=law_state,
+                          batch_host_states=batch_host_states)
+    pending=[]
     result=[];seeds=[];diagnostics=[];game=game_lines_sha256(lines)
     binding=world_range_binding(root,detached,seed,game,joint_plan)
     pairs=[world_seeds(root,detached,game,seed,index) for index in range(start,stop)]
@@ -1139,10 +1175,13 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
             if joint_plan is not None:checks.append(dict(joint_plan.diagnostic))
             diagnostics.append(dict(world=index,checks=checks))
             result.append(states.World(index,made.state,made.public,made.refusals,kernel_seed,False))
+            if isinstance(made,_UnplacedWorld):pending.append(offset)
         except (ValueError,KeyError,TypeError,IndexError)as error:
             unknown=[];_downstream_unknowns(unknown,'Production sample prerequisite refused: '+str(error))
             diagnostics.append(dict(world=index,checks=unknown))
             result.append(states.World(index,None,None,(str(error),),kernel_seed,False))
+    if pending:
+        _place_range_states(result,pending)
     joint_delta = 0 if joint_plan is None else joint_plan.diagnostic.get('unarrangeable', 0) - joint_baseline
     return WorldRange(start,stop,binding,detached,tuple(result),tuple(seeds),count,tuple(diagnostics),
                       law_notes=dict(inputs.law_notes), joint_unarrangeable=joint_delta)
