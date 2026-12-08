@@ -84,6 +84,7 @@ class ProtocolInputs:
     law_notes:dict=field(default_factory=dict,compare=False,repr=False)
     law_state:bytes|None=None
     batch_host_states:bool=field(default=False,compare=False,repr=False)
+    reuse_materialization_facts:bool=field(default=False,compare=False,repr=False)
 
 
 def _once(inputs,root,name,compute,*,shared=False):
@@ -811,6 +812,28 @@ def _set_posterior_row(inputs,root,rows,foes,diagnostics):
         if not record['b2_agrees'] and SET_POSTERIOR_CHECK_FATAL:raise ValueError(set_posterior.B2_DISAGREEMENT)
 
 
+def _range_fact(inputs, root, compute, *args):
+    """Each producer here reads only this capture and has one argument set per range."""
+    if not inputs.reuse_materialization_facts:
+        return compute(*args)
+    key = (compute, id(root))
+    if key not in inputs.memo:
+        # Publish only a successful result. A refused slot leaves later slots free to retry.
+        inputs.memo[key] = compute(*args)
+    return inputs.memo[key]
+
+
+def _project_effects(payload, tail_facts, lines, detached, owner):
+    """Build the public mapper's read-only input and the facts restored after mapping."""
+    projected, sleepers = _defer_sleep(payload)
+    projected = tail.defer_substitutes(projected, tail_facts['fresh_substitutes'])
+    projected, yawns = _defer_yawn(projected, lines)
+    own_rooted = _rooted_agreement(projected, detached, owner)
+    projected, own_meanlook, wrapped = _defer_traps(projected, owner)
+    projected, foe_meanlook = _defer_foe_meanlook(projected, owner)
+    return projected, sleepers, yawns, own_rooted, own_meanlook, wrapped, foe_meanlook
+
+
 def materialize_protocol(root,start,*,inputs,seed,key=None):
     """Pure typed mapping with exact own request and no true-opponent donor."""
     if type(root)is not PublicRoot or type(start)is not BattleStartOverride or type(inputs)is not ProtocolInputs:
@@ -827,12 +850,8 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         removed=_once(inputs,root,'removed',lambda:_removed_items(root.materialization_payload,detached,metadata,inputs.lines))
         diagnostics.extend(preflight_checks(root.materialization_payload,removed))
         _preflight(root.materialization_payload,removed)
-        projected,sleepers=_defer_sleep(root.materialization_payload)
-        projected=tail.defer_substitutes(projected,tail_facts['fresh_substitutes'])
-        projected,yawns=_defer_yawn(projected,inputs.lines)
-        own_rooted=_rooted_agreement(projected,detached,owner)
-        projected,own_meanlook,wrapped=_defer_traps(projected,owner)
-        projected,foe_meanlook=_defer_foe_meanlook(projected,owner)
+        projected,sleepers,yawns,own_rooted,own_meanlook,wrapped,foe_meanlook = _range_fact(
+            inputs,root,_project_effects,root.materialization_payload,tail_facts,inputs.lines,detached,owner)
         origins=_once(inputs,root,'origins',lambda:_sleep_origins(inputs.lines))
         law=_law(inputs)
         # Under the law the root's public posterior is the law's (its ladder can fall back to the pool, past a zero or
@@ -868,7 +887,7 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         start=replace(start,player_teams=teams)
         world=battle_spec_from_payload(projected,start,dex=catalog.dex,approximate_sleep_turns=False,
             approximate_substitute_health=False,approximate_partial_trap_turns=False,approximate_hidden_duration_volatiles=False,removed_item_species=removed,
-            transformed_slots=transform_facts.public_slots(detached.public,metadata['vocabulary']))
+            transformed_slots=_range_fact(inputs,root,transform_facts.public_slots,detached.public,metadata['vocabulary']))
         if any(len(x.pokemon)!=6 for x in (world.spec.side_one,world.spec.side_two)):raise ValueError('full-source-six-world-required')
         mood=[]
         for seat in ('p1','p2'):
@@ -888,7 +907,7 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
             _downstream_unknowns(diagnostics,'Typed mapper refused: '+repr(mapped.refusals))
             return ProtocolWorld(None,None,mapped.refusals,mapper_diagnostics=tuple(diagnostics))
         physical=tail.restore(mapped.state,world.spec,cursors,tail_facts,metadata=metadata,checks=diagnostics)
-        physical=_write_held_counts(physical,yawns,_perish_counts(inputs.lines))
+        physical=_write_held_counts(physical,yawns,_range_fact(inputs,root,_perish_counts,inputs.lines))
         encored=_mapped_encores(physical)   # read before the own update, which writes our own (zero) clock
         maximum_pp={live._source_move(metadata['vocabulary']['moves'][int(mid)]):int(metadata['moves'][int(mid)]['pp'])*8//5 for row in detached.own['moves'] for mid in row if mid}
         own=dict(detached.own);own['pp']=np.asarray(_once(inputs,root,'own_pp',lambda:own_pp_carry(inputs.lines,state.self_request,maximum_pp,transform_base=True)[0]),np.int32)
@@ -934,7 +953,8 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         # unknown peer-private ledger or exact HP history is synthesized.
         hp_rng=random.Random(seed)
         physical,assignment,active,foe_failures=_carry_public_foe(physical,detached,metadata,world,foe,hp_rng,diagnostics,
-            pressure=_own_pressure(detached,metadata),leppa=_leppa_side(inputs.lines,foe))
+            pressure=_range_fact(inputs,root,_own_pressure,detached,metadata),
+            leppa=_range_fact(inputs,root,_leppa_side,inputs.lines,foe))
         failures.extend(foe_failures)
         diagnostics.append(dict(kind='PUBLIC_FOE_SLOT_CARRIES',status='TRIGGERED' if foe_failures else 'CLEAR',fatal=True))
         base_abilities={(side,normalize_id(mon.species)):normalize_id(mon.ability or '') for side in (0,1) for mon in unpack_team(start.player_teams['p'+str(side+1)])}
@@ -1126,7 +1146,7 @@ def validate_world_range_header(part, *, start, stop, count):
 
 
 def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,battle_id,seed,count,joint_plan=None,law_state=None,
-                batch_host_states=False):
+                batch_host_states=False,reuse_materialization_facts=False):
     """Sample [start, stop) of an already carried root, without capture or B2 work.
 
     Use ProtocolConstructor.prepare_root to obtain the carried root. Each range
@@ -1148,7 +1168,7 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
         joint_plan = replace(joint_plan, diagnostic=dict(joint_plan.diagnostic))
         joint_baseline = joint_plan.diagnostic.get('unarrangeable', 0)
     inputs=ProtocolInputs(detached,tuple(lines),catalog,metadata,source,joint_plan=joint_plan,law_state=law_state,
-                          batch_host_states=batch_host_states)
+                          batch_host_states=batch_host_states,reuse_materialization_facts=reuse_materialization_facts)
     pending=[]
     result=[];seeds=[];diagnostics=[];game=game_lines_sha256(lines)
     binding=world_range_binding(root,detached,seed,game,joint_plan)

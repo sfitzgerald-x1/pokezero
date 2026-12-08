@@ -169,6 +169,10 @@ class ProtocolConstructor:
         if (os.getenv('POKEZERO_SEARCH_BATCH_HOST_STATES') == '1'
                 and self.rung == 'DN2W32' and start == 0 and stop == self.count == 32):
             options['batch_host_states'] = True
+        if (os.getenv('POKEZERO_SEARCH_REUSE_MATERIALIZATION_FACTS') == '1' and protocol.HOST_WORLDS
+                and self.rung == 'DN2W32' and type(start) is int and type(stop) is int
+                and start == 0 and stop == self.count == 32):
+            options['reuse_materialization_facts'] = True
         part=protocol.world_range(prepared.public,prepared.root,start=start,stop=stop,lines=prepared.lines,**options,
             catalog=self.catalog,source=self.source,metadata=self.metadata,config=self.owning_config,
             battle_id=prepared.public.context.battle_id,seed=self.seed,count=self.count,joint_plan=prepared.joint_plan,law_state=prepared.law_state)
