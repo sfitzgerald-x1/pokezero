@@ -5,6 +5,7 @@ Session, witness or History. The original materialize route for retained-driver
 roots is untouched; its explicit protocol route calls the same typed
 battle_spec_from_payload -> map_spec construction and rebases B2 public carry only.
 """
+from collections import Counter
 import copy
 from dataclasses import dataclass,field,replace
 import hashlib
@@ -80,6 +81,7 @@ class ProtocolInputs:
     # One root's world-independent line scans, computed once for its worlds (_once); not part of the inputs' identity.
     memo:dict=field(default_factory=dict,compare=False,repr=False)
     joint_plan:object=None
+    law_notes:dict=field(default_factory=dict,compare=False,repr=False)
 
 
 def _once(inputs,root,name,compute,*,shared=False):
@@ -690,7 +692,7 @@ def _law_posteriors(inputs,root):
         if view is None:raise ValueError('PUBLIC_SET_POSTERIOR_BELIEF_UNAVAILABLE')
         fold=HostFold(source=inputs.source.original,dex=inputs.catalog.dex,prior=_k1_prior(inputs.source.original),
             owner=view.self_slot,law=_law(inputs),format_id=context.format_id)
-        state=fold.state(inputs.lines);notes={}
+        state=fold.state(inputs.lines);notes=inputs.law_notes
         posts={}
         for belief in view.opponent_pokemon:
             row=state['rows'].get(canonical_gen3_randbat_species_id(belief.species))
@@ -1046,6 +1048,8 @@ class WorldRange:
     seeds:tuple
     requested_worlds:int
     mapper_diagnostics:tuple
+    law_notes:dict=field(default_factory=dict)
+    joint_unarrangeable:int=0
 
 
 def world_range_binding(root, detached, seed, game, joint_plan):
@@ -1069,9 +1073,14 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
         raise ValueError('world range must satisfy 0 <= start <= stop <= count')
     if detached.source_binding_sha256!=source.binding_sha256:
         raise live.Refusal('SAME_PUBLIC_ROOT_SOURCE_BINDING_REQUIRED')
+    joint_baseline = 0
     if joint_plan is not None:
         from pokezero.joint_serving import validate_plan
         validate_plan(joint_plan, root, detached, lines, source_hash=source.source_hash)
+        # Each range starts from the same root diagnostics. Assembly restores
+        # the offsets from earlier ranges in global world order.
+        joint_plan = replace(joint_plan, diagnostic=dict(joint_plan.diagnostic))
+        joint_baseline = joint_plan.diagnostic.get('unarrangeable', 0)
     inputs=ProtocolInputs(detached,tuple(lines),catalog,metadata,source,joint_plan=joint_plan)
     result=[];seeds=[];diagnostics=[];game=game_lines_sha256(lines)
     binding=world_range_binding(root,detached,seed,game,joint_plan)
@@ -1102,11 +1111,26 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
             unknown=[];_downstream_unknowns(unknown,'Production sample prerequisite refused: '+str(error))
             diagnostics.append(dict(world=index,checks=unknown))
             result.append(states.World(index,None,None,(str(error),),kernel_seed,False))
-    return WorldRange(start,stop,binding,detached,tuple(result),tuple(seeds),count,tuple(diagnostics))
+    joint_delta = 0 if joint_plan is None else joint_plan.diagnostic.get('unarrangeable', 0) - joint_baseline
+    return WorldRange(start,stop,binding,detached,tuple(result),tuple(seeds),count,tuple(diagnostics),
+                      law_notes=dict(inputs.law_notes), joint_unarrangeable=joint_delta)
 
 
-def assemble(ranges,*,count):
-    """Gather one root's disjoint ranges in index order into the serial WorldSet.
+def _offset_diagnostics(row, law_notes, joint_unarrangeable):
+    checks = []
+    for check in row['checks']:
+        kind = check.get('kind')
+        if law_notes and kind == 'PUBLIC_SET_POSTERIOR_LAW' and 'notes' in check:
+            notes = law_notes + Counter(check['notes'])
+            check = dict(check, notes=dict(notes), status='TRIGGERED')
+        elif joint_unarrangeable and kind == 'PUBLIC_JOINT_POSTERIOR':
+            check = dict(check, unarrangeable=check.get('unarrangeable', 0) + joint_unarrangeable)
+        checks.append(check)
+    return dict(row, checks=checks)
+
+
+def merge_world_ranges(ranges,*,count):
+    """Gather one root's disjoint ranges and cumulative diagnostics in index order.
 
     Reject gaps, overlaps, mixed roots/budgets and changed world ordering rather
     than silently dropping, duplicating or relabelling helper results.
@@ -1116,6 +1140,8 @@ def assemble(ranges,*,count):
     if not ranges or any(type(r)is not WorldRange for r in ranges):raise ValueError('WorldRange results required')
     ranges=sorted(ranges,key=lambda r:(r.start,r.stop));first=ranges[0];cursor=0
     worlds=[];seeds=[];diagnostics=[]
+    law_notes = Counter()
+    joint_unarrangeable = 0
     for part in ranges:
         if part.binding!=first.binding or part.requested_worlds!=count:raise ValueError('same root and world budget required')
         if type(part.start)is not int or type(part.stop)is not int or not cursor==part.start<=part.stop<=count:
@@ -1124,6 +1150,19 @@ def assemble(ranges,*,count):
         if (tuple(w.index for w in part.worlds)!=indices or len(part.seeds)!=len(indices)
                 or tuple(d['world']for d in part.mapper_diagnostics)!=indices):
             raise ValueError('world range indices, seeds and diagnostics must align')
-        worlds.extend(part.worlds);seeds.extend(part.seeds);diagnostics.extend(part.mapper_diagnostics);cursor=part.stop
+        worlds.extend(part.worlds);seeds.extend(part.seeds);cursor=part.stop
+        if law_notes or joint_unarrangeable:
+            diagnostics.extend(_offset_diagnostics(row, law_notes, joint_unarrangeable) for row in part.mapper_diagnostics)
+        else:
+            diagnostics.extend(part.mapper_diagnostics)
+        law_notes.update(part.law_notes)
+        joint_unarrangeable += part.joint_unarrangeable
     if cursor!=count:raise ValueError('world ranges must cover the budget exactly once')
-    return live.WorldSet(first.root,tuple(worlds),tuple(seeds),count,tuple(diagnostics))
+    return replace(first, start=0, stop=count, worlds=tuple(worlds), seeds=tuple(seeds),
+                   mapper_diagnostics=tuple(diagnostics), law_notes=dict(law_notes), joint_unarrangeable=joint_unarrangeable)
+
+
+def assemble(ranges,*,count):
+    """Assemble the same world set as one serial range."""
+    merged = merge_world_ranges(ranges, count=count)
+    return live.WorldSet(merged.root, merged.worlds, merged.seeds, count, merged.mapper_diagnostics)

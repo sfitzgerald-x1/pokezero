@@ -68,22 +68,38 @@ class WorldSplit(unittest.TestCase):
                                  owner_lines_sha256=prefix, address=prepared.root.address)
         detached = SimpleNamespace(**vars(prepared.root), owning_wire=(battle, prefix))
         self.con.source.source_hash = 'test-source'
-        plan = JointPlan(None, {}, None, {'law_sha256': 'a' * 64}, self.con.source.source_hash,
+        teams = tuple(range(prepared.count))
+        plan = JointPlan(teams, {}, None, {'kind': 'PUBLIC_JOINT_POSTERIOR', 'law_sha256': 'a' * 64},
+                         self.con.source.source_hash,
                          pw.game_lines_sha256(prepared.lines),
                          root_binding=(battle, 'p1', prefix, detached.source_binding_sha256, detached.address))
         prepared = replace(prepared, public=public, root=detached, joint_plan=plan)
 
+        def opponent_team(plan, index, **_):
+            if index in (2, 10):
+                plan.diagnostic['unarrangeable'] = plan.diagnostic.get('unarrangeable', 0) + 1
+            return plan.teams[index]
+
+        def sample(**kwargs):
+            return kwargs['joint_opponent_team'](kwargs['rng']), None
+
         def stale(blobs):
             replies = self.dispatch(blobs)
-            header, shells, packed = pp.pickle.loads(replies[0])
-            replies[0] = pp.dumps((replace(header, binding=(*header.binding[:-1], 'b' * 64)), shells, packed))
+            header, shells, packed = pp.pickle.loads(replies[-1])
+            replies[-1] = pp.dumps((replace(header, binding=(*header.binding[:-1], 'b' * 64)), shells, packed))
             return replies
 
-        with self.fixture.patches(), patch.object(self.con, 'prepare_root', return_value=prepared):
+        with self.fixture.patches(), patch.object(self.con, 'prepare_root', return_value=prepared), \
+                patch.object(pw, '_gen3_randbat_belief_start_override_result', side_effect=sample), \
+                patch('pokezero.joint_serving.opponent_team', side_effect=opponent_team):
             _, serial, _ = self.con.prepare({}, 0)
             with ws.split(ws.Backend(2, self.dispatch)):
                 _, split, _ = self.con.prepare({}, 0)
             self.assertEqual(self.fixture.signature(serial), self.fixture.signature(split))
+            self.assertEqual(tuple(int(world.state[0][0]) for world in split.worlds), teams)
+            self.assertEqual([row['checks'][-1].get('unarrangeable', 0) for row in split.mapper_diagnostics],
+                             [0] * 2 + [1] * 8 + [2] * 6)
+            self.assertNotIn('unarrangeable', plan.diagnostic)
             with patch.object(pp, 'unpack_worlds', side_effect=AssertionError('stale worlds unpacked')):
                 with self.assertRaisesRegex(RuntimeError, 'does not match its dispatched root'), ws.split(ws.Backend(2, stale)):
                     self.con.prepare({}, 0)

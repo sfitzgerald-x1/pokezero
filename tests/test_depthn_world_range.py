@@ -81,6 +81,21 @@ class WorldRanges(unittest.TestCase):
             self.assertEqual(a.refusals, b.refusals)
             if a.state is not None:np.testing.assert_array_equal(a.public + np.uint32(1), b.public)
 
+    def test_law_diagnostics_keep_notes_from_earlier_ranges(self):
+        con, prepared = self.fixture(count=2)
+        with self.patches():
+            with patch.object(pw, '_gen3_randbat_belief_start_override_result', return_value=(None, 'named-refusal')):
+                left = con.sample_range(prepared, 0, 1)
+            right = con.sample_range(prepared, 1, 2)
+        # The first range recorded a sampler miss even though its world was refused.
+        left = replace(left, law_notes={'no_fixture': 1})
+        check = {'kind': 'PUBLIC_SET_POSTERIOR_LAW', 'status': 'CLEAR', 'notes': {}}
+        right = replace(right, mapper_diagnostics=({'world': 1, 'checks': [check]},))
+        gathered = pw.assemble((right, left), count=2)
+        self.assertEqual(gathered.mapper_diagnostics[1]['checks'],
+                         [dict(check, status='TRIGGERED', notes={'no_fixture': 1})])
+        self.assertEqual(check['notes'], {})
+
     def test_bad_ranges_and_mixed_results_fail_closed(self):
         con, prepared = self.fixture()
         with self.patches():

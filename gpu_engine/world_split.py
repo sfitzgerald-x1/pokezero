@@ -82,19 +82,22 @@ class Backend:
         replies = tuple(self.ranges(blobs));back = time.perf_counter()
         if len(replies) != k:
             raise RuntimeError('world split did not return every dispatched range')
-        parts = []
+        decoded = []
         for (start, stop), reply in zip(bounds, replies):
             header, shells, packed = pp.pickle.loads(reply)
-            if type(header) is not protocol.WorldRange or (header.start, header.stop) != (start, stop):
+            if (type(header) is not protocol.WorldRange or (header.start, header.stop) != (start, stop)
+                    or header.requested_worlds != count):
                 raise RuntimeError('world split reply does not match its dispatched range')
             if header.binding != expected_binding:
                 raise RuntimeError('world split reply does not match its dispatched root')
-            parts.append(replace(header, root=detached, worlds=pp.unpack_worlds(shells, packed, jax.devices('cpu')[0])))
-        made = protocol.assemble(parts, count=count)
+            decoded.append((header, shells, packed))
+        device = jax.devices('cpu')[0]
+        parts = [replace(header, root=detached, worlds=pp.unpack_worlds(shells, packed, device))
+                 for header, shells, packed in decoded]
+        made = protocol.merge_world_ranges(parts, count=count)
         self.parts = dict(k=k, worlds=count, ship=shipped-clock, helpers=back-shipped,
             gather=time.perf_counter()-back, bytes=sum(map(len, blobs)) + sum(map(len, replies)))
-        return replace(parts[0], start=0, stop=count, worlds=made.worlds, seeds=made.seeds,
-            mapper_diagnostics=made.mapper_diagnostics)
+        return made
 
 
 def _split_range(root, detached, *, start, stop, lines, catalog, source, metadata, config, battle_id, seed, count,
