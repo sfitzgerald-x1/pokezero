@@ -187,6 +187,26 @@ class WorldSplit(unittest.TestCase):
                 self.assertEqual(backend.parts, {})
                 self.assertIsNone(ws._local.backend)
 
+    def test_malformed_final_header_is_rejected_before_unpack(self):
+        self.ranges = []
+        broken_headers = {
+            'float-budget': lambda header: replace(header, requested_worlds=float(header.requested_worlds)),
+            'missing-seeds': lambda header: replace(header, seeds=()),
+            'wrong-diagnostic-order': lambda header: replace(header, mapper_diagnostics=header.mapper_diagnostics[::-1]),
+        }
+        with self.fixture.patches(), patch.object(self.con, 'prepare_root', return_value=self.prepared):
+            for problem, broken in broken_headers.items():
+                def malformed(blobs):
+                    replies = self.dispatch(blobs)
+                    header, shells, packed = pp.pickle.loads(replies[-1])
+                    replies[-1] = pp.dumps((broken(header), shells, packed))
+                    return replies
+
+                with self.subTest(problem=problem), patch.object(pp, 'unpack_worlds') as unpack:
+                    with self.assertRaisesRegex(RuntimeError, 'dispatch/gather failed'), ws.split(ws.Backend(2, malformed)):
+                        self.con.prepare({}, 0)
+                    unpack.assert_not_called()
+
     def _assert_stale_replies_rejected(self, k):
         self.ranges = []
         def stale(blobs):

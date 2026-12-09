@@ -1060,6 +1060,19 @@ def world_range_binding(root, detached, seed, game, joint_plan):
     return binding
 
 
+def validate_world_range_header(part, *, start, stop, count):
+    if (type(part) is not WorldRange or any(type(value) is not int for value in
+            (part.start, part.stop, part.requested_worlds))
+            or (part.start, part.stop, part.requested_worlds) != (start, stop, count)
+            or not 0 <= start <= stop <= count):
+        raise ValueError('world range header does not match its bounds and budget')
+    indices = tuple(range(start, stop))
+    diagnostic_indices = tuple(row['world'] for row in part.mapper_diagnostics)
+    if (len(part.seeds) != len(indices) or diagnostic_indices != indices
+            or any(type(index) is not int for index in diagnostic_indices)):
+        raise ValueError('world range seeds and diagnostic indices must align')
+
+
 def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,battle_id,seed,count,joint_plan=None):
     """Sample [start, stop) of an already carried root, without capture or B2 work.
 
@@ -1138,18 +1151,19 @@ def merge_world_ranges(ranges,*,count):
     ranges=tuple(ranges)
     if type(count)is not int or count not in (2,8,16,32,64):raise ValueError('declared2/8/16/32/64 world budget required')
     if not ranges or any(type(r)is not WorldRange for r in ranges):raise ValueError('WorldRange results required')
+    for part in ranges:
+        validate_world_range_header(part, start=part.start, stop=part.stop, count=count)
     ranges=sorted(ranges,key=lambda r:(r.start,r.stop));first=ranges[0];cursor=0
     worlds=[];seeds=[];diagnostics=[]
     law_notes = Counter()
     joint_unarrangeable = 0
     for part in ranges:
-        if part.binding!=first.binding or part.requested_worlds!=count:raise ValueError('same root and world budget required')
-        if type(part.start)is not int or type(part.stop)is not int or not cursor==part.start<=part.stop<=count:
+        if part.binding!=first.binding:raise ValueError('same root and world budget required')
+        if cursor!=part.start:
             raise ValueError('world ranges must cover the budget exactly once')
         indices=tuple(range(part.start,part.stop))
-        if (tuple(w.index for w in part.worlds)!=indices or len(part.seeds)!=len(indices)
-                or tuple(d['world']for d in part.mapper_diagnostics)!=indices):
-            raise ValueError('world range indices, seeds and diagnostics must align')
+        if tuple(w.index for w in part.worlds)!=indices:
+            raise ValueError('world range indices must align')
         worlds.extend(part.worlds);seeds.extend(part.seeds);cursor=part.stop
         if law_notes or joint_unarrangeable:
             diagnostics.extend(_offset_diagnostics(row, law_notes, joint_unarrangeable) for row in part.mapper_diagnostics)
