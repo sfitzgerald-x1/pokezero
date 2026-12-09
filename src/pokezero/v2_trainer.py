@@ -87,13 +87,14 @@ class V2Config:
     order_seed: permutation seed; ``None`` uses ``TrainConfig.seed``.
     mode: ``reference`` (original forward_v5/v5_loss, eager), ``eager``,
         ``compiled`` (torch.compile) or ``cudagraphs`` (torch.compile with
-        reduce-overhead). A failing compile falls back one level, then to eager.
+        reduce-overhead). CPU compilation uses ATen kernels for eager numerics.
+        A failing compile falls back one level, then to eager.
     optimizer: AdamW kernel: ``fused``, ``foreach`` or ``single`` (the v5 kernel).
     check_interval: updates between host reads of the device finiteness flag.
     pad_partial: pad a short batch to ``batch_size`` with zero-weight rows.
         ``None`` pads only in the compiled modes.
     emulate_precision_casts: have Inductor round fused bf16 intermediates as
-        eager autocast does. With it on, compiled CPU updates are bitwise eager.
+        eager autocast does on the fused path.
     distributed_rows: use DistributedTrainer's canonical rank-local rows and
         globally normalized loss, never the legacy replicated-store DDP math.
     role_routing: ``indexed`` retains the original expert routing; ``sliced``
@@ -897,6 +898,10 @@ class Trainer:
         if mode in ('compiled', 'cudagraphs'):
             # 'reduce-overhead' is exactly triton.cudagraphs; options and mode are exclusive.
             options = {'emulate_precision_casts': self.runtime.v2_config.emulate_precision_casts}
+            if torch.device(self.runtime.device).type == 'cpu':
+                # Compiled CPU reductions can change bf16 gradients even with
+                # precision casts enabled. Keep compiled graphs with ATen kernels.
+                options.update(fallback_by_default=True, selective_decompose=True)
             if self.runtime.v2_config.fallback_random:
                 options['fallback_random'] = True
             if mode == 'cudagraphs':

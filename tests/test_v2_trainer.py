@@ -426,8 +426,8 @@ class V2TrainerTests(unittest.TestCase):
         fixture.assert_tree_equal(self, eager.model.state_dict(), runtime.model.state_dict())
 
     def test_compiled_update_matches_eager_on_cpu(self):
-        """Check four compiled updates with ATen kernels and one with default Inductor lowering."""
-        from torch._inductor import config as inductor_config
+        """Check all four production CPU compiled updates and the final parameters."""
+        from torch._inductor import compile_fx
 
         batch = varied_batch(rows=7, seed=4)
         for precision, emulate in (('float32', False), ('bfloat16', True)):
@@ -435,19 +435,19 @@ class V2TrainerTests(unittest.TestCase):
                 model, loss, train = configurations(epochs=2, batch_size=4, dropout=0., precision=precision)
                 store = store_of(batch, model, loss)
 
-                def run(mode, *, max_updates=None):
+                def run(mode):
                     config = v2.V2Config(mode=mode, pad_partial=True, emulate_precision_casts=emulate)
                     runtime = v2.create(model, loss, train, config, enable_v5=True, self_moves=True)
-                    return v2.Trainer(runtime).train(store, max_updates=max_updates), runtime.model.state_dict()
+                    return v2.Trainer(runtime).train(store), runtime.model.state_dict()
 
                 torch._dynamo.reset()
                 eager, eager_weights = run('eager')
-                # Keep Dynamo/Inductor graph capture and AOT autograd, with the same
-                # ATen operators as eager for the optimizer-trajectory comparison.
-                with inductor_config.patch(fallback_by_default=True, selective_decompose=True):
+                # Prove the compiler ran even when its lower-level code cache hits.
+                with patch.object(compile_fx, 'compile_fx', wraps=compile_fx.compile_fx) as codegen:
                     compiled, compiled_weights = run('compiled')
                 torch._dynamo.reset()
                 self.assertEqual(compiled['mode']['active'], 'compiled', compiled['mode']['fallbacks'])
+                codegen.assert_called()
                 pairs = list(zip(eager['updates'], compiled['updates'], strict=True))
                 self.assertEqual(len(pairs), 4)
                 if emulate:
@@ -457,18 +457,6 @@ class V2TrainerTests(unittest.TestCase):
                     self.assertLessEqual(max(abs(a['loss'] - b['loss']) for a, b in pairs), 2e-7)
                     relevant, _ = split_differences(eager_weights, compiled_weights, model.width)
                     self.assertLessEqual(relevant, 1e-6)
-
-                # Compare the default lowering from identical starting parameters.
-                # Observed CPU rounding reached 3 float32 ULPs and 11 with bf16 autocast.
-                optimized, _ = run('compiled', max_updates=1)
-                torch._dynamo.reset()
-                if optimized['mode']['active'] != 'compiled':
-                    self.assertEqual(optimized['updates'], eager['updates'][:1])
-                    self.skipTest('Inductor CPU compile unavailable: ' + optimized['mode']['fallbacks'][0]['error'][:200])
-                self.assertEqual(len(optimized['updates']), 1)
-                first_loss = eager['updates'][0]['loss']
-                ulp = float(np.spacing(np.float32(first_loss)))
-                self.assertLessEqual(abs(optimized['updates'][0]['loss'] - first_loss), ulp * (16 if emulate else 4))
 
     # -- export ----------------------------------------------------------------
     def test_v2_checkpoint_exports_and_loads_as_jax_actor(self):
