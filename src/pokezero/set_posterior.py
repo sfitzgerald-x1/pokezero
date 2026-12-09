@@ -53,7 +53,7 @@ import json
 import math
 import random
 from types import SimpleNamespace
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Optional, Sequence
 
 from . import determinization as _worlds
 from . import tier2
@@ -338,25 +338,29 @@ def _first_request(lines: Sequence[str]) -> Mapping[str, Any] | None:
     return None
 
 
-def parse_strikes(lines: Sequence[str], owner: str, *, include_outgoing: bool = False) -> list[dict[str, Any]]:
+def parse_strikes(lines: Sequence[str], owner: str, *, include_outgoing: bool = False,
+                  contexts: Optional[Mapping[int, Any]] = None) -> list[dict[str, Any]]:
     """Incoming observations; optionally merge our full-health outgoing hits in line order.
 
     Both scans use the original lines and the actual attacker-oriented contexts. Outgoing HP is public percent, never an
-    exact opponent HP value. Existing census callers can keep requesting the incoming stream alone.
+    exact opponent HP value. Existing census callers can keep requesting the incoming stream alone. `contexts`: the
+    strike contexts of these lines (tier2._strike_contexts), passed by an incremental caller that folds them once.
     """
-    incoming = _parse_strikes(lines, owner)
+    contexts = tier2._strike_contexts(lines) if contexts is None else contexts
+    incoming = _parse_strikes(lines, owner, contexts=contexts)
     if not include_outgoing:
         return incoming
     foe = 'p2' if owner == 'p1' else 'p1'
-    return sorted(incoming + _parse_strikes(lines, foe, public_target=True), key=lambda strike: strike['line'])
+    return sorted(incoming + _parse_strikes(lines, foe, public_target=True, contexts=contexts), key=lambda strike: strike['line'])
 
 
-def _parse_strikes(lines: Sequence[str], owner: str, *, public_target: bool = False) -> list[dict[str, Any]]:
+def _parse_strikes(lines: Sequence[str], owner: str, *, public_target: bool = False,
+                   contexts: Optional[Mapping[int, Any]] = None) -> list[dict[str, Any]]:
     """Every opponent strike that damaged (or was absorbed by) our active, in line order, each with the census's refusal
     reason (None: admitted to the damage likelihood) and its observation (our HP before, the loss, KO, crit, effectiveness)."""
     me = owner
     foe = 'p2' if me == 'p1' else 'p1'
-    contexts = tier2._strike_contexts(lines)
+    contexts = tier2._strike_contexts(lines) if contexts is None else contexts
     hp = maxhp = None
     fresh_sub = None
     pending_sub = False

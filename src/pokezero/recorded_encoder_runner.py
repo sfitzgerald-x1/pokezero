@@ -55,10 +55,14 @@ def literal_history(adapter,lines):
 
 class JaxRecordedAdapter:
     """Actual device fold/encode with atomic public-boundary host commitment."""
-    def __init__(self,catalog,*,model=None,torch_module=None,owner_side=None,compiled_functions=None):
+    def __init__(self,catalog,*,model=None,torch_module=None,owner_side=None,compiled_functions=None,law_prior=None):
         import jax
         from gpu_engine import v4_encoder
         self.jax=jax;self.encoder=v4_encoder;self.catalog=catalog
+        # set_posterior_law: the host fold's prior (None: the hash-pinned K1 prior of the catalog's bound source; a dict of
+        # source-order Fractions only for a literal test source K1 does not cover).
+        self.law_prior=law_prior
+        self._law_log=[];self._law_requests=[];self._law_folds={};self.last_law_inputs=None
         self.model=model;self.torch=torch_module;self.registered={}
         if owner_side is not None and (type(owner_side) is not int or owner_side not in (0,1)):
             raise ValueError('absolute owning side must be zero or one')
@@ -102,6 +106,8 @@ class JaxRecordedAdapter:
         # override a caller sets for one block (literal_history); both read only under masks.self_moves.
         self._own_log=[];self._own_requests=[];self.own_lines=None
         self._root_set_posterior=None
+        # Workstream P's set_posterior_law: the owner's history for the host fold (fed lines plus encoded requests).
+        self._law_log=[];self._law_requests=[];self._law_folds={};self.last_law_inputs=None
         owners=None if self.owner_side is None else np.array([self.owner_side],np.int32)
         self.state=self.encoder.initialize(self.catalog,stream_ids=self.jax.numpy.asarray(self.stream_ids),owner_sides=owners)
         self.host=public_wire.WireState();self.bindings=None;self.registered[stream_id]=battle_id
@@ -133,6 +139,7 @@ class JaxRecordedAdapter:
         self.state,self.host,self.bindings=state,host,bindings
         self._root_set_posterior=None
         if getattr(self.catalog,'self_moves',None) is not None:self._own_log.extend(lines)
+        if getattr(self.catalog.masks,'set_posterior_law',None) is not None:self._law_log.extend(lines)
 
     def own_history(self,request):
         """V2 self_moves: the owner's protocol history up to and including `request`: the caller's literal own_lines inside
@@ -143,6 +150,30 @@ class JaxRecordedAdapter:
         if not (self._own_requests and self._own_requests[-1]==request):
             self._own_log.append('|request|'+json.dumps(request,separators=(',',':')));self._own_requests.append(request)
         return tuple(self._own_log)
+
+    def law_history(self,request):
+        """set_posterior_law: the owner's protocol history up to and including `request` for the host fold: the caller's
+        literal own_lines inside a literal_history block, else this adapter's log of fed lines and encoded requests."""
+        if getattr(self,'own_lines',None) is not None:return tuple(self.own_lines)
+        if not (self._law_requests and self._law_requests[-1]==request):
+            self._law_log.append('|request|'+json.dumps(request,separators=(',',':')));self._law_requests.append(request)
+        return tuple(self._law_log)
+
+    def law_fold(self,owner_side,*,fresh=False):
+        """The host fold of the shared set-posterior law for one owner (K1 prior, the catalog's bound source and dex). One per
+        game (reset clears them): the reference's strike cache is keyed by line index within a history, so a literal
+        history (fresh=True) gets its own fold."""
+        fold=None if fresh else self._law_folds.get(owner_side)
+        if fold is None:
+            from gpu_engine.device_set_posterior import bound_source
+            from . import set_posterior_tables
+            from .set_posterior_law_fold import HostFold
+            source=bound_source(self.catalog.source.source_hash)
+            prior=self.law_prior if self.law_prior is not None else set_posterior_tables.k1_prior(source)
+            fold=HostFold(source=source,dex=self.catalog.dex,prior=prior,
+                owner=('p1','p2')[owner_side],law=self.catalog.masks.set_posterior_law)
+            if not fresh:self._law_folds[owner_side]=fold
+        return fold
 
     def bind_set_posterior(self,payload,*,game_sha256):
         """Bind a fresh owning-root payload before B2 root extraction encodes it."""
@@ -157,7 +188,19 @@ class JaxRecordedAdapter:
         own_lines=None if getattr(self.catalog,'self_moves',None) is None else [self.own_history(request)]
         own=self.encoder.parse_own_requests(self.catalog,[request],owner_sides=[owner_side],own_lines=own_lines)
         side=self.jax.numpy.array([owner_side],self.jax.numpy.int32)
-        if self.catalog.masks.set_posterior_narrowing:
+        law=getattr(self.catalog.masks,'set_posterior_law',None)
+        if law is not None:
+            from gpu_engine.set_posterior_features import compile_law_inputs
+            # The live actor's compiled-function capture (v5_live_protocol) wraps the 3-argument encode_step only, so a law
+            # catalog refuses there until that seam carries the law inputs.
+            if self.compiled_functions is not None:raise ValueError('set_posterior_law is not threaded through compiled encoder functions')
+            rows=self.law_fold(owner_side,fresh=getattr(self,'own_lines',None) is not None).state(self.law_history(request))
+            inputs=compile_law_inputs(rows,self.catalog,self.state,owner=owner_side,law=law)
+            if not hasattr(self,'_law_encode'):
+                self._law_encode=self.jax.jit(lambda state,own,side,post:
+                    self.encoder.encode(state,own,self.catalog,observer_sides=side,set_posterior=post))
+            out=self._law_encode(self.state,own,side,inputs);self.last_law_inputs=inputs
+        elif self.catalog.masks.set_posterior_narrowing:
             from gpu_engine.set_posterior_features import compile_inputs
             if set_posterior_payload is None and getattr(self,'_root_set_posterior',None) is not None:
                 set_posterior_payload,game_sha256=self._root_set_posterior

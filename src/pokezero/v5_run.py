@@ -378,9 +378,14 @@ class Plan:
     self_moves:bool=False
     historical_anchor_slots:int=0
     train_both_seats:bool=False
+    # Workstream P's set-posterior law (pokezero.posterior_law_flag): 2 or 3 when declared, None = off. Like self_moves,
+    # the manifest records it only when declared, and every collector, checkpoint, export and actor load follows it.
+    set_posterior_law:int|None=None
 
     def __post_init__(self):
         if type(self.self_moves) is not bool:raise ValueError('explicit bool self_moves required')
+        from .posterior_law_flag import check as check_law
+        check_law(self.set_posterior_law,context='plan')
         if type(self.train_both_seats) is not bool:raise ValueError('explicit bool train_both_seats required')
         if (type(self.historical_anchor_slots) is not int or self.historical_anchor_slots not in (0,8)
                 or self.historical_anchor_slots and self.historical_window!=32):
@@ -461,6 +466,9 @@ class Plan:
             game_seed_scope='TRAJECTORY_IDENTITY_ONLY_BATCH_CONSTRUCTOR_AND_SAMPLING_SEEDS_DRIVE_RNG',scientific_qualification=False)
         if self.evaluation is not None:value['evaluation']=self.evaluation.metadata()
         if self.self_moves:value['self_moves']=True
+        if self.set_posterior_law is not None:   # the version and its law hash (derived; written only when declared)
+            from .posterior_law_flag import run_declaration,write_declaration
+            write_declaration(value,*run_declaration(self.set_posterior_law))
         if self.train_both_seats:value['train_both_seats']=True
         if self.historical_anchor_slots:
             rule = ('UNIFORM_24_RECENT_8_EXACT_LOG_AGE_SLOTS_ELSE_CURRENT_AFTER_WARMUP'

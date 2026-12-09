@@ -682,6 +682,11 @@ NUMERIC_OPP_HAZARD_EXPECTED = V4_NUMERIC_BASE + 6
 # counterfactual probe must adjudicate whether self-play's lower usage is actually worse.
 NUMERIC_SELF_ITEMS_REMOVED_CREDIT = V4_NUMERIC_BASE + 7
 NUMERIC_OPP_ITEMS_REMOVED_CREDIT = V4_NUMERIC_BASE + 8
+# The shared set-posterior law's HELD bit (ObservationFeatureMasks.set_posterior_law only; workstream P): on the
+# opponent six tokens this field-token column holds 1 while the mon publicly holds an item and 0 once it publicly holds
+# nothing (belief.item_removed: Knock Off, a Trick that returned nothing, a consumed item). A Trick swap that received an
+# item keeps 1, with the received item in REVEALED_ITEM and the item bucket. Never written off the law.
+NUMERIC_ITEM_HELD = NUMERIC_OPP_ITEMS_REMOVED_CREDIT
 # Part B3+ — MATCHUP-CONDITIONAL switch tendency, two columns on EVERY opponent mon token,
 # conditioned on OUR CURRENT ACTIVE: the literal conditional form of the marginal triple's
 # (switched-out-before-attacking, stayed-and-attacked) pair — "in THIS matchup, how often did
@@ -4150,6 +4155,7 @@ def normalize_for_player(
     recent_event_limit: int = 24,
     belief_engine: "PublicBattleBeliefEngine | None" = None,
     include_turn_merged: bool = False,
+    set_posterior_law_rows: Mapping[str, Any] | None = None,
 ) -> PlayerRelativeBattleState:
     """Build a player-relative state view from raw Showdown transport state.
 
@@ -4186,6 +4192,14 @@ def normalize_for_player(
         # Persistent engine fed incrementally: resolve+snapshot on a copy so its pending-switch
         # state survives for the next ingested event.
         belief_view = belief_engine.resolved_player_view(showdown_slot)
+    if set_posterior_law_rows is not None:
+        # The shared set-posterior law (ObservationFeatureMasks.set_posterior_law): the host fold's support replaces the
+        # opponent beliefs' candidate lists, so tokens 7-12 summarise the law's support (set_posterior_law_fold.law_view).
+        from .set_posterior_law_fold import law_view
+        law_source = set_source if set_source is not None else getattr(belief_engine, "set_source", None)
+        if law_source is None:
+            raise ValueError("set_posterior_law rows need the Gen 3 random-battle set source")
+        belief_view = law_view(belief_view, set_posterior_law_rows, law_source)
     opponent_team = _merge_opponent_belief_facts(opponent_team, belief_view)
     # Stamp the active mon on each side with any live type override (Castform Forecast forme /
     # Kecleon Color Change) so the encoder overrides its type slots. Keyed per showdown slot; the
@@ -6796,6 +6810,8 @@ def _encode_pokemon_tokens(
         _set_numeric(numeric_features[token_index], NUMERIC_POSSIBLE_MOVE_COUNT, float(len(possible_moves)))
         _set_numeric(numeric_features[token_index], NUMERIC_REVEALED_ABILITY, 1.0 if revealed_ability else 0.0)
         _set_numeric(numeric_features[token_index], NUMERIC_REVEALED_ITEM, 1.0 if (revealed_item and not item_removed) else 0.0)
+        if role == "opponent" and schema_v4 and masks.set_posterior_law is not None:
+            _set_numeric(numeric_features[token_index], NUMERIC_ITEM_HELD, 0.0 if item_removed else 1.0)
         # ---- spec v2 per-mon blocks. ----
         exact = _belief_for_species(exact_beliefs_by_species, candidate.species)
         if masks.exact_state:

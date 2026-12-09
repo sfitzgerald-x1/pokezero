@@ -1,0 +1,177 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "frozen_fire_ko",
+ "note": "E1 parity (status of a fainted mon): a level-70 Starmie's Ice Beam freezes a level-50 Forretress (secondary.1 = 0; resisted, it survives); Arcanine comes in and its Fire Blast KOs the frozen Forretress. Showdown prints no -curestatus (cureStatus returns false at 0 HP), so the fainted Forretress stays publicly frozen, as in B2.",
+ "teams": [
+  [
+   {
+    "species": "Forretress",
+    "moves": [
+     "splash",
+     "spikes",
+     "toxic",
+     "rapidspin"
+    ],
+    "ability": "Sturdy",
+    "item": "Leftovers",
+    "level": 50
+   },
+   {
+    "species": "Raichu",
+    "moves": [
+     "thunderbolt",
+     "surf",
+     "encore",
+     "toxic"
+    ],
+    "ability": "Static",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "earthquake",
+     "surf",
+     "icebeam",
+     "protect"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Gengar",
+    "moves": [
+     "thunderbolt",
+     "icepunch",
+     "firepunch",
+     "explosion"
+    ],
+    "ability": "Levitate",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "meteormash",
+     "earthquake",
+     "rockslide",
+     "explosion"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Zapdos",
+    "moves": [
+     "thunderbolt",
+     "batonpass",
+     "agility",
+     "drillpeck"
+    ],
+    "ability": "Pressure",
+    "item": "Leftovers"
+   }
+  ],
+  [
+   {
+    "species": "Starmie",
+    "moves": [
+     "icebeam",
+     "splash",
+     "recover",
+     "surf"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers",
+    "level": 70
+   },
+   {
+    "species": "Arcanine",
+    "moves": [
+     "fireblast",
+     "extremespeed",
+     "splash",
+     "protect"
+    ],
+    "ability": "Intimidate",
+    "item": "Leftovers",
+    "level": 100
+   },
+   {
+    "species": "Celebi",
+    "moves": [
+     "psychic",
+     "gigadrain",
+     "recover",
+     "calmmind"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Salamence",
+    "moves": [
+     "dragonclaw",
+     "earthquake",
+     "fireblast",
+     "rockslide"
+    ],
+    "ability": "Intimidate",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Suicune",
+    "moves": [
+     "surf",
+     "icebeam",
+     "calmmind",
+     "rest"
+    ],
+    "ability": "Pressure",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Jolteon",
+    "moves": [
+     "thunderbolt",
+     "batonpass",
+     "substitute",
+     "agility"
+    ],
+    "ability": "Volt Absorb",
+    "item": "Leftovers"
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "switch 2"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 2",
+   ""
+  ],
+  [
+   "move 1",
+   "move 3"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ },
+ "tape_steps": {
+  "0": {
+   "secondary.1": 0
+  }
+ }
+}

@@ -96,6 +96,17 @@ class Distribution:
         for key in ('dispositions', 'opponents'):
             combined[key] = {name: sum(r[key].get(name, 0) for r in reports)
                 for name in set().union(*(r[key] for r in reports))}
+        if 'behavior' in report:
+            # Per-rank counts of sampled-action probability bands; a sum over ranks.
+            combined['behavior'] = {name: sum(r['behavior'][name] for r in reports) for name in report['behavior']}
+        if 'layout' in report and any(r.get('layout') != report['layout'] for r in reports):
+            raise ValueError('ranks disagree about the global batch layout')
+        if 'loops' in report:
+            # Next-run loop telemetry (2026-12-02): per-rank class counts, maxima and longest-game tails.
+            from gpu_engine.v2_collector import combine_loops
+            combined['loops'] = combine_loops([r['loops'] for r in reports])
+        if 'capped_eligible_rows' in report:
+            combined['capped_eligible_rows'] = sum(r['capped_eligible_rows'] for r in reports)
         for key in ('iteration_seconds', 'steady_seconds'):
             combined[key] = max(r[key] for r in reports)
         combined['phase_seconds'] = {name: max(r['phase_seconds'][name] for r in reports)
@@ -186,10 +197,11 @@ class _IdleEvidence:
                 return
         self.quiet_since = None
 
-    def stalled(self, now, started):
+    def stalled(self, now, started, startup_seconds=IDLE_WINDOW_SECONDS):
+        # ``startup_seconds`` (2026-12-02): a bounded cold-compile allowance; the guard never fires earlier.
         return (self.gpu_since is not None and self.quiet_since is not None
                 and 0 <= now - self.gpu_time <= GPU_SAMPLE_SECONDS + GPU_PROBE_TIMEOUT
-                and now - started >= IDLE_WINDOW_SECONDS
+                and now - started >= max(IDLE_WINDOW_SECONDS, startup_seconds)
                 and now - max(self.gpu_since, self.quiet_since) > IDLE_WINDOW_SECONDS)
 
 
@@ -256,7 +268,7 @@ def _cache_progress(cache):
     return inventory
 
 
-def _observe_idle(completed, processes, logs, identifiers, cache, started, retire):
+def _observe_idle(completed, processes, logs, identifiers, cache, started, retire, startup_seconds=IDLE_WINDOW_SECONDS):
     if not cache:
         print('S0 idle guard needs JAX_COMPILATION_CACHE_DIR', file=sys.stderr, flush=True)
         return
@@ -280,7 +292,7 @@ def _observe_idle(completed, processes, logs, identifiers, cache, started, retir
             now = time.monotonic()
             evidence.observe_progress(now, cache_progress, ranks)
             next_progress = now + PROGRESS_SAMPLE_SECONDS
-            if evidence.stalled(now, started) and not retire.is_set():
+            if evidence.stalled(now, started, startup_seconds) and not retire.is_set():
                 completed.put(('idle', now))
         retire.wait(GPU_SAMPLE_SECONDS)
 
@@ -322,6 +334,33 @@ def _wait_workers(completed, ranks, deadline, *, processes=(), retire=None):
     return codes
 
 
+GPU_PREFLIGHT_EXIT = 75
+
+
+def gpu_preflight(identifiers, max_foreign_gib):
+    """Memory already used on our allocated GPUs before any rank allocates (no CUDA context is created first)."""
+    def smi(*query):
+        try:
+            return subprocess.check_output(['nvidia-smi', *query, '--format=csv,noheader,nounits'], text=True,
+                                           timeout=30).strip().splitlines()
+        except (OSError, subprocess.SubprocessError) as error:
+            return [f'unavailable: {error}']
+    gpus = [line.split(', ') for line in smi('--query-gpu=uuid,pci.bus_id,index,memory.total,memory.used,memory.free')]
+    ours = {row[0]: row for row in gpus if len(row) == 6 and row[0] in identifiers}
+    used = {uuid: float(row[4]) / 1024 for uuid, row in ours.items()}
+    import torch
+    mem = {}
+    for index, uuid in enumerate(identifiers):
+        free, total = torch.cuda.mem_get_info(index)
+        mem[uuid] = dict(free_gib=free / 2**30, total_gib=total / 2**30)
+    foreign = max(used.values()) if len(used) == len(identifiers) else float('inf')
+    return dict(ok=foreign <= max_foreign_gib, foreign_gib=foreign, max_foreign_gib=max_foreign_gib,
+                used_gib_before_ranks=used, mem_get_info_after_context=mem, gpus=ours, all_gpus=gpus,
+                compute_apps=smi('--query-compute-apps=gpu_uuid,pid,process_name,used_memory'),
+                own_pids=dict(launcher=os.getpid(), parent=os.getppid()),
+                node=os.environ.get('NODE_NAME') or os.environ.get('HOSTNAME'), identifiers=list(identifiers))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--ranks', required=True, type=int, choices=(1, 2, 4))
@@ -331,9 +370,19 @@ def main(argv=None):
                         help='add a timeout for verified GPU, rank, cache and log inactivity')
     parser.add_argument('--rank', type=int, default=None, help=argparse.SUPPRESS)
     parser.add_argument('--rendezvous', default=None, help=argparse.SUPPRESS)
+    parser.add_argument('--s0-idle-guard-startup-seconds', type=int, default=None,
+                        help='with --s0-idle-guard: the guard cannot fire before this many seconds (a bounded cold-compile '
+                             'window before the first round; default: the 900 s idle window, as before)')
+    parser.add_argument('--gpu-preflight-max-foreign-gib', type=float, default=None,
+                        help='before any rank starts: log each allocated GPU (nvidia-smi, compute apps, UUID, bus id, '
+                             'mem_get_info) and refuse to start (exit 75, no outcome) if another process already '
+                             'holds more than this many GiB on an assigned GPU')
     args, fused_args = parser.parse_known_args(argv)
     if args.timeout_seconds <= 0 or args.collective_timeout <= 0:
         raise ValueError('positive finite worker/collective deadlines required')
+    if args.s0_idle_guard_startup_seconds is not None and (
+            not args.s0_idle_guard or not 0 < args.s0_idle_guard_startup_seconds < args.timeout_seconds):
+        raise ValueError('--s0-idle-guard-startup-seconds needs --s0-idle-guard and a window inside the worker timeout')
     if args.rank is not None:
         if not 0 <= args.rank < args.ranks or args.ranks > 1 and not args.rendezvous:
             raise ValueError('valid rank and rendezvous required')
@@ -358,6 +407,13 @@ def main(argv=None):
                    for i in range(count)]
     if len(set(identifiers)) != count:
         raise ValueError('distinct allocated GPU UUIDs required')
+    if args.gpu_preflight_max_foreign_gib is not None:
+        report = gpu_preflight(identifiers, args.gpu_preflight_max_foreign_gib)
+        (out / 'gpu-preflight.json').write_text(json.dumps(report, indent=1) + '\n')
+        print('GPU_PREFLIGHT', json.dumps(dict(ok=report['ok'], foreign_gib=report['foreign_gib'],
+                                               node=report['node'])), flush=True)
+        if not report['ok']:
+            return GPU_PREFLIGHT_EXIT
     with tempfile.TemporaryDirectory(prefix='v2-rendezvous-') as temporary:
         rendezvous = str(Path(temporary) / 'store')
         processes = []; logs = []; completed = queue.Queue(); codes = {}
@@ -379,6 +435,7 @@ def main(argv=None):
                     threading.Thread(target=_observe_idle, args=(
                         completed, processes, logs, identifiers,
                         os.environ.get('JAX_COMPILATION_CACHE_DIR'), started, retire,
+                        args.s0_idle_guard_startup_seconds or IDLE_WINDOW_SECONDS,
                     ), daemon=True).start()
                 except RuntimeError as error:
                     print(f'S0 idle guard observer unavailable: {error}', file=sys.stderr, flush=True)

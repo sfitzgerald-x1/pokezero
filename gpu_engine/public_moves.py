@@ -27,6 +27,9 @@ from . import public_belief, public_mon_state
 
 SCHEMA = "pokezero.public_moves.v1"
 NONE, SLEEP_TALK, RANDOM_CALLER, LOCKED_MOVE, OTHER_FROM = range(5)
+# Focus Punch's start-of-turn `-singleturn|X|move: Focus Punch` preparation: a reveal of the user's own set with no
+# PP charge and no selection (its |move| line, which a faint or lost focus can pre-empt, pays and selects).
+PREPARATION = 5
 LAST_UNKNOWN, LAST_SWITCH, LAST_MOVE = range(3)
 CAPACITY = 32
 
@@ -190,7 +193,7 @@ def record_move(state: MoveState, beliefs: public_belief.BeliefState, mons: publ
         state.binding == tables.binding, axis=-1) & (
         beliefs.species[rows, 1 - seat, target] == mons.source_species[rows, seat, target])
     reveal = ~transformed & ~tables.struggle[safe_move] & (caller != RANDOM_CALLER) & (caller != LOCKED_MOVE)
-    charged = reveal & (caller != SLEEP_TALK)
+    charged = reveal & (caller != SLEEP_TALK) & (caller != PREPARATION)
     charge = jnp.where(charged, 1 + (opposing_pressure & tables.foe_targeted[safe_move]).astype(jnp.int32), 0)
     address = rows, seat, target
     ids = state.move_ids[address]
@@ -200,7 +203,7 @@ def record_move(state: MoveState, beliefs: public_belief.BeliefState, mons: publ
     old_uses = state.uses[address][rows, index]
     room = ~reveal | seen | empty
     fits_counter = ~charged | (old_uses <= jnp.iinfo(jnp.int32).max - charge)
-    admitted = address_ok & context_ok & source_ok & known_move & (caller >= NONE) & (caller <= OTHER_FROM) & (
+    admitted = address_ok & context_ok & source_ok & known_move & (caller >= NONE) & (caller <= PREPARATION) & (
         wire_target_side >= -1) & (wire_target_side <= 1) & room & fits_counter & valid
     reveal &= admitted
     charge = jnp.where(admitted, charge, 0)

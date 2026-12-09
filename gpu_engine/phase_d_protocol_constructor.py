@@ -125,7 +125,9 @@ class ProtocolConstructor:
                             request['owner'],protocol.game_lines_sha256(lines)),separators=(',',':')).encode()).digest()[:8],'big')
                         joint_plan=self.joint_session.prepare(public.context,lines,dex=self.catalog.dex,seed=joint_seed,count=self.count,
                             binding=self.source.binding_sha256,address=public.address,
-                            features=getattr(self.catalog.masks,'set_posterior_narrowing',False),deadline=deadline)
+                            features=getattr(self.catalog.masks,'set_posterior_narrowing',False),deadline=deadline,
+                            **({} if getattr(self.catalog.masks,'set_posterior_law',None) is None else
+                               dict(law=self.catalog.masks.set_posterior_law)))
                         elapsed,remaining=deadline.elapsed_seconds,deadline.remaining_seconds
                     joint_plan=JointSession.finish_handoff(joint_plan,deadline,elapsed_seconds=elapsed,remaining_seconds=remaining)
                 feature_kwargs={}

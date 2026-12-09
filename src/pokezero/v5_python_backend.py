@@ -41,6 +41,9 @@ def prepare(inputs):
     if getattr(inputs.plan,'self_moves',False):
         from .v5_worker import SELF_MOVES_DEVICE_ONLY
         raise ValueError(SELF_MOVES_DEVICE_ONLY)
+    if getattr(inputs.plan,'set_posterior_law',None) is not None:
+        from .v5_worker import LAW_DEVICE_ONLY
+        raise ValueError(LAW_DEVICE_ONLY)
     from .category_vocab import CategoryVocabulary
     from .dex import load_showdown_dex_cached
     from .randbat import load_gen3_randbat_source_cached

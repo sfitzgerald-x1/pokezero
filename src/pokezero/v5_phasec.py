@@ -114,6 +114,10 @@ CAMPAIGN_COOLDOWN_GAMES_BY_PARENT = {
     12_000_000: 3_000_000,
     13_500_000: 1_500_000,
     **{9_000_000 * index: 1_000_000 * index for index in range(1, 10)},
+    # A re-warmed fork from a parent checkpoint at this game count (see fork_rewarm).
+    100_000_000: 10_000_000,
+    # A chained re-warmed fork: the continuation of a completed re-warmed fork from its final checkpoint.
+    110_000_000: 40_000_000,
 }
 CAMPAIGN_ROUNDS = frozenset({250, 5000} | {
     games // CAMPAIGN_GAMES_PER_ROUND

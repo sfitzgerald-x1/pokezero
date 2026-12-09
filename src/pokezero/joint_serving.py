@@ -56,6 +56,7 @@ class JointSession:
         self.table = load_generator_weights(source)
         self.model = json.loads((Path(__file__).with_name('data') / 'gen3_team_model.json').read_text())
         self.games = OrderedDict()
+        self._k1 = None   # the K1 prior, loaded on the first law root (set_posterior_law)
 
     def cache(self, game, *, deadline=None):
         from .joint_budget import check_deadline
@@ -112,13 +113,13 @@ class JointSession:
         plan.diagnostic['over_budget'] = late
         return plan
 
-    def prepare(self, context, lines, *, dex, seed, count, binding=None, address=None, features=False, deadline=None):
+    def prepare(self, context, lines, *, dex, seed, count, binding=None, address=None, features=False, deadline=None, law=None):
         from .joint_budget import check_deadline, defer_joint_gc, new_joint_deadline
         if deadline is None:
             with defer_joint_gc():
                 deadline = new_joint_deadline()
                 plan = self.prepare(context,lines,dex=dex,seed=seed,count=count,binding=binding,address=address,
-                    features=features,deadline=deadline)
+                    features=features,deadline=deadline,law=law)
                 elapsed,remaining = deadline.elapsed_seconds,deadline.remaining_seconds
             return self.finish_handoff(plan,deadline,elapsed_seconds=elapsed,remaining_seconds=remaining)
         view = worlds.player_belief_view_from_payload(context.observation.metadata.get('belief_view'))
@@ -128,13 +129,25 @@ class JointSession:
             source=self.source,owner=view.self_slot,beliefs=view.opponent_pokemon,
             format_id=context.format_id,dex=dex,binding=binding)
         stage1_posts = {}
-        evidence = self._evidence(context,view,posts,stage1_posts=stage1_posts)
+        law_rows = None
+        if law is not None:
+            # The shared set-posterior law (P6): the joint evidence is the law's integer likelihoods over its support (the
+            # host fold of the owning lines), instead of the stage-1 roll counts and the sampler's private filters.
+            from .set_posterior_law_fold import HostFold
+            from .set_posterior_tables import k1_prior
+            if self._k1 is None:
+                self._k1 = k1_prior(self.source)
+            law_rows = HostFold(source=self.source, dex=dex, prior=self._k1, owner=view.self_slot, law=law,
+                                format_id=context.format_id).state(lines)['rows']
+        evidence = self._evidence(context,view,posts,stage1_posts=stage1_posts,law_rows=law_rows)
         fixed = self._generation_slots(lines,view.opponent_slot)
         game = set_posterior.game_lines_sha256(lines)
         root_binding = _root_binding(context, lines, binding, address)
         fallback = self._plan(None,stage1_posts,self._fallback_payload(stage1_posts,game) if features else None,
             'stage1_fallback',None,None,game,stage1_posts,root_binding)
         fallback.diagnostic['owner'] = view.self_slot
+        if law is not None:
+            fallback.diagnostic['set_posterior_law'] = law
         try:
             check_deadline(deadline,.175)
             try:
@@ -157,6 +170,8 @@ class JointSession:
                 provenance=payload['provenance']) for key,post in posts.items()}
             plan = self._plan(outcome.teams,posts,payload,outcome.mode,None,outcome.tv_bound,game,stage1_posts,root_binding,fallback)
             plan.diagnostic['owner'] = view.self_slot
+            if law is not None:
+                plan.diagnostic['set_posterior_law'] = law
             check_deadline(deadline)
             return plan
         except TimeoutError as error:
@@ -212,12 +227,23 @@ class JointSession:
                 return {0: canonical_gen3_randbat_species_id(p[3].split(',')[0])}
         return {}
 
-    def _evidence(self, context, view, posts,*,stage1_posts=None):
+    def _evidence(self, context, view, posts,*,stage1_posts=None,law_rows=None):
         constraints = worlds._public_opponent_move_slot_constraints(context, view.opponent_slot)
         evidence = {}
         for belief in view.opponent_pokemon:
             species = canonical_gen3_randbat_species_id(belief.species)
             post = posts[set_posterior.species_key(belief.species)]
+            if law_rows is not None:
+                # Under the law no sampler-private filter applies: slot constraints only arrange (opponent_team), the
+                # exact max-HP filter is gone and the original item is the law's H3b hard fact.
+                row = law_rows.get(species)
+                if row is None:
+                    raise ValueError(set_posterior.MISSING_SPECIES)
+                from .set_posterior_law import joint_likelihoods
+                evidence[species] = joint_likelihoods(row['support'], row['loglik'])
+                if stage1_posts is not None:
+                    stage1_posts[set_posterior.species_key(belief.species)] = post
+                continue
             slot = constraints.get(worlds._normalize_species_id(belief.species), {})
             hp = worlds._condition_max_hp(belief.condition)
             likelihood = []
@@ -258,6 +284,11 @@ def opponent_team(plan, index, *, context, source, rng):
         fixture = worlds._fixture_from_variant_payload(variant.to_summary(), fallback_species=public_species,
             set_source=source, gender=gender,
             move_slot_constraints=constraints.get(worlds._normalize_species_id(public_species), {}))
+        if fixture is None and plan.diagnostic.get('set_posterior_law') is not None:
+            # Under the law the slot constraints only arrange a drawn set (P6): count the miss, arrange without them.
+            plan.diagnostic['unarrangeable'] = plan.diagnostic.get('unarrangeable', 0) + 1
+            fixture = worlds._fixture_from_variant_payload(variant.to_summary(), fallback_species=public_species,
+                set_source=source, gender=gender)
         if fixture is None:
             raise ValueError('joint source fixture unavailable')
         fixtures.append(fixture)

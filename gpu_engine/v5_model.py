@@ -23,13 +23,18 @@ from pokezero.v5_model import EXPERT_ROLES, MODEL_INPUTS, TOKEN_ROLES, V5ModelCo
 ARCHIVE_SCHEMA = 'pokezero.gpu_actor.v5'
 CHECKPOINT_SCHEMA = 'pokezero.checkpoint.v5'
 TORCH_SOURCE_SHA256 = 'eee095f5894a11bcf47ea0fb6ef7b8e1ed3e775158f0e81359d1a279222dc16b'
-CONTRACT_SOURCE_SHA256 = 'b6a823195350ff3fed68699ea70bd925c4e9df1ff4f65e222928098d75080170'
+CONTRACT_SOURCE_SHA256 = '92713c2b3d0b2860973ef5e522a3e5da47419c3ed37cf0d5f242f580fb10765f'
 # The class-family cache changed construction identity, preserving initialized
 # state, schema and inference math. Only these two archive producers share that
 # contract. This compatibility set never admits a different installed source.
 LEGACY_ARCHIVE_TORCH_SOURCE_SHA256 = 'f593bc5f41fa72d12d78fa57c8ff94b9cadff824f3a3a52cc026743fbd6e3d9b'
 ACCEPTED_ARCHIVE_TORCH_SOURCE_SHA256 = frozenset((
     TORCH_SOURCE_SHA256, LEGACY_ARCHIVE_TORCH_SOURCE_SHA256))
+# Contract sources an archive may record (K3, 2026-12-03): the installed one and the source before workstream P's law
+# added its optional PublicPosterior fields (law off: every lane and descriptor unchanged), so earlier archives (E, its
+# forks, the champion) still load. Never admit a contract source whose law-off lanes differ.
+PRE_LAW_CONTRACT_SOURCE_SHA256 = 'b6a823195350ff3fed68699ea70bd925c4e9df1ff4f65e222928098d75080170'
+ACCEPTED_ARCHIVE_CONTRACT_SOURCE_SHA256 = frozenset((CONTRACT_SOURCE_SHA256, PRE_LAW_CONTRACT_SOURCE_SHA256))
 
 
 def _sha(value):
@@ -103,6 +108,43 @@ def validate_weights(params, config, *, include_auxiliary=False):
         raise ValueError('original v5 value-bin centers required')
 
 
+def _calc_export(metadata, payload, arrays, config):
+    """(declaration, archive arrays) of a checkpoint's damage-calculator layer, popping its state; None when off."""
+    from pokezero import damage_calc_model as calc_model
+    declared = metadata.get(calc_model.METADATA_KEY)
+    present = [name for name in calc_model.PARAM_KEYS if name in arrays]
+    if declared is None:
+        if present or calc_model.TABLES_KEY in payload:
+            raise ValueError('undeclared damage-calc state in checkpoint')
+        return None
+    if len(present) != len(calc_model.PARAM_KEYS):
+        raise ValueError('declared damage-calc checkpoint lacks its projection')
+    tables = calc_model.tables_from_payload(payload)
+    calc_model.check_declaration(declared, tables)
+    weight, bias = (arrays.pop(name) for name in calc_model.PARAM_KEYS)
+    calc = calc_model.archive_arrays(tables, weight, bias)
+    calc_model.check_archive_arrays(calc, config.width, declared)
+    return dict(declared), calc
+
+
+def _v5_calc_export(metadata, payload, arrays, config):
+    """(declaration, archive arrays) of a checkpoint's v5 calculator layer, popping its state; None when off."""
+    from pokezero import v5_calc_model as v5_layer
+    declared = metadata.get(v5_layer.METADATA_KEY)
+    keys = v5_layer.layer_keys(config.width)
+    present = [k for k in keys if k in arrays]
+    if declared is None:
+        if present or v5_layer.TABLES_KEY in payload:
+            raise ValueError('undeclared v5 calculator state in checkpoint')
+        return None
+    if len(present) != len(keys):
+        raise ValueError('declared v5 calculator checkpoint lacks its layer')
+    tables = v5_layer.tables_from_payload(payload)
+    v5_layer.check_declaration(declared, tables)
+    layer = {k: arrays.pop(k) for k in keys}
+    return dict(declared), v5_layer.archive_arrays(tables, layer)
+
+
 def _config(metadata):
     config = V5ModelConfig.from_metadata(metadata)
     if _sha(config.metadata()) != _sha(metadata):
@@ -143,11 +185,18 @@ def export(checkpoint, out, *, expected_checkpoint_sha256, enable_v5=False, self
     if any(not torch.is_tensor(value) or value.dtype != torch.float32 for value in state.values()):
         raise ValueError('original float32 v5 state_dict required')
     arrays = {name: value.detach().cpu().numpy() for name, value in state.items()}
+    # Damage-calculator layer (absent = off: no key, no array, archive bytes unchanged).
+    calc = _calc_export(metadata, payload, arrays, config)
+    v5calc = _v5_calc_export(metadata, payload, arrays, config)
     validate_weights(arrays, config, include_auxiliary=True)
     edges = torch.linspace(-1, 1, config.value_bins + 1)
     if not torch.equal(state['value_centers'], (edges[:-1] + edges[1:]) / 2):
         raise ValueError('exact original Torch v5 value-bin centers required')
     params = {name: arrays[name] for name in shapes(config)}
+    if calc is not None:
+        params.update(calc[1])
+    if v5calc is not None:
+        params.update(v5calc[1])
     result = dict(schema=ARCHIVE_SCHEMA, model=config.metadata(), checkpoint_sha256=digest,
         checkpoint_metadata_sha256=payload['metadata_sha256'],
         source_contract_sha256=metadata['source_contract_sha256'],
@@ -157,6 +206,13 @@ def export(checkpoint, out, *, expected_checkpoint_sha256, enable_v5=False, self
         tensor_sha256={name: hashlib.sha256(a.tobytes()).hexdigest() for name, a in params.items()})
     if self_moves:
         result['self_moves'] = True
+    if calc is not None:
+        result['damage_calc'] = calc[0]
+    if v5calc is not None:
+        result['v5_calc'] = v5calc[0]
+    # Workstream P's law: the checkpoint's declaration, copied only when present (law-off archive bytes are unchanged).
+    from pokezero.posterior_law_flag import read_declaration, write_declaration
+    write_declaration(result, *read_declaration(metadata, context='checkpoint'))
     encoded = np.frombuffer(json.dumps(result, sort_keys=True, allow_nan=False).encode(), np.uint8)
     archive = io.BytesIO()
     np.savez_compressed(archive, metadata_json=encoded, **params)
@@ -182,14 +238,23 @@ def load(path, *, expected_archive_sha256, expected_checkpoint_sha256, expected_
         metadata = json.loads(archive['metadata_json'].tobytes())
         from pokezero.checkpoint_self_moves import archive_self_moves
         archive_self_moves(metadata)
+        from pokezero.posterior_law_flag import read_declaration
+        read_declaration(metadata, context='actor archive')
         params = {name: archive[name] for name in archive.files if name != 'metadata_json'}
+    from pokezero import damage_calc_model as calc_model, v5_calc_model as v5_layer
+    params, calc = calc_model.split_params(params)
+    if (calc is None) != ('damage_calc' not in metadata):
+        raise ValueError('damage-calc archive arrays and declaration disagree')
+    params, v5_params, v5_tables = v5_layer.split_archive(params)
+    if (v5_params is None) != (v5_layer.METADATA_KEY not in metadata):
+        raise ValueError('v5 calculator archive arrays and declaration disagree')
     if (metadata.get('schema') != ARCHIVE_SCHEMA or metadata.get('actor') != 'RAW_POLICY'
             or metadata.get('view') != 'PUBLIC' or metadata.get('auxiliary_heads') is not False
             or metadata.get('evaluation') is not True
             or metadata.get('checkpoint_sha256') != expected_checkpoint_sha256
             or type(metadata.get('torch_source_sha256')) is not str
             or metadata.get('torch_source_sha256') not in ACCEPTED_ARCHIVE_TORCH_SOURCE_SHA256
-            or metadata.get('contract_source_sha256') != CONTRACT_SOURCE_SHA256
+            or metadata.get('contract_source_sha256') not in ACCEPTED_ARCHIVE_CONTRACT_SOURCE_SHA256
             or metadata.get('source_contract_sha256') != _sha(contract.contract_descriptor())):
         raise ValueError('explicit original public v5 actor archive required')
     config = _config(metadata['model'])
@@ -197,6 +262,14 @@ def load(path, *, expected_archive_sha256, expected_checkpoint_sha256, expected_
             or config.label_vocabulary.sha256 != expected_label_vocabulary_sha256):
         raise ValueError('v5 actor category/label namespace differs')
     validate_weights(params, config)
+    if calc is not None:
+        calc_model.check_archive_arrays(calc, config.width, metadata['damage_calc'])
+        params = dict(params, **calc)
+    if v5_params is not None:
+        v5_layer.check_declaration(metadata[v5_layer.METADATA_KEY], v5_tables)
+        if {k: tuple(v.shape) for k, v in v5_params.items()} != v5_layer.parameter_shapes(config.width):
+            raise ValueError('v5 calculator layer shapes differ')
+        params = dict(params, **v5_layer.archive_arrays(v5_tables, v5_params))
     if (metadata.get('parameter_count') != sum(a.size for a in params.values())
             or metadata.get('tensor_sha256') != {name: hashlib.sha256(a.tobytes()).hexdigest()
                 for name, a in params.items()}):
@@ -250,7 +323,33 @@ class Output(NamedTuple):
     valid: object
 
 
-def forward(params, inputs, config, *, compute_dtype='float32'):
+def calc_features(params, inputs, config, *, ops=None):
+    """The damage-calculator features forward() would compute for these inputs, or None without the layer.
+
+    Callers that run several actors on the same rows (the collector) compute them once and pass them to each
+    forward (``calc_features=``); the tables are the run's, identical for every actor that carries the layer.
+    ``ops``: the v5 layer's JaxOps (e.g. carrying the A3 overflow counter); a fresh one by default."""
+    from pokezero import damage_calc_model as calc_model, v5_calc_model as v5_layer
+    _, v5_params, v5_tables = v5_layer.split_archive(params)
+    if v5_params is not None:
+        import jax.numpy as j
+        cats, numeric = inputs['categorical_ids'], inputs['numeric_features']
+        safe_cats = j.clip(cats[:, 0], 0, config.category_vocab_size - 1)
+        safe_numeric = j.where(j.isfinite(numeric[:, 0]), numeric[:, 0], 0)
+        from pokezero import damage_calc as dc
+        return v5_layer.features_of(safe_cats, safe_numeric, v5_tables, dc.JaxOps() if ops is None else ops)
+    _, calc = calc_model.split_params(params)
+    if calc is None:
+        return None
+    import jax.numpy as j
+    from pokezero import damage_calc as dc
+    cats, numeric = inputs['categorical_ids'], inputs['numeric_features']
+    safe_cats = j.clip(cats[:, 0], 0, config.category_vocab_size - 1)
+    safe_numeric = j.where(j.isfinite(numeric[:, 0]), numeric[:, 0], 0)
+    return dc.features(safe_cats, safe_numeric, calc_model.tables_of(calc), dc.JaxOps())
+
+
+def forward(params, inputs, config, *, compute_dtype='float32', calc_features=None):
     """Jittable evaluation-only actor; precision is explicit and static.
 
     FP32 embeddings/residuals/RMS/softmax mirror Torch eval. BF16 rounds linear
@@ -263,6 +362,9 @@ def forward(params, inputs, config, *, compute_dtype='float32'):
     import jax
     import jax.numpy as j
     b = inputs['categorical_ids'].shape[0]; _input_shapes(inputs, b)
+    from pokezero import damage_calc_model as calc_model, v5_calc_model as v5_layer
+    params, calc = calc_model.split_params(params)
+    params, v5_params, v5_tables = v5_layer.split_archive(params)
     if set(params) != set(shapes(config)):
         raise ValueError('inference-only v5 tensor keys required')
     for name, shape in shapes(config).items():
@@ -295,6 +397,20 @@ def forward(params, inputs, config, *, compute_dtype='float32'):
     x = (j.sum(params['category_embedding.weight'][safe_cats], axis=-2)
         + linear(safe_numeric, 'numeric_projection').astype(j.float32)
         + params['token_type_embedding.weight'][safe_roles] + params['history_position_embedding.weight'][0])
+    if calc is not None:
+        from pokezero import damage_calc as dc
+        features = (dc.features(safe_cats, safe_numeric, calc_model.tables_of(calc), dc.JaxOps())
+                    if calc_features is None else calc_features)
+        x = x + (dot(features, calc['calc_projection.weight'].T)
+                 + calc['calc_projection.bias'].astype(dtype).astype(j.float32)).astype(dtype).astype(j.float32)
+    if v5_params is not None:
+        if calc_features is None:
+            from pokezero import damage_calc as dc
+            calc_features = v5_layer.features_of(safe_cats, safe_numeric, v5_tables, dc.JaxOps())
+        feats = dict(calc_features)
+        index = feats.pop('index')
+        feats, index = v5_layer.jax_inputs(feats, index)
+        x = x + v5_layer.jax_apply(v5_params, feats, index, dtype=compute_dtype)
     x = j.where(safe_mask[..., None], x, 0)
     for layer in range(c.layers):
         p = f'encoder.layers.{layer}.'; a = norm(x, p + 'norm1')

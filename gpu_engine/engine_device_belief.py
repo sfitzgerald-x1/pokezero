@@ -59,6 +59,26 @@ class Tables(NamedTuple):
     # carry set_posterior_narrowing; None keeps every flag-off program unchanged (the damage-reveal producer is traced
     # only when it is set, and standing_pins_enabled then comes from the same mask).
     posterior: object = None
+    # The shared set-posterior law (workstream P; set_posterior_law 2 or 3 in the resolved checkpoint masks): a scalar
+    # int32 law version when declared, None when absent. None keeps every flag-off program unchanged: the law's device
+    # changes (the absorption-heal pre-item snapshot, ...) are traced only when it is set.
+    law: object = None
+    # The law's K1 tables on the compiled source's species axis (row 0 empty), present with `law` when compiled from a
+    # catalog (compile_tables / law_source_tables): valid = in the source list and P1 > 0 as [S,2] uint32 source-order
+    # bits, LOGP [S,64] int32 (round(Q ln(P1 / max P1)), 0 on invalid lanes), the float32 P1 lanes 64-127 [S,64] and lane
+    # 128's valid count [S]. None on law-only fixtures (effect probes), whose project refuses the law lanes.
+    law_valid: object = None
+    law_logp: object = None
+    law_p1: object = None
+    law_count: object = None
+    # Law 3's strike tables (engine_device_law.LawStrike: the D7 kernel's PosteriorTables, the D8 kernel's OutTables,
+    # the Sleep Talk move and Choice Band item ids), compiled only for set_posterior_law 3: with them the device fold
+    # (engine_device_law) is traced; None keeps the law-2 and flag-off programs unchanged.
+    law_strike: object = None
+    # [M] bool over the metadata move vocabulary: Protect, Detect and Endure. The move hook ends the public stall chain
+    # on every other declared move, as B2's STALL_ATTEMPT 0 does on any |move| line (e.g. a Focus Punch that lost its
+    # focus: its move line and |cant|, but no action). None on tables built without it.
+    stall_moves: object = None
 
 
 class SelfMoves(NamedTuple):
@@ -136,7 +156,99 @@ def compile_tables(metadata, catalog, *, posterior_source=None):
         source_object = device_set_posterior.bound_source(catalog.source.source_hash, posterior_source)
         tables = tables._replace(posterior=device_set_posterior.compile_tables(source_object, catalog.dex, metadata,
             source_tables=catalog.source)[0])
+    tables = tables._replace(stall_moves=j.asarray([bool(i) and normalize_id(n) in ('protect', 'detect', 'endure')
+                                                     for i, n in enumerate(v['moves'])], bool))
+    law = getattr(catalog.masks, 'set_posterior_law', None)
+    if law is not None:
+        if narrowing:raise ValueError('set_posterior_law and set_posterior_narrowing are exclusive')
+        tables = enable_law(tables, law, source_tables=catalog.source, source=posterior_source)
+        if law == 3:
+            tables = tables._replace(law_strike=compile_law_strike(metadata, catalog, source=posterior_source))
     return tables
+
+
+def compile_law_strike(metadata, catalog, *, source=None):
+    """Law 3's strike tables over the catalog's bound source (device_set_posterior.compile_tables and
+    device_set_posterior_out.out_tables_for), with the metadata vocabulary's Sleep Talk and Choice Band ids."""
+    from . import device_set_posterior, device_set_posterior_out, engine_device_law
+    bound = device_set_posterior.bound_source(catalog.source.source_hash, source)
+    posterior = device_set_posterior.compile_tables(bound, catalog.dex, metadata, source_tables=catalog.source)[0]
+    from pokezero import set_posterior_law as LAW
+    v = metadata['vocabulary']
+    index = lambda names, name:next((i for i, n in enumerate(names) if i and normalize_id(n) == name), 0)
+    gap = np.zeros((len(catalog.source.species_names), 64), bool); gap_ability = np.zeros_like(gap)
+    for sid, variants in enumerate(catalog.source.variants):
+        for k, variant in enumerate(variants):
+            gap[sid, k] = normalize_id(variant.item or '') in LAW.ENGINE_GAP_ITEMS
+            gap_ability[sid, k] = normalize_id(variant.ability or '') in LAW.ENGINE_GAP_ABILITIES
+    return engine_device_law.LawStrike(posterior, device_set_posterior_out.out_tables_for(posterior, catalog.dex),
+        j.asarray(index(v['moves'], 'sleeptalk'), j.int32), j.asarray(index(v['items'], 'choiceband'), j.int32),
+        j.asarray(gap), j.asarray(gap_ability))
+
+
+def enable_law(tables, law, *, source_tables=None, source=None, prior=None):
+    """Belief tables with the shared set-posterior law declared (2 or 3); absent (None) is today's behaviour, bitwise.
+    With the compiled source tables the law's K1 lane tables are attached (law_source_tables); without them only the
+    version is (the law's device fixes, e.g. the absorption-heal snapshot, need nothing else)."""
+    if law not in (2, 3):raise ValueError('set_posterior_law must be 2 or 3')
+    tables = tables._replace(law=j.asarray(law, j.int32))
+    if source_tables is not None:
+        valid, logp, p1, count = law_source_tables(source_tables, source=source, prior=prior)
+        tables = tables._replace(law_valid=j.asarray(valid), law_logp=j.asarray(logp), law_p1=j.asarray(p1),
+                                 law_count=j.asarray(count))
+    return tables
+
+
+_LAW_PRIORS = {}
+
+
+def register_law_prior(source_hash, prior):
+    """The law prior (species key -> source-order Fractions) of a literal test source: K1 covers only the pinned source,
+    and compiling the law over any other source refuses unless its prior is registered here."""
+    _LAW_PRIORS[source_hash] = prior
+    return prior
+
+
+def law_source_tables(source_tables, *, source=None, prior=None):
+    """(valid [S,2] uint32, LOGP [S,64] int32, P1 lanes [S,64] float32, valid count [S] int32) on the compiled source's
+    species axis, from the hash-pinned K1 prior of the bound Gen3RandbatSource (set_posterior_tables.k1_prior). `prior`
+    (species key -> source-order Fractions) replaces K1 only for a literal test source, which K1 does not cover."""
+    from pokezero import set_posterior_law as LAW, set_posterior_tables as T
+    from pokezero.randbat import canonical_gen3_randbat_species_id
+    if prior is None:
+        prior = _LAW_PRIORS.get(source_tables.source_hash)
+    if prior is None:
+        from .device_set_posterior import bound_source
+        prior = T.k1_prior(bound_source(source_tables.source_hash, source))
+    rows = len(source_tables.species_names)
+    valid = np.zeros((rows, 2), np.uint32); logp = np.zeros((rows, 64), np.int32)
+    p1 = np.zeros((rows, 64), np.float32); count = np.zeros(rows, np.int32)
+    for sid, name in enumerate(source_tables.species_names):
+        if not sid:continue
+        row = prior[canonical_gen3_randbat_species_id(name)]
+        if len(row) != len(source_tables.variants[sid]):raise ValueError('K1 prior row and source variants differ')
+        for v, (p, q) in enumerate(zip(row, LAW.logp_row(row))):
+            if p > 0:
+                valid[sid, v // 32] |= np.uint32(1 << (v % 32)); logp[sid, v] = q
+        p1[sid, :len(row)] = LAW.p1_lanes(row); count[sid] = LAW.valid_count(row)
+    return valid, logp, p1, count
+
+
+def law_weights(selected, score, uniform):
+    """The law's lane routine on the device ([...,64] bool support, [...,64] int32 score = LOGP + loglik, [...] bool
+    ladder fallback): d = max(score - top, -FLOOR) over the support (exact int32), exp(float32(d) / Q) in float32 (Q is a
+    power of two, so the division is exact), normalised by the float32 sum; on a fallback 1 / |support|. Lanes outside the
+    support are exactly 0 and every support lane is > 0 (the floor). Within a few float32 ulps of set_posterior_law.weights
+    (XLA's exp and sum order)."""
+    from pokezero import set_posterior_law as LAW
+    floor = j.int32(LAW.FLOOR)
+    top = j.max(j.where(selected, score, j.iinfo(j.int32).min), axis=-1, keepdims=True)
+    d = j.maximum(j.where(selected, score - top, -floor), -floor)
+    e = j.where(selected, j.exp(d.astype(j.float32) / j.float32(LAW.Q)), j.float32(0))
+    weights = e / j.maximum(j.sum(e, axis=-1, keepdims=True), j.finfo(j.float32).tiny)
+    size = j.sum(selected, axis=-1, keepdims=True).astype(j.float32)
+    flat = j.where(selected, j.float32(1) / j.maximum(size, 1), j.float32(0))
+    return j.where(uniform[..., None], flat, weights).astype(j.float32)
 
 
 def nonproc_item_ids(items):
@@ -166,6 +278,10 @@ class Result(NamedTuple):
     pin_conflict: object
     certain_ability: object
     error: object
+    # Under the law (Tables.law with its K1 lane tables): lanes 64-127 (the P1 float32 lanes of the slot's species) and
+    # lane 128's valid count, on visible slots; None when the law is off.
+    law_prior: object = None
+    law_count: object = None
 
 
 def project(view, tables):
@@ -196,6 +312,27 @@ def project(view, tables):
     intersection = base & pin
     conflict = known & ~inconsistent & pin_active & ~j.any(intersection != 0, axis=-1)
     effective = j.where((known & ~inconsistent & pin_active & ~conflict)[..., None], intersection, base)
+    law = tables.law
+    if law is not None:
+        # The shared set-posterior law's support ladder (set_posterior_law; PREREG v2 1.1): hard (law 3 adds the fold's
+        # H5 / H3b exclusions, law_hard) restricted to valid (P1 > 0), then to the fold's evidence bits (law 3); a
+        # contradiction (the fold restarts it eagerly) falls back to hard and valid; a hard support with no valid variant
+        # is never-generated (the hard support, uniform, conflict); an empty hard support is the pool (uniform). Pins
+        # are not read (narrowing is exclusive with the law).
+        if tables.law_valid is None:raise ValueError('set_posterior_law lanes need the K1 law tables (enable_law with source_tables)')
+        law3 = law == 3
+        has = lambda m:j.any(m != 0, axis=-1)
+        law_hard = hard & j.where(law3, _optional(view, 'law_hard', pool), pool)
+        valid_hard = law_hard & _take(tables.law_valid, source_id)
+        supported = valid_hard & j.where(law3, _optional(view, 'law_evid', pool), pool)
+        never = known & ~has(valid_hard) & has(law_hard)
+        inconsistent = known & ~has(law_hard)
+        contradiction = known & has(valid_hard) & ~has(supported)
+        effective = j.where(inconsistent[..., None], pool, j.where(never[..., None], law_hard,
+            j.where(has(supported)[..., None], supported, valid_hard)))
+        sticky = _optional(view, 'law_conflict', j.zeros((b, 6), bool))
+        conflict = known & ((law3 & sticky) | never | contradiction)
+        inconsistent = inconsistent | never
     maximum = tables.variant_valid.shape[-1]
     selected = original._bits(effective, maximum)
     count = j.sum(selected, axis=-1).astype(j.int32)
@@ -206,7 +343,9 @@ def project(view, tables):
     item = _take(tables.variant_item, source_id)
     moves = _take(tables.variant_move, source_id).reshape(b, 6, -1)
     length = moves.shape[-1]
-    base_selected = original._bits(j.where(inconsistent[..., None], effective, hard), maximum)
+    # The candidate-move ranking base: hard (the pool when inconsistent); under the law its support, as B2 and the
+    # Python writer rank the law's surviving variants.
+    base_selected = selected if law is not None else original._bits(j.where(inconsistent[..., None], effective, hard), maximum)
     ability_first = original._first_occurrences(ability, selected, tables.ability_category.shape[0])
     item_first = original._first_occurrences(item, selected, tables.item_category.shape[0])
     possible_first = original._first_occurrences(moves, j.repeat(selected, 4, axis=-1), tables.move_category.shape[0])
@@ -244,8 +383,16 @@ def project(view, tables):
     categorical = j.zeros((b, 6, 41), j.int32).at[..., j.asarray(original.CATEGORY_COLUMNS)].set(j.where(visible, cats, 0))
     weights = en.ratio(selected.astype(j.int32), count[..., None], limit=64)
     weights = j.pad(weights, ((0, 0), (0, 0), (0, 64 - maximum)))
+    law_prior = law_count = None
+    if law is not None:
+        selected64 = j.pad(selected, ((0, 0), (0, 0), (0, 64 - maximum)))
+        loglik = j.where(law == 3, _optional(view, 'law_loglik', j.zeros((b, 6, 64), j.int32)), 0)
+        if loglik.shape != (b, 6, 64) or loglik.dtype != j.int32:raise ValueError('law loglik requires Bx6x64 int32')
+        weights = law_weights(selected64, _take(tables.law_logp, source_id) + loglik, inconsistent)
+        law_prior = j.where(view.present[..., None] & known[..., None], _take(tables.law_p1, source_id), 0)
+        law_count = j.where(view.present & known, _take(tables.law_count, source_id), 0)
     supplied=getattr(view,'set_posterior_weights',None)
-    if supplied is not None:
+    if law is None and supplied is not None:
         if supplied.shape!=(b,6,64)or supplied.dtype!=j.float32:raise ValueError('source-ordered posterior weights required')
         selected64=j.pad(selected,((0,0),(0,0),(0,64-maximum)))
         weighted=j.where(selected64,supplied,0)
@@ -257,7 +404,7 @@ def project(view, tables):
     semantic_count = possible_ability.sum(axis=-1)
     certain = j.where(known_ability > 0, known_ability, j.where(semantic_count == 1, j.argmax(possible_ability, axis=-1), 0))
     return Result(numeric, categorical, j.where(visible, weights, 0), effective, count, uncertainty,
-        reason, conflict, certain, malformed)
+        reason, conflict, certain, malformed, law_prior, law_count)
 
 
 def expected_stats(view, result, tables, *, own_species=None, own_stats=None):

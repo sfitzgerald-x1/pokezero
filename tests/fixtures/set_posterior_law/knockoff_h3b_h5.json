@@ -1,0 +1,113 @@
+{
+ "extra": {
+  "item": "Leftovers",
+  "moves": [
+   "earthquake",
+   "irontail"
+  ]
+ },
+ "format_id": "gen3randombattle",
+ "generator": "scripts/set_posterior_law_battle.cjs",
+ "lines": [
+  "|t:|1796298135",
+  "|gametype|singles",
+  "|player|p1|p1||",
+  "|player|p2|p2||",
+  "|gen|3",
+  "|tier|[Gen 3] Custom Game",
+  "|rule|HP Percentage Mod: HP is shown in percentages",
+  "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+  "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
+  "|",
+  "|t:|1796298136",
+  "|teamsize|p1|1",
+  "|teamsize|p2|1",
+  "|start",
+  "|switch|p1a: Sableye|Sableye, M|262/262",
+  "|switch|p2a: Aggron|Aggron, L85, F|100/100",
+  "|turn|1",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Knock Off\",\"id\":\"knockoff\",\"pp\":32,\"maxpp\":32,\"target\":\"normal\",\"disabled\":false},{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":64,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Sableye\",\"details\":\"Sableye, M\",\"condition\":\"262/262\",\"active\":true,\"stats\":{\"atk\":207,\"def\":207,\"spa\":187,\"spd\":187,\"spe\":157},\"moves\":[\"knockoff\",\"splash\"],\"baseAbility\":\"keeneye\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}",
+  "|",
+  "|t:|1796298136",
+  "|move|p1a: Sableye|Knock Off|p2a: Aggron",
+  "|-resisted|p2a: Aggron",
+  "|-damage|p2a: Aggron|95/100",
+  "|-enditem|p2a: Aggron|Leftovers|[from] move: Knock Off|[of] p1a: Sableye",
+  "|-hint|In Gens 3-4, Knock Off only makes the target's item unusable; it cannot obtain a new item.",
+  "|move|p2a: Aggron|Earthquake|p1a: Sableye",
+  "|-damage|p1a: Sableye|189/262",
+  "|",
+  "|upkeep",
+  "|turn|2",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Knock Off\",\"id\":\"knockoff\",\"pp\":31,\"maxpp\":32,\"target\":\"normal\",\"disabled\":false},{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":64,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Sableye\",\"details\":\"Sableye, M\",\"condition\":\"189/262\",\"active\":true,\"stats\":{\"atk\":207,\"def\":207,\"spa\":187,\"spd\":187,\"spe\":157},\"moves\":[\"knockoff\",\"splash\"],\"baseAbility\":\"keeneye\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}",
+  "|",
+  "|t:|1796298136",
+  "|move|p1a: Sableye|Splash|p1a: Sableye",
+  "|-nothing",
+  "|move|p2a: Aggron|Iron Tail|p1a: Sableye",
+  "|-damage|p1a: Sableye|70/262",
+  "|-unboost|p1a: Sableye|def|1",
+  "|",
+  "|upkeep",
+  "|turn|3",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Knock Off\",\"id\":\"knockoff\",\"pp\":31,\"maxpp\":32,\"target\":\"normal\",\"disabled\":false},{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":63,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Sableye\",\"details\":\"Sableye, M\",\"condition\":\"70/262\",\"active\":true,\"stats\":{\"atk\":207,\"def\":207,\"spa\":187,\"spd\":187,\"spe\":157},\"moves\":[\"knockoff\",\"splash\"],\"baseAbility\":\"keeneye\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}"
+ ],
+ "lines_sha256": "dd93edf7162769513e57cca8a48f6a23be031e4c11e0cff03af7b7bea8b7ebbd",
+ "name": "knockoff_h3b_h5",
+ "note": "H3b by Knock Off, then H5 suppressed: the knocked item names the original; two moves after it do not fire H5.",
+ "owner": "p1",
+ "recipe": {
+  "format": "gen3customgame@@@sleepclausemod",
+  "owner": "p1",
+  "seed": [
+   1,
+   2,
+   3,
+   1
+  ],
+  "teams": [
+   [
+    {
+     "ability": "Keen Eye",
+     "item": "",
+     "level": 100,
+     "moves": [
+      "knockoff",
+      "splash"
+     ],
+     "species": "Sableye"
+    }
+   ],
+   [
+    {
+     "ability": "Rock Head",
+     "item": "Leftovers",
+     "level": 85,
+     "moves": [
+      "earthquake",
+      "irontail",
+      "rockslide",
+      "thunderwave"
+     ],
+     "species": "Aggron"
+    }
+   ]
+  ],
+  "turns": [
+   [
+    "move knockoff",
+    "move earthquake"
+   ],
+   [
+    "move splash",
+    "move irontail"
+   ]
+  ]
+ },
+ "schema": "pokezero.set_posterior_law.gate_r_battle.v1",
+ "source_hash": "f5a5265143d423af",
+ "truth": {
+  "key": "aggron",
+  "variant": "aggron-1-variant-2"
+ }
+}
