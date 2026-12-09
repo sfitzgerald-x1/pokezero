@@ -76,10 +76,11 @@ class ProtocolConstructor:
         if getattr(getattr(catalog,'masks',None),'set_posterior_narrowing',False):
             self.actor_contract=replace(self.actor_contract,feature_masks=_mask_values(catalog.masks))
 
-    def prepare(self,request,index):
+    def prepare(self,request,index,*,reuse_state_buffers=False):
         """The original serial prepare, using one full world range."""
         prepared=self.prepare_root(request,index)
-        made=protocol.assemble((self.sample_range(prepared,0,self.count),),count=self.count)
+        options = {'reuse_state_buffers': True} if reuse_state_buffers else {}
+        made=protocol.assemble((self.sample_range(prepared,0,self.count,**options),),count=self.count)
         return made.root,made,prepared.legal
 
     def prepare_root(self,request,index=0):
@@ -156,7 +157,7 @@ class ProtocolConstructor:
                     law_state=json.dumps(adapter.last_law_state,separators=(',',':'),allow_nan=False).encode()
                 return PreparedRoot(public,detached,lines,legal,self.count,self.seed,joint_plan,law_state)
 
-    def sample_range(self,prepared,start,stop,*,complete=None):
+    def sample_range(self,prepared,start,stop,*,complete=None,reuse_state_buffers=False):
         """Build [start, stop) of prepare_root's decision with global world seeds.
 
         Optional complete(world) runs here, on each constructed world, so a
@@ -169,6 +170,8 @@ class ProtocolConstructor:
         if (os.getenv('POKEZERO_SEARCH_BATCH_HOST_STATES') == '1'
                 and self.rung == 'DN2W32' and start == 0 and stop == self.count == 32):
             options['batch_host_states'] = True
+            if reuse_state_buffers and complete is None:
+                options['reuse_state_buffers'] = True
         if (os.getenv('POKEZERO_SEARCH_REUSE_MATERIALIZATION_FACTS') == '1' and protocol.HOST_WORLDS
                 and self.rung == 'DN2W32' and type(start) is int and type(stop) is int
                 and start == 0 and stop == self.count == 32):

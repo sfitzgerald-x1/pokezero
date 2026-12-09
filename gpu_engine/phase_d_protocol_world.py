@@ -136,14 +136,23 @@ class _UnplacedWorld(ProtocolWorld):
 _STATE_DTYPES = frozenset(np.dtype(t) for t in (np.int32, np.uint32, np.bool_))
 
 
-def _place_range_states(worlds, slots):
+def _place_range_states(worlds, slots, *, reuse_state_buffers=False):
     """Place strong, native NumPy state leaves with one device_put under prepare_roots' default device.
 
     device_put preserves each namedtuple and its per-world shapes. A batch-specific failure
     falls back to the original per-world conversions, in their original order, without sampling again.
     """
     try:
-        placed_states = jax.device_put(tuple(worlds[slot].state for slot in slots))
+        states = tuple(worlds[slot].state for slot in slots)
+        placed_states = None
+        if reuse_state_buffers:
+            from .search_state_placement import place_distinct
+            try:
+                placed_states = place_distinct(states, BattleState, _STATE_DTYPES, jax.device_put)
+            except (ValueError, KeyError, TypeError, IndexError, RuntimeError, MemoryError):
+                pass
+        if placed_states is None:
+            placed_states = jax.device_put(states)
     except (ValueError, KeyError, TypeError, IndexError, RuntimeError):
         placed_states = (None,) * len(slots)
     for slot, state in zip(slots, placed_states):
@@ -1169,7 +1178,7 @@ def validate_world_range_header(part, *, start, stop, count):
 
 
 def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,battle_id,seed,count,joint_plan=None,law_state=None,
-                batch_host_states=False,reuse_materialization_facts=False):
+                batch_host_states=False,reuse_materialization_facts=False,reuse_state_buffers=False):
     """Sample [start, stop) of an already carried root, without capture or B2 work.
 
     Use ProtocolConstructor.prepare_root to obtain the carried root. Each range
@@ -1224,7 +1233,10 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
             diagnostics.append(dict(world=index,checks=unknown))
             result.append(states.World(index,None,None,(str(error),),kernel_seed,False))
     if pending:
-        _place_range_states(result,pending)
+        if reuse_state_buffers and len(pending) == count == 32:
+            _place_range_states(result,pending,reuse_state_buffers=True)
+        else:
+            _place_range_states(result,pending)
     joint_delta = 0 if joint_plan is None else joint_plan.diagnostic.get('unarrangeable', 0) - joint_baseline
     return WorldRange(start,stop,binding,detached,tuple(result),tuple(seeds),count,tuple(diagnostics),
                       law_notes=dict(inputs.law_notes), joint_unarrangeable=joint_delta)
