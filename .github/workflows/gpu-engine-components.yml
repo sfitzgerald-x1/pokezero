@@ -109,7 +109,7 @@ jobs:
             python scripts/run_gpu_component_shard.py --tier light --index '${{ matrix.shard }}' --count 16 --process-blocks \
             --exclude-modules tests/gpu_component_nightly_exclusions.json \
             --low-optimization-case test_gpu_engine_color_change_owning.ColorChangeOwningTests.test_actual_original_frame_both_views_public_types_requests_and_physics \
-            --low-optimization-case test_gpu_engine_fidelity_a1.FidelityA1Tests.test_device_reveals_follow_showdown_ability_lines \
+            --low-optimization-case test_gpu_engine_fidelity_a1_public.FidelityA1PublicTests.test_device_reveals_follow_showdown_ability_lines \
             --low-optimization-case test_gpu_engine_bulk_up_owning.BulkUpOwningTests.test_actual_original_frame_both_owners_witness_encoder_and_physics \
             --low-optimization-case test_gpu_engine_belly_drum_owning.BellyDrumOwningTests.test_actual_original_frame_both_owners_witness_encoder_and_physics \
             --low-optimization-case test_gpu_engine_primary_plain_status_owning.PrimaryPlainStatusTests.test_actual_original_frame_both_owners_witness_encoder_and_physics \
