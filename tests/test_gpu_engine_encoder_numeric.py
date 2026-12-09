@@ -15,6 +15,20 @@ def same_bits(actual, expected):
 
 
 class EncoderNumericTests(unittest.TestCase):
+    def test_eager_lookup_skips_tracing_exact_division_and_preserves_fallback_bits(self):
+        with jax.disable_jit():
+            with patch.object(en, '_integer_ratio_pair', side_effect=AssertionError('unused exact division traced')):
+                same_bits(en.ratio(j.int32(1), j.int32(3)), 1 / 3)
+                same_bits(en.normalized(j.int32(7), 100), 7 / 100)
+
+            numerator = j.array([1, 2], j.int32)
+            denominator = j.array([3, 2**24 + 1], j.int32)
+            exact = np.asarray(numerator, np.float64) / np.asarray(denominator, np.float64)
+            high = exact.astype(np.float32)
+            expected = np.stack((high, exact - high), axis=-1)
+            same_bits(en.ratio(numerator, denominator, pair=True), expected)
+            same_bits(jax.vmap(lambda n, d: en.ratio(n, d, pair=True))(numerator, denominator), expected)
+
     def test_every_saturating_integer_normalization(self):
         for divisor in (1, 2, 3, 4, 5, 6, 8, 15, 64, 100, 200, 714, 1000):
             for minimum in (0, -divisor):
