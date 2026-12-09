@@ -47,6 +47,31 @@ class PublicInputsTests(unittest.TestCase):
         for x, y in zip(self.jax.tree.leaves(a), self.jax.tree.leaves(b)):
             self.assertTrue(bool(self.j.array_equal(x, y)))
 
+    def test_single_search_padding_preserves_fold_output_and_scope(self):
+        events = [self.boundary(self.i.Kind.TURN, 1, turn=1), self.fact(2, turn=1)]
+        reference, = self.chunks([events])
+        with self.i.single_search_packing():
+            candidate, = self.chunks([events])
+            batched, = self.chunks([events, events])
+            empty_candidate, = self.chunks([[]])
+        empty_reference, = self.chunks([[]])
+        self.assertIs(type(batched), self.i.EventChunk)
+        self.assertIs(type(empty_reference), self.i.EventChunk)
+        self.assertIsNot(type(candidate), type(reference))
+
+        # A gap followed by a valid row must retain the ordinary input checks.
+        gap = reference.valid.at[0, 0].set(False)
+        cases = [(reference, candidate), (empty_reference, empty_candidate),
+                 (reference._replace(valid=gap), candidate._replace(valid=gap))]
+        cursor, state = self.initial()
+        run = self.jax.jit(self.i.fold_chunk)
+        for ordinary, marked in cases:
+            expected = self.jax.tree.leaves(run(cursor, state, self.tables, ordinary))
+            actual = self.jax.tree.leaves(run(cursor, state, self.tables, marked))
+            for left, right in zip(expected, actual, strict=True):
+                a, b = self.np.asarray(left), self.np.asarray(right)
+                self.assertEqual((a.shape, a.dtype, a.tobytes()), (b.shape, b.dtype, b.tobytes()))
+
     def test_exact_protocol_boundaries_preserve_blank_pipe_and_reject_unhandled_semantics(self):
         blank = self.i.protocol_boundary("|", sequence=1, turn=0)
         upkeep = self.i.protocol_boundary("|upkeep", sequence=2, turn=0)

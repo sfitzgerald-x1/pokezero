@@ -122,6 +122,7 @@ from collections import OrderedDict
 from contextlib import nullcontext
 import gc
 import math
+import os
 import time
 
 import jax
@@ -624,7 +625,12 @@ class DepthNLiveSearch:
         search has them (a worker's failure is a RemoteError: the batch's server_error, as any exception of prepare_roots)."""
         pool=getattr(self,'pool',None)
         if pool is None:
-            prepared=cw.prepare_roots(self.constructor,[p for _,p,_ in todo],device=self.device,**self._redaction())
+            scope = nullcontext()
+            if len(todo) == 1 and os.environ.get("POKEZERO_SEARCH_SKIP_FOLD_PADDING") == "1":
+                from .public_inputs import single_search_packing
+                scope = single_search_packing()
+            with scope:
+                prepared=cw.prepare_roots(self.constructor,[p for _,p,_ in todo],device=self.device,**self._redaction())
             for(i,p,_),item in zip(todo,prepared):classified[i]=classify_prepared(self.constructor,p,item)
             return prepared
         prepared=[]
