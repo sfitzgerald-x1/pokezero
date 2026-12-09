@@ -83,6 +83,8 @@ def warm(constructor, device, mode, state):
         return "off"
     try:
         return _warm_cpu(mode, state)
+    except MemoryError:
+        raise
     except Exception:
         # Optional startup only. Stock warmup and serving have their own error paths.
         return "off"

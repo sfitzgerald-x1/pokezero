@@ -64,6 +64,14 @@ class PendingChanceStartup(unittest.TestCase):
                 self.search.warmup.reset_mock()
         self.assertIsNone(self.executor.submit(lambda: pending_chance._queue.active).result())
 
+    def test_optional_warmup_propagates_allocation_failure(self):
+        error = MemoryError("sampler allocation failed")
+        with patch.object(pending_chance, "_warm_cpu", side_effect=error):
+            with self.assertRaises(MemoryError) as raised:
+                pending_chance.warm(self.search.constructor, "cpu", "jit", object())
+        self.assertIs(raised.exception, error)
+        self.assertIsNone(pending_chance._queue.active)
+
     def test_stock_error_propagates_once(self):
         self.search.warmup.side_effect = RuntimeError("stock warmup failed")
         with self.assertRaisesRegex(RuntimeError, "stock warmup failed"):

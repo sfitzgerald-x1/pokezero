@@ -864,7 +864,7 @@ class DepthNLiveSearch:
         in-process prepare slot, whose prepares the pool's workers would otherwise make): the saved requests themselves first,
         as their own pass, held to the workers' rule (an address or format refusal is counted, not fatal: a saved file may
         repeat an address or go back in a battle, as warmup's windows allow); the list's passes keep the strict rule."""
-        # on_first_world receives the mapper input from the first successful restore in stock B1 attempt zero.
+        # Stock B1 attempts supply the first mapper input whose restore succeeds and the first owner readout independently.
         trace_release.caches()   # a JAX that moved jit's tracing caches fails here, not after the lowering
         keys=PROTOCOL_KEYS[2:];pool=[];listed=[]
         for r in requests:
@@ -1047,19 +1047,26 @@ class DepthNLiveSearch:
 
     def _warm_buckets(self,pool,*,on_first_world=None,on_first_readout=None):
         report={};batches={}
+        pending = {"world": on_first_world, "readout": on_first_readout}
+
+        def deliver(kind, sample):
+            receive = pending.pop(kind, None)
+            if receive is not None:
+                receive(sample)
+
         for b in self.buckets:
             for attempt in range(-(-len(pool)//b)):
                 batch=[dict(pool[(attempt*b+j)%len(pool)],schema=SCHEMA,request_id=f'warmup-b{b}-{attempt}-{j}',rung=self.rung,budget_seconds=WARMUP_BUDGET)
                     for j in range(b)]
                 self.reset_sessions();clock=time.perf_counter()
                 capture = nullcontext()
-                if b == 1 and attempt == 0 and on_first_world is not None:
+                if b == 1 and pending.get("world") is not None:
                     from .phase_d_protocol_world import capture_first_world
-                    capture = capture_first_world(on_first_world)
+                    capture = capture_first_world(lambda state: deliver("world", state))
                 owner = nullcontext()
-                if b == 1 and attempt == 0 and on_first_readout is not None:
+                if b == 1 and pending.get("readout") is not None:
                     from . import search_readout
-                    owner = search_readout.capture(self.constructor, on_first_readout)
+                    owner = search_readout.capture(self.constructor, lambda args: deliver("readout", args))
                 with capture, owner:
                     rows = self._batch(batch, bucket=b)
                 cold=time.perf_counter()-clock

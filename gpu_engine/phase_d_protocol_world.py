@@ -151,7 +151,7 @@ def _place_range_states(worlds, slots, *, reuse_state_buffers=False):
             from .search_state_placement import place_distinct
             try:
                 placed_states = place_distinct(states, BattleState, _STATE_DTYPES, jax.device_put)
-            except (ValueError, KeyError, TypeError, IndexError, RuntimeError, MemoryError):
+            except (ValueError, KeyError, TypeError, IndexError, RuntimeError):
                 pass
         if placed_states is None:
             placed_states = jax.device_put(states)

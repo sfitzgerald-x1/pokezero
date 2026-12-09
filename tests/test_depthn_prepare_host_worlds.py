@@ -196,6 +196,18 @@ class EndToEndMaterialize(unittest.TestCase):
 
 
 class DeviceTransfer(unittest.TestCase):
+    def test_distinct_buffer_allocation_failure_propagates_without_retry(self):
+        from unittest.mock import patch
+
+        worlds = [states.World(i, i, 'carry', (), 20 + i, False) for i in range(32)]
+        error = MemoryError('state allocation failed')
+        with patch('gpu_engine.search_state_placement.place_distinct', side_effect=error), \
+                patch.object(protocol.jax, 'device_put') as retry:
+            with self.assertRaises(MemoryError) as raised:
+                protocol._place_range_states(worlds, range(32), reuse_state_buffers=True)
+        self.assertIs(raised.exception, error)
+        retry.assert_not_called()
+
     def test_bulk_error_preserves_scalar_refusal_and_later_slot(self):
         from unittest.mock import patch
         worlds = [states.World(i, i, 'carry', (), 20 + i, False) for i in range(3)]
