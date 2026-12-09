@@ -839,7 +839,7 @@ class DepthNLiveSearch:
             gather=lambda k:k[0]=='gather'and k[1]==2*cap*dn.LANES,leaf=lambda k:k[0]=='leaf')
         return[name for name,test in want.items()if not any(test(k)for k in keys)]
 
-    def warmup(self,requests,warm_in=(),warm_in_saved=False,*,on_first_world=None):
+    def warmup(self,requests,warm_in=(),warm_in_saved=False,*,on_first_world=None,on_first_readout=None):
         """The full path on saved requests (their eight address keys) once cold and once warm per bucket, each forced to that
         bucket, so every program compiles before READY. Windows of the saved requests are tried until one prices at the bucket
         with every program of a live call compiled (missing_programs; RuntimeError if none does, e.g. saved roots whose every
@@ -883,6 +883,8 @@ class DepthNLiveSearch:
         try:
             try:
                 capture = {} if on_first_world is None else {"on_first_world": on_first_world}
+                if on_first_readout is not None:
+                    capture["on_first_readout"] = on_first_readout
                 report,batches=self._warm_buckets(pool, **capture)
                 labels=self._hold_to_reference(pool)
                 mode_report,mode_batches=self._warm_modes(pool);batches.update(mode_batches)
@@ -1037,7 +1039,7 @@ class DepthNLiveSearch:
         self.reset_sessions()
         return report,batches
 
-    def _warm_buckets(self,pool,*,on_first_world=None):
+    def _warm_buckets(self,pool,*,on_first_world=None,on_first_readout=None):
         report={};batches={}
         for b in self.buckets:
             for attempt in range(-(-len(pool)//b)):
@@ -1048,7 +1050,11 @@ class DepthNLiveSearch:
                 if b == 1 and attempt == 0 and on_first_world is not None:
                     from .phase_d_protocol_world import capture_first_world
                     capture = capture_first_world(on_first_world)
-                with capture:
+                owner = nullcontext()
+                if b == 1 and attempt == 0 and on_first_readout is not None:
+                    from . import search_readout
+                    owner = search_readout.capture(self.constructor, on_first_readout)
+                with capture, owner:
                     rows = self._batch(batch, bucket=b)
                 cold=time.perf_counter()-clock
                 odd=[r['refusal']for r in rows if str(r['refusal']or'').startswith('WORLD_STRUCTURE_MISMATCH')]

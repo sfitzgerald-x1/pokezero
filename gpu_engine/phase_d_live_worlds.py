@@ -578,7 +578,9 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
         seat='p'+str(owner+1)
         own_fresh=fresh.get(seat)==own_species and seat not in ((protocol_facts or {}).get('substitute_origins') or {})
         t=t._replace(law=_law_seed(adapter,species,v,owner,own_fresh))
-    view=trackers.readout(t,j.asarray([owner],j.int32))
+    from . import search_readout
+    read = trackers.readout if protocol_facts is None else search_readout.selected(trackers.readout)
+    view=read(t,j.asarray([owner],j.int32))
     snapshot=original._freeze({**view._asdict(),'hp_percent':j.asarray(percent[:,foe]),'_b2_root_inputs':expected_inputs})
     return original.Root(address,original._freeze(own),snapshot,original._redact_peer_private(t,owner),
         source.binding_sha256,owning_wire=owning_wire)

@@ -311,21 +311,39 @@ def _warm_search(search, server, requests, pool, warm_in, warm_saved):
         options["warm_in_saved"] = True
 
     mode = os.environ.get("POKEZERO_SEARCH_PENDING_CHANCE")
-    if mode not in ("warm", "jit"):
+    pending = mode in ("warm", "jit")
+    readout = os.environ.get("POKEZERO_SEARCH_READOUT") == "jit"
+    if not pending and not readout:
         return search.warmup(requests, **options)
 
-    from gpu_engine import pending_chance
-    captured = []
-    if (pool is None and server.max_requests == 1 and getattr(search, "pool", None) is None
-            and getattr(search, "rung", None) == "DN2W32"
-            and pending_chance.supported(getattr(search, "constructor", None), getattr(search, "device", None))):
-        options["on_first_world"] = captured.append
+    serial = (pool is None and server.max_requests == 1 and getattr(search, "pool", None) is None
+              and getattr(search, "rung", None) == "DN2W32")
+    captured, snapshots = [], []
+    if pending:
+        from gpu_engine import pending_chance
+        if serial and pending_chance.supported(getattr(search, "constructor", None), getattr(search, "device", None)):
+            options["on_first_world"] = captured.append
+    if readout:
+        from gpu_engine import search_readout
+        if serial and search.device == "cpu" and search._view_b() and search_readout.eligible(search.constructor):
+            options["on_first_readout"] = snapshots.append
+
     report = search.warmup(requests, **options)
-    ready = "off"
-    if captured:
-        state, = captured
-        ready = server.executor.submit(pending_chance.warm, search.constructor, search.device, mode, state).result()
-    return dict(report, pending_chance=dict(requested=mode, ready=ready))
+    if pending:
+        ready = "off"
+        if captured:
+            state, = captured
+            ready = server.executor.submit(pending_chance.warm, search.constructor, search.device, mode, state).result()
+        report = dict(report, pending_chance=dict(requested=mode, ready=ready))
+    if readout:
+        if len(snapshots) == 1:
+            result = server.executor.submit(search_readout.warm, search.constructor, snapshots[0]).result()
+        else:
+            reason = ("requires serial CPU law-3 self-moves owner with peer view B"
+                      if "on_first_readout" not in options else f"stock owner snapshots: {len(snapshots)}")
+            result = dict(requested="jit", ready="off", reason=reason)
+        report = dict(report, readout=result)
+    return report
 
 
 def run(search,*,host,port,warmup_requests,max_requests,batch_wait_seconds=.005,queue_limit=256,telemetry=None,header=None,log=_print,on_server=None,

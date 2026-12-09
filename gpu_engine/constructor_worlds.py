@@ -1691,8 +1691,9 @@ def prepare_roots(constructor,protocol_requests,*,start_index=0,device='cpu',red
     else:
         try:context=jax.default_device(jax.devices(device)[0])
         except RuntimeError as error:raise ValueError(f'device {device!r} unavailable ({error}); pass device=None for the process default')from None
+    from . import search_readout
     out=[];complete=None
-    with context:
+    with context, search_readout.route(constructor, protocol_requests, device, peer_view_b):
         for i,request in enumerate(protocol_requests):
             rid=request.get('request_id')if isinstance(request,dict)else None;clock=time.perf_counter()
             try:result=constructor.prepare(request,start_index+i)
