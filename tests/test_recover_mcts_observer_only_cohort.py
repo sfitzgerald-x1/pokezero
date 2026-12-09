@@ -331,13 +331,15 @@ class ObserverRecoveryTest(unittest.TestCase):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(lane), target)
                 registered[seed] = {
-                    "root": str(replacement),
+                    "root": replacement.name,
                     "candidate_prior_fallbacks": fallback_count,
                     "candidate_branch_prior_fallbacks": fallback_count,
                 }
 
             games = _fake_pair_games()
-            with patch.object(MODULE, "REGISTERED_RECHARGE_REPLACEMENTS", registered), patch.object(
+            with patch.dict("os.environ", {"POKEZERO_EXPERIMENT_OUT": str(base)}), patch.object(
+                MODULE, "REGISTERED_RECHARGE_REPLACEMENTS", registered
+            ), patch.object(
                 MODULE, "REGISTERED_RECHARGE_COMMIT", NEW_COMMIT
             ), patch.object(MODULE, "REGISTERED_RECHARGE_TREE_SHA256", "2" * 64), patch.object(
                 MODULE, "REGISTERED_RECHARGE_ENGINE_FINGERPRINT", REPLACEMENT_ENGINE
@@ -359,6 +361,20 @@ class ObserverRecoveryTest(unittest.TestCase):
         self.assertEqual([entry["seed"] for entry in manifest["replacement_pairs"]], [2026093109, 2026093181, 2026093193])
         self.assertEqual(len(manifest["superseded_original_pairs"]), 3)
         self.assertIsNone(manifest["superseded_original_pair"])
+
+    def test_registered_replacement_roots_are_relative_to_the_configured_experiment_root(self) -> None:
+        for registered in MODULE.REGISTERED_RECHARGE_REPLACEMENTS.values():
+            self.assertFalse(Path(str(registered["root"])).is_absolute())
+        for value in ("", "relative/experiment", "/"):
+            with self.subTest(value=value), patch.dict("os.environ", {"POKEZERO_EXPERIMENT_OUT": value}):
+                with self.assertRaisesRegex(RuntimeError, "POKEZERO_EXPERIMENT_OUT"):
+                    MODULE.build_recovery_manifest(
+                        original_root=Path("/fixture/original"),
+                        replay_root=Path("/fixture/replay"),
+                        original_commit=OLD_COMMIT,
+                        replay_commit=NEW_COMMIT,
+                        use_registered_recharge_replacements=True,
+                    )
 
     def test_rejects_replacement_when_completed_original_is_not_registered_taint(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

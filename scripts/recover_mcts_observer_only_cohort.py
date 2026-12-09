@@ -19,6 +19,7 @@ from pathlib import Path
 import tempfile
 from typing import Any, Mapping, Sequence
 
+from pokezero import cluster_env as cluster
 from pokezero.mcts_eval.head_to_head import (
     HeadToHeadError,
     MctsPolicySpec,
@@ -39,19 +40,20 @@ REGISTERED_RETAINED_BRANCH_ONLY_FALLBACKS = {
     2026093181: {"candidate": 2, "incumbent": 0},
     2026093193: {"candidate": 34, "incumbent": 0},
 }
+# Replacement roots are named relative to the deployment's POKEZERO_EXPERIMENT_OUT.
 REGISTERED_RECHARGE_REPLACEMENTS = {
     2026093109: {
-        "root": "/shared/scott-experiment/mcts-rootarm-recharge-map-08a21566-20260929-r2",
+        "root": "mcts-rootarm-recharge-map-08a21566-20260929-r2",
         "candidate_prior_fallbacks": 12,
         "candidate_branch_prior_fallbacks": 12,
     },
     2026093181: {
-        "root": "/shared/scott-experiment/mcts-rootarm-recharge-map-08a21566-20260929-r3",
+        "root": "mcts-rootarm-recharge-map-08a21566-20260929-r3",
         "candidate_prior_fallbacks": 2,
         "candidate_branch_prior_fallbacks": 2,
     },
     2026093193: {
-        "root": "/shared/scott-experiment/mcts-rootarm-recharge-map-08a21566-20260929-r4",
+        "root": "mcts-rootarm-recharge-map-08a21566-20260929-r4",
         "candidate_prior_fallbacks": 34,
         "candidate_branch_prior_fallbacks": 34,
     },
@@ -490,7 +492,9 @@ def build_recovery_manifest(
         raise RecoveryError("an engine-integrity replacement requires an explicit source contract.")
     if not replacing and replacement_source_contract is not None:
         raise RecoveryError("replacement source contract supplied without a replacement pair.")
+    registered_parent: Path | None = None
     if use_registered_recharge_replacements:
+        registered_parent = cluster.root("POKEZERO_EXPERIMENT_OUT")
         replacement_source_contract = {
             "commit": REGISTERED_RECHARGE_COMMIT,
             "tree_sha256": REGISTERED_RECHARGE_TREE_SHA256,
@@ -556,8 +560,9 @@ def build_recovery_manifest(
         directory = replacement_root / "seeds" / f"seed-{replacement_seed}"
         replacements.append(_validate_terminal_seed(directory, seed=replacement_seed, expected_commit=replacement_commit, label=f"replacement seed {replacement_seed}"))
     if use_registered_recharge_replacements:
+        assert registered_parent is not None
         for seed, registered in REGISTERED_RECHARGE_REPLACEMENTS.items():
-            directory = Path(str(registered["root"])) / "seeds" / f"seed-{seed}"
+            directory = registered_parent / str(registered["root"]) / "seeds" / f"seed-{seed}"
             replacements.append(
                 _validate_terminal_seed(
                     directory,

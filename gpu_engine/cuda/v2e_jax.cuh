@@ -1,6 +1,6 @@
-// Scalar semantics of XLA GPU (jaxlib 0.12, sm_103) primitives, bit-exact.
+// Scalar semantics of XLA GPU (jaxlib 0.12) primitives, bit-exact.
 //
-// Pinned by probes against XLA on GB300 (see the engine acceleration write-up):
+// Pinned by probes against XLA on the target GPU (see the engine acceleration write-up):
 //  - f32 add/sub/mul round to nearest, never contracted into FMA (explicit _rn);
 //  - f32 divide is PTX div.full.f32 (not IEEE div.rn);
 //  - denormals are kept (no flush to zero);

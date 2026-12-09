@@ -39,6 +39,7 @@ from pokezero.mcts_eval.head_to_head import (  # noqa: E402
 )
 from pokezero.mcts_eval.scoring import bootstrap_indices, bootstrap_mean  # noqa: E402
 from pokezero.engine_search import OPPONENT_REQUEST_ORDER_STATUS_VALUES  # noqa: E402
+from pokezero import cluster_env as cluster  # noqa: E402
 
 
 MANIFEST_SCHEMA_VERSION = "pokezero.mcts-h2h-manifest.v1"
@@ -1094,7 +1095,7 @@ def _validated_deadline_qualification(
     role: str,
     expected_workers: int,
     expected_provenance: Mapping[str, Any],
-    evidence_parent: Path = Path("/shared/scott-experiment"),
+    evidence_parent: Path | None = None,
 ) -> dict[str, Any]:
     """Revalidate the exact soft-clock qualification before a scored pilot.
 
@@ -1102,7 +1103,8 @@ def _validated_deadline_qualification(
     more completed, source-valid model work under the *same* soft clock.  Do
     not let a later game manifest merely cite those roots by name: re-read their
     immutable hashes, requirements, terminal marker, and every durable decision
-    unit before any pilot game is admitted.
+    unit before any pilot game is admitted.  Roots must lie below
+    ``evidence_parent``, by default the deployment's POKEZERO_EXPERIMENT_OUT.
     """
 
     payload = _mapping(raw, label=f"world_parallelism_pilot.deadline_qualifications.{role}")
@@ -1114,6 +1116,8 @@ def _validated_deadline_qualification(
     if not isinstance(root_raw, str):
         raise HeadToHeadError(f"{role} deadline qualification root must be a string.")
     root = Path(root_raw).resolve()
+    if evidence_parent is None:
+        evidence_parent = cluster.root("POKEZERO_EXPERIMENT_OUT")
     try:
         root.relative_to(evidence_parent.resolve())
     except ValueError as error:

@@ -17,6 +17,7 @@ import jax
 import jax.numpy as j
 import numpy as np
 
+from pokezero import cluster_env as cluster
 from . import champion
 
 
@@ -133,8 +134,8 @@ def measure(weights,inputs,*,weights_sha,inputs_sha,checkpoint_sha,output,warmup
         raise ValueError('positive warmup and at least two repeats required')
     out=Path(output);out.mkdir(exist_ok=False)
     devices=jax.devices()
-    if len(devices)!=1 or devices[0].platform!='gpu' or 'GB300' not in devices[0].device_kind:
-        raise RuntimeError('exactly one GB300 required')
+    if len(devices)!=1 or devices[0].platform!='gpu' or not cluster.device_kind_matches(devices[0].device_kind):
+        raise RuntimeError('exactly one GPU matching POKEZERO_EXPECTED_DEVICE_KIND required')
     device=devices[0]
     if digest(weights)!=weights_sha:raise ValueError('weights archive hash mismatch')
     params,c,meta=champion.load(weights)

@@ -11,6 +11,8 @@ import json
 from pathlib import Path
 import time
 
+from . import cluster_env as cluster
+
 SCHEMA='pokezero.v5.cuda_training_component.v1'
 ROLES=(('A',0),('B',0),('D',0),('B',1))
 STATUS='NON_GAME_CUDA_OPTIMIZER_COMPONENT_NOT_PHASE_C_QUALIFICATION'
@@ -36,8 +38,8 @@ def validate_plan(plan):
                 dict(start_game=0,end_game=1,total_games=2000000)
             or [(x['arm'],x['replicate'])for x in plan.get('arms',())]!=list(ROLES)):
         raise ValueError('exact finite NON_GAME four-arm/two-row/two-update component required')
-    root=Path(plan['remote_new_root'])
-    if (not root.is_absolute() or root.parent!=Path('/shared/scott')
+    root=Path(plan['remote_new_root']);shared=cluster.root('POKEZERO_SHARED_OUT',required=False)
+    if (not root.is_absolute() or shared is None or root.parent!=shared
             or not root.name.startswith('pokezero-v5-cuda-training-component-')):
         raise ValueError('exclusive NON_GAME remote component root required')
 
@@ -140,8 +142,9 @@ def execute(plan,out,*,enable_non_game=False):
     category=CategoryVocabulary(tuple(category_data['tokens']),category_data['oov_buckets'],category_data['aliases'])
     profile=phase.ChampionProfile.read(plan['control_inventory']['path'],expected_sha256=plan['control_inventory']['sha256'])
     torch.backends.cuda.matmul.allow_tf32=False;torch.set_num_threads(2)
-    if not torch.cuda.is_available() or torch.cuda.device_count()!=1 or 'GB300'not in torch.cuda.get_device_name():
-        raise ValueError('one actual GB300 CUDA device required')
+    if (not torch.cuda.is_available() or torch.cuda.device_count()!=1
+            or not cluster.device_kind_matches(torch.cuda.get_device_name())):
+        raise ValueError('one actual CUDA device matching POKEZERO_EXPECTED_DEVICE_KIND required')
     out.mkdir(exist_ok=False);reports=[];sequence=0
     def completed(label,**extra):
         nonlocal sequence

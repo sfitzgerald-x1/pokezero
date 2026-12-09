@@ -166,11 +166,11 @@ PROPOSAL_RULE = ('PROPOSAL, not a verdict, made only when every group of GROUPS 
     'become report-only in the declaration). R1\'s block invariance sites enter only when R1_INVARIANCE_RULE keeps --block-invariance')
 R1_INVARIANCE_RULE = ('R1 runs with --block-invariance iff, measured here, its discrete arrays are bit-equal between 729 and 2187 lanes at bf16, '
     'its sites are measured, finite and unflagged, and they raise no field of the proposal without them; otherwise without it')
-ESTIMATE_RULE = ('chunk 0 on one GB300: per group the pricers\' measured chunk-0 costs (champion_leaf_validation: depth 2 f32 ~990 s, bf16 ~780 s, '
+ESTIMATE_RULE = ('chunk 0 on one GPU: per group the pricers\' measured chunk-0 costs (champion_leaf_validation: depth 2 f32 ~990 s, bf16 ~780 s, '
     'depth 3 f32 ~1080 s, bf16 ~470 s, compiles included; the 729-lane twin taken 20% slower), ~3.5 min per new D3 / Depth2Pricer bucket and '
     'precision (champion_d3_geometry: D3 671 s f32 and 539 s bf16 over buckets 8, 32, 512; chunk 0\'s calls make R2 compile buckets 512, 32 '
     'and 8), and the host backups for (e)\'s Q (about 2 us per leaf: ~1.5 min per full-width frame family and precision); the Depth2Pricer has '
-    'no GB300 measurement yet: its device time taken as the DepthNPricer\'s at the same leaf count')
+    'no measurement on that GPU yet: its device time taken as the DepthNPricer\'s at the same leaf count')
 SCOPE_RULE = ('R1 and R2 are measured on this chunk\'s call split, as runs on this chunk would price it; R2 prices at per-call buckets, so a '
     'run on other roots compiles other buckets (chunk 0: 512, 32 and 8; the 40 saved roots: 64), unmeasured here. R3 runs on the 40 saved roots: '
     'its fixed-shape pricers (and oracle) price any roots with the same programs, measured here on this chunk\'s roots; its D3 (per-call '

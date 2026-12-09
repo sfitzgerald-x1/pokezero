@@ -225,14 +225,16 @@ def _memory(policy,*,apply):
 
 def _probe(runtime):
     import jax,numpy as np,torch
+    from . import cluster_env as cluster
     versions=dict(python='.'.join(map(str,sys.version_info[:3])),jax=jax.__version__,numpy=np.__version__,
         torch=torch.__version__,torch_cuda=torch.version.cuda)
     if versions!=runtime['versions']:raise ValueError('bound combined JAX/Torch runtime differs')
     devices=jax.devices()
-    if (len(devices)!=1 or devices[0].platform!='gpu' or 'GB300' not in devices[0].device_kind
-            or not torch.cuda.is_available() or torch.cuda.device_count()!=1 or 'GB300' not in torch.cuda.get_device_name(0)
+    if (len(devices)!=1 or devices[0].platform!='gpu' or not cluster.device_kind_matches(devices[0].device_kind)
+            or not torch.cuda.is_available() or torch.cuda.device_count()!=1
+            or not cluster.device_kind_matches(torch.cuda.get_device_name(0))
             or not torch.cuda.is_bf16_supported()):
-        raise ValueError('one same visible GB300 per worker required')
+        raise ValueError('one same visible GPU matching POKEZERO_EXPECTED_DEVICE_KIND per worker required')
     precision=runtime['precision_policy']
     jax.config.update('jax_enable_x64',precision['jax_x64']);jax.config.update('jax_default_matmul_precision',precision['jax_matmul'])
     torch.set_float32_matmul_precision(precision['torch_matmul'])
