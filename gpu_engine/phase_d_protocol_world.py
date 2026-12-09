@@ -9,7 +9,9 @@ from collections import Counter
 from contextlib import contextmanager
 import copy
 from dataclasses import dataclass,field,replace
+from functools import partial
 import hashlib
+import os
 import json
 import random
 from threading import local
@@ -1206,6 +1208,11 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
     binding=world_range_binding(root,detached,seed,game,joint_plan)
     pairs=[world_seeds(root,detached,game,seed,index) for index in range(start,stop)]
     keys=states.world_keys([kernel for _,kernel in pairs]) if HOST_WORLDS else [None]*len(pairs)
+    sampler_options = {}
+    if reuse_materialization_facts and os.getenv('POKEZERO_SEARCH_REUSE_START_FACTS') == '1':
+        # Each producer has one input set on this captured root. Keep draws and
+        # posterior callbacks at their original per-world call sites.
+        sampler_options['_start_fact'] = partial(_range_fact, inputs, root)
     for offset,(world_seed,kernel_seed) in enumerate(pairs):
         index=start+offset
         seeds.append(world_seed)
@@ -1218,7 +1225,7 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
             sampled_start,reason=_gen3_randbat_belief_start_override_result(context=root.context,set_source=source.original,
                 rng=random.Random(world_seed),team_size=6,canonicalize_revealed_variants=True,
                 **(dict(set_posteriors=lambda:_law_posteriors(inputs,root)['posts']) if _law(inputs) is not None else
-                   dict(set_posteriors=lambda:_set_posteriors(inputs,root)) if SET_POSTERIOR_DRAW else {}),**joint)
+                   dict(set_posteriors=lambda:_set_posteriors(inputs,root)) if SET_POSTERIOR_DRAW else {}),**joint,**sampler_options)
             if sampled_start is None:
                 unknown=[];_downstream_unknowns(unknown,'Original public sampler unavailable: '+str(reason))
                 made=ProtocolWorld(None,None,(reason or 'public-sampler-unavailable',),mapper_diagnostics=tuple(unknown))
