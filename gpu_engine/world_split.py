@@ -19,14 +19,15 @@ def worker_range(constructor, blob):
     import jax
     from . import prepare_pool as pp, phase_d_protocol_world as protocol
     with jax.default_device(jax.devices('cpu')[0]):
-        root, detached, lines, seed, start, stop, count = pp.pickle.loads(blob)
+        root, detached, lines, seed, start, stop, count, joint_plan = pp.pickle.loads(blob)
         had_backend = hasattr(_local, 'backend')
         previous = getattr(_local, 'backend', None)
         _local.backend = None
         try:
             part = protocol.world_range(root, detached, start=start, stop=stop, lines=lines,
                 catalog=constructor.catalog, metadata=constructor.metadata, source=constructor.source,
-                config=constructor.owning_config, battle_id=root.context.battle_id, seed=seed, count=count)
+                config=constructor.owning_config, battle_id=root.context.battle_id, seed=seed, count=count,
+                joint_plan=joint_plan)
         finally:
             if had_backend:
                 _local.backend = previous
@@ -57,27 +58,26 @@ class Backend:
         if not self._refused:
             self.require_split()
 
-    def worlds(self, root, detached, lines, seed, count):
+    def worlds(self, root, detached, lines, seed, count, joint_plan=None):
         from .constructor_worlds import ROOT_ERRORS
         try:
-            return self._worlds(root, detached, lines, seed, count)
+            return self._worlds(root, detached, lines, seed, count, joint_plan)
         except ROOT_ERRORS as error:
             # These errors describe broken dispatch/replies, not a constructor
             # refusing the public root. Keep them outside prepare_roots' net.
             raise RuntimeError(f'world split dispatch/gather failed: {type(error).__name__}: {error}') from error
 
-    def _worlds(self, root, detached, lines, seed, count):
+    def _worlds(self, root, detached, lines, seed, count, joint_plan):
         from . import prepare_pool as pp, phase_d_protocol_world as protocol
         import jax
         if self.parts:
             raise RuntimeError('one decision per world split context required')
         lines = tuple(lines)
-        expected_binding = (root.context.battle_id, root.owner_lines_sha256, detached.address,
-            detached.source_binding_sha256, seed, protocol.game_lines_sha256(lines))
+        expected_binding = protocol.world_range_binding(root, detached, seed, protocol.game_lines_sha256(lines), joint_plan)
         k = min(self.k, count)
         bounds = [(count * i // k, count * (i + 1) // k) for i in range(k)]
         clock = time.perf_counter()
-        blobs = [pp.dumps((root, detached, tuple(lines), seed, a, b, count)) for a, b in bounds]
+        blobs = [pp.dumps((root, detached, lines, seed, a, b, count, joint_plan)) for a, b in bounds]
         shipped = time.perf_counter()
         replies = tuple(self.ranges(blobs));back = time.perf_counter()
         if len(replies) != k:
@@ -97,14 +97,15 @@ class Backend:
             mapper_diagnostics=made.mapper_diagnostics)
 
 
-def _split_range(root, detached, *, start, stop, lines, catalog, source, metadata, config, battle_id, seed, count):
+def _split_range(root, detached, *, start, stop, lines, catalog, source, metadata, config, battle_id, seed, count,
+                 joint_plan=None):
     backend = getattr(_local, 'backend', None)
     if backend is None:
         return _installed['world_range'](root, detached, start=start, stop=stop, lines=lines, catalog=catalog,
-            source=source, metadata=metadata, config=config, battle_id=battle_id, seed=seed, count=count)
+            source=source, metadata=metadata, config=config, battle_id=battle_id, seed=seed, count=count, joint_plan=joint_plan)
     if type(count) is not int or count not in (2, 8, 16, 32, 64) or start != 0 or stop != count:
         raise RuntimeError('world split requires one full declared world budget from the constructor seam')
-    return backend.worlds(root, detached, lines, seed, count)
+    return backend.worlds(root, detached, lines, seed, count, joint_plan)
 
 
 def install():

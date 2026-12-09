@@ -557,15 +557,17 @@ class LiveTableTests(unittest.TestCase):
             patch.start();self.addCleanup(patch.stop)
 
     def test_the_live_tables(self):
-        self.assertEqual(LIVE_RETIRED, {'destinybond': ('volatile', '286a5ffe'), 'hyperbeam': ('multi_turn', '8b212312'),
-            'curse': ('self_boost', '4ee5d3ee'), 'aromatherapy': ('status', '4ee5d3ee'), 'refresh': ('status', '4ee5d3ee'),
-            'lovelykiss': ('status', '4ee5d3ee'), 'charm': ('target_stat_change', '4ee5d3ee'), 'spore': ('status', '4ee5d3ee'),
-            'sleeppowder': ('status', '4ee5d3ee'), 'hypnosis': ('status', '4ee5d3ee'), 'gigadrain': ('other', '286a5ffe'),
-            'mirrorcoat': ('retaliation', '286a5ffe'), 'counter': ('retaliation', '0d661773'), 'bonemerang': ('other', '0d661773'),
-            'trick': ('item_removal', '3f48093b'), 'knockoff': ('item_removal', '3f48093b'),
-            'wrap': ('volatile', 'f3e71663'), 'yawn': ('volatile', 'f3e71663'), 'perishsong': ('volatile', 'f3e71663'),
-            'superpower': ('self_stat_drop', '8823d7c5'), 'psychoboost': ('self_stat_drop', '8823d7c5'),
-            'sacredfire': ('status', '8823d7c5'), 'facade': ('other', '8823d7c5')})
+        classes = {'destinybond': 'volatile', 'hyperbeam': 'multi_turn',
+            'curse': 'self_boost', 'aromatherapy': 'status', 'refresh': 'status',
+            'lovelykiss': 'status', 'charm': 'target_stat_change', 'spore': 'status',
+            'sleeppowder': 'status', 'hypnosis': 'status', 'gigadrain': 'other',
+            'mirrorcoat': 'retaliation', 'counter': 'retaliation', 'bonemerang': 'other',
+            'trick': 'item_removal', 'knockoff': 'item_removal',
+            'wrap': 'volatile', 'yawn': 'volatile', 'perishsong': 'volatile',
+            'superpower': 'self_stat_drop', 'psychoboost': 'self_stat_drop',
+            'sacredfire': 'status', 'facade': 'other'}
+        landing = '891eb158002d0ab027a880ca4b5d77a83537a675'
+        self.assertEqual(LIVE_RETIRED, {move: (effect, landing) for move, effect in classes.items()})
         self.assertEqual(sorted(m for m, v in LIVE_GUARDED.items() if v[0] == 'A'), ['transform'])
         self.assertEqual(sorted(m for m, v in LIVE_GUARDED.items() if v[0] == 'C'), [])
         self.assertEqual({m: v for m, v in LIVE_GUARDED.items()}, {m: v for m, v in FIXTURE_GUARDED.items() if m not in LIVE_RETIRED})
@@ -603,11 +605,12 @@ class LiveTableTests(unittest.TestCase):
 
     @unittest.skipUnless(since.IN_GIT, since.SKIP_REASON)
     def test_a_branch_s_own_merge_of_integration_is_not_an_engine_merge(self):
-        """ce886344 (Merge commit '2bb1c5a9' into scott/v2s-extended-tier): two parents and contained in HEAD, but a local merge, not a
-        GitHub pull request merge; it must not pass as an engine_since."""
-        self.assertIn('not a GitHub pull request merge', since.problem('ce886344'))
-        # 2bb1c5a9 (#1951's merge): a GitHub pull request merge HEAD contains, but it changed no gpu_engine/ file: not an engine merge
-        self.assertIn('did not change gpu_engine/', since.problem('2bb1c5a9'))
+        """Reject a local branch merge and a GitHub merge with no engine change."""
+        for sha, reason in (('3c16b86a', 'not a GitHub pull request merge'),
+                            ('ce96aecc', 'did not change gpu_engine/')):
+            with self.subTest(sha=sha):
+                self.assertEqual(since.git('merge-base', '--is-ancestor', sha, 'HEAD').returncode, 0)
+                self.assertIn(reason, since.problem(sha))
 
     def test_no_placeholder_merge_sha_remains(self):
         """The placeholder merge SHA is gone from the guard module (its tables and its docstring evidence) once the merge exists."""

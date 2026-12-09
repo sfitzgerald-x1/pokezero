@@ -1048,6 +1048,14 @@ class WorldRange:
     mapper_diagnostics:tuple
 
 
+def world_range_binding(root, detached, seed, game, joint_plan):
+    binding = (root.context.battle_id, root.owner_lines_sha256, detached.address,
+               detached.source_binding_sha256, seed, game)
+    if joint_plan is not None:
+        binding += (joint_plan.diagnostic['law_sha256'],)
+    return binding
+
+
 def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,battle_id,seed,count,joint_plan=None):
     """Sample [start, stop) of an already carried root, without capture or B2 work.
 
@@ -1066,8 +1074,7 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
         validate_plan(joint_plan, root, detached, lines, source_hash=source.source_hash)
     inputs=ProtocolInputs(detached,tuple(lines),catalog,metadata,source,joint_plan=joint_plan)
     result=[];seeds=[];diagnostics=[];game=game_lines_sha256(lines)
-    binding=(root.context.battle_id,root.owner_lines_sha256,detached.address,source.binding_sha256,seed,game)
-    if joint_plan is not None:binding+=(joint_plan.diagnostic['law_sha256'],)
+    binding=world_range_binding(root,detached,seed,game,joint_plan)
     pairs=[world_seeds(root,detached,game,seed,index) for index in range(start,stop)]
     keys=states.world_keys([kernel for _,kernel in pairs]) if HOST_WORLDS else [None]*len(pairs)
     for offset,(world_seed,kernel_seed) in enumerate(pairs):

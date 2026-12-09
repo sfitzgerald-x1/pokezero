@@ -85,7 +85,8 @@ class V5LiveProtocolTests(unittest.TestCase):
                 actor.close_game()
 
     def test_transfer_draw_samples_the_owning_legal_mask(self):
-        with jax.default_matmul_precision('highest'), jax.enable_x64(False):
+        with jax.default_matmul_precision('highest'), jax.enable_x64(False), \
+                patch.object(p, 'time', SimpleNamespace(monotonic=lambda: 100.0)):
             factory = self.make_factory(deterministic=False, compute_dtype='bfloat16')
             actor = self.actor(factory=factory)
             try:

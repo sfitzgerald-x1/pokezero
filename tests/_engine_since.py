@@ -36,8 +36,8 @@ def shallow():
 
 def problem(sha):
     """'' when `sha` is a GitHub pull request merge (two or more parents, committed by GitHub, 'Merge pull request #N' / 'Merge #N:')
-    that changed gpu_engine/ and that HEAD contains; else why not. A squash of integration onto main would rewrite these commits and
-    fail every entry: main takes integration by merge commit."""
+    that changed gpu_engine/ and that HEAD contains; else why not. When an integration commit is squashed,
+    pin the pull request merge that actually brought the engine change into main."""
     if not re.fullmatch(r'[0-9a-f]{8,40}', sha or ''):return f'{sha!r} is not a hex commit id'
     if sha == PLACEHOLDER:return f'{sha} is the placeholder, not a merge'
     full = git('rev-parse', '--verify', '--quiet', f'{sha}^{{commit}}')

@@ -45,7 +45,8 @@ class IncrementalRootTests(unittest.TestCase):
     def setUp(self):
         FakeSession.made = []
         self.c = object.__new__(pc.ProtocolConstructor)
-        self.c.__dict__.update(incremental_roots=True, root_sessions={}, roots=OrderedDict(), owning_config=object(), seed=7, rung='DN2W16')
+        self.c.__dict__.update(incremental_roots=True, root_sessions={}, roots=OrderedDict(),
+                               owning_config=object(), actor_contract=pc.ActorContract.champion(), seed=7, rung='DN2W16')
         for target, value in (('RootSession', FakeSession), ('capture_root', Mock(side_effect=fresh))):
             p = patch.object(pc, target, value);p.start();self.addCleanup(p.stop)
 

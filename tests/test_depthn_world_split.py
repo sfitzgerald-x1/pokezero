@@ -1,11 +1,14 @@
 """The measurement adapter dispatches the seam and cannot silently run serially."""
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+import hashlib
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from gpu_engine import constructor_worlds as cw, phase_d_protocol_world as pw
 from gpu_engine import prepare_pool as pp, world_split as ws
+from pokezero.joint_serving import JointPlan
 from tests import test_depthn_world_range as fixtures
 
 
@@ -55,6 +58,35 @@ class WorldSplit(unittest.TestCase):
         ws.install()
         with patch.object(pw, 'world_range', self.original), self.assertRaisesRegex(RuntimeError, 'missing or replaced'):
             with ws.split(backend):pass
+
+    def test_joint_plan_survives_transport_and_stale_law_is_rejected_before_unpack(self):
+        self.ranges = []
+        prepared = self.prepared
+        prefix = hashlib.sha256(b'|turn|3\n').hexdigest()
+        battle = prepared.public.context.battle_id
+        public = SimpleNamespace(context=SimpleNamespace(battle_id=battle, player_id='p1'),
+                                 owner_lines_sha256=prefix, address=prepared.root.address)
+        detached = SimpleNamespace(**vars(prepared.root), owning_wire=(battle, prefix))
+        self.con.source.source_hash = 'test-source'
+        plan = JointPlan(None, {}, None, {'law_sha256': 'a' * 64}, self.con.source.source_hash,
+                         pw.game_lines_sha256(prepared.lines),
+                         root_binding=(battle, 'p1', prefix, detached.source_binding_sha256, detached.address))
+        prepared = replace(prepared, public=public, root=detached, joint_plan=plan)
+
+        def stale(blobs):
+            replies = self.dispatch(blobs)
+            header, shells, packed = pp.pickle.loads(replies[0])
+            replies[0] = pp.dumps((replace(header, binding=(*header.binding[:-1], 'b' * 64)), shells, packed))
+            return replies
+
+        with self.fixture.patches(), patch.object(self.con, 'prepare_root', return_value=prepared):
+            _, serial, _ = self.con.prepare({}, 0)
+            with ws.split(ws.Backend(2, self.dispatch)):
+                _, split, _ = self.con.prepare({}, 0)
+            self.assertEqual(self.fixture.signature(serial), self.fixture.signature(split))
+            with patch.object(pp, 'unpack_worlds', side_effect=AssertionError('stale worlds unpacked')):
+                with self.assertRaisesRegex(RuntimeError, 'does not match its dispatched root'), ws.split(ws.Backend(2, stale)):
+                    self.con.prepare({}, 0)
 
     def test_synchronous_helper_fallback_preserves_results_and_owner_context(self):
         with self.fixture.patches(), patch.object(self.con, 'prepare_root', return_value=self.prepared):
