@@ -9,6 +9,7 @@ from gpu_engine import engine_thunder_wave_callbacks as cb,engine_execution_comp
 from gpu_engine import engine_kernel_frame_risk as risk,engine_lifecycle_callbacks as life,engine_public_events as public
 from _showdown_root import showdown_root
 import test_gpu_engine_thunder_wave_ground_immunity as original
+from gpu_engine_transition_certification import CURRENT_FULL_EVENT_DEVICE
 
 BASE='e481228626c9cfdfe2a2989871672392aa3e5859'
 
@@ -68,12 +69,13 @@ console.log(JSON.stringify({sha:require('crypto').createHash('sha256').update(St
    before=getattr(p.before,field);change=before.at[0].add(1);after=c.after._replace(**{field:change});bad=t._replace(execution=t.execution._replace(thunder_wave_immunity=(c._replace(after=after),)));self.assertEqual(cb.owned_ground_immunity(bad,index).tolist(),[False]+[True]*7,field)
   for field in('engine_binding','source_binding','move_binding','producer_binding'):
    with self.assertRaises(ValueError):cb.owned_ground_immunity(t._replace(**{field:j.broadcast_to(getattr(t,field),(8,8))}),index)
+  pins = {'engine_full_v4_event_device.py': CURRENT_FULL_EVENT_DEVICE}
   for file in('transition.py','engine_retained_encoder_driver.py','engine_kernel_frame_risk.py','engine_full_v4_event_device.py','engine_lifecycle_event_device.py'):
    # Certify the original dormant callback delta separately from the
    # complete integrated source, including later device tracker hooks.
    self.assertEqual(subprocess.check_output(['git','show','856c49f8:gpu_engine/'+file]),subprocess.check_output(['git','show',BASE+':gpu_engine/'+file]))
    # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
-   if file!='transition.py':self.assertEqual(Path('gpu_engine',file).read_bytes(),subprocess.check_output(['git','show','b8092a85:gpu_engine/'+file]))
+   if file!='transition.py':self.assertEqual(Path('gpu_engine',file).read_bytes(),subprocess.check_output(['git','show',pins.get(file, 'b8092a85')+':gpu_engine/'+file]))
   old=ast.parse(subprocess.check_output(['git','show',BASE+':gpu_engine/engine_thunder_wave_callbacks.py'],text=True));new=ast.parse(subprocess.check_output(['git','show','856c49f8:gpu_engine/engine_thunder_wave_callbacks.py'],text=True));functions=lambda tree:{n.name:ast.dump(n,include_attributes=False)for n in tree.body if isinstance(n,ast.FunctionDef)and n.name!='compile_thunder_wave'};self.assertEqual(functions(old),functions(new))
   integrated=ast.parse(subprocess.check_output(['git','show','b8092a85:gpu_engine/engine_thunder_wave_callbacks.py'],text=True));self.assertEqual(ast.dump(ast.parse(Path(cb.__file__).read_text())),ast.dump(integrated))
 

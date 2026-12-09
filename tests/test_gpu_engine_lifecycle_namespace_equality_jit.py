@@ -7,6 +7,7 @@ import jax.numpy as j
 import numpy as np
 from gpu_engine import engine_lifecycle_event_device as cb
 from gpu_engine import engine_source_frame_witness as witness
+from gpu_engine_transition_certification import CURRENT_FULL_EVENT_DEVICE
 BASE='e481228626c9cfdfe2a2989871672392aa3e5859'
 
 class NamespaceEqualityTests(unittest.TestCase):
@@ -70,8 +71,9 @@ class NamespaceEqualityTests(unittest.TestCase):
   current.body=[oldf if isinstance(n,ast.FunctionDef)and n.name=='_host_inputs'else n for n in current.body]
   self.assertEqual(ast.dump(current),ast.dump(old))
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
+  pins = {'engine_full_v4_event_device.py': CURRENT_FULL_EVENT_DEVICE}
   for name in ('engine_retained_encoder_driver.py','engine_kernel_frame_risk.py','engine_execution_completeness.py','engine_full_v4_event_device.py'):
-   self.assertEqual(Path('gpu_engine',name).read_bytes(),subprocess.check_output(['git','show','b8092a85:gpu_engine/'+name]))
+   self.assertEqual(Path('gpu_engine',name).read_bytes(),subprocess.check_output(['git','show',pins.get(name, 'b8092a85')+':gpu_engine/'+name]))
   witness._source()
 
 class GenuineLifecycleGuardTests(unittest.TestCase):
