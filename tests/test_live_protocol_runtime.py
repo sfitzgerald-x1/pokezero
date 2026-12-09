@@ -1,5 +1,5 @@
 """Synthetic factory/state checks; no checkpoint, corpus, model forward or game."""
-from dataclasses import FrozenInstanceError, replace
+from dataclasses import FrozenInstanceError, dataclass, replace
 import json
 from pathlib import Path
 import tempfile
@@ -12,8 +12,27 @@ import numpy as np
 from pokezero.category_vocab import CategoryVocabulary
 from pokezero.foulplay_bridge import ControlledFoulPlayConfig
 from pokezero.live_protocol_actor import ActorContract, _mask_values, _vocab_sha
-from pokezero.live_protocol_runtime import CompiledEncoderFunctions, _require_source, champion_actor_factory
+from pokezero.live_protocol_runtime import CompiledEncoderFunctions, _catalog_structure_guard, _require_source, champion_actor_factory
 import test_live_protocol_actor as actor_fixtures
+
+
+class CatalogGuardTests(unittest.TestCase):
+    def test_catalog_guard_compares_nested_fields_by_identity(self):
+        @dataclass(frozen=True)
+        class Entry:
+            key: bytes
+
+        first, second = Entry(b'first'), Entry(b'second')
+        validate = _catalog_structure_guard((first, second))
+        original = second.key
+        replacement = bytes(bytearray(original))
+        self.assertEqual(replacement, original)
+        self.assertIsNot(replacement, original)
+        object.__setattr__(second, 'key', replacement)
+        with self.assertRaisesRegex(ValueError, 'namespace drift: structure'):
+            validate()
+        object.__setattr__(second, 'key', original)
+        validate()
 
 
 class FactoryTests(unittest.TestCase):
