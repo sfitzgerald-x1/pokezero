@@ -18,9 +18,29 @@ permissions:
 
 jobs:
   search-serving:
-    name: Search serving tests
+    name: Search serving tests (${{ matrix.group }})
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The law-worlds module compiles the law sampler on real fixtures; it runs alone.
+          - group: law-worlds
+            tests: >-
+              tests.test_phase_d_live_worlds_law
+          - group: serving
+            tests: >-
+              tests.test_own_moves
+              tests.test_posterior_law_flag
+              tests.test_self_moves_run
+              tests.test_serving_gc
+              tests.test_set_posterior_law_b2
+              tests.test_set_posterior_law_fold
+              tests.test_v5_calc_jax_rows
+              tests.test_v5_live_law
+              tests.test_v5_live_request_scope
+              tests.test_v5_search_serving
     env:
       JAX_PLATFORMS: cpu
       PYTHONPATH: src:.:tests:scripts
@@ -28,6 +48,7 @@ jobs:
       OPENBLAS_NUM_THREADS: '2'
       XLA_FLAGS: '--xla_cpu_parallel_codegen_split_count=1 --xla_backend_optimization_level=3'
       POKEZERO_SHOWDOWN_ROOT: ${{ github.workspace }}/.ci/pokemon-showdown
+      SHOWDOWN_ROOT: ${{ github.workspace }}/.ci/pokemon-showdown
     steps:
       - uses: actions/checkout@v5
         with:
@@ -58,16 +79,4 @@ jobs:
       # serving heap hygiene. DepthN and GPU component modules run in their own
       # nightly suites.
       - name: Run search serving coverage without skips
-        run: >-
-          python -m scripts.run_ci_unittest
-          tests.test_own_moves
-          tests.test_phase_d_live_worlds_law
-          tests.test_posterior_law_flag
-          tests.test_self_moves_run
-          tests.test_serving_gc
-          tests.test_set_posterior_law_b2
-          tests.test_set_posterior_law_fold
-          tests.test_v5_calc_jax_rows
-          tests.test_v5_live_law
-          tests.test_v5_live_request_scope
-          tests.test_v5_search_serving
+        run: python -m scripts.run_ci_unittest ${{ matrix.tests }}
