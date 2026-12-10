@@ -1,0 +1,5037 @@
+{
+ "generator": "tests/depthn_reply_scope_golden.py",
+ "scenarios": {
+  "oracle": {
+   "M": {
+    "action_index": 2,
+    "action_mean_q": 2,
+    "action_policy_target": 0,
+    "b2_view": null,
+    "block_causes": [
+     null
+    ],
+    "completed_q": [
+     -0.04999999999999999,
+     -0.044845499999999996,
+     -0.0396905,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "effect_guard": {},
+    "mean_q_agrees": true,
+    "policy_target": [
+     0.3653997748649119,
+     0.3323360074698226,
+     0.30226421766526546,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "q_values": [
+     -0.04999999999999999,
+     -0.044845499999999996,
+     -0.0396905,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "reduction_note": null,
+    "refusal": null,
+    "reply_prior": {
+     "operator": "oracle_point_mass",
+     "views": "jit"
+    },
+    "request_id": "r",
+    "root_value": -0.04517078109747674,
+    "root_view_source": null,
+    "status": "COMPLETE"
+   },
+   "MT": {
+    "action_index": 2,
+    "action_mean_q": 2,
+    "action_policy_target": 0,
+    "b2_view": null,
+    "block_causes": [
+     null
+    ],
+    "completed_q": [
+     -0.04999999999999999,
+     -0.044845499999999996,
+     -0.0396905,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "effect_guard": {},
+    "mean_q_agrees": true,
+    "policy_target": [
+     0.3653997748649119,
+     0.3323360074698226,
+     0.30226421766526546,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "q_values": [
+     -0.04999999999999999,
+     -0.044845499999999996,
+     -0.0396905,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "reduction_note": null,
+    "refusal": null,
+    "reply_prior": {
+     "operator": "oracle_point_mass",
+     "views": "jit"
+    },
+    "request_id": "r",
+    "root_value": -0.04517078109747674,
+    "root_view_source": null,
+    "status": "COMPLETE"
+   },
+   "M_unavailable": {
+    "b2_view": null,
+    "block_causes": [
+     null
+    ],
+    "refusal": "ORACLE_ACTION_UNAVAILABLE: world 1, {'kind': 'move', 'id': 'rest'}, 0 priced legal matches",
+    "request_id": "r",
+    "root_view_source": null,
+    "status": "REFUSED"
+   },
+   "T": {
+    "action_index": 2,
+    "action_mean_q": 2,
+    "action_policy_target": 0,
+    "b2_view": null,
+    "block_causes": [
+     null
+    ],
+    "completed_q": [
+     -0.011249912781496934,
+     -0.010090149095329721,
+     -0.008930303442602781,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "effect_guard": {},
+    "mean_q_agrees": true,
+    "policy_target": [
+     0.3667679595395963,
+     0.3322504822114069,
+     0.30098155824899686,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "q_values": [
+     -0.011249912781496934,
+     -0.010090149095329721,
+     -0.008930303442602781,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "reduction_note": null,
+    "refusal": null,
+    "reply_prior": {
+     "champion_action_index": 0,
+     "champion_q_values": [
+      0.010074426918160472,
+      0.009035848155003063,
+      0.00799718692406921,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "operator": "br_fp",
+     "views": "jit"
+    },
+    "request_id": "r",
+    "root_value": -0.010166421104167312,
+    "root_view_source": null,
+    "status": "COMPLETE"
+   },
+   "none": {
+    "action_index": 2,
+    "action_mean_q": 2,
+    "action_policy_target": 0,
+    "b2_view": null,
+    "block_causes": [
+     null
+    ],
+    "completed_q": [
+     -0.011249912781496934,
+     -0.010090149095329721,
+     -0.008930303442602781,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "effect_guard": {},
+    "mean_q_agrees": true,
+    "policy_target": [
+     0.3667679595395963,
+     0.3322504822114069,
+     0.30098155824899686,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "q_values": [
+     -0.011249912781496934,
+     -0.010090149095329721,
+     -0.008930303442602781,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "reduction_note": null,
+    "refusal": null,
+    "reply_prior": {
+     "champion_action_index": 0,
+     "champion_q_values": [
+      0.010074426918160472,
+      0.009035848155003063,
+      0.00799718692406921,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "operator": "br_fp",
+     "views": "jit"
+    },
+    "request_id": "r",
+    "root_value": -0.010166421104167312,
+    "root_view_source": null,
+    "status": "COMPLETE"
+   }
+  },
+  "searches": {
+   "both_owners": [
+    {
+     "action_index": 2,
+     "action_mean_q": 2,
+     "action_policy_target": 2,
+     "archive_sha256": "abababababababababababababababababababababababababababababababab",
+     "b2_view": null,
+     "batch_size": 2,
+     "block_causes": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "bucket": 2,
+     "cause": null,
+     "completed_q": [
+      0.44529535514305457,
+      0.4788197858816551,
+      0.5050730581465015,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "constructed_worlds": 8,
+     "effect_guard": {
+      "a": false,
+      "a_moves": [],
+      "any_cell_b": false,
+      "any_cell_reasons": [],
+      "any_cell_tripped": false,
+      "any_cell_turn2": false,
+      "arms": [],
+      "b": false,
+      "b_turn1": false,
+      "b_turn2": false,
+      "c": false,
+      "choice": 2,
+      "conditions": {
+       "opp": {
+        "active": null,
+        "item_knocked": false,
+        "members": {},
+        "party_statused": false,
+        "sleep_clause": false
+       },
+       "own": {
+        "active": "snorlax",
+        "item_knocked": false,
+        "members": {
+         "snorlax": {
+          "fainted": false,
+          "guts": false,
+          "knocked": false,
+          "sleep_source": null,
+          "status": "",
+          "white_herb": false
+         }
+        },
+        "party_statused": false,
+        "sleep_clause": false
+       }
+      },
+      "m_opp": 0.0,
+      "m_own": 0.0,
+      "masses": {
+       "turn1": [],
+       "turn2": []
+      },
+      "notes": [],
+      "own_guarded_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "own_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "reach": {
+       "m_opp": 0.0,
+       "m_own": 0.0,
+       "tiers": {
+        "opp": {
+         "A": 0.0,
+         "C": 0.0
+        },
+        "own": {
+         "A": 0.0,
+         "C": 0.0
+        }
+       },
+       "tripped": false,
+       "unavailable": false
+      },
+      "reasons": [],
+      "rule": "reach",
+      "schema": "pokezero.depthn-effect-guard.v1",
+      "threshold": 0.05,
+      "tier_b_legal": false,
+      "tier_b_moves": [],
+      "tiers": [],
+      "tripped": false,
+      "turn2_available": true,
+      "turn2_cells": {
+       "expanded": 48,
+       "p1_captures": 1,
+       "unlabelled": 0
+      },
+      "union": {
+       "champion": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply_detail": {
+        "ability_reasons": null,
+        "reasons": []
+       },
+       "tripped": false
+      },
+      "union_only": false
+     },
+     "mean_q_agrees": true,
+     "policy_target": [
+      0.2794301129613107,
+      0.2889566419480014,
+      0.431613245090688,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pricer": {
+      "K": 4,
+      "W": 8,
+      "backup": "learner_max",
+      "block_lanes": 81,
+      "blocks_per_call": 4,
+      "buckets": [
+       1,
+       2,
+       4
+      ],
+      "capacities": [
+       4,
+       8,
+       16
+      ],
+      "depth": 2,
+      "engine": "DepthNPricer",
+      "evaluator": [
+       "champion",
+       "abababababababababababababababababababababababababababababababab",
+       "bfloat16"
+      ],
+      "fixed_capacity": true,
+      "k": [
+       9,
+       9
+      ],
+      "k1": [
+       9,
+       9
+      ],
+      "matmul_precision": "highest",
+      "precision": "bfloat16",
+      "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+      "root_operator_impl": "search_hedge.averaging",
+      "selection": "prior",
+      "world_source": "phase-d-protocol-constructor"
+     },
+     "private_reveals": {
+      "applicable": [],
+      "enabled": false,
+      "found": [],
+      "redacted": [],
+      "unmatched": []
+     },
+     "q_values": [
+      0.44529535514305457,
+      0.4788197858816551,
+      0.5050730581465015,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "reduction_note": null,
+     "refusal": null,
+     "reply_prior": {
+      "champion_action_index": 2,
+      "champion_q_values": [
+       0.4453155737829573,
+       0.4788400106371595,
+       0.5051216606908489,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      "operator": "br_fp",
+      "views": "eager"
+     },
+     "request_id": "o1:0",
+     "requested_worlds": 8,
+     "root_class": "other",
+     "root_class_crosscheck": null,
+     "root_class_source": "protocol_facts",
+     "root_classes": [],
+     "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+     "root_operator_impl": "search_hedge.averaging",
+     "root_value": 0.4807833104498841,
+     "root_view_source": "world0",
+     "rung": "DN2W8",
+     "schema": "pokezero.phase-d.shared-gpu-search.v1",
+     "status": "COMPLETE",
+     "tree_commit": "0123456789abcdef0123456789abcdef01234567",
+     "world_refusals": []
+    },
+    {
+     "action_index": 2,
+     "action_mean_q": 2,
+     "action_policy_target": 2,
+     "archive_sha256": "abababababababababababababababababababababababababababababababab",
+     "b2_view": null,
+     "batch_size": 2,
+     "block_causes": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "bucket": 2,
+     "cause": null,
+     "completed_q": [
+      0.505702088568269,
+      0.5280181512819708,
+      0.5503779444113226,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "constructed_worlds": 8,
+     "effect_guard": {
+      "a": false,
+      "a_moves": [],
+      "any_cell_b": false,
+      "any_cell_reasons": [],
+      "any_cell_tripped": false,
+      "any_cell_turn2": false,
+      "arms": [],
+      "b": false,
+      "b_turn1": false,
+      "b_turn2": false,
+      "c": false,
+      "choice": 2,
+      "conditions": {
+       "opp": {
+        "active": null,
+        "item_knocked": false,
+        "members": {},
+        "party_statused": false,
+        "sleep_clause": false
+       },
+       "own": {
+        "active": "snorlax",
+        "item_knocked": false,
+        "members": {
+         "snorlax": {
+          "fainted": false,
+          "guts": false,
+          "knocked": false,
+          "sleep_source": null,
+          "status": "",
+          "white_herb": false
+         }
+        },
+        "party_statused": false,
+        "sleep_clause": false
+       }
+      },
+      "m_opp": 0.0,
+      "m_own": 0.0,
+      "masses": {
+       "turn1": [],
+       "turn2": []
+      },
+      "notes": [],
+      "own_guarded_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "own_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "reach": {
+       "m_opp": 0.0,
+       "m_own": 0.0,
+       "tiers": {
+        "opp": {
+         "A": 0.0,
+         "C": 0.0
+        },
+        "own": {
+         "A": 0.0,
+         "C": 0.0
+        }
+       },
+       "tripped": false,
+       "unavailable": false
+      },
+      "reasons": [],
+      "rule": "reach",
+      "schema": "pokezero.depthn-effect-guard.v1",
+      "threshold": 0.05,
+      "tier_b_legal": false,
+      "tier_b_moves": [],
+      "tiers": [],
+      "tripped": false,
+      "turn2_available": true,
+      "turn2_cells": {
+       "expanded": 48,
+       "p1_captures": 1,
+       "unlabelled": 0
+      },
+      "union": {
+       "champion": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply_detail": {
+        "ability_reasons": null,
+        "reasons": []
+       },
+       "tripped": false
+      },
+      "union_only": false
+     },
+     "mean_q_agrees": true,
+     "policy_target": [
+      0.2821642380224294,
+      0.2885318182577166,
+      0.4293039437198539,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pricer": {
+      "K": 4,
+      "W": 8,
+      "backup": "learner_max",
+      "block_lanes": 81,
+      "blocks_per_call": 4,
+      "buckets": [
+       1,
+       2,
+       4
+      ],
+      "capacities": [
+       4,
+       8,
+       16
+      ],
+      "depth": 2,
+      "engine": "DepthNPricer",
+      "evaluator": [
+       "champion",
+       "abababababababababababababababababababababababababababababababab",
+       "bfloat16"
+      ],
+      "fixed_capacity": true,
+      "k": [
+       9,
+       9
+      ],
+      "k1": [
+       9,
+       9
+      ],
+      "matmul_precision": "highest",
+      "precision": "bfloat16",
+      "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+      "root_operator_impl": "search_hedge.averaging",
+      "selection": "prior",
+      "world_source": "phase-d-protocol-constructor"
+     },
+     "private_reveals": {
+      "applicable": [],
+      "enabled": false,
+      "found": [],
+      "redacted": [],
+      "unmatched": []
+     },
+     "q_values": [
+      0.505702088568269,
+      0.5280181512819708,
+      0.5503779444113226,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "reduction_note": null,
+     "refusal": null,
+     "reply_prior": {
+      "champion_action_index": 2,
+      "champion_q_values": [
+       0.5057192347866751,
+       0.5280596351749637,
+       0.5503951285387753,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      "operator": "br_fp",
+      "views": "eager"
+     },
+     "request_id": "o2:0",
+     "requested_worlds": 8,
+     "root_class": "other",
+     "root_class_crosscheck": null,
+     "root_class_source": "protocol_facts",
+     "root_classes": [],
+     "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+     "root_operator_impl": "search_hedge.averaging",
+     "root_value": 0.5313205038218891,
+     "root_view_source": "world0",
+     "rung": "DN2W8",
+     "schema": "pokezero.phase-d.shared-gpu-search.v1",
+     "status": "COMPLETE",
+     "tree_commit": "0123456789abcdef0123456789abcdef01234567",
+     "world_refusals": []
+    }
+   ],
+   "champion_reply": [
+    {
+     "action_index": 2,
+     "action_mean_q": 2,
+     "action_policy_target": 2,
+     "archive_sha256": "abababababababababababababababababababababababababababababababab",
+     "b2_view": null,
+     "batch_size": 3,
+     "block_causes": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "bucket": 4,
+     "cause": null,
+     "completed_q": [
+      0.44531557378295733,
+      0.4788400106371594,
+      0.5051216606908489,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "constructed_worlds": 8,
+     "effect_guard": {
+      "a": false,
+      "a_moves": [],
+      "any_cell_b": false,
+      "any_cell_reasons": [],
+      "any_cell_tripped": false,
+      "any_cell_turn2": false,
+      "arms": [],
+      "b": false,
+      "b_turn1": false,
+      "b_turn2": false,
+      "c": false,
+      "choice": 2,
+      "conditions": {
+       "opp": {
+        "active": null,
+        "item_knocked": false,
+        "members": {},
+        "party_statused": false,
+        "sleep_clause": false
+       },
+       "own": {
+        "active": "snorlax",
+        "item_knocked": false,
+        "members": {
+         "snorlax": {
+          "fainted": false,
+          "guts": false,
+          "knocked": false,
+          "sleep_source": null,
+          "status": "",
+          "white_herb": false
+         }
+        },
+        "party_statused": false,
+        "sleep_clause": false
+       }
+      },
+      "m_opp": 0.0,
+      "m_own": 0.0,
+      "masses": {
+       "turn1": [],
+       "turn2": []
+      },
+      "notes": [],
+      "own_guarded_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "own_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "reach": {
+       "m_opp": 0.0,
+       "m_own": 0.0,
+       "tiers": {
+        "opp": {
+         "A": 0.0,
+         "C": 0.0
+        },
+        "own": {
+         "A": 0.0,
+         "C": 0.0
+        }
+       },
+       "tripped": false,
+       "unavailable": false
+      },
+      "reasons": [],
+      "rule": "reach",
+      "schema": "pokezero.depthn-effect-guard.v1",
+      "threshold": 0.05,
+      "tier_b_legal": false,
+      "tier_b_moves": [],
+      "tiers": [],
+      "tripped": false,
+      "turn2_available": true,
+      "turn2_cells": {
+       "expanded": 48,
+       "p1_captures": 1,
+       "unlabelled": 0
+      },
+      "union": {
+       "champion": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply_detail": {
+        "ability_reasons": null,
+        "reasons": []
+       },
+       "tripped": false
+      },
+      "union_only": false
+     },
+     "mean_q_agrees": true,
+     "policy_target": [
+      0.2794266891991469,
+      0.2889531032276392,
+      0.4316202075732139,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pricer": {
+      "K": 4,
+      "W": 8,
+      "backup": "learner_max",
+      "block_lanes": 81,
+      "blocks_per_call": 4,
+      "buckets": [
+       1,
+       2,
+       4
+      ],
+      "capacities": [
+       4,
+       8,
+       16
+      ],
+      "depth": 2,
+      "engine": "DepthNPricer",
+      "evaluator": [
+       "champion",
+       "abababababababababababababababababababababababababababababababab",
+       "bfloat16"
+      ],
+      "fixed_capacity": true,
+      "k": [
+       9,
+       9
+      ],
+      "k1": [
+       9,
+       9
+      ],
+      "matmul_precision": "highest",
+      "precision": "bfloat16",
+      "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+      "root_operator_impl": "search_hedge.averaging",
+      "selection": "prior",
+      "world_source": "phase-d-protocol-constructor"
+     },
+     "private_reveals": {
+      "applicable": [],
+      "enabled": false,
+      "found": [],
+      "redacted": [],
+      "unmatched": []
+     },
+     "q_values": [
+      0.4453155737829573,
+      0.4788400106371595,
+      0.5051216606908489,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "reduction_note": null,
+     "refusal": null,
+     "reply_prior": {
+      "champion_action_index": 2,
+      "champion_q_values": [
+       0.4453155737829573,
+       0.4788400106371595,
+       0.5051216606908489,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      "operator": "br_fp",
+      "reply_archive_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "reply_checkpoint_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+      "reply_view": "b",
+      "views": "eager"
+     },
+     "request_id": "r0:0",
+     "requested_worlds": 8,
+     "root_class": "other",
+     "root_class_crosscheck": null,
+     "root_class_source": "protocol_facts",
+     "root_classes": [],
+     "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+     "root_operator_impl": "search_hedge.averaging",
+     "root_value": 0.48081607949126387,
+     "root_view_source": "world0",
+     "rung": "DN2W8",
+     "schema": "pokezero.phase-d.shared-gpu-search.v1",
+     "status": "COMPLETE",
+     "tree_commit": "0123456789abcdef0123456789abcdef01234567",
+     "world_refusals": []
+    },
+    {
+     "action_index": 2,
+     "action_mean_q": 2,
+     "action_policy_target": 2,
+     "archive_sha256": "abababababababababababababababababababababababababababababababab",
+     "b2_view": null,
+     "batch_size": 3,
+     "block_causes": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "bucket": 4,
+     "cause": null,
+     "completed_q": [
+      0.5057192347866751,
+      0.5280596351749637,
+      0.5503951285387753,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "constructed_worlds": 8,
+     "effect_guard": {
+      "a": false,
+      "a_moves": [],
+      "any_cell_b": false,
+      "any_cell_reasons": [],
+      "any_cell_tripped": false,
+      "any_cell_turn2": false,
+      "arms": [],
+      "b": false,
+      "b_turn1": false,
+      "b_turn2": false,
+      "c": false,
+      "choice": 2,
+      "conditions": {
+       "opp": {
+        "active": null,
+        "item_knocked": false,
+        "members": {},
+        "party_statused": false,
+        "sleep_clause": false
+       },
+       "own": {
+        "active": "snorlax",
+        "item_knocked": false,
+        "members": {
+         "snorlax": {
+          "fainted": false,
+          "guts": false,
+          "knocked": false,
+          "sleep_source": null,
+          "status": "",
+          "white_herb": false
+         }
+        },
+        "party_statused": false,
+        "sleep_clause": false
+       }
+      },
+      "m_opp": 0.0,
+      "m_own": 0.0,
+      "masses": {
+       "turn1": [],
+       "turn2": []
+      },
+      "notes": [],
+      "own_guarded_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "own_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "reach": {
+       "m_opp": 0.0,
+       "m_own": 0.0,
+       "tiers": {
+        "opp": {
+         "A": 0.0,
+         "C": 0.0
+        },
+        "own": {
+         "A": 0.0,
+         "C": 0.0
+        }
+       },
+       "tripped": false,
+       "unavailable": false
+      },
+      "reasons": [],
+      "rule": "reach",
+      "schema": "pokezero.depthn-effect-guard.v1",
+      "threshold": 0.05,
+      "tier_b_legal": false,
+      "tier_b_moves": [],
+      "tiers": [],
+      "tripped": false,
+      "turn2_available": true,
+      "turn2_cells": {
+       "expanded": 48,
+       "p1_captures": 1,
+       "unlabelled": 0
+      },
+      "union": {
+       "champion": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply_detail": {
+        "ability_reasons": null,
+        "reasons": []
+       },
+       "tripped": false
+      },
+      "union_only": false
+     },
+     "mean_q_agrees": true,
+     "policy_target": [
+      0.28216225200833517,
+      0.288536809654911,
+      0.4293009383367539,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pricer": {
+      "K": 4,
+      "W": 8,
+      "backup": "learner_max",
+      "block_lanes": 81,
+      "blocks_per_call": 4,
+      "buckets": [
+       1,
+       2,
+       4
+      ],
+      "capacities": [
+       4,
+       8,
+       16
+      ],
+      "depth": 2,
+      "engine": "DepthNPricer",
+      "evaluator": [
+       "champion",
+       "abababababababababababababababababababababababababababababababab",
+       "bfloat16"
+      ],
+      "fixed_capacity": true,
+      "k": [
+       9,
+       9
+      ],
+      "k1": [
+       9,
+       9
+      ],
+      "matmul_precision": "highest",
+      "precision": "bfloat16",
+      "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+      "root_operator_impl": "search_hedge.averaging",
+      "selection": "prior",
+      "world_source": "phase-d-protocol-constructor"
+     },
+     "private_reveals": {
+      "applicable": [],
+      "enabled": false,
+      "found": [],
+      "redacted": [],
+      "unmatched": []
+     },
+     "q_values": [
+      0.5057192347866751,
+      0.5280596351749637,
+      0.5503951285387753,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "reduction_note": null,
+     "refusal": null,
+     "reply_prior": {
+      "champion_action_index": 2,
+      "champion_q_values": [
+       0.5057192347866751,
+       0.5280596351749637,
+       0.5503951285387753,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      "operator": "br_fp",
+      "reply_archive_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "reply_checkpoint_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+      "reply_view": "b",
+      "views": "eager"
+     },
+     "request_id": "r1:0",
+     "requested_worlds": 8,
+     "root_class": "other",
+     "root_class_crosscheck": null,
+     "root_class_source": "protocol_facts",
+     "root_classes": [],
+     "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+     "root_operator_impl": "search_hedge.averaging",
+     "root_value": 0.531344665749935,
+     "root_view_source": "world0",
+     "rung": "DN2W8",
+     "schema": "pokezero.phase-d.shared-gpu-search.v1",
+     "status": "COMPLETE",
+     "tree_commit": "0123456789abcdef0123456789abcdef01234567",
+     "world_refusals": []
+    },
+    {
+     "action_index": 2,
+     "action_mean_q": 2,
+     "action_policy_target": 2,
+     "archive_sha256": "abababababababababababababababababababababababababababababababab",
+     "b2_view": null,
+     "batch_size": 3,
+     "block_causes": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "bucket": 4,
+     "cause": null,
+     "completed_q": [
+      0.5031699127268456,
+      0.525484169103426,
+      0.5478421663608748,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "constructed_worlds": 8,
+     "effect_guard": {
+      "a": false,
+      "a_moves": [],
+      "any_cell_b": false,
+      "any_cell_reasons": [],
+      "any_cell_tripped": false,
+      "any_cell_turn2": false,
+      "arms": [],
+      "b": false,
+      "b_turn1": false,
+      "b_turn2": false,
+      "c": false,
+      "choice": 2,
+      "conditions": {
+       "opp": {
+        "active": null,
+        "item_knocked": false,
+        "members": {},
+        "party_statused": false,
+        "sleep_clause": false
+       },
+       "own": {
+        "active": "snorlax",
+        "item_knocked": false,
+        "members": {
+         "snorlax": {
+          "fainted": false,
+          "guts": false,
+          "knocked": false,
+          "sleep_source": null,
+          "status": "",
+          "white_herb": false
+         }
+        },
+        "party_statused": false,
+        "sleep_clause": false
+       }
+      },
+      "m_opp": 0.0,
+      "m_own": 0.0,
+      "masses": {
+       "turn1": [],
+       "turn2": []
+      },
+      "notes": [],
+      "own_guarded_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "own_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "reach": {
+       "m_opp": 0.0,
+       "m_own": 0.0,
+       "tiers": {
+        "opp": {
+         "A": 0.0,
+         "C": 0.0
+        },
+        "own": {
+         "A": 0.0,
+         "C": 0.0
+        }
+       },
+       "tripped": false,
+       "unavailable": false
+      },
+      "reasons": [],
+      "rule": "reach",
+      "schema": "pokezero.depthn-effect-guard.v1",
+      "threshold": 0.05,
+      "tier_b_legal": false,
+      "tier_b_moves": [],
+      "tiers": [],
+      "tripped": false,
+      "turn2_available": true,
+      "turn2_cells": {
+       "expanded": 48,
+       "p1_captures": 1,
+       "unlabelled": 0
+      },
+      "union": {
+       "champion": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply_detail": {
+        "ability_reasons": null,
+        "reasons": []
+       },
+       "tripped": false
+      },
+      "union_only": false
+     },
+     "mean_q_agrees": true,
+     "policy_target": [
+      0.2821648214334735,
+      0.2885318936482152,
+      0.42930328491831127,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pricer": {
+      "K": 4,
+      "W": 8,
+      "backup": "learner_max",
+      "block_lanes": 81,
+      "blocks_per_call": 4,
+      "buckets": [
+       1,
+       2,
+       4
+      ],
+      "capacities": [
+       4,
+       8,
+       16
+      ],
+      "depth": 2,
+      "engine": "DepthNPricer",
+      "evaluator": [
+       "champion",
+       "abababababababababababababababababababababababababababababababab",
+       "bfloat16"
+      ],
+      "fixed_capacity": true,
+      "k": [
+       9,
+       9
+      ],
+      "k1": [
+       9,
+       9
+      ],
+      "matmul_precision": "highest",
+      "precision": "bfloat16",
+      "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+      "root_operator_impl": "search_hedge.averaging",
+      "selection": "prior",
+      "world_source": "phase-d-protocol-constructor"
+     },
+     "private_reveals": {
+      "applicable": [],
+      "enabled": false,
+      "found": [],
+      "redacted": [],
+      "unmatched": []
+     },
+     "q_values": [
+      0.5031699127268456,
+      0.525484169103426,
+      0.5478421663608748,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "reduction_note": null,
+     "refusal": null,
+     "reply_prior": {
+      "champion_action_index": 2,
+      "champion_q_values": [
+       0.5031699127268456,
+       0.525484169103426,
+       0.5478421663608748,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      "operator": "br_fp",
+      "reply_archive_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "reply_checkpoint_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+      "reply_view": "b",
+      "views": "eager"
+     },
+     "request_id": "r2:0",
+     "requested_worlds": 8,
+     "root_class": "other",
+     "root_class_crosscheck": null,
+     "root_class_source": "protocol_facts",
+     "root_classes": [],
+     "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+     "root_operator_impl": "search_hedge.averaging",
+     "root_value": 0.5287862326043248,
+     "root_view_source": "world0",
+     "rung": "DN2W8",
+     "schema": "pokezero.phase-d.shared-gpu-search.v1",
+     "status": "COMPLETE",
+     "tree_commit": "0123456789abcdef0123456789abcdef01234567",
+     "world_refusals": []
+    }
+   ],
+   "modes": [
+    {
+     "action_index": 2,
+     "action_mean_q": 2,
+     "action_policy_target": 2,
+     "archive_sha256": "abababababababababababababababababababababababababababababababab",
+     "b2_view": null,
+     "batch_size": 4,
+     "block_causes": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "bucket": 2,
+     "cause": null,
+     "completed_q": [
+      0.44531557378295733,
+      0.4788400106371594,
+      0.5051216606908489,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "constructed_worlds": 8,
+     "effect_guard": {
+      "a": false,
+      "a_moves": [],
+      "any_cell_b": false,
+      "any_cell_reasons": [],
+      "any_cell_tripped": false,
+      "any_cell_turn2": false,
+      "arms": [],
+      "b": false,
+      "b_turn1": false,
+      "b_turn2": false,
+      "c": false,
+      "choice": 2,
+      "conditions": {
+       "opp": {
+        "active": null,
+        "item_knocked": false,
+        "members": {},
+        "party_statused": false,
+        "sleep_clause": false
+       },
+       "own": {
+        "active": "snorlax",
+        "item_knocked": false,
+        "members": {
+         "snorlax": {
+          "fainted": false,
+          "guts": false,
+          "knocked": false,
+          "sleep_source": null,
+          "status": "",
+          "white_herb": false
+         }
+        },
+        "party_statused": false,
+        "sleep_clause": false
+       }
+      },
+      "m_opp": 0.0,
+      "m_own": 0.0,
+      "masses": {
+       "turn1": [],
+       "turn2": []
+      },
+      "notes": [],
+      "own_guarded_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "own_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "reach": {
+       "m_opp": 0.0,
+       "m_own": 0.0,
+       "tiers": {
+        "opp": {
+         "A": 0.0,
+         "C": 0.0
+        },
+        "own": {
+         "A": 0.0,
+         "C": 0.0
+        }
+       },
+       "tripped": false,
+       "unavailable": false
+      },
+      "reasons": [],
+      "rule": "reach",
+      "schema": "pokezero.depthn-effect-guard.v1",
+      "threshold": 0.05,
+      "tier_b_legal": false,
+      "tier_b_moves": [],
+      "tiers": [],
+      "tripped": false,
+      "turn2_available": true,
+      "turn2_cells": {
+       "expanded": 48,
+       "p1_captures": 1,
+       "unlabelled": 0
+      }
+     },
+     "mean_q_agrees": true,
+     "policy_target": [
+      0.2794266891991469,
+      0.2889531032276392,
+      0.4316202075732139,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pricer": {
+      "K": 4,
+      "W": 8,
+      "backup": "learner_max",
+      "block_lanes": 81,
+      "blocks_per_call": 4,
+      "buckets": [
+       1,
+       2,
+       4
+      ],
+      "capacities": [
+       4,
+       8,
+       16
+      ],
+      "depth": 2,
+      "engine": "DepthNPricer",
+      "evaluator": [
+       "champion",
+       "abababababababababababababababababababababababababababababababab",
+       "bfloat16"
+      ],
+      "fixed_capacity": true,
+      "k": [
+       9,
+       9
+      ],
+      "k1": [
+       9,
+       9
+      ],
+      "matmul_precision": "highest",
+      "precision": "bfloat16",
+      "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+      "root_operator_impl": "search_hedge.averaging",
+      "selection": "prior",
+      "world_source": "phase-d-protocol-constructor"
+     },
+     "private_reveals": {
+      "applicable": [],
+      "enabled": false,
+      "found": [],
+      "redacted": [],
+      "unmatched": []
+     },
+     "q_values": [
+      0.4453155737829573,
+      0.4788400106371595,
+      0.5051216606908489,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "reduction_note": null,
+     "refusal": null,
+     "reply_model": "O",
+     "reply_prior": null,
+     "request_id": "x0:0",
+     "requested_worlds": 8,
+     "root_class": "other",
+     "root_class_crosscheck": null,
+     "root_class_source": "protocol_facts",
+     "root_classes": [],
+     "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+     "root_operator_impl": "search_hedge.averaging",
+     "root_value": 0.48081607949126387,
+     "root_view_source": "world0",
+     "rung": "DN2W8",
+     "schema": "pokezero.phase-d.shared-gpu-search.v1",
+     "search_depth": 2,
+     "status": "COMPLETE",
+     "tree_commit": "0123456789abcdef0123456789abcdef01234567",
+     "world_refusals": []
+    },
+    {
+     "action_index": 2,
+     "action_mean_q": 2,
+     "action_policy_target": 2,
+     "archive_sha256": "abababababababababababababababababababababababababababababababab",
+     "b2_view": null,
+     "batch_size": 4,
+     "block_causes": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "bucket": 2,
+     "cause": null,
+     "completed_q": [
+      0.27146911623034,
+      0.30271911623034,
+      0.33396911623034,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "constructed_worlds": 8,
+     "effect_guard": {
+      "a": false,
+      "a_moves": [],
+      "any_cell_b": false,
+      "any_cell_reasons": [],
+      "any_cell_tripped": false,
+      "any_cell_turn2": false,
+      "arms": [],
+      "b": false,
+      "b_turn1": false,
+      "b_turn2": false,
+      "c": false,
+      "choice": 2,
+      "conditions": {
+       "opp": {
+        "active": null,
+        "item_knocked": false,
+        "members": {},
+        "party_statused": false,
+        "sleep_clause": false
+       },
+       "own": {
+        "active": "snorlax",
+        "item_knocked": false,
+        "members": {
+         "snorlax": {
+          "fainted": false,
+          "guts": false,
+          "knocked": false,
+          "sleep_source": null,
+          "status": "",
+          "white_herb": false
+         }
+        },
+        "party_statused": false,
+        "sleep_clause": false
+       }
+      },
+      "m_opp": 0.0,
+      "m_own": 0.0,
+      "masses": {
+       "turn1": [],
+       "turn2": []
+      },
+      "notes": [],
+      "own_guarded_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "own_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "reach": {
+       "m_opp": 0.0,
+       "m_own": 0.0,
+       "tiers": {
+        "opp": {
+         "A": 0.0,
+         "C": 0.0
+        },
+        "own": {
+         "A": 0.0,
+         "C": 0.0
+        }
+       },
+       "tripped": false,
+       "unavailable": false
+      },
+      "reasons": [],
+      "rule": "reach",
+      "schema": "pokezero.depthn-effect-guard.v1",
+      "threshold": 0.05,
+      "tier_b_legal": false,
+      "tier_b_moves": [],
+      "tiers": [],
+      "tripped": false,
+      "turn2_available": true,
+      "turn2_cells": {
+       "expanded": 48,
+       "p1_captures": 1,
+       "unlabelled": 0
+      },
+      "union": {
+       "champion": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply_detail": {
+        "ability_reasons": null,
+        "reasons": []
+       },
+       "tripped": false
+      },
+      "union_only": false
+     },
+     "mean_q_agrees": true,
+     "policy_target": [
+      0.2792848526723749,
+      0.28815030555908094,
+      0.43256484176854426,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pricer": {
+      "K": 4,
+      "W": 8,
+      "backup": "learner_max",
+      "block_lanes": 81,
+      "blocks_per_call": 4,
+      "buckets": [
+       1,
+       2,
+       4
+      ],
+      "capacities": [
+       4,
+       8,
+       16
+      ],
+      "depth": 1,
+      "engine": "DepthNPricer",
+      "evaluator": [
+       "champion",
+       "abababababababababababababababababababababababababababababababab",
+       "bfloat16"
+      ],
+      "fixed_capacity": true,
+      "k": [
+       9,
+       9
+      ],
+      "k1": [
+       9,
+       9
+      ],
+      "matmul_precision": "highest",
+      "precision": "bfloat16",
+      "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+      "root_operator_impl": "search_hedge.averaging",
+      "selection": "prior",
+      "world_source": "phase-d-protocol-constructor"
+     },
+     "private_reveals": {
+      "applicable": [],
+      "enabled": false,
+      "found": [],
+      "redacted": [],
+      "unmatched": []
+     },
+     "q_values": [
+      0.27146911623034,
+      0.30271911623034,
+      0.33396911623034,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "reduction_note": null,
+     "refusal": null,
+     "reply_model": "H",
+     "reply_prior": {
+      "champion_action_index": 2,
+      "champion_q_values": [
+       0.27149963376965996,
+       0.30274963376965996,
+       0.3339996337696599,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      "operator": "br_fp",
+      "reply_archive_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "reply_checkpoint_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+      "reply_view": "b",
+      "views": "eager"
+     },
+     "request_id": "x1:0",
+     "requested_worlds": 8,
+     "root_class": "other",
+     "root_class_crosscheck": null,
+     "root_class_source": "protocol_facts",
+     "root_classes": [],
+     "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+     "root_operator_impl": "search_hedge.averaging",
+     "root_value": 0.3075091158895953,
+     "root_view_source": "world0",
+     "rung": "DN2W8",
+     "schema": "pokezero.phase-d.shared-gpu-search.v1",
+     "search_depth": 1,
+     "status": "COMPLETE",
+     "tree_commit": "0123456789abcdef0123456789abcdef01234567",
+     "world_refusals": []
+    },
+    {
+     "action_index": 2,
+     "action_mean_q": 2,
+     "action_policy_target": 2,
+     "archive_sha256": "abababababababababababababababababababababababababababababababab",
+     "b2_view": null,
+     "batch_size": 4,
+     "block_causes": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "bucket": 2,
+     "cause": null,
+     "completed_q": [
+      0.5031284496309893,
+      0.5254670056525992,
+      0.5478006653353354,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "constructed_worlds": 8,
+     "effect_guard": {
+      "a": false,
+      "a_moves": [],
+      "any_cell_b": false,
+      "any_cell_reasons": [],
+      "any_cell_tripped": false,
+      "any_cell_turn2": false,
+      "arms": [],
+      "b": false,
+      "b_turn1": false,
+      "b_turn2": false,
+      "c": false,
+      "choice": 2,
+      "conditions": {
+       "opp": {
+        "active": null,
+        "item_knocked": false,
+        "members": {},
+        "party_statused": false,
+        "sleep_clause": false
+       },
+       "own": {
+        "active": "snorlax",
+        "item_knocked": false,
+        "members": {
+         "snorlax": {
+          "fainted": false,
+          "guts": false,
+          "knocked": false,
+          "sleep_source": null,
+          "status": "",
+          "white_herb": false
+         }
+        },
+        "party_statused": false,
+        "sleep_clause": false
+       }
+      },
+      "m_opp": 0.0,
+      "m_own": 0.0,
+      "masses": {
+       "turn1": [],
+       "turn2": []
+      },
+      "notes": [],
+      "own_guarded_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "own_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "reach": {
+       "m_opp": 0.0,
+       "m_own": 0.0,
+       "tiers": {
+        "opp": {
+         "A": 0.0,
+         "C": 0.0
+        },
+        "own": {
+         "A": 0.0,
+         "C": 0.0
+        }
+       },
+       "tripped": false,
+       "unavailable": false
+      },
+      "reasons": [],
+      "rule": "reach",
+      "schema": "pokezero.depthn-effect-guard.v1",
+      "threshold": 0.05,
+      "tier_b_legal": false,
+      "tier_b_moves": [],
+      "tiers": [],
+      "tripped": false,
+      "turn2_available": true,
+      "turn2_cells": {
+       "expanded": 48,
+       "p1_captures": 1,
+       "unlabelled": 0
+      },
+      "union": {
+       "champion": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply_detail": {
+        "ability_reasons": null,
+        "reasons": []
+       },
+       "tripped": false
+      },
+      "union_only": false
+     },
+     "mean_q_agrees": true,
+     "policy_target": [
+      0.2821628476974567,
+      0.28853688663342136,
+      0.42930026566912194,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pricer": {
+      "K": 4,
+      "W": 8,
+      "backup": "learner_max",
+      "block_lanes": 81,
+      "blocks_per_call": 4,
+      "buckets": [
+       1,
+       2,
+       4
+      ],
+      "capacities": [
+       4,
+       8,
+       16
+      ],
+      "depth": 2,
+      "engine": "DepthNPricer",
+      "evaluator": [
+       "champion",
+       "abababababababababababababababababababababababababababababababab",
+       "bfloat16"
+      ],
+      "fixed_capacity": true,
+      "k": [
+       9,
+       9
+      ],
+      "k1": [
+       9,
+       9
+      ],
+      "matmul_precision": "highest",
+      "precision": "bfloat16",
+      "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+      "root_operator_impl": "search_hedge.averaging",
+      "selection": "prior",
+      "world_source": "phase-d-protocol-constructor"
+     },
+     "private_reveals": {
+      "applicable": [],
+      "enabled": false,
+      "found": [],
+      "redacted": [],
+      "unmatched": []
+     },
+     "q_values": [
+      0.5031284496309893,
+      0.5254670056525992,
+      0.5478006653353354,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "reduction_note": null,
+     "refusal": null,
+     "reply_model": "H",
+     "reply_prior": {
+      "champion_action_index": 2,
+      "champion_q_values": [
+       0.5031699127268456,
+       0.525484169103426,
+       0.5478421663608748,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      "operator": "br_fp",
+      "reply_archive_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "reply_checkpoint_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+      "reply_view": "b",
+      "views": "eager"
+     },
+     "request_id": "x2:0",
+     "requested_worlds": 8,
+     "root_class": "other",
+     "root_class_crosscheck": null,
+     "root_class_source": "protocol_facts",
+     "root_classes": [],
+     "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+     "root_operator_impl": "search_hedge.averaging",
+     "root_value": 0.528751741107255,
+     "root_view_source": "world0",
+     "rung": "DN2W8",
+     "schema": "pokezero.phase-d.shared-gpu-search.v1",
+     "search_depth": 2,
+     "status": "COMPLETE",
+     "tree_commit": "0123456789abcdef0123456789abcdef01234567",
+     "world_refusals": []
+    },
+    {
+     "action_index": 2,
+     "action_mean_q": 2,
+     "action_policy_target": 2,
+     "archive_sha256": "abababababababababababababababababababababababababababababababab",
+     "b2_view": null,
+     "batch_size": 4,
+     "block_causes": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "bucket": 2,
+     "cause": null,
+     "completed_q": [
+      0.26564025876965996,
+      0.2968902587696599,
+      0.32814025876965996,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "constructed_worlds": 8,
+     "effect_guard": {
+      "a": false,
+      "a_moves": [],
+      "any_cell_b": false,
+      "any_cell_reasons": [],
+      "any_cell_tripped": false,
+      "any_cell_turn2": false,
+      "arms": [],
+      "b": false,
+      "b_turn1": false,
+      "b_turn2": false,
+      "c": false,
+      "choice": 2,
+      "conditions": {
+       "opp": {
+        "active": null,
+        "item_knocked": false,
+        "members": {},
+        "party_statused": false,
+        "sleep_clause": false
+       },
+       "own": {
+        "active": "snorlax",
+        "item_knocked": false,
+        "members": {
+         "snorlax": {
+          "fainted": false,
+          "guts": false,
+          "knocked": false,
+          "sleep_source": null,
+          "status": "",
+          "white_herb": false
+         }
+        },
+        "party_statused": false,
+        "sleep_clause": false
+       }
+      },
+      "m_opp": 0.0,
+      "m_own": 0.0,
+      "masses": {
+       "turn1": [],
+       "turn2": []
+      },
+      "notes": [],
+      "own_guarded_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "own_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "reach": {
+       "m_opp": 0.0,
+       "m_own": 0.0,
+       "tiers": {
+        "opp": {
+         "A": 0.0,
+         "C": 0.0
+        },
+        "own": {
+         "A": 0.0,
+         "C": 0.0
+        }
+       },
+       "tripped": false,
+       "unavailable": false
+      },
+      "reasons": [],
+      "rule": "reach",
+      "schema": "pokezero.depthn-effect-guard.v1",
+      "threshold": 0.05,
+      "tier_b_legal": false,
+      "tier_b_moves": [],
+      "tiers": [],
+      "tripped": false,
+      "turn2_available": true,
+      "turn2_cells": {
+       "expanded": 48,
+       "p1_captures": 1,
+       "unlabelled": 0
+      }
+     },
+     "mean_q_agrees": true,
+     "policy_target": [
+      0.2792848526723749,
+      0.2881503055590809,
+      0.43256484176854426,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pricer": {
+      "K": 4,
+      "W": 8,
+      "backup": "learner_max",
+      "block_lanes": 81,
+      "blocks_per_call": 4,
+      "buckets": [
+       1,
+       2,
+       4
+      ],
+      "capacities": [
+       4,
+       8,
+       16
+      ],
+      "depth": 1,
+      "engine": "DepthNPricer",
+      "evaluator": [
+       "champion",
+       "abababababababababababababababababababababababababababababababab",
+       "bfloat16"
+      ],
+      "fixed_capacity": true,
+      "k": [
+       9,
+       9
+      ],
+      "k1": [
+       9,
+       9
+      ],
+      "matmul_precision": "highest",
+      "precision": "bfloat16",
+      "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+      "root_operator_impl": "search_hedge.averaging",
+      "selection": "prior",
+      "world_source": "phase-d-protocol-constructor"
+     },
+     "private_reveals": {
+      "applicable": [],
+      "enabled": false,
+      "found": [],
+      "redacted": [],
+      "unmatched": []
+     },
+     "q_values": [
+      0.26564025876965996,
+      0.2968902587696599,
+      0.32814025876965996,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "reduction_note": null,
+     "refusal": null,
+     "reply_model": "O",
+     "reply_prior": null,
+     "request_id": "x3:0",
+     "requested_worlds": 8,
+     "root_class": "other",
+     "root_class_crosscheck": null,
+     "root_class_source": "protocol_facts",
+     "root_classes": [],
+     "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+     "root_operator_impl": "search_hedge.averaging",
+     "root_value": 0.30168025842891527,
+     "root_view_source": "world0",
+     "rung": "DN2W8",
+     "schema": "pokezero.phase-d.shared-gpu-search.v1",
+     "search_depth": 1,
+     "status": "COMPLETE",
+     "tree_commit": "0123456789abcdef0123456789abcdef01234567",
+     "world_refusals": []
+    }
+   ],
+   "negated_gate_jit": [
+    {
+     "action_index": 2,
+     "action_mean_q": 2,
+     "action_policy_target": 2,
+     "archive_sha256": "abababababababababababababababababababababababababababababababab",
+     "b2_view": null,
+     "batch_size": 4,
+     "block_causes": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "bucket": 4,
+     "cause": null,
+     "completed_q": [
+      0.44529535514305457,
+      0.4788197858816551,
+      0.5050730581465015,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "constructed_worlds": 8,
+     "effect_guard": {
+      "a": false,
+      "a_moves": [],
+      "any_cell_b": false,
+      "any_cell_reasons": [],
+      "any_cell_tripped": false,
+      "any_cell_turn2": false,
+      "arms": [],
+      "b": false,
+      "b_turn1": false,
+      "b_turn2": false,
+      "c": false,
+      "choice": 2,
+      "conditions": {
+       "opp": {
+        "active": null,
+        "item_knocked": false,
+        "members": {},
+        "party_statused": false,
+        "sleep_clause": false
+       },
+       "own": {
+        "active": "snorlax",
+        "item_knocked": false,
+        "members": {
+         "snorlax": {
+          "fainted": false,
+          "guts": false,
+          "knocked": false,
+          "sleep_source": null,
+          "status": "",
+          "white_herb": false
+         }
+        },
+        "party_statused": false,
+        "sleep_clause": false
+       }
+      },
+      "m_opp": 0.0,
+      "m_own": 0.0,
+      "masses": {
+       "turn1": [],
+       "turn2": []
+      },
+      "notes": [],
+      "own_guarded_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "own_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "reach": {
+       "m_opp": 0.0,
+       "m_own": 0.0,
+       "tiers": {
+        "opp": {
+         "A": 0.0,
+         "C": 0.0
+        },
+        "own": {
+         "A": 0.0,
+         "C": 0.0
+        }
+       },
+       "tripped": false,
+       "unavailable": false
+      },
+      "reasons": [],
+      "rule": "reach",
+      "schema": "pokezero.depthn-effect-guard.v1",
+      "threshold": 0.05,
+      "tier_b_legal": false,
+      "tier_b_moves": [],
+      "tiers": [],
+      "tripped": false,
+      "turn2_available": true,
+      "turn2_cells": {
+       "expanded": 48,
+       "p1_captures": 1,
+       "unlabelled": 0
+      },
+      "union": {
+       "champion": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply_detail": {
+        "ability_reasons": null,
+        "reasons": []
+       },
+       "tripped": false
+      },
+      "union_only": false
+     },
+     "mean_q_agrees": true,
+     "noise_gate": {
+      "candidate": 2,
+      "greedy": 2,
+      "mean_gap": null,
+      "passed": true,
+      "stderr": null
+     },
+     "policy_target": [
+      0.2794301129613107,
+      0.2889566419480014,
+      0.431613245090688,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pricer": {
+      "K": 4,
+      "W": 8,
+      "backup": "learner_max",
+      "block_lanes": 81,
+      "blocks_per_call": 4,
+      "buckets": [
+       1,
+       2,
+       4
+      ],
+      "capacities": [
+       4,
+       8,
+       16
+      ],
+      "depth": 2,
+      "engine": "DepthNPricer",
+      "evaluator": [
+       "champion",
+       "abababababababababababababababababababababababababababababababab",
+       "bfloat16"
+      ],
+      "fixed_capacity": true,
+      "k": [
+       9,
+       9
+      ],
+      "k1": [
+       9,
+       9
+      ],
+      "matmul_precision": "highest",
+      "precision": "bfloat16",
+      "root_operator": "NOISE_GATED_K2",
+      "root_operator_impl": "search_hedge.averaging",
+      "selection": "prior",
+      "world_source": "phase-d-protocol-constructor"
+     },
+     "private_reveals": {
+      "applicable": [],
+      "enabled": false,
+      "found": [],
+      "redacted": [],
+      "unmatched": []
+     },
+     "q_values": [
+      0.44529535514305457,
+      0.4788197858816551,
+      0.5050730581465015,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "reduction_note": null,
+     "refusal": null,
+     "reply_prior": {
+      "champion_action_index": 2,
+      "champion_q_values": [
+       0.4453155737829573,
+       0.4788400106371595,
+       0.5051216606908489,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      "operator": "br_fp",
+      "views": "jit"
+     },
+     "request_id": "r0:0",
+     "requested_worlds": 8,
+     "root_class": "other",
+     "root_class_crosscheck": null,
+     "root_class_source": "protocol_facts",
+     "root_classes": [],
+     "root_operator": "NOISE_GATED_K2",
+     "root_operator_impl": "search_hedge.averaging",
+     "root_value": 0.4807833104498841,
+     "root_view_source": "world0",
+     "rung": "DN2W8",
+     "schema": "pokezero.phase-d.shared-gpu-search.v1",
+     "status": "COMPLETE",
+     "tree_commit": "0123456789abcdef0123456789abcdef01234567",
+     "world_refusals": []
+    },
+    {
+     "action_index": 2,
+     "action_mean_q": 2,
+     "action_policy_target": 2,
+     "archive_sha256": "abababababababababababababababababababababababababababababababab",
+     "b2_view": null,
+     "batch_size": 4,
+     "block_causes": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "bucket": 4,
+     "cause": null,
+     "completed_q": [
+      0.505702088568269,
+      0.5280181512819708,
+      0.5503779444113226,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "constructed_worlds": 8,
+     "effect_guard": {
+      "a": false,
+      "a_moves": [],
+      "any_cell_b": false,
+      "any_cell_reasons": [],
+      "any_cell_tripped": false,
+      "any_cell_turn2": false,
+      "arms": [],
+      "b": false,
+      "b_turn1": false,
+      "b_turn2": false,
+      "c": false,
+      "choice": 2,
+      "conditions": {
+       "opp": {
+        "active": null,
+        "item_knocked": false,
+        "members": {},
+        "party_statused": false,
+        "sleep_clause": false
+       },
+       "own": {
+        "active": "snorlax",
+        "item_knocked": false,
+        "members": {
+         "snorlax": {
+          "fainted": false,
+          "guts": false,
+          "knocked": false,
+          "sleep_source": null,
+          "status": "",
+          "white_herb": false
+         }
+        },
+        "party_statused": false,
+        "sleep_clause": false
+       }
+      },
+      "m_opp": 0.0,
+      "m_own": 0.0,
+      "masses": {
+       "turn1": [],
+       "turn2": []
+      },
+      "notes": [],
+      "own_guarded_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "own_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "reach": {
+       "m_opp": 0.0,
+       "m_own": 0.0,
+       "tiers": {
+        "opp": {
+         "A": 0.0,
+         "C": 0.0
+        },
+        "own": {
+         "A": 0.0,
+         "C": 0.0
+        }
+       },
+       "tripped": false,
+       "unavailable": false
+      },
+      "reasons": [],
+      "rule": "reach",
+      "schema": "pokezero.depthn-effect-guard.v1",
+      "threshold": 0.05,
+      "tier_b_legal": false,
+      "tier_b_moves": [],
+      "tiers": [],
+      "tripped": false,
+      "turn2_available": true,
+      "turn2_cells": {
+       "expanded": 48,
+       "p1_captures": 1,
+       "unlabelled": 0
+      },
+      "union": {
+       "champion": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply_detail": {
+        "ability_reasons": null,
+        "reasons": []
+       },
+       "tripped": false
+      },
+      "union_only": false
+     },
+     "mean_q_agrees": true,
+     "noise_gate": {
+      "candidate": 2,
+      "greedy": 2,
+      "mean_gap": null,
+      "passed": true,
+      "stderr": null
+     },
+     "policy_target": [
+      0.2821642380224294,
+      0.2885318182577166,
+      0.4293039437198539,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pricer": {
+      "K": 4,
+      "W": 8,
+      "backup": "learner_max",
+      "block_lanes": 81,
+      "blocks_per_call": 4,
+      "buckets": [
+       1,
+       2,
+       4
+      ],
+      "capacities": [
+       4,
+       8,
+       16
+      ],
+      "depth": 2,
+      "engine": "DepthNPricer",
+      "evaluator": [
+       "champion",
+       "abababababababababababababababababababababababababababababababab",
+       "bfloat16"
+      ],
+      "fixed_capacity": true,
+      "k": [
+       9,
+       9
+      ],
+      "k1": [
+       9,
+       9
+      ],
+      "matmul_precision": "highest",
+      "precision": "bfloat16",
+      "root_operator": "NOISE_GATED_K2",
+      "root_operator_impl": "search_hedge.averaging",
+      "selection": "prior",
+      "world_source": "phase-d-protocol-constructor"
+     },
+     "private_reveals": {
+      "applicable": [],
+      "enabled": false,
+      "found": [],
+      "redacted": [],
+      "unmatched": []
+     },
+     "q_values": [
+      0.505702088568269,
+      0.5280181512819708,
+      0.5503779444113226,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "reduction_note": null,
+     "refusal": null,
+     "reply_prior": {
+      "champion_action_index": 2,
+      "champion_q_values": [
+       0.5057192347866751,
+       0.5280596351749637,
+       0.5503951285387753,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      "operator": "br_fp",
+      "views": "jit"
+     },
+     "request_id": "r1:0",
+     "requested_worlds": 8,
+     "root_class": "other",
+     "root_class_crosscheck": null,
+     "root_class_source": "protocol_facts",
+     "root_classes": [],
+     "root_operator": "NOISE_GATED_K2",
+     "root_operator_impl": "search_hedge.averaging",
+     "root_value": 0.5313205038218891,
+     "root_view_source": "world0",
+     "rung": "DN2W8",
+     "schema": "pokezero.phase-d.shared-gpu-search.v1",
+     "status": "COMPLETE",
+     "tree_commit": "0123456789abcdef0123456789abcdef01234567",
+     "world_refusals": []
+    },
+    {
+     "action_index": 2,
+     "action_mean_q": 2,
+     "action_policy_target": 2,
+     "archive_sha256": "abababababababababababababababababababababababababababababababab",
+     "b2_view": null,
+     "batch_size": 4,
+     "block_causes": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "bucket": 4,
+     "cause": null,
+     "completed_q": [
+      0.5031284496309893,
+      0.5254670056525992,
+      0.5478006653353354,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "constructed_worlds": 8,
+     "effect_guard": {
+      "a": false,
+      "a_moves": [],
+      "any_cell_b": false,
+      "any_cell_reasons": [],
+      "any_cell_tripped": false,
+      "any_cell_turn2": false,
+      "arms": [],
+      "b": false,
+      "b_turn1": false,
+      "b_turn2": false,
+      "c": false,
+      "choice": 2,
+      "conditions": {
+       "opp": {
+        "active": null,
+        "item_knocked": false,
+        "members": {},
+        "party_statused": false,
+        "sleep_clause": false
+       },
+       "own": {
+        "active": "snorlax",
+        "item_knocked": false,
+        "members": {
+         "snorlax": {
+          "fainted": false,
+          "guts": false,
+          "knocked": false,
+          "sleep_source": null,
+          "status": "",
+          "white_herb": false
+         }
+        },
+        "party_statused": false,
+        "sleep_clause": false
+       }
+      },
+      "m_opp": 0.0,
+      "m_own": 0.0,
+      "masses": {
+       "turn1": [],
+       "turn2": []
+      },
+      "notes": [],
+      "own_guarded_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "own_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "reach": {
+       "m_opp": 0.0,
+       "m_own": 0.0,
+       "tiers": {
+        "opp": {
+         "A": 0.0,
+         "C": 0.0
+        },
+        "own": {
+         "A": 0.0,
+         "C": 0.0
+        }
+       },
+       "tripped": false,
+       "unavailable": false
+      },
+      "reasons": [],
+      "rule": "reach",
+      "schema": "pokezero.depthn-effect-guard.v1",
+      "threshold": 0.05,
+      "tier_b_legal": false,
+      "tier_b_moves": [],
+      "tiers": [],
+      "tripped": false,
+      "turn2_available": true,
+      "turn2_cells": {
+       "expanded": 48,
+       "p1_captures": 1,
+       "unlabelled": 0
+      },
+      "union": {
+       "champion": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply_detail": {
+        "ability_reasons": null,
+        "reasons": []
+       },
+       "tripped": false
+      },
+      "union_only": false
+     },
+     "mean_q_agrees": true,
+     "noise_gate": {
+      "candidate": 2,
+      "greedy": 2,
+      "mean_gap": null,
+      "passed": true,
+      "stderr": null
+     },
+     "policy_target": [
+      0.2821628476974567,
+      0.28853688663342136,
+      0.42930026566912194,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pricer": {
+      "K": 4,
+      "W": 8,
+      "backup": "learner_max",
+      "block_lanes": 81,
+      "blocks_per_call": 4,
+      "buckets": [
+       1,
+       2,
+       4
+      ],
+      "capacities": [
+       4,
+       8,
+       16
+      ],
+      "depth": 2,
+      "engine": "DepthNPricer",
+      "evaluator": [
+       "champion",
+       "abababababababababababababababababababababababababababababababab",
+       "bfloat16"
+      ],
+      "fixed_capacity": true,
+      "k": [
+       9,
+       9
+      ],
+      "k1": [
+       9,
+       9
+      ],
+      "matmul_precision": "highest",
+      "precision": "bfloat16",
+      "root_operator": "NOISE_GATED_K2",
+      "root_operator_impl": "search_hedge.averaging",
+      "selection": "prior",
+      "world_source": "phase-d-protocol-constructor"
+     },
+     "private_reveals": {
+      "applicable": [],
+      "enabled": false,
+      "found": [],
+      "redacted": [],
+      "unmatched": []
+     },
+     "q_values": [
+      0.5031284496309893,
+      0.5254670056525992,
+      0.5478006653353354,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "reduction_note": null,
+     "refusal": null,
+     "reply_prior": {
+      "champion_action_index": 2,
+      "champion_q_values": [
+       0.5031699127268456,
+       0.525484169103426,
+       0.5478421663608748,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      "operator": "br_fp",
+      "views": "jit"
+     },
+     "request_id": "r2:0",
+     "requested_worlds": 8,
+     "root_class": "other",
+     "root_class_crosscheck": null,
+     "root_class_source": "protocol_facts",
+     "root_classes": [],
+     "root_operator": "NOISE_GATED_K2",
+     "root_operator_impl": "search_hedge.averaging",
+     "root_value": 0.528751741107255,
+     "root_view_source": "world0",
+     "rung": "DN2W8",
+     "schema": "pokezero.phase-d.shared-gpu-search.v1",
+     "status": "COMPLETE",
+     "tree_commit": "0123456789abcdef0123456789abcdef01234567",
+     "world_refusals": []
+    },
+    {
+     "action_index": 2,
+     "action_mean_q": 2,
+     "action_policy_target": 2,
+     "archive_sha256": "abababababababababababababababababababababababababababababababab",
+     "b2_view": null,
+     "batch_size": 4,
+     "block_causes": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "bucket": 4,
+     "cause": null,
+     "completed_q": [
+      0.48104805090520697,
+      0.5033604620892327,
+      0.5257166245202696,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "constructed_worlds": 8,
+     "effect_guard": {
+      "a": false,
+      "a_moves": [],
+      "any_cell_b": false,
+      "any_cell_reasons": [],
+      "any_cell_tripped": false,
+      "any_cell_turn2": false,
+      "arms": [],
+      "b": false,
+      "b_turn1": false,
+      "b_turn2": false,
+      "c": false,
+      "choice": 2,
+      "conditions": {
+       "opp": {
+        "active": null,
+        "item_knocked": false,
+        "members": {},
+        "party_statused": false,
+        "sleep_clause": false
+       },
+       "own": {
+        "active": "snorlax",
+        "item_knocked": false,
+        "members": {
+         "snorlax": {
+          "fainted": false,
+          "guts": false,
+          "knocked": false,
+          "sleep_source": null,
+          "status": "",
+          "white_herb": false
+         }
+        },
+        "party_statused": false,
+        "sleep_clause": false
+       }
+      },
+      "m_opp": 0.0,
+      "m_own": 0.0,
+      "masses": {
+       "turn1": [],
+       "turn2": []
+      },
+      "notes": [],
+      "own_guarded_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "own_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "reach": {
+       "m_opp": 0.0,
+       "m_own": 0.0,
+       "tiers": {
+        "opp": {
+         "A": 0.0,
+         "C": 0.0
+        },
+        "own": {
+         "A": 0.0,
+         "C": 0.0
+        }
+       },
+       "tripped": false,
+       "unavailable": false
+      },
+      "reasons": [],
+      "rule": "reach",
+      "schema": "pokezero.depthn-effect-guard.v1",
+      "threshold": 0.05,
+      "tier_b_legal": false,
+      "tier_b_moves": [],
+      "tiers": [],
+      "tripped": false,
+      "turn2_available": true,
+      "turn2_cells": {
+       "expanded": 48,
+       "p1_captures": 1,
+       "unlabelled": 0
+      },
+      "union": {
+       "champion": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply_detail": {
+        "ability_reasons": null,
+        "reasons": []
+       },
+       "tripped": false
+      },
+      "union_only": false
+     },
+     "mean_q_agrees": true,
+     "noise_gate": {
+      "candidate": 2,
+      "greedy": 2,
+      "mean_gap": null,
+      "passed": true,
+      "stderr": null
+     },
+     "policy_target": [
+      0.28216541743391566,
+      0.2885319706999207,
+      0.42930261186616375,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pricer": {
+      "K": 4,
+      "W": 8,
+      "backup": "learner_max",
+      "block_lanes": 81,
+      "blocks_per_call": 4,
+      "buckets": [
+       1,
+       2,
+       4
+      ],
+      "capacities": [
+       4,
+       8,
+       16
+      ],
+      "depth": 2,
+      "engine": "DepthNPricer",
+      "evaluator": [
+       "champion",
+       "abababababababababababababababababababababababababababababababab",
+       "bfloat16"
+      ],
+      "fixed_capacity": true,
+      "k": [
+       9,
+       9
+      ],
+      "k1": [
+       9,
+       9
+      ],
+      "matmul_precision": "highest",
+      "precision": "bfloat16",
+      "root_operator": "NOISE_GATED_K2",
+      "root_operator_impl": "search_hedge.averaging",
+      "selection": "prior",
+      "world_source": "phase-d-protocol-constructor"
+     },
+     "private_reveals": {
+      "applicable": [],
+      "enabled": false,
+      "found": [],
+      "redacted": [],
+      "unmatched": []
+     },
+     "q_values": [
+      0.481048050905207,
+      0.5033604620892327,
+      0.5257166245202696,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "reduction_note": null,
+     "refusal": null,
+     "reply_prior": {
+      "champion_action_index": 2,
+      "champion_q_values": [
+       0.4810651935495829,
+       0.5034019424252295,
+       0.5257338051143474,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      "operator": "br_fp",
+      "views": "jit"
+     },
+     "request_id": "r3:0",
+     "requested_worlds": 8,
+     "root_class": "other",
+     "root_class_crosscheck": null,
+     "root_class_source": "protocol_facts",
+     "root_classes": [],
+     "root_operator": "NOISE_GATED_K2",
+     "root_operator_impl": "search_hedge.averaging",
+     "root_value": 0.5066622301964833,
+     "root_view_source": "world0",
+     "rung": "DN2W8",
+     "schema": "pokezero.phase-d.shared-gpu-search.v1",
+     "status": "COMPLETE",
+     "tree_commit": "0123456789abcdef0123456789abcdef01234567",
+     "world_refusals": []
+    }
+   ],
+   "negated_reply": [
+    {
+     "action_index": 2,
+     "action_mean_q": 2,
+     "action_policy_target": 2,
+     "archive_sha256": "abababababababababababababababababababababababababababababababab",
+     "b2_view": null,
+     "batch_size": 4,
+     "block_causes": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "bucket": 4,
+     "cause": null,
+     "completed_q": [
+      0.44529535514305457,
+      0.4788197858816551,
+      0.5050730581465015,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "constructed_worlds": 8,
+     "effect_guard": {
+      "a": false,
+      "a_moves": [],
+      "any_cell_b": false,
+      "any_cell_reasons": [],
+      "any_cell_tripped": false,
+      "any_cell_turn2": false,
+      "arms": [],
+      "b": false,
+      "b_turn1": false,
+      "b_turn2": false,
+      "c": false,
+      "choice": 2,
+      "conditions": {
+       "opp": {
+        "active": null,
+        "item_knocked": false,
+        "members": {},
+        "party_statused": false,
+        "sleep_clause": false
+       },
+       "own": {
+        "active": "snorlax",
+        "item_knocked": false,
+        "members": {
+         "snorlax": {
+          "fainted": false,
+          "guts": false,
+          "knocked": false,
+          "sleep_source": null,
+          "status": "",
+          "white_herb": false
+         }
+        },
+        "party_statused": false,
+        "sleep_clause": false
+       }
+      },
+      "m_opp": 0.0,
+      "m_own": 0.0,
+      "masses": {
+       "turn1": [],
+       "turn2": []
+      },
+      "notes": [],
+      "own_guarded_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "own_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "reach": {
+       "m_opp": 0.0,
+       "m_own": 0.0,
+       "tiers": {
+        "opp": {
+         "A": 0.0,
+         "C": 0.0
+        },
+        "own": {
+         "A": 0.0,
+         "C": 0.0
+        }
+       },
+       "tripped": false,
+       "unavailable": false
+      },
+      "reasons": [],
+      "rule": "reach",
+      "schema": "pokezero.depthn-effect-guard.v1",
+      "threshold": 0.05,
+      "tier_b_legal": false,
+      "tier_b_moves": [],
+      "tiers": [],
+      "tripped": false,
+      "turn2_available": true,
+      "turn2_cells": {
+       "expanded": 48,
+       "p1_captures": 1,
+       "unlabelled": 0
+      },
+      "union": {
+       "champion": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply_detail": {
+        "ability_reasons": null,
+        "reasons": []
+       },
+       "tripped": false
+      },
+      "union_only": false
+     },
+     "mean_q_agrees": true,
+     "policy_target": [
+      0.2794301129613107,
+      0.2889566419480014,
+      0.431613245090688,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pricer": {
+      "K": 4,
+      "W": 8,
+      "backup": "learner_max",
+      "block_lanes": 81,
+      "blocks_per_call": 4,
+      "buckets": [
+       1,
+       2,
+       4
+      ],
+      "capacities": [
+       4,
+       8,
+       16
+      ],
+      "depth": 2,
+      "engine": "DepthNPricer",
+      "evaluator": [
+       "champion",
+       "abababababababababababababababababababababababababababababababab",
+       "bfloat16"
+      ],
+      "fixed_capacity": true,
+      "k": [
+       9,
+       9
+      ],
+      "k1": [
+       9,
+       9
+      ],
+      "matmul_precision": "highest",
+      "precision": "bfloat16",
+      "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+      "root_operator_impl": "search_hedge.averaging",
+      "selection": "prior",
+      "world_source": "phase-d-protocol-constructor"
+     },
+     "private_reveals": {
+      "applicable": [],
+      "enabled": false,
+      "found": [],
+      "redacted": [],
+      "unmatched": []
+     },
+     "q_values": [
+      0.44529535514305457,
+      0.4788197858816551,
+      0.5050730581465015,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "reduction_note": null,
+     "refusal": null,
+     "reply_prior": {
+      "champion_action_index": 2,
+      "champion_q_values": [
+       0.4453155737829573,
+       0.4788400106371595,
+       0.5051216606908489,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      "operator": "br_fp",
+      "reply_archive_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "reply_checkpoint_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+      "reply_view": "b",
+      "views": "eager"
+     },
+     "request_id": "r0:0",
+     "requested_worlds": 8,
+     "root_class": "other",
+     "root_class_crosscheck": null,
+     "root_class_source": "protocol_facts",
+     "root_classes": [],
+     "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+     "root_operator_impl": "search_hedge.averaging",
+     "root_value": 0.4807833104498841,
+     "root_view_source": "world0",
+     "rung": "DN2W8",
+     "schema": "pokezero.phase-d.shared-gpu-search.v1",
+     "status": "COMPLETE",
+     "tree_commit": "0123456789abcdef0123456789abcdef01234567",
+     "world_refusals": []
+    },
+    {
+     "action_index": 2,
+     "action_mean_q": 2,
+     "action_policy_target": 2,
+     "archive_sha256": "abababababababababababababababababababababababababababababababab",
+     "b2_view": null,
+     "batch_size": 4,
+     "block_causes": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "bucket": 4,
+     "cause": null,
+     "completed_q": [
+      0.505702088568269,
+      0.5280181512819708,
+      0.5503779444113226,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "constructed_worlds": 8,
+     "effect_guard": {
+      "a": false,
+      "a_moves": [],
+      "any_cell_b": false,
+      "any_cell_reasons": [],
+      "any_cell_tripped": false,
+      "any_cell_turn2": false,
+      "arms": [],
+      "b": false,
+      "b_turn1": false,
+      "b_turn2": false,
+      "c": false,
+      "choice": 2,
+      "conditions": {
+       "opp": {
+        "active": null,
+        "item_knocked": false,
+        "members": {},
+        "party_statused": false,
+        "sleep_clause": false
+       },
+       "own": {
+        "active": "snorlax",
+        "item_knocked": false,
+        "members": {
+         "snorlax": {
+          "fainted": false,
+          "guts": false,
+          "knocked": false,
+          "sleep_source": null,
+          "status": "",
+          "white_herb": false
+         }
+        },
+        "party_statused": false,
+        "sleep_clause": false
+       }
+      },
+      "m_opp": 0.0,
+      "m_own": 0.0,
+      "masses": {
+       "turn1": [],
+       "turn2": []
+      },
+      "notes": [],
+      "own_guarded_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "own_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "reach": {
+       "m_opp": 0.0,
+       "m_own": 0.0,
+       "tiers": {
+        "opp": {
+         "A": 0.0,
+         "C": 0.0
+        },
+        "own": {
+         "A": 0.0,
+         "C": 0.0
+        }
+       },
+       "tripped": false,
+       "unavailable": false
+      },
+      "reasons": [],
+      "rule": "reach",
+      "schema": "pokezero.depthn-effect-guard.v1",
+      "threshold": 0.05,
+      "tier_b_legal": false,
+      "tier_b_moves": [],
+      "tiers": [],
+      "tripped": false,
+      "turn2_available": true,
+      "turn2_cells": {
+       "expanded": 48,
+       "p1_captures": 1,
+       "unlabelled": 0
+      },
+      "union": {
+       "champion": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply_detail": {
+        "ability_reasons": null,
+        "reasons": []
+       },
+       "tripped": false
+      },
+      "union_only": false
+     },
+     "mean_q_agrees": true,
+     "policy_target": [
+      0.2821642380224294,
+      0.2885318182577166,
+      0.4293039437198539,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pricer": {
+      "K": 4,
+      "W": 8,
+      "backup": "learner_max",
+      "block_lanes": 81,
+      "blocks_per_call": 4,
+      "buckets": [
+       1,
+       2,
+       4
+      ],
+      "capacities": [
+       4,
+       8,
+       16
+      ],
+      "depth": 2,
+      "engine": "DepthNPricer",
+      "evaluator": [
+       "champion",
+       "abababababababababababababababababababababababababababababababab",
+       "bfloat16"
+      ],
+      "fixed_capacity": true,
+      "k": [
+       9,
+       9
+      ],
+      "k1": [
+       9,
+       9
+      ],
+      "matmul_precision": "highest",
+      "precision": "bfloat16",
+      "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+      "root_operator_impl": "search_hedge.averaging",
+      "selection": "prior",
+      "world_source": "phase-d-protocol-constructor"
+     },
+     "private_reveals": {
+      "applicable": [],
+      "enabled": false,
+      "found": [],
+      "redacted": [],
+      "unmatched": []
+     },
+     "q_values": [
+      0.505702088568269,
+      0.5280181512819708,
+      0.5503779444113226,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "reduction_note": null,
+     "refusal": null,
+     "reply_prior": {
+      "champion_action_index": 2,
+      "champion_q_values": [
+       0.5057192347866751,
+       0.5280596351749637,
+       0.5503951285387753,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      "operator": "br_fp",
+      "reply_archive_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "reply_checkpoint_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+      "reply_view": "b",
+      "views": "eager"
+     },
+     "request_id": "r1:0",
+     "requested_worlds": 8,
+     "root_class": "other",
+     "root_class_crosscheck": null,
+     "root_class_source": "protocol_facts",
+     "root_classes": [],
+     "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+     "root_operator_impl": "search_hedge.averaging",
+     "root_value": 0.5313205038218891,
+     "root_view_source": "world0",
+     "rung": "DN2W8",
+     "schema": "pokezero.phase-d.shared-gpu-search.v1",
+     "status": "COMPLETE",
+     "tree_commit": "0123456789abcdef0123456789abcdef01234567",
+     "world_refusals": []
+    },
+    {
+     "action_index": 2,
+     "action_mean_q": 2,
+     "action_policy_target": 2,
+     "archive_sha256": "abababababababababababababababababababababababababababababababab",
+     "b2_view": null,
+     "batch_size": 4,
+     "block_causes": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "bucket": 4,
+     "cause": null,
+     "completed_q": [
+      0.5031284496309893,
+      0.5254670056525992,
+      0.5478006653353354,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "constructed_worlds": 8,
+     "effect_guard": {
+      "a": false,
+      "a_moves": [],
+      "any_cell_b": false,
+      "any_cell_reasons": [],
+      "any_cell_tripped": false,
+      "any_cell_turn2": false,
+      "arms": [],
+      "b": false,
+      "b_turn1": false,
+      "b_turn2": false,
+      "c": false,
+      "choice": 2,
+      "conditions": {
+       "opp": {
+        "active": null,
+        "item_knocked": false,
+        "members": {},
+        "party_statused": false,
+        "sleep_clause": false
+       },
+       "own": {
+        "active": "snorlax",
+        "item_knocked": false,
+        "members": {
+         "snorlax": {
+          "fainted": false,
+          "guts": false,
+          "knocked": false,
+          "sleep_source": null,
+          "status": "",
+          "white_herb": false
+         }
+        },
+        "party_statused": false,
+        "sleep_clause": false
+       }
+      },
+      "m_opp": 0.0,
+      "m_own": 0.0,
+      "masses": {
+       "turn1": [],
+       "turn2": []
+      },
+      "notes": [],
+      "own_guarded_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "own_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "reach": {
+       "m_opp": 0.0,
+       "m_own": 0.0,
+       "tiers": {
+        "opp": {
+         "A": 0.0,
+         "C": 0.0
+        },
+        "own": {
+         "A": 0.0,
+         "C": 0.0
+        }
+       },
+       "tripped": false,
+       "unavailable": false
+      },
+      "reasons": [],
+      "rule": "reach",
+      "schema": "pokezero.depthn-effect-guard.v1",
+      "threshold": 0.05,
+      "tier_b_legal": false,
+      "tier_b_moves": [],
+      "tiers": [],
+      "tripped": false,
+      "turn2_available": true,
+      "turn2_cells": {
+       "expanded": 48,
+       "p1_captures": 1,
+       "unlabelled": 0
+      },
+      "union": {
+       "champion": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply_detail": {
+        "ability_reasons": null,
+        "reasons": []
+       },
+       "tripped": false
+      },
+      "union_only": false
+     },
+     "mean_q_agrees": true,
+     "policy_target": [
+      0.2821628476974567,
+      0.28853688663342136,
+      0.42930026566912194,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pricer": {
+      "K": 4,
+      "W": 8,
+      "backup": "learner_max",
+      "block_lanes": 81,
+      "blocks_per_call": 4,
+      "buckets": [
+       1,
+       2,
+       4
+      ],
+      "capacities": [
+       4,
+       8,
+       16
+      ],
+      "depth": 2,
+      "engine": "DepthNPricer",
+      "evaluator": [
+       "champion",
+       "abababababababababababababababababababababababababababababababab",
+       "bfloat16"
+      ],
+      "fixed_capacity": true,
+      "k": [
+       9,
+       9
+      ],
+      "k1": [
+       9,
+       9
+      ],
+      "matmul_precision": "highest",
+      "precision": "bfloat16",
+      "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+      "root_operator_impl": "search_hedge.averaging",
+      "selection": "prior",
+      "world_source": "phase-d-protocol-constructor"
+     },
+     "private_reveals": {
+      "applicable": [],
+      "enabled": false,
+      "found": [],
+      "redacted": [],
+      "unmatched": []
+     },
+     "q_values": [
+      0.5031284496309893,
+      0.5254670056525992,
+      0.5478006653353354,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "reduction_note": null,
+     "refusal": null,
+     "reply_prior": {
+      "champion_action_index": 2,
+      "champion_q_values": [
+       0.5031699127268456,
+       0.525484169103426,
+       0.5478421663608748,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      "operator": "br_fp",
+      "reply_archive_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "reply_checkpoint_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+      "reply_view": "b",
+      "views": "eager"
+     },
+     "request_id": "r2:0",
+     "requested_worlds": 8,
+     "root_class": "other",
+     "root_class_crosscheck": null,
+     "root_class_source": "protocol_facts",
+     "root_classes": [],
+     "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+     "root_operator_impl": "search_hedge.averaging",
+     "root_value": 0.528751741107255,
+     "root_view_source": "world0",
+     "rung": "DN2W8",
+     "schema": "pokezero.phase-d.shared-gpu-search.v1",
+     "status": "COMPLETE",
+     "tree_commit": "0123456789abcdef0123456789abcdef01234567",
+     "world_refusals": []
+    },
+    {
+     "action_index": 2,
+     "action_mean_q": 2,
+     "action_policy_target": 2,
+     "archive_sha256": "abababababababababababababababababababababababababababababababab",
+     "b2_view": null,
+     "batch_size": 4,
+     "block_causes": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "bucket": 4,
+     "cause": null,
+     "completed_q": [
+      0.48104805090520697,
+      0.5033604620892327,
+      0.5257166245202696,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "constructed_worlds": 8,
+     "effect_guard": {
+      "a": false,
+      "a_moves": [],
+      "any_cell_b": false,
+      "any_cell_reasons": [],
+      "any_cell_tripped": false,
+      "any_cell_turn2": false,
+      "arms": [],
+      "b": false,
+      "b_turn1": false,
+      "b_turn2": false,
+      "c": false,
+      "choice": 2,
+      "conditions": {
+       "opp": {
+        "active": null,
+        "item_knocked": false,
+        "members": {},
+        "party_statused": false,
+        "sleep_clause": false
+       },
+       "own": {
+        "active": "snorlax",
+        "item_knocked": false,
+        "members": {
+         "snorlax": {
+          "fainted": false,
+          "guts": false,
+          "knocked": false,
+          "sleep_source": null,
+          "status": "",
+          "white_herb": false
+         }
+        },
+        "party_statused": false,
+        "sleep_clause": false
+       }
+      },
+      "m_opp": 0.0,
+      "m_own": 0.0,
+      "masses": {
+       "turn1": [],
+       "turn2": []
+      },
+      "notes": [],
+      "own_guarded_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "own_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "reach": {
+       "m_opp": 0.0,
+       "m_own": 0.0,
+       "tiers": {
+        "opp": {
+         "A": 0.0,
+         "C": 0.0
+        },
+        "own": {
+         "A": 0.0,
+         "C": 0.0
+        }
+       },
+       "tripped": false,
+       "unavailable": false
+      },
+      "reasons": [],
+      "rule": "reach",
+      "schema": "pokezero.depthn-effect-guard.v1",
+      "threshold": 0.05,
+      "tier_b_legal": false,
+      "tier_b_moves": [],
+      "tiers": [],
+      "tripped": false,
+      "turn2_available": true,
+      "turn2_cells": {
+       "expanded": 48,
+       "p1_captures": 1,
+       "unlabelled": 0
+      },
+      "union": {
+       "champion": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply": {
+        "arms": [],
+        "b": false,
+        "b_turn1": false,
+        "b_turn2": false,
+        "c": false,
+        "m_opp": 0.0,
+        "m_own": 0.0,
+        "tripped": false
+       },
+       "reply_detail": {
+        "ability_reasons": null,
+        "reasons": []
+       },
+       "tripped": false
+      },
+      "union_only": false
+     },
+     "mean_q_agrees": true,
+     "policy_target": [
+      0.28216541743391566,
+      0.2885319706999207,
+      0.42930261186616375,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pricer": {
+      "K": 4,
+      "W": 8,
+      "backup": "learner_max",
+      "block_lanes": 81,
+      "blocks_per_call": 4,
+      "buckets": [
+       1,
+       2,
+       4
+      ],
+      "capacities": [
+       4,
+       8,
+       16
+      ],
+      "depth": 2,
+      "engine": "DepthNPricer",
+      "evaluator": [
+       "champion",
+       "abababababababababababababababababababababababababababababababab",
+       "bfloat16"
+      ],
+      "fixed_capacity": true,
+      "k": [
+       9,
+       9
+      ],
+      "k1": [
+       9,
+       9
+      ],
+      "matmul_precision": "highest",
+      "precision": "bfloat16",
+      "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+      "root_operator_impl": "search_hedge.averaging",
+      "selection": "prior",
+      "world_source": "phase-d-protocol-constructor"
+     },
+     "private_reveals": {
+      "applicable": [],
+      "enabled": false,
+      "found": [],
+      "redacted": [],
+      "unmatched": []
+     },
+     "q_values": [
+      0.481048050905207,
+      0.5033604620892327,
+      0.5257166245202696,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "reduction_note": null,
+     "refusal": null,
+     "reply_prior": {
+      "champion_action_index": 2,
+      "champion_q_values": [
+       0.4810651935495829,
+       0.5034019424252295,
+       0.5257338051143474,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      "operator": "br_fp",
+      "reply_archive_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "reply_checkpoint_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+      "reply_view": "b",
+      "views": "eager"
+     },
+     "request_id": "r3:0",
+     "requested_worlds": 8,
+     "root_class": "other",
+     "root_class_crosscheck": null,
+     "root_class_source": "protocol_facts",
+     "root_classes": [],
+     "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+     "root_operator_impl": "search_hedge.averaging",
+     "root_value": 0.5066622301964833,
+     "root_view_source": "world0",
+     "rung": "DN2W8",
+     "schema": "pokezero.phase-d.shared-gpu-search.v1",
+     "status": "COMPLETE",
+     "tree_commit": "0123456789abcdef0123456789abcdef01234567",
+     "world_refusals": []
+    }
+   ],
+   "plain": [
+    {
+     "action_index": 2,
+     "action_mean_q": 2,
+     "action_policy_target": 2,
+     "archive_sha256": "abababababababababababababababababababababababababababababababab",
+     "b2_view": null,
+     "batch_size": 3,
+     "block_causes": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "bucket": 4,
+     "cause": null,
+     "completed_q": [
+      0.44531557378295733,
+      0.4788400106371594,
+      0.5051216606908489,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "constructed_worlds": 8,
+     "effect_guard": {
+      "a": false,
+      "a_moves": [],
+      "any_cell_b": false,
+      "any_cell_reasons": [],
+      "any_cell_tripped": false,
+      "any_cell_turn2": false,
+      "arms": [],
+      "b": false,
+      "b_turn1": false,
+      "b_turn2": false,
+      "c": false,
+      "choice": 2,
+      "conditions": {
+       "opp": {
+        "active": null,
+        "item_knocked": false,
+        "members": {},
+        "party_statused": false,
+        "sleep_clause": false
+       },
+       "own": {
+        "active": "snorlax",
+        "item_knocked": false,
+        "members": {
+         "snorlax": {
+          "fainted": false,
+          "guts": false,
+          "knocked": false,
+          "sleep_source": null,
+          "status": "",
+          "white_herb": false
+         }
+        },
+        "party_statused": false,
+        "sleep_clause": false
+       }
+      },
+      "m_opp": 0.0,
+      "m_own": 0.0,
+      "masses": {
+       "turn1": [],
+       "turn2": []
+      },
+      "notes": [],
+      "own_guarded_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "own_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "reach": {
+       "m_opp": 0.0,
+       "m_own": 0.0,
+       "tiers": {
+        "opp": {
+         "A": 0.0,
+         "C": 0.0
+        },
+        "own": {
+         "A": 0.0,
+         "C": 0.0
+        }
+       },
+       "tripped": false,
+       "unavailable": false
+      },
+      "reasons": [],
+      "rule": "reach",
+      "schema": "pokezero.depthn-effect-guard.v1",
+      "threshold": 0.05,
+      "tier_b_legal": false,
+      "tier_b_moves": [],
+      "tiers": [],
+      "tripped": false,
+      "turn2_available": true,
+      "turn2_cells": {
+       "expanded": 48,
+       "p1_captures": 1,
+       "unlabelled": 0
+      }
+     },
+     "mean_q_agrees": true,
+     "policy_target": [
+      0.2794266891991469,
+      0.2889531032276392,
+      0.4316202075732139,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pricer": {
+      "K": 4,
+      "W": 8,
+      "backup": "learner_max",
+      "block_lanes": 81,
+      "blocks_per_call": 4,
+      "buckets": [
+       1,
+       2,
+       4
+      ],
+      "capacities": [
+       4,
+       8,
+       16
+      ],
+      "depth": 2,
+      "engine": "DepthNPricer",
+      "evaluator": [
+       "champion",
+       "abababababababababababababababababababababababababababababababab",
+       "bfloat16"
+      ],
+      "fixed_capacity": true,
+      "k": [
+       9,
+       9
+      ],
+      "k1": [
+       9,
+       9
+      ],
+      "matmul_precision": "highest",
+      "precision": "bfloat16",
+      "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+      "root_operator_impl": "search_hedge.averaging",
+      "selection": "prior",
+      "world_source": "phase-d-protocol-constructor"
+     },
+     "private_reveals": {
+      "applicable": [],
+      "enabled": false,
+      "found": [],
+      "redacted": [],
+      "unmatched": []
+     },
+     "q_values": [
+      0.4453155737829573,
+      0.4788400106371595,
+      0.5051216606908489,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "reduction_note": null,
+     "refusal": null,
+     "request_id": "r0:0",
+     "requested_worlds": 8,
+     "root_class": "other",
+     "root_class_crosscheck": null,
+     "root_class_source": "protocol_facts",
+     "root_classes": [],
+     "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+     "root_operator_impl": "search_hedge.averaging",
+     "root_value": 0.48081607949126387,
+     "root_view_source": "world0",
+     "rung": "DN2W8",
+     "schema": "pokezero.phase-d.shared-gpu-search.v1",
+     "status": "COMPLETE",
+     "tree_commit": "0123456789abcdef0123456789abcdef01234567",
+     "world_refusals": []
+    },
+    {
+     "action_index": 2,
+     "action_mean_q": 2,
+     "action_policy_target": 2,
+     "archive_sha256": "abababababababababababababababababababababababababababababababab",
+     "b2_view": null,
+     "batch_size": 3,
+     "block_causes": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "bucket": 4,
+     "cause": null,
+     "completed_q": [
+      0.5057192347866751,
+      0.5280596351749637,
+      0.5503951285387753,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "constructed_worlds": 8,
+     "effect_guard": {
+      "a": false,
+      "a_moves": [],
+      "any_cell_b": false,
+      "any_cell_reasons": [],
+      "any_cell_tripped": false,
+      "any_cell_turn2": false,
+      "arms": [],
+      "b": false,
+      "b_turn1": false,
+      "b_turn2": false,
+      "c": false,
+      "choice": 2,
+      "conditions": {
+       "opp": {
+        "active": null,
+        "item_knocked": false,
+        "members": {},
+        "party_statused": false,
+        "sleep_clause": false
+       },
+       "own": {
+        "active": "snorlax",
+        "item_knocked": false,
+        "members": {
+         "snorlax": {
+          "fainted": false,
+          "guts": false,
+          "knocked": false,
+          "sleep_source": null,
+          "status": "",
+          "white_herb": false
+         }
+        },
+        "party_statused": false,
+        "sleep_clause": false
+       }
+      },
+      "m_opp": 0.0,
+      "m_own": 0.0,
+      "masses": {
+       "turn1": [],
+       "turn2": []
+      },
+      "notes": [],
+      "own_guarded_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "own_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "reach": {
+       "m_opp": 0.0,
+       "m_own": 0.0,
+       "tiers": {
+        "opp": {
+         "A": 0.0,
+         "C": 0.0
+        },
+        "own": {
+         "A": 0.0,
+         "C": 0.0
+        }
+       },
+       "tripped": false,
+       "unavailable": false
+      },
+      "reasons": [],
+      "rule": "reach",
+      "schema": "pokezero.depthn-effect-guard.v1",
+      "threshold": 0.05,
+      "tier_b_legal": false,
+      "tier_b_moves": [],
+      "tiers": [],
+      "tripped": false,
+      "turn2_available": true,
+      "turn2_cells": {
+       "expanded": 48,
+       "p1_captures": 1,
+       "unlabelled": 0
+      }
+     },
+     "mean_q_agrees": true,
+     "policy_target": [
+      0.28216225200833517,
+      0.288536809654911,
+      0.4293009383367539,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pricer": {
+      "K": 4,
+      "W": 8,
+      "backup": "learner_max",
+      "block_lanes": 81,
+      "blocks_per_call": 4,
+      "buckets": [
+       1,
+       2,
+       4
+      ],
+      "capacities": [
+       4,
+       8,
+       16
+      ],
+      "depth": 2,
+      "engine": "DepthNPricer",
+      "evaluator": [
+       "champion",
+       "abababababababababababababababababababababababababababababababab",
+       "bfloat16"
+      ],
+      "fixed_capacity": true,
+      "k": [
+       9,
+       9
+      ],
+      "k1": [
+       9,
+       9
+      ],
+      "matmul_precision": "highest",
+      "precision": "bfloat16",
+      "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+      "root_operator_impl": "search_hedge.averaging",
+      "selection": "prior",
+      "world_source": "phase-d-protocol-constructor"
+     },
+     "private_reveals": {
+      "applicable": [],
+      "enabled": false,
+      "found": [],
+      "redacted": [],
+      "unmatched": []
+     },
+     "q_values": [
+      0.5057192347866751,
+      0.5280596351749637,
+      0.5503951285387753,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "reduction_note": null,
+     "refusal": null,
+     "request_id": "r1:0",
+     "requested_worlds": 8,
+     "root_class": "other",
+     "root_class_crosscheck": null,
+     "root_class_source": "protocol_facts",
+     "root_classes": [],
+     "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+     "root_operator_impl": "search_hedge.averaging",
+     "root_value": 0.531344665749935,
+     "root_view_source": "world0",
+     "rung": "DN2W8",
+     "schema": "pokezero.phase-d.shared-gpu-search.v1",
+     "status": "COMPLETE",
+     "tree_commit": "0123456789abcdef0123456789abcdef01234567",
+     "world_refusals": []
+    },
+    {
+     "action_index": 2,
+     "action_mean_q": 2,
+     "action_policy_target": 2,
+     "archive_sha256": "abababababababababababababababababababababababababababababababab",
+     "b2_view": null,
+     "batch_size": 3,
+     "block_causes": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "bucket": 4,
+     "cause": null,
+     "completed_q": [
+      0.5031699127268456,
+      0.525484169103426,
+      0.5478421663608748,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "constructed_worlds": 8,
+     "effect_guard": {
+      "a": false,
+      "a_moves": [],
+      "any_cell_b": false,
+      "any_cell_reasons": [],
+      "any_cell_tripped": false,
+      "any_cell_turn2": false,
+      "arms": [],
+      "b": false,
+      "b_turn1": false,
+      "b_turn2": false,
+      "c": false,
+      "choice": 2,
+      "conditions": {
+       "opp": {
+        "active": null,
+        "item_knocked": false,
+        "members": {},
+        "party_statused": false,
+        "sleep_clause": false
+       },
+       "own": {
+        "active": "snorlax",
+        "item_knocked": false,
+        "members": {
+         "snorlax": {
+          "fainted": false,
+          "guts": false,
+          "knocked": false,
+          "sleep_source": null,
+          "status": "",
+          "white_herb": false
+         }
+        },
+        "party_statused": false,
+        "sleep_clause": false
+       }
+      },
+      "m_opp": 0.0,
+      "m_own": 0.0,
+      "masses": {
+       "turn1": [],
+       "turn2": []
+      },
+      "notes": [],
+      "own_guarded_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "own_lanes": [
+       null,
+       null,
+       null,
+       null
+      ],
+      "reach": {
+       "m_opp": 0.0,
+       "m_own": 0.0,
+       "tiers": {
+        "opp": {
+         "A": 0.0,
+         "C": 0.0
+        },
+        "own": {
+         "A": 0.0,
+         "C": 0.0
+        }
+       },
+       "tripped": false,
+       "unavailable": false
+      },
+      "reasons": [],
+      "rule": "reach",
+      "schema": "pokezero.depthn-effect-guard.v1",
+      "threshold": 0.05,
+      "tier_b_legal": false,
+      "tier_b_moves": [],
+      "tiers": [],
+      "tripped": false,
+      "turn2_available": true,
+      "turn2_cells": {
+       "expanded": 48,
+       "p1_captures": 1,
+       "unlabelled": 0
+      }
+     },
+     "mean_q_agrees": true,
+     "policy_target": [
+      0.2821648214334735,
+      0.2885318936482152,
+      0.42930328491831127,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pricer": {
+      "K": 4,
+      "W": 8,
+      "backup": "learner_max",
+      "block_lanes": 81,
+      "blocks_per_call": 4,
+      "buckets": [
+       1,
+       2,
+       4
+      ],
+      "capacities": [
+       4,
+       8,
+       16
+      ],
+      "depth": 2,
+      "engine": "DepthNPricer",
+      "evaluator": [
+       "champion",
+       "abababababababababababababababababababababababababababababababab",
+       "bfloat16"
+      ],
+      "fixed_capacity": true,
+      "k": [
+       9,
+       9
+      ],
+      "k1": [
+       9,
+       9
+      ],
+      "matmul_precision": "highest",
+      "precision": "bfloat16",
+      "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+      "root_operator_impl": "search_hedge.averaging",
+      "selection": "prior",
+      "world_source": "phase-d-protocol-constructor"
+     },
+     "private_reveals": {
+      "applicable": [],
+      "enabled": false,
+      "found": [],
+      "redacted": [],
+      "unmatched": []
+     },
+     "q_values": [
+      0.5031699127268456,
+      0.525484169103426,
+      0.5478421663608748,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "reduction_note": null,
+     "refusal": null,
+     "request_id": "r2:0",
+     "requested_worlds": 8,
+     "root_class": "other",
+     "root_class_crosscheck": null,
+     "root_class_source": "protocol_facts",
+     "root_classes": [],
+     "root_operator": "ARGMAX_MEAN_COMPLETED_Q",
+     "root_operator_impl": "search_hedge.averaging",
+     "root_value": 0.5287862326043248,
+     "root_view_source": "world0",
+     "rung": "DN2W8",
+     "schema": "pokezero.phase-d.shared-gpu-search.v1",
+     "status": "COMPLETE",
+     "tree_commit": "0123456789abcdef0123456789abcdef01234567",
+     "world_refusals": []
+    }
+   ]
+  }
+ },
+ "source_commit": "af42b1d5ff23f7157a341a6fb00aa225abc6c4a4"
+}

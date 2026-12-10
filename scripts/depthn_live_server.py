@@ -471,7 +471,8 @@ def parser():
     p.add_argument('--reply-views',choices=('eager','jit','check'),default='eager',help='how --reply-archive builds the peer inputs: eager '
         '(default; bit-exact with the RR re-pricer), jit (one vmapped program per root), or check (eager plays; jit reported beside)')
     p.add_argument('--search-depths',type=depths_arg,default=(live.DEPTH,),help='per-request modes: the search depths this server serves, '
-        'comma-separated from 1 (turn 1 alone, the depth-2 call\'s own P1 program) and 2 (default: 2 alone, no modes)')
+        'comma-separated from 1 (turn 1 alone, the depth-2 call\'s own P1 program), 2 (default: 2 alone, no modes) and 3 (DN3: its own '
+        'pricers over the depth-2 program table, top-k per --deep-widths)')
     p.add_argument('--default-search-depth',type=int,help='the depth of a request that names none (default 2)')
     p.add_argument('--deep-widths',type=widths_arg,help=f'with --search-depths holding {live.DEEP}: the depth-{live.DEEP} pricers\' top-k '
         f'widths per ply 2..{live.DEEP}, comma-separated (default {",".join(map(str,live.DEEP_WIDTHS))})')

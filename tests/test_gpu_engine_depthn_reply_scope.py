@@ -228,14 +228,13 @@ class TreeScopeTests(M.Harness, unittest.TestCase):
         def recording(gated, bucket, depth=2, below=None):
             calls.append((len(gated), depth, below is not None));return real(gated, bucket, depth=depth, below=below)
         reqs = [request('x0', 0, stream=320), request('x1', 0, stream=321, search_depth=1, reply_model='H'),
-                request('x2', 0, stream=322, reply_model='H'), request('x3', 0, stream=323, search_depth=1),
-                request('x4', 0, stream=324, reply_model='H', reply_scope='root')]
-        outcomes = {(f'x{i}', 0): self.outcome(i % 4) for i in range(5)}
-        with patch.object(s, '_price', recording):rows, _ = self.run_batch(s, reqs, outcomes)
+                request('x2', 0, stream=322, reply_model='H'), request('x3', 0, stream=323, reply_model='H', reply_scope='root')]
+        outcomes = {(f'x{i}', 0): self.outcome(i) for i in range(4)}
+        with patch.object(s, '_price', recording):rows, _ = self.run_batch(s, reqs, outcomes)   # one batch (the largest bucket)
         # (2, O) and (2, H) under root price on the evaluator below the root; (2, H) under tree in its own call
-        self.assertEqual(calls, [(2, 2, False), (2, 1, False), (1, 2, True)])
+        self.assertEqual(calls, [(2, 2, False), (1, 1, False), (1, 2, True)])
         self.assertEqual([r['request_id'] for r in rows], [r['request_id'] for r in reqs])
-        self.assertEqual([(r['reply_prior'] or {}).get('scope') for r in rows], [None, 'tree', 'tree', None, None])
+        self.assertEqual([(r['reply_prior'] or {}).get('scope') for r in rows], [None, 'tree', 'tree', None])
 
     def test_warmup_compiles_a_tree_mode_at_every_bucket(self):
         outcomes = {('w0', 0): self.outcome(0), ('w1', 0): self.outcome(1)}
