@@ -35,6 +35,11 @@ class V5LiveProtocolTests(unittest.TestCase):
         cls.head=patch.object(p.model,'forward',side_effect=forward);cls.head.start();cls.addClassCleanup(cls.head.stop)
         with jax.default_matmul_precision('highest'):cls.factory=cls.make_factory(deterministic=False)
 
+    def setUp(self):
+        # Cold CPU compilation can exceed the live budget. The deadline test
+        # advances this clock explicitly to exercise each timeout boundary.
+        self.enterContext(patch.object(p, 'time', SimpleNamespace(monotonic=lambda: 100.0)))
+
     @classmethod
     def make_factory(cls,**kwargs):
         with patch.object(p.model,'load',return_value=({},cls.config,{'weights_archive_sha256':'b'*64})) as load:
@@ -225,10 +230,7 @@ class V5LiveProtocolTests(unittest.TestCase):
                     expected_label_vocabulary_sha256=self.config.label_vocabulary.sha256,enable_v5=True)
 
     def test_explicit_greedy_raw_mode_preserves_rng_and_bound_callback_cannot_be_replaced(self):
-        # This checks selection and callback integrity, not CPU compilation
-        # latency. The separate deadline test advances its clock past60s and
-        # checks fold/forward refusal. Keep the real factory limit unchanged.
-        with jax.default_matmul_precision('highest'),patch.object(p,'time',SimpleNamespace(monotonic=lambda:100.)):
+        with jax.default_matmul_precision('highest'):
             factory=self.make_factory(deterministic=True,compute_dtype='bfloat16')
             actor=self.actor(stream=51,battle='greedy',factory=factory);self.feed(actor)
             rng=random.Random(12);before=rng.getstate()

@@ -107,9 +107,12 @@ class JointProtocol(ProtocolRoute):
         own=session._own_initial(data['request']['lines'])
         self.assertEqual(len(own),6)
         session._own_initial=lambda lines: (_ for _ in ()).throw(ValueError('custom own team'))
-        plan=session.prepare(root.context,data['request']['lines'],dex=self.dex,seed=5,count=16,features=True)
+        deadline = NS(elapsed_seconds=lambda: 0.0, remaining_seconds=lambda: 0.25)
+        with patch('pokezero.joint_budget.new_joint_deadline', return_value=deadline):
+            plan=session.prepare(root.context,data['request']['lines'],dex=self.dex,seed=5,count=16,features=True)
         self.assertIsNone(plan.teams)
         self.assertEqual(plan.diagnostic['mode'],'stage1_fallback')
+        self.assertEqual(plan.diagnostic['reason'], 'ValueError:custom own team')
         SP.feature_rows(plan.feature_payload,self.src,game_sha256=plan.game_sha256)
         broken=json.loads(json.dumps(plan.feature_payload));broken['rows'][next(iter(broken['rows']))]['weights'][0]+=1
         with self.assertRaisesRegex(ValueError,'provenance'):SP.feature_rows(broken,self.src,game_sha256=plan.game_sha256)

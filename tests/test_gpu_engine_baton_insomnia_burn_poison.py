@@ -10,6 +10,7 @@ import test_gpu_engine_baton_outgoing_dormant_ability as original
 from gpu_engine import engine_baton_pass_callbacks as cb,engine_kernel_frame_risk as risk
 from gpu_engine import engine_outcome_diagnostics as diag,public_active
 from _showdown_root import showdown_root
+from gpu_engine_transition_certification import CURRENT_FULL_EVENT_DEVICE
 
 BASE='fd3256d2305a0770764e737640fc80157156cb29'
 
@@ -112,8 +113,9 @@ console.log(JSON.stringify({abilities,rows}));
    with self.assertRaisesRegex(ValueError,'dormant outgoing'):cb.compile_data(self.producer,self.metadata,self.rules)
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
   # entry.py, baton.py and state.py are byte-certified against the reviewed SOURCE_PINS by transition_observer_wiring.
+  pins = {'mechanics.py': '233bf444', 'engine_full_v4_event_device.py': CURRENT_FULL_EVENT_DEVICE}
   for name in('mechanics.py','engine_retained_encoder_driver.py','engine_full_v4_event_device.py','engine_lifecycle_event_device.py'):
-   self.assertEqual(Path('gpu_engine',name).read_bytes(),subprocess.check_output(['git','show',('233bf444:gpu_engine/' if name=='mechanics.py' else 'b8092a85:gpu_engine/')+name]),name)
+   self.assertEqual(Path('gpu_engine',name).read_bytes(),subprocess.check_output(['git','show',pins.get(name, 'b8092a85')+':gpu_engine/'+name]),name)
   # engine_baton_pass_callbacks.py is byte-certified against the reviewed SOURCE_PINS by transition_observer_wiring.
   after=ast.parse(Path(cb.__file__).read_text())
   self.assertEqual([n.name for n in ast.walk(after)if isinstance(n,ast.FunctionDef)and n.name in('begin_start','before_copy')],['begin_start','before_copy'])
