@@ -578,6 +578,14 @@ def options(argv=None):
     if not args.champion_archive and not getattr(args,'v2_archive',None):
         p.error('--champion-archive (or --v2-archive) with its sha256 flags is required: the evaluator prices every root and leaf')
     check_reply_arguments(p,args);check_mode_arguments(p,args)
+    if args.v2_search_calc13:
+        if args.leaf_layout != 'wide' or max(args.search_depths) > 2:
+            p.error('--v2-search-calc13 requires --leaf-layout wide and search depths at most 2 (try --search-depths 2)')
+        default_depth = live.DEPTH if args.default_search_depth is None else args.default_search_depth
+        if default_depth != 2:
+            p.error('--v2-search-calc13 requires --default-search-depth 2 for bucket warmup')
+        if args.reply_model or args.reply_archive:
+            p.error('--v2-search-calc13 serves only reply O. Omit it to use --reply-model or --reply-archive')
     if getattr(args,'eager_peer_fold',False)and not(args.redact_private_reveals or args.peer_view_b):
         p.error('--eager-peer-fold folds the peer wire for the redaction: it needs --redact-private-reveals or --peer-view-b')
     if args.prepare_workers<0:p.error('--prepare-workers must be >= 0')
