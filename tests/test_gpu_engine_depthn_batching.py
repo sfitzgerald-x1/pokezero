@@ -30,6 +30,12 @@ def strip(row, extra=()):
     return {k: v for k, v in row.items() if k not in STRIP + tuple(extra)}
 
 
+def timeless(reply):
+    """A reply_prior record without its seconds and (reply scope tree) its batch's below-root reply work, which counts the whole
+    batch's nodes: the rest (operator, scope, identity, champion's averaging) is per root."""
+    return {k: v for k, v in reply.items() if k not in ('seconds', 'tree')}
+
+
 KEYS = [('a', 0), ('b', 0), ('a', 1), ('c', 0), ('b', 1), ('a', 2), ('d', 0), ('e', 0), ('c', 1), ('f', 0), ('g', 0), ('h', 0)]
 PAYLOAD = dict(W=8, outcomes=[(k, ('outcome', i, (('refused', (2,)),) if k == ('d', 0) else ())) for i, k in enumerate(KEYS) if k != ('e', 0)]
                + [(('e', 0), ('refusal', 'PUBLIC_ROOT_REFUSED'))] + [((f'w{i}', 0), ('outcome', 20 + i, ())) for i in range(2)]
@@ -289,7 +295,7 @@ class ReplyForwardTests(unittest.TestCase):
                 self.assertEqual(events.seen, []);self.assertGreater(max(r['batch_size'] for r in rows), 1)
                 for got, want in zip(rows, expected):
                     self.assertEqual(strip(got, BATCH + ('pricer', 'reply_prior')), strip(want, BATCH + ('pricer', 'reply_prior')), want['request_id'])
-                    self.assertEqual({k: v for k, v in got['reply_prior'].items() if k != 'seconds'}, {k: v for k, v in want['reply_prior'].items() if k != 'seconds'})
+                    self.assertEqual(timeless(got['reply_prior']), timeless(want['reply_prior']))
 
 
     def test_the_per_root_forward_dispatched_by_the_device_thread_is_the_default_bit_for_bit(self):
@@ -301,7 +307,7 @@ class ReplyForwardTests(unittest.TestCase):
         for r in requests:
             rows, _ = self.run_batch(serial, [r], PP.outcomes_of(self.cw, PAYLOAD));expected.append(rows[0])
         same = lambda got, want: (self.assertEqual(strip(got, BATCH + ('pricer', 'reply_prior')), strip(want, BATCH + ('pricer', 'reply_prior')), want['request_id']),
-                                  self.assertEqual({k: v for k, v in got['reply_prior'].items() if k != 'seconds'}, {k: v for k, v in want['reply_prior'].items() if k != 'seconds'}))
+                                  self.assertEqual(timeless(got['reply_prior']), timeless(want['reply_prior'])))
         for failing in (False, True):
             with self.subTest(failing=failing):
                 s = self.pooled((1, 2, 4), reply=self.reply('jit'));s.warmup([request('w0', 0), request('w1', 0)])

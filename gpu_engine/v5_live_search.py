@@ -17,7 +17,8 @@ seam (v5_live_protocol.with_backend):
   (cause trapped_switch), as the champion actor.
 
 Every decision writes one depthn_live_actor ROW_SCHEMA telemetry row (depthn_live_panel.decisions reads them), with
-policy ids 'v2-depthn-DN2W32' (and '-d<depth>-<reply>' under a per-request mode).
+policy ids 'v2-depthn-<rung>' (any client rung: DN2W8/16/32), plus '-d<depth>-<reply>' under a per-request mode, '-<oracle
+mode>' (X with its lambda) and '-<reply scope>' when the client sends one; DN2W32 without them is 'v2-depthn-DN2W32', as before.
 
 Per-request modes (the Foul Play matrix, 2026-12-06): a client made with search_depth / reply_model sends both on every
 request (depthn_live_actor.Client; the server serves them, gpu_engine.depthn_live_search "Modes"), and every row records the
@@ -180,11 +181,13 @@ class SearchBackend(v5._Backend):
 def search_factory(factory, *, client, telemetry_path, cell):
     """The V2 raw `factory` whose next game's actor searches through `client` (a depthn_live_actor.Client, rung DN2W32, with or
     without a per-request mode), writing one telemetry row per decision to the fresh file `telemetry_path`."""
-    if type(client) is not live_actor.Client or client.rung != 'DN2W32':
-        raise ValueError('a DN2W32 depthn_live_actor.Client required')
+    if type(client) is not live_actor.Client or client.rung not in live_actor.CLIENT_RUNGS:
+        raise ValueError('a depthn_live_actor.Client of a client rung required')
     mode = '' if client.search_depth is None else f'-d{client.search_depth}-{client.reply_model}'
     if client.oracle_mode is not None:
-        mode += '-' + client.oracle_mode
+        mode += '-' + client.oracle_mode + ('' if client.oracle_lambda is None else f'{client.oracle_lambda:g}')
+    if client.reply_scope is not None:
+        mode += '-' + client.reply_scope
     if cell is not None:
         live_actor.check_oracle_echo({}, {"cell": cell})
     path = Path(telemetry_path)
@@ -193,5 +196,5 @@ def search_factory(factory, *, client, telemetry_path, cell):
         pass
     bound = type('BoundSearchBackend', (SearchBackend,), dict(client=client, telemetry=str(path),
                                                               cell=None if cell is None else json.loads(encoded(cell)),
-                                                              arm='DN2W32' + mode, policy_id='v2-depthn-DN2W32' + mode))
+                                                              arm=client.rung + mode, policy_id='v2-depthn-' + client.rung + mode))
     return v5.with_backend(factory, bound)

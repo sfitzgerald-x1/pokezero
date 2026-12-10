@@ -59,15 +59,22 @@ class OracleServer(unittest.TestCase):
         self.assertNotIn('oracle', bad)
         self.assertEqual(good['oracle'], reqs[1]['oracle'])
         self.assertTrue(all('duplicate' in r['refusal'] for r in (bad, good)))
-        before = dict(s.session_modes)
-        wrong = s.process_many([dict(reqs[1], battle_id='unseen', reply_model='O')])[0]
-        self.assertIn('ORACLE_MODE_NOT_SERVED', wrong['refusal'])
-        self.assertEqual(wrong['oracle'], reqs[1]['oracle'])
-        self.assertEqual(s.session_modes, before)
+        # Oracle modes are served at any depth, under any reply model (O: the evaluator's own root prior) and under the
+        # --reply-below-root bank: these are admitted (and expire in the queue like the rest).
+        for other in (dict(reqs[1], battle_id='unseen', reply_model='O'), dict(reqs[1], battle_id='shallow', search_depth=1)):
+            admitted = s.process_many([other])[0]
+            self.assertEqual((admitted['cause'], admitted['oracle']), ('expired_in_queue', reqs[1]['oracle']))
         s.child_opponent_actor = 1
         altered = s.process_many([dict(reqs[1], battle_id='different-continuation')])[0]
-        self.assertIn('ORACLE_MODE_NOT_SERVED', altered['refusal'])
+        self.assertEqual(altered['cause'], 'expired_in_queue')
+        # ... but a tree scope is refused where the bank prices below the root, and a malformed scope is a bad request
+        before = dict(s.session_modes)
+        tree = s.process_many([dict(reqs[1], battle_id='tree-on-bank', reply_scope='tree')])[0]
+        self.assertIn('MODE_NOT_SERVED', tree['refusal'])
         self.assertEqual(s.session_modes, before)
+        for bad in ('leaf', 1, None):
+            row = s.process_many([dict(reqs[1], battle_id='bad-scope', reply_scope=bad)])[0]
+            self.assertEqual(row['cause'], 'bad_request');self.assertIn('reply_scope', row['refusal'])
 
     def test_point_mass_changes_only_root_and_missing_identity_refuses_whole_decision(self):
         s = server()

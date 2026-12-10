@@ -1913,11 +1913,13 @@ def build(constructor,prepared,pricer,params,*,binding,recipe,learner_actor=0,op
 
 
 # Price and reduce -------------------------------------------------------------------------------------------------------------------
-def price(pricer,batch,binding,recipe,params,*,pass_pricer=None):
+def price(pricer,batch,binding,recipe,params,*,pass_pricer=None,opponent_prior=None):
     """The batch's frame on `pricer` (all K blocks of every root in one call), and the full-width pass frame in `searched`
     mode (else None). `searched` needs `pass_pricer`: a DepthNPricer at depth 2, k 9, `prior`, with the pricer's executor,
     evaluator and k1 widths. Both passes take batch.worlds unchanged. A batch without requests returns (None, None)
-    without calling a pricer (reduce takes it)."""
+    without calling a pricer (reduce takes it). `opponent_prior` (`prior` selection only; None: the evaluator's own, as
+    before): DepthNPricer.price's reply model below the root."""
+    if opponent_prior is not None and pricer.selection!='prior':raise ValueError('an opponent prior below the root needs prior selection')
     if pricer.selection=='prior':
         if pass_pricer is not None:raise ValueError('a pass pricer belongs to the searched mode')
     elif (pass_pricer is None or pass_pricer.depth!=2 or pass_pricer.selection!='prior'or(pass_pricer.k_own,pass_pricer.k_opp)!=((9,),(9,))
@@ -1925,7 +1927,9 @@ def price(pricer,batch,binding,recipe,params,*,pass_pricer=None):
             or(pass_pricer.k1_own,pass_pricer.k1_opp)!=(pricer.k1_own,pricer.k1_opp)):
         raise ValueError('searched needs a full-width depth-2 prior pass pricer with the same executor, evaluator and k1 widths')
     if not batch.requests:return None,None
-    if pricer.selection=='prior':return pricer.price(batch.requests,binding,recipe,params,worlds=batch.worlds),None
+    if pricer.selection=='prior':
+        return pricer.price(batch.requests,binding,recipe,params,worlds=batch.worlds,
+            **({}if opponent_prior is None else dict(opponent_prior=opponent_prior))),None
     raw=pass_pricer.price(batch.requests,binding,recipe,params,worlds=batch.worlds)
     own,opp,_=dn.searched_maps(dn.as_depth2_frame(raw),*pricer.searched_k)
     return pricer.price(batch.requests,binding,recipe,params,selection_maps={2:(own,opp)},worlds=batch.worlds),raw

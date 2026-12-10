@@ -8706,7 +8706,7 @@ async def _handle_owning_decision_boundary(
             snapshot = session.boundary(requested_players=requested_players,
                 decision_round=decision_round, requests=state.request_lines)
             scope = contextlib.nullcontext() if oracle_callback is None else oracle_callback(
-                snapshot, lambda: foulplay_oracle.capture(mode, state.request_history, fp, choices.get(fp)))
+                snapshot, lambda **options: foulplay_oracle.capture(mode, state.request_history, fp, choices.get(fp), **options))
             with scope:
                 decision = session.actor.decide(snapshot,
                     rng=random.Random(f"{state.seed}:{owner}:{decision_round}"))

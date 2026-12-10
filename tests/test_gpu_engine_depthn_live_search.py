@@ -735,7 +735,9 @@ class ReplyPriorTests(unittest.TestCase):
         reqs = [request(f'r{i}', 0, stream=30 + i) for i in range(3)]
         plain, _ = self.run_batch(self.search(), reqs, self.outcomes(3))
         served = dict(archive_sha256='d' * 64, checkpoint_sha256='7' * 64, view='b')   # the served archive: echoed for the proxy's and panel's pin
-        rows, _ = self.run_batch(self.search(reply=ReplyPrior(self.executor, self.evaluator, PARAMS[0], identity=served)), reqs, self.outcomes(3))
+        # reply_scope root: the reply model at the root only, the rule before the field (tests/test_gpu_engine_depthn_reply_scope.py: tree)
+        rows, _ = self.run_batch(self.search(reply=ReplyPrior(self.executor, self.evaluator, PARAMS[0], identity=served), reply_scope='root'),
+                                 reqs, self.outcomes(3))
         self.assertTrue(any(r['status'] == 'COMPLETE' for r in rows))
         for bad in ({}, dict(served, extra=1), 'd' * 64):
             with self.assertRaises(ValueError):ReplyPrior(self.executor, self.evaluator, PARAMS[0], identity=bad)
@@ -743,6 +745,7 @@ class ReplyPriorTests(unittest.TestCase):
             encode(b);self.assertEqual(set(b), KEYS | {'reply_prior'});self.assertNotIn('reply_prior', a)
             self.assertEqual((b['status'], b['action_index'], b['q_values']), (a['status'], a['action_index'], a['q_values']))
             if b['status'] == 'COMPLETE':
+                self.assertNotIn('scope', b['reply_prior']);self.assertNotIn('tree', b['reply_prior'])   # root: the record before the field
                 self.assertEqual((b['reply_prior']['operator'], b['reply_prior']['champion_action_index'], b['reply_prior']['champion_q_values']),
                                  ('br_fp', a['action_index'], a['q_values']))
                 self.assertEqual({k: b['reply_prior'][f'reply_{k}'] for k in served}, served)
@@ -849,7 +852,7 @@ class ReplyPriorTests(unittest.TestCase):
             self.assertGreaterEqual(seconds, 0.)
             with self.assertRaises(ValueError):rp.apply([(asked, waiting)], [NS()] * 3, 0)
         with patch.object(ReplyPrior, 'apply', side_effect=RuntimeError('boom')):
-            rows, _ = self.run_batch(self.search(reply=rp), [request('r0', 0, stream=50)], self.outcomes(1))
+            rows, _ = self.run_batch(self.search(reply=rp, reply_scope='root'), [request('r0', 0, stream=50)], self.outcomes(1))   # views stubbed: root only
         self.assertEqual((rows[0]['status'], rows[0]['cause'], rows[0]['refusal']), ('REFUSED', 'depthn_refused', 'REPLY_PRIOR_ERROR: RuntimeError: boom'))
         with self.assertRaises(ValueError):self.search(reply=object())
 

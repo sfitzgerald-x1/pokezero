@@ -36,8 +36,8 @@ is forwarded); when no backend accepts, the client's connection is closed, which
   pricer.matmul_precision given by --expect-rung / --expect-archive-sha256 / --expect-worlds / --expect-root-operator /
   --expect-matmul-precision, its reply_prior record's reply_archive_sha256 ('none' without a reply model) given by
   --expect-reply-archive-sha256, its views mode given by --expect-reply-views, and whether it was built with peer view b
-  (--expect-peer-view-b on/off), and all backends must agree on those, on tree_commit and on the whole pricer identity (evaluator, W, K,
-  buckets, precision); otherwise the proxy exits non-zero. (The rung is the request's own, echoed; a backend serving another rung
+  (--expect-peer-view-b on/off), and all backends must agree on those, on tree_commit, on the reply scope a tree-scope backend's record
+  names, and on the whole pricer identity (evaluator, W, K, buckets, precision); otherwise the proxy exits non-zero. (The rung is the request's own, echoed; a backend serving another rung
   refuses the probe as a bad request, which fails it. requested_worlds is the W check.)
 - Health (r5a: a preempted pod's two servers, ranked first again after every --cooldown because they held no battles, added two
   0.25 s connect timeouts to every new battle's first decision for an hour). A backend whose connection setup fails (refused, or no
@@ -350,7 +350,8 @@ def identity(answer):
         root_operator=answer.get('root_operator'), matmul_precision=pricer.get('matmul_precision'), tree_commit=answer.get('tree_commit'),
         pricer=answer.get('pricer'), reply_archive_sha256=reply.get('reply_archive_sha256') or 'none', reply_views=reply.get('views') or 'none',
         peer_view_b='on' if 'peer_view_b' in answer else 'off',
-        **({'reply_below_root': 'on'} if answer.get('reply_below_root') is True else {}))
+        **({'reply_below_root': 'on'} if answer.get('reply_below_root') is True else {}),
+        **({'reply_scope': reply['scope']} if 'scope' in reply else {}))   # tree scope only: a root-scope identity is unchanged
 
 
 NEXT_ROOT = ('constructor_refused', 'depthn_refused', 'class_refused')

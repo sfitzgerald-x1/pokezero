@@ -98,7 +98,7 @@ class ClientModeTests(unittest.TestCase):
         self.assertEqual(sent['battle_id'], _Snapshot.battle_id)
 
     def test_bad_modes_and_tags_refuse_at_construction(self):
-        for kwargs in (dict(search_depth=1), dict(reply_model='H'), dict(search_depth=3, reply_model='H'),
+        for kwargs in (dict(search_depth=1), dict(reply_model='H'), dict(search_depth=4, reply_model='H'),
                        dict(search_depth=True, reply_model='H'), dict(search_depth=2, reply_model=''),
                        dict(battle_tag='a b'), dict(battle_tag='x~y'), dict(battle_tag='')):
             with self.subTest(**{k: repr(v) for k, v in kwargs.items()}), self.assertRaises(ValueError):
