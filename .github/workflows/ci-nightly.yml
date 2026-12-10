@@ -76,6 +76,13 @@ jobs:
     with:
       source: ${{ needs.source.outputs.sha }}
 
+  search-serving:
+    needs: source
+    if: needs.source.outputs.run == 'true'
+    uses: ./.github/workflows/search-serving.yml
+    with:
+      source: ${{ needs.source.outputs.sha }}
+
   learner-and-adapters:
     needs: source
     if: needs.source.outputs.run == 'true'
@@ -143,7 +150,7 @@ jobs:
           tests.test_v5_training_diagnostics
 
   mark-tested:
-    needs: [source, light, extended, depthn, learner-and-adapters]
+    needs: [source, light, extended, depthn, search-serving, learner-and-adapters]
     if: ${{ !cancelled() && needs.source.result == 'success' && needs.source.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -1,0 +1,73 @@
+name: Search serving checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Optional branch, tag or commit to test
+        type: string
+  workflow_call:
+    inputs:
+      source:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+
+jobs:
+  search-serving:
+    name: Search serving tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      JAX_PLATFORMS: cpu
+      PYTHONPATH: src:.:tests:scripts
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      XLA_FLAGS: '--xla_cpu_parallel_codegen_split_count=1 --xla_backend_optimization_level=3'
+      POKEZERO_SHOWDOWN_ROOT: ${{ github.workspace }}/.ci/pokemon-showdown
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.source || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/checkout@v5
+        with:
+          repository: smogon/pokemon-showdown
+          ref: f76228a1354b5d0f307ca2d16101294ad3a2308b
+          path: .ci/pokemon-showdown
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22.22.2'
+          cache: npm
+          cache-dependency-path: .ci/pokemon-showdown/package-lock.json
+      - name: Install CPU dependencies and build pinned Showdown
+        run: |
+          python -m pip install 'jax==0.12.0' 'numpy==2.5.4' 'scipy==1.18.1' 'websockets==15.0.1'
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.13.0+cpu'
+          npm ci --prefix "$POKEZERO_SHOWDOWN_ROOT"
+          npm run build --prefix "$POKEZERO_SHOWDOWN_ROOT"
+      # V5 archive serving, set-posterior law worlds, owning move history and
+      # serving heap hygiene. DepthN and GPU component modules run in their own
+      # nightly suites.
+      - name: Run search serving coverage without skips
+        run: >-
+          python -m scripts.run_ci_unittest
+          tests.test_own_moves
+          tests.test_phase_d_live_worlds_law
+          tests.test_posterior_law_flag
+          tests.test_self_moves_run
+          tests.test_serving_gc
+          tests.test_set_posterior_law_b2
+          tests.test_set_posterior_law_fold
+          tests.test_v5_calc_jax_rows
+          tests.test_v5_live_law
+          tests.test_v5_live_request_scope
+          tests.test_v5_search_serving
