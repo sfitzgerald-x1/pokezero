@@ -1775,10 +1775,14 @@ ROOT_FORWARD_CACHE=8
 def _root_forward(forward):
     """One jitted root forward per evaluator object, the ROOT_FORWARD_CACHE most recent kept (each entry holds its
     evaluator, so a live entry's id is never reused)."""
-    held=_ROOT_FORWARDS.get(id(forward))
+    key = id(forward)
+    if isinstance(forward, evaluators.V2ArchiveEvaluator) and forward.search_calc13:
+        key = (key, dn._SITE_POLICY)
+    held = _ROOT_FORWARDS.get(key)
     if held is None or held[0]is not forward:
         while len(_ROOT_FORWARDS)>=ROOT_FORWARD_CACHE:_ROOT_FORWARDS.pop(next(iter(_ROOT_FORWARDS)))
-        held=_ROOT_FORWARDS[id(forward)]=(forward,jax.jit(lambda p,x:forward(p,x)))
+        selected, _ = dn._site_binding(forward, 'root', ())
+        held = _ROOT_FORWARDS[key] = (forward, jax.jit(lambda p, x: selected(p, x)))
     return held[1]
 
 

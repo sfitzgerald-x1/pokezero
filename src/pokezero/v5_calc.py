@@ -505,7 +505,8 @@ def a3_eval(o, mask, inputs, fn, share, full, fill=None, sentinels=None, site=''
 
     def chunk(start, carry):
         """fn on the masked cells ranked start .. start + cap - 1, scattered into ``carry`` (cells, sentinel values)."""
-        idx = _first_true(o, m if _is_zero(start) else m & (pos >= start), cap)
+        select = getattr(o, 'a3_chunk_indices', _chunk_indices)
+        idx = select(o, m, pos, start, cap)
         args = [_take0(o, x, idx) for x in flat]
         if sentinels is not None:
             args = [o.concat([a, _cast_like(o, s, a, (site, i))], 0) for i, (a, s) in enumerate(zip(args, sentinels))]
@@ -527,6 +528,10 @@ def a3_eval(o, mask, inputs, fn, share, full, fill=None, sentinels=None, site=''
     init = lambda: (o.zeros((n,), 'f'), o.zeros((k,), 'f'))
     count = o.xp.sum(m.astype(o.xp.int32)) if o.name == 'jax' else m.sum()
     return _chunks(o, count, cap, full, chunk, finish, init, site)
+
+
+def _chunk_indices(o, mask, pos, start, cap):
+    return _first_true(o, mask if _is_zero(start) else mask & (pos >= start), cap)
 
 
 def _is_zero(start):
@@ -1373,17 +1378,18 @@ def _mine_mixture(o, T, CT, CW, species, known, opp, own_e, spikes, held, att_m,
     cval = kept
     valid_c = valid_m[..., None] & cval[:, None, None, :, :]
     cols = cell_block(o, T, att_c, mv_c, dfn_c, wx_c, valid_c, a3=a3)
+    apply_setup = getattr(o, 'a3_setup_block', setup_block)
     off, dfs = ('atk', 'spa'), ('def', 'spd')
     A5 = lambda d: {k: v[:, :, None, None, None] for k, v in d.items()}
     D5 = lambda d: {k: v[:, None, None, :, :] for k, v in d.items()}
     ex_a, b_a, bd_a = boost_choice(o, view_own, has_own, own_e, True)
-    cols.update(setup_block(o, T, att_c, mv_c, dfn_c, wx_c, valid_c, ex_a[:, :, None, None, None],
+    cols.update(apply_setup(o, T, att_c, mv_c, dfn_c, wx_c, valid_c, ex_a[:, :, None, None, None],
                             lambda u: ({k: v for k, v in A5(boosted(o, own_e, b_a, bd_a, u, off)).items() if k in att_c},
                                        dfn_c), 'atk_boost_', a3=a3))
     ex_d, b_d, _, p_d = pool_boost_choice(o, T, CT, CW, species, opp, False)   # their likeliest defensive boost
     b_dc = {k: v[..., None] for k, v in b_d.items()}
     no = (ex_d & ~ex_d)[..., None]
-    cols.update(setup_block(o, T, att_c, mv_c, dfn_c, wx_c, valid_c, ex_d[:, None, None, :, None],
+    cols.update(apply_setup(o, T, att_c, mv_c, dfn_c, wx_c, valid_c, ex_d[:, None, None, :, None],
                             lambda u: (att_c, {k: v for k, v in D5(boosted(o, opp_ce, b_dc, no, u, dfs)).items()
                                                if k in dfn_c}), 'def_boost_', p_move=p_d[:, None, None, :, None], a3=a3))
     q = p_kept[:, None, None, :, :]
@@ -1571,17 +1577,18 @@ def _theirs_core(o, T, att, mvc, p_atk, cval, cand_ok, opp, own_ok, own_e, weath
     mv_c = {k: I(v) for k, v in mvc.items()}
     valid_c = base & mv_c['computed'] & I(cval)
     cols = cell_block(o, T, att_c, mv_c, dfn_c, wx_c, valid_c, a3=a3)
+    apply_setup = getattr(o, 'a3_setup_block', setup_block)
     off, dfs = ('atk', 'spa'), ('def', 'spd')
     exists_c, b_c, bd_c, p_c = boost_c
     E4 = lambda v: v[:, :, None, None, None]
     E = lambda v: v[..., None, None]
-    cols.update(setup_block(o, T, att_c, mv_c, dfn_c, wx_c, valid_c, E4(exists_c),
+    cols.update(apply_setup(o, T, att_c, mv_c, dfn_c, wx_c, valid_c, E4(exists_c),
                             lambda u: ({k: I(v) for k, v in boosted(o, att, {s_: E(v) for s_, v in b_c.items()},
                                                                        E(bd_c), u, off).items() if k in att_c}, dfn_c),
                             'atk_boost_', p_move=E4(p_c), a3=a3))
     ex_b, b_b = boost_b
     D5 = lambda d: {k: v[:, None, None, :, None] for k, v in d.items()}
-    cols.update(setup_block(o, T, att_c, mv_c, dfn_c, wx_c, valid_c, ex_b[:, None, None, :, None],
+    cols.update(apply_setup(o, T, att_c, mv_c, dfn_c, wx_c, valid_c, ex_b[:, None, None, :, None],
                             lambda u: (att_c, {k: v for k, v in D5(boosted(o, own_e, b_b, ex_b & ~ex_b, u, dfs)).items()
                                                if k in dfn_c}), 'def_boost_', a3=a3))
     q = I(p_atk)
@@ -1627,7 +1634,8 @@ def _theirs_packed(o, T, live, args, def_keys, a3, full):
     def chunk(start, carry):
         """_theirs_core on the live units ranked start .. start + cap - 1, scattered into ``carry`` ([n, 6] each)."""
         first = _is_zero(start)
-        idx = _first_true(o, flat if first else flat & (pos >= start), cap)
+        select = getattr(o, 'a3_chunk_indices', _chunk_indices)
+        idx = select(o, flat, pos, start, cap)
         b_idx, bj_idx = dc._fdiv(idx, J * M), dc._fdiv(idx, M)
 
         def bjm(x):                                       # [B, J|1, M|1, *rest] -> [cap, 1, 1, *rest]
