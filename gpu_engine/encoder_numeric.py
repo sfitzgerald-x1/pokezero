@@ -18,6 +18,13 @@ def _lookup_or_exact(eligible, operands, lookup, exact):
         return jax.lax.cond(j.all(mask), lambda args: lookup(*args),
                             lambda args: exact(*args), (mask, values))
 
+    # Indexing and bit-level division already give zero tangents.
+    operands = jax.tree.map(jax.lax.stop_gradient, operands)
+    if jax.config.jax_disable_jit and not any(
+            isinstance(value, jax.core.Tracer) for value in jax.tree.leaves((eligible, operands))):
+        # The concrete conditional can take the lookup without tracing the unused exact division.
+        return choose(eligible, operands)
+
     grouped = jax.custom_batching.custom_vmap(choose)
 
     @grouped.def_vmap
@@ -31,8 +38,7 @@ def _lookup_or_exact(eligible, operands, lookup, exact):
         # the same rule recursively preserves the fast path under nested vmap.
         return _lookup_or_exact(mask, values, jax.vmap(lookup), jax.vmap(choose)), True
 
-    # Indexing and bit-level division below already give zero tangents.
-    return grouped(eligible, jax.tree.map(jax.lax.stop_gradient, operands))
+    return grouped(eligible, operands)
 
 
 @lru_cache(None)

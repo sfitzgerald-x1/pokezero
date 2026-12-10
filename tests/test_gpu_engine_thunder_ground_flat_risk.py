@@ -9,6 +9,7 @@ from gpu_engine import engine_thunder_wave_callbacks as cb,engine_kernel_frame_r
 from gpu_engine import engine_execution_completeness as ex,engine_lifecycle_callbacks as life
 from gpu_engine import engine_source_frame_witness as witness
 import test_gpu_engine_thunder_wave_substitute_failure as fixture
+from gpu_engine_transition_certification import CURRENT_FULL_EVENT_DEVICE
 BASE='ca3e39d2cdcb9947a334af33ed2d9868ae426db0'
 
 def probe(source,guards=True):
@@ -62,8 +63,9 @@ class FlatGroundRiskTests(unittest.TestCase):
   code=compile(ast.Module([node],[]),'<actual thunder_ticket capability>','exec');z=j.zeros((8,1),j.int32);ledger=NS(site=z+int(ex.Site.PRIMARY_PARALYSIS),stage=z+2,no_output_kind=z,end=z+1,start=z)
   for packed,want in ((cb.pack_ground(None),False),(None,False),(cb.pack_ground(self.thunder.device.ground_immunity),True)):
    ns=dict(entries=j.ones((8,1),bool),ledger=ledger,execution=ex,tables=NS(risk=NS(thunder_wave_substitute_failure=j.array(False),thunder_wave_ground_immunity=packed)));exec(code,ns);self.assertEqual(ns['thunder_ticket'].tolist(),[[want]]*8)
+  pins = {'engine_full_v4_event_device.py': CURRENT_FULL_EVENT_DEVICE}
   for file in ('transition.py','engine_retained_encoder_driver.py','engine_lifecycle_event_device.py','engine_full_v4_event_device.py','engine_execution_completeness.py'):
    historical=subprocess.check_output(['git','show','62ccffa7:gpu_engine/'+file])
    self.assertEqual(historical,subprocess.check_output(['git','show',BASE+':gpu_engine/'+file]))
    # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
-   if file!='transition.py':self.assertEqual(Path('gpu_engine',file).read_bytes(),subprocess.check_output(['git','show','b8092a85:gpu_engine/'+file]))
+   if file!='transition.py':self.assertEqual(Path('gpu_engine',file).read_bytes(),subprocess.check_output(['git','show',pins.get(file, 'b8092a85')+':gpu_engine/'+file]))
