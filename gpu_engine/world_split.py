@@ -19,15 +19,15 @@ def worker_range(constructor, blob):
     import jax
     from . import prepare_pool as pp, phase_d_protocol_world as protocol
     with jax.default_device(jax.devices('cpu')[0]):
-        root, detached, lines, seed, start, stop, count, joint_plan, law_state = pp.pickle.loads(blob)
+        root, detached, lines, seed, start, stop, count, *extra = pp.pickle.loads(blob)
+        options = extra[0] if extra else {}
         had_backend = hasattr(_local, 'backend')
         previous = getattr(_local, 'backend', None)
         _local.backend = None
         try:
             part = protocol.world_range(root, detached, start=start, stop=stop, lines=lines,
                 catalog=constructor.catalog, metadata=constructor.metadata, source=constructor.source,
-                config=constructor.owning_config, battle_id=root.context.battle_id, seed=seed, count=count,
-                joint_plan=joint_plan, law_state=law_state)
+                config=constructor.owning_config, battle_id=root.context.battle_id, seed=seed, count=count, **options)
         finally:
             if had_backend:
                 _local.backend = previous
@@ -58,26 +58,29 @@ class Backend:
         if not self._refused:
             self.require_split()
 
-    def worlds(self, root, detached, lines, seed, count, joint_plan=None, law_state=None):
+    def worlds(self, root, detached, lines, seed, count, **options):
         from .constructor_worlds import ROOT_ERRORS
         try:
-            return self._worlds(root, detached, lines, seed, count, joint_plan, law_state)
+            return self._worlds(root, detached, lines, seed, count, options)
         except ROOT_ERRORS as error:
             # These errors describe broken dispatch/replies, not a constructor
             # refusing the public root. Keep them outside prepare_roots' net.
             raise RuntimeError(f'world split dispatch/gather failed: {type(error).__name__}: {error}') from error
 
-    def _worlds(self, root, detached, lines, seed, count, joint_plan, law_state):
+    def _worlds(self, root, detached, lines, seed, count, options):
         from . import prepare_pool as pp, phase_d_protocol_world as protocol
         import jax
         if self.parts:
             raise RuntimeError('one decision per world split context required')
         lines = tuple(lines)
-        expected_binding = protocol.world_range_binding(root, detached, seed, protocol.game_lines_sha256(lines), joint_plan)
+        expected_binding = protocol.world_range_binding(root, detached, seed, protocol.game_lines_sha256(lines),
+                                                        options.get('joint_plan'), truth=options.get('truth'),
+                                                        condition=options.get('condition'))
         k = min(self.k, count)
         bounds = [(count * i // k, count * (i + 1) // k) for i in range(k)]
         clock = time.perf_counter()
-        blobs = [pp.dumps((root, detached, lines, seed, a, b, count, joint_plan, law_state)) for a, b in bounds]
+        suffix = (options,) if options else ()
+        blobs = [pp.dumps((root, detached, lines, seed, a, b, count) + suffix) for a, b in bounds]
         shipped = time.perf_counter()
         replies = tuple(self.ranges(blobs));back = time.perf_counter()
         if len(replies) != k:
@@ -98,16 +101,14 @@ class Backend:
         return made
 
 
-def _split_range(root, detached, *, start, stop, lines, catalog, source, metadata, config, battle_id, seed, count,
-                 joint_plan=None, law_state=None):
+def _split_range(root, detached, *, start, stop, lines, catalog, source, metadata, config, battle_id, seed, count, **options):
     backend = getattr(_local, 'backend', None)
     if backend is None:
         return _installed['world_range'](root, detached, start=start, stop=stop, lines=lines, catalog=catalog,
-            source=source, metadata=metadata, config=config, battle_id=battle_id, seed=seed, count=count, joint_plan=joint_plan,
-            law_state=law_state)
+            source=source, metadata=metadata, config=config, battle_id=battle_id, seed=seed, count=count, **options)
     if type(count) is not int or count not in (2, 8, 16, 32, 64) or start != 0 or stop != count:
         raise RuntimeError('world split requires one full declared world budget from the constructor seam')
-    return backend.worlds(root, detached, lines, seed, count, joint_plan, law_state)
+    return backend.worlds(root, detached, lines, seed, count, **options)
 
 
 def install():

@@ -370,6 +370,7 @@ def _gen3_randbat_belief_start_override_result(
     canonicalize_revealed_variants: bool = False,
     set_posteriors: Any = None,
     joint_opponent_team: Any = None,
+    required_hidden_species: str | None = None,
 ) -> tuple[BattleStartOverride | None, str | None]:
     """Return a sampled start override plus a public-data failure reason for diagnostics.
 
@@ -403,6 +404,8 @@ def _gen3_randbat_belief_start_override_result(
     if team_index_constraints is None:
         return None, "public opponent switch constraints are inconsistent"
     if joint_opponent_team is not None:
+        if required_hidden_species is not None:
+            raise ValueError("direct hidden-species conditioning requires the independent backline sampler")
         opponent_team, opponent_team_failure = tuple(joint_opponent_team(rng)), None
     else:
         opponent_team, opponent_team_failure = _opponent_team_from_belief_result(
@@ -417,6 +420,7 @@ def _gen3_randbat_belief_start_override_result(
             witnessed_fallback=witnessed_fallback,
             canonicalize_revealed_variants=canonicalize_revealed_variants,
             set_posteriors=set_posteriors,
+            **({} if required_hidden_species is None else {"required_hidden_species": required_hidden_species}),
         )
     if opponent_team is None:
         return None, opponent_team_failure or "opponent belief could not be materialized"
@@ -1185,6 +1189,7 @@ def _opponent_team_from_belief_result(
     canonicalize_revealed_variants: bool = False,
     public_context: PolicyContext | None = None,
     set_posteriors: Any = None,
+    required_hidden_species: str | None = None,
 ) -> tuple[tuple[FixturePokemon, ...] | None, str | None]:
     team: list[FixturePokemon] = []
     used_species: set[str] = set()
@@ -1225,6 +1230,7 @@ def _opponent_team_from_belief_result(
         used_species=used_species,
         count=hidden_needed,
         rng=rng,
+        **({} if required_hidden_species is None else {"required_species": required_hidden_species}),
     )
     if hidden is None:
         return None, "random hidden opponent backline could not be sampled"
@@ -1809,18 +1815,32 @@ def _sample_hidden_backline(
     used_species: set[str],
     count: int,
     rng: random.Random,
+    required_species: str | None = None,
 ) -> tuple[FixturePokemon, ...] | None:
     candidates = [
         universe
         for universe in set_source.universes.values()
         if universe.variants and _normalize_species_id(universe.species) not in used_species
     ]
-    team: list[FixturePokemon] = []
-    for _ in range(count):
-        if not candidates:
+    # The original species draw is uniform without replacement. Conditional on a
+    # species being present, its position is uniform and the other positions are
+    # a uniform draw from the remaining pool. Its set and gender are still drawn.
+    target = None
+    position = None
+    if required_species is not None and _normalize_species_id(required_species) not in used_species:
+        target = set_source.universe_for(required_species)
+        if count == 0 or target is None or target not in candidates:
             return None
-        universe_index = rng.randrange(len(candidates))
-        universe = candidates.pop(universe_index)
+        candidates.remove(target)
+        position = rng.randrange(count)
+    team: list[FixturePokemon] = []
+    for i in range(count):
+        if i == position:
+            universe = target
+        elif candidates:
+            universe = candidates.pop(rng.randrange(len(candidates)))
+        else:
+            return None
         variant = universe.variants[rng.randrange(len(universe.variants))]
         used_species.add(_normalize_species_id(universe.species))
         fixture = _fixture_from_variant(variant, set_source=set_source, rng=rng)

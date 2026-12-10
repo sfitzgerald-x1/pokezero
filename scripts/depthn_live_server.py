@@ -687,7 +687,7 @@ def build_constructor(args):
     catalog,source,metadata,config=load_inputs(args)
     return ProtocolConstructor(catalog=catalog,source=source,metadata=metadata,owning_config=config,count=live.RUNGS[args.rung],seed=args.seed,rung=args.rung,
         saved_root_admission=args.saved_root_admission,incremental_roots=bool(getattr(args,'incremental_roots',False)),
-        eager_peer_fold=bool(getattr(args,'eager_peer_fold',False)))
+        eager_peer_fold=bool(getattr(args,'eager_peer_fold',False)),allow_oracle=True)
 
 
 CONSTRUCTOR_ARGUMENTS=('showdown_root','node_binary','metadata','expected_metadata_sha256','vocabulary','expected_vocabulary_sha256','rung','seed',

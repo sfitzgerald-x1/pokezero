@@ -19,6 +19,7 @@ from pokezero.v5_contract import DecisionAddress
 from collections import OrderedDict
 from pokezero.v5_teacher_public_root import RootSession,capture_root
 from . import phase_d_live_worlds as worlds,phase_d_protocol_world as protocol
+from . import phase_d_oracle
 
 
 HELD_ROOTS=64   # roots kept for classify, most recent first (a batch larger than this recomputes the oldest, same value)
@@ -42,12 +43,14 @@ class PreparedRoot:
     seed:int
     joint_plan:object=None
     law_state:bytes|None=None
+    truth:object=None
+    condition:object=None
 
 
 class ProtocolConstructor:
     def __init__(self,*,catalog,source,metadata,owning_config,count,seed=20261103,
                  rung='R1',saved_root_admission=True,functions=None,seen=None,sessions=None,incremental_roots=False,eager_peer_fold=False,
-                 team_producer='shared-battle',joint_generator=False):
+                 team_producer='shared-battle',joint_generator=False,allow_oracle=False):
         if count not in (2,8,16,32,64)or type(seed)is not int or type(saved_root_admission)is not bool:
             raise ValueError('original fixed world budget, seed and saved-root mode required')
         if type(incremental_roots)is not bool or(incremental_roots and saved_root_admission):
@@ -69,7 +72,9 @@ class ProtocolConstructor:
         if team_producer not in ('shared-battle','independent-teams'):raise ValueError('explicit supported team producer required')
         self.team_producer,self.joint_session=team_producer,None
         if type(joint_generator)is not bool:raise ValueError('joint_generator must be bool')
+        if type(allow_oracle)is not bool:raise ValueError('allow_oracle must be bool')
         self.joint_generator=joint_generator
+        self.allow_oracle=allow_oracle
         from pokezero.live_protocol_actor import _mask_values
         self.actor_contract=ActorContract.champion()
         if getattr(getattr(catalog,'masks',None),'set_posterior_narrowing',False):
@@ -84,8 +89,11 @@ class ProtocolConstructor:
     def prepare_root(self,request,index=0):
         """Capture, fold B2 and carry one decision, once, before sampling ranges."""
         required={'schema','request_id','battle_id','owner','stream_id','decision_index','generation','prefix_sha256','lines','own_request_line'}
-        if set(request)!=required or request['schema']!=SCHEMA or request['owner']not in ('p1','p2'):
+        optional={'oracle'} if getattr(self,'allow_oracle',False) else set()
+        if set(request)-optional!=required or request['schema']!=SCHEMA or request['owner']not in ('p1','p2'):
             raise worlds.Refusal('MALFORMED_SEARCH_REQUEST')
+        if 'oracle' in request:
+            phase_d_oracle.validate(request['oracle'],request['owner'])
         if (type(request['stream_id'])is not int or not 0<request['stream_id']<2**31
                 or type(request['decision_index'])is not int or request['decision_index']<0
                 or type(request['battle_id'])is not str or not request['battle_id'].strip()
@@ -158,7 +166,16 @@ class ProtocolConstructor:
                 if (getattr(self.catalog.masks,'set_posterior_law',None) is not None and adapter.law_prior is None
                         and public.context.format_id=='gen3randombattle'):
                     law_state=json.dumps(adapter.last_law_state,separators=(',',':'),allow_nan=False).encode()
-                return PreparedRoot(public,detached,lines,legal,self.count,self.seed,joint_plan,law_state)
+                truth=condition=None
+                team=request.get('oracle',{}).get('team')
+                if team is not None:
+                    from .constructor_worlds import line_facts
+                    switches=line_facts(lines,owner).peer_switches
+                    start=phase_d_oracle.true_start(public,team,switches,self.source.original,owner,lines)
+                    truth=protocol.TrueRoster(start,team)
+                elif 'oracle' in request:
+                    condition=phase_d_oracle.draw_condition(request['oracle']['action'],public,lines,owner)
+                return PreparedRoot(public,detached,lines,legal,self.count,self.seed,joint_plan,law_state,truth,condition)
 
     def sample_range(self,prepared,start,stop,*,complete=None):
         """Build [start, stop) of prepare_root's decision with global world seeds.
@@ -171,7 +188,11 @@ class ProtocolConstructor:
             raise ValueError('prepared root with the same world budget and seed required')
         part=protocol.world_range(prepared.public,prepared.root,start=start,stop=stop,lines=prepared.lines,
             catalog=self.catalog,source=self.source,metadata=self.metadata,config=self.owning_config,
-            battle_id=prepared.public.context.battle_id,seed=self.seed,count=self.count,joint_plan=prepared.joint_plan,law_state=prepared.law_state)
+            battle_id=prepared.public.context.battle_id,seed=self.seed,count=self.count,
+            **({} if prepared.joint_plan is None else dict(joint_plan=prepared.joint_plan)),
+            **({} if prepared.law_state is None else dict(law_state=prepared.law_state)),
+            **({} if prepared.truth is None else dict(truth=prepared.truth)),
+            **({} if prepared.condition is None else dict(condition=prepared.condition)))
         if complete is not None:
             part=replace(part,worlds=tuple(w if w.state is None else complete(w)for w in part.worlds))
         return part

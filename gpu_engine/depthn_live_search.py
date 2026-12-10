@@ -118,7 +118,7 @@ jit's tracing caches are emptied, the heap is collected once and each bucket's w
 (gpu_engine.trace_release: the executables stay, the traces go; the warm report's trace_release records it). The server is
 READY only after it.
 """
-from collections import OrderedDict
+from collections import Counter,OrderedDict
 import gc
 import math
 import time
@@ -130,7 +130,7 @@ from pokezero import v5_gumbel as original
 from pokezero.phase_d_search_server import SCHEMA,encode
 from pokezero import depthn_effect_guard as effect_guard
 from . import champion_evaluator as evaluators,constructor_worlds as cw,depthn_backups as backups,device_depthn_pricer as dn,search_hedge as hedge
-from . import depthn_guard_inputs as guard_inputs,trace_release
+from . import depthn_guard_inputs as guard_inputs,phase_d_oracle as oracle_rules,trace_release
 
 RUNGS={'DN2W8':8,'DN2W16':16,'DN2W32':32,'DN2W64':64}   # W32 and W64: the MC ladder's world-count rungs (offline replays)
 ROOT_OPERATOR='ARGMAX_MEAN_COMPLETED_Q'
@@ -152,6 +152,13 @@ OWN_REPLY='O'      # the reply model named O: the evaluator's own policy on each
 MODE_KEYS=('search_depth','reply_model')   # a request's optional per-request mode (served only by a search built with modes)
 FATAL=(MemoryError,)
 WARMUP_BUDGET=3600.
+
+
+def protocol_request(request):
+    """Project only the owning protocol and an explicitly supplied, validated oracle."""
+    p={k:request[k] for k in PROTOCOL_KEYS}
+    if 'oracle' in request:p['oracle']=request['oracle']
+    return p
 
 
 def make_pricers(executor,forward,params,*,worlds,buckets=(1,2,4),block_lanes=2187,blocks_per_call=16,labels=guard_inputs.child_labels,
@@ -520,7 +527,7 @@ class DepthNLiveSearch:
         process_many cannot tell a client's from the server's, so a client-sent `_arrival_monotonic` is only safe behind
         scripts/depthn_live_server's ArrivalQueue, which overwrites it with the server's own arrival time before any batch."""
         if not isinstance(request,dict):return'MALFORMED_REQUEST: a JSON object required'
-        keys=set(request)-{ARRIVAL}-set(MODE_KEYS);want=set(PROTOCOL_KEYS)|set(OURS)
+        keys=set(request)-{ARRIVAL,'oracle'}-set(MODE_KEYS);want=set(PROTOCOL_KEYS)|set(OURS)
         if keys!=want:return'MALFORMED_REQUEST: missing '+','.join(sorted(want-keys))+'; unexpected '+','.join(sorted(map(str,keys-want)))
         if'search_depth'in request and type(request['search_depth'])is not int:return'MALFORMED_REQUEST: search_depth (an integer)'
         if'reply_model'in request and type(request['reply_model'])is not str:return'MALFORMED_REQUEST: reply_model (a string)'
@@ -541,17 +548,33 @@ class DepthNLiveSearch:
         """(response row, refusal): the request's response skeleton (a batch of n) and its bad_request refusal, or None."""
         rid=request.get('request_id')if isinstance(request,dict)else None
         row=self._response(rid if type(rid)is str else None,n);problem=self._problem(request)
+        if isinstance(request,dict) and 'oracle' in request:
+            try:
+                oracle_rules.validate(request['oracle'],request.get('owner'))
+                encode(request['oracle'])  # unknown optional Showdown fields must also be safe to echo
+            except (ValueError,TypeError) as error:
+                problem=f'MALFORMED_REQUEST: {error}'
+            else:
+                row['oracle']=request['oracle']
         if isinstance(request,dict)and type(request.get('rung'))is str:row['rung']=request['rung']   # the client matches its own rung
         if problem is None and request['rung']!=self.rung:problem=f'RUNG_NOT_SERVED: {request["rung"]!r} (this server serves {self.rung})'
         if problem is None:
             mode,problem=self._mode(request)
+            if mode is not None and 'oracle' in request:
+                if (mode[0]!=DEPTH or (mode[1] is not None and mode[1]!='FP') or self._reply_of(mode[1]) is None
+                        or getattr(self,'child_opponent_actor',None) is not None):
+                    problem='ORACLE_MODE_NOT_SERVED: depth 2 with the bound FP root prior and anchor continuation required'
             if mode is not None and getattr(self,'modes',None)is not None:
                 row.update(search_depth=mode[0],reply_model=mode[1])
                 if mode[0]!=DEPTH:row['pricer']=dict(row['pricer'],depth=mode[0])   # what priced it: turn 1 alone
                 # One mode per constructor session (its key's battle, owner and stream): two arms sharing a battle's session
                 # would refuse each other's prefixes (SEARCH_PREFIX_NOT_ORIGINAL_SUCCESSOR), so a second mode is refused here.
-                key=(request['battle_id'],request['owner'],request['stream_id']);held=self.session_modes.setdefault(key,mode)
-                if held!=mode:problem=f'MODE_SESSION_CONFLICT: this battle stream is searched in mode {list(held)}; give each mode its own stream_id'
+                if problem is None:
+                    if type(request['battle_id']) is not str or request['owner'] not in ('p1','p2') or type(request['stream_id']) is not int:
+                        problem='MALFORMED_REQUEST: battle, owning seat and stream required'
+                    else:
+                        key=(request['battle_id'],request['owner'],request['stream_id']);held=self.session_modes.setdefault(key,mode)
+                        if held!=mode:problem=f'MODE_SESSION_CONFLICT: this battle stream is searched in mode {list(held)}; give each mode its own stream_id'
         return row,problem
 
     def _expired(self,request,row,started):
@@ -572,17 +595,22 @@ class DepthNLiveSearch:
         """The row, or server_error RESPONSE_NOT_ENCODABLE when phase_d_search_server.encode refuses it."""
         try:encode(row)
         except(ValueError,TypeError)as error:
-            return dict(self._response(row.get('request_id'),n),cause='server_error',refusal=f'RESPONSE_NOT_ENCODABLE: {type(error).__name__}: {error}')
+            return dict(self._response(row.get('request_id'),n),cause='server_error',refusal=f'RESPONSE_NOT_ENCODABLE: {type(error).__name__}: {error}',
+                **({'oracle':row['oracle']} if 'oracle' in row else {}))
         return row
 
     def _batch(self,requests,*,bucket=None):
         started=self.clock();n=len(requests);out=[None]*n;todo=[]
+        ids=Counter(r['request_id'] for r in requests if isinstance(r,dict) and type(r.get('request_id')) is str)
+        oracle_ids={r['request_id'] for r in requests if isinstance(r,dict) and 'oracle' in r and type(r.get('request_id')) is str}
         for i,request in enumerate(requests):
             row,problem=self._admit(request,n)
+            if problem is None and request['request_id'] in oracle_ids and ids[request['request_id']]>1:
+                problem='MALFORMED_REQUEST: duplicate oracle request_id in shared batch'
             if problem is not None:out[i]=dict(row,cause='bad_request',refusal=problem);continue
             expired=self._expired(request,row,started)
             if expired is not None:out[i]=expired;continue
-            todo.append((i,{k:request[k]for k in PROTOCOL_KEYS},row))
+            todo.append((i,protocol_request(request),row))
         if todo:
             groups={}   # one price call per search depth (modes only; else one group, as before), in order of first appearance
             for item in todo:groups.setdefault(item[2].get('search_depth')or DEPTH,[]).append(item)
@@ -707,7 +735,18 @@ class DepthNLiveSearch:
         try:blocks=[backup(frame,r)for r in root['rows']]   # WorldPrices: averaging's value and logit rules (bitwise the reference's)
         except ValueError as error:return dict(base,status='REFUSED',refusal=f'AVERAGING_ERROR: {error}')
         reply=None
-        if prior is not None:   # br_fp: the reply model's logits on the same worlds; the champion's averaging is reported
+        request=by_id[root['request_id']]
+        action=request.get('oracle',{}).get('action')
+        if action is not None:
+            started=time.perf_counter()
+            try:
+                worlds=[world for r in root['rows'] for world in made.worlds.pairs[r]]
+                blocks=oracle_rules.root_replies(blocks,worlds,request,self.constructor.metadata['vocabulary'])
+            except (ValueError,KeyError,IndexError,TypeError) as error:
+                return dict(base,status='REFUSED',refusal=str(error))
+            reply=dict(operator='oracle_point_mass',views=prior.mode,seconds=time.perf_counter()-started,
+                **{f'reply_{k}':v for k,v in (prior.identity or {}).items()})
+        elif prior is not None:   # br_fp: the reply model's logits on the same worlds; the champion's averaging is reported
             item=items[root['request_id']]
             try:
                 if reply_error is not None:raise reply_error
@@ -729,9 +768,10 @@ class DepthNLiveSearch:
         if self._gated()and decision['status']=='COMPLETE':decision=noise_gate(decision,played,root['root_logits'],root['root_legal'])
         if reply is not None:
             decision['reply_prior']=reply;self.reply_completed+=decision['status']=='COMPLETE'and prior is getattr(self,'reply',None)
-        if decision['status']=='COMPLETE':decision['effect_guard']=self._effect_guard(frame,root,made,by_id[root['request_id']],children,seam_notes,
+        if decision['status']=='COMPLETE':decision['effect_guard']=self._effect_guard(frame,root,made,request,children,seam_notes,
             decision['action_index'],labels,reply_logits=None if reply is None else[None if w is None or not w.opponent_requested else
-                w.opponent_logits for pair in blocks for w in pair])   # br_fp: the union guard on the reply model's logits (the PRE-hook blocks)
+                w.opponent_logits for pair in blocks for w in pair],
+            **({} if action is None else dict(reply_legal=[w.opponent_legal for pair in blocks for w in pair])))
         return dict(base,**decision)
 
     def _substitute(self,blocks,root,item):
@@ -754,6 +794,11 @@ class DepthNLiveSearch:
                 root_view_source=result['root_view_source'],b2_view=result['b2_view'],
                 private_reveals=getattr(item,'private_reveals',None)if type(item)is cw.Prepared else None,
                 **({'peer_view_b':getattr(item,'peer_view_b',None)if type(item)is cw.Prepared else None}if self._view_b()else{}))
+            if 'action' in row.get('oracle',{}) and type(item) is cw.Prepared:
+                checks=[check for w in item.made.mapper_diagnostics for check in w['checks'] if check.get('kind')=='ORACLE_ACTION_CONDITION']
+                base['oracle_coverage']=dict(conditioned_worlds=len(checks),first_draw_matches=sum(c['first_match'] for c in checks),
+                    accepted=sum(c['accepted'] for c in checks),proposals=sum(c['attempts'] for c in checks),
+                    legal_rejections=sum(c['legal_rejections'] for c in checks))
             if i in gates:out[i]=dict(base,cause=gates[i][0],refusal=gates[i][1])
             elif result['status']=='COMPLETE':
                 out[i]=dict(base,**{k:result[k]for k in('status','action_index','q_values','completed_q','policy_target','root_value','action_mean_q',
@@ -763,13 +808,14 @@ class DepthNLiveSearch:
             else:out[i]=dict(base,cause=refusal_cause(result['refusal']),refusal=result['refusal'])
         return out
 
-    def _effect_guard(self,frame,root,made,request,children,notes,choice,labels,reply_logits=None):
+    def _effect_guard(self,frame,root,made,request,children,notes,choice,labels,reply_logits=None,reply_legal=None):
         """The root's effect guard record (depthn_guard_inputs.effect_record over this frame's observed P1 children); the
         fail-closed error record when its inputs cannot be read (pokezero.depthn_effect_guard.error_record)."""
         try:
             pairs=made.worlds.pairs;worlds=[w for r in root['rows']for w in pairs[r]];owner={'p1':0,'p2':1}[request['owner']]
             return guard_inputs.effect_record(frame,root,worlds,children,request,owner,self.constructor.metadata['vocabulary'],choice,labels=labels,
-                notes=notes,reply_logits=reply_logits,metadata=self.constructor.metadata if getattr(self,'ability_guard',False)else None)
+                notes=notes,reply_logits=reply_logits,metadata=self.constructor.metadata if getattr(self,'ability_guard',False)else None,
+                **({} if reply_legal is None else dict(reply_legal=reply_legal)))
         except FATAL:raise
         except Exception as error:return effect_guard.error_record(f'{type(error).__name__}: {error}')
 

@@ -156,9 +156,15 @@ class V5FoulPlayTests(unittest.TestCase):
         before=ast.parse(subprocess.check_output(['git','show','ea1f5c1d8:src/pokezero/foulplay_bridge.py'],text=True))
         after=ast.parse(Path(old.__file__).read_text())
         find=lambda tree:next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='ControlledFoulPlayConfig')
-        self.assertEqual(ast.dump(find(before),include_attributes=False),ast.dump(find(after),include_attributes=False))
+        reference = find(before)
+        # The controlled FP-first client adds exactly one source-only, default-off field and its validator.
+        init = next(n for n in reference.body if isinstance(n, ast.FunctionDef) and n.name == '__post_init__')
+        reference.body.insert(reference.body.index(init), ast.parse('fp_first_arm: str | None = None').body[0])
+        init.body.insert(1, ast.parse('_validate_fp_first_arm(self)').body[0])
+        self.assertEqual(ast.dump(reference,include_attributes=False),ast.dump(find(after),include_attributes=False))
         config=self.config()
         self.assertFalse(config.owning_allow_maybe_trapped_switches)
+        self.assertIsNone(config.fp_first_arm)
         self.assertNotIn('actor_version',asdict(config))
         with self.assertRaises(ValueError):bridge.require_actor_factory(config,self.factory)
         with jax.default_matmul_precision('highest'):
