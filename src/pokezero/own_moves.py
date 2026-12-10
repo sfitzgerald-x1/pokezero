@@ -26,7 +26,20 @@ from .belief import _CALLER_MOVES, _NEVER_PRESSURED_POOL_MOVES, _called_move_sou
 from .dex import normalize_id
 from .tier2 import canonical_move_id
 
-__all__ = ("OwnMoveState", "own_move_states", "move_label", "move_key")
+__all__ = ("OwnMoveState", "own_move_states", "move_label", "move_key", "PRESSURE_SPECIES", "switch_in_ability")
+
+# The Gen 3 Random Battle species whose every set has Pressure (the pinned gen3 source, f5a5265143d423af;
+# tests/test_own_moves.py checks it against the source). Gen 3 never announces Pressure on switch-in, but against one of
+# these foes the extra PP charge is public through its species. Aerodactyl (Pressure or Rock Head) stays unknown until
+# announced.
+PRESSURE_SPECIES = frozenset(("absol", "articuno", "deoxys", "deoxysattack", "deoxysdefense", "deoxysspeed", "dusclops",
+                              "entei", "hooh", "lugia", "mewtwo", "moltres", "raikou", "suicune", "zapdos"))
+
+
+def switch_in_ability(details: str) -> str:
+    """The ability a switch / drag / replace line makes public before any announcement: Pressure for a species whose
+    every set has it (PRESSURE_SPECIES), else none."""
+    return "pressure" if normalize_id(str(details).split(",", 1)[0]) in PRESSURE_SPECIES else ""
 
 
 class OwnMoveState(NamedTuple):
@@ -175,7 +188,7 @@ def own_move_states(lines: Sequence[str], request: Mapping, *, maximum_pp: Calla
             if side == owner and active.get(side) in base and active[side] != identity:
                 _end_transform(ledger, base, active[side])
             active[side] = identity
-            ability[side] = ""
+            ability[side] = switch_in_ability(p[3])
             if side == owner and identity not in identities:
                 return states(lambda _: None, "OWN_PP_PUBLIC_IDENTITY_UNAVAILABLE")
         elif kind in ("-ability", "-endability") and len(p) > 3:

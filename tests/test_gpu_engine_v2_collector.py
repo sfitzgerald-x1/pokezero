@@ -507,4 +507,118 @@ class LiveLaneCalcGateTests(unittest.TestCase):
                     np.testing.assert_array_equal(got_frames[key][name], value, err_msg=f'{gate} {key} {name}')
 
 
+
+def table_params(archives, offsets, *, layer=True):
+    """params_for's trees, each with a v5 calculator stand-in: its layer key and one table whose value is the actor's offset."""
+    out = []
+    for archive, offset in zip(archives, offsets):
+        tree = {'actor': j.array(ARCHIVES.index(archive), j.int32)}
+        if offset is not None:
+            tree['v5_calc_table.offset'] = j.array([offset], j.float32)
+            if layer:tree['v5_calc.blocks.field.bias'] = j.zeros(1, j.float32)
+        out.append(tree)
+    return tuple(out)
+
+
+def calc_by_table(params, inputs, config, *, ops=None):
+    """calc_stub shifted by the actor's own table (None without one): features that depend on WHOSE tables compute them."""
+    tables = {k: v for k, v in params.items() if k.startswith('v5_calc_table.')}
+    if not tables:
+        return None
+    out = calc_stub(params, inputs, config)
+    return dict(out, theirs=(out['theirs'].astype(j.float32) + tables['v5_calc_table.offset'][0]).astype(j.float16))
+
+
+def forward_own(params, inputs, config, *, compute_dtype, calc_features=None):
+    """forward_calc, computing the actor's own features when none are passed (as v5_model.forward does)."""
+    if calc_features is None:
+        calc_features = calc_by_table(params, inputs, config)
+    if calc_features is None:
+        return forward(params, inputs, config, compute_dtype=compute_dtype)
+    return forward_calc(params, inputs, config, compute_dtype=compute_dtype, calc_features=calc_features)
+
+
+class CalcSharingTests(unittest.TestCase):
+    """Codex finding #5: the collector shares one calculator feature set across a level's actors only when every actor's layers
+    and tables are bitwise identical; otherwise each actor computes its own on its own rows (bitwise its own forward's)."""
+
+    def collect(self, offsets, *, own_features=True, force_shared=None, layer=True, opponents=(0, 1, 2, 0, 1, 1, 0, 2, 0), **options):
+        """(collector, store) of a run whose actors carry calculator tables with these offsets. own_features False: the collector
+        passes no features (calc_features None) and every actor's forward computes its own: the reference."""
+        blocks, labels, config, bindings = declaration(opponents)
+        roster = v2.roster_from_blocks(blocks)
+        params = table_params(roster.actor_archives, offsets, layer=layer)
+        calc = calc_by_table if own_features else (lambda *a, **k: None)
+        from contextlib import nullcontext
+        with seams(), patch.object(v5_model, 'calc_features', calc), patch.object(v5_model, 'forward', forward_own), \
+                (patch.object(v2, 'shared_calc', lambda p, a: force_shared) if force_shared is not None else nullcontext()):
+            collector = v2.RefillCollector(NS(struggle=j.array(2, j.int32)), NS(belief=None), config, labels, roster, lanes=10,
+                max_requests=MAX_REQUESTS, chunk_steps=CHUNK, rows_per_game=8, shrink_factor=2, min_lanes=1, **options)
+            result = collector.run(params)
+        return collector, result, v2.finalize(result, loss_config=V5LossConfig())
+
+    def assert_same_rows(self, got, want, equal=True):
+        import torch
+        same = np.array_equal(got.keys(), want.keys())
+        if same:
+            a, b = got.to_torch(), want.to_torch()
+            same = set(a) == set(b) and all(torch.equal(a[k], v) if isinstance(v, torch.Tensor) else a[k] == v for k, v in b.items())
+        self.assertEqual(same, equal)
+
+    def test_shared_calc_compares_layers_and_table_bits(self):
+        base = table_params(ARCHIVES, (0.5, 0.5, 0.5))
+        self.assertTrue(v2.shared_calc(base, [0, 1, 2]))   # distinct arrays, the same bits
+        self.assertTrue(v2.shared_calc(base, [1]))
+        self.assertTrue(v2.shared_calc(table_params(ARCHIVES, (None, None, None)), [0, 1, 2]))   # no layer anywhere
+        self.assertFalse(v2.shared_calc(table_params(ARCHIVES, (0.5, 0.25, 0.5)), [0, 1, 2]))   # another table
+        self.assertTrue(v2.shared_calc(table_params(ARCHIVES, (0.5, 0.25, 0.5)), [0, 2, 0]))
+        self.assertFalse(v2.shared_calc(table_params(ARCHIVES, (0.5, None, 0.5)), [0, 1]))   # a layer in one actor only
+        self.assertFalse(v2.shared_calc(table_params(ARCHIVES, (0.0, -0.0, 0.0)), [0, 1]))   # bits, not values: -0.0 != 0.0
+        nan = table_params(ARCHIVES, (float('nan'),) * 3);self.assertTrue(v2.shared_calc(nan, [0, 1, 2]))   # a NaN equals its own bits
+        wide = [dict(t) for t in base];wide[1]['v5_calc_table.offset'] = j.array([0.5, 0.5], j.float32)
+        self.assertFalse(v2.shared_calc(wide, [0, 1]))   # another shape
+        typed = [dict(t) for t in base];typed[1]['v5_calc_table.offset'] = j.array([0.5], j.float16)
+        self.assertFalse(v2.shared_calc(typed, [0, 1]))   # another dtype
+        extra = [dict(t) for t in base];extra[1]['v5_calc_table.more'] = j.zeros(1, j.int32)
+        self.assertFalse(v2.shared_calc(extra, [0, 1]))   # another table set
+        v1 = [dict(t) for t in base];v1[1] = {'actor': j.array(1), 'calc_projection.weight': j.zeros((1, 1)), 'calc_projection.bias': j.zeros(1),
+                                             'calc_table.offset': j.array([0.5], j.float32)}
+        self.assertFalse(v2.shared_calc(v1, [0, 1]))   # the v1 layer vs the v5 layer
+        self.assertEqual(set(v2.calc_tables(v1[1])), {'damage_calc'});self.assertEqual(set(v2.calc_tables(base[0])), {'v5_calc'})
+        self.assertEqual(v2.calc_tables({'actor': 1}), {})
+
+    def test_actors_with_other_tables_compute_their_own_features(self):
+        offsets = (0.0, 0.25, 0.5)   # each shifts the stand-in's logits and values
+        reference = self.collect(offsets, own_features=False)[2]   # each forward computes its own features
+        collector, result, store = self.collect(offsets)
+        self.assertFalse(all(collector.calc_shared));self.assertEqual(result.stats['calc_shared'], list(collector.calc_shared))
+        self.assert_same_rows(store, reference)
+        self.assertTrue(result.stats['compactions'], 'tail layouts exercised')
+        _, _, shared = self.collect(offsets, force_shared=True)   # finding #5: the first actor's features for every actor
+        self.assert_same_rows(shared, reference, equal=False)
+        for options in (dict(calc_gate=2), dict(skip_dead_actors=True)):   # the live-lane gate and the tail skip, per actor
+            with self.subTest(**options):
+                self.assert_same_rows(self.collect(offsets, **options)[2], reference)
+
+    def test_identical_tables_share_one_feature_set(self):
+        offsets = (1.5, 1.5, 1.5)
+        collector, result, store = self.collect(offsets)
+        self.assertTrue(all(collector.calc_shared))
+        self.assert_same_rows(store, self.collect(offsets, own_features=False)[2])
+        self.assert_same_rows(store, self.collect(offsets, force_shared=False)[2])   # per actor on identical tables: bitwise the same
+        self.assertEqual(result.stats['calc_calls'], result.stats['ticks'])   # shared: one calculator call per tick
+
+    def test_a_run_whose_sharing_differs_from_the_kernels_refuses(self):
+        blocks, labels, config, bindings = declaration((0, 1, 2, 0, 1, 1, 0, 2, 0))
+        roster = v2.roster_from_blocks(blocks)
+        with seams(), patch.object(v5_model, 'calc_features', calc_by_table), patch.object(v5_model, 'forward', forward_own):
+            collector = v2.RefillCollector(NS(struggle=j.array(2, j.int32)), NS(belief=None), config, labels, roster, lanes=10,
+                max_requests=MAX_REQUESTS, chunk_steps=CHUNK, rows_per_game=8)
+            with self.assertRaisesRegex(ValueError, 'bind_calc'):collector.kernel(0)   # several actors: never built undecided
+            collector.run(table_params(roster.actor_archives, (1.0, 1.0, 1.0)))
+            collector.run(table_params(roster.actor_archives, (2.0, 2.0, 2.0)))   # other tables, the same sharing: the same kernels
+            with self.assertRaisesRegex(ValueError, 'differs from the compiled kernels'):
+                collector.run(table_params(roster.actor_archives, (1.0, 2.0, 1.0)))
+
+
 if __name__ == '__main__':unittest.main()

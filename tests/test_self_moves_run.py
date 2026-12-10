@@ -248,7 +248,13 @@ class ServingEndpointTests(unittest.TestCase):
                             model_sha256=run._sha({'model': model_sha}))
             request = SimpleNamespace(archive_path=str(root / 'actor.npz'), snapshot=SimpleNamespace(archive_sha256='w' * 64,
                 checkpoint_sha256='b' * 64, model_sha256=v5_contract._sha({'model': model_sha})))
-            for meta, want in (({'self_moves': True}, True), ({}, False)):
+            # The set-posterior law: _factory compiles its catalog with the law the archive's metadata declares.
+            import numpy as np
+            from pokezero.posterior_law_flag import declaration, write_declaration
+            from pokezero.set_posterior_tables import K1_PRIOR_SHA256
+            law3 = write_declaration({}, *declaration(3, prior_sha256=K1_PRIOR_SHA256, source_binding=f.catalog.source.source_hash))
+            for meta, want, law in (({'self_moves': True}, True, None), ({}, False, None), (law3, False, 3)):
+                np.savez_compressed(root / 'actor.npz', metadata_json=np.frombuffer(json.dumps(meta).encode(), np.uint8))
                 stack, _ = self.loading(meta, model_sha256=model_sha, category_sha256=category_binding(vocabulary),
                                         archive_sha256='w' * 64, size=champion.categorical_vocab_size)
                 with (stack, mock.patch.object(ActorContract, 'champion', return_value=champion),
@@ -259,6 +265,8 @@ class ServingEndpointTests(unittest.TestCase):
                     factory = evaluation._factory(protocol, request)
                 self.assertIs(factory.contract.self_moves, want)
                 self.assertIs(factory.catalog.masks.self_moves, want)
+                self.assertEqual(factory.contract.set_posterior_law, law)
+                self.assertEqual(getattr(factory.catalog.masks, 'set_posterior_law', None), law)
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'), 'requires isolated JAX')

@@ -70,7 +70,15 @@ class ReplyPrior:
             raise ValueError('identity: None or {archive_sha256, checkpoint_sha256, view} required')
         self.identity = None if identity is None else dict(identity)
         self.program = jax.jit(lambda p, x: evaluator(p, x));self._jitted = {}
-        self.program_cache = program_cache
+        # The executable cache's program key names this reply model: its declared identity (archive, checkpoint, view) and
+        # the evaluator's own identity (archive, precision). The programs close over the evaluator (its config and precision)
+        # and the views, so two reply models with the same input signature must never share an executable. A prior with
+        # neither identity cannot be told apart from another, so it compiles without the executable cache.
+        own = getattr(evaluator, 'identity', None)
+        self._aot_identity = (None if self.identity is None else tuple(sorted(self.identity.items())),
+                              None if own is None else tuple(x if isinstance(x, (str, int, float, bool, type(None))) else str(x)
+                                                             for x in own))
+        self.program_cache = program_cache if self._aot_identity != (None, None) else None
         self._compiled = {}
 
     def _call(self, name, jit_program, args):
@@ -80,7 +88,7 @@ class ReplyPrior:
         signature = input_signature(args)
         key = (name, signature)
         if key not in self._compiled:
-            identity = ('reply', name, self.self_moves)
+            identity = ('reply', name, self.self_moves, self._aot_identity)
             self._compiled[key], _, _ = self.program_cache.acquire(identity, lambda: jit_program, args, signature=signature)
         return self._compiled[key](*args)
 

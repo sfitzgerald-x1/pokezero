@@ -40,6 +40,16 @@ def _normalized_table(divisor, minimum):
     return np.asarray([i / divisor for i in range(minimum, divisor + 1)], np.float32)
 
 
+def _concrete(*values):
+    """True when no leaf is a tracer: an eager (host-side) call."""
+    return not any(isinstance(x, jax.core.Tracer) for x in jax.tree.leaves(values))
+
+
+# Eager calls (the live constructor's host-side readouts and belief materializations) used to build a fresh
+# custom_vmap/cond closure each call: a new jaxpr, so JAX's in-process caches always missed and every call compiled
+# (served from the persistent cache) and was retained, growing a long-lived server without bound. Concrete inputs now go
+# through one module-level jit per static setting; traced calls are unchanged. The bodies are integer, bitwise and
+# comparison operations only, so jitting them as a whole cannot change a bit.
 def normalized(value, divisor, *, minimum=None):
     """Upper-saturating feature; integer LUT with a precise float transport path.
 
@@ -48,6 +58,12 @@ def normalized(value, divisor, *, minimum=None):
     """
     if int(divisor) != divisor or divisor <= 0:
         raise ValueError('positive integer normalization divisor required')
+    if _concrete(value):
+        return _NORMALIZED(value, divisor=int(divisor), minimum=minimum)
+    return _normalized_impl(value, divisor, minimum=minimum)
+
+
+def _normalized_impl(value, divisor, *, minimum=None):
     divisor = int(divisor)
     lower = 0 if minimum is None else minimum
     clipped = j.minimum(value, divisor)
@@ -95,6 +111,12 @@ def ratio(numerator, denominator, *, limit=714, pair=False):
     positive int32 denominator domain through integer long division, including
     the binary64 rounding performed by Python. No device float division runs.
     """
+    if _concrete(numerator, denominator):
+        return _RATIO(numerator, denominator, limit=limit, pair=pair)
+    return _ratio_impl(numerator, denominator, limit=limit, pair=pair)
+
+
+def _ratio_impl(numerator, denominator, *, limit=714, pair=False):
     numerator, denominator = j.broadcast_arrays(j.asarray(numerator), j.asarray(denominator))
     if j.issubdtype(denominator.dtype, j.floating):
         bits = jax.lax.bitcast_convert_type(denominator, j.uint32)
@@ -131,6 +153,10 @@ def ratio(numerator, denominator, *, limit=714, pair=False):
         return result if pair else result[..., 0]
     return _lookup_or_exact(integer_domain & (denominator <= limit),
                             (n, d, numerator, denominator, integer_domain), lookup, generic)
+
+
+_NORMALIZED = jax.jit(_normalized_impl, static_argnames=('divisor', 'minimum'))
+_RATIO = jax.jit(_ratio_impl, static_argnames=('limit', 'pair'))
 
 
 def _float_quotient_pair(numerator, denominator):

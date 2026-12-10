@@ -258,8 +258,15 @@ def load_inputs(args):
     vocab=vocabulary_from_document(read_bound(args.vocabulary,args.expected_vocabulary_sha256),contract)
     metadata=read_bound(args.metadata,args.expected_metadata_sha256)
     source=load_gen3_randbat_source_cached(args.showdown_root)
+    # The served archive's set_posterior_law (2 or 3; None off, the champion's masks unchanged): the B2 catalog encodes the
+    # root under it and the protocol worlds draw from its posterior (phase_d_protocol_world._law_posteriors).
+    encoder_masks=contract.encoder_masks();law=getattr(args,'set_posterior_law',None)
+    if law is not None:
+        from pokezero import posterior_law_flag
+        encoder_masks['set_posterior_law']=posterior_law_flag.check(law,context='protocol constructor')
+    if getattr(args,'self_moves',False)is True:encoder_masks['self_moves']=True   # the served archive's self_moves: B2 encodes own moves/PP
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),load_showdown_dex_cached(args.showdown_root),
-        vocab,checkpoint_sha256=contract.checkpoint_sha256,feature_masks=contract.encoder_masks())
+        vocab,checkpoint_sha256=contract.checkpoint_sha256,feature_masks=encoder_masks)
     bound=device_public_worlds.compile_source(source,metadata,expected_source_hash=contract.belief_set_source_hash,
         expected_source_rows_sha256=v5_contract.source_variant_census(source)['source_rows_sha256'])
     masks=contract.encoder_masks();masks['opponent_tendency_stats_block']=masks.pop('stats_block')

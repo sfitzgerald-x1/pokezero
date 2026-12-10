@@ -69,6 +69,8 @@ def _recipe(config,factory):
     resolved=json.loads(json.dumps(asdict(config),default=_json_default,allow_nan=False))
     # V2 self_moves: an on factory (an archive declaring it) records it; off recipes are byte-identical.
     declared=dict(self_moves=True) if getattr(factory.contract,'self_moves',False) else {}
+    # The set-posterior law: a law factory records its version (off recipes are byte-identical); the namespace binds it.
+    if getattr(factory.contract,'set_posterior_law',None) is not None:declared['set_posterior_law']=factory.contract.set_posterior_law
     return dict(schema=SCHEMA,actor_version='v5',config=resolved,actor_namespace=factory.contract.namespace,**declared,
         archive_sha256=json.loads(factory.metadata)['weights_archive_sha256'],
         checkpoint_sha256=factory.contract.checkpoint_sha256,

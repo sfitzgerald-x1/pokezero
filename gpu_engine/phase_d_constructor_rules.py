@@ -58,7 +58,8 @@ def own_pp_carry(lines,request,maximum_pp,*,transform_base=False):
     in and fainted before its first request). A Transform's own ledger is kept
     from the -transform line and restored when the member leaves the field
     (switch, drag or faint), as Showdown restores its base move slots.
-    No peer request, sampled ability, or hidden PP is used.
+    No peer request, sampled ability, or hidden PP is used. A foe's Pressure is public when announced or when its
+    species' every Gen 3 set has it (own_moves.PRESSURE_SPECIES: Gen 3 never announces Pressure on switch-in).
 
     `transform_base` (Transform's constructor, gpu_engine/transform.py) also returns the base ledger of a CURRENTLY
     transformed own active: (result, base), base a list in request party order, None for every other member and for
@@ -67,6 +68,7 @@ def own_pp_carry(lines,request,maximum_pp,*,transform_base=False):
     """
     from pokezero.live_protocol_actor import _packet
     from pokezero.belief import _called_move_source,_CALLER_MOVES,_NEVER_PRESSURED_POOL_MOVES
+    from pokezero.own_moves import switch_in_ability
     from pokezero.dex import normalize_id
     owner=request['side']['id'];party=request['side']['pokemon']
     identities=[_identity(p.get('ident','')) for p in party]
@@ -101,7 +103,8 @@ def own_pp_carry(lines,request,maximum_pp,*,transform_base=False):
         elif kind in ('switch','drag','replace') and len(p)>3:
             side=p[2][:2];identity=_identity(p[2])
             if side==owner and active.get(side) in base and active[side]!=identity:_end_transform(ledger,base,active[side])
-            active[side]=identity;ability[side]=''
+            # Pressure is public through the species for a foe whose every set has it (own_moves.switch_in_ability).
+            active[side]=identity;ability[side]=switch_in_ability(p[3])
             if side==owner:
                 if identity not in identities:raise ValueError('OWN_PP_PUBLIC_IDENTITY_UNAVAILABLE')
                 seen.add(identity)

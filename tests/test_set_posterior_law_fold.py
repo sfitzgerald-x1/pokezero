@@ -87,6 +87,21 @@ class HostFold(unittest.TestCase):
                         want = {k: v.to_payload() for k, v in reference.fold(lines[:d + 1]).items()}
                         self.assertEqual(got, want, f'{name} law {law} at {d}')
 
+    def test_a_replaced_history_equals_a_fresh_fold(self):
+        """Codex #10 (host): one fold fed history A, then a history B that does not extend A, equals a fresh fold of B
+        (no strike counts of A survive)."""
+        datas = [self.data(name) for name in NAMES]
+        for a in datas:
+            for b in datas:
+                if a is b or a['owner'] != b['owner']:
+                    continue
+                with self.subTest(a=a['request']['lines'][0][:40], b=b['request']['lines'][0][:40]):
+                    fold = self.fold(b)
+                    fold.views(tuple(a['request']['lines']))
+                    got = {k: v.to_payload() for k, v in fold.views(tuple(b['request']['lines'])).items()}
+                    want = {k: v.to_payload() for k, v in self.fold(b).views(tuple(b['request']['lines'])).items()}
+                    self.assertEqual(got, want)
+
     def test_law_hash_separates_laws(self):
         data = self.data(NAMES[0])
         self.assertNotEqual(self.fold(data, 2).law_sha256, self.fold(data, 3).law_sha256)

@@ -45,7 +45,9 @@ class IncrementalRootTests(unittest.TestCase):
     def setUp(self):
         FakeSession.made = []
         self.c = object.__new__(pc.ProtocolConstructor)
-        self.c.__dict__.update(incremental_roots=True, root_sessions={}, roots=OrderedDict(), owning_config=object(), seed=7, rung='DN2W16')
+        # __init__ always sets actor_contract (champion, or with the catalog's narrowing masks); _capture and public_root pass it.
+        self.c.__dict__.update(incremental_roots=True, root_sessions={}, roots=OrderedDict(), owning_config=object(), seed=7, rung='DN2W16',
+                               actor_contract=object())
         for target, value in (('RootSession', FakeSession), ('capture_root', Mock(side_effect=fresh))):
             p = patch.object(pc, target, value);p.start();self.addCleanup(p.stop)
 
@@ -55,6 +57,7 @@ class IncrementalRootTests(unittest.TestCase):
     def test_off_every_root_is_capture_root_s_and_nothing_is_held(self):
         self.c.incremental_roots = False
         self.assertEqual(self.capture(request())[0], 'fresh');self.assertEqual((self.c.roots, self.c.root_sessions, FakeSession.made), ({}, {}, []))
+        self.assertIs(pc.capture_root.call_args.kwargs['contract'], self.c.actor_contract)
 
     def test_a_session_serves_successors_and_a_non_successor_starts_a_new_one(self):
         first = request();second = request(index=1, lines=('|start', '|request|0', '|turn|2', '|request|1'))

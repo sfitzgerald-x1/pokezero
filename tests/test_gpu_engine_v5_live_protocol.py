@@ -59,7 +59,10 @@ class V5LiveProtocolTests(unittest.TestCase):
             prefix_sha256=actor.prefix_sha256,lines=tuple(lines))
 
     def test_tentative_switch_reuses_v5_scores_for_moves_only_retry(self):
-        with jax.default_matmul_precision('highest'), jax.enable_x64(False):
+        # A fresh factory compiles inside the first decide; hold the clock so CPU compile time is not charged to the
+        # 60 s budget (the deadline test owns that check).
+        with jax.default_matmul_precision('highest'), jax.enable_x64(False), \
+                patch.object(p, 'time', SimpleNamespace(monotonic=lambda: 100.)):
             factory = self.make_factory(deterministic=False, allow_maybe_trapped_switches=True)
             actor = self.actor(factory=factory)
             try:
@@ -85,7 +88,9 @@ class V5LiveProtocolTests(unittest.TestCase):
                 actor.close_game()
 
     def test_transfer_draw_samples_the_owning_legal_mask(self):
-        with jax.default_matmul_precision('highest'), jax.enable_x64(False):
+        # Fresh factory: hold the clock as above so the first decide's CPU compile is not charged to the budget.
+        with jax.default_matmul_precision('highest'), jax.enable_x64(False), \
+                patch.object(p, 'time', SimpleNamespace(monotonic=lambda: 100.)):
             factory = self.make_factory(deterministic=False, compute_dtype='bfloat16')
             actor = self.actor(factory=factory)
             try:
