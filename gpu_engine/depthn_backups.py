@@ -117,8 +117,13 @@ def backup_depth1(frame,root):
     return tuple(depth1_world(frame,root,world)for world in range(2))
 
 
+def _below_turn1(frame):
+    if frame.depth<2:raise ValueError('a depth-1 frame has no ply below turn 1: its prices are backup_depth1\'s')
+
+
 def backup(frame,root,rule=learner_max):
-    """Both worlds' WorldPrices under `rule` at every node (None for a world without a surface)."""
+    """Both worlds' WorldPrices under `rule` at every node (None for a world without a surface). A depth-N frame, N >= 2."""
+    _below_turn1(frame)
     return tuple(_world(frame,root,world,rule)for world in range(2))
 
 
@@ -133,6 +138,7 @@ def backup_learner_max_fast(frame,root):
     other depth is the reference itself. The float steps are the reference's, in its order: each enumerated leaf value as a
     float64, the opponent's masked softmax (max, math.exp per slot, math.fsum, division), each row's products, math.fsum per
     row (exact, so the order of its terms cannot matter), the strict max over own slots, then min(1, max(-1, .))."""
+    _below_turn1(frame)
     if frame.depth!=2:return backup(frame,root,learner_max)
     return tuple(_world_fast(frame,root,world)for world in range(2))
 
@@ -202,15 +208,16 @@ def refusal_summary(frame,root_legal=None):
     turn-1 error with a D code (1-4), a turn-1 error only a deeper pricer
     raises (5/6), an error at ply 2, ..., at ply N (leaves), a k1_own-pruned
     legal root action. `depth1_refused_count` is the share D3 would refuse on
-    the same frame; `deeper_refused_count` the extra refusals. Pruning is exact
+    the same frame; `deeper_refused_count` the extra refusals. A depth-1 frame (DepthNPricer.price's depth 1) has no ply
+    below turn 1: a 5/6 code (only a deeper pricer's) refuses nothing there, as backup_depth1 prices those cells. Pruning is exact
     when `root_legal` ([R,9] bools) is given; without it every usable root of a
     frame priced with k1_own<9 is flagged, so a refused root never reads as not
     refused. `errors_by_ply[p]` and `errors_by_code[p]` count every world.
     """
     N=frame.depth;pre,t1,t1e=frame.pre,frame.t1_status,frame.t1_error
     narrow=isinstance(frame.timing,dict)and int(frame.timing.get('k1_own',9))<9
-    ply_status={p:frame.nodes[p-2].status for p in range(2,N)};ply_status[N]=frame.leaf_status
-    ply_error={p:frame.nodes[p-2].error for p in range(2,N)};ply_error[N]=frame.leaf_error
+    ply_status={p:frame.nodes[p-2].status for p in range(2,N)};ply_error={p:frame.nodes[p-2].error for p in range(2,N)}
+    if N>=2:ply_status[N]=frame.leaf_status;ply_error[N]=frame.leaf_error
     roots=[]
     for r in range(pre.shape[0]):
         codes=tuple(int(c)for c in pre[r]);failed=t1[r]==3;usable=[w for w in range(2)if codes[w]==0]
@@ -219,7 +226,7 @@ def refusal_summary(frame,root_legal=None):
         if root_legal is not None:pruned=any(root_legal[r][a]and not t1[r,w,a].any()for w in usable for a in range(9))
         else:pruned=narrow and bool(usable)
         cause=('materialization'if any(c<0 for c in codes)else'pre'if any(c>0 for c in codes)else'turn1'if e1
-            else'turn1_depth2_only'if only2 else next((f'turn{p}'for p in range(2,N+1)if deeper[p]),'k1_pruned'if pruned else None))
+            else'turn1_depth2_only'if only2 and N>=2 else next((f'turn{p}'for p in range(2,N+1)if deeper[p]),'k1_pruned'if pruned else None))
         roots.append(dict(root=r,refused=cause is not None,cause=cause,pre=codes,turn1_errors=e1,turn1_depth2_only_errors=only2,
             errors_by_ply=deeper,k1_pruned=bool(pruned)))
     refused=[x for x in roots if x['refused']]

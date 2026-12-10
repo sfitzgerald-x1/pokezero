@@ -99,6 +99,18 @@ Sessions: Codex's constructor keeps `sessions` (the incremental protocol fold pe
 (every attempted address) forever. Here the battles least recently sent to prepare beyond session_cap lose both. A battle
 of the current batch is never evicted (session_cap >= max_requests), so a live battle keeps its fold and its no-retry
 rule; an evicted battle that returns folds its full prefix again from a fresh adapter (the same state, more host time).
+Modes (a search built with depths= / replies=; the server's --search-depths and --reply-model; off by default, when every request
+and response is exactly as before): a request may carry `search_depth` (1 or 2) and `reply_model` (a hosted reply archive's name, or
+O: the evaluator's own policy on each world's peer view, the pricer's root_peer_logits, no substitution); absent, the server's
+defaults. Depth 1 prices turn 1 alone (DepthNPricer.price's depth 1: the depth-2 call's own P1 program, so nothing more compiles)
+and decides on its turn-1 grid (depthn_backups.backup_depth1: each cell the learner's value at the turn-1 child, or the exact
+terminal), by the same root operator; depth 2 is the unchanged default. A reply archive substitutes its logits for every requested
+world's opponent prior after pricing (br_fp, as --reply-archive), so the reply model never changes what is priced or compiled; each
+hosted one compiles its own reply programs (both owner seats) at warmup. Every response then names its search_depth and reply_model
+(its pricer identity reads depth 1 for a depth-1 root), and carries reply_prior (None under O). A batch prices each depth in its
+own call. A mode not served is refused bad_request (MODE_NOT_SERVED); so is a request whose battle stream (battle, owner,
+stream_id: the constructor's session key) was already searched in another mode (MODE_SESSION_CONFLICT: a client gives each mode its
+own stream_id); modes are served by the serial search only (no prepare workers). Warmup runs every non-default mode end to end and refuses READY unless each completes a root.
 warmup(requests): per bucket, the full path on saved Showdown requests forced to that bucket (cold: compiles P1 and the
 selection per capacity, the gather per pool, the shared leaf block program, the root forward), then once more (warm).
 Session state is cleared around every pass, and full (gen-2) collections are deferred while the programs trace. At the end
@@ -135,6 +147,9 @@ OURS=('rung','budget_seconds')
 ARRIVAL='_arrival_monotonic'   # stamped by the server's queue (time.monotonic at arrival); a client's value is overwritten
 STAGES=('queue_seconds','prepare_seconds','classify_seconds','structure_seconds','build_seconds','price_seconds','reduce_seconds')
 DEPTH=2;WIDTH=9
+DEPTHS=(1,DEPTH)   # the search depths a server may serve per request: 1 (turn 1 alone, DepthNPricer.price's depth 1) and DEPTH
+OWN_REPLY='O'      # the reply model named O: the evaluator's own policy on each world's peer view (root_peer_logits, no reply archive)
+MODE_KEYS=('search_depth','reply_model')   # a request's optional per-request mode (served only by a search built with modes)
 FATAL=(MemoryError,)
 WARMUP_BUDGET=3600.
 
@@ -339,7 +354,8 @@ def error_text(error):
 class DepthNLiveSearch:
     def __init__(self,*,constructor,pricers,params,binding,recipe,tree_commit,min_price_seconds=1.,max_requests=None,session_cap=256,
             archive_sha256=None,device='cpu',clock=time.monotonic,refuse_classes=(),redact_private_reveals=False,peer_view_b=False,reply=None,
-            root_operator=ROOT_OPERATOR,ability_guard=False,child_opponent_actor=None):
+            root_operator=ROOT_OPERATOR,ability_guard=False,child_opponent_actor=None,depths=(DEPTH,),default_depth=DEPTH,replies=None,
+            default_reply=None):
         """`pricers`: make_pricers' {bucket: DepthNPricer}; `binding`: the pricer side's WorldBinding (constructor_worlds.binding of
         the executor's source, engine metadata and catalog); `recipe`: the lane-order Recipe; `clock` must be the server's
         arrival clock (time.monotonic); `redact_private_reveals`: constructor_worlds' private-reveal redaction in every
@@ -353,7 +369,12 @@ class DepthNLiveSearch:
         ROOT_OPERATORS: NOISE_GATED_K2 plays search_hedge.noise_gated(per_world_q of the 2K priced worlds, averaging's choice on
         them, the root logits' argmax over the legal actions, 2): with a reply model the worlds are its (br_fp, the MC ladder's
         R5fp_ng); every response then names it and carries noise_gate (candidate, greedy, passed, mean_gap, stderr), and the
-        effect guard's (c) reads the played action. The default's decisions and responses are unchanged."""
+        effect guard's (c) reads the played action. The default's decisions and responses are unchanged.
+        Per-request modes (module docstring, Modes): `depths` (a subset of DEPTHS holding DEPTH, the default `default_depth`) and
+        `replies` ({name: ReplyPrior}, the reply archives this server hosts; OWN_REPLY is always served and is not a key), the
+        default `default_reply` (a hosted name or OWN_REPLY; `reply` must then be None: the default's prior becomes self.reply). A
+        search built with neither has modes None: its requests and responses are exactly as before, and a request naming a mode
+        is refused bad_request."""
         if root_operator not in ROOT_OPERATORS:raise ValueError(f'root_operator in {ROOT_OPERATORS} required')
         self.root_operator=root_operator
         self.ability_guard=bool(ability_guard)   # the effect guard's ability arms (depthn_guard_inputs.effect_record's metadata); off by default
@@ -376,7 +397,7 @@ class DepthNLiveSearch:
                     or p.forward is not first.forward):
                 raise ValueError(f'bucket {b}: a fixed-capacity DepthNPricer of capacity {b}x{self.K}, depth 2, k 9, k1 9/9, prior, sharing the executor and evaluator required')
         self.forward=first.forward;ident=evaluators.identity(self.forward)
-        if ident[0]!='champion':raise ValueError('the champion evaluator required (forward=)')
+        if ident[0]not in('champion','v2-archive'):raise ValueError('the champion or a V2 archive evaluator required (forward=)')
         max_requests=self.buckets[-1]if max_requests is None else max_requests
         if type(max_requests)is not int or not 1<=max_requests<=self.buckets[-1]:raise ValueError(f'max_requests in 1..{self.buckets[-1]} (the largest bucket) required')
         if type(session_cap)is not int or session_cap<max_requests:raise ValueError('a session cap of at least max_requests battles required')
@@ -388,11 +409,13 @@ class DepthNLiveSearch:
         self.refuse_classes=tuple(sorted(set(refuse_classes),key=CLASSES.index));self.carry=None;self.warming=False
         if cw.constructor_binding(constructor)!=binding:raise ValueError('the constructor builds under another binding than the pricer\'s')
         if isinstance(self.forward,evaluators.ChampionEvaluator):evaluators.check_binding(self.forward,constructor.catalog)
+        if isinstance(self.forward,evaluators.V2ArchiveEvaluator):evaluators.check_v2_binding(self.forward,constructor.catalog)
         self.constructor,self.pricers,self.params,self.binding,self.recipe=constructor,dict(pricers),params,binding,recipe
         self.tree_commit,self.min_price_seconds,self.max_requests,self.session_cap=tree_commit,float(min_price_seconds),max_requests,session_cap
         self.archive_sha256=archive_sha256 or getattr(self.forward,'archive_sha256',None)or ident[1]
         from .depthn_reply_prior import ReplyPrior
         if reply is not None and not isinstance(reply,ReplyPrior):raise ValueError('reply: a depthn_reply_prior.ReplyPrior or None required')
+        reply,self.modes,self.replies=self._modes_of(reply,depths,default_depth,replies,default_reply,ReplyPrior,child_opponent_actor)
         if child_opponent_actor is not None:
             if (type(child_opponent_actor)is not int or not 0<child_opponent_actor<len(params)
                     or reply is None or params[child_opponent_actor]is not reply.params):
@@ -404,6 +427,7 @@ class DepthNLiveSearch:
         self.child_opponent_actor=child_opponent_actor
         self.device,self.clock,self.reply=device,clock,reply;self.reply_completed=0   # roots the reply prior completed (warmup's check)
         self.battles=OrderedDict();self.evicted=0;self.warm=None;self.pool=None
+        self.session_modes={}   # modes only: (battle, owner, stream) -> the mode its session is searched in
         self.reply_batches=()   # bucket sizes whose batched reply forward warmup compiles (the pipeline's reply_forward='device')
         self.pricer_identity=dict(engine='DepthNPricer',depth=DEPTH,k=[WIDTH,WIDTH],k1=[WIDTH,WIDTH],selection='prior',W=W,K=self.K,
             buckets=list(self.buckets),capacities=[b*self.K for b in self.buckets],fixed_capacity=True,block_lanes=first.block_lanes,
@@ -428,6 +452,49 @@ class DepthNLiveSearch:
         """Whether this search builds view b (peer_view_b; False for one built before the flag or without __init__)."""
         return getattr(self,'peer_view_b',False)is True
 
+    @staticmethod
+    def _modes_of(reply,depths,default_depth,replies,default_reply,reply_type,child_opponent_actor):
+        """(the default reply prior, modes, {name: hosted ReplyPrior}) of __init__'s mode arguments (its docstring); modes None
+        for a search without per-request modes (its default reply prior is `reply`, as before)."""
+        if type(depths)not in(tuple,list)or not depths or any(type(d)is not int or d not in DEPTHS for d in depths)or DEPTH not in depths:
+            raise ValueError(f'search depths from {DEPTHS} holding {DEPTH} required, got {depths!r}')
+        depths=tuple(sorted(set(depths)))
+        if type(default_depth)is not int or default_depth not in depths:raise ValueError(f'a default search depth in {depths} required')
+        if replies is None and default_reply is None and depths==(DEPTH,)and default_depth==DEPTH:return reply,None,{}
+        if reply is not None:raise ValueError('a search with per-request modes hosts its reply archives through replies=, not reply=')
+        if child_opponent_actor is not None:raise ValueError('reply-below-root routing serves one reply model, without per-request modes')
+        replies=dict(replies or{})
+        if any(type(n)is not str or not n or len(n)>32 or not all(c.isalnum()or c in'_-'for c in n)or n==OWN_REPLY for n in replies):
+            raise ValueError(f'hosted reply model names: 1-32 characters [A-Za-z0-9_-], never {OWN_REPLY!r} (the evaluator\'s own)')
+        if any(not isinstance(r,reply_type)for r in replies.values()):raise ValueError('hosted reply models: depthn_reply_prior.ReplyPrior required')
+        default_reply=OWN_REPLY if default_reply is None else default_reply
+        if default_reply!=OWN_REPLY and default_reply not in replies:raise ValueError(f'default reply model {default_reply!r} is not hosted')
+        modes=dict(depths=list(depths),default_depth=default_depth,reply_models=[OWN_REPLY,*sorted(replies)],default_reply=default_reply,
+            replies={n:dict(r.identity or{},views=r.mode)for n,r in sorted(replies.items())})
+        return replies.get(default_reply),modes,replies
+
+    def _hosts_reply(self):
+        """Whether responses carry reply_prior: a search with a reply archive (its default, or any hosted under modes)."""
+        return getattr(self,'reply',None)is not None or bool(getattr(self,'replies',None))
+
+    def _mode(self,request):
+        """((search depth, reply model name), None) a well-formed request asks for (each default where it names none), or (None,
+        MODE_NOT_SERVED: ...). A search without modes: ((DEPTH, None), None) for a request naming none."""
+        modes=getattr(self,'modes',None);asked={k:request[k]for k in MODE_KEYS if k in request}
+        if modes is None:return((DEPTH,None),None)if not asked else(None,'MODE_NOT_SERVED: this server serves no per-request modes')
+        depth=asked.get('search_depth',modes['default_depth']);name=asked.get('reply_model',modes['default_reply'])
+        if depth not in modes['depths']:return None,f'MODE_NOT_SERVED: search_depth {depth!r} (this server serves {modes["depths"]})'
+        if name not in modes['reply_models']:return None,f'MODE_NOT_SERVED: reply_model {name!r} (this server serves {modes["reply_models"]})'
+        if getattr(self,'pool',None)is not None and(depth,name)!=(modes['default_depth'],modes['default_reply']):
+            return None,'MODE_NOT_SERVED: a non-default mode is served by the serial search only (no prepare workers)'
+        return(depth,name),None
+
+    def _reply_of(self,name):
+        """The ReplyPrior a root plays under reply model `name` (None: OWN_REPLY, the evaluator's own root_peer_logits); a search
+        without modes (or name None): its own reply prior."""
+        if getattr(self,'modes',None)is None or name is None:return getattr(self,'reply',None)
+        return None if name==OWN_REPLY else self.replies[name]
+
     @property
     def programs(self):
         """Every compiled program of the live pricers (the union of their tables; one shared table from make_pricers)."""
@@ -444,7 +511,8 @@ class DepthNLiveSearch:
             root_classes=None,root_class=None,root_class_source=None,root_class_crosscheck=None,
             tree_commit=self.tree_commit,pricer=dict(self.pricer_identity),**({'peer_view_b':None}if self._view_b()else{}),
             **({}if getattr(self,'child_opponent_actor',None)is None else dict(reply_below_root=True)),
-            **({}if getattr(self,'reply',None)is None else dict(reply_prior=None)),**({'noise_gate':None}if self._gated()else{}))
+            **({}if not self._hosts_reply()else dict(reply_prior=None)),**({'noise_gate':None}if self._gated()else{}),
+            **({}if getattr(self,'modes',None)is None else dict(search_depth=None,reply_model=None)))
 
     @staticmethod
     def _problem(request):
@@ -452,8 +520,10 @@ class DepthNLiveSearch:
         process_many cannot tell a client's from the server's, so a client-sent `_arrival_monotonic` is only safe behind
         scripts/depthn_live_server's ArrivalQueue, which overwrites it with the server's own arrival time before any batch."""
         if not isinstance(request,dict):return'MALFORMED_REQUEST: a JSON object required'
-        keys=set(request)-{ARRIVAL};want=set(PROTOCOL_KEYS)|set(OURS)
+        keys=set(request)-{ARRIVAL}-set(MODE_KEYS);want=set(PROTOCOL_KEYS)|set(OURS)
         if keys!=want:return'MALFORMED_REQUEST: missing '+','.join(sorted(want-keys))+'; unexpected '+','.join(sorted(map(str,keys-want)))
+        if'search_depth'in request and type(request['search_depth'])is not int:return'MALFORMED_REQUEST: search_depth (an integer)'
+        if'reply_model'in request and type(request['reply_model'])is not str:return'MALFORMED_REQUEST: reply_model (a string)'
         if request['schema']!=SCHEMA:return'MALFORMED_REQUEST: schema'
         if type(request['request_id'])is not str or not request['request_id']:return'MALFORMED_REQUEST: request_id'
         if type(request['rung'])is not str:return'MALFORMED_REQUEST: rung'
@@ -473,6 +543,15 @@ class DepthNLiveSearch:
         row=self._response(rid if type(rid)is str else None,n);problem=self._problem(request)
         if isinstance(request,dict)and type(request.get('rung'))is str:row['rung']=request['rung']   # the client matches its own rung
         if problem is None and request['rung']!=self.rung:problem=f'RUNG_NOT_SERVED: {request["rung"]!r} (this server serves {self.rung})'
+        if problem is None:
+            mode,problem=self._mode(request)
+            if mode is not None and getattr(self,'modes',None)is not None:
+                row.update(search_depth=mode[0],reply_model=mode[1])
+                if mode[0]!=DEPTH:row['pricer']=dict(row['pricer'],depth=mode[0])   # what priced it: turn 1 alone
+                # One mode per constructor session (its key's battle, owner and stream): two arms sharing a battle's session
+                # would refuse each other's prefixes (SEARCH_PREFIX_NOT_ORIGINAL_SUCCESSOR), so a second mode is refused here.
+                key=(request['battle_id'],request['owner'],request['stream_id']);held=self.session_modes.setdefault(key,mode)
+                if held!=mode:problem=f'MODE_SESSION_CONFLICT: this battle stream is searched in mode {list(held)}; give each mode its own stream_id'
         return row,problem
 
     def _expired(self,request,row,started):
@@ -505,17 +584,23 @@ class DepthNLiveSearch:
             if expired is not None:out[i]=expired;continue
             todo.append((i,{k:request[k]for k in PROTOCOL_KEYS},row))
         if todo:
-            classified={}   # filled per root as soon as it is classified, so a batch exception still reports the classes
-            try:done=self._search(todo,started,bucket,classified)
-            except FATAL:raise
-            except Exception as error:done={i:self._failed(row,classified.get(i),error)for i,_,row in todo}
+            groups={}   # one price call per search depth (modes only; else one group, as before), in order of first appearance
+            for item in todo:groups.setdefault(item[2].get('search_depth')or DEPTH,[]).append(item)
+            self._touch(p for _,p,_ in todo)   # every group's battles are this batch's before any group's eviction
+            try:
+                for depth,group in groups.items():
+                    classified={}   # filled per root as soon as it is classified, so a batch exception still reports the classes
+                    try:done=self._search(group,started,bucket,classified,depth=depth)
+                    except FATAL:raise
+                    except Exception as error:done={i:self._failed(row,classified.get(i),error)for i,_,row in group}
+                    for i,row in done.items():out[i]=row
             finally:self._evict()
-            for i,row in done.items():out[i]=row
         return[self._encodable(row,n)for row in out]
 
-    def _search(self,todo,started,bucket,classified):
+    def _search(self,todo,started,bucket,classified,*,depth=DEPTH):
         """prepare -> classify -> gates (refused classes, carry structure) -> build -> one price -> decide for the batch's valid
-        requests; {response index: response}. The stages are the batching pipeline's too (gpu_engine.depthn_batching)."""
+        requests; {response index: response}. The stages are the batching pipeline's too (gpu_engine.depthn_batching). `depth`:
+        every request's search depth (_batch groups them); each root plays its own reply model (its row's reply_model)."""
         self._touch(p for _,p,_ in todo)
         prepared=self._prepare(todo,classified)
         gates={}
@@ -523,8 +608,9 @@ class DepthNLiveSearch:
             gate=self._gate(i,p,item,classified)
             if gate is not None:gates[i]=gate
         gated=[_gated(item)if i in gates else item for(i,_,_),item in zip(todo,prepared)]
-        priced=self._price(gated,bucket)
-        results=self._decide(todo,prepared,priced);t_reduce=time.perf_counter();decided=self.clock()-started
+        priced=self._price(gated,bucket,depth=depth)
+        results=self._decide(todo,prepared,priced,modes={p['request_id']:row.get('reply_model')for _,p,row in todo})
+        t_reduce=time.perf_counter();decided=self.clock()-started
         return self._assemble(todo,prepared,results,classified,gates,priced,t_reduce,{i:decided for i,_,_ in todo})
 
     def _touch(self,requests):
@@ -568,10 +654,12 @@ class DepthNLiveSearch:
             if diff:return('depthn_refused','WORLD_STRUCTURE_MISMATCH:'+diff)
         return None
 
-    def _price(self,gated,bucket):
+    def _price(self,gated,bucket,depth=DEPTH):
         """build (only complete roots) -> ONE price call on the smallest bucket holding the blocks (or `bucket`), the effect
         guard's observer seam around it. dict(made, chosen, frame, children, seam_notes, labels, build_seconds, price_seconds,
-        price_end: its perf_counter)."""
+        price_end: its perf_counter, depth). `depth` 1 prices turn 1 alone on the same pricer (DepthNPricer.price's depth 1: its
+        P1 program, nothing new compiled)."""
+        if depth not in DEPTHS:raise ValueError(f'a search depth in {DEPTHS} required')
         clock=time.perf_counter()
         made=cw.build(self.constructor,gated,self.pricers[self.buckets[0]],self.params,binding=self.binding,recipe=self.recipe,only_complete=True,
             **({}if getattr(self,'child_opponent_actor',None)is None else dict(child_opponent_actor=self.child_opponent_actor)))
@@ -581,46 +669,55 @@ class DepthNLiveSearch:
             if chosen is None:raise ValueError(f'{len(made.requests)} blocks exceed the largest bucket\'s capacity')
             pricer=self.pricers[chosen];observer=pricer if isinstance(pricer,guard_inputs.ObservedDepthNPricer)else None
             if observer is not None:observer.observe()
-            try:frame,_=cw.price(pricer,made,self.binding,self.recipe,self.params)
+            try:
+                if depth==DEPTH:frame,_=cw.price(pricer,made,self.binding,self.recipe,self.params)
+                else:frame=pricer.price(made.requests,self.binding,self.recipe,self.params,worlds=made.worlds,depth=depth)   # cw.price's prior call, at depth 1
             finally:children,seam_notes=observer.observed()if observer is not None else([],['the pricer has no observer seam'])
             labels=getattr(observer,'labels',guard_inputs.child_labels)
         t_price=time.perf_counter()
         return dict(made=made,chosen=chosen,frame=frame,children=children,seam_notes=seam_notes,labels=labels,build_seconds=t_build-clock,
-            price_seconds=t_price-t_build,price_end=t_price)
+            price_seconds=t_price-t_build,price_end=t_price,depth=depth)
 
-    def _decide(self,todo,prepared,priced):
+    def _decide(self,todo,prepared,priced,modes=None):
         """Per root of the priced batch (build's order, the batch's): its result (decide, the noise gate, the reply prior, the
-        effect guard). ValueError unless the results answer the batch's requests in order."""
+        effect guard). `modes`: {request_id: reply model name} (None: the default's). ValueError unless the results answer the
+        batch's requests in order."""
         made,frame,children,seam_notes,labels=(priced[k]for k in('made','frame','children','seam_notes','labels'))
         causes=backups.refusal_summary(frame)['roots']if made.requests else()
         items={p['request_id']:item for(_,p,_),item in zip(todo,prepared)};by_id={p['request_id']:p for _,p,_ in todo}
         logits=priced.get('reply_logits')or{}   # the batching pipeline's reply forward, done beside the price (else per root, here)
         errors=priced.get('reply_errors')or{}
+        depth=priced.get('depth',DEPTH);modes=modes or{}
         results=[self._decide_root(root,frame,made,causes,items,by_id,children,seam_notes,labels,logits.get(root['request_id']),
-            **({'reply_error':errors[root['request_id']]}if root['request_id']in errors else{}))for root in made.roots]
+            **({'reply_error':errors[root['request_id']]}if root['request_id']in errors else{}),
+            **({}if depth==DEPTH else dict(depth=depth)),**({}if modes.get(root['request_id'])is None else dict(reply_name=modes[root['request_id']])))
+            for root in made.roots]
         if len(prepared)!=len(todo)or len(results)!=len(todo)or any(r['request_id']!=p['request_id']for r,(_,p,_)in zip(results,todo)):
             raise ValueError('the decisions do not answer the batch\'s requests in order')
         return results
 
-    def _decide_root(self,root,frame,made,causes,items,by_id,children,seam_notes,labels,reply_logits=None,*,reply_error=None):
+    def _decide_root(self,root,frame,made,causes,items,by_id,children,seam_notes,labels,reply_logits=None,*,reply_error=None,reply_name=None,
+            depth=DEPTH):
         view=dict(root_view_source=root.get('root_view_source'),b2_view=wire_b2_view(root.get('b2_view')))
+        prior=self._reply_of(reply_name)   # this root's reply model (the default's without modes); None: the evaluator's own
         if root['status']!='PRICED':return dict(request_id=root['request_id'],status='REFUSED',refusal=root['reason'],block_causes=None,**view)
         block=[causes[r]['cause']for r in root['rows']];base=dict(request_id=root['request_id'],block_causes=block,**view)
         if any(block):return dict(base,status='REFUSED',refusal=next(c for c in block if c))   # DepthN's rule: a refused block refuses the root
-        try:blocks=[backups.backup_learner_max_fast(frame,r)for r in root['rows']]   # WorldPrices: averaging's value and logit rules (bitwise the reference's)
+        backup=backups.backup_depth1 if depth==1 else backups.backup_learner_max_fast   # depth 1: the turn-1 grid (t1_value)
+        try:blocks=[backup(frame,r)for r in root['rows']]   # WorldPrices: averaging's value and logit rules (bitwise the reference's)
         except ValueError as error:return dict(base,status='REFUSED',refusal=f'AVERAGING_ERROR: {error}')
         reply=None
-        if getattr(self,'reply',None)is not None:   # br_fp: the reply model's logits on the same worlds; the champion's averaging is reported
+        if prior is not None:   # br_fp: the reply model's logits on the same worlds; the champion's averaging is reported
             item=items[root['request_id']]
             try:
                 if reply_error is not None:raise reply_error
-                replied,seconds,check=self.reply.apply(blocks,item.made.worlds,int(item.detached.address.owner),
+                replied,seconds,check=prior.apply(blocks,item.made.worlds,int(item.detached.address.owner),
                     **({}if reply_logits is None else{'logits':reply_logits}))
             except FATAL:raise
             except Exception as error:return dict(base,status='REFUSED',refusal=f'REPLY_PRIOR_ERROR: {type(error).__name__}: {error}')
             champion=decide(blocks,root['root_logits'],root['root_legal'])
-            reply=dict(operator='br_fp',views=self.reply.mode,seconds=seconds,champion_action_index=champion['action_index'],champion_q_values=champion['q_values'],
-                **{f'reply_{k}':v for k,v in (getattr(self.reply,'identity',None)or{}).items()})   # the served archive: the proxy's and panel's pin
+            reply=dict(operator='br_fp',views=prior.mode,seconds=seconds,champion_action_index=champion['action_index'],champion_q_values=champion['q_values'],
+                **{f'reply_{k}':v for k,v in (getattr(prior,'identity',None)or{}).items()})   # the served archive: the proxy's and panel's pin
             if check is not None:   # --reply-views check: the jitted views' logits, averaged and reported beside (eager plays)
                 if check.get('error'):reply.update(jit_error=check['error'])
                 else:
@@ -631,7 +728,7 @@ class DepthNLiveSearch:
         decision=decide(played,root['root_logits'],root['root_legal'])
         if self._gated()and decision['status']=='COMPLETE':decision=noise_gate(decision,played,root['root_logits'],root['root_legal'])
         if reply is not None:
-            decision['reply_prior']=reply;self.reply_completed+=decision['status']=='COMPLETE'
+            decision['reply_prior']=reply;self.reply_completed+=decision['status']=='COMPLETE'and prior is getattr(self,'reply',None)
         if decision['status']=='COMPLETE':decision['effect_guard']=self._effect_guard(frame,root,made,by_id[root['request_id']],children,seam_notes,
             decision['action_index'],labels,reply_logits=None if reply is None else[None if w is None or not w.opponent_requested else
                 w.opponent_logits for pair in blocks for w in pair])   # br_fp: the union guard on the reply model's logits (the PRE-hook blocks)
@@ -661,7 +758,7 @@ class DepthNLiveSearch:
             elif result['status']=='COMPLETE':
                 out[i]=dict(base,**{k:result[k]for k in('status','action_index','q_values','completed_q','policy_target','root_value','action_mean_q',
                     'action_policy_target','mean_q_agrees','reduction_note','effect_guard')},decision_seconds=decided[i],
-                    **({}if getattr(self,'reply',None)is None else dict(reply_prior=result.get('reply_prior'))),
+                    **({}if not self._hosts_reply()else dict(reply_prior=result.get('reply_prior'))),
                     **({'noise_gate':result.get('noise_gate')}if self._gated()else{}))
             else:out[i]=dict(base,cause=refusal_cause(result['refusal']),refusal=result['refusal'])
         return out
@@ -696,6 +793,9 @@ class DepthNLiveSearch:
         drop=set()
         while len(self.battles)>self.session_cap:drop.add(self.battles.popitem(last=False)[0])
         if not drop:return
+        modes=getattr(self,'session_modes',None)
+        if modes:
+            for key in[k for k in modes if k[0]in drop]:del modes[key]
         pool=getattr(self,'pool',None)
         if pool is None:drop_battles(self.constructor,drop)
         else:pool.evict(drop)   # each owning worker drops them after that battle's pending prepares
@@ -705,11 +805,15 @@ class DepthNLiveSearch:
         """Forget every constructor session and attempted address (warmup does, around each pass; a bench between rosters),
         the prepare workers' too."""
         reset_constructor(self.constructor);self.battles.clear()
+        if getattr(self,'session_modes',None):self.session_modes.clear()
         if getattr(self,'pool',None)is not None:self.pool.reset()
 
     def attach_pool(self,pool):
         """Prepare through `pool` (a started gpu_engine.prepare_pool.PreparePool of this search's constructor arguments) from now
         on: every worker's constructor must build under this search's binding, W and JAX settings."""
+        modes=getattr(self,'modes',None)
+        if modes is not None and(len(modes['depths'])>1 or len(modes['reply_models'])>1):
+            raise ValueError('per-request modes are served by the serial search only (no prepare workers)')
         if any(w.state=='starting'for w in pool.workers):pool.wait_ready()   # a restarting worker: its identity first
         if pool.options.get('device')!=self.device or pool.options.get('redaction')!=self._redaction():
             raise ValueError(f'the prepare workers prepare on {pool.options.get("device")!r} with {pool.options.get("redaction")}, this search on '
@@ -769,7 +873,7 @@ class DepthNLiveSearch:
             for r in one:
                 if not isinstance(r,dict)or any(k not in r for k in keys):raise ValueError('warm-in requests with '+', '.join(keys)+' required')
                 listed[-1].append(dict({k:r[k]for k in keys},schema=SCHEMA,request_id=f'warm-in-{j}'));j+=1
-        started=time.perf_counter();self.carry=None;self.warming=True;self.reply_completed=0;self.reply_warm=None
+        started=time.perf_counter();self.carry=None;self.warming=True;self.reply_completed=0;self.reply_warm=None;self.replies_warm={}
         # No full (gen-2) collection while the programs trace: each would rescan the trace's own growing live state (tens of
         # millions of objects) and find little garbage. Young collections go on; the thresholds come back only after
         # _release_traces' one collection, so no full pass ever runs over the still-retained traces.
@@ -777,6 +881,7 @@ class DepthNLiveSearch:
         try:
             try:
                 report,batches=self._warm_buckets(pool);labels=self._hold_to_reference(pool)
+                mode_report,mode_batches=self._warm_modes(pool);batches.update(mode_batches)
                 warmed=self.prepare_warm_in(listed,lenient=lenient)if listed else None
             finally:self.warming=False;self.reset_sessions()
             missing=[b for b in self.buckets if isinstance(self.pricers[b],guard_inputs.ObservedDepthNPricer)
@@ -788,6 +893,8 @@ class DepthNLiveSearch:
                 raise RuntimeError('warmup: the reply prior completed no warmup root (every one refused REPLY_PRIOR_ERROR or refused before it)')
             if getattr(self,'reply',None)is not None and set(self.reply_warm or ())!={0,1}:
                 raise RuntimeError('warmup: the reply prior did not compile both owner seats (no fully constructed warmup root)')
+            unwarmed=[n for n in(getattr(self,'replies',None)or{})if set(self.replies_warm.get(n)or())!={0,1}]
+            if unwarmed:raise RuntimeError(f'warmup: hosted reply models {unwarmed} did not compile both owner seats')
             signatures={k[-1][2]for k in self.programs if type(k[-1])is tuple and k[-1][:2]==('worlds',cw.SOURCE)}
             if self.carry is None or signatures!={self.carry['signature']}:
                 raise RuntimeError(f'warmup: the recorded carry signature {None if self.carry is None else self.carry["signature"]} is not the warmed programs\' {sorted(signatures)}')
@@ -797,7 +904,8 @@ class DepthNLiveSearch:
             trace_release=released,**({}if not listed else dict(warm_in=dict(warmed,rewarm_seconds=released.pop('warm_in_seconds'),
                 trace_cache_entries=released.pop('warm_in_trace_cache_entries')))),
             carry_reference=self.carry['root'],labels=dict(p1_rows={b:2*b*self.K*dn.LANES for b in self.buckets},root_rows=labels),
-            **({}if getattr(self,'reply',None)is None else dict(reply=dict(views=self.reply.mode,seats_seconds=self.reply_warm))))
+            **({}if getattr(self,'reply',None)is None else dict(reply=dict(views=self.reply.mode,seats_seconds=self.reply_warm))),
+            **({}if getattr(self,'modes',None)is None else dict(modes=dict(self.modes,passes=mode_report,replies_seats_seconds=dict(self.replies_warm)))))
         return self.warm
 
     def prepare_warm_in(self,requests,expected=None,lenient=()):
@@ -850,11 +958,11 @@ class DepthNLiveSearch:
         it, the heap's regrowth since the release)."""
         released=trace_release.release();clock=time.perf_counter();gc.collect();collected=time.perf_counter()-clock
         clock=time.perf_counter();outcome=lambda rows:[(r['status'],r['cause'],r['bucket'],r['action_index'])for r in rows]
-        for b,(batch,warm) in batches.items():
-            self.reset_sessions();again=self._batch(batch,bucket=b)
+        for b,(batch,warm) in batches.items():   # every bucket's warm batch, then (modes) every non-default mode's at bucket 1
+            self.reset_sessions();again=self._batch(batch,bucket=b if type(b)is int else self.buckets[0])
             if outcome(again)!=outcome(warm):
                 self.reset_sessions()
-                raise RuntimeError(f'warmup: the re-warm of bucket {b} answered {outcome(again)}, its warm pass {outcome(warm)}')
+                raise RuntimeError(f'warmup: the re-warm of {"bucket "+str(b)if type(b)is int else b} answered {outcome(again)}, its warm pass {outcome(warm)}')
         self.reset_sessions();rewarm=time.perf_counter()-clock
         out=dict(entries=released,gc_seconds=collected,rewarm_seconds=rewarm,jax=jax.__version__)
         if warm_in:
@@ -886,10 +994,44 @@ class DepthNLiveSearch:
                                 jax.block_until_ready(self.reply.jit_logits(worlds,owner)if self.reply.mode=='jit'else self.reply.logits(worlds,owner))
                     except FATAL:raise
                     except Exception as error:raise RuntimeError(f'warmup: the reply prior did not compile both seats: {type(error).__name__}: {error}')from error
+                for name,prior in(getattr(self,'replies',None)or{}).items():   # modes: every hosted reply model, both seats
+                    try:self.replies_warm[name]=self.reply_warm if prior is getattr(self,'reply',None)else prior.warm(item.made.worlds)
+                    except FATAL:raise
+                    except Exception as error:
+                        raise RuntimeError(f'warmup: hosted reply model {name!r} did not compile both seats: {type(error).__name__}: {error}')from error
             diff=self._structure(item,request,None)
             if diff:odd.append(f'{request["battle_id"]}/{request["decision_index"]}: {diff}')
         if odd:raise RuntimeError(f'warmup: every warmup root must share one carry structure; against the reference root {self.carry["root"]}: '+'; '.join(odd))
         return labels
+
+    def _warm_modes(self,pool):
+        """(report, batches) of the per-request modes (modes only; ({}, {}) otherwise): every served (search depth, reply model)
+        other than the default runs the full path at the first bucket on windows of the saved requests (cold, then warm, as a
+        bucket's), until one window completes a root in that mode (RuntimeError if none does: a mode that never completes never
+        reaches READY). Depth 1 runs P1 alone, already compiled by the buckets' passes; a reply model's programs were compiled by
+        _hold_to_reference (both seats); these passes check each mode end to end and warm its eager ops. batches[('mode', depth,
+        reply)] = (batch, warm rows): the trace release re-runs them."""
+        modes=getattr(self,'modes',None)
+        if modes is None:return{},{}
+        b=self.buckets[0];report={};batches={};default=(modes['default_depth'],modes['default_reply'])
+        for depth in modes['depths']:
+            for name in modes['reply_models']:
+                if(depth,name)==default:continue
+                key=f'{depth}-{name}';done=None
+                for attempt in range(-(-len(pool)//b)):
+                    batch=[dict(pool[(attempt*b+j)%len(pool)],schema=SCHEMA,request_id=f'warmup-mode-{key}-{attempt}-{j}',rung=self.rung,
+                        budget_seconds=WARMUP_BUDGET,search_depth=depth,reply_model=name)for j in range(b)]
+                    self.reset_sessions();clock=time.perf_counter();rows=self._batch(batch,bucket=b);cold=time.perf_counter()-clock
+                    if any(r['status']=='COMPLETE'for r in rows):done=attempt;break
+                if done is None:
+                    self.reset_sessions()
+                    raise RuntimeError(f'warmup: mode {key} completed no saved request: '+'; '.join(sorted({f'{r["cause"]}: {r["refusal"]}'for r in rows})))
+                self.reset_sessions();clock=time.perf_counter();again=self._batch(batch,bucket=b);warm=time.perf_counter()-clock
+                report[key]=dict(search_depth=depth,reply_model=name,cold_seconds=cold,warm_seconds=warm,attempts=done+1,
+                    complete=sum(r['status']=='COMPLETE'for r in again))
+                batches[('mode',depth,name)]=(batch,again)
+        self.reset_sessions()
+        return report,batches
 
     def _warm_buckets(self,pool):
         report={};batches={}

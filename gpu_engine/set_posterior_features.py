@@ -85,8 +85,9 @@ def attach_root(root,inputs,*,owner):
 class LawInputs(NamedTuple):
     """The host fold's law state for one owning observation (set_posterior_law 2 or 3), on B2's public axes:
     support [B,2,6,2] uint32 source-order bits (the observer's axis, as Inputs), active [B,2,6] (a revealed species the
-    fold holds), weights [B,6,W] float32 (the law's lanes as the host fold computed them), conflict [B,2,6] bool, reason
-    [B,2,6] int32 (0 resolved, 2 a ladder fallback) and the source binding."""
+    fold holds), weights [B,6,W] float32 (the law's lanes, computed from the host fold's support and loglik by the device's
+    own float32 routine, engine_device_belief.law_weights, so they equal the device encoder's lanes), conflict [B,2,6]
+    bool, reason [B,2,6] int32 (0 resolved, 2 a ladder fallback) and the source binding."""
     support: object
     active: object
     weights: object
@@ -95,12 +96,43 @@ class LawInputs(NamedTuple):
     source_binding: object
 
 
-def compile_law_inputs(state_payload,catalog,state,*,owner,law,game_sha256=None):
+_LAW_LOGP={}
+
+
+def _law_logp(source_tables,prior):
+    """The device's K1 LOGP table [S,64] int32 (engine_device_belief.law_source_tables) of a compiled source, cached per
+    source hash (K1) or per literal test prior."""
+    key=(source_tables.source_hash,None if prior is None else id(prior))
+    cached=_LAW_LOGP.get(key)
+    if cached is None or cached[0] is not prior:
+        from .engine_device_belief import law_source_tables
+        cached=_LAW_LOGP[key]=(prior,law_source_tables(source_tables,prior=prior)[1])
+    return cached[1]
+
+
+_LANES=[]
+
+
+def _law_lanes(selected,score,uniform):
+    """engine_device_belief.law_weights, jitted once: the device encoder's own float32 lane routine and op order."""
+    if not _LANES:
+        import jax
+        from .engine_device_belief import law_weights
+        _LANES.append(jax.jit(law_weights))
+    return _LANES[0](selected,score,uniform)
+
+
+def compile_law_inputs(state_payload,catalog,state,*,owner,law,game_sha256=None,prior=None):
     """Bind the host fold's rows (set_posterior_law_fold.HostFold.state) to B2's public encounter axis. The payload's law
     must be the catalog's, its rows must be exactly the observer's revealed source species and each row's variant ids
-    must be the bound source's, in order."""
+    must be the bound source's, in order.
+
+    The lanes are the device's: engine_device_belief.law_weights on the row's support, K1 LOGP + loglik (the device
+    tables' LOGP row; loglik is read under law 3 only, as on the device) and the ladder fallback (reason 2), over 64
+    lanes. The host fold's own float lanes are not used. `prior` replaces K1 only for a literal test source."""
     from pokezero import set_posterior_law_fold as fold
     from pokezero.randbat import canonical_gen3_randbat_species_id
+    from . import public_belief
     if not isinstance(state_payload,dict) or state_payload.get('schema')!=fold.SCHEMA:raise ValueError('host fold law rows required')
     if state_payload.get('law')!=law or law not in (2,3):raise ValueError('host fold law differs from the catalog set_posterior_law')
     if game_sha256 is not None and state_payload.get('game_sha256')!=game_sha256:raise ValueError('host fold rows bind another game prefix')
@@ -108,7 +140,9 @@ def compile_law_inputs(state_payload,catalog,state,*,owner,law,game_sha256=None)
     if species.shape!=(1,2,6) or owner not in (0,1):raise ValueError('one owning law root required')
     width=catalog.source.device.variant_valid.shape[-1]
     support=np.zeros((1,2,6,2),np.uint32);active=np.zeros((1,2,6),bool)
-    weights=np.zeros((1,6,width),np.float32);conflict=np.zeros((1,2,6),bool);reason=np.zeros((1,2,6),np.int32)
+    conflict=np.zeros((1,2,6),bool);reason=np.zeros((1,2,6),np.int32)
+    selected=np.zeros((1,6,64),bool);score=np.zeros((1,6,64),np.int32);uniform=np.zeros((1,6),bool)
+    logp=_law_logp(catalog.source,prior)
     rows=state_payload['rows'];seen=set()
     for slot,sid in enumerate(species[0,owner]):
         if not sid:continue
@@ -118,14 +152,20 @@ def compile_law_inputs(state_payload,catalog,state,*,owner,law,game_sha256=None)
         variants=catalog.source.variants[sid]
         if list(row['variant_ids'])!=[v.variant_id for v in variants]:raise ValueError('host fold variant order differs from the bound source')
         seen.add(name);active[0,owner,slot]=True
-        for i,alive in enumerate(row['support']):
-            if alive:support[0,owner,slot,i//32]|=np.uint32(1<<(i%32))
-        lanes=np.asarray(row['weights'],np.float64)
-        if lanes.shape!=(len(variants),) or np.any(lanes.astype(np.float32).astype(np.float64)!=lanes):
-            raise ValueError('host fold weights are source-order float32 lanes')
-        weights[0,slot,:len(variants)]=lanes
+        alive=[bool(x) for x in row['support']]
+        loglik=row['loglik']
+        if (len(alive)!=len(variants) or len(loglik)!=len(variants)
+                or any(type(x) is not int or not -2**31<=x<2**31 for x in loglik)):
+            raise ValueError('host fold support and loglik are source-order int32 rows')
+        for i,bit in enumerate(alive):
+            if bit:support[0,owner,slot,i//32]|=np.uint32(1<<(i%32))
+        selected[0,slot,:len(variants)]=alive
+        score[0,slot]=logp[sid]
+        if law==3:score[0,slot,:len(variants)]+=np.asarray(loglik,np.int32)
         conflict[0,owner,slot]=bool(row['conflict']);reason[0,owner,slot]=int(row['reason'])
+        uniform[0,slot]=reason[0,owner,slot]==public_belief.INCONSISTENT_REVEALS
     if seen!=set(rows):raise ValueError('host fold rows contain foreign public species')
+    weights=np.asarray(_law_lanes(j.asarray(selected),j.asarray(score),j.asarray(uniform)))[...,:width]
     return LawInputs(j.asarray(support),j.asarray(active),j.asarray(weights),j.asarray(conflict),j.asarray(reason),
         catalog.source.device.binding)
 

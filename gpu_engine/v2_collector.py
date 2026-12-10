@@ -438,11 +438,64 @@ def gated_calc_features(params, inputs, config, wanted, cap, *, counters=False, 
     return (features, count) if counters else features
 
 
+def calc_tables(params):
+    """{layer: tables} of the calculator layers an actor's forward computes features with ('v5_calc': the v5 layer's tables,
+    'damage_calc': the v1 layer's); {} without a layer. The features are a function of the rows and these tables only."""
+    from pokezero import damage_calc_model as calc_model, v5_calc_model as v5_layer
+    out = {}
+    _, layer, tables = v5_layer.split_archive(params)
+    if layer is not None:
+        out['v5_calc'] = tables
+    _, calc = calc_model.split_params(params)
+    if calc is not None:
+        out['damage_calc'] = calc_model.tables_of(calc)
+    return out
+
+
+@jax.jit
+def _bits_equal(a, b):
+    """Every array of dict `a` bitwise equal to `b`'s (floats compared as their bits, so -0.0 != 0.0 and a NaN equals itself)."""
+    def bits(x):
+        if j.issubdtype(x.dtype, j.floating):
+            return jax.lax.bitcast_convert_type(x, {2: j.uint16, 4: j.uint32, 8: j.uint64}[x.dtype.itemsize])
+        return x
+    return j.all(j.stack([j.array_equal(bits(a[k]), bits(b[k])) for k in sorted(a)]))
+
+
+def tables_identical(a, b):
+    """Two calculator table dicts are bitwise identical: the same names, shapes, dtypes and bits (the same array objects
+    short-circuit; the rest compared on the device)."""
+    if set(a) != set(b):
+        return False
+    pending = []
+    for k in a:
+        x, y = a[k], b[k]
+        if x is y:
+            continue
+        if tuple(np.shape(x)) != tuple(np.shape(y)) or np.dtype(x.dtype) != np.dtype(y.dtype):
+            return False
+        pending.append(k)
+    return not pending or bool(_bits_equal({k: a[k] for k in pending}, {k: b[k] for k in pending}))
+
+
+def shared_calc(params, actors):
+    """Codex finding #5: one calculator feature set may serve every actor in ``actors`` only when each computes its features with
+    the same layers from bitwise-identical tables (or none carries a layer). True then; False when any two differ (a layer present
+    in one and not another, another layer, or other tables: e.g. another K1 payload or law), so each computes its own."""
+    actors = list(dict.fromkeys(int(a) for a in actors))
+    first = calc_tables(params[actors[0]])
+    for actor in actors[1:]:
+        other = calc_tables(params[actor])
+        if set(other) != set(first) or any(not tables_identical(first[k], other[k]) for k in first):
+            return False
+    return True
+
+
 # --------------------------------------------------------------------------
 # One tick: original advance semantics, then book, row compaction, refill.
 
 def _make_tick(engine_tables, observation_tables, model_config, labels, bindings, level, *,
-        max_requests, emit_frames, telemetry=False, calc_gate=None, skip_dead_actors=False, skip_diagnostics=False):
+        max_requests, emit_frames, telemetry=False, calc_gate=None, skip_dead_actors=False, skip_diagnostics=False, calc_shared=True):
     move_classes = len(bindings.label_vocabulary.moves)
     lane_actor = level.lane_actor
     G = len(level.layout)
@@ -467,16 +520,27 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
         raw_logits = j.zeros((2*b, 9), j.float32);values = j.zeros(2*b, j.float32);finite = j.zeros(2*b, bool)
         skip_acc = dict(skipped_forwards=0, skipped_live_rows=0, skipped_requested_rows=0, compared_rows=0,
                         greedy_total=0, greedy_agree=0, forwards=0, max_ulp=j.zeros((), j.float32))
-        # Damage-calculator layer (absent = None): its features depend only on the rows and the run's tables, so they are
-        # computed once per tick for every lane rather than once per actor group (one copy of the calculator per program).
+        # Damage-calculator layer (absent = None): its features depend only on the rows and the actor's tables. When every
+        # actor of the level computes them from identical tables (calc_shared, RefillCollector's check: Codex finding #5),
+        # they are computed once per tick for every lane rather than once per actor group (one copy of the calculator per
+        # program); otherwise each actor group computes its own from its own tables on its own rows.
         # Live-lane gate: only live lanes' rows (a dead lane requests nothing and writes no row), in calls of a static
         # number of rows per level, or one full call when more than gate - 1 calls would be needed.
-        features, (calc_calls, calc_overflow) = gated_calc_features(
-            params[level.forward[0][0]], inputs, model_config, j.repeat(live, 2), calc_rows_cap(2 * b, calc_gate),
-            counters=True, full_above=calc_full_above(2 * b, calc_gate))
-        extra = dict(calc_calls=calc_calls, calc_overflow=calc_overflow)
-        extra_skip = extra
+        wanted = j.repeat(live, 2)
+        if calc_shared or level.forward[0][1] is None:
+            features, (calc_calls, calc_overflow) = gated_calc_features(
+                params[level.forward[0][0]], inputs, model_config, wanted, calc_rows_cap(2 * b, calc_gate),
+                counters=True, full_above=calc_full_above(2 * b, calc_gate))
+        else:
+            features, calc_calls, calc_overflow = None, j.zeros((), j.int32), j.zeros((), j.int32)
         calc = {} if features is None else dict(calc_features=features)
+
+        def own_calc(actor, at, rows):
+            """An actor group's own features ({} without a layer) and its (calls, overflows): not calc_shared."""
+            n = int(at.shape[0])
+            own, counts = gated_calc_features(params[actor], rows, model_config, wanted[at], calc_rows_cap(n, calc_gate),
+                                              counters=True, full_above=calc_full_above(n, calc_gate))
+            return ({} if own is None else dict(calc_features=own)), counts
         for actor, indices in level.forward:
             if indices is None:
                 out = v5_model.forward(params[actor], inputs, model_config, compute_dtype='bfloat16', **calc)
@@ -485,9 +549,14 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
             else:
                 at = j.asarray(indices, j.int32)
                 sliced = {} if features is None else dict(calc_features=jax.tree.map(lambda x: x[at], features))
-                group = lambda actor=actor, at=at, sliced=sliced: v5_model.forward(
-                    params[actor], jax.tree.map(lambda x: x[at], inputs), model_config, compute_dtype='bfloat16',
-                    **sliced)
+
+                def group(actor=actor, at=at, sliced=sliced):
+                    rows = jax.tree.map(lambda x: x[at], inputs)
+                    if calc_shared:
+                        mine, counts = sliced, (j.zeros((), j.int32), j.zeros((), j.int32))
+                    else:
+                        mine, counts = own_calc(actor, at, rows)
+                    return v5_model.forward(params[actor], rows, model_config, compute_dtype='bfloat16', **mine), counts
                 if skip_dead_actors:
                     # Tail layouts: an actor whose rows are all on finished lanes is not run (its rows request nothing
                     # and write no row); its outputs stay at their zero initial values, as for any dead row.
@@ -495,11 +564,11 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
                     zero = lambda: jax.tree.map(lambda s_: j.zeros(s_.shape, s_.dtype), shapes)
                     rows_live = j.repeat(live, 2)[at]
                     run_ = j.any(rows_live)
-                    out = jax.lax.cond(run_, group, zero)
+                    out, counts = jax.lax.cond(run_, group, zero)
                     if skip_diagnostics:
                         # the gate's counters: rows a skipped actor would have served, and the running actors'
                         # outputs inside the conditional against the same forward inline, on identical inputs
-                        direct = group()
+                        direct, _ = group()
                         rows_req = requested.reshape(-1)[at]
                         legal_rows = j.stack([o.legal_action_mask for o in observations], axis=1).reshape(2 * b, 9)[at]
                         greedy = lambda lg: j.argmax(j.where(legal_rows, lg, -j.inf), axis=-1)
@@ -522,9 +591,12 @@ def _make_tick(engine_tables, observation_tables, model_config, labels, bindings
                         skip_acc = {k: skip_acc[k] + v for k, v in add.items()} | dict(
                             max_ulp=j.maximum(skip_acc['max_ulp'], worst.astype(j.float32)))
                 else:
-                    out = group()
+                    out, counts = group()
+                calc_calls, calc_overflow = calc_calls + counts[0], calc_overflow + counts[1]
                 raw_logits = raw_logits.at[at].set(out.policy_logits);values = values.at[at].set(out.value)
                 finite = finite.at[at].set(output_finite(out))
+        extra = dict(calc_calls=calc_calls, calc_overflow=calc_overflow)
+        extra_skip = extra
         if skip_diagnostics:
             extra_skip['skip'] = {k: j.asarray(v, j.float32 if k == 'max_ulp' else j.int32) for k, v in skip_acc.items()}
         raw_logits = raw_logits.reshape(b, 2, 9);values = values.reshape(b, 2);finite = finite.reshape(b, 2)
@@ -727,6 +799,24 @@ class RefillCollector:
             for i, x in enumerate(shrink_levels(layout, factor=shrink_factor, min_lanes=min(min_lanes, lanes))))
         self.rows_per_game = rows_per_game;self.donate = donate
         self._jit = {};self._exe = {};self.compile_seconds = {}
+        self.calc_shared = None   # per level: one calculator feature set for every actor (bind_calc; Codex finding #5)
+
+    def bind_calc(self, params):
+        """Per level, whether its actors may share one calculator feature set (shared_calc: identical layers and tables), decided
+        from the parameter trees before any kernel is built (the decision is static in the traced tick). A later call whose
+        decision differs from the kernels' refuses: their sharing is compiled in. Returns the per-level decision."""
+        seen = {}   # levels often repeat one actor set: decide each set once
+        for level in self.levels:
+            actors = tuple(actor for actor, _ in level.forward)
+            if actors not in seen:
+                seen[actors] = shared_calc(params, actors)
+        shared = tuple(seen[tuple(actor for actor, _ in level.forward)] for level in self.levels)
+        if self.calc_shared is None:
+            self.calc_shared = shared
+        elif shared != self.calc_shared:
+            raise ValueError(f'calculator sharing {shared} differs from the compiled kernels\' {self.calc_shared}: the actors\' '
+                             'calculator tables changed; build a new collector')
+        return shared
 
     def rebind(self, roster):
         """Collect a new roster with the SAME compiled kernels.
@@ -746,9 +836,13 @@ class RefillCollector:
 
     # -- jitted pieces (compiled executables are preferred when present) -----
     def _tick(self, level):
+        shared = (self.calc_shared[level] if self.calc_shared is not None
+                  else True if len(self.levels[level].forward) == 1 else None)   # one actor: trivially its own features
+        if shared is None:
+            raise ValueError('a level with several actors: bind_calc(params) before building its kernel (Codex finding #5)')
         return _make_tick(self.engine_tables, self.observation_tables, self.model_config, self.labels, self.roster.bindings,
             self.levels[level], max_requests=self.max_requests, emit_frames=self.emit_frames,
-            telemetry=self.telemetry, calc_gate=self.calc_gate,
+            telemetry=self.telemetry, calc_gate=self.calc_gate, calc_shared=shared,
             skip_dead_actors=self.skip_dead_actors and not self.levels[level].refill,
             skip_diagnostics=self.skip_diagnostics and not self.levels[level].refill)
 
@@ -816,6 +910,7 @@ class RefillCollector:
 
     def compile(self, params, *, threads=None, progress=None):
         """Explicit lower+compile of every level kernel, the start and compactions."""
+        self.bind_calc(params)
         if ('start',) in self._exe:return dict(self.compile_seconds)
         timings = {};device = self.roster.device
         lanes, book = jax.eval_shape(self.start(), device)
@@ -853,6 +948,7 @@ class RefillCollector:
         """Run to completion, or return the current book if the observer requests a stop."""
         roster = self.roster;counts = roster.counts
         if len(params) != len(roster.actor_archives):raise ValueError('one original parameter tree per roster actor archive required')
+        self.bind_calc(params)
         capacity = self.row_capacity();segments = []
         rows = allocate_rows(capacity);level = 0
         lanes, book = self.start()(roster.device)
@@ -891,7 +987,7 @@ class RefillCollector:
             tail_seconds=None if queue_end is None else total - queue_end['seconds'],
             tail_ticks=None if queue_end is None else int(host.ticks) - queue_end['ticks'],
             ticks=int(host.ticks), live_lane_steps=int(host.live), physical_lane_steps=int(host.physical),
-            requested_views=int(host.requested), occupancy=int(host.live) / max(1, int(host.physical)),
+            requested_views=int(host.requested), occupancy=int(host.live) / max(1, int(host.physical)), calc_shared=list(self.calc_shared),
             calc_calls=int(host.calc_calls), calc_overflow=int(host.calc_overflow),
             skip_stats=None if host.skip_stats is None else {k: float(v) for k, v in host.skip_stats.items()},
             not_ended=int(jax.device_get(j.sum(book.status == NOT_ENDED))),

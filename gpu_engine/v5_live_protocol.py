@@ -5,9 +5,11 @@ pure JITs; each game owns a fresh original public fold and only its own request.
 The original V4 observation remains authoritative for routing. The SAME actual
 encode_step result supplies the reviewed six public belief rows exactly once.
 """
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 import json
 import math
+import threading
 from types import MappingProxyType
 import time
 import weakref
@@ -79,12 +81,42 @@ def _host():
     if isinstance(j.zeros((),j.int32),jax.core.Tracer):raise ValueError('v5 protocol host boundary cannot be traced')
 
 
+def catalog_law_declaration(catalog):
+    """The (version, law hash) a serving B2 catalog encodes with: its masks' set_posterior_law over the frozen K1 prior and
+    the catalog's own bound source (posterior_law_flag.declaration); (None, None) when the law is off."""
+    from pokezero.posterior_law_flag import check,declaration
+    law=check(getattr(catalog.masks,'set_posterior_law',None),context='serving catalog')
+    if law is None:return None,None
+    from pokezero.set_posterior_tables import K1_PRIOR_SHA256
+    return declaration(law,prior_sha256=K1_PRIOR_SHA256,source_binding=catalog.source.source_hash)
+
+
+def archive_law(path):
+    """The set_posterior_law version an actor archive's metadata declares (None when off), read before its digest check so
+    an evaluator can compile the matching serving catalog. load_factory then binds the digest and refuses any (version,
+    law hash) that differs from that catalog's (take_declaration), so this read only chooses the catalog."""
+    from pokezero.posterior_law_flag import read_declaration
+    with np.load(path,allow_pickle=False) as archive:
+        metadata=json.loads(archive['metadata_json'].tobytes())
+    return read_declaration(metadata,context='v5 archive')[0]
+
+
 def take_declaration(metadata,*,contract,catalog):
     """V2 self_moves: the serving contract and B2 catalog for an archive with this metadata. Its declared self_moves
     (v5_model.export writes metadata['self_moves'] only when on; absent = off) is TAKEN, never refused: an on archive is
     served and evaluated on, an off archive off. The catalog is recompiled from its own source, dex and vocabulary only
-    when the declaration differs (self_moves is encode-only, so the fold binding is unchanged)."""
+    when the declaration differs (self_moves is encode-only, so the fold binding is unchanged).
+
+    The set-posterior law is REFUSED on any difference, never taken: the archive's (set_posterior_law,
+    set_posterior_law_sha256) must equal the serving catalog's (catalog_law_declaration) and the contract's version the
+    catalog's. A law-3 archive on a law-off catalog, a law-off archive on a law catalog and a law hash bound to another
+    prior or source all refuse; a law-off archive on a law-off catalog (neither key) is served exactly as before."""
     from . import v4_encoder
+    from pokezero.posterior_law_flag import read_declaration,require_equal_declaration
+    if contract.set_posterior_law!=getattr(catalog.masks,'set_posterior_law',None):
+        raise ValueError('serving contract and catalog set_posterior_law differ')
+    require_equal_declaration(read_declaration(metadata,context='v5 archive'),catalog_law_declaration(catalog),
+        context='v5 serving catalog')
     declared=metadata.get('self_moves',False)
     if type(declared) is not bool:raise ValueError('v5 archive self_moves must be a bool')
     if contract.self_moves==declared and bool(getattr(catalog.masks,'self_moves',False))==declared:return contract,catalog
@@ -130,20 +162,43 @@ def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_che
     # JAX arrays are immutable. No mutable NumPy tensor can drift underneath a
     # cached inference closure after the original archive digest check.
     params=MappingProxyType({name:j.asarray(value) for name,value in params.items()})
-    append=jax.jit(lambda encoded,state,side:observation.append_device(encoded,state,adapter,observer_sides=side))
+    if getattr(catalog.masks,'set_posterior_law',None) is None:
+        append=jax.jit(lambda encoded,state,side:observation.append_device(encoded,state,adapter,observer_sides=side))
+    else:
+        # set_posterior_law: the v5 tail from the SAME host-fold law inputs the captured B2 encode consumed.
+        append=jax.jit(lambda encoded,state,side,post:observation.append_law_device(encoded,state,adapter,
+            observer_sides=side,law_inputs=post))
     forward=jax.jit(lambda inputs:model.forward(params,inputs,config,compute_dtype=compute_dtype))
     result=Factory(contract,catalog,params,config,adapter,json.dumps(metadata,sort_keys=True,allow_nan=False),
         encoder,append,forward,float(learner_seconds),deterministic,compute_dtype,allow_maybe_trapped_switches)
     _FACTORIES[result]=tuple(getattr(result,name) for name in result.__dataclass_fields__)
     from pokezero.owning_worker_runtime import register_factory
-    register_factory(result,lambda:dict(fold=encoder.step,encode=encoder.encode_step,append=append,forward=forward))
+    register_factory(result,lambda:dict(fold=encoder.step,
+        encode=encoder.encode_step if encoder.law_encode_step is None else encoder.law_encode_step,append=append,forward=forward))
     _checked(result);return result
+
+
+_REQUEST=threading.local()
+
+
+@contextmanager
+def _request_scope(factory):
+    """One live request (a decision) on this thread: the factory's full checks run once, here on entry (the compiled
+    catalog's structure walk, its encoder plan and the adapter); inside the block `_checked` keeps every identity check
+    of the factory record and skips only the repeated walks, which nothing in one request can make differ. A refusal of
+    any kind still raises at the next request's entry."""
+    _checked(factory)
+    previous=getattr(_REQUEST,'factory',None)
+    _REQUEST.factory=factory
+    try:yield factory
+    finally:_REQUEST.factory=previous
 
 
 def _checked(factory):
     _host();record=_FACTORIES.get(factory) if type(factory) is Factory else None
     if record is None or any(getattr(factory,name) is not value for name,value in zip(factory.__dataclass_fields__,record)):
         raise ValueError('original immutable v5 protocol factory required')
+    if getattr(_REQUEST,'factory',None) is factory:return factory   # walked at this request's entry (_request_scope)
     factory.encoder.require_catalog(factory.catalog)
     if observation.check_adapter(factory.adapter) is not factory.catalog:
         raise ValueError('same original retained catalog required')
@@ -183,13 +238,26 @@ class _CaptureFunctions:
             # admission/column coverage and returns the identical V4 prefix.
             result=encoder.encode_step(state,own,side)
             self.calls+=1
-            backend.captured=(state,result,side)
+            backend.captured=(state,result,side,None)
             return result
         self.encode_step=encode;self._encode=encode
+        self.law_encode_step=self._law_encode=None
+        law=getattr(encoder,'law_encode_step',None)
+        if law is not None:
+            def law_encode(state,own,side,post):
+                # set_posterior_law: the adapter's incremental host fold supplies `post` (LawInputs); the same inputs
+                # then give the v5 tail (Factory.append), so the capture keeps them.
+                result=law(state,own,side,post)
+                self.calls+=1
+                backend.captured=(state,result,side,post)
+                return result
+            self.law_encode_step=self._law_encode=law_encode
 
     def require_catalog(self,catalog):
         self.encoder.require_catalog(catalog)
-        if catalog is not self.catalog or self.step is not self.encoder.step or self.encode_step is not self._encode:
+        if (catalog is not self.catalog or self.step is not self.encoder.step or self.encode_step is not self._encode
+                or self.law_encode_step is not self._law_encode
+                or (self.law_encode_step is None)!=(getattr(self.encoder,'law_encode_step',None) is None)):
             raise ValueError('owning encode capture function drift')
 
 
@@ -236,9 +304,13 @@ class _Backend(live.JaxBackend):
         arrays,targets=super().encode(snapshot)
         self.budget()
         if self.captured is None:raise ValueError('original same-call EncodedReport capture missing')
-        state,encoded,side=self.captured;self.captured=None
+        state,encoded,side,post=self.captured;self.captured=None
         if state is not self.adapter.state:raise ValueError('owning public state changed during encode')
-        appended=jax.block_until_ready(self.factory.append(encoded,state,side));self.budget()
+        if (post is None)!=(getattr(self.catalog.masks,'set_posterior_law',None) is None):
+            raise ValueError('set_posterior_law encode capture differs from the serving catalog')
+        if post is not None and post is not self.adapter.last_law_inputs:raise ValueError('law inputs changed during encode')
+        appended=jax.block_until_ready(self.factory.append(encoded,state,side) if post is None
+            else self.factory.append(encoded,state,side,post));self.budget()
         if not bool(np.asarray(appended.admitted).all()):
             raise ValueError('v5 public observation refused: '+str(np.asarray(appended.error).tolist()))
         columns=observation.actor_inputs(appended,self.factory.adapter)
@@ -384,8 +456,24 @@ class Actor(live.LiveProtocolActor):
         # The original FP transport runs decisions in asyncio.to_thread; JAX
         # precision contexts are thread-local. Establish the factory's explicit
         # matched recipe in that worker, restoring its prior context afterwards.
-        with jax.default_matmul_precision('highest'),jax.enable_x64(False):
+        # One request scope: the catalog walks run once at its entry, not at every check inside the decision.
+        with jax.default_matmul_precision('highest'),jax.enable_x64(False),self._request():
             return self._decide(snapshot,rng=rng)
+
+    @contextmanager
+    def _request(self):
+        """The decision's request scope (_request_scope) and, once the game has a backend, its adapter's checked_catalog
+        block: the factory's and the adapter's catalog walks run once each, at the request's entry."""
+        try:
+            with _request_scope(self.factory):
+                adapter=getattr(self._backend,'adapter',None)
+                with (adapter.checked_catalog() if adapter is not None else nullcontext()):
+                    yield
+        except live.NoAction:
+            raise
+        except BaseException as error:
+            if self.status=='ACTIVE':self._poison(error)
+            raise
 
     def retry_trapped_switch(self, snapshot, *, rng):
         with jax.default_matmul_precision('highest'), jax.enable_x64(False):

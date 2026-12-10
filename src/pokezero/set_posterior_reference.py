@@ -25,6 +25,7 @@ set_posterior.parse_strikes, per-variant rolls from set_posterior._counts (tier2
 from __future__ import annotations
 
 import copy
+import hashlib
 import dataclasses
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -101,6 +102,9 @@ class MonView:
     restarts: tuple[tuple[str, int], ...]
     ledger: tuple[dict, ...]
     facts: tuple[tuple[str, Any], ...] = ()   # the public facts behind `hard` (diagnostics; not law state)
+    # H5's bookkeeping: the first freely selected move of the mon's current stay (belief._note_choice_lock_selection),
+    # '' when none; the device fold's stay_move when a search root seeds it (phase_d_live_worlds.from_b2).
+    stay_move: str = ''
 
     def to_payload(self) -> dict[str, Any]:
         return dict(key=self.key, species=self.species, law=self.law, hard=_bits(self.hard), evid=_bits(self.evid),
@@ -333,8 +337,14 @@ class Reference:
         mon.ledger.append(entry)
 
     def _counts(self, mon, strike, support, own_team):
+        # The key carries everything the roll counts read: the strike's own observation and public context (move,
+        # weather, crit, Pursuit, effectiveness, the context's stages and statuses), the support, the subject and the
+        # owner's team facts. A history that does not extend the previous one also clears the cache (Incremental.state).
         key = (strike['line'], strike.get('observation_kind'), strike.get('observed'), strike.get('after_percent'),
-               strike.get('sub_hp'), strike.get('ko'), strike.get('crit'), strike.get('hp_before'), tuple(support), mon.key)
+               strike.get('sub_hp'), strike.get('ko'), strike.get('crit'), strike.get('hp_before'), strike.get('maxhp'),
+               strike.get('move'), strike.get('weather'), strike.get('pursuit'), strike.get('eff'), strike.get('sleep_talk'),
+               strike.get('attacker'), strike.get('defender'), repr(strike.get('context')), tuple(support), mon.key,
+               _team_key(own_team))
         if key not in self._counts_cache:
             self._counts_cache[key] = SP._counts(strike, mon.species, mon.variants, list(support), own_team,
                                                  source=self.source, dex=self.dex)
@@ -432,8 +442,13 @@ class _Run:
         # The unresolved belief: boundary resolution only adds the no-Intimidate-trigger exclusion, which removes no
         # variant at the pin (every Intimidate species has no other ability), and reading it here would make the next
         # line's unresolved belief look like growth.
-        return {mon.key: self.ref._view(mon) for mon in (self.mons.get(SP.species_key(b.species))
-                for b in self.engine.snapshot().side(self.ref.foe)) if mon is not None}
+        locked = self.engine._stay_locked_move   # belief key -> the stay's first freely selected move (H5)
+        out = {}
+        for belief in self.engine.snapshot().side(self.ref.foe):
+            mon = self.mons.get(SP.species_key(belief.species))
+            if mon is not None:
+                out[mon.key] = dataclasses.replace(self.ref._view(mon), stay_move=locked.get(belief.key) or '')
+        return out
 
     def clone(self) -> '_Run':
         twin = copy.copy(self)
@@ -476,6 +491,7 @@ class Incremental:
                 or request != self.run.request):
             self.run, self.committed = _Run(self.ref, request), 0
             self.contexts = tier2._IncrementalContextFold()
+            self.ref._counts_cache.clear()   # a new history: no strike counts of the previous one survive
         self.lines = lines
         self.contexts.process(lines)   # strike contexts are folded once per line (tier2._strike_contexts)
         at = self.ref._strikes_at(lines, self.contexts.contexts)
@@ -489,6 +505,11 @@ class Incremental:
         for i in range(self.committed, len(lines)):
             tail.step(lines, i, at)
         return tail.snapshot()
+
+
+def _team_key(own_team) -> str:
+    """A stable fingerprint of the owner's team facts (the counts read our exact stats, items and abilities)."""
+    return hashlib.sha256(repr(own_team).encode()).hexdigest()
 
 
 def _is_decision(line: str) -> bool:

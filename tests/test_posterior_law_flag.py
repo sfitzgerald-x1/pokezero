@@ -126,11 +126,16 @@ class PlanTests(unittest.TestCase):
                 bad = fx.record(root / f'plan-{value}.json', dict(recipe.manifest(), set_posterior_law=value))
                 with self.assertRaisesRegex(ValueError, message):authored.load(bad, runtime, contract)
 
-    def test_python_routes_fail_closed_when_declared(self):
+    def test_python_routes_when_declared(self):
+        # The retained-engine route (v5_worker.prepare_runtime) still refuses a law plan. The owning Python collector
+        # (v5_python_backend) serves it through the live actor's law seam: its law gate is gone, so with no runtime it
+        # fails on reading the runtime next; self_moves still refuses there.
         from pokezero import v5_worker as w, v5_python_backend as python
         inputs = SimpleNamespace(plan=SimpleNamespace(self_moves=False, set_posterior_law=3, pool_sha256='p' * 64))
         with self.assertRaisesRegex(ValueError, 'device route only'):w.prepare_runtime(inputs)
-        with self.assertRaisesRegex(ValueError, 'device route only'):python.prepare(inputs)
+        with self.assertRaisesRegex(AttributeError, 'runtime'):python.prepare(inputs)
+        both = SimpleNamespace(plan=SimpleNamespace(self_moves=True, set_posterior_law=3, pool_sha256='p' * 64))
+        with self.assertRaisesRegex(ValueError, 'device route only'):python.prepare(both)
 
 
 class _Stop(Exception):

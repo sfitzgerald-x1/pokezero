@@ -797,19 +797,31 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         projected,own_meanlook,wrapped=_defer_traps(projected,owner)
         projected,foe_meanlook=_defer_foe_meanlook(projected,owner)
         origins=_once(inputs,root,'origins',lambda:_sleep_origins(inputs.lines))
-        rows=_once(inputs,root,'revealed',lambda:tuple(public_worlds._revealed(detached,inputs.source)),shared=True)
+        law=_law(inputs)
+        # Under the law the root's public posterior is the law's (its ladder can fall back to the pool, past a zero or
+        # law-emptied legacy mask): _revealed keeps its view checks without the legacy refusals (device_public_worlds #9).
+        rows=_once(inputs,root,'revealed',lambda:tuple(public_worlds._revealed(detached,inputs.source,law=law is not None)),shared=True)
         foes=unpack_team(start.player_teams[f'p{foe+1}'])
-        if _law(inputs) is not None:_law_row(inputs,root,foes,diagnostics)   # the law replaces the stage-1 draw and its checks
-        elif SET_POSTERIOR_DRAW or SET_POSTERIOR_CHECK:_set_posterior_row(inputs,root,rows,foes,diagnostics)
-        revealed={normalize_id(name):candidates for slot,universe,candidates,gender,name in rows}
-        for mon in foes:
-            candidates=revealed.get(normalize_id(mon.species))
-            if candidates is None:continue
-            move_key=lambda xs:tuple(sorted(live._source_move(x)for x in xs))
-            if not any(v.level==mon.level and move_key(v.moves)==move_key(mon.moves)
-                    and normalize_id(v.ability or '')==normalize_id(mon.ability or '')
-                    and normalize_id(v.item or '')==normalize_id(mon.item or '')for index,v in candidates):
-                raise ValueError('sampled-foe-outside-b2-public-posterior')
+        if law is not None:
+            _law_row(inputs,root,foes,diagnostics)   # the law replaces the stage-1 draw and its checks
+            # The sampled foe's set lies in the law's support (the sampler draws only there), not the legacy candidates.
+            from pokezero.determinization import _normalize_species_id
+            posts=_law_posteriors(inputs,root)['posts']
+            for mon in foes:
+                post=posts.get(_normalize_species_id(mon.species))
+                if post is not None and not any(post.support[i] for i in _drawn_indices(inputs.source,mon)):
+                    raise ValueError('sampled-foe-outside-b2-public-posterior')
+        else:
+            if SET_POSTERIOR_DRAW or SET_POSTERIOR_CHECK:_set_posterior_row(inputs,root,rows,foes,diagnostics)
+            revealed={normalize_id(name):candidates for slot,universe,candidates,gender,name in rows}
+            for mon in foes:
+                candidates=revealed.get(normalize_id(mon.species))
+                if candidates is None:continue
+                move_key=lambda xs:tuple(sorted(live._source_move(x)for x in xs))
+                if not any(v.level==mon.level and move_key(v.moves)==move_key(mon.moves)
+                        and normalize_id(v.ability or '')==normalize_id(mon.ability or '')
+                        and normalize_id(v.item or '')==normalize_id(mon.item or '')for index,v in candidates):
+                    raise ValueError('sampled-foe-outside-b2-public-posterior')
         state=root.context.public_materialization_state
         own_names=tuple(normalize_id(metadata['vocabulary']['species'][int(x)])for x in detached.own['species'])
         own_key=f'p{owner+1}'

@@ -10,7 +10,11 @@ Evaluation games come from a declared diagnostic config's roster (`--config`,
 smoke schema, `--iteration` selects which declared iteration's blocks). Actors
 are named by run root and iteration: `<run>/state.json` (V2 runs) or the run's
 journal SNAPSHOT events (file-pipeline runs).
-Both actors must declare the same self_moves encoding as the evaluation config.
+Both actors must declare the same self_moves encoding as the evaluation config, and the same set-posterior law
+declaration (version and law hash; both absent when the config's law is off).
+Calculator features (Codex finding #5): the collector shares one feature set between the two actors only when their
+calculator layers and tables are bitwise identical (v2_collector.shared_calc); otherwise each actor computes its own.
+The report records the per-level decision (collector.calc_shared).
 
 All paths are command-line arguments.
 """
@@ -52,6 +56,11 @@ def load_actor(plan, snapshot, root):
         expected_label_vocabulary_sha256=plan.model.label_vocabulary.sha256, enable_v5=True)
     if archive_self_moves(meta) != plan.self_moves:
         raise ValueError('actor archive self_moves differs from the evaluation plan')
+    # The set-posterior law: one collector encodes both actors' observations with the plan's law, so each archive's
+    # (version, law hash) must be the plan's run declaration; a law archive on a law-off plan and the reverse refuse.
+    from pokezero.posterior_law_flag import read_declaration, require_equal_declaration, run_declaration
+    require_equal_declaration(read_declaration(meta, context='actor archive'),
+                              run_declaration(getattr(plan, 'set_posterior_law', None)), context='head-to-head actor')
     if snapshot.model_sha256 != runs._sha(config.metadata()):
         raise ValueError('actor snapshot model digest differs from the loaded model')
     # The replicate label may differ between the training runs.
@@ -79,6 +88,8 @@ def main(argv=None):
     catalog_self_moves = context['prepared'].catalog.masks.self_moves
     if type(catalog_self_moves) is not bool or catalog_self_moves != plan.self_moves:
         raise ValueError('prepared catalog self_moves differs from the evaluation plan')
+    if getattr(context['prepared'].catalog.masks, 'set_posterior_law', None) != getattr(plan, 'set_posterior_law', None):
+        raise ValueError('prepared catalog set_posterior_law differs from the evaluation plan')
     a = snapshot(args.a_run, args.a_iteration);b = snapshot(args.b_run, args.b_iteration)
     if a.archive_sha256 == b.archive_sha256:raise ValueError('two distinct actors required')
     params = (load_actor(plan, a, args.a_run), load_actor(plan, b, args.b_run))
@@ -123,7 +134,8 @@ def main(argv=None):
         a_minus_b_points=200 * (mean - 0.5), a_minus_b_interval_90_points=[200 * (mean - 1.645 * se - 0.5), 200 * (mean + 1.645 * se - 0.5)],
         a_score_by_a_seat={str(k): float(np.mean(v)) if v else None for k, v in seat.items()},
         dispositions={name: int((np.asarray(records['status']) == code).sum()) for code, name in enumerate(STATUS)},
-        collector=dict(occupancy=result.stats['occupancy'], kernel_seconds=result.stats['kernel_seconds']),
+        collector=dict(occupancy=result.stats['occupancy'], kernel_seconds=result.stats['kernel_seconds'],
+                       calc_shared=result.stats.get('calc_shared')),
         compile_seconds=compile_seconds, wall_seconds=time.perf_counter() - begin,
         scope='Paired engine head-to-head, same teams with seats swapped; not a Foul Play result.')
     if plan.self_moves:

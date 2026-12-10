@@ -231,6 +231,145 @@ def load(path, *, expected_archive_sha256, expected_checkpoint_sha256, precision
     return ChampionEvaluator(params, config, meta, precision)
 
 
+# A committed V2 (v5) actor archive as the evaluator ------------------------------------------------------------------------------
+@dataclass(frozen=True, eq=False)
+class V2ArchiveEvaluator:
+    """forward(params, inputs) = v5_model.forward of ONE committed V2 actor archive (the pricers' V2 head) under an explicit identity
+    ('v2-archive', archive sha256, precision), so responses, program keys and logs name the archive and two archives never share a
+    compiled program. The pricers hand it the executor's V2 public29 inputs unchanged (no view: the archive was trained on that
+    layout); the bank is (params,). A calculator-on archive carries its layer and its own tables in `params`, and the forward is
+    called without calc_features, so it computes its calculator features from the very inputs it evaluates, at every root, peer
+    and leaf forward (never a shared or precomputed set). Loaded by load_v2 (v5_model.load's archive, checkpoint, category and label
+    vocabulary bindings); served only after check_v2_binding and check_v2_declarations."""
+    params: object = field(repr=False)
+    config: object
+    meta: dict = field(repr=False)
+    precision: str = 'bfloat16'
+
+    kind = 'v2-archive'
+    view = None
+
+    def __post_init__(self):
+        from pokezero.checkpoint_self_moves import archive_self_moves
+        archive_self_moves(self.meta)
+        if self.precision not in PRECISIONS.values():raise ValueError(f'V2 evaluator precision in {tuple(PRECISIONS.values())} required')
+        for name in ('weights_archive_sha256', 'checkpoint_sha256'):
+            if not _hex64(self.meta.get(name)):raise ValueError(f'V2 archive metadata {name} must be a 64-hex sha256')
+
+    @property
+    def archive_sha256(self):return self.meta['weights_archive_sha256']
+
+    @property
+    def checkpoint_sha256(self):return self.meta['checkpoint_sha256']
+
+    @property
+    def identity(self):return ('v2-archive', self.archive_sha256, self.precision)
+
+    def __call__(self, params, inputs):
+        from . import v5_model
+        return v5_model.forward(params, inputs, self.config, compute_dtype=self.precision)
+
+    def declarations(self):
+        """What the archive declares, for the run header: self_moves, the law (version and hash) and the calculator (None when off)."""
+        from pokezero import v5_calc_model as v5_layer
+        from pokezero.checkpoint_self_moves import archive_self_moves
+        from pokezero.posterior_law_flag import read_declaration
+        law, law_sha256 = read_declaration(self.meta, context='V2 archive')
+        return dict(self_moves=archive_self_moves(self.meta), set_posterior_law=law, set_posterior_law_sha256=law_sha256,
+            v5_calc=self.meta.get(v5_layer.METADATA_KEY), damage_calc=self.meta.get('damage_calc'))
+
+
+def load_v2(path, *, expected_archive_sha256, expected_checkpoint_sha256, expected_category_vocabulary_sha256,
+            expected_label_vocabulary_sha256, precision='bfloat16'):
+    """v5_model.load of a committed V2 actor archive (every binding explicit) as a V2ArchiveEvaluator. v5_model.load also checks
+    the archive's own declarations for internal consistency (the law key with its hash, the calculator's layer against its
+    tables); what the server serves is check_v2_declarations'."""
+    if precision not in PRECISIONS.values():raise ValueError(f'V2 evaluator precision in {tuple(PRECISIONS.values())} required')
+    from . import v5_model
+    params, config, meta = v5_model.load(path, expected_archive_sha256=expected_archive_sha256,
+        expected_checkpoint_sha256=expected_checkpoint_sha256, expected_category_vocabulary_sha256=expected_category_vocabulary_sha256,
+        expected_label_vocabulary_sha256=expected_label_vocabulary_sha256, enable_v5=True)
+    return V2ArchiveEvaluator(params, config, meta, precision)
+
+
+def check_v2_binding(evaluator, catalog):
+    """A V2 archive evaluator against the search's encoder catalog: the routing contract's category vocabulary (sha256 and the
+    archive's size) and feature masks, and the archive's own self_moves declaration equal to the catalog's. ValueError otherwise."""
+    from pokezero.live_protocol_actor import ActorContract, _mask_values, _vocab_sha
+    from pokezero.checkpoint_self_moves import archive_self_moves
+    contract = ActorContract.champion()
+    if _vocab_sha(catalog.vocabulary) != contract.category_vocab_sha256 or catalog.vocabulary.size != evaluator.config.category_vocab_size:
+        raise ValueError('the search encoder catalog\'s category vocabulary is not the V2 archive\'s (sha256 or size)')
+    if _mask_values(catalog.masks) != contract.feature_masks:
+        raise ValueError('the search encoder catalog\'s feature masks are not the routing contract\'s')
+    declared = archive_self_moves(evaluator.meta);catalog_declared = getattr(catalog.masks, 'self_moves', False)
+    if type(catalog_declared) is not bool or catalog_declared != declared:
+        raise ValueError('the search encoder catalog\'s self_moves differs from the V2 archive\'s declaration')
+    return True
+
+
+def read_k1(path, expected_sha256):
+    """The K1 class-table payload a server serves: the file's bytes held to `expected_sha256` (the training run's
+    --v5-calc-k1-sha256 binding: the file, not the payload's own sha256 field), parsed from those same bytes."""
+    import hashlib
+    import json
+    from pathlib import Path
+    if not _hex64(expected_sha256):raise ValueError('an explicit 64-hex K1 payload sha256 required')
+    blob = Path(path).read_bytes()
+    if hashlib.sha256(blob).hexdigest() != expected_sha256:raise ValueError('the K1 class tables differ from --v5-calc-k1-sha256')
+    payload = json.loads(blob)
+    if type(payload) is not dict:raise ValueError('a K1 class-table payload object required')
+    return payload
+
+
+def catalog_law_declaration(catalog):
+    """(version, law hash) a search encoder catalog encodes with: the live factory's own rule
+    (gpu_engine.v5_live_protocol.catalog_law_declaration, workstream P / Codex #3), so the server and the live actor check one way."""
+    from .v5_live_protocol import catalog_law_declaration as live_rule
+    return live_rule(catalog)
+
+
+def check_v2_declarations(evaluator, catalog, *, set_posterior_law=None, k1=None):
+    """The archive's declarations against what this server serves; ValueError naming the first mismatch. Exact comparisons
+    through the declaration helpers, no tolerance:
+    - law: the search encoder catalog must encode the served law (catalog.masks.set_posterior_law: a server whose constructor
+      encodes another law refuses), and posterior_law_flag.read_declaration(archive) must equal the catalog's own declaration
+      (catalog_law_declaration: the version AND its hash over the frozen K1 prior and the catalog's belief source; absent on both
+      sides is equal), as the live factory checks (workstream P, Codex #3);
+    - calculator: a v1 damage-calc archive is refused; a v5 calculator archive needs the server's K1 payload (`k1`, read_k1's),
+      and an archive without the layer refuses one. On, v5_calc_model.check_declaration (this source's layer version, blocks and
+      calculator contract: v5_calc.VERSION and its normalisation) and the archive's declared K1 entry must equal
+      v5_calc_model.k1_declaration(k1, set_posterior_law) (the payload's sha256, prior, source hash and class sizes, the law, its
+      hash and held column). The archive's tables are already held to its declaration's tables_sha256 by v5_model.load."""
+    from pokezero import v5_calc_model as v5_layer
+    from pokezero.posterior_law_flag import check as check_law, read_declaration, require_equal_declaration, run_declaration
+    meta = evaluator.meta;check_law(set_posterior_law, context='served set_posterior_law')
+    archive_law = read_declaration(meta, context='V2 archive')
+    if archive_law[0] != set_posterior_law:
+        require_equal_declaration(archive_law, run_declaration(set_posterior_law),
+            context='the V2 archive against the server\'s --set-posterior-law (version, law hash)')
+    catalog_law = getattr(catalog.masks, 'set_posterior_law', None)
+    if catalog_law != set_posterior_law:
+        raise ValueError(f'the search encoder catalog encodes set_posterior_law {catalog_law!r}, not the served {set_posterior_law!r}: the '
+            'constructor does not encode the law this archive was trained on')
+    require_equal_declaration(archive_law, catalog_law_declaration(catalog),
+        context='the V2 archive against the search encoder catalog (version, law hash)')
+    if 'damage_calc' in meta:raise ValueError('a v1 damage-calc archive is not served by the search server')
+    declared = meta.get(v5_layer.METADATA_KEY)
+    if declared is None:
+        if k1 is not None:raise ValueError('--v5-calc-k1 given, but the V2 archive declares no v5 calculator layer')
+        return True
+    if k1 is None:raise ValueError('the V2 archive declares the v5 calculator layer: --v5-calc-k1 and --v5-calc-k1-sha256 required')
+    try:v5_layer.check_declaration(declared)
+    except ValueError as error:raise ValueError(f'the V2 archive\'s calculator declaration: {error}')from None
+    expected = v5_layer.k1_declaration(k1, set_posterior_law=set_posterior_law)
+    got = (declared.get('calc') or {}).get('k1')
+    if got != expected:
+        differs = sorted(k for k in set(expected) | set(got or {}) if (got or {}).get(k) != expected.get(k))
+        raise ValueError(f'the V2 archive\'s calculator K1 declaration differs from the served K1 payload and law in {differs}')
+    return True
+
+
 def check_checkpoint(evaluator):
     """The archive's recorded checkpoint is the real champion 9375's (ActorContract.champion().checkpoint_sha256); ValueError otherwise."""
     from pokezero.live_protocol_actor import ActorContract
@@ -265,6 +404,73 @@ def check_binding(evaluator, catalog):
 
 # Command line (numpy only: parse before a bank's memory policy) ---------------------------------------------------------------------
 FLAGS = ('champion_archive', 'champion_archive_sha256', 'champion_checkpoint_sha256')
+
+
+V2_FLAGS = ('v2_archive', 'v2_archive_sha256', 'v2_checkpoint_sha256', 'v2_label_vocabulary_sha256')
+
+
+def add_v2_arguments(parser):
+    """A committed V2 actor archive as the evaluator, and what the server serves for its declarations (check_v2_declarations)."""
+    parser.add_argument('--v2-archive', help='price with a committed V2 actor archive (v5_model) as leaf and root evaluator, instead of '
+        'the champion (exclusive with --champion-archive)')
+    parser.add_argument('--v2-archive-sha256', help='sha256 of --v2-archive\'s bytes (required with it)')
+    parser.add_argument('--v2-checkpoint-sha256', help='the archive\'s training checkpoint sha256 (required with --v2-archive)')
+    parser.add_argument('--v2-label-vocabulary-sha256', help='the archive\'s label vocabulary sha256 (required with --v2-archive)')
+    parser.add_argument('--v2-precision', choices=tuple(PRECISIONS), help='V2 forward precision (default bf16, the pricers\' V2 head)')
+    parser.add_argument('--set-posterior-law', type=int, choices=(2, 3), help='the set-posterior law this server serves (default off): '
+        'the V2 archive\'s declaration (version and law hash) and the search encoder catalog must both name it')
+    parser.add_argument('--v5-calc-k1', help='the K1 class-table payload (JSON) of a v5 calculator archive: its declared K1 entry must '
+        'equal this payload\'s under the served law (with --v5-calc-k1-sha256)')
+    parser.add_argument('--v5-calc-k1-sha256', help='sha256 of --v5-calc-k1\'s bytes (the training run\'s --v5-calc-k1-sha256)')
+    parser.add_argument('--self-moves', action='store_true', help='the served archive declares self_moves: the constructor\'s B2 catalog '
+        'encodes the owner\'s own moves and PP (the archive\'s declaration and the catalog must both say so)')
+
+
+def check_v2_arguments(parser, args):
+    """All four V2 archive flags or none; --v2-precision, --set-posterior-law and the K1 flags only with them; exclusive with
+    --champion-archive. Sets args.v2_precision (default bf16)."""
+    given = [getattr(args, name, None) for name in V2_FLAGS]
+    if any(given) and not all(given):
+        parser.error('--v2-archive, --v2-archive-sha256, --v2-checkpoint-sha256 and --v2-label-vocabulary-sha256 go together')
+    k1 = [getattr(args, name, None) for name in ('v5_calc_k1', 'v5_calc_k1_sha256')]
+    if any(k1) and not all(k1):parser.error('--v5-calc-k1 and --v5-calc-k1-sha256 go together')
+    if not any(given):
+        for flag in ('v2_precision', 'set_posterior_law', 'v5_calc_k1'):
+            if getattr(args, flag, None) is not None:parser.error(f'--{flag.replace("_", "-")} needs --v2-archive')
+        if getattr(args, 'self_moves', False):parser.error('--self-moves needs --v2-archive')
+        return args
+    if getattr(args, 'champion_archive', None):parser.error('--v2-archive and --champion-archive are mutually exclusive')
+    for name in V2_FLAGS[1:] + (('v5_calc_k1_sha256',) if all(k1) else ()):
+        if not _hex64(getattr(args, name)):parser.error(f'--{name.replace("_", "-")} must be a 64-hex sha256')
+    if getattr(args, 'v2_precision', None) is None:args.v2_precision = 'bf16'
+    return args
+
+
+def load_v2_from_arguments(args, catalog):
+    """The V2 archive evaluator the parsed flags name, checked against the search's catalog (check_v2_binding) and against what
+    the server serves (check_v2_declarations: --set-posterior-law, --v5-calc-k1), or None without --v2-archive."""
+    if not getattr(args, 'v2_archive', None):return None
+    from pokezero.v5_phasec import category_binding
+    k1 = read_k1(args.v5_calc_k1, args.v5_calc_k1_sha256) if getattr(args, 'v5_calc_k1', None) else None
+    evaluator = load_v2(args.v2_archive, expected_archive_sha256=args.v2_archive_sha256, expected_checkpoint_sha256=args.v2_checkpoint_sha256,
+        expected_category_vocabulary_sha256=category_binding(catalog.vocabulary),
+        expected_label_vocabulary_sha256=args.v2_label_vocabulary_sha256, precision=PRECISIONS[args.v2_precision or 'bf16'])
+    check_v2_declarations(evaluator, catalog, set_posterior_law=getattr(args, 'set_posterior_law', None), k1=k1)
+    check_v2_self_moves(evaluator, catalog, bool(getattr(args, 'self_moves', False)))
+    check_v2_binding(evaluator, catalog)
+    return evaluator
+
+
+def check_v2_self_moves(evaluator, catalog, served):
+    """The archive's self_moves declaration, the server's --self-moves and the constructor catalog's masks must all agree; ValueError
+    naming which differs. (An on archive was refused outright before the search constructor threaded self_moves.)"""
+    from pokezero.checkpoint_self_moves import archive_self_moves
+    declared = archive_self_moves(evaluator.meta);encoded = getattr(catalog.masks, 'self_moves', False)
+    if declared != served:raise ValueError(f'the V2 archive declares self_moves={declared}; the server serves self_moves={served} (--self-moves)')
+    if encoded is not served:
+        raise ValueError(f'the search encoder catalog encodes self_moves={encoded!r}, not the served {served}: the constructor does not encode '
+            'the observation this archive was trained on')
+    return True
 
 
 def add_arguments(parser):
