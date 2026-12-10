@@ -10,7 +10,7 @@ import json
 import os
 import unittest
 
-from pokezero.own_moves import PRESSURE_SPECIES, move_key, move_label, own_move_states
+from pokezero.own_moves import PRESSURE_SPECIES, OwnMoveHistory, move_key, move_label, own_move_states
 
 MAX = {'bodyslam': 24, 'rest': 16, 'sleeptalk': 16, 'curse': 16, 'thunderbolt': 24, 'hiddenpower': 24, 'explosion': 8,
        'hypnosis': 32, 'return': 32, 'toxic': 16, 'transform': 16, 'surf': 24, 'icebeam': 16, 'protect': 16,
@@ -77,6 +77,25 @@ class OwnMoveStateTests(unittest.TestCase):
             s = got[name.casefold()]
             by_key = dict(zip([move_key(m) for m in s.moves], s.pp))
             self.assertEqual([by_key[move_key(m)] for m in row['moves']] + [0] * (4 - len(row['moves'])), pp, name)
+
+    def test_incremental_prefixes_rewinds_and_invalid_suffix(self):
+        history = OwnMoveHistory()
+        opening = request('Snorlax')
+        switch = request('Gengar', rqid=2)
+        prefix = START + (line(opening),)
+        charges = ('|-ability|p2a: Absol|Pressure', '|move|p1a: Snorlax|Body Slam|p2a: Absol',
+                   '|switch|p1a: Gengar|Gengar, L80|300/300')
+        branch = prefix + charges + (line(switch),)
+        no_charge = prefix + charges[-1:] + (line(switch),)
+        for lines, pkt in ((prefix, opening), (branch, switch), (branch, switch), (no_charge, switch), (prefix, opening)):
+            self.assertEqual(history.states(lines, pkt, maximum_pp=MAX.get),
+                             own_move_states(lines, pkt, maximum_pp=MAX.get))
+        with self.assertRaises(ValueError):
+            history.states(prefix + charges + ('|request|{',), switch, maximum_pp=MAX.get)
+        self.assertEqual(history.states(branch, switch, maximum_pp=MAX.get),
+                         own_move_states(branch, switch, maximum_pp=MAX.get))
+        known = {row.ident: row for row in history.states(branch, switch, maximum_pp=MAX.get)}
+        self.assertEqual(known['snorlax'].pp[0], 22)
 
     def test_never_sent_out_is_full_and_labels_canonical(self):
         r1 = request('Snorlax', rqid=1)

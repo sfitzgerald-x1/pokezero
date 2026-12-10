@@ -41,6 +41,7 @@ class PreparedRoot:
     count:int
     seed:int
     joint_plan:object=None
+    law_state:bytes|None=None
 
 
 class ProtocolConstructor:
@@ -106,7 +107,7 @@ class ProtocolConstructor:
         with adapter.checked_catalog():   # the compiled catalog's structure walk once per request, not on every feed/encode
             if prior is None:adapter.reset(stream_id=request['stream_id'],battle_id=request['battle_id'])
             # reset clears own_lines; install this decision's history afterwards and clear it on every exit.
-            with literal_history(adapter,lines):
+            with literal_history(adapter,lines,successor=not self.saved_root_admission):
                 # Original Python public-root capture checks literal owning request and
                 # exact-foe/split contamination before either constructor can consume it.
                 public=self._capture(key,address,request,lines,owner)
@@ -130,23 +131,29 @@ class ProtocolConstructor:
                                dict(law=self.catalog.masks.set_posterior_law)))
                         elapsed,remaining=deadline.elapsed_seconds,deadline.remaining_seconds
                     joint_plan=JointSession.finish_handoff(joint_plan,deadline,elapsed_seconds=elapsed,remaining_seconds=remaining)
-                feature_kwargs={}
-                if getattr(getattr(self.catalog,'masks',None),'set_posterior_narrowing',False):
+                narrowing=getattr(getattr(self.catalog,'masks',None),'set_posterior_narrowing',False)
+                if narrowing:
                     if joint_plan is None:raise ValueError('joint feature producer required')
-                    feature_kwargs=dict(set_posterior_payload=joint_plan.feature_payload,game_sha256=joint_plan.game_sha256)
                     adapter.bind_set_posterior(joint_plan.feature_payload,game_sha256=joint_plan.game_sha256)
                 detached=worlds.from_b2(adapter,packet,self.source,self.metadata,address=public.address,
                     defer_sleep=True,protocol_facts=facts,lines=lines,bind_joint_root=joint_plan is not None)
                 if detached.source_binding_sha256!=self.source.binding_sha256:
                     raise worlds.Refusal('SAME_PUBLIC_ROOT_SOURCE_BINDING_REQUIRED')
                 detached=protocol._carried_root(public,detached,lines,self.metadata)
-                if feature_kwargs:
+                if narrowing:
                     from .set_posterior_features import compile_inputs,attach_root
                     feature_inputs=compile_inputs(joint_plan.feature_payload,self.catalog,adapter.state,
                         owner=owner,game_sha256=joint_plan.game_sha256)
                     detached=attach_root(detached,feature_inputs,owner=owner)
-                return PreparedRoot(public,detached,lines,tuple(map(bool,adapter.encode(packet,owner_side=owner,**feature_kwargs)['legal_action_mask'])),
-                    self.count,self.seed,joint_plan)
+                # from_b2 retained the admitted encoding of this exact request.
+                legal=tuple(map(bool,detached.view['_b2_root_inputs']['legal_action_mask']))
+                # The normal sampler uses the same bound source, default K1 prior and format as this owning encoder.
+                # Keep its snapshot independent of later decisions and safe to pass to a helper sampling this root.
+                law_state=None
+                if (getattr(self.catalog.masks,'set_posterior_law',None) is not None and adapter.law_prior is None
+                        and public.context.format_id=='gen3randombattle'):
+                    law_state=json.dumps(adapter.last_law_state,separators=(',',':'),allow_nan=False).encode()
+                return PreparedRoot(public,detached,lines,legal,self.count,self.seed,joint_plan,law_state)
 
     def sample_range(self,prepared,start,stop,*,complete=None):
         """Build [start, stop) of prepare_root's decision with global world seeds.
@@ -159,7 +166,7 @@ class ProtocolConstructor:
             raise ValueError('prepared root with the same world budget and seed required')
         part=protocol.world_range(prepared.public,prepared.root,start=start,stop=stop,lines=prepared.lines,
             catalog=self.catalog,source=self.source,metadata=self.metadata,config=self.owning_config,
-            battle_id=prepared.public.context.battle_id,seed=self.seed,count=self.count,joint_plan=prepared.joint_plan)
+            battle_id=prepared.public.context.battle_id,seed=self.seed,count=self.count,joint_plan=prepared.joint_plan,law_state=prepared.law_state)
         if complete is not None:
             part=replace(part,worlds=tuple(w if w.state is None else complete(w)for w in part.worlds))
         return part

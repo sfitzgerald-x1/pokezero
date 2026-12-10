@@ -82,6 +82,7 @@ class ProtocolInputs:
     memo:dict=field(default_factory=dict,compare=False,repr=False)
     joint_plan:object=None
     law_notes:dict=field(default_factory=dict,compare=False,repr=False)
+    law_state:bytes|None=None
 
 
 def _once(inputs,root,name,compute,*,shared=False):
@@ -690,9 +691,15 @@ def _law_posteriors(inputs,root):
         context=root.context
         view=player_belief_view_from_payload(context.observation.metadata.get('belief_view'))
         if view is None:raise ValueError('PUBLIC_SET_POSTERIOR_BELIEF_UNAVAILABLE')
-        fold=HostFold(source=inputs.source.original,dex=inputs.catalog.dex,prior=_k1_prior(inputs.source.original),
-            owner=view.self_slot,law=_law(inputs),format_id=context.format_id)
-        state=fold.state(inputs.lines);notes=inputs.law_notes
+        state=json.loads(inputs.law_state) if inputs.law_state is not None else None
+        if state is None:
+            fold=HostFold(source=inputs.source.original,dex=inputs.catalog.dex,prior=_k1_prior(inputs.source.original),
+                owner=view.self_slot,law=_law(inputs),format_id=context.format_id)
+            state=fold.state(inputs.lines)
+        elif (state['owner']!=view.self_slot or state['law']!=_law(inputs)
+              or state['game_sha256']!=game_lines_sha256(inputs.lines)):
+            raise ValueError('the owning law snapshot belongs to a different world request')
+        notes=inputs.law_notes
         posts={}
         for belief in view.opponent_pokemon:
             row=state['rows'].get(canonical_gen3_randbat_species_id(belief.species))
@@ -1085,7 +1092,7 @@ def validate_world_range_header(part, *, start, stop, count):
         raise ValueError('world range seeds and diagnostic indices must align')
 
 
-def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,battle_id,seed,count,joint_plan=None):
+def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,battle_id,seed,count,joint_plan=None,law_state=None):
     """Sample [start, stop) of an already carried root, without capture or B2 work.
 
     Use ProtocolConstructor.prepare_root to obtain the carried root. Each range
@@ -1106,7 +1113,7 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
         # the offsets from earlier ranges in global world order.
         joint_plan = replace(joint_plan, diagnostic=dict(joint_plan.diagnostic))
         joint_baseline = joint_plan.diagnostic.get('unarrangeable', 0)
-    inputs=ProtocolInputs(detached,tuple(lines),catalog,metadata,source,joint_plan=joint_plan)
+    inputs=ProtocolInputs(detached,tuple(lines),catalog,metadata,source,joint_plan=joint_plan,law_state=law_state)
     result=[];seeds=[];diagnostics=[];game=game_lines_sha256(lines)
     binding=world_range_binding(root,detached,seed,game,joint_plan)
     pairs=[world_seeds(root,detached,game,seed,index) for index in range(start,stop)]

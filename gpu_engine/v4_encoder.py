@@ -441,7 +441,7 @@ def initialize(catalog,*,stream_ids,owner_sides=None):
     return State(cursor,beliefs,mons,context,jnp.broadcast_to(catalog.binding,(b,8)))
 
 
-def parse_own_requests(catalog,requests,*,owner_sides,own_lines=None):
+def parse_own_requests(catalog,requests,*,owner_sides,own_lines=None,move_histories=None):
     """Read only the supplied owning packets, never the opponent request.
 
     own_lines (V2 self_moves): per request, the owner's protocol history up to and including it (pokezero.own_moves);
@@ -449,8 +449,9 @@ def parse_own_requests(catalog,requests,*,owner_sides,own_lines=None):
     refuses an on catalog rather than guess."""
     if len(requests)!=len(owner_sides) or not requests:raise ValueError('matching nonempty request/owner rows required')
     if own_lines is not None and len(own_lines)!=len(requests):raise ValueError('one own line history per request required')
+    if move_histories is not None and len(move_histories)!=len(requests):raise ValueError('one move history per request required')
     rows=[]
-    for request,owner in zip(requests,owner_sides):
+    for i,(request,owner) in enumerate(zip(requests,owner_sides)):
         if type(owner) is not int or owner not in (0,1):raise ValueError('absolute owning side required')
         rows.append(OwnFacts(private_actions.parse_action_facts(request,owner_side=owner,
                 vocabulary=catalog.vocabulary,catalog=catalog.actions),
@@ -460,7 +461,8 @@ def parse_own_requests(catalog,requests,*,owner_sides,own_lines=None):
             public_exact.parse_own_abilities(request,owner_side=owner,catalog=catalog.exact,vocabulary=catalog.vocabulary),
             catalog.binding,
             None if catalog.self_moves is None or own_lines is None else
-                private_self_moves.parse_own_moves(request,owner_side=owner,catalog=catalog.self_moves,lines=own_lines[len(rows)])))
+                private_self_moves.parse_own_moves(request,owner_side=owner,catalog=catalog.self_moves,lines=own_lines[i],
+                    history=None if move_histories is None else move_histories[i])))
     return jax.tree.map(lambda *values:jnp.stack(values),*rows)
 
 

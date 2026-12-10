@@ -43,14 +43,17 @@ def compare_battle(rows,*,battle,stream_id,adapter,tally,with_forward):
 
 
 @contextmanager
-def literal_history(adapter,lines):
+def literal_history(adapter,lines,*,successor=False):
     """V2 self_moves: a block in which `adapter`'s encodes read `lines` (the owner's literal history, requests included,
     ending with the encoded request) as its own_lines. Cleared on exit, also when the block raises, so a session adapter
     kept across requests never encodes a later request with this root's stale history. A function over any adapter (the
     protocol constructor's, phase_d_search's, the guard diagnostic's), not a method: their test doubles need no twin."""
     adapter.own_lines=tuple(lines)
+    adapter._literal_successor=successor
     try:yield adapter
-    finally:adapter.own_lines=None
+    finally:
+        adapter.own_lines=None
+        adapter._literal_successor=False
 
 
 _K1_PRIORS={}
@@ -76,7 +79,7 @@ class JaxRecordedAdapter:
         # set_posterior_law: the host fold's prior (None: the hash-pinned K1 prior of the catalog's bound source; a dict of
         # source-order Fractions only for a literal test source K1 does not cover).
         self.law_prior=law_prior
-        self._law_log=[];self._law_requests=[];self._law_folds={};self.last_law_inputs=None;self.last_law_fold=None
+        self._law_log=[];self._law_requests=[];self._law_folds={};self.last_law_inputs=None;self.last_law_fold=None;self.last_law_state=None
         self.model=model;self.torch=torch_module;self.registered={}
         if owner_side is not None and (type(owner_side) is not int or owner_side not in (0,1)):
             raise ValueError('absolute owning side must be zero or one')
@@ -125,9 +128,11 @@ class JaxRecordedAdapter:
         # V2 self_moves: the owner's protocol history (fed lines plus the requests it encodes, in order) and an explicit
         # override a caller sets for one block (literal_history); both read only under masks.self_moves.
         self._own_log=[];self._own_requests=[];self.own_lines=None
+        from .own_moves import OwnMoveHistory
+        self._move_history=OwnMoveHistory() if getattr(self.catalog,'self_moves',None) is not None else None
         self._root_set_posterior=None
         # Workstream P's set_posterior_law: the owner's history for the host fold (fed lines plus encoded requests).
-        self._law_log=[];self._law_requests=[];self._law_folds={};self.last_law_inputs=None;self.last_law_fold=None
+        self._law_log=[];self._law_requests=[];self._law_folds={};self.last_law_inputs=None;self.last_law_fold=None;self.last_law_state=None
         owners=None if self.owner_side is None else np.array([self.owner_side],np.int32)
         self.state=self.encoder.initialize(self.catalog,stream_ids=self.jax.numpy.asarray(self.stream_ids),owner_sides=owners)
         self.host=public_wire.WireState();self.bindings=None;self.registered[stream_id]=battle_id
@@ -205,7 +210,8 @@ class JaxRecordedAdapter:
         if self.owner_side is not None and owner_side != self.owner_side:
             raise ValueError('request owner differs from owning stream')
         own_lines=None if getattr(self.catalog,'self_moves',None) is None else [self.own_history(request)]
-        own=self.encoder.parse_own_requests(self.catalog,[request],owner_sides=[owner_side],own_lines=own_lines)
+        history={} if own_lines is None else dict(move_histories=[self._move_history])
+        own=self.encoder.parse_own_requests(self.catalog,[request],owner_sides=[owner_side],own_lines=own_lines,**history)
         side=self.jax.numpy.array([owner_side],self.jax.numpy.int32)
         law=getattr(self.catalog.masks,'set_posterior_law',None)
         if law is not None:
@@ -215,10 +221,16 @@ class JaxRecordedAdapter:
                 if self.compiled_functions is not None:raise ValueError('compiled encoder functions carry no set_posterior_law encode')
                 self.law_encode_step=self.jax.jit(lambda state,own,side,post:
                     self.encoder.encode(state,own,self.catalog,observer_sides=side,set_posterior=post))
-            # The incremental host fold: one per owner per game, advanced over this adapter's growing history (a literal
-            # history block gets its own fold).
-            fold=self.law_fold(owner_side,fresh=getattr(self,'own_lines',None) is not None);history=self.law_history(request)
-            rows=fold.state(history)
+            # Only the constructor can certify a literal prefix as the successor of this session.
+            fresh=self.own_lines is not None and not getattr(self,'_literal_successor',False)
+            fold=self.law_fold(owner_side,fresh=fresh)
+            history=self.law_history(request)
+            try:
+                rows=fold.state(history)
+            except Exception:
+                if not fresh:self._law_folds.pop(owner_side,None)
+                raise
+            self.last_law_state=rows
             # The fold and history this encode used: a law-3 search root (phase_d_live_worlds.from_b2) seeds its device fold
             # from the same host fold state (HostFold.views of the same lines is a cached read).
             self.last_law_fold=(fold,history)

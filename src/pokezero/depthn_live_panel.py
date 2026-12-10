@@ -77,6 +77,7 @@ import time
 from types import SimpleNamespace
 import uuid
 
+from .serving_gc import freeze_after_warmup
 from . import depthn_live_fairness as fairness
 from . import phase_d_ladder_panel as ladder
 from .depthn_live_actor import ARMS,CAUSES,CHAMPION_ARCHIVE_SHA256,REQUEST_KINDS,ROW_SCHEMA,SEARCH_ARMS,SERVER_CAUSES,SOURCES
@@ -1008,6 +1009,7 @@ WARMUP_DECISIONS=12
 _WARMED={}
 
 
+@freeze_after_warmup
 def warm_actor(original,config,capture,*,decisions=WARMUP_DECISIONS):
     """A worker's warmup (the lead's ruling), once, before its first claim: the champion's own encode + greedy forward on
     `decisions` captured decisions spread over one owning-wire capture, each in a fresh game of the original raw actor (no
