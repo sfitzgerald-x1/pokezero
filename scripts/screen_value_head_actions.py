@@ -474,7 +474,9 @@ def run(plan):
         torch.set_float32_matmul_precision('highest');torch.backends.cuda.matmul.allow_tf32=False
         torch.backends.cudnn.allow_tf32=False;torch.backends.mha.set_fastpath_enabled(False)
         require(torch.__version__=='2.13.0+cu130' and torch.version.cuda=='13.0' and torch.cuda.device_count()==1,'qualified CUDA ABI/device count')
-        require('B300' in torch.cuda.get_device_name(0) or 'GB300' in torch.cuda.get_device_name(0),'one GB300')
+        # Read directly: pokezero here is the qualified runtime tree, which predates cluster_env's device helpers.
+        expected_kind=os.environ.get('POKEZERO_EXPECTED_DEVICE_KIND','').strip()
+        require(not expected_kind or expected_kind in torch.cuda.get_device_name(0),'one GPU matching POKEZERO_EXPECTED_DEVICE_KIND')
         build=runtime_build();require(build==plan['runtime_capture_build'],'qualified runtime source/binaries changed')
         summary.update(base_qualified_runtime_fingerprint=build['fingerprint'],scientific_producer_sha256=file_sha(__file__),
             capture_transport=plan.get('capture_transport'),capture_adapter_is_new_source=True)

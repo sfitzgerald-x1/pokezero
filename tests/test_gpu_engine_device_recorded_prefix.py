@@ -107,11 +107,7 @@ class DeviceRecordedPrefixTests(unittest.TestCase):
     def test_prefix_full_pipeline_is_diagnostic_no_gate_no_plan_rewrite(self):
         with tempfile.TemporaryDirectory()as folder:
             manifest=setup(folder);out=Path(folder)/'out';old_hash=c.digest(manifest['original_plan']['path'])
-            original=Path.is_relative_to
-            def only_test_output(path,base):
-                if path==out and base in (Path('/shared/scott'),Path('/store')):return True
-                return original(path,base)
-            with patch.object(c,'prepare',return_value=fixture.Runtime()),patch.object(Path,'is_relative_to',only_test_output):
+            with patch.object(c,'prepare',return_value=fixture.Runtime()),patch.dict('os.environ',{'POKEZERO_SHARED_OUT':folder}):
                 result=r.run_prefix(manifest,out=out,enable_reencoding=True)
             report=json.loads(Path(result['summary_path']).read_text())
             self.assertEqual(report['original_declared_roots'],512);self.assertEqual(report['selected_diagnostic_roots'],8)
@@ -143,6 +139,14 @@ class DeviceRecordedPrefixTests(unittest.TestCase):
         dump=lambda node:ast.dump(node,include_attributes=False)
         old_read=ast.parse("_,requested=_boundary(record['before'])").body[0]
         new_read=ast.parse("requested=_requested(record['before'])").body[0]
+        class OutputRootsOnly(ast.NodeTransformer):
+            # The fixed (shared root, /store) pair becomes the configured roots; nothing else in run changes.
+            changes=0
+            def visit_Tuple(self,node):
+                if len(node.elts)==2 and ast.unparse(node.elts[1])=="Path('/store')":
+                    self.changes+=1
+                    return ast.parse('collector.remote_output_roots()',mode='eval').body
+                return self.generic_visit(node)
         class RequestedOnly(ast.NodeTransformer):
             changes=0
             def visit_Assign(self,node):
@@ -152,6 +156,9 @@ class DeviceRecordedPrefixTests(unittest.TestCase):
                 return self.generic_visit(node)
         for name in ('run','validate_inputs','_owner_complete','reencode_records','Replay' if 'Replay'in old else 'decode_state'):
             expected=copy.deepcopy(old[name])
+            if name=='run':
+                rewrite=OutputRootsOnly();expected=rewrite.visit(expected)
+                self.assertEqual(rewrite.changes,1)
             if name=='reencode_records':
                 # Numerical refusals stay per root; retain the original requested-seat validation independently.
                 rewrite=RequestedOnly();expected=rewrite.visit(expected)

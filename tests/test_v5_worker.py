@@ -216,17 +216,41 @@ class WorkerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             *_,runtime=self.fixture(Path(directory))
             runtime['versions']['python']='.'.join(map(str,sys.version_info[:3]))
-            cuda=NS(is_available=lambda:True,device_count=lambda:1,get_device_name=lambda _: 'NVIDIA GB300',
+            cuda=NS(is_available=lambda:True,device_count=lambda:1,get_device_name=lambda _: 'Vendor Fixture-A GPU',
                 is_bf16_supported=lambda:False,set_per_process_memory_fraction=Mock())
             torch=NS(__version__='unit',version=NS(cuda='unit'),cuda=cuda,set_float32_matmul_precision=Mock())
-            jax=NS(__version__='unit',devices=lambda:[NS(platform='gpu',device_kind='NVIDIA GB300')],config=NS(update=Mock()))
+            jax=NS(__version__='unit',devices=lambda:[NS(platform='gpu',device_kind='Vendor Fixture-A GPU')],config=NS(update=Mock()))
             with patch.dict(sys.modules,{'torch':None,'jax':jax,'numpy':NS(__version__='unit')}):
                 with self.assertRaises(ModuleNotFoundError):w._probe(runtime)
-            with patch.dict(sys.modules,{'torch':torch,'jax':jax,'numpy':NS(__version__='unit')}):
-                with self.assertRaisesRegex(ValueError,'GB300'):w._probe(runtime)
+            with patch.dict(sys.modules,{'torch':torch,'jax':jax,'numpy':NS(__version__='unit')}),\
+                    patch.dict(w.os.environ,{'POKEZERO_EXPECTED_DEVICE_KIND':''}):
+                with self.assertRaisesRegex(ValueError,'one same visible GPU'):w._probe(runtime)
                 cuda.is_bf16_supported=lambda:True;w._probe(runtime)
                 torch.set_float32_matmul_precision.assert_called_once_with('highest')
                 self.assertEqual(jax.config.update.call_args_list[0].args,('jax_enable_x64',False))
+
+    def test_probe_checks_the_configured_device_kind_on_both_runtimes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            *_,runtime=self.fixture(Path(directory))
+            runtime['versions']['python']='.'.join(map(str,sys.version_info[:3]))
+            def runtimes(jax_kind,torch_name):
+                cuda=NS(is_available=lambda:True,device_count=lambda:1,get_device_name=lambda _:torch_name,
+                    is_bf16_supported=lambda:True,set_per_process_memory_fraction=Mock())
+                torch=NS(__version__='unit',version=NS(cuda='unit'),cuda=cuda,set_float32_matmul_precision=Mock())
+                jax=NS(__version__='unit',devices=lambda:[NS(platform='gpu',device_kind=jax_kind)],config=NS(update=Mock()))
+                return {'torch':torch,'jax':jax,'numpy':NS(__version__='unit')}
+            for expected,jax_kind,torch_name,ok in (
+                    ('','Vendor Fixture-A GPU','Vendor Fixture-B GPU',True),
+                    ('Fixture-A','Vendor Fixture-A GPU','Vendor Fixture-A GPU',True),
+                    ('Fixture-A','Vendor Fixture-B GPU','Vendor Fixture-A GPU',False),
+                    ('Fixture-A','Vendor Fixture-A GPU','Vendor Fixture-B GPU',False),
+                    ('fixture-a','Vendor Fixture-A GPU','Vendor Fixture-A GPU',False)):
+                with self.subTest(expected=expected,jax_kind=jax_kind,torch_name=torch_name),\
+                        patch.dict(sys.modules,runtimes(jax_kind,torch_name)),\
+                        patch.dict(w.os.environ,{'POKEZERO_EXPECTED_DEVICE_KIND':expected}):
+                    if ok:w._probe(runtime)
+                    else:
+                        with self.assertRaisesRegex(ValueError,'POKEZERO_EXPECTED_DEVICE_KIND'):w._probe(runtime)
 
     def test_actual_compile_wiring_uses_original_driver_and_all_optional_modes_only(self):
         # Real source functions are IMPORTED but every compiler/loader is mocked.

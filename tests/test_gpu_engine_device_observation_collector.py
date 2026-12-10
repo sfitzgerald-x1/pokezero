@@ -191,6 +191,12 @@ class DeviceObservationCollectorTests(unittest.TestCase):
         # Fresh inputs remain zero; selectors never mutate the supplied tape.
         self.assertFalse(chance.draws.any())
 
+    def test_remote_output_roots_follow_the_configured_shared_output(self):
+        with patch.dict('os.environ',{'POKEZERO_SHARED_OUT':''}):
+            self.assertEqual(c.remote_output_roots(),(Path('/store'),))
+        with patch.dict('os.environ',{'POKEZERO_SHARED_OUT':'/fixture/shared/'}):
+            self.assertEqual(c.remote_output_roots(),(Path('/fixture/shared'),Path('/store')))
+
     def test_plan_hash_order_refusal_and_disabled_before_work(self):
         ref=dict(path='/stored/file',sha256='a'*64)
         p=dict(schema=c.SCHEMA,source_commit='b'*40,pool=ref,vocabulary=ref,labels=ref,gender_policy=ref,

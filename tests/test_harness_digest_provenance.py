@@ -105,6 +105,9 @@ _EXPECTED_HARNESS_CLOSURE = frozenset(
         "src/pokezero/bootstrap.py",
         "src/pokezero/bridge_error_sites.py",
         "src/pokezero/category_vocab.py",
+        # v5_worker's device probe reads the expected device kind from cluster_env
+        # (stdlib only); one new edge, no removals.
+        "src/pokezero/cluster_env.py",
         "src/pokezero/collection.py",
         "src/pokezero/dataset.py",
         "src/pokezero/determinization.py",

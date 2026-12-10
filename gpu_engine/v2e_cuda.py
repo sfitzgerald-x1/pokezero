@@ -16,7 +16,10 @@ import subprocess
 import numpy as np
 
 SOURCE_DIR = Path(__file__).resolve().parent / 'cuda'
-ARCH = 'sm_103'
+# nvcc -arch target: POKEZERO_CUDA_ARCH when set, else the build host's GPU (-arch=native). It is
+# part of NVCC_FLAGS and so of every build cache key; set it when one build directory serves
+# more than one GPU type.
+ARCH = os.environ.get('POKEZERO_CUDA_ARCH', '').strip() or 'native'
 NVCC_FLAGS = ('-O3', '-std=c++17', f'-arch={ARCH}', '-fmad=false', '-prec-div=true', '-prec-sqrt=true', '-ftz=false',
     '-Xcompiler', '-fPIC', '-shared', '-lineinfo')
 TARGETS = ('V2eRoundTrip', 'V2eChance', 'V2eDivVariants')
