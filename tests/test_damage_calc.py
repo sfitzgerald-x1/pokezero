@@ -231,6 +231,52 @@ class CalculatorReferenceTests(unittest.TestCase):
         dc.check_layout()
 
 
+class FloorDivisionTests(unittest.TestCase):
+    """dc._fdiv's short forms (a power-of-two constant as an arithmetic shift; JAX's truncate-and-correct for any other
+    positive divisor) equal floor division bitwise over the int32 range, negatives included, in every backend; float
+    operands keep plain floor division."""
+    DIVISORS = (1, 2, 3, 4, 5, 8, 16, 24, 50, 100, 4096)
+
+    @staticmethod
+    def dividends():
+        rng = np.random.default_rng(0)
+        edge = np.array([-2 ** 31, -2 ** 31 + 1, 2 ** 31 - 1, 2 ** 31 - 2], np.int64)
+        return np.concatenate([np.arange(-70000, 70001), rng.integers(-2 ** 31, 2 ** 31, 200000), edge]).astype(np.int32)
+
+    def test_numpy(self):
+        a = self.dividends()
+        for b in self.DIVISORS:
+            np.testing.assert_array_equal(dc._fdiv(a, b), np.floor_divide(a, b), err_msg=str(b))
+        var = np.random.default_rng(1).integers(1, 5000, a.shape).astype(np.int32)
+        np.testing.assert_array_equal(dc._fdiv(a, var), np.floor_divide(a, var))
+        x = np.linspace(-9.5, 9.5, 77, dtype=np.float32)
+        np.testing.assert_array_equal(dc._fdiv(x, 4), x // 4)
+        self.assertEqual([dc._fdiv(v, 4) for v in (-9, -4, -1, 0, 7)], [-3, -1, -1, 0, 1])
+
+    @unittest.skipIf(torch is None, 'requires torch')
+    def test_torch(self):
+        a = torch.as_tensor(self.dividends())
+        for b in self.DIVISORS:
+            self.assertTrue(torch.equal(dc._fdiv(a, b), torch.div(a, b, rounding_mode='floor')), str(b))
+        x = torch.linspace(-9.5, 9.5, 77)
+        self.assertTrue(torch.equal(dc._fdiv(x, 4), x // 4))
+
+    @unittest.skipIf(jax is None, 'requires jax')
+    def test_jax(self):
+        import jax.numpy as jnp
+        a = jnp.asarray(self.dividends())
+        var = jnp.asarray(np.random.default_rng(1).integers(1, 5000, a.shape).astype(np.int32))
+        fn = jax.jit(lambda a_, v_: [dc._fdiv(a_, b) for b in self.DIVISORS] + [dc._fdiv(a_, v_), dc._fdiv(a_[:7, None], v_[None, :9])])
+        want = [jnp.floor_divide(a, b) for b in self.DIVISORS] + [jnp.floor_divide(a, var),
+                                                                   jnp.floor_divide(a[:7, None], var[None, :9])]
+        for got in (fn(a, var), [dc._fdiv(a, b) for b in self.DIVISORS] + [dc._fdiv(a, var), dc._fdiv(a[:7, None], var[None, :9])]):
+            for g, w in zip(got, want):
+                self.assertEqual(g.dtype, w.dtype)
+                np.testing.assert_array_equal(np.asarray(g), np.asarray(w))
+        x = jnp.linspace(-9.5, 9.5, 77, dtype=jnp.float32)
+        np.testing.assert_array_equal(np.asarray(dc._fdiv(x, 4)), np.asarray(x // 4))
+
+
 class FakeDex:
     def move_info(self, move):
         return None

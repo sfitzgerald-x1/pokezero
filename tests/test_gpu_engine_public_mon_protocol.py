@@ -53,6 +53,43 @@ class PublicMonProtocolTests(unittest.TestCase):
             self.assertEqual(bool(result.mon_state.fainted[0,side,0]),bool(fainted))
         self.assertEqual(result.mon_state.gender[0,:,0].tolist(),[1,2])
 
+    def test_single_search_padding_preserves_the_production_fold(self):
+        """The single-search packer's padding skip (public_inputs.fold_chunk skips the invalid padding rows of a canonical
+        one-row search chunk) leaves the production fold bitwise unchanged: with mon_state and context supplied, so the
+        context consumers, the mon events and the rebuild run (PublicInputsTests' padding case folds without them)."""
+        import jax
+        import numpy as np
+        lines=["|switch|p1a: Snorlax|Snorlax, L80, M|100/100", "|switch|p2a: Gardevoir|Gardevoir, L80, F|100/100",
+            "|-boost|p1a: Snorlax|atk|2", "|-damage|p1a: Snorlax|75/100 par", "|-copyboost|p2a: Gardevoir|p1a: Snorlax",
+            "|faint|p2a: Gardevoir"]
+        events=[event for n,line in enumerate(lines) for event in self.project(line,n+1).events]
+        pack=lambda rows:self.context_fixtures.PublicContextTests.chunks(self,rows)
+        reference,empty_reference=pack([events]),pack([[]])
+        with self.i.single_search_packing():
+            candidate,empty_candidate=pack([events]),pack([[]])
+        self.assertEqual((len(reference),len(empty_reference)),(len(candidate),len(empty_candidate)))
+        self.assertIsNot(type(candidate[0]),type(reference[0]))
+        # A gap followed by a valid row keeps the ordinary input checks.
+        gap=reference[0].valid.at[0,0].set(False)
+        cases=list(zip(reference,candidate))+list(zip(empty_reference,empty_candidate))+[
+            (reference[0]._replace(valid=gap),candidate[0]._replace(valid=gap))]
+        beliefs=self.b.initialize(self.j.zeros((1,2,6),self.j.int32),self.host.device)
+        ctx=self.c.initialize(beliefs,self.context_tables);mons=self.m.initialize(1)
+        cursor=self.i.initialize(self.j.array([1],self.j.int32),source_binding=self.host.device.binding)
+        fold=lambda chunk:self.i.fold_chunk(cursor,beliefs,self.host.device,chunk,mon_state=mons,context=ctx,
+            context_tables=self.context_tables)
+        for index,(ordinary,marked) in enumerate(cases):
+            expected,actual=fold(ordinary),fold(marked)
+            if index==0:   # the full chunk folds cleanly and reaches the consumers
+                self.assertEqual(expected.error.tolist(),[0])
+                self.assertTrue(bool(expected.mon_state.fainted[0,1,0]))
+                self.assertEqual(int(expected.mon_state.boosts[0,0,list(self.m.STATS).index("atk")]),2)
+            left,right=jax.tree.leaves(expected),jax.tree.leaves(actual)
+            self.assertEqual(len(left),len(right))
+            for a,b in zip(left,right):
+                a,b=np.asarray(a),np.asarray(b)
+                self.assertEqual((a.shape,a.dtype,a.tobytes()),(b.shape,b.dtype,b.tobytes()),index)
+
     def test_benched_cure_targets_registered_bench_not_current_active(self):
         lines=["|switch|p1a: Snorlax|Snorlax, L80|100/100 par", "|switch|p1a: Pikachu|Pikachu, L80|100/100 tox",
             "|-curestatus|p1: Snorlax|par|[silent]"]

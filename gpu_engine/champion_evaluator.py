@@ -88,6 +88,9 @@ def program_suffix(forward):
     """What every compiled-program key of a pricer built with this forward= gains: () for V2, so the default's keys are
     byte-identical to the pre-evaluator keys; otherwise (('evaluator',) + identity,)."""
     key = identity(forward)
+    # Same declared evaluator in responses, different in-memory and AOT pricer programs.
+    if isinstance(forward, V2ArchiveEvaluator) and forward.search_calc13:
+        key += ('search-calc13-1of16',)
     return () if key == V2 else (('evaluator',) + key,)
 
 
@@ -237,14 +240,15 @@ class V2ArchiveEvaluator:
     """forward(params, inputs) = v5_model.forward of ONE committed V2 actor archive (the pricers' V2 head) under an explicit identity
     ('v2-archive', archive sha256, precision), so responses, program keys and logs name the archive and two archives never share a
     compiled program. The pricers hand it the executor's V2 public29 inputs unchanged (no view: the archive was trained on that
-    layout); the bank is (params,). A calculator-on archive carries its layer and its own tables in `params`, and the forward is
-    called without calc_features, so it computes its calculator features from the very inputs it evaluates, at every root, peer
-    and leaf forward (never a shared or precomputed set). Loaded by load_v2 (v5_model.load's archive, checkpoint, category and label
+    layout); the bank is (params,). A calculator-on archive carries its layer and its own tables in `params`, and the forward
+    computes calculator features from the very inputs each root, peer and leaf evaluates. The optional search_calc13 mode
+    uses the same archive and rows, and has its own program identity. Loaded by load_v2 (archive, checkpoint, category and label
     vocabulary bindings); served only after check_v2_binding and check_v2_declarations."""
     params: object = field(repr=False)
     config: object
     meta: dict = field(repr=False)
     precision: str = 'bfloat16'
+    search_calc13: bool = False
 
     kind = 'v2-archive'
     view = None
@@ -253,6 +257,10 @@ class V2ArchiveEvaluator:
         from pokezero.checkpoint_self_moves import archive_self_moves
         archive_self_moves(self.meta)
         if self.precision not in PRECISIONS.values():raise ValueError(f'V2 evaluator precision in {tuple(PRECISIONS.values())} required')
+        if type(self.search_calc13) is not bool:
+            raise ValueError('search_calc13 must be a bool')
+        if self.search_calc13 and self.meta.get('v5_calc') is None:
+            raise ValueError('--v2-search-calc13 requires a v5 calculator archive')
         for name in ('weights_archive_sha256', 'checkpoint_sha256'):
             if not _hex64(self.meta.get(name)):raise ValueError(f'V2 archive metadata {name} must be a 64-hex sha256')
 
@@ -267,6 +275,10 @@ class V2ArchiveEvaluator:
 
     def __call__(self, params, inputs):
         from . import v5_model
+        if self.search_calc13:
+            from . import v2_search_calc13
+            features = v2_search_calc13.features(params, inputs, self.config)
+            return v5_model.forward(params, inputs, self.config, compute_dtype=self.precision, calc_features=features)
         return v5_model.forward(params, inputs, self.config, compute_dtype=self.precision)
 
     def declarations(self):
@@ -280,7 +292,7 @@ class V2ArchiveEvaluator:
 
 
 def load_v2(path, *, expected_archive_sha256, expected_checkpoint_sha256, expected_category_vocabulary_sha256,
-            expected_label_vocabulary_sha256, precision='bfloat16'):
+            expected_label_vocabulary_sha256, precision='bfloat16', search_calc13=False):
     """v5_model.load of a committed V2 actor archive (every binding explicit) as a V2ArchiveEvaluator. v5_model.load also checks
     the archive's own declarations for internal consistency (the law key with its hash, the calculator's layer against its
     tables); what the server serves is check_v2_declarations'."""
@@ -289,7 +301,7 @@ def load_v2(path, *, expected_archive_sha256, expected_checkpoint_sha256, expect
     params, config, meta = v5_model.load(path, expected_archive_sha256=expected_archive_sha256,
         expected_checkpoint_sha256=expected_checkpoint_sha256, expected_category_vocabulary_sha256=expected_category_vocabulary_sha256,
         expected_label_vocabulary_sha256=expected_label_vocabulary_sha256, enable_v5=True)
-    return V2ArchiveEvaluator(params, config, meta, precision)
+    return V2ArchiveEvaluator(params, config, meta, precision, search_calc13=search_calc13)
 
 
 def check_v2_binding(evaluator, catalog):
@@ -416,6 +428,8 @@ def add_v2_arguments(parser):
     parser.add_argument('--v2-archive-sha256', help='sha256 of --v2-archive\'s bytes (required with it)')
     parser.add_argument('--v2-checkpoint-sha256', help='the archive\'s training checkpoint sha256 (required with --v2-archive)')
     parser.add_argument('--v2-label-vocabulary-sha256', help='the archive\'s label vocabulary sha256 (required with --v2-archive)')
+    parser.add_argument('--v2-search-calc13', action='store_true',
+                        help='experimental GPU search calculator with A3 rank selection and a 1/16 setup budget')
     parser.add_argument('--v2-precision', choices=tuple(PRECISIONS), help='V2 forward precision (default bf16, the pricers\' V2 head)')
     parser.add_argument('--set-posterior-law', type=int, choices=(2, 3), help='the set-posterior law this server serves (default off): '
         'the V2 archive\'s declaration (version and law hash) and the search encoder catalog must both name it')
@@ -435,6 +449,7 @@ def check_v2_arguments(parser, args):
     k1 = [getattr(args, name, None) for name in ('v5_calc_k1', 'v5_calc_k1_sha256')]
     if any(k1) and not all(k1):parser.error('--v5-calc-k1 and --v5-calc-k1-sha256 go together')
     if not any(given):
+        if getattr(args, 'v2_search_calc13', False):parser.error('--v2-search-calc13 needs --v2-archive')
         for flag in ('v2_precision', 'set_posterior_law', 'v5_calc_k1'):
             if getattr(args, flag, None) is not None:parser.error(f'--{flag.replace("_", "-")} needs --v2-archive')
         if getattr(args, 'self_moves', False):parser.error('--self-moves needs --v2-archive')
@@ -454,7 +469,8 @@ def load_v2_from_arguments(args, catalog):
     k1 = read_k1(args.v5_calc_k1, args.v5_calc_k1_sha256) if getattr(args, 'v5_calc_k1', None) else None
     evaluator = load_v2(args.v2_archive, expected_archive_sha256=args.v2_archive_sha256, expected_checkpoint_sha256=args.v2_checkpoint_sha256,
         expected_category_vocabulary_sha256=category_binding(catalog.vocabulary),
-        expected_label_vocabulary_sha256=args.v2_label_vocabulary_sha256, precision=PRECISIONS[args.v2_precision or 'bf16'])
+        expected_label_vocabulary_sha256=args.v2_label_vocabulary_sha256, precision=PRECISIONS[args.v2_precision or 'bf16'],
+        search_calc13=getattr(args, 'v2_search_calc13', False))
     check_v2_declarations(evaluator, catalog, set_posterior_law=getattr(args, 'set_posterior_law', None), k1=k1)
     check_v2_self_moves(evaluator, catalog, bool(getattr(args, 'self_moves', False)))
     check_v2_binding(evaluator, catalog)

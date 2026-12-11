@@ -518,6 +518,7 @@ class CaptureHookTests(unittest.TestCase):
         from gpu_engine.state import empty_state
         pricer = object.__new__(dn.DepthNPricer)
         pricer.programs, pricer.compiles, pricer.evaluator_suffix, pricer._world_suffix = {}, (), (), ()
+        pricer._p1_suffix = pricer._wide_suffix = ()   # __init__'s site suffixes for a stock (non-calc13) forward
         pricer.program_cache = None
         state = empty_state(1);state = state._replace(moves=state.moves.at[0, 1, 0].set(jnp.asarray([5, 6, 0, 0])), pp=state.pp.at[0, 1, 0].set(5))
         stacked = jax.tree.map(lambda x: jnp.stack([x, x]), state)

@@ -271,7 +271,10 @@ class Book(NamedTuple):
     requested: object        # () int32 requested seat views
     loops: object = None     # LoopBook with loop telemetry on (2026-12-02), else None
     calc_calls: object = None     # () int32 v5 calculator calls (ticks x calls per tick)
-    calc_overflow: object = None  # () int32 A3 capped call sites that fell back to the full enumeration
+    # () int32 A3 capped calls that needed more than one chunk (past their cap; the R2 chunk loop, v5_calc._chunks). Calls
+    # nested inside a chunk count once per chunk that runs them. Before R2 this counted fallbacks to the full enumeration,
+    # so the trend is not comparable across that change.
+    calc_overflow: object = None
     skip_stats: object = None     # dict of () counters with skip diagnostics on (tail skip gate), else None
 
 
