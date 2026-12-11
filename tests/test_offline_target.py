@@ -136,6 +136,76 @@ class TargetTests(unittest.TestCase):
                         target.read_executable(root, expected_identity=expected, device=mock.Mock(), qualification_only=True)
                     unpickle.assert_not_called()
 
+    def test_expected_identity_requires_every_field_and_current_schema_before_io(self):
+        with tempfile.TemporaryDirectory() as root:
+            _, _, identity, _, _, _ = self.fixture(root)
+            invalid = [{k:v for k,v in identity.items() if k != missing} for missing in identity]
+            invalid += [dict(identity, schema=1), dict(identity, legacy=True)]
+            for expected in invalid:
+                with self.subTest(expected=expected), mock.patch.object(Path, 'read_text') as read:
+                    with self.assertRaisesRegex(ValueError, 'expected identity'):
+                        target.read_executable(root, expected_identity=expected, device=mock.Mock())
+                    read.assert_not_called()
+
+    def test_missing_manifest_fields_reject_before_unpickle(self):
+        for missing in ('identity', 'key', 'state', 'executable_sha256'):
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as root:
+                _, _, identity, manifest, folder, _ = self.fixture(root)
+                del manifest[missing]
+                (folder/'manifest.json').write_bytes(target._json(manifest))
+                with mock.patch.object(target.pickle, 'loads') as unpickle:
+                    with self.assertRaises(ValueError):
+                        target.read_executable(root, expected_identity=identity, device=mock.Mock(), qualification_only=True)
+                    unpickle.assert_not_called()
+
+    def test_malformed_envelopes_reject_before_unpickle(self):
+        for case in ('short', 'checksum', 'empty-tree', 'oversized-tree'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as root:
+                _, _, identity, manifest, folder, data = self.fixture(root, state='qualified')
+                if case == 'short':data = b'short'
+                if case == 'checksum':data = b'!'*32 + data[32:]
+                if case in ('empty-tree', 'oversized-tree'):
+                    body = (0 if case == 'empty-tree' else 4096).to_bytes(8, 'big') + b'executable'
+                    data = hashlib.sha256(body).digest() + body
+                manifest['executable_sha256'] = target._digest(data)
+                (folder/'manifest.json').write_bytes(target._json(manifest))
+                (folder/'executable.jax').write_bytes(data)
+                with mock.patch.object(target, '_attached_target_digest', return_value='target'), mock.patch.object(target.pickle, 'loads') as unpickle:
+                    with self.assertRaises(ValueError):
+                        target.read_executable(root, expected_identity=identity, device=mock.Mock())
+                    unpickle.assert_not_called()
+
+    def test_native_load_failure_never_falls_back_to_compilation(self):
+        with tempfile.TemporaryDirectory() as root:
+            _, _, identity, _, _, _ = self.fixture(root, state='qualified')
+            failure = RuntimeError('INVALID_ARGUMENT: native executable rejected')
+            with mock.patch.object(target, '_attached_target_digest', return_value='target'), mock.patch.object(target.depthn_aot.serialize_executable, 'deserialize_and_load', side_effect=failure) as deserialize, mock.patch.object(jax, 'jit') as jit:
+                with self.assertRaises(RuntimeError) as caught:
+                    target.read_executable(root, expected_identity=identity, device=mock.Mock())
+                self.assertIs(caught.exception, failure)
+                deserialize.assert_called_once()
+                jit.assert_not_called()
+
+    def test_native_calling_convention_drift_is_not_retried(self):
+        calls = []
+        def changed(serialized, in_tree, out_tree, backend, execution_devices, /):
+            calls.append(serialized)
+            return 'must not accept a changed calling convention'
+        with tempfile.TemporaryDirectory() as root:
+            _, _, identity, _, _, _ = self.fixture(root, state='qualified')
+            with mock.patch.object(target, '_attached_target_digest', return_value='target'), mock.patch.object(target.depthn_aot.serialize_executable, 'deserialize_and_load', changed), mock.patch.object(jax, 'jit') as jit:
+                with self.assertRaises(TypeError):
+                    target.read_executable(root, expected_identity=identity, device=mock.Mock())
+                self.assertEqual(calls, [])
+                jit.assert_not_called()
+
+    def test_invalid_private_backend_registry_fails_before_device_query(self):
+        from jax._src import xla_bridge
+        with mock.patch.object(xla_bridge, '_backends', None), mock.patch.object(jax, 'devices') as devices:
+            with self.assertRaises(AttributeError):
+                target.load('unused')
+            devices.assert_not_called()
+
     def test_unqualified_is_denied_by_default_and_testing_does_not_promote(self):
         with tempfile.TemporaryDirectory() as root:
             _, _, identity, _, folder, _ = self.fixture(root)
