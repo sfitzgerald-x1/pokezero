@@ -18,6 +18,7 @@ differ only in the root opponent prior (root_operator):
 - X: lambda * onehot(committed action) + (1 - lambda) * the configured model's
   softmax over the world's legal replies (mixture); lambda 0 is L and lambda 1 is
   M exactly (the same code path, so the same decision and q values);
+- P: the request's distribution without any committed action; worlds are not conditioned.
 - D: the request's distribution over FP's actions (each an action identity with a
   weight), mapped to each world's priced legal lanes by identity and renormalized
   over them (distribution); the committed action is rechecked as M's.
@@ -379,14 +380,18 @@ def distribution(blocks, worlds, request, vocabulary):
     (ORACLE_DISTRIBUTION_UNSUPPORTED when none is). The committed action is rechecked per world exactly as M's."""
     oracle = request['oracle']
     foe = int(request['owner'] == 'p1')
-    point = [w for pair in root_replies(blocks, worlds, request, vocabulary) for w in pair]
     prices = _priced_worlds(blocks, worlds)
+    point = ([w for pair in root_replies(blocks, worlds, request, vocabulary) for w in pair]
+             if 'action' in oracle else prices)
     entries = oracle['distribution']
+    passing = len(entries) == 1 and entries[0]['action']['kind'] == 'pass'
     for entry in entries:
         if entry['action']['kind'] == 'switch':
             switch_species(entry['action'])
     out = []
     for i, (one, price, world) in enumerate(zip(point, prices, worlds)):
+        if passing != (not price.opponent_requested):
+            raise ValueError(f'ORACLE_DISTRIBUTION_PASS_MISMATCH: world {i}')
         if not price.opponent_requested:
             out.append(one)
             continue

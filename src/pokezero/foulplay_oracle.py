@@ -11,6 +11,8 @@ Oracle modes (the request's `oracle`; gpu_engine.phase_d_oracle prices them at t
   identities, finite weights >= 0 summing above 0): conditioned worlds, root prior that distribution renormalized over each
   world's legal replies. Capture: FP-first's bridge supplies the committed action; the distribution must come from a
   `distribution` source (payload's argument), which the FP-first bridge does not build yet (capture raises CaptureFailure).
+- P: distribution only, without a committed action or team. Worlds remain ordinary unconditioned draws; the supplied
+  distribution is restricted to each world's legal replies. It must come from an independent distribution source.
 """
 
 import math
@@ -19,9 +21,9 @@ import re
 from .dex import normalize_id
 from .showdown import _HIDDEN_POWER_TYPES
 
-ARM_MODES = {"R": None, "S": None, "S+M": "M", "S+T": "T", "S+M+T": "MT", "S+L": "L", "S+X": "X", "S+D": "D"}
+ARM_MODES = {"R": None, "S": None, "S+M": "M", "S+T": "T", "S+M+T": "MT", "S+L": "L", "S+X": "X", "S+D": "D", "S+P": "P"}
 MODE_KEYS = {"M": {"mode", "action"}, "T": {"mode", "team"}, "MT": {"mode", "action", "team"},
-             "L": {"mode", "action"}, "X": {"mode", "action", "lambda"}, "D": {"mode", "action", "distribution"}}
+             "L": {"mode", "action"}, "X": {"mode", "action", "lambda"}, "D": {"mode", "action", "distribution"}, "P": {"mode", "distribution"}}
 POINT_MASS_MODES = ("M", "MT")   # root prior a point mass on the committed action (X at lambda 1 too)
 MAX_DISTRIBUTION = 9
 
@@ -34,7 +36,7 @@ def root_operator(mode, reply_model, lam=None):
         return "oracle_point_mass"
     if mode == "X" and lam != 0:
         return "oracle_mixture"
-    if mode == "D":
+    if mode in ("D", "P"):
         return "oracle_distribution"
     if reply_model == "O":
         return None if mode is None else "own_prior"
@@ -218,10 +220,10 @@ def capture(mode, history, seat, choice, *, lam=None, distribution=None):
     """The oracle of `mode` for FP's held `choice` at its current request. X takes `lam`; D takes `distribution` (FP's
     choices with weights, payload's argument; None: not captured, so D refuses with CaptureFailure: the FP-first bridge
     builds no K-resample source yet)."""
-    if mode == "D" and distribution is None:
+    if mode in ("D", "P") and distribution is None:
         raise CaptureFailure("FP action distribution not captured (D needs FP's K-resample distribution)")
     try:
-        packet = current_request(history, seat, team=mode in ("T", "MT"), choice=choice)
+        packet = current_request(history, seat, team=mode in ("T", "MT", "P"), choice=None if mode == "P" else choice)
     except Exception as error:
         raise CaptureFailure("FP request capture failed") from error
     try:
@@ -265,8 +267,8 @@ def payload(mode, packet, fp_action, *, lam=None, distribution=None):
     action identity."""
     if type(mode) is not str or mode not in MODE_KEYS:
         raise ValueError("an explicit FP oracle mode is required")
-    if (lam is not None) != (mode == "X") or (distribution is not None) != (mode == "D"):
-        raise ValueError("lambda goes with X and the distribution with D, and each requires it")
+    if (lam is not None) != (mode == "X") or (distribution is not None) != (mode in ("D", "P")):
+        raise ValueError("lambda goes with X and the distribution with D or P, and each requires it")
     oracle = {"mode": mode}
     if "action" in MODE_KEYS[mode]:
         oracle["action"] = _action(packet, fp_action)
@@ -274,7 +276,7 @@ def payload(mode, packet, fp_action, *, lam=None, distribution=None):
         oracle["team"] = packet["side"]["pokemon"]
     if mode == "X":
         oracle["lambda"] = lam
-    if mode == "D":
+    if mode in ("D", "P"):
         merged = {}
         for choice, weight in distribution:
             action = _action(packet, choice)
@@ -339,7 +341,8 @@ def validate(oracle, mode, seat):
         if not math.fsum(row["p"] for row in rows) > 0:
             raise ValueError("FP oracle distribution needs positive total weight")
         passes = [row["action"]["kind"] == "pass" for row in rows]
-        if any(passes) and len(rows) != 1 or any(passes) != (oracle["action"]["kind"] == "pass"):
+        if (any(passes) and len(rows) != 1 or "action" in oracle
+                and any(passes) != (oracle["action"]["kind"] == "pass")):
             raise ValueError("a pass is FP's whole distribution exactly when FP passes")
     if "team" in oracle:
         ids = _team_ids(oracle["team"], seat)

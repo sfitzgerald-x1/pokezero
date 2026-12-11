@@ -124,6 +124,30 @@ class RootDecisionTests(unittest.TestCase):
         self.assertEqual((m['reply_prior']['operator'], l['reply_prior']['operator']), ('oracle_point_mass', 'br_fp'))
         self.assertNotEqual(m['q_values'], l['q_values'])
 
+    def test_distribution_only_has_no_committed_action_channel(self):
+        q = [dict(action=REST, p=.7), dict(action=TACKLE, p=.3)]
+        value = dict(mode='P', distribution=q)
+        rules.validate(value, 'p1')
+        with self.assertRaises(ValueError):
+            rules.validate(dict(value, action=REST), 'p1')
+        with self.assertRaises(ValueError):
+            rules.validate(dict(mode='P'), 'p1')
+        p = oracle.payload('P', packet('p2'), None, distribution=[(0, 3), (1, 1)])
+        self.assertNotIn('action', p)
+        self.assertEqual(p['mode'], 'P')
+        self.assertEqual(oracle.root_operator('P', 'FP'), 'oracle_distribution')
+        with self.assertRaisesRegex(oracle.CaptureFailure, 'distribution'):
+            oracle.capture('P', [], 'p2', None)
+
+    def test_distribution_only_prices_reply_and_never_filters_worlds(self):
+        value = dict(mode='P', distribution=[dict(action=REST, p=.7), dict(action=TACKLE, p=.3)])
+        with patch.object(rules, 'root_replies', side_effect=AssertionError('must not use a committed move')), \
+                patch.object(rules, 'draw_condition', side_effect=AssertionError('must not condition')):
+            result = self.run_mode(value)
+        self.assertEqual(result['status'], 'COMPLETE')
+        self.assertEqual(result['reply_prior']['operator'], 'oracle_distribution')
+        self.assertEqual(result['arm'], 'S+P')
+
     def test_l_keeps_the_configured_model_on_the_conditioned_worlds(self):
         l = self.run_mode(dict(mode='L', action=REST));base = self.run_mode(None)
         self.assertEqual((l['action_index'], l['q_values']), (base['action_index'], base['q_values']))   # the synthetic worlds are fixed

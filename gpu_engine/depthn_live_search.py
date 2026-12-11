@@ -862,15 +862,15 @@ class DepthNLiveSearch:
         mode=oracle_rules.effective_mode(oracle)if oracle else None
         scoped=({}if tree is None or prior is None else dict(scope='tree',tree=tree))   # tree scope under a reply model: named
         identity={f'reply_{k}':v for k,v in((getattr(prior,'identity',None)or{})if prior is not None else{}).items()}
-        if mode in('M','MT','D'):   # the root prior is the oracle's own: a point mass, or FP's distribution
+        if mode in('M','MT','D','P'):   # the root prior is the oracle's own: a point mass, or FP's distribution
             started=time.perf_counter()
             try:
                 worlds=[world for r in root['rows'] for world in made.worlds.pairs[r]]
                 vocabulary=self.constructor.metadata['vocabulary']
-                blocks=(oracle_rules.distribution if mode=='D'else oracle_rules.root_replies)(blocks,worlds,request,vocabulary)
+                blocks=(oracle_rules.distribution if mode in('D','P')else oracle_rules.root_replies)(blocks,worlds,request,vocabulary)
             except (ValueError,KeyError,IndexError,TypeError) as error:
                 return dict(base,status='REFUSED',refusal=str(error))
-            reply=dict(operator='oracle_distribution'if mode=='D'else'oracle_point_mass',views=None if prior is None else prior.mode,
+            reply=dict(operator='oracle_distribution'if mode in('D','P')else'oracle_point_mass',views=None if prior is None else prior.mode,
                 seconds=time.perf_counter()-started,**identity,**scoped)
         elif prior is None and oracle:   # T, L, X: the configured model is the evaluator's own root prior (O)
             reply=dict(operator='own_prior',views=None,seconds=0.)
@@ -909,7 +909,7 @@ class DepthNLiveSearch:
         if decision['status']=='COMPLETE':decision['effect_guard']=self._effect_guard(frame,root,made,request,children,seam_notes,
             decision['action_index'],labels,reply_logits=None if reply is None else[None if w is None or not w.opponent_requested else
                 w.opponent_logits for pair in blocks for w in pair],
-            **({} if action is None else dict(reply_legal=[w.opponent_legal for pair in blocks for w in pair])))
+            **({} if action is None and mode != 'P' else dict(reply_legal=[w.opponent_legal for pair in blocks for w in pair])))
         return dict(base,**decision)
 
     def _substitute(self,blocks,root,item):

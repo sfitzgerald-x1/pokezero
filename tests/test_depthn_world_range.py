@@ -110,7 +110,13 @@ class WorldRanges(unittest.TestCase):
             for bad in (replace(prepared, seed=18), replace(prepared, count=32), object()):
                 with self.assertRaises(ValueError):con.sample_range(bad, 0, 8)
 
+    def test_distribution_only_prepare_never_conditions_or_substitutes_worlds(self):
+        self._check_prepare_root(dict(mode='P', distribution=[dict(action=dict(kind='move', id='rest'), p=1)]))
+
     def test_prepare_root_folds_once_and_ranges_do_not_touch_sessions(self):
+        self._check_prepare_root()
+
+    def _check_prepare_root(self, oracle=None):
         con, prepared = self.fixture();events = [];checked = [False]
         class Adapter:
             @contextmanager
@@ -127,7 +133,10 @@ class WorldRanges(unittest.TestCase):
         request = dict(schema=pc.SCHEMA, request_id='r', battle_id='range-test', owner='p1', stream_id=5,
             decision_index=7, generation=1, prefix_sha256=hashlib.sha256(''.join(x+'\n' for x in lines).encode()).hexdigest(),
             lines=lines, own_request_line=lines[-1])
-        with self.patches(), patch.object(pc, 'JaxRecordedAdapter', return_value=Adapter()), \
+        if oracle is not None:request['oracle'] = oracle
+        from gpu_engine import phase_d_oracle
+        with self.patches(), patch.object(phase_d_oracle, 'draw_condition', side_effect=AssertionError('unexpected condition')), \
+                patch.object(phase_d_oracle, 'true_start', side_effect=AssertionError('unexpected true team')), patch.object(pc, 'JaxRecordedAdapter', return_value=Adapter()), \
                 patch.object(con, '_capture', return_value=prepared.public) as capture, \
                 patch.object(pc, '_packet', return_value={}), patch.object(pw.tail, 'facts', return_value=None), \
                 patch.object(pc.worlds, 'from_b2', return_value=prepared.root), \
