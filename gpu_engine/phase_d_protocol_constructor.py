@@ -147,12 +147,17 @@ class ProtocolConstructor:
                     feature_inputs=compile_inputs(joint_plan.feature_payload,self.catalog,adapter.state,
                         owner=owner,game_sha256=joint_plan.game_sha256)
                     detached=attach_root(detached,feature_inputs,owner=owner)
-                # from_b2 retained the admitted encoding of this exact request.
-                legal=tuple(map(bool,detached.view['_b2_root_inputs']['legal_action_mask']))
+                # from_b2 retains the admitted encoding of this exact request; a root that carries none is encoded here.
+                view=getattr(detached,'view',None)
+                encoded=view.get('_b2_root_inputs') if hasattr(view,'get') else None
+                if encoded is None:
+                    encoded=adapter.encode(packet,owner_side=owner,**(dict(set_posterior_payload=joint_plan.feature_payload,
+                        game_sha256=joint_plan.game_sha256) if narrowing else {}))
+                legal=tuple(map(bool,encoded['legal_action_mask']))
                 # The normal sampler uses the same bound source, default K1 prior and format as this owning encoder.
                 # Keep its snapshot independent of later decisions and safe to pass to a helper sampling this root.
                 law_state=None
-                if (getattr(self.catalog.masks,'set_posterior_law',None) is not None and adapter.law_prior is None
+                if (getattr(getattr(self.catalog,'masks',None),'set_posterior_law',None) is not None and adapter.law_prior is None
                         and public.context.format_id=='gen3randombattle'):
                     law_state=json.dumps(adapter.last_law_state,separators=(',',':'),allow_nan=False).encode()
                 return PreparedRoot(public,detached,lines,legal,self.count,self.seed,joint_plan,law_state)
