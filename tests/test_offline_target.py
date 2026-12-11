@@ -1,7 +1,12 @@
 """Offline artifact bookkeeping; target execution is a separate deployment gate."""
 import hashlib
 import json
+import os
 from pathlib import Path
+import pickle
+import select
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -13,6 +18,12 @@ from gpu_engine import offline_target as target
 
 
 class TargetTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(mock.patch.dict(os.environ, JAX_PLATFORMS='cpu', CUDA_VISIBLE_DEVICES='', NVIDIA_VISIBLE_DEVICES='void'))
+        old = jax.config.jax_platforms
+        jax.config.update('jax_platforms', 'cpu')
+        self.addCleanup(jax.config.update, 'jax_platforms', old)
+
     def test_capture_requires_one_attached_gpu(self):
         with mock.patch.object(target.jax, 'devices', return_value=[]):
             with self.assertRaisesRegex(ValueError, 'one visible GPU'):
@@ -27,6 +38,21 @@ class TargetTests(unittest.TestCase):
         with mock.patch.object(target.jax, 'devices', return_value=[mock.Mock(platform='gpu')]):
             with self.assertRaisesRegex(ValueError, 'CPU-only'):
                 target.load('unused')
+
+    def test_mixed_backend_rejected_before_device_query(self):
+        from jax._src import xla_bridge
+        backends = {'cpu': mock.Mock(platform='cpu'), 'cuda': mock.Mock(platform='gpu')}
+        with mock.patch.dict(xla_bridge._backends, backends, clear=True), mock.patch.object(jax, 'devices') as devices:
+            with self.assertRaisesRegex(ValueError, 'already initialized'):
+                target.load('unused')
+            devices.assert_not_called()
+
+    def test_visibility_and_platform_policy_precede_device_initialization(self):
+        for environment in ({'CUDA_VISIBLE_DEVICES': '0'}, {'NVIDIA_VISIBLE_DEVICES': 'all'}, {'JAX_PLATFORMS': 'cpu,cuda'}):
+            with self.subTest(environment=environment), mock.patch.dict(os.environ, environment), mock.patch.object(jax, 'devices') as devices:
+                with self.assertRaisesRegex(ValueError, 'invisibility'):
+                    target.load('unused')
+                devices.assert_not_called()
 
     def test_runtime_and_target_checksum_checked_before_deserialization(self):
         with tempfile.TemporaryDirectory() as root:
@@ -68,6 +94,106 @@ class TargetTests(unittest.TestCase):
             changed = target.compile(fake_target, lambda x:x, args, root, source='new-revision', program=('family', 3))
             self.assertNotEqual(changed['key'], first['key'])
             self.assertEqual(jitted.lower.call_count, 3)
+            (Path(root)/first['key']/'manifest.json').write_text('[]')
+            target.compile(fake_target, lambda x:x, args, root, source='revision', program=('family', 3))
+            self.assertEqual(jitted.lower.call_count, 4)
+
+    def fixture(self, root, state='compiled_unqualified'):
+        fake_target = target.Target(None, jax.sharding.SingleDeviceSharding(jax.devices()[0]), 'target')
+        args = (np.zeros(3, dtype=np.float32),)
+        identity = target._identity(fake_target, args, 'revision', ('family', 3))
+        key = target._digest(target._json(identity))
+        folder = Path(root)/key
+        folder.mkdir(exist_ok=True)
+        trees = pickle.dumps(('input-tree', 'output-tree'), protocol=4)
+        body = len(trees).to_bytes(8, 'big') + trees + b'executable-original'
+        data = hashlib.sha256(body).digest() + body
+        (folder/'executable.jax').write_bytes(data)
+        manifest = dict(identity=identity, key=key, state=state, executable_sha256=target._digest(data))
+        (folder/'manifest.json').write_bytes(target._json(manifest))
+        return fake_target, args, identity, manifest, folder, data
+
+    def test_reader_rejects_manifest_key_identity_bytes_runtime_and_target_before_pickle(self):
+        for case in ('key', 'identity', 'substitution', 'runtime', 'target', 'state', 'non-object'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as root:
+                _, _, identity, manifest, folder, data = self.fixture(root)
+                expected = json.loads(target._json(identity))
+                if case == 'key':manifest['key'] = 'wrong'
+                if case == 'identity':manifest['identity'] = dict(identity, source='different')
+                if case == 'substitution':
+                    body = data[32:-len(b'executable-original')] + b'another-valid-executable'
+                    (folder/'executable.jax').write_bytes(hashlib.sha256(body).digest()+body)
+                if case == 'runtime':
+                    expected['runtime'] = dict(expected['runtime'], python='different')
+                    manifest['identity'] = expected
+                    new_key = target._digest(target._json(expected))
+                    new_folder = Path(root)/new_key
+                    folder.rename(new_folder);folder=new_folder;manifest['key']=new_key
+                if case == 'state':manifest['state'] = 'writing'
+                (folder/'manifest.json').write_bytes(target._json([] if case == 'non-object' else manifest))
+                with mock.patch.object(target, '_attached_target_digest', return_value='wrong' if case=='target' else 'target'), mock.patch.object(target.pickle, 'loads') as unpickle:
+                    with self.assertRaises((ValueError, FileNotFoundError)):
+                        target.read_executable(root, expected_identity=expected, device=mock.Mock(), qualification_only=True)
+                    unpickle.assert_not_called()
+
+    def test_unqualified_is_denied_by_default_and_testing_does_not_promote(self):
+        with tempfile.TemporaryDirectory() as root:
+            _, _, identity, _, folder, _ = self.fixture(root)
+            with mock.patch.object(target, '_attached_target_digest', return_value='target'), mock.patch.object(target.pickle, 'loads', return_value=('in', 'out')) as unpickle, mock.patch.object(target.depthn_aot.serialize_executable, 'deserialize_and_load', return_value='loaded') as deserialize:
+                with self.assertRaisesRegex(ValueError, 'not been qualified'):
+                    target.read_executable(root, expected_identity=identity, device=mock.Mock())
+                unpickle.assert_not_called()
+                loaded = target.read_executable(root, expected_identity=identity, device=mock.Mock(), qualification_only=True)
+                self.assertEqual(loaded, 'loaded')
+                self.assertEqual(bytes(deserialize.call_args.args[0]), b'executable-original')
+                self.assertEqual(json.loads((folder/'manifest.json').read_text())['state'], 'compiled_unqualified')
+
+    def test_reader_uses_verified_bytes_not_reopened_path(self):
+        with tempfile.TemporaryDirectory() as root:
+            _, _, identity, _, folder, _ = self.fixture(root, state='qualified')
+            def replace_then_unpickle(data):
+                (folder/'executable.jax').write_bytes(b'replaced-after-verification')
+                return 'in', 'out'
+            with mock.patch.object(target, '_attached_target_digest', return_value='target'), mock.patch.object(target.pickle, 'loads', side_effect=replace_then_unpickle), mock.patch.object(target.depthn_aot.serialize_executable, 'deserialize_and_load') as deserialize:
+                target.read_executable(root, expected_identity=identity, device=mock.Mock())
+                self.assertEqual(bytes(deserialize.call_args.args[0]), b'executable-original')
+
+    def test_competing_process_refused_then_reuse_rechecked_under_lock(self):
+        with tempfile.TemporaryDirectory() as root:
+            fake_target, args, _, manifest, folder, _ = self.fixture(root)
+            script = "import fcntl,sys; f=open(sys.argv[1],'a+b'); fcntl.flock(f,fcntl.LOCK_EX); print('ready',flush=True); sys.stdin.readline()"
+            child = subprocess.Popen([sys.executable, '-c', script, str(folder/'.producer.lock')], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            try:
+                self.assertTrue(select.select([child.stdout], [], [], 5)[0], 'lock helper did not start')
+                self.assertEqual(child.stdout.readline().strip(), 'ready')
+                with mock.patch.object(jax, 'jit') as jit:
+                    with self.assertRaisesRegex(RuntimeError, 'already active'):
+                        target.compile(fake_target, lambda x:x, args, root, source='revision', program=('family', 3))
+                    jit.assert_not_called()
+                child.stdin.write('\n');child.stdin.flush();child.wait(timeout=5)
+                with mock.patch.object(jax, 'jit') as jit:
+                    reused = target.compile(fake_target, lambda x:x, args, root, source='revision', program=('family', 3))
+                    self.assertEqual(reused['key'], manifest['key']);jit.assert_not_called()
+            finally:
+                if child.poll() is None:child.kill();child.wait()
+                child.stdin.close();child.stdout.close()
+
+    def test_interruption_between_executable_and_manifest_rebuilds(self):
+        fake_target = target.Target(None, jax.sharding.SingleDeviceSharding(jax.devices()[0]), 'target')
+        jitted=mock.Mock();atomic=target._atomic
+        def interrupt(path, data):
+            if json.loads(data).get('state')=='compiled_unqualified':raise OSError('interrupted publication')
+            atomic(path,data)
+        def write(path, compiled):path.write_bytes(b'opaque executable')
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(jax, 'jit', return_value=jitted), mock.patch.object(target.depthn_aot, '_write', side_effect=write):
+            args=(np.zeros(3,dtype=np.float32),)
+            with mock.patch.object(target, '_atomic', side_effect=interrupt), self.assertRaisesRegex(OSError, 'interrupted'):
+                target.compile(fake_target, lambda x:x, args, root, source='revision', program='program')
+            incomplete = next(Path(root).glob('*/manifest.json'))
+            self.assertEqual(json.loads(incomplete.read_text())['state'], 'writing')
+            result=target.compile(fake_target, lambda x:x, args, root, source='revision', program='program')
+            self.assertEqual(result['state'], 'compiled_unqualified')
+            self.assertEqual(jitted.lower.call_count, 2)
 
     def test_atomic_write_leaves_no_temporary_file(self):
         with tempfile.TemporaryDirectory() as root:

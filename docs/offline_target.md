@@ -1,41 +1,65 @@
 # Offline target compilation
 
-`gpu_engine.offline_target` is a small, version-gated adapter for compiling a
-single-device GPU executable using a CPU-only JAX backend. It is not a complete
-search-server cache producer: discovering every program and populating helper
-programs in the ordinary persistent cache are separate responsibilities.
+`gpu_engine.offline_target` is a version-gated adapter for compiling one GPU
+executable using a CPU-only JAX backend. It is not a complete search-server cache
+producer: discovering all programs and preparing helper programs in the
+ordinary persistent cache remain separate responsibilities.
+
+## Capture and produce
 
 1. In a short allocation of the intended target, call `capture(private_dir)`.
-   It captures the attached topology without compiling a program. Release that
-   allocation immediately.
-2. In a CPU-only process with the same validated runtime and its GPU compiler
-   plugin installed, set `JAX_PLATFORMS=cpu` and hide GPU devices. Call
+   It captures the topology without compiling. Release the allocation at once.
+2. Before importing or initializing JAX in the producer, set `JAX_PLATFORMS=cpu`,
+   `CUDA_VISIBLE_DEVICES=''` and `NVIDIA_VISIBLE_DEVICES=void`. The producer must
+   have no mapped NVIDIA device files. An already-initialized non-CPU backend,
+   or a CPU-first configuration that also permits CUDA, is rejected.
+3. With the same validated runtime and GPU compiler plugin installed, call
    `load(private_dir)`, then `compile(target, function, args, output_dir,
    source=exact_revision, program=identity)`.
-3. Qualify the resulting executable on the target in a separate bounded job.
-   Load it with `depthn_aot._read` and the real device. Refuse backend compilation,
-   count actual compilation-cache misses, and compare outputs bitwise against
-   an ordinary target-compiled reference. A successful offline compile alone
-   does not establish numerical equivalence.
 
 `function` is a plain callable with static choices already closed over. `args`
-contains positional array pytrees; only shape, dtype and weak typing are used
-for lowering. Include every closed-over choice and constant/model identity in
-`program`. Never reuse an identity across different functions or constants.
+is a positional array pytree; lowering uses shape, dtype and weak typing only.
+Include every static choice and constant/model identity in `program`. Never
+reuse an identity across different functions or constants. Source provenance is
+a caller contract, not something this adapter independently proves.
 
-The output manifest binds the exact source identity, program, input signature,
-compiler configuration, target checksum and runtime. Completed executable bytes
-are checksummed and written atomically. Repeating the same request reuses a
-complete matching artifact; an interrupted or corrupted artifact is rebuilt.
-Concurrent writers to the same artifact directory are not supported. The state
-is deliberately named `compiled_unqualified`, even after a successful compile.
+The manifest binds source, program, input signature, compiler configuration,
+target checksum and runtime, including compiler plugin versions. Producers
+acquire an exclusive nonblocking per-identity file lock and recheck completed
+artifacts under it. A competitor is refused rather than duplicating the compile.
+The shared filesystem must honor file locks. Completed bytes are checksummed
+and individually published atomically. A process interruption before final
+manifest publication causes rebuilding on retry. Power-loss durability of the
+whole directory tree is not claimed.
 
-Both captured target descriptions and executable artifacts are private,
-trusted deployment inputs. Keep them outside the repository. Deserialization
-can execute code; checksums detect damage, not malicious writers. A manifest
-is an identity contract supplied by the caller, not source provenance proof.
+## Qualify and consume
 
-The JAX adapter is explicitly version-gated because topology and compiler APIs
-are experimental. Any runtime upgrade needs the same CPU-only compilation,
-zero-miss target load, and bitwise reference qualification again. No compiler
-flags are relaxed to force an offline compile to succeed.
+Use `read_executable(output_dir, expected_identity=expected, device=device,
+qualification_only=True)` in a **bounded qualification job**, with the warm-only
+guard installed. `expected` must come from a trusted deployment contract or
+approved build record, not blindly from the manifest being checked. The reader
+checks identity, key, completion state, runtime, actual attached target and the
+exact executable bytes **before unpickling**. It deserializes those verified
+bytes without reopening the artifact path.
+
+Count actual compilation-cache misses and compare every output bitwise with an
+ordinary target-compiled reference. No successful offline compile alone proves
+numerical equivalence. Qualification permission does not promote the artifact:
+the producer always publishes `compiled_unqualified`.
+
+Serving calls omit `qualification_only`; the default rejects producer output.
+Only a separate trusted qualification publisher, after the required execution
+gates, may promote the manifest to `qualified`. That publisher and whole-server
+admission are outside this adapter. Do not bypass these checks using the raw
+AOT reader or treat the qualification flag as evidence of qualification.
+
+Target descriptions and executables are private, trusted deployment inputs;
+keep them outside the repository. Deserialization can execute code. Checksums
+and identity matching detect damage or accidental substitution, not a malicious
+writer who can replace the trusted deployment contract too.
+
+The JAX adapter is explicitly pinned because its topology and compiler APIs are
+experimental. Runtime upgrades require CPU-only compilation, zero-miss target
+load and bitwise reference qualification again. No compiler flags are relaxed
+to force compilation to succeed. Ordinary persistent-cache priming is not
+claimed; the adapter's serialized artifact and resume path are separate.
