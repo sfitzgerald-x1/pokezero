@@ -75,7 +75,8 @@ class Backend:
         lines = tuple(lines)
         expected_binding = protocol.world_range_binding(root, detached, seed, protocol.game_lines_sha256(lines),
                                                         options.get('joint_plan'), truth=options.get('truth'),
-                                                        condition=options.get('condition'))
+                                                        condition=options.get('condition'),
+                                                        world_prior=options.get('world_prior', 'archived'))
         k = min(self.k, count)
         bounds = [(count * i // k, count * (i + 1) // k) for i in range(k)]
         clock = time.perf_counter()

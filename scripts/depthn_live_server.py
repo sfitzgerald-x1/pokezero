@@ -802,6 +802,15 @@ def warm_in_requests(args):
     return tuple(out)
 
 
+def world_prior_record(args,search):
+    """The header's world_prior: recorded when it draws other worlds than the archived sampler for the served catalog
+    (phase_d_protocol_world.draws_as_archived), so a run that draws as before keeps its header."""
+    from gpu_engine import phase_d_protocol_world as protocol
+    prior=getattr(args,'world_prior','archived')
+    catalog=getattr(getattr(search,'constructor',None),'catalog',None)
+    return {}if protocol.draws_as_archived(prior,catalog)else dict(world_prior=prior)
+
+
 def header(args,search):
     """The run's identity for READY and the telemetry: code, champion, pricer, constructor and server settings."""
     import jax
@@ -811,7 +820,7 @@ def header(args,search):
         redact_private_reveals=bool(getattr(search,'redact_private_reveals',False)),**({'peer_view_b':True}if getattr(search,'peer_view_b',False)is True else{}),
         batch_wait_seconds=args.batch_wait_seconds,queue_limit=args.queue_limit,constructor_seed=args.seed,
         recipe_seed=args.recipe_seed,saved_root_admission=args.saved_root_admission,**({'incremental_roots':True}if getattr(args,'incremental_roots',False)else{}),
-        **({'eager_peer_fold':True}if getattr(args,'eager_peer_fold',False)else{}),world_prior=getattr(args,'world_prior','archived'),
+        **({'eager_peer_fold':True}if getattr(args,'eager_peer_fold',False)else{}),**world_prior_record(args,search),
         **({}if not getattr(search,'ability_guard',False)else dict(ability_guard=dict(arms={f:list(a)for f,a in effect_guard.ABILITY_ARMS.items()},
             pinch_root=effect_guard.PINCH_ROOT,families=dict(effect_guard.ABILITY_FAMILIES)))),
         metadata_sha256=args.expected_metadata_sha256,

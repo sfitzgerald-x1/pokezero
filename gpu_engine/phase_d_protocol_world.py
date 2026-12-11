@@ -696,6 +696,14 @@ def check_world_prior(prior,catalog):
     return prior
 
 
+def draws_as_archived(prior,catalog):
+    """Whether `prior` draws exactly the archived worlds for this catalog: archived; model unless the catalog declares
+    law 3; legacy (law-off catalogs only). A run record may omit such a prior."""
+    declared=getattr(getattr(catalog,'masks',None),'set_posterior_law',None)
+    return (check_world_prior(prior,catalog)=='archived' or (prior=='model' and declared!=3)
+            or (prior=='legacy' and declared is None))
+
+
 def _law(inputs):
     """The set-posterior law the worlds are drawn under (2 or 3), None for the stage-1 draw: the law the root's B2 catalog
     declares, but 3 under the law3 world prior and for a law-3 catalog under model (WORLD_PRIORS)."""
@@ -1222,11 +1230,14 @@ class WorldRange:
     joint_unarrangeable:int=0
 
 
-def world_range_binding(root, detached, seed, game, joint_plan, *, truth=None, condition=None):
+def world_range_binding(root, detached, seed, game, joint_plan, *, truth=None, condition=None, world_prior='archived'):
     binding = (root.context.battle_id, root.owner_lines_sha256, detached.address,
                detached.source_binding_sha256, seed, game)
     if joint_plan is not None:
         binding += (joint_plan.diagnostic['law_sha256'],)
+    # Worlds drawn under another prior are another world set of the same root (archived keeps the binding it had).
+    if world_prior != 'archived':
+        binding += (('world_prior', world_prior),)
     # Oracle worlds (gpu_engine.phase_d_oracle) are a different world set of the same root.
     if truth is not None:
         binding += (truth.binding(),)
@@ -1274,7 +1285,7 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
                         truth=truth,condition=condition,world_prior=check_world_prior(world_prior,catalog))
     backline=dict(hidden_weights=_generator_weights(source.original)) if _generator_backline(inputs) else {}
     result=[];seeds=[];diagnostics=[];game=game_lines_sha256(lines)
-    binding=world_range_binding(root,detached,seed,game,joint_plan,truth=truth,condition=condition)
+    binding=world_range_binding(root,detached,seed,game,joint_plan,truth=truth,condition=condition,world_prior=world_prior)
     pairs=[world_seeds(root,detached,game,seed,index) for index in range(start,stop)]
     keys=states.world_keys([kernel for _,kernel in pairs]) if HOST_WORLDS else [None]*len(pairs)
     for offset,(world_seed,kernel_seed) in enumerate(pairs):

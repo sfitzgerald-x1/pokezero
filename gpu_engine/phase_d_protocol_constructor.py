@@ -75,6 +75,8 @@ class ProtocolConstructor:
         if type(allow_oracle)is not bool:raise ValueError('allow_oracle must be bool')
         # The world prior (phase_d_protocol_world.WORLD_PRIORS) changes the worlds only; 'joint' is the joint generator.
         self.world_prior=protocol.check_world_prior(world_prior,catalog)
+        if self.world_prior=='law3' or (self.world_prior=='model' and not protocol.draws_as_archived('model',catalog)):
+            protocol._generator_weights(source.original)   # the generator-weighted backline's K1 prior, checked here once
         if world_prior=='joint':joint_generator=True
         self.joint_generator=joint_generator
         self.allow_oracle=allow_oracle

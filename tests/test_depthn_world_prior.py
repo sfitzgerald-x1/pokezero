@@ -50,6 +50,29 @@ class Resolution(unittest.TestCase):
                 self.assertEqual(pw._generator_backline(inputs), backline)
         self.assertEqual(pw.ProtocolInputs(None, (), catalog(3), {}, None).world_prior, 'archived')
 
+    def test_which_priors_draw_as_archived(self):
+        expected = {  # (declared law, prior): draws exactly the archived worlds
+            (None, 'archived'): True, (None, 'model'): True, (None, 'legacy'): True, (None, 'law3'): False,
+            (None, 'joint'): False, (2, 'archived'): True, (2, 'model'): True, (2, 'law3'): False, (2, 'joint'): False,
+            (3, 'archived'): True, (3, 'model'): False, (3, 'law3'): False, (3, 'joint'): False,
+        }
+        for (law, prior), same in expected.items():
+            with self.subTest(law=law, prior=prior):
+                self.assertIs(pw.draws_as_archived(prior, catalog(law)), same)
+        self.assertIs(pw.draws_as_archived('model', None), True)
+        with self.assertRaisesRegex(ValueError, 'archived reproduces'):
+            pw.draws_as_archived('legacy', catalog(3))
+
+    def test_the_range_binding_names_a_prior_other_than_archived(self):
+        root = NS(context=NS(battle_id='b'), owner_lines_sha256='wire')
+        detached = NS(address='a', source_binding_sha256='bound')
+        base = pw.world_range_binding(root, detached, 17, 'game', None)
+        self.assertEqual(base, ('b', 'wire', 'a', 'bound', 17, 'game'))
+        self.assertEqual(pw.world_range_binding(root, detached, 17, 'game', None, world_prior='archived'), base)
+        for prior in ('model', 'legacy', 'law3', 'joint'):
+            self.assertEqual(pw.world_range_binding(root, detached, 17, 'game', None, world_prior=prior),
+                             base + (('world_prior', prior),))
+
 
 class Plumbing(unittest.TestCase):
     WEIGHTS = {'species': (1.0, 0.0)}
@@ -59,8 +82,9 @@ class Plumbing(unittest.TestCase):
         public = NS(context=NS(battle_id='prior-test'), owner_lines_sha256='wire', address=address)
         root = NS(address=address, source_binding_sha256='bound')
         cat = catalog(law)
-        con = pc.ProtocolConstructor(catalog=cat, source=NS(binding_sha256='bound', original='source'), metadata={},
-            owning_config=None, count=count, functions=NS(catalog=cat), seed=17, world_prior=prior)
+        with patch.object(pw, '_generator_weights', return_value=self.WEIGHTS):
+            con = pc.ProtocolConstructor(catalog=cat, source=NS(binding_sha256='bound', original='source'), metadata={},
+                owning_config=None, count=count, functions=NS(catalog=cat), seed=17, world_prior=prior)
         return con, pc.PreparedRoot(public, root, ('|turn|3',), (True, False), count, 17)
 
     def run_range(self, con, prepared, **options):
@@ -91,6 +115,41 @@ class Plumbing(unittest.TestCase):
                 for kw in calls:
                     self.assertEqual(kw.get('hidden_weights'), self.WEIGHTS if weighted else None)
                     self.assertEqual('hidden_weights' in kw, weighted)
+
+    def test_the_range_carries_its_prior_in_the_binding(self):
+        con, prepared = self.fixture(None)
+        archived, _ = self.run_range(con, prepared)
+        made, _ = self.run_range(con, prepared, world_prior='law3')
+        self.assertEqual(made.binding, archived.binding + (('world_prior', 'law3'),))
+
+    def test_the_constructor_checks_the_generator_weights_once_when_it_draws_them(self):
+        for law in (None, 2, 3):
+            for prior in pw.WORLD_PRIORS:
+                if prior == 'legacy' and law is not None:
+                    continue
+                with patch.object(pw, '_generator_weights', return_value=self.WEIGHTS) as weights:
+                    pc.ProtocolConstructor(catalog=catalog(law), source=NS(binding_sha256='bound', original='source'),
+                        metadata={}, owning_config=None, count=8, functions=NS(catalog=catalog(law)), seed=17,
+                        world_prior=prior)
+                with self.subTest(law=law, prior=prior):
+                    drawn = prior == 'law3' or (prior == 'model' and law == 3)
+                    self.assertEqual(weights.call_args_list, [unittest.mock.call('source')] if drawn else [])
+        with patch.object(pw, '_generator_weights', side_effect=ValueError('K1 prior binding mismatch')):
+            with self.assertRaisesRegex(ValueError, 'K1 prior'):
+                pc.ProtocolConstructor(catalog=catalog(3), source=NS(binding_sha256='bound', original='source'),
+                    metadata={}, owning_config=None, count=8, functions=NS(catalog=catalog(3)), seed=17, world_prior='model')
+
+    def test_the_server_header_records_a_prior_only_when_it_draws_other_worlds(self):
+        from scripts import depthn_live_server as S
+        for law, prior, record in ((None, 'model', {}), (None, 'archived', {}), (None, 'legacy', {}),
+                                   (None, 'law3', {'world_prior': 'law3'}), (2, 'model', {}),
+                                   (3, 'model', {'world_prior': 'model'}), (3, 'archived', {}),
+                                   (3, 'joint', {'world_prior': 'joint'})):
+            search = NS(constructor=NS(catalog=catalog(law)))
+            with self.subTest(law=law, prior=prior):
+                self.assertEqual(S.world_prior_record(NS(world_prior=prior), search), record)
+        self.assertEqual(S.world_prior_record(NS(), NS()), {})
+        self.assertEqual(S.world_prior_record(NS(world_prior='model'), NS()), {})
 
     def test_a_prior_that_draws_as_archived_gives_the_archived_worlds(self):
         con, prepared = self.fixture(None)
@@ -171,6 +230,38 @@ class GeneratorBackline(unittest.TestCase):
                 self.assertIn(determinization._normalize_species_id(species),
                               {determinization._normalize_species_id(m.species) for m in team})
         self.assertTrue(all(self.weight[id(v)] > 0 for v in seen))
+
+    def test_variants_follow_their_generator_weights(self):
+        # The species with the most positive variants among those with unequal weights: each variant's draw frequency
+        # over many backlines that must hold it matches its weight share within five standard errors.
+        def spread(row):
+            positive = [w for w in row if w > 0]
+            return len(positive) >= 2 and max(positive) > min(positive)
+        key = max((k for k, row in self.weights.items() if spread(row)),
+                  key=lambda k: sum(1 for w in self.weights[k] if w > 0))
+        universe = self.source.universes[key]
+        row = self.weights[key]
+        index = {id(v): i for i, v in enumerate(universe.variants)}
+        counts = [0] * len(row)
+        original = determinization._fixture_from_variant
+        def record(variant, **kw):
+            if id(variant) in index:
+                counts[index[id(variant)]] += 1
+            return original(variant, **kw)
+        n = 3000
+        with patch.object(determinization, '_fixture_from_variant', side_effect=record):
+            for seed in range(n):
+                determinization._sample_hidden_backline(self.source, used_species=set(), count=1, rng=random.Random(seed),
+                                                        required_species=universe.species, weights=self.weights)
+        total = sum(row)
+        self.assertEqual(sum(counts), n)
+        for i, w in enumerate(row):
+            p = w / total
+            with self.subTest(variant=i, share=p):
+                if p == 0:
+                    self.assertEqual(counts[i], 0)
+                else:
+                    self.assertLess(abs(counts[i] / n - p), 5 * (p * (1 - p) / n) ** 0.5 + 1e-9)
 
     def test_bad_weights_are_refused(self):
         key = next(iter(self.source.universes))
