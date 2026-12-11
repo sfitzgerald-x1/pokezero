@@ -410,6 +410,60 @@ class CappedBackline(unittest.TestCase):
         self.assertIsNone(self.draw(0, ('Ditto',), required_species='Shedinja'))
         self.assertIsNone(self.draw(0, ('Suicune', 'Starmie'), required_species='Gyarados'))
 
+    def reference_admitted(self, present):
+        """The bases a legal team ``present`` (base indices) admits next, by the direct rule check."""
+        names = [self.model['bases'][i]['forms'][0] for i in present]
+        return [i for i, base in enumerate(self.model['bases'])
+                if i not in present and not self.violations(names + [base['forms'][0]])]
+
+    def test_admitted_bases_match_the_direct_rule_check(self):
+        rng = random.Random(5)
+        n = len(self.model['bases'])
+        for trial in range(300):
+            present = []
+            for _ in range(rng.randrange(6)):
+                options = self.reference_admitted(present)
+                if options:
+                    present.append(rng.choice(options))
+            mask = sum(1 << i for i in present)
+            bases, cumulative = self.rules.admitted(mask)
+            with self.subTest(trial=trial, present=present):
+                self.assertEqual(list(bases), self.reference_admitted(present))
+                tokens = [self.model['bases'][i]['tokens'] for i in bases]
+                self.assertEqual(list(cumulative), [sum(tokens[:k + 1]) for k in range(len(tokens))])
+        self.assertEqual(len(self.rules.admitted(0)[0]), n)
+
+    def test_draws_match_the_direct_generator_recurrence(self):
+        # The recurrence written out: per slot, one rng.random() over the admitted bases' tokens (model order), a uniform
+        # form when the base has several, the variant by its weights.
+        bases = self.model['bases']
+
+        def reference(seed, core):
+            rng = random.Random(seed)
+            present = [self.rules.form_base[determinization._normalize_species_id(s)] for s in core]
+            out = []
+            for _ in range(6 - len(core)):
+                options = self.reference_admitted(present)
+                goal = rng.random() * sum(bases[i]['tokens'] for i in options)
+                running = 0
+                for i in options:
+                    running += bases[i]['tokens']
+                    if goal < running:
+                        break
+                present.append(i)
+                forms = bases[i]['forms']
+                key = forms[rng.randrange(len(forms))] if len(forms) > 1 else forms[0]
+                universe = self.source.universes[key]
+                variant = determinization._weighted_variant(universe, self.weights[key], rng)
+                fixture = determinization._fixture_from_variant(variant, set_source=self.source, rng=rng)
+                out.append((fixture.species, fixture.moves, fixture.ability, fixture.item, fixture.gender))
+            return out
+        for core in ((), ('Tyranitar', 'Gyarados'), ('Deoxys-Attack', 'Gengar', 'Ludicolo')):
+            for seed in range(40):
+                team = self.draw(seed, core)
+                with self.subTest(core=core, seed=seed):
+                    self.assertEqual([(m.species, m.moves, m.ability, m.item, m.gender) for m in team], reference(seed, core))
+
     def test_rules_require_generator_weights(self):
         with self.assertRaisesRegex(ValueError, 'generator weights'):
             determinization._sample_hidden_backline(self.source, used_species=set(), count=6, rng=random.Random(0),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
@@ -1960,7 +1961,7 @@ def _weighted_variant(universe: Any, row: Sequence[float], rng: random.Random) -
 TEAM_MODEL_PATH = Path(__file__).with_name("data") / "gen3_team_model.json"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class GeneratorTeamRules:
     """The pinned gen3 randomTeam's species draw and team rules: data/gen3_team_model.json, exported from the pinned
     Showdown by scripts/export_gen3_team_model.cjs (the joint generator's model; sha256-checked).
@@ -1970,56 +1971,61 @@ class GeneratorTeamRules:
     Clause), when it would make a third member of a type, a fourth weak to a type, a second doubly weak to a type, or a
     second level-100 member, or when it forms one of the generator's incompatible pairs. Skipped tokens are discarded and
     the rules only tighten as the team grows, so each member is a base in proportion to its tokens among the bases the
-    rules admit given the team so far. (The cross-team Wobbuffet rule is not modeled: the first team's last member does
-    not set the battle flag, so it depends on both teams' generation order.)"""
+    rules admit given the team so far (admitted). (The cross-team Wobbuffet rule is not modeled: the first team's last
+    member does not set the battle flag, so it depends on both teams' generation order.)"""
 
     bases: tuple[Mapping[str, Any], ...]
     form_base: Mapping[str, int]
     sha256: str
+    # Per base: bit masks over the model's types (types, weak, double_weak) and over the bases (incompatible, both
+    # directions), its level-100 flag and its tokens.
+    masks: tuple[tuple[int, int, int, int, bool, int], ...] = field(repr=False, compare=False, default=())
+    cache: dict = field(repr=False, compare=False, default_factory=dict)
 
-    def state(self, species: Sequence[str]) -> "_TeamRuleState":
-        """The rule counters of a team holding ``species`` (normalized species ids, every one a modeled form)."""
-        state = _TeamRuleState(self)
+    def present(self, species: Sequence[str]) -> int:
+        """The bit mask of the bases of ``species`` (normalized species ids, every one a modeled form)."""
+        mask = 0
         for key in species:
             base = self.form_base.get(key)
             if base is None:
                 raise ValueError(f"{key} is not a species of the pinned gen3 team model")
-            state.add(base)
-        return state
+            mask |= 1 << base
+        return mask
 
-
-class _TeamRuleState:
-    """Counters of GeneratorTeamRules for one team: present bases, type, weakness, double-weakness, level-100 counts."""
-
-    __slots__ = ("rules", "present", "names", "types", "weak", "double_weak", "level100")
-
-    def __init__(self, rules: GeneratorTeamRules) -> None:
-        self.rules = rules
-        self.present: set[int] = set()
-        self.names: set[str] = set()
-        self.types: Counter[str] = Counter()
-        self.weak: Counter[str] = Counter()
-        self.double_weak: Counter[str] = Counter()
-        self.level100 = 0
-
-    def admits(self, index: int) -> bool:
-        base = self.rules.bases[index]
-        return (index not in self.present
-                and all(self.types[t] < 2 for t in base["types"])
-                and all(self.weak[t] < 3 for t in base["weak"])
-                and all(self.double_weak[t] < 1 for t in base["double_weak"])
-                and not (base["level100"] and self.level100 >= 1)
-                and not any(name in self.names for name in base["incompatible"])
-                and not any(base["name"] in self.rules.bases[other]["incompatible"] for other in self.present))
-
-    def add(self, index: int) -> None:
-        base = self.rules.bases[index]
-        self.present.add(index)
-        self.names.add(base["name"])
-        self.types.update(base["types"])
-        self.weak.update(base["weak"])
-        self.double_weak.update(base["double_weak"])
-        self.level100 += bool(base["level100"])
+    def admitted(self, present: int) -> tuple[tuple[int, ...], tuple[int, ...]]:
+        """The bases the rules admit next for a team holding the bases in ``present`` (model order), with their
+        cumulative tokens. Cached per team: every world of a root starts from the same revealed team."""
+        hit = self.cache.get(present)
+        if hit is not None:
+            return hit
+        counts: list[Counter[int]] = [Counter(), Counter(), Counter()]
+        level100, blocked, rest = 0, present, present
+        while rest:
+            low = rest & -rest
+            rest ^= low
+            types, weak, double_weak, incompatible, is100, _tokens = self.masks[low.bit_length() - 1]
+            for counter, bits in zip(counts, (types, weak, double_weak)):
+                while bits:
+                    bit = bits & -bits
+                    counter[bit] += 1
+                    bits ^= bit
+            level100 += is100
+            blocked |= incompatible
+        saturated = [sum(bit for bit, n in counter.items() if n >= limit) for counter, limit in zip(counts, (2, 3, 1))]
+        bases: list[int] = []
+        cumulative: list[int] = []
+        total = 0
+        for index, (types, weak, double_weak, _incompatible, is100, tokens) in enumerate(self.masks):
+            if (blocked >> index & 1 or types & saturated[0] or weak & saturated[1] or double_weak & saturated[2]
+                    or (is100 and level100)):
+                continue
+            total += tokens
+            bases.append(index)
+            cumulative.append(total)
+        if len(self.cache) >= 1 << 12:    # about 3 KB per team; the revealed teams of recent roots are what repeat
+            self.cache.clear()
+        result = self.cache[present] = (tuple(bases), tuple(cumulative))
+        return result
 
 
 @lru_cache(maxsize=None)
@@ -2040,10 +2046,21 @@ def generator_team_rules(path: str | None = None) -> GeneratorTeamRules:
             if form in form_base:
                 raise ValueError(f"form {form} belongs to two bases")
             form_base[form] = index
-    names = {base["name"] for base in bases}
+    names = {base["name"]: index for index, base in enumerate(bases)}
     if any(other not in names for base in bases for other in base["incompatible"]):
         raise ValueError("incompatible pair names an unknown base")
-    return GeneratorTeamRules(bases, form_base, digest)
+    type_bit = {name: 1 << i for i, name in enumerate(payload["types"])}
+    incompatible = [0] * len(bases)
+    for index, base in enumerate(bases):
+        for other in base["incompatible"]:
+            incompatible[index] |= 1 << names[other]
+            incompatible[names[other]] |= 1 << index
+
+    def bits(values: Sequence[str]) -> int:
+        return sum(type_bit[t] for t in set(values))
+    masks = tuple((bits(base["types"]), bits(base["weak"]), bits(base["double_weak"]), incompatible[index],
+                   bool(base["level100"]), base["tokens"]) for index, base in enumerate(bases))
+    return GeneratorTeamRules(bases, form_base, digest, masks)
 
 
 _DRAWABLE_FORMS: dict[tuple[int, int, str], tuple[Any, Any, tuple]] = {}
@@ -2090,7 +2107,7 @@ def _sample_capped_hidden_backline(
     never drawn. A required species is placed first, at a uniform position (rng.randrange(count)), when the rules admit
     it given the revealed team (else None: no world of this root holds it), and the others are drawn given it. None when
     the rules admit no base for a slot."""
-    state = rules.state(sorted(used_species))
+    present = rules.present(sorted(used_species))
     forms = _drawable_forms(set_source, weights, rules)
     target = None
     position = None
@@ -2098,9 +2115,9 @@ def _sample_capped_hidden_backline(
         key = _normalize_species_id(required_species)
         index = rules.form_base.get(key)
         entry = None if index is None else next((f for f in forms[index] if f[0] == key), None)
-        if count == 0 or entry is None or not state.admits(index):
+        if count == 0 or entry is None or index not in rules.admitted(present)[0]:
             return None
-        state.add(index)
+        present |= 1 << index
         target = entry
         position = rng.randrange(count)
     team: list[FixturePokemon] = []
@@ -2108,19 +2125,18 @@ def _sample_capped_hidden_backline(
         if i == position:
             _key, universe, row = target
         else:
-            admitted = [(index, rules.bases[index]["tokens"]) for index in range(len(rules.bases))
-                        if forms[index] and state.admits(index)]
-            total = sum(tokens for _, tokens in admitted)
-            if not total:
+            bases, cumulative = rules.admitted(present)
+            if not all(forms[index] for index in bases):   # a base without a drawable form is never drawn
+                running, kept = 0, []
+                for index in bases:
+                    if forms[index]:
+                        running += rules.masks[index][5]
+                        kept.append((index, running))
+                bases, cumulative = tuple(index for index, _ in kept), tuple(total for _, total in kept)
+            if not bases:
                 return None
-            goal = rng.random() * total
-            running, chosen = 0, admitted[-1][0]
-            for index, tokens in admitted:
-                running += tokens
-                if goal < running:
-                    chosen = index
-                    break
-            state.add(chosen)
+            chosen = bases[bisect_right(cumulative, rng.random() * cumulative[-1])]
+            present |= 1 << chosen
             options = forms[chosen]
             _key, universe, row = options[rng.randrange(len(options))] if len(options) > 1 else options[0]
         variant = _weighted_variant(universe, row, rng)
