@@ -1,5 +1,7 @@
 """Small synthetic archive-contract tests; no runtime or model dependency."""
+import io
 import json
+from unittest import mock
 from pathlib import Path
 import tempfile
 import unittest
@@ -16,8 +18,9 @@ class JournalArchiveTests(unittest.TestCase):
                      "opponent_moves": [
                          {"round": 0, "seat": "p2", "choice": "move tackle", "action": 0,
                           "request_sha256": "123456789abc"},
-                         {"round": 2, "seat": "p2", "choice": "switch 2", "action": 4}],
-                     "opponent_moves_recorded": 2}
+                         {"round": 2, "seat": "p2", "choice": "switch 2", "action": 4,
+                          "request_sha256": "abcdef123456"}],
+                     "opponent_moves_recorded": 2, "winner": "fixture", "capped": False}
         game_path = root / "game.json"
         game_path.write_text(json.dumps(self.game))
         telemetry = root / "actions.jsonl"
@@ -32,7 +35,7 @@ class JournalArchiveTests(unittest.TestCase):
                     "decision_count": 2, "own_decision_count": 2,
                     "telemetry_path": str(telemetry), "telemetry_sha256": archive.file_sha256(telemetry),
                     "base_config": config, "base_config_sha256": archive.canonical_sha256(config),
-                    "replay_refs": []}
+                    "replay_refs": [], "status": "COMPLETE"}
 
     def test_exact_addresses_and_pre_action_round(self):
         decisions = list(archive.iter_decisions(self.row))
@@ -46,6 +49,48 @@ class JournalArchiveTests(unittest.TestCase):
         bundle = archive.load_replay_bundle(self.row)
         self.assertEqual(bundle['fidelity'], 'unverified_requires_full_replay')
         self.assertEqual([x['action'] for x in bundle['own_actions']], [1, 2])
+
+    def test_complete_bundle_contract(self):
+        bundle = archive.load_replay_bundle(self.row)
+        self.assertEqual(set(bundle), {'manifest', 'game', 'base_config', 'opponent_moves',
+                                      'own_actions', 'evidence', 'fidelity'})
+        for key in ['manifest', 'game', 'base_config', 'evidence']:
+            self.assertIsInstance(bundle[key], dict)
+        self.assertEqual([e['round'] for e in bundle['opponent_moves']], [0, 2])
+        self.assertEqual([e['decision_index'] for e in bundle['own_actions']], [0, 1])
+        for entry in bundle['opponent_moves']:
+            self.assertIs(entry['eligible'], True)
+            self.assertEqual(entry['label_provenance'], 'captured_submission')
+            self.assertIn('reason', entry)
+        self.assertEqual(bundle['evidence']['terminal'], 'legacy_winner_requires_replay')
+
+    def _save_game(self):
+        path = Path(self.row['journal_path'])
+        path.write_text(json.dumps(self.game))
+        self.row['journal_file_sha256'] = archive.file_sha256(path)
+
+    def test_fillers_are_replay_only_and_keep_original_addresses(self):
+        self.game['opponent_moves'][0].update(tag='fill', reason='slp')
+        self.game['opponent_moves'][1].update(tag='chosen', reason='replacement')
+        self._save_game()
+        bundle = archive.load_replay_bundle(self.row)
+        self.assertFalse(bundle['opponent_moves'][0]['eligible'])
+        self.assertEqual(bundle['opponent_moves'][0]['label_provenance'], 'replay_filler')
+        labels = list(archive.iter_decisions(self.row))
+        self.assertEqual(len(labels), 1)
+        self.assertEqual(labels[0]['json_pointer'], '/opponent_moves/1')
+        self.assertEqual(labels[0]['tag'], 'chosen')
+        self.assertEqual(labels[0]['reason'], 'replacement')
+        self.assertEqual(labels[0]['state_ref']['before_round'], 2)
+
+    def test_unknown_provenance_refused(self):
+        for change in [{'tag': 'guess'}, {'tag': None}, {'tag': 'chosen'},
+                       {'request_sha256': None}, {'tag': 'fill', 'reason': ''}]:
+            with self.subTest(change=change):
+                game = json.loads(json.dumps(self.game))
+                game['opponent_moves'][0].update(change)
+                with self.assertRaisesRegex(archive.ArchiveError, 'provenance'):
+                    archive.validate_journal(game, 'p2')
 
     def test_embedded_legacy_game(self):
         path = Path(self.row['journal_path'])
@@ -99,6 +144,98 @@ class JournalArchiveTests(unittest.TestCase):
                 self.row['telemetry_sha256'] = archive.file_sha256(path)
                 with self.assertRaisesRegex(archive.ArchiveError, 'trapped correction'):
                     archive.load_own_actions(self.row)
+
+    def test_malformed_correction_never_keeps_rejected_switch(self):
+        path = Path(self.row['telemetry_path'])
+        first = {'owner': 'p1', 'decision_index': 0, 'played_action_index': 5}
+        last = {'owner': 'p1', 'decision_index': 1, 'played_action_index': 1}
+        for action in [None, '2', False, 'missing']:
+            retry = {'schema': 'v2f.trapped-switch.v1', 'decision_index': 0}
+            if action != 'missing':retry['played_action_index'] = action
+            path.write_text('\n'.join(json.dumps(x) for x in [first, retry, last])+'\n')
+            self.row['telemetry_sha256'] = archive.file_sha256(path)
+            with self.assertRaisesRegex(archive.ArchiveError, 'trapped correction'):
+                archive.load_own_actions(self.row)
+
+    def test_source_counts_seats_and_completion_are_checked(self):
+        for change in [{'pokezero_decisions': 1}, {'pokezero_decision_players': ['p2', 'p2']},
+                       {'capped': True}, {'error': 'crash'}, {'status': 'TIMEOUT'},
+                       {'winner': None}, {'terminal_witness': {'status': 'UNKNOWN'}}]:
+            with self.subTest(change=change):
+                original = dict(self.game)
+                self.game.update(change); self._save_game()
+                with self.assertRaises(archive.ArchiveError):archive.load_replay_bundle(self.row)
+                self.game = original
+        self._save_game()
+        with self.assertRaisesRegex(archive.ArchiveError, 'complementary'):
+            archive.load_replay_bundle(dict(self.row, own_seat='p2'))
+
+    def test_outer_legacy_failure_is_not_discarded(self):
+        path = Path(self.row['journal_path'])
+        path.write_text(json.dumps({'source_game': self.game, 'status': 'CRASHED'}))
+        self.row.update(game_pointer='/source_game', journal_file_sha256=archive.file_sha256(path))
+        with self.assertRaisesRegex(archive.ArchiveError, 'completion'):
+            archive.load_replay_bundle(self.row)
+
+    def test_journal_parses_the_single_hashed_snapshot(self):
+        data = Path(self.row['journal_path']).read_bytes()
+        with mock.patch.object(Path, 'open', return_value=io.BytesIO(data)) as opened:
+            self.assertEqual(archive.game_document(self.row)['seed'], 102)
+            self.assertEqual(opened.call_count, 1)
+        changed = data.replace(b'tackle', b'splash')
+        with mock.patch.object(Path, 'open', return_value=io.BytesIO(changed)):
+            with self.assertRaisesRegex(archive.ArchiveError, 'changed'):
+                archive.game_document(self.row)
+
+    def test_telemetry_uses_one_verified_open(self):
+        data = Path(self.row['telemetry_path']).read_bytes()
+        with mock.patch.object(Path, 'open', return_value=io.BytesIO(data)) as opened:
+            archive.load_own_actions(self.row)
+            self.assertEqual(opened.call_count, 1)
+
+    def test_manifest_snapshot_does_not_change_between_yields(self):
+        path = Path(self.tmp.name) / 'manifest.jsonl'
+        other = dict(self.row, game_id='fixture:1', battle_seed=103, fp_seed=203,
+                     split='validation', journal_file_sha256='f'*64)
+        path.write_text(json.dumps(self.row)+'\n'+json.dumps(other)+'\n')
+        iterator = archive.load_manifest(path)
+        self.assertEqual(next(iterator)['split'], 'train')
+        other['battle_seed'] = self.row['battle_seed']
+        path.write_text(json.dumps(self.row)+'\n'+json.dumps(other)+'\n')
+        self.assertEqual(next(iterator)['battle_seed'], 103)
+        with self.assertRaises(StopIteration):next(iterator)
+
+    def test_manifest_identity_content_and_pinning(self):
+        path = Path(self.tmp.name) / 'manifest.jsonl'
+        for other, cause in [(dict(self.row), 'duplicate game'),
+                             (dict(self.row, game_id='fixture:1'), 'duplicate eligible')]:
+            path.write_text(json.dumps(self.row)+'\n'+json.dumps(other)+'\n')
+            with self.assertRaisesRegex(archive.ArchiveError, cause):list(archive.load_manifest(path))
+        path.write_text(json.dumps(self.row)+'\n')
+        with self.assertRaisesRegex(archive.ArchiveError, 'changed'):
+            list(archive.load_manifest(path, expected_sha256='0'*64))
+        path.write_text(json.dumps({'schema': archive.SCHEMA, 'split': 'train'})+'\n')
+        with self.assertRaisesRegex(archive.ArchiveError, 'identity'):list(archive.load_manifest(path))
+
+    def test_bounded_invalid_inputs_have_error_codes(self):
+        path = Path(self.row['journal_path'])
+        for blob in [b'[]', b'{', b'\xff', b'{"opponent_moves": [null]}']:
+            path.write_bytes(blob)
+            with self.assertRaises(archive.ArchiveError) as caught:
+                game = archive.read_json(path)
+                archive.validate_journal(game, 'p2')
+            self.assertIsInstance(caught.exception.code, str)
+        path.write_bytes(b'{} ')
+        with mock.patch.object(archive, 'MAX_DOCUMENT_BYTES', 2):
+            with self.assertRaisesRegex(archive.ArchiveError, 'size limit'):archive.read_json(path)
+        path.write_text(json.dumps(self.row)+'\n')
+        with mock.patch.object(archive, 'MAX_LINE_BYTES', 2):
+            with self.assertRaisesRegex(archive.ArchiveError, 'size limit'):list(archive.load_manifest(path))
+
+    def test_team_preview_is_unsupported(self):
+        self.game['opponent_moves'][0]['choice'] = 'team 123456'
+        with self.assertRaisesRegex(archive.ArchiveError, 'unsupported'):
+            archive.validate_journal(self.game, 'p2')
 
     def test_changed_replay_reference_refused(self):
         self.row['replay_refs'] = [{'path': self.row['telemetry_path'], 'sha256': '0'*64, 'role': 'fixture'}]
