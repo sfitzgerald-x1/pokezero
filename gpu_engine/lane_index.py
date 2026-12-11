@@ -23,6 +23,8 @@ from jax._src import dtypes
 from jax._src.lax import lax as lax_internal
 from jax._src.numpy.util import promote_dtypes
 
+from . import trace_memo
+
 LIMIT = 64
 
 
@@ -44,6 +46,7 @@ def _expand(mask, rank):
     return mask.reshape(mask.shape + (1,) * (rank - mask.ndim))
 
 
+@trace_memo.memoize
 def take(x, rows, *indices):
     """x[rows, *indices] (indices: scalars or [B] integer arrays)."""
     x = j.asarray(x);b, sizes = _check(x, rows, indices)
@@ -80,6 +83,7 @@ def _store(x, b, sizes, indices, y, *, lifted):
     return lax_internal._convert_element_type(out, dtype, weak)
 
 
+@trace_memo.memoize
 def put(x, rows, indices, y):
     """x.at[rows, *indices].set(y)."""
     x = j.asarray(x);indices = tuple(indices);b, sizes = _check(x, rows, indices)
@@ -91,6 +95,7 @@ def put(x, rows, indices, y):
     return _store(x, b, sizes, indices, y, lifted=False)
 
 
+@trace_memo.memoize
 def update(x, rows, indices, fn, *lanes):
     """x.at[rows, *indices].set(fn(x[rows, *indices], *lanes)), without the read.
 
