@@ -66,7 +66,7 @@ jobs:
           memory_dir="$RUNNER_TEMP/depthn-memory/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           mkdir -p "$memory_dir"
           echo "memory_report_dir=$memory_dir" >> "$GITHUB_OUTPUT"
-          tests=()
+          tests=(tests.test_depth2_law_lane_precheck)
           for file in tests/test_depthn_*.py; do
             # Historical carry-citation audit, retained for manual reproduction.
             [[ "$file" == tests/test_depthn_carry_audit.py ]] && continue
