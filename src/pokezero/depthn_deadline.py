@@ -182,12 +182,15 @@ class TelemetryWriter:
         self.error = None
         self.dropped = 0
         self.closed = False
+        self.stopping = threading.Event()
         def work():
             while True:
-                blob = self.pending.get()
                 try:
-                    if blob is None:
-                        return
+                    blob = self.pending.get(timeout=.05)
+                except queue.Empty:
+                    if self.stopping.is_set():return
+                    continue
+                try:
                     write(blob)
                 except BaseException as error:
                     self.error = error
@@ -197,17 +200,20 @@ class TelemetryWriter:
         self.thread.start()
 
     def submit(self, blob):
+        if self.closed:
+            self.dropped += 1
+            return
         try:
             self.pending.put_nowait(blob)
         except queue.Full:
             self.dropped += 1
 
+    def status(self):
+        return dict(complete=self.closed and not self.thread.is_alive() and self.error is None and not self.dropped,
+                    dropped=self.dropped,error=None if self.error is None else type(self.error).__name__)
+
     def close(self, timeout=1.):
-        if not self.closed:
-            try:
-                self.pending.put_nowait(None)
-            except queue.Full:
-                return False
-            self.closed = True
+        self.closed = True
+        self.stopping.set()
         self.thread.join(timeout)
         return not self.thread.is_alive() and self.error is None and not self.dropped

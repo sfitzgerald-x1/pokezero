@@ -801,7 +801,9 @@ class LiveProtocolActor:
         self._decision_observation, self._decision_snapshot = None, None
         telemetry = [provider.telemetry_complete for provider in (self._backend,self._policy)
                      if hasattr(provider,'telemetry_complete')]
-        return dict(**({'telemetry_complete': all(telemetry)} if telemetry else {}),
+        telemetry_status = [provider.telemetry_status for provider in (self._backend,self._policy)
+                            if hasattr(provider,'telemetry_status')]
+        return dict(**({'telemetry_complete': all(telemetry),'telemetry_status':telemetry_status} if telemetry else {}),
             status='FAILED_CLOSED' if was_poisoned else 'TERMINAL_UNQUALIFIED' if self._terminal else 'ABORTED_UNQUALIFIED',
             battle_id=self.battle_id,owner=self.owner,generation=self.generation,
             terminal_seen=self._terminal,

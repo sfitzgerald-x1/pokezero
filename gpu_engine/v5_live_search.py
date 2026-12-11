@@ -78,6 +78,7 @@ class SearchBackend(v5._Backend):
 
     def close(self):
         self.telemetry_complete = self._telemetry_writer.close()
+        self.telemetry_status = self._telemetry_writer.status()
         super().close()
 
     def encode(self, snapshot):

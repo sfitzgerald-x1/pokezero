@@ -98,7 +98,7 @@ class V5LiveSearchTests(unittest.TestCase):
             raw=self.actor(self.base.factory,battle='warm-timed',stream=61)
             expected=raw.decide(raw.snapshot_boundary(),rng=random.Random(13)).action_index
             raw.close_game()
-            client=live_actor.Client('127.0.0.1',1,rung='DN2W32',ladder_timer=True)
+            client=live_actor.Client.for_ladder('127.0.0.1',1,rung='DN2W32')
             def blocked(*args,**kwargs):
                 entered.set();release.wait(5.)
                 raise ConnectionResetError()

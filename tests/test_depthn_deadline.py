@@ -140,9 +140,10 @@ class CutoverTests(unittest.TestCase):
         release=threading.Event();started=threading.Event()
         def write(blob):started.set();release.wait(2.)
         writer=TelemetryWriter(write,capacity=1);writer.submit(b'one');self.assertTrue(started.wait(1.))
-        writer.submit(b'two');self.assertFalse(writer.close(timeout=.01));self.assertFalse(writer.closed)
+        writer.submit(b'two');self.assertFalse(writer.close(timeout=.01));self.assertTrue(writer.closed)
         release.set();writer.pending.join()
-        self.assertTrue(writer.close());self.assertTrue(writer.closed)
+        self.assertTrue(writer.close());self.assertTrue(writer.status()['complete'])
+        self.assertFalse(writer.thread.is_alive())
 
     def test_success_error_and_expired_admission(self):
         runner = DeadlineSearch()
@@ -165,7 +166,7 @@ class CutoverTests(unittest.TestCase):
 class ActorTests(unittest.TestCase):
     def play(self, request, *, missing=False, block_write=False):
         calls = []
-        client = live.Client('127.0.0.1', 1, rung='DN2W8', ladder_timer=True)
+        client = live.Client.for_ladder('127.0.0.1', 1, rung='DN2W8')
         def invoke(snapshot, **kwargs):
             calls.append('search')
             self.assertIn('greedy', calls)
@@ -219,6 +220,16 @@ class ActorTests(unittest.TestCase):
         from pokezero.depthn_live_panel import decisions
         summary=decisions([row],deadline=150.,worlds=8)
         self.assertEqual(summary['fallback_by_cause']['timer_unavailable']['count'],1)
+
+    def test_panel_accepts_local_and_response_bearing_cutovers(self):
+        from pokezero.depthn_live_panel import decisions
+        _,row,_,_=self.play(lambda r:self.fail('search called'),missing=True)
+        for cause in ('server_error','hard_deadline'):
+            for search in (None,fixtures.refused(dict(request_id='f'*32,rung='DN2W8'),'server_error'),
+                           fixtures.complete(dict(request_id='f'*32,rung='DN2W8'))):
+                changed=dict(row,cause=cause,search=search)
+                summary=decisions([changed],deadline=150.,worlds=8)
+                self.assertEqual(summary['fallback_by_cause'][cause]['count'],1)
 
     def test_refusal_and_transport_error_keep_counted_raw(self):
         for answer,cause in ((lambda r:fixtures.refused(r,'constructor_refused'),'constructor_refused'),

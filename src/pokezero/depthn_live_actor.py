@@ -246,6 +246,20 @@ class Client:
         self.ladder_timer=ladder_timer
         self.deadline_search=DeadlineSearch()
 
+    @classmethod
+    def for_ladder(cls,host,port,*,rung,**options):
+        """Required-timer wiring for either owning actor integration.
+
+        A missing first private notice plays raw; it cannot select the legacy
+        untimed wait. The local bank policy, not the screen's three-second
+        budget, limits search. Caller-owned battle transport must stamp receipt.
+        """
+        if options.get('ladder_timer',True) is not True:
+            raise ValueError('ladder clients require owning timer evidence')
+        options['ladder_timer']=True
+        options.setdefault('deadline_seconds',60.)
+        return cls(host,port,rung=rung,**options)
+
     def budget(self,started):
         """Server budget from encode start, less elapsed and reserve. Retry defaults
         retain the r5b 3 s wire budget; offline callers may explicitly opt into another."""
@@ -534,7 +548,9 @@ def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha
                 try:fallback.close()
                 finally:
                     if searcher is not None:searcher.shutdown(wait=False)
-                    if writer is not None:self.telemetry_complete=writer.close()
+                    if writer is not None:
+                        self.telemetry_complete=writer.close()
+                        self.telemetry_status=writer.status()
         def select(observation,*,rng):
             entered=clock();snapshot=pending.pop('snapshot',None);started=pending.pop('started',None)
             if snapshot is None or started is None or observation.metadata.get('owner_prefix_sha256')!=snapshot.prefix_sha256:
