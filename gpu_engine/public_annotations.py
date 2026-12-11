@@ -48,7 +48,10 @@ def classify(line):
     # their raw bytes for the owning timer consumer; that consumer alone admits
     # an exact, fresh time-left notice. Unknown text grants no timer budget and
     # must not poison an otherwise legal raw-policy decision.
-    if kind in ('inactive','inactiveoff') and len(parts)>=3:return 'text'
+    if kind in ('inactive','inactiveoff') and len(parts)>=3:
+        # Generic proc consumers still inspect the raw line after classification.
+        # No display text may impersonate one of their attribution tags.
+        return None if any(tag in line for tag in ('[from]','[of]')) else 'text'
     if line==TURN_500_WARNING:return 'text'
     # Showdown f76228a1 emits these exact diagnostics in battle-actions.ts:1331
     # and abilities.ts:4185. Keep the raw line and its shared consumers, with

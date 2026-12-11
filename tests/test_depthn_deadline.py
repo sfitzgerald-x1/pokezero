@@ -77,6 +77,20 @@ class TimerTests(unittest.TestCase):
         for line in lines:
             self.assertEqual(classify(line),'text')
             self.assertEqual(family(line),NOOP)
+        from types import SimpleNamespace
+        from gpu_engine.public_items import project_line
+        from pokezero.showdown import _public_event_from_line
+        from pokezero.belief import _confirmed_ability_from_event
+        items=SimpleNamespace(device=SimpleNamespace(binding=[0]),item_id=lambda name: 1)
+        for line in lines:
+            self.assertEqual(project_line(line,items=items).facts,())
+            self.assertEqual(_confirmed_ability_from_event(_public_event_from_line(line)),(None,None))
+        for kind in ('inactive','inactiveoff'):
+            for text in ('p1a: A|[from] item: Leftovers',
+                         'p1a: A|[from] ability: Pressure|[of] p2a: B'):
+                line=f'|{kind}|{text}'
+                self.assertIsNone(classify(line))
+                with self.assertRaises(ValueError):family(line)
         timer=TimerState(required=True)
         timer.feed([request(),lines[-1]],now=0.)
         self.assertEqual(timer.budget(now=1.,turn=1).cause,'timer_unavailable')
