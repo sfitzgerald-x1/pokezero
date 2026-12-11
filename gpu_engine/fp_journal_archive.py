@@ -28,7 +28,7 @@ MAX_ACTIONS = 100_000
 # Stable machine-readable rejection taxonomy. Inventory code counts these codes;
 # human-readable exception text is not a field or path parsing interface.
 ERROR_CODES = frozenset({
-    "io_error", "digest_mismatch", "invalid_json", "expected_object",
+    "io_error", "invalid_input_path", "digest_mismatch", "invalid_json", "duplicate_json_key", "expected_object",
     "document_size_limit_exceeded", "missing_game_address", "unsupported_game_pointer",
     "missing_source_game", "unknown_label_provenance", "conflicting_label_provenance",
     "invalid_rebuild_declaration", "invalid_journal_seat", "missing_journal",
@@ -60,7 +60,14 @@ class ArchiveError(ValueError):
         super().__init__(message)
 
 
+def _path(path: str | Path) -> Path:
+    if not isinstance(path, (str, Path)) or not str(path) or "\x00" in str(path):
+        raise ArchiveError("invalid input path")
+    return Path(path)
+
+
 def file_sha256(path: str | Path) -> str:
+    path = _path(path)
     digest = hashlib.sha256()
     try:
         with Path(path).open("rb") as stream:
@@ -78,8 +85,9 @@ def canonical_sha256(value: object) -> str:
 
 def _bytes(path: str | Path, expected: str | None = None,
            *, changed: str = "input changed") -> bytes:
+    path = _path(path)
     try:
-        with Path(path).open("rb") as stream:
+        with path.open("rb") as stream:
             blob = stream.read(MAX_DOCUMENT_BYTES + 1)
     except OSError as error:
         raise ArchiveError("unreadable input", code="io_error") from error
@@ -90,9 +98,20 @@ def _bytes(path: str | Path, expected: str | None = None,
     return blob
 
 
+def _unique_object(pairs: list[tuple[str, object]]) -> dict:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ArchiveError("duplicate JSON key")
+        result[key] = value
+    return result
+
+
 def _object(blob: bytes) -> dict:
     try:
-        value = json.loads(blob.decode("utf-8"))
+        value = json.loads(blob.decode("utf-8"), object_pairs_hook=_unique_object)
+    except ArchiveError:
+        raise
     except (UnicodeError, ValueError, RecursionError) as error:
         raise ArchiveError("malformed JSON object", code="invalid_json") from error
     if not isinstance(value, dict):
@@ -106,6 +125,8 @@ def read_json(path: str | Path, *, expected: str | None = None) -> dict:
 
 
 def _game(row: dict, verify: bool) -> tuple[dict, dict]:
+    if not isinstance(row, dict):
+        raise ArchiveError("expected object")
     try:
         blob = _bytes(row["journal_path"], row["journal_file_sha256"] if verify else None,
                       changed="journal file changed")
@@ -136,6 +157,8 @@ def _provenance(entry: dict) -> dict:
     else:
         if not isinstance(tag, str) or tag not in {"chosen", "fill"} or not isinstance(entry.get("reason"), str) or not entry["reason"]:
             raise ArchiveError("unknown label provenance")
+        if tag == "chosen" and entry["reason"] not in {"move", "cant_named", "switch", "replacement"}:
+            raise ArchiveError("conflicting label provenance")
         provenance = {"tag": tag, "reason": entry["reason"], "eligible": tag == "chosen",
                       "label_provenance": "reconstructed_public_choice" if tag == "chosen" else "replay_filler"}
     for field in ("label_provenance", "eligible", "reason"):
@@ -218,6 +241,8 @@ def split_for_game(battle_seed: int, fp_seed: int, *, battle_base: int,
 
 
 def _row_contract(row: dict) -> None:
+    if not isinstance(row, dict):
+        raise ArchiveError("expected object")
     if row.get("schema") != SCHEMA:
         raise ArchiveError("unsupported manifest schema")
     if not isinstance(row.get("split"), str) or row["split"] not in {"train", "validation", "excluded"}:
@@ -225,6 +250,17 @@ def _row_contract(row: dict) -> None:
     for key in ("game_id", "journal_path", "journal_file_sha256"):
         if not isinstance(row.get(key), str) or not row[key]:
             raise ArchiveError("missing manifest identity")
+    _path(row["journal_path"])
+    if row.get("telemetry_path") is not None:
+        _path(row["telemetry_path"])
+    refs = row.get("replay_refs", [])
+    if not isinstance(refs, list):
+        raise ArchiveError("malformed replay reference")
+    for ref in refs:
+        if not isinstance(ref, dict) or any(not isinstance(ref.get(k), str) or not ref[k]
+                                            for k in ("path", "sha256", "role")):
+            raise ArchiveError("malformed replay reference")
+        _path(ref["path"])
     if not isinstance(row.get("game_pointer"), str) or row["game_pointer"] not in {"", "/source_game"}:
         raise ArchiveError("unsupported game pointer")
     if type(row.get("decision_count")) is not int or not 0 < row["decision_count"] <= MAX_ACTIONS:
@@ -249,6 +285,7 @@ def load_manifest(path: str | Path, *, split: str | None = None,
     Identical eligible journal contents or trajectory digests are refused, as are
     repeated game IDs (even excluded IDs). Producers must deduplicate explicitly.
     """
+    path = _path(path)
     by_battle, by_fp, identities, contents, trajectories = {}, {}, set(), set(), set()
     digest, size, count = hashlib.sha256(), 0, 0
     try:
@@ -302,17 +339,18 @@ def load_manifest(path: str | Path, *, split: str | None = None,
 
 def load_own_actions(row: dict, *, verify: bool = True) -> list[dict]:
     """Return recorded actions only, joining literal own-seat correction records."""
+    _row_contract(row)
     path = row.get("telemetry_path")
-    if not path or not row.get("telemetry_sha256"):
+    if not path or not isinstance(row.get("telemetry_sha256"), str) or not row["telemetry_sha256"]:
         raise ArchiveError("missing own actions")
     blob = _bytes(path, row["telemetry_sha256"] if verify else None,
                   changed="telemetry file changed")
     records = []
     for line_number, line in enumerate(blob.splitlines(), 1):
-        if not line.strip():
-            continue
         if len(line) > MAX_LINE_BYTES:
             raise ArchiveError("telemetry line limit exceeded")
+        if not line.strip():
+            continue
         entry = _object(line)
         correction = entry.get("schema") == "v2f.trapped-switch.v1"
         # Corrections must be recognized before ANY generic action/owner filter.
@@ -324,8 +362,8 @@ def load_own_actions(row: dict, *, verify: bool = True) -> list[dict]:
                     or records[-1]["decision_index"] != index
                     or records[-1].get("trapped_retry")
                     or not 4 <= records[-1]["action"] < 9 or not 0 <= action < 4
-                    or entry.get("attempted_action_index", records[-1]["action"])
-                    not in (None, records[-1]["action"])):
+                    or type(entry.get("attempted_action_index", records[-1]["action"])) is not int
+                    or entry.get("attempted_action_index", records[-1]["action"]) != records[-1]["action"]):
                 raise ArchiveError("invalid trapped correction join")
             record = records[-1]
             record.update(attempted_action_index=record["action"], action=action,
@@ -333,7 +371,7 @@ def load_own_actions(row: dict, *, verify: bool = True) -> list[dict]:
             continue
         if entry.get("owner", row["own_seat"]) != row["own_seat"]:
             continue
-        if type(entry.get("played_action_index")) is not int:
+        if type(entry.get("played_action_index")) is not int or type(entry.get("decision_index")) is not int:
             raise ArchiveError("invalid own action")
         records.append({"decision_index": entry.get("decision_index"),
                         "action": entry["played_action_index"], "turn": entry.get("turn"),
@@ -396,6 +434,8 @@ def load_replay_bundle(row: dict) -> dict:
     classifications), fidelity (always 'unverified_requires_full_replay').
     Each opponent entry includes eligible: bool, label_provenance: str, tag: str,
     reason: str|None. Only eligible=True may supervise; fill remains replay-only.
+    Eligible entries include captured submissions AND reconstructed public choices.
+    Capture-only consumers must ALSO require label_provenance == 'captured_submission'.
     Missing legacy evidence is classified, never claimed to have been verified.
     Consumers must replay the entire game and verify legal actions, requests,
     actor inputs, source versions and terminal outcome before accepting labels.
@@ -413,8 +453,6 @@ def load_replay_bundle(row: dict) -> dict:
     if not isinstance(config, dict) or canonical_sha256(config) != row.get("base_config_sha256"):
         raise ArchiveError("missing or changed replay configuration")
     for ref in row.get("replay_refs", []):
-        if not isinstance(ref, dict) or not all(ref.get(k) for k in ("path", "sha256", "role")):
-            raise ArchiveError("malformed replay reference")
         if file_sha256(ref["path"]) != ref["sha256"]:
             raise ArchiveError("replay input changed", code="digest_mismatch")
     return {"manifest": row, "game": game, "base_config": config,
@@ -426,7 +464,9 @@ def iter_decisions(row: dict) -> Iterator[dict]:
     """Yield ONLY eligible labels; source pointers still address original ordinals.
 
     The consumer loads the replay bundle once per game. Reconstruction fillers
-    remain in that bundle, never here. A before_round reference does not itself
+    remain in that bundle, never here. Eligible includes captured submissions AND
+    reconstructed public choices; capture-only consumers must ALSO require
+    label_provenance == 'captured_submission'. A before_round reference does not itself
     prove replay fidelity and is never a network observation.
     """
     _row_contract(row)

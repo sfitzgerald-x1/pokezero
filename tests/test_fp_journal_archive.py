@@ -298,6 +298,117 @@ class JournalArchiveTests(unittest.TestCase):
         with mock.patch.object(archive, 'MAX_LINE_BYTES', 2):
             with self.assertRaisesRegex(archive.ArchiveError, 'size limit'):list(archive.load_manifest(path))
 
+    def test_chosen_reason_must_be_public_choice(self):
+        for reason in ['no_public_action', 'fainted_before_moving', 'dragged', 'slp', 'invented']:
+            self.game['opponent_moves'][0].update(tag='chosen', reason=reason); self._save_game()
+            for consume in [archive.load_replay_bundle, lambda r: list(archive.iter_decisions(r))]:
+                with self.subTest(reason=reason, consume=consume):
+                    with self.assertRaises(archive.ArchiveError) as caught:consume(self.row)
+                    self.assertEqual(caught.exception.code, 'conflicting_label_provenance')
+        for reason in ['move', 'cant_named', 'switch', 'replacement']:
+            self.game['opponent_moves'][0]['reason'] = reason; self._save_game()
+            self.assertEqual(archive.load_replay_bundle(self.row)['opponent_moves'][0]['label_provenance'],
+                             'reconstructed_public_choice')
+            self.assertEqual(len(list(archive.iter_decisions(self.row))), 2)
+
+    def test_duplicate_json_keys_rejected_in_both_journal_apis(self):
+        path = Path(self.row['journal_path'])
+        original = path.read_text()
+        for replacement in ['"eligible":false,"eligible":true,"round":0',
+                            '"label_provenance":"replay_filler","label_provenance":"captured_submission","round":0',
+                            '"nested":{"key":1,"key":2},"round":0']:
+            path.write_text(original.replace('"round": 0', replacement))
+            self.row['journal_file_sha256'] = archive.file_sha256(path)
+            for consume in [archive.load_replay_bundle, lambda r: list(archive.iter_decisions(r))]:
+                with self.subTest(replacement=replacement, consume=consume):
+                    with self.assertRaises(archive.ArchiveError) as caught:consume(self.row)
+                    self.assertEqual(caught.exception.code, 'duplicate_json_key')
+
+    def test_duplicate_json_keys_rejected_in_manifest_and_telemetry(self):
+        path = Path(self.tmp.name)/'manifest.jsonl'
+        for value in [json.dumps(self.row)[:-1]+',"split":"validation"}',
+                      json.dumps(self.row)[:-1]+',"nested":{"key":1,"key":2}}']:
+            path.write_text(value+'\n')
+            with self.assertRaises(archive.ArchiveError) as caught:list(archive.load_manifest(path))
+            self.assertEqual(caught.exception.code, 'duplicate_json_key')
+        path = Path(self.row['telemetry_path'])
+        first, second = path.read_text().splitlines()
+        for suffix in [',"played_action_index":4}', ',"nested":{"key":1,"key":2}}']:
+            path.write_text(first[:-1]+suffix+'\n'+second+'\n')
+            self.row['telemetry_sha256'] = archive.file_sha256(path)
+            for consume in [archive.load_own_actions, archive.load_replay_bundle]:
+                with self.assertRaises(archive.ArchiveError) as caught:consume(self.row)
+                self.assertEqual(caught.exception.code, 'duplicate_json_key')
+
+    def test_invalid_row_and_reference_shapes_have_registered_codes(self):
+        cases = [(None, 'expected_object'), ([], 'expected_object'), (0, 'expected_object')]
+        for change, code in [({'replay_refs': None}, 'malformed_replay_reference'),
+                             ({'replay_refs': {}}, 'malformed_replay_reference'),
+                             ({'replay_refs': [None]}, 'malformed_replay_reference'),
+                             ({'replay_refs': [{'path': 3, 'sha256': 'x', 'role': 'fixture'}]}, 'malformed_replay_reference'),
+                             ({'replay_refs': [{'path': 'bad\x00path', 'sha256': 'x', 'role': 'fixture'}]}, 'invalid_input_path'),
+                             ({'telemetry_path': 3}, 'invalid_input_path'),
+                             ({'telemetry_path': []}, 'invalid_input_path'),
+                             ({'telemetry_path': 'bad\x00path'}, 'invalid_input_path'),
+                             ({'journal_path': 'bad\x00path'}, 'invalid_input_path')]:
+            cases.append((dict(self.row, **change), code))
+        for row, code in cases:
+            for consume in [archive.load_replay_bundle, lambda r: list(archive.iter_decisions(r)), archive.load_own_actions]:
+                with self.subTest(row=row, consume=consume):
+                    with self.assertRaises(archive.ArchiveError) as caught:consume(row)
+                    self.assertEqual(caught.exception.code, code)
+        for path in [None, 3, [], 'bad\x00path']:
+            for consume in [archive.read_json, archive.file_sha256, lambda p: list(archive.load_manifest(p))]:
+                with self.assertRaises(archive.ArchiveError) as caught:consume(path)
+                self.assertEqual(caught.exception.code, 'invalid_input_path')
+
+    def test_manifest_total_bytes_and_rows_are_bounded(self):
+        path = Path(self.tmp.name)/'manifest.jsonl'
+        other = dict(self.row, game_id='fixture:1', journal_file_sha256='f'*64)
+        first = json.dumps(self.row)+'\n'
+        path.write_text(first+json.dumps(other)+'\n')
+        with mock.patch.object(archive, 'MAX_MANIFEST_BYTES', len(first.encode())+1):
+            with self.assertRaises(archive.ArchiveError) as caught:list(archive.load_manifest(path))
+            self.assertEqual(caught.exception.code, 'manifest_size_limit_exceeded')
+        with mock.patch.object(archive, 'MAX_MANIFEST_ROWS', 1):
+            with self.assertRaises(archive.ArchiveError) as caught:list(archive.load_manifest(path))
+            self.assertEqual(caught.exception.code, 'manifest_row_limit_exceeded')
+
+    def test_journal_and_telemetry_action_counts_are_bounded(self):
+        with mock.patch.object(archive, 'MAX_ACTIONS', 1):
+            with self.assertRaises(archive.ArchiveError) as caught:archive.validate_journal(self.game, 'p2')
+            self.assertEqual(caught.exception.code, 'action_count_limit_exceeded')
+            row = dict(self.row, decision_count=1, own_decision_count=1)
+            with self.assertRaises(archive.ArchiveError) as caught:archive.load_own_actions(row)
+            self.assertEqual(caught.exception.code, 'action_count_limit_exceeded')
+
+    def test_telemetry_line_bound_precedes_whitespace_filter(self):
+        path = Path(self.row['telemetry_path'])
+        for data in [' '*11+'\n', json.dumps({'owner': 'p2', 'extra': 'ignored'})+'\n']:
+            path.write_text(data); self.row['telemetry_sha256'] = archive.file_sha256(path)
+            with mock.patch.object(archive, 'MAX_LINE_BYTES', 10):
+                with self.assertRaises(archive.ArchiveError) as caught:archive.load_own_actions(self.row)
+                self.assertEqual(caught.exception.code, 'telemetry_line_limit_exceeded')
+
+    def test_telemetry_indices_require_exact_integers(self):
+        path = Path(self.row['telemetry_path'])
+        first = {'owner': 'p1', 'decision_index': 0, 'played_action_index': 5}
+        last = {'owner': 'p1', 'decision_index': 1, 'played_action_index': 1}
+        for value in [False, 0.0, '0', None]:
+            path.write_text(json.dumps(dict(first, decision_index=value))+'\n'+json.dumps(last)+'\n')
+            self.row['telemetry_sha256'] = archive.file_sha256(path)
+            with self.assertRaises(archive.ArchiveError) as caught:archive.load_own_actions(self.row)
+            self.assertEqual(caught.exception.code, 'invalid_own_action')
+        for field, value in [('attempted_action_index', 5.0), ('attempted_action_index', True),
+                             ('attempted_action_index', None), ('decision_index', False)]:
+            retry = {'schema': 'v2f.trapped-switch.v1', 'decision_index': 0,
+                     'played_action_index': 2, 'attempted_action_index': 5}
+            retry[field] = value
+            path.write_text('\n'.join(json.dumps(x) for x in [first, retry, last])+'\n')
+            self.row['telemetry_sha256'] = archive.file_sha256(path)
+            with self.assertRaises(archive.ArchiveError) as caught:archive.load_own_actions(self.row)
+            self.assertEqual(caught.exception.code, 'invalid_trapped_correction_join')
+
     def test_team_preview_is_unsupported(self):
         self.game['opponent_moves'][0]['choice'] = 'team 123456'
         with self.assertRaisesRegex(archive.ArchiveError, 'unsupported'):
