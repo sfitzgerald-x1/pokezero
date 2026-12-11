@@ -127,17 +127,18 @@ class Plumbing(unittest.TestCase):
             for prior in pw.WORLD_PRIORS:
                 if prior == 'legacy' and law is not None:
                     continue
+                cat = catalog(law)
                 with patch.object(pw, '_generator_weights', return_value=self.WEIGHTS) as weights:
-                    pc.ProtocolConstructor(catalog=catalog(law), source=NS(binding_sha256='bound', original='source'),
-                        metadata={}, owning_config=None, count=8, functions=NS(catalog=catalog(law)), seed=17,
-                        world_prior=prior)
+                    pc.ProtocolConstructor(catalog=cat, source=NS(binding_sha256='bound', original='source'),
+                        metadata={}, owning_config=None, count=8, functions=NS(catalog=cat), seed=17, world_prior=prior)
                 with self.subTest(law=law, prior=prior):
                     drawn = prior == 'law3' or (prior == 'model' and law == 3)
                     self.assertEqual(weights.call_args_list, [unittest.mock.call('source')] if drawn else [])
         with patch.object(pw, '_generator_weights', side_effect=ValueError('K1 prior binding mismatch')):
+            cat = catalog(3)
             with self.assertRaisesRegex(ValueError, 'K1 prior'):
-                pc.ProtocolConstructor(catalog=catalog(3), source=NS(binding_sha256='bound', original='source'),
-                    metadata={}, owning_config=None, count=8, functions=NS(catalog=catalog(3)), seed=17, world_prior='model')
+                pc.ProtocolConstructor(catalog=cat, source=NS(binding_sha256='bound', original='source'),
+                    metadata={}, owning_config=None, count=8, functions=NS(catalog=cat), seed=17, world_prior='model')
 
     def test_the_server_header_records_a_prior_only_when_it_draws_other_worlds(self):
         from scripts import depthn_live_server as S
