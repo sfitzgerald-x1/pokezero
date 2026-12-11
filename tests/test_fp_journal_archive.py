@@ -83,6 +83,11 @@ class JournalArchiveTests(unittest.TestCase):
         self.assertEqual(labels[0]['reason'], 'replacement')
         self.assertEqual(labels[0]['state_ref']['before_round'], 2)
 
+    def test_excluded_games_cannot_yield_labels(self):
+        row = dict(self.row, split='excluded')
+        self.assertEqual(list(archive.iter_decisions(row)), [])
+        self.assertFalse(any(entry['eligible'] for entry in archive.load_replay_bundle(row)['opponent_moves']))
+
     def test_unknown_provenance_refused(self):
         for change in [{'tag': 'guess'}, {'tag': None}, {'tag': 'chosen'},
                        {'request_sha256': None}, {'tag': 'fill', 'reason': ''}]:

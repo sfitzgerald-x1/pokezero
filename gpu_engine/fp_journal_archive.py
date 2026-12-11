@@ -302,6 +302,8 @@ def _game_contract(row: dict, game: dict, outer: dict) -> dict:
         raise ArchiveError("seats are not complementary")
     if type(row.get("own_decision_count")) is not int or not 0 <= row["own_decision_count"] <= MAX_ACTIONS:
         raise ArchiveError("invalid own decision count")
+    if outer.get("journal_rebuild") and any(not isinstance(entry, dict) or entry.get("tag") not in ["chosen", "fill"] for entry in (game.get("opponent_moves") or [])):
+        raise ArchiveError("unknown label provenance")
     if game.get("seed") != row.get("battle_seed"):
         raise ArchiveError("manifest/game mismatch")
     if type(game.get("pokezero_decisions")) is not int or game["pokezero_decisions"] != row.get("own_decision_count"):
@@ -352,6 +354,8 @@ def load_replay_bundle(row: dict) -> dict:
     entries = validate_journal(game, row["fp_seat"])
     if len(entries) != row["decision_count"]:
         raise ArchiveError("manifest/game mismatch")
+    if row["split"] == "excluded":
+        entries = [dict(entry, eligible=False) for entry in entries]
     own = load_own_actions(row)
     config = row.get("base_config")
     if not isinstance(config, dict) or canonical_sha256(config) != row.get("base_config_sha256"):
@@ -373,6 +377,9 @@ def iter_decisions(row: dict) -> Iterator[dict]:
     remain in that bundle, never here. A before_round reference does not itself
     prove replay fidelity and is never a network observation.
     """
+    _row_contract(row)
+    if row["split"] == "excluded":
+        return
     game, outer = _game(row, True)
     _game_contract(row, game, outer)
     entries = validate_journal(game, row["fp_seat"])
