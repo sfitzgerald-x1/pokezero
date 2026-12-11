@@ -98,11 +98,13 @@ class PublicActiveTests(unittest.TestCase):
 
     def test_all_tracked_names_perish_exclusion_and_sorted_six_bucket_overflow(self):
         events=[]
-        for name in sorted(self.s.TRACKED_VOLATILES):events.append('|-start|p1a: Snorlax|'+name)
+        for name in sorted(self.s.TRACKED_VOLATILES):
+            events.append('|-start|p1a: Snorlax|'+('ability: Flash Fire' if name=='flashfire' else name))
         events+=['|-start|p1a: Snorlax|perish3','|-singlemove|p1a: Snorlax|perish2',
             '|-singlemove|p1a: Snorlax|perish1','|-start|p1a: Snorlax|perish2']
         events+=['|-mustrecharge|p1a: Snorlax','|cant|p1a: Snorlax|recharge']
-        for name in sorted(self.s.TRACKED_VOLATILES):events.append('|-end|p1a: Snorlax|'+name)
+        for name in sorted(self.s.TRACKED_VOLATILES):
+            events.append('|-end|p1a: Snorlax|'+('ability: Flash Fire' if name=='flashfire' else name))
         self.prefixes(events)
 
     def test_single_move_charge_expiry_abort_and_sunny_animation_match_parser(self):
