@@ -49,9 +49,16 @@ server serves (champion_evaluator.check_v2_declarations): its law (version and h
 law the constructor's catalog encodes, and its v5 calculator declaration against --v5-calc-k1 (the K1 payload, its bytes held to
 --v5-calc-k1-sha256) under that law; then its vocabulary, masks and self_moves against the catalog (check_v2_binding). READY records
 the archive's declarations.
-Per-request modes (--search-depths 1,2 and/or --reply-model NAME ARCHIVE SHA256 CHECKPOINT_SHA256, repeatable; off by default):
+Per-request modes (--search-depths 1,2[,3] and/or --reply-model NAME ARCHIVE SHA256 CHECKPOINT_SHA256, repeatable; off by default):
 a request may name its search_depth and reply_model (O, the evaluator's own policy, is always served), each defaulting to
---default-search-depth / --default-reply-model (depthn_live_search's module docstring, Modes). Serial prepare only.
+--default-search-depth / --default-reply-model (depthn_live_search's module docstring, Modes). Serial prepare only. Depth 3 prices
+on its own pricers (top-k widths per ply 2..3, --deep-widths, default 3,3), sharing the depth-2 pricers' program table.
+Reply scope (--reply-scope, default tree; depthn_live_search's module docstring, Reply scope): under tree the reply model (a
+--reply-archive or a hosted --reply-model) prices every opponent decision of the tree, the root and every ply below it; root keeps
+the rule before the flag exactly (the reply model at the root only: the same programs, AOT keys and results). A request may name
+its own reply_scope. --reply-below-root is the actor-bank route of the tree rule (a reply model with the evaluator's own network
+configuration); with it the scope is root (the bank already prices below the root) and --reply-scope tree is refused. The AOT
+static key gains ('reply_scope', 'tree', chunk) only when a reply model is served under tree, so root's keys are unchanged.
 """
 import argparse
 import asyncio
@@ -401,6 +408,14 @@ def buckets_arg(text):
     return values
 
 
+def widths_arg(text):
+    try:values=tuple(int(x)for x in text.split(','))
+    except ValueError:values=()
+    if len(values)!=live.DEEP-1 or any(not 1<=v<=live.WIDTH for v in values):
+        raise argparse.ArgumentTypeError(f'{live.DEEP-1} comma-separated top-k widths in 1..{live.WIDTH} (plies 2..{live.DEEP}) required')
+    return values
+
+
 def depths_arg(text):
     try:values=tuple(sorted({int(x)for x in text.split(',')}))
     except ValueError:values=()
@@ -437,6 +452,14 @@ def parser():
     p.add_argument('--eager-peer-fold',action='store_true',help='advance each battle\'s peer wire fold on every root (with the redaction '
         'on), so the first private reveal folds only the new lines instead of the whole battle (constructor_worlds.advance_peer_fold): the '
         'same fold and beliefs, without the 1-2 s first-reveal spike; the header records eager_peer_fold')
+    p.add_argument('--world-prior',choices=('model','legacy','law3','joint','archived'),default='model',help='the belief the opponent\'s '
+        'hidden team is drawn from (phase_d_protocol_world.WORLD_PRIORS); worlds only, the encoding is unchanged. model (default): the '
+        'archive\'s declared law, law 3 with a generator-weighted backline; legacy: the stage-1 uniform draw (law-off archives); law3: '
+        'law 3 for any archive; joint: the stage-2 joint team posterior; archived: the sampler before this flag, exactly. The header '
+        'records world_prior')
+    p.add_argument('--allow-oracle',action='store_true',help='accept oracle requests (a request\'s optional `oracle` field, '
+        'gpu_engine.phase_d_oracle: the search-ceiling harness\'s true-team, point-mass and distribution modes). Off (the default): '
+        'such a request is refused bad_request ORACLE_NOT_SERVED. The header records allow_oracle')
     p.add_argument('--ability-guard',action='store_true',help='the effect guard also guards lanes whose outcome depends on an ability the '
         'engine does not model (Wonder Guard, Blaze/Torrent/Overgrow/Swarm, Poison Point/Flame Body/Effect Spore: '
         'pokezero.depthn_effect_guard.ability_evaluate under its ABILITY_ARMS and PINCH_ROOT); the header records ability_guard')
@@ -500,8 +523,15 @@ def parser():
     p.add_argument('--reply-views',choices=('eager','jit','check'),default='eager',help='how --reply-archive builds the peer inputs: eager '
         '(default; bit-exact with the RR re-pricer), jit (one vmapped program per root), or check (eager plays; jit reported beside)')
     p.add_argument('--search-depths',type=depths_arg,default=(live.DEPTH,),help='per-request modes: the search depths this server serves, '
-        'comma-separated from 1 (turn 1 alone, the depth-2 call\'s own P1 program) and 2 (default: 2 alone, no modes)')
+        'comma-separated from 1 (turn 1 alone, the depth-2 call\'s own P1 program), 2 (default: 2 alone, no modes) and 3 (DN3: its own '
+        'pricers over the depth-2 program table, top-k per --deep-widths)')
     p.add_argument('--default-search-depth',type=int,help='the depth of a request that names none (default 2)')
+    p.add_argument('--deep-widths',type=widths_arg,help=f'with --search-depths holding {live.DEEP}: the depth-{live.DEEP} pricers\' top-k '
+        f'widths per ply 2..{live.DEEP}, comma-separated (default {",".join(map(str,live.DEEP_WIDTHS))})')
+    p.add_argument('--reply-scope',choices=live.REPLY_SCOPES,help='which opponent decisions the reply model prices: tree (default; every '
+        'opponent decision of the tree, one opponent model throughout) or root (the root prior only, the evaluator below it: the rule '
+        'before this flag, exactly). With --reply-below-root the scope is root (its bank prices below the root)')
+    p.add_argument('--tree-chunk',type=int,help='reply scope tree: node rows per below-root reply call (default depthn_reply_prior.TREE_CHUNK)')
     p.add_argument('--reply-model',nargs=4,action='append',metavar=('NAME','ARCHIVE','ARCHIVE_SHA256','CHECKPOINT_SHA256'),
         help='per-request modes: a reply archive this server hosts under NAME (a champion_evaluator .npz export, as --reply-archive, '
         'served br_fp at the root), repeatable; the reply model O (the evaluator\'s own policy on each world\'s peer view) is always '
@@ -548,6 +578,7 @@ def check_mode_arguments(p,args):
     args.default_search_depth (2) and args.default_reply_model (O) when modes are on."""
     hosted=getattr(args,'reply_model',None)or[];depths=getattr(args,'search_depths',(live.DEPTH,))
     on=bool(hosted)or depths!=(live.DEPTH,)or getattr(args,'default_search_depth',None)is not None or getattr(args,'default_reply_model',None)is not None
+    if getattr(args,'deep_widths',None)is not None and live.DEEP not in depths:p.error(f'--deep-widths goes with --search-depths holding {live.DEEP}')
     if not on:return args
     if getattr(args,'reply_archive',None):p.error('--reply-model / --search-depths (per-request modes) and --reply-archive are exclusive: host it with --reply-model')
     if getattr(args,'reply_below_root',False):p.error('--reply-below-root serves one reply model: not with per-request modes')
@@ -561,6 +592,37 @@ def check_mode_arguments(p,args):
     if args.default_reply_model is None:args.default_reply_model=live.OWN_REPLY
     if args.default_reply_model not in[live.OWN_REPLY,*names]:p.error(f'--default-reply-model must be {live.OWN_REPLY} or a --reply-model NAME')
     return args
+
+
+def check_scope_arguments(p,args,*,default=None):
+    """--reply-scope and --tree-chunk: the scope defaults to `default` (None: live.DEFAULT_REPLY_SCOPE, tree, for a new server
+    configuration), or root with --reply-below-root (whose bank already prices below the root; tree is refused with it). Replay
+    and bench tools pass default='root', the rule before --reply-scope, so their old runs reproduce. Sets args.reply_scope."""
+    below=bool(getattr(args,'reply_below_root',False));scope=getattr(args,'reply_scope',None)
+    if below and scope=='tree':p.error('--reply-below-root is the actor-bank route of the tree rule: its scope is root, not --reply-scope tree')
+    args.reply_scope=scope or('root'if below else default or live.DEFAULT_REPLY_SCOPE)
+    chunk=getattr(args,'tree_chunk',None)
+    if chunk is not None and chunk<=0:p.error('--tree-chunk must be a positive number of node rows')
+    return args
+
+
+def reply_scope_of(args):
+    """The reply scope build serves and the header records: args.reply_scope as check_scope_arguments set it, or root when the
+    caller never set it (the rule before --reply-scope). A missing scope never means tree."""
+    return getattr(args,'reply_scope',None)or'root'
+
+
+def serves_reply(args):
+    """Whether a reply model prices the root of some request (--reply-archive, or a hosted --reply-model)."""
+    return bool(getattr(args,'reply_archive',None)or getattr(args,'reply_model',None))
+
+
+def tree_static(args):
+    """The AOT static key's reply-scope term: ('reply_scope', 'tree', chunk) when a reply model is served under tree, else
+    nothing (root, or no reply model: the keys before the flag)."""
+    if getattr(args,'reply_scope','root')!='tree'or not serves_reply(args):return()
+    from gpu_engine.depthn_reply_prior import TREE_CHUNK
+    return(('reply_scope','tree',getattr(args,'tree_chunk',None)or TREE_CHUNK),)
 
 
 def modes_on(args):
@@ -577,7 +639,7 @@ def options(argv=None):
     except ValueError as error:p.error(str(error))
     if not args.champion_archive and not getattr(args,'v2_archive',None):
         p.error('--champion-archive (or --v2-archive) with its sha256 flags is required: the evaluator prices every root and leaf')
-    check_reply_arguments(p,args);check_mode_arguments(p,args)
+    check_reply_arguments(p,args);check_mode_arguments(p,args);check_scope_arguments(p,args)
     if args.v2_search_calc13:
         if args.leaf_layout != 'wide' or max(args.search_depths) > 2:
             p.error('--v2-search-calc13 requires --leaf-layout wide and search depths at most 2 (try --search-depths 2)')
@@ -701,7 +763,8 @@ def build(args):
             args.leaf_layout,args.wide_nodes,args.block_lanes,args.blocks_per_call,
             args.peer_view_b,args.ability_guard,args.redact_private_reveals,args.eager_peer_fold)+(('reply_below_root',)if below_root else())+(
             (('modes',tuple(getattr(args,'search_depths',())),tuple(sorted((n,i['archive_sha256'],i['checkpoint_sha256'])for n,(_,i)in hosted.items()))),)
-            if modes_on(args)else())
+            if modes_on(args)else())+tree_static(args)+(
+            (('deep_widths',tuple(getattr(args,'deep_widths',None)or live.DEEP_WIDTHS)),)if live.DEEP in tuple(getattr(args,'search_depths',()))else())
         cache=ExecutableCache(args.aot_cache,source=aot_head,static=static,device=jax.devices()[0])
     cache_option={} if cache is None else dict(program_cache=cache)
     params=(evaluator.params,)+((reply_model.params,)if below_root else())   # --reply-below-root: the reply model is bank entry 1
@@ -709,6 +772,16 @@ def build(args):
     pricers=live.make_pricers(executor,evaluator,params,worlds=W,buckets=args.buckets,block_lanes=args.block_lanes,blocks_per_call=args.blocks_per_call,
         labels=guard_inputs.ability_labels if getattr(args,'ability_guard',False)else guard_inputs.child_labels,
         leaf_layout=getattr(args,'leaf_layout','blocks'),wide_nodes=getattr(args,'wide_nodes',None),**cache_option)
+    deep={}
+    if live.DEEP in tuple(getattr(args,'search_depths',())):   # depth 3: its own pricers, the depth-2 pricers' program table
+        table=next(iter(pricers.values())).programs if isinstance(pricers,dict)and pricers else None
+        deep=dict(deep_pricers=live.make_pricers(executor,evaluator,params,worlds=W,buckets=args.buckets,block_lanes=args.block_lanes,
+            blocks_per_call=args.blocks_per_call,labels=guard_inputs.ability_labels if getattr(args,'ability_guard',False)else guard_inputs.child_labels,
+            leaf_layout=getattr(args,'leaf_layout','blocks'),wide_nodes=getattr(args,'wide_nodes',None),depth=live.DEEP,
+            widths=getattr(args,'deep_widths',None)or live.DEEP_WIDTHS,programs=table,**cache_option))
+    scope=(dict(reply_scope=reply_scope_of(args))
+        if serves_reply(args)or getattr(args,'reply_scope',None)not in(None,live.DEFAULT_REPLY_SCOPE)else{})
+    if getattr(args,'tree_chunk',None)is not None:scope.update(tree_chunk=args.tree_chunk)
     reply=None
     if reply_model is not None:
         from gpu_engine.depthn_reply_prior import ReplyPrior
@@ -726,7 +799,7 @@ def build(args):
         redact_private_reveals=bool(getattr(args,'redact_private_reveals',False)),reply=reply,
         root_operator=getattr(args,'root_operator',live.ROOT_OPERATOR),
         **({'peer_view_b':True}if getattr(args,'peer_view_b',False)else{}),**({'ability_guard':True}if getattr(args,'ability_guard',False)else{}),
-        **({'child_opponent_actor':1}if below_root else{}))   # --reply-below-root: bank entry 1 (the reply model) prices every ply below the root
+        **({'child_opponent_actor':1}if below_root else{}),**deep,**scope)   # --reply-below-root: bank entry 1 (the reply model) prices every ply below the root
     if cache is not None:
         search.program_cache=cache
     return search
@@ -739,11 +812,12 @@ def build_constructor(args):
     catalog,source,metadata,config=load_inputs(args)
     return ProtocolConstructor(catalog=catalog,source=source,metadata=metadata,owning_config=config,count=live.RUNGS[args.rung],seed=args.seed,rung=args.rung,
         saved_root_admission=args.saved_root_admission,incremental_roots=bool(getattr(args,'incremental_roots',False)),
-        eager_peer_fold=bool(getattr(args,'eager_peer_fold',False)))
+        eager_peer_fold=bool(getattr(args,'eager_peer_fold',False)),allow_oracle=bool(getattr(args,'allow_oracle',False)),
+        world_prior=getattr(args,'world_prior','archived'))
 
 
 CONSTRUCTOR_ARGUMENTS=('showdown_root','node_binary','metadata','expected_metadata_sha256','vocabulary','expected_vocabulary_sha256','rung','seed',
-    'saved_root_admission','incremental_roots','eager_peer_fold','set_posterior_law','self_moves')   # the served law and self_moves (load_inputs' catalog masks)
+    'saved_root_admission','incremental_roots','eager_peer_fold','set_posterior_law','self_moves','world_prior','allow_oracle')   # the served law and self_moves (load_inputs' catalog masks)
 
 
 def worker_constructor(payload):
@@ -772,7 +846,8 @@ def make_pool(args):
     build their constructors while this process loads the champion; run() waits for them."""
     if not args.prepare_workers:return None
     from gpu_engine.prepare_pool import PreparePool
-    payload={k:getattr(args,k)for k in CONSTRUCTOR_ARGUMENTS}
+    payload={k:getattr(args,k)for k in CONSTRUCTOR_ARGUMENTS if k not in('world_prior','allow_oracle')}
+    payload.update(world_prior=getattr(args,'world_prior','archived'),allow_oracle=bool(getattr(args,'allow_oracle',False)))
     redaction={**({'redact_private_reveals':True}if args.redact_private_reveals or args.peer_view_b else{}),**({'peer_view_b':True}if args.peer_view_b else{})}
     cache={}if not args.compilation_cache else dict(jax_enable_compilation_cache=True,jax_compilation_cache_dir=str(Path(args.compilation_cache).resolve()),
         jax_persistent_cache_min_compile_time_secs=0.)   # the workers' prepare uses the server's persistent cache (written whole, as the server)
@@ -791,6 +866,15 @@ def warm_in_requests(args):
     return tuple(out)
 
 
+def world_prior_record(args,search):
+    """The header's world_prior: recorded when it draws other worlds than the archived sampler for the served catalog
+    (phase_d_protocol_world.draws_as_archived), so a run that draws as before keeps its header."""
+    from gpu_engine import phase_d_protocol_world as protocol
+    prior=getattr(args,'world_prior','archived')
+    catalog=getattr(getattr(search,'constructor',None),'catalog',None)
+    return {}if protocol.draws_as_archived(prior,catalog)else dict(world_prior=prior)
+
+
 def header(args,search):
     """The run's identity for READY and the telemetry: code, champion, pricer, constructor and server settings."""
     import jax
@@ -800,7 +884,8 @@ def header(args,search):
         redact_private_reveals=bool(getattr(search,'redact_private_reveals',False)),**({'peer_view_b':True}if getattr(search,'peer_view_b',False)is True else{}),
         batch_wait_seconds=args.batch_wait_seconds,queue_limit=args.queue_limit,constructor_seed=args.seed,
         recipe_seed=args.recipe_seed,saved_root_admission=args.saved_root_admission,**({'incremental_roots':True}if getattr(args,'incremental_roots',False)else{}),
-        **({'eager_peer_fold':True}if getattr(args,'eager_peer_fold',False)else{}),
+        **({'eager_peer_fold':True}if getattr(args,'eager_peer_fold',False)else{}),**world_prior_record(args,search),
+        **({'allow_oracle':True}if getattr(args,'allow_oracle',False)else{}),
         **({}if not getattr(search,'ability_guard',False)else dict(ability_guard=dict(arms={f:list(a)for f,a in effect_guard.ABILITY_ARMS.items()},
             pinch_root=effect_guard.PINCH_ROOT,families=dict(effect_guard.ABILITY_FAMILIES)))),
         metadata_sha256=args.expected_metadata_sha256,
@@ -812,6 +897,9 @@ def header(args,search):
             v5_calc_k1_sha256=getattr(args,'v5_calc_k1_sha256',None),
             v2_declarations=search.forward.declarations()if callable(getattr(getattr(search,'forward',None),'declarations',None))else None)),
         **({}if getattr(search,'modes',None)is None else dict(modes=search.modes)),
+        **({}if not serves_reply(args)else dict(reply_scope=reply_scope_of(args),
+            **({}if reply_scope_of(args)!='tree'else dict(tree_chunk=getattr(search,'tree_chunk',None))))),
+        **({}if getattr(search,'deep_widths',None)is None else dict(deep_widths=list(search.deep_widths))),
         **({}if not getattr(args,'reply_archive',None)else dict(root_operator='br_fp',reply_archive_sha256=args.reply_archive_sha256,
             reply_checkpoint_sha256=args.reply_checkpoint_sha256,reply_views=args.reply_views,reply_archive_view=reply_view(getattr(getattr(getattr(search,'reply',None),'evaluator',None),'meta',None)),
             **({'reply_below_root':True}if getattr(search,'child_opponent_actor',None)is not None else{}))),

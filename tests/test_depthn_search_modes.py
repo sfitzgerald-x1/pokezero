@@ -9,6 +9,8 @@ model (O: the evaluator's own root_peer_logits; a hosted reply archive: br_fp), 
   the reply model's substitution; a mixed batch prices each depth in its own call, answers in order;
 - configuration and request validation; warmup runs every non-default mode and refuses READY when one never completes; prepare
   workers refuse modes.
+These hold the rule before reply_scope (the reply model at the root only): the searches here serve reply_scope 'root', which
+must reproduce it exactly. The tree scope's own tests: tests/test_gpu_engine_depthn_reply_scope.py.
 """
 from collections import namedtuple
 from dataclasses import replace
@@ -47,7 +49,7 @@ class Harness:
         return ReplyPrior(self.executor, self.negated(), PARAMS[0], identity=SERVED)
 
     def modes(self, **kw):
-        kw.setdefault('depths', (1, 2));kw.setdefault('replies', dict(H=self.reply()))
+        kw.setdefault('depths', (1, 2));kw.setdefault('replies', dict(H=self.reply()));kw.setdefault('reply_scope', 'root')
         return self.search(**kw)
 
     def direct(self, reqs, outcomes, bucket):
@@ -113,7 +115,7 @@ class ModeTests(Harness, unittest.TestCase):
         def one(search, **mode):
             rows, _ = self.run_batch(search, [request('m', 0, stream=310, **mode)], outcome)
             return rows[0]
-        plain = one(self.search());legacy = one(self.search(reply=self.reply()))
+        plain = one(self.search());legacy = one(self.search(reply=self.reply(), reply_scope='root'))
         made, frame, _ = self.direct([request('m', 0, stream=310)], outcome, 1);root = made.roots[0]
         depth1 = [backups.backup_depth1(frame, r) for r in root['rows']]
         want1 = live.decide(depth1, root['root_logits'], root['root_legal'])
@@ -146,7 +148,7 @@ class ModeTests(Harness, unittest.TestCase):
 
     def test_a_mixed_batch_prices_each_depth_in_its_own_call(self):
         s = self.modes();calls = [];real = s._price
-        def recording(gated, bucket, depth=2):calls.append((len(gated), depth));return real(gated, bucket, depth=depth)
+        def recording(gated, bucket, depth=2, **kw):calls.append((len(gated), depth));return real(gated, bucket, depth=depth, **kw)
         reqs = [request('x0', 0, stream=320), request('x1', 0, stream=321, search_depth=1, reply_model='H'),
                 request('x2', 0, stream=322, reply_model='H'), request('x3', 0, stream=323, search_depth=1)]
         with patch.object(s, '_price', recording):

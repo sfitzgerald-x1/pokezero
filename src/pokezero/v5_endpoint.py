@@ -164,10 +164,9 @@ def _protocol(reference,*,parse_configs=False):
         if len(arm['configs'])!=2:raise ValueError('literal both-seat endpoint configurations required')
         actual=[]
         for seat,document in zip(('p1','p2'),arm['configs'],strict=True):
-            from .foulplay_bridge import ControlledFoulPlayConfig,_per_seed_foulplay_random_seed_schedule_for_offsets
-            from dataclasses import fields
-            _keys(document,(f.name for f in fields(ControlledFoulPlayConfig)))
-            config=SimpleNamespace(**document)
+            from .foulplay_bridge import _per_seed_foulplay_random_seed_schedule_for_offsets
+            evaluation._config_keys(document)   # a document from before a later field (fp_first_arm) omits it
+            config=SimpleNamespace(**{**{name:None for name in evaluation.LATER_CONFIG_FIELDS},**document})
             common={k:v for k,v in document.items() if k not in ('checkpoint','pokezero_player')}
             if shared_config is None:shared_config=common
             elif common!=shared_config:raise ValueError('same prespecified FP configuration across arms/seats required')
@@ -222,7 +221,9 @@ def _checked_result(row,result,configs,protocol):
     duration=actual.get('duration_seconds')
     if type(duration) not in (int,float) or not math.isfinite(duration) or duration<0:raise ValueError('actual completed/refused cell duration required')
     original=next(a for a in protocol['arms'] if a['name']==row['arm']);snapshot=original['snapshot']
-    expected=json.loads(json.dumps(asdict(config),default=fp._json_default,allow_nan=False)) if not isinstance(config,SimpleNamespace) else dict(vars(config))
+    # The recipe's config as v5_foulplay._recipe records it (recipe_config: an unset fp_first_arm is left out).
+    expected=fp.recipe_config(json.loads(json.dumps(asdict(config),default=fp._json_default,allow_nan=False))
+        if not isinstance(config,SimpleNamespace) else vars(config))
     expected['foulplay_cpu_affinity']=row['fp_core']
     from .live_protocol_actor import ActorContract
     # V2 self_moves: the served archive's declaration, recorded in the recipe only when on (v5_foulplay._recipe) and bound

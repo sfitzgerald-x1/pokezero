@@ -31,6 +31,7 @@ import time
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from .actions import ACTION_COUNT
+from . import foulplay_oracle
 from .belief import PublicBattleBeliefEngine
 from .category_vocab import CategoryVocabulary
 from .live_protocol_bridge import (OwningActorFactory, OwningWireSession,
@@ -738,6 +739,14 @@ def _refusal_allowance(*, room: int, games_remaining: int) -> int:
     return max(0, min(_REFUSAL_RECORDS_PER_BATTLE, max(1, room // games_remaining), room))
 
 
+def _validate_fp_first_arm(config):
+    if config.fp_first_arm is not None and (
+        type(config.fp_first_arm) is not str or config.fp_first_arm not in foulplay_oracle.ARM_MODES
+        or config.encoder_kind != "jax-owning"
+    ):
+        raise ValueError("FP-first requires a declared arm and the owning FP encoder")
+
+
 @dataclass(frozen=True)
 class ControlledFoulPlayConfig:
     checkpoint: Path | None
@@ -968,9 +977,12 @@ class ControlledFoulPlayConfig:
     owning_allow_maybe_trapped_switches: bool = False
     # Explicit continuation-only CPU placement; None preserves historical commands.
     foulplay_cpu_affinity: int | None = None
+    # Programmatic v5 study opt-in. The transport callback is supplied separately.
+    fp_first_arm: str | None = None
 
     def __post_init__(self) -> None:
         validate_encoder_config(self)
+        _validate_fp_first_arm(self)
         if self.foulplay_cpu_affinity is not None and (
             type(self.foulplay_cpu_affinity) is not int or self.foulplay_cpu_affinity < 0
         ):
@@ -4971,7 +4983,7 @@ class _FoulPlayWebsocketServer:
         self.last_disconnect: dict[str, Any] | None = None
         self.server: Any = None
         self.challenge_queue: asyncio.Queue[str] = asyncio.Queue()
-        self.choice_queue: asyncio.Queue[tuple[str, str]] = asyncio.Queue()
+        self.choice_queue: asyncio.Queue[tuple[str, str, str]] = asyncio.Queue()
 
     @property
     def uri(self) -> str:
@@ -5032,7 +5044,7 @@ class _FoulPlayWebsocketServer:
     async def _handle_message(self, message: str) -> None:
         room, body = _split_outgoing_showdown_message(message)
         if room and (choice := _choice_body_from_outgoing_message(body)):
-            await self.choice_queue.put((room, choice))
+            await self.choice_queue.put((room, choice, body.partition("|")[2]))
             return
         if body.startswith("/trn "):
             await self.send_global(f"|updateuser|{self.username}|1|0|")
@@ -5100,6 +5112,7 @@ class _FoulPlayWebsocketServer:
         *,
         battle_id: str,
         timeout_seconds: float = _CHOICE_TIMEOUT_SECONDS,
+        expected_rqid: int | None = None,
     ) -> str:
         deadline = asyncio.get_running_loop().time() + timeout_seconds
         while True:
@@ -5107,10 +5120,12 @@ class _FoulPlayWebsocketServer:
             if remaining <= 0:
                 raise TimeoutError("timed out waiting for foul-play choice.")
             try:
-                room, choice = await asyncio.wait_for(self.choice_queue.get(), timeout=remaining)
+                room, choice, rqid = await asyncio.wait_for(self.choice_queue.get(), timeout=remaining)
             except asyncio.TimeoutError as exc:
                 raise TimeoutError("timed out waiting for foul-play choice.") from exc
             if room == battle_id:
+                if expected_rqid is not None and rqid != str(expected_rqid):
+                    raise ValueError("FP submitted a choice for a different request ID")
                 return choice
 
 
@@ -5351,6 +5366,7 @@ class _ControlledBattleState:
     foulplay_terminal_sent: bool = False
     # per-decision request snapshots (both seats), for omniscient trait capture; append-only.
     request_history: list[tuple[PlayerId, str]] = field(default_factory=list)
+    fp_forwarded_rqid: int | None = None
     # Opponent moves as submitted, in round order; append-only. Recorded in FULL
     # under both "addressed" and "full" -- which rounds "addressed" wants is not
     # known until the game ends and the moves cannot be recovered afterwards -- and
@@ -6147,6 +6163,7 @@ async def _run_controlled_foulplay_games(
     game_offsets: tuple[int, ...] | None = None,
     packed_starts: Mapping[int, BattleStartOverride] | None = None,
     packed_birth_callback: Callable[[Mapping[str, Any]], None] | None = None,
+    oracle_callback: Callable | None = None,
 ) -> ControlledFoulPlayBenchmarkResult:
     """Run a preconstructed legal policy through the shared FoulPlay bridge.
 
@@ -6158,6 +6175,13 @@ async def _run_controlled_foulplay_games(
 
     actor_factory = (require_actor_factory(config, owning_actor_factory) if actor_version=='champion-v4'
         else require_actor_factory(config, owning_actor_factory,actor_version=actor_version))
+    if config.fp_first_arm is not None and (actor_version != "v5" or opponent_policy is not None):
+        raise ValueError("FP-first requires an external FP opponent and a v5 owning actor")
+    if actor_version == "v5":
+        from .v5_foulplay import check_fp_first_transport
+        check_fp_first_transport(config, actor_factory, oracle_callback)
+    elif oracle_callback is not None:
+        raise ValueError("FP oracle transport requires the v5 owning actor")
     if actor_factory is not None and actor_version=='v5' and actor_runtime is not actor_factory:
         raise ValueError('explicit original v5 factory runtime required')
     if actor_factory is not None and actor_version in ('champion-v4','canary-v4') and (type(actor_runtime) is not tuple or len(actor_runtime) != 3):
@@ -6257,6 +6281,7 @@ async def _run_controlled_foulplay_games(
                         **({'actor_version':actor_version} if actor_version in ('v5','canary-v4') else {}),
                         **({"packed_start": packed_starts[offset]} if packed_starts is not None else {}),
                         **({"packed_birth_callback": packed_birth_callback} if packed_birth_callback is not None else {}),
+                        **({"oracle_callback": oracle_callback} if oracle_callback is not None else {}),
                     )
                 )
             finally:
@@ -7668,6 +7693,7 @@ async def _run_single_game_body(
     owning_session: OwningWireSession | None = None,
     packed_start: BattleStartOverride | None = None,
     packed_birth_callback: Callable[[Mapping[str, Any]], None] | None = None,
+    oracle_callback: Callable | None = None,
 ) -> ControlledFoulPlayGameResult:
     require_session(config, owning_session)
     battle_id = f"{DEFAULT_BATTLE_ID_PREFIX}-{seed}"
@@ -7796,6 +7822,7 @@ async def _run_single_game_body(
                 live_continuation_oracle_controller=live_continuation_oracle_controller,
                 phase_progress=phase_progress,
                 **({"owning_session": owning_session} if owning_session is not None else {}),
+                **({"oracle_callback": oracle_callback} if oracle_callback is not None else {}),
             )
             if phase_progress is not None:
                 phase_progress.emit("decision", "returned", seed=seed, decision_round=decision_round)
@@ -8386,6 +8413,8 @@ async def _handle_stream_event(
                 else:
                     await owning_session.terminal_io(lambda: server.send_room_lines(state.battle_id, chunk))
                 if any(line.startswith("|request|") for line in chunk):
+                    if config.fp_first_arm is not None:
+                        state.fp_forwarded_rqid = json.loads(chunk[0][len("|request|"):])["rqid"]
                     # THE START OF THE OPPONENT'S CLOCK, as precisely as the bridge can
                     # know it: the request that this round's choice answers has now been
                     # written to foul-play's socket, and this happens BEFORE
@@ -8547,20 +8576,21 @@ def _context_for_seat(
     )
 
 
-async def _select_live_foulplay_decision(
+async def _receive_live_foulplay_choice(
     *,
     config: ControlledFoulPlayConfig,
     server: _FoulPlayWebsocketServer,
     state: _ControlledBattleState,
-    player_state: PlayerRelativeBattleState,
     decision_round: int,
     foulplay_process: asyncio.subprocess.Process | None,
     foulplay_logs: _ProcessLogBuffer,
     phase_progress: FullgamePhaseProgress | None = None,
-) -> tuple[str, PolicyDecision]:
-    """Wait for, decode, and record the live FoulPlay action without submitting it."""
+) -> tuple[str, Mapping[str, Any] | None]:
+    """Hold the literal commitment and account for FP's clock without projecting an oracle."""
 
     think_clock = _FoulPlayThinkClock()
+    if config.fp_first_arm is not None and state.fp_forwarded_rqid is None:
+        raise ValueError("FP-first requires the forwarded request ID")
     if phase_progress is not None:
         phase_progress.emit("foulplay_choice", "started", seed=state.seed,
                             seat=config.foulplay_player, decision_round=decision_round)
@@ -8570,13 +8600,11 @@ async def _select_live_foulplay_decision(
         process=foulplay_process,
         logs=foulplay_logs,
         clock=think_clock,
+        **({"expected_rqid": state.fp_forwarded_rqid} if config.fp_first_arm is not None else {}),
     )
     if phase_progress is not None:
         phase_progress.emit("foulplay_choice", "returned", seed=state.seed,
                             seat=config.foulplay_player, decision_round=decision_round)
-    foulplay_action = action_index_from_choice_string(player_state, choice)
-    if foulplay_action is None:
-        raise RuntimeError(f"unable to decode foul-play choice {choice!r}.")
     # The contention record is telemetry only.  Keeping it in this helper makes
     # the ordinary and B2-pre paths share one decode/recording implementation.
     think_row: Mapping[str, Any] | None = None
@@ -8592,33 +8620,41 @@ async def _select_live_foulplay_decision(
     except Exception:  # noqa: BLE001 -- a telemetry failure must not invent a move failure
         think_row = None
         state.opponent_think_failures += 1
-    decision = PolicyDecision(
-        action_index=foulplay_action,
-        policy_id="foul-play",
-        metadata={
-            "raw_choice": choice,
-            **({"foulplay_think": dict(think_row)} if think_row is not None else {}),
-        },
-    )
-    if config.opponent_journal != "off":
-        try:
-            state.opponent_journal.append(
-                OpponentJournalEntry(
-                    round=decision_round,
-                    seat=config.foulplay_player,
-                    choice=choice,
-                    action=foulplay_action,
-                    request_sha256=_request_digest(state.request_lines.get(config.foulplay_player)),
-                )
-            )
-        except Exception:  # noqa: BLE001 -- journalling must not change the game outcome
-            state.opponent_journal_failures += 1
+    return choice, think_row
+
+
+def _record_fp_journal(config, state, decision_round, choice, action=None):
+    if config.opponent_journal == "off":
+        return
+    seat = config.foulplay_player
+    try:
+        if action is None:
+            # FP-first needs an ordinal only for this optional opponent journal.
+            # It runs after owning selection and never contributes to the search row.
+            packet = foulplay_oracle.current_request(state.request_history, seat, team=False, choice=choice)
+            action = foulplay_oracle.decode_choice(packet, choice)
+        state.opponent_journal.append(OpponentJournalEntry(
+            round=decision_round, seat=seat, choice=choice, action=action,
+            request_sha256=_request_digest(state.request_lines.get(seat))))
+    except Exception:  # journalling must not change the game outcome
+        state.opponent_journal_failures += 1
+
+
+async def _select_live_foulplay_decision(*, config, state, player_state, decision_round, **kwargs):
+    choice, think_row = await _receive_live_foulplay_choice(
+        config=config, state=state, decision_round=decision_round, **kwargs)
+    action = action_index_from_choice_string(player_state, choice)
+    if action is None:
+        raise RuntimeError(f"unable to decode foul-play choice {choice!r}.")
+    decision = PolicyDecision(action_index=action, policy_id="foul-play", metadata={
+        "raw_choice": choice, **({"foulplay_think": dict(think_row)} if think_row is not None else {})})
+    _record_fp_journal(config, state, decision_round, choice, action)
     return choice, decision
 
 
 async def _handle_owning_decision_boundary(
     *, config, bridge, server, state, session, decision_round, requested_players,
-    foulplay_process, foulplay_logs, phase_progress,
+    foulplay_process, foulplay_logs, phase_progress, oracle_callback=None,
 ) -> None:
     """Raw own policy sees only its actor snapshot; FP coordination is separate."""
     if state.battle_id != session.battle_id or state.seed != session.seed:
@@ -8628,6 +8664,20 @@ async def _handle_owning_decision_boundary(
     owner = config.pokezero_player
     tentative = False
     accepted_switch = None
+    fp = config.foulplay_player
+    fp_first = config.fp_first_arm is not None
+    mode = foulplay_oracle.ARM_MODES.get(config.fp_first_arm)
+    if (mode is not None) != (oracle_callback is not None):
+        raise ValueError("FP oracle transport and controlled arm differ")
+
+    # Reading the FP websocket consumes a choice but sends nothing to Showdown.
+    # Both sides keep their pre-choice observations until submission below.
+    fp_args = dict(config=config, server=server, state=state, decision_round=decision_round,
+                   foulplay_process=foulplay_process, foulplay_logs=foulplay_logs, phase_progress=phase_progress)
+    if fp_first and fp in requested_players:
+        choices[fp], _ = await _receive_live_foulplay_choice(**fp_args)
+        if choices[fp].lower() == "pass":
+            raise RuntimeError("unable to decode foul-play choice 'pass' for an actionable request")
 
     def record_decision(decision, observation, elapsed, *, retried=False):
         decision = replace(decision, metadata={**dict(decision.metadata),
@@ -8655,8 +8705,11 @@ async def _handle_owning_decision_boundary(
         def candidate():
             snapshot = session.boundary(requested_players=requested_players,
                 decision_round=decision_round, requests=state.request_lines)
-            decision = session.actor.decide(snapshot,
-                rng=random.Random(f"{state.seed}:{owner}:{decision_round}"))
+            scope = contextlib.nullcontext() if oracle_callback is None else oracle_callback(
+                snapshot, lambda **options: foulplay_oracle.capture(mode, state.request_history, fp, choices.get(fp), **options))
+            with scope:
+                decision = session.actor.decide(snapshot,
+                    rng=random.Random(f"{state.seed}:{owner}:{decision_round}"))
             return (snapshot, decision, session.actor.decision_observation(snapshot),
                     session.actor.choice(snapshot))
         started = time.perf_counter()
@@ -8683,16 +8736,12 @@ async def _handle_owning_decision_boundary(
     else:
         session.boundary(requested_players=requested_players,
             decision_round=decision_round, requests=state.request_lines)
-    if config.foulplay_player in requested_players:
-        # This legacy state is solely the external opponent's choice decoder;
-        # it never enters the owning actor, own context, tensor or trajectory.
-        player_state = _player_state(state, config.foulplay_player,
-            set_source=_resolved_belief_set_source(config))
-        choice, _ = await _select_live_foulplay_decision(config=config,server=server,
-            state=state,player_state=player_state,decision_round=decision_round,
-            foulplay_process=foulplay_process,foulplay_logs=foulplay_logs,
-            phase_progress=phase_progress)
-        choices[config.foulplay_player] = choice
+    if fp in requested_players:
+        if fp_first:
+            _record_fp_journal(config, state, decision_round, choices[fp])
+        else:
+            view = _player_state(state, fp, set_source=_resolved_belief_set_source(config))
+            choices[fp], _ = await _select_live_foulplay_decision(player_state=view, **fp_args)
     if tentative:
         expected = dict(battleId=state.battle_id, player=owner,
                         choice=choices[owner], submissionId=decision_round)
@@ -8755,6 +8804,7 @@ async def _handle_decision_boundary(
     live_continuation_oracle_controller: _LiveFoulPlayContinuationOracleController | None = None,
     phase_progress: FullgamePhaseProgress | None = None,
     owning_session: OwningWireSession | None = None,
+    oracle_callback: Callable | None = None,
 ) -> TerminalState | None:
     require_session(config, owning_session)
     if owning_session is not None:
@@ -8764,7 +8814,8 @@ async def _handle_decision_boundary(
         await _handle_owning_decision_boundary(config=config,bridge=bridge,server=server,
             state=state,session=owning_session,decision_round=decision_round,
             requested_players=requested_players,foulplay_process=foulplay_process,
-            foulplay_logs=foulplay_logs,phase_progress=phase_progress)
+            foulplay_logs=foulplay_logs,phase_progress=phase_progress,
+            **({"oracle_callback": oracle_callback} if oracle_callback is not None else {}))
         return None
     assert state.trajectory is not None
     pokezero_player = config.pokezero_player
@@ -9087,6 +9138,7 @@ async def _wait_for_foulplay_choice_or_exit(
     process: asyncio.subprocess.Process,
     logs: _ProcessLogBuffer,
     clock: _FoulPlayThinkClock | None = None,
+    expected_rqid: int | None = None,
 ) -> str:
     """Await foul-play's choice, timing the wait when handed a clock.
 
@@ -9104,7 +9156,8 @@ async def _wait_for_foulplay_choice_or_exit(
         clock.started_at = time.monotonic()
     if process.returncode is not None:
         raise FoulPlayProcessExitError(stage="choosing", returncode=process.returncode, log_tail=logs.tail())
-    choice_task = asyncio.create_task(server.wait_for_choice(battle_id=battle_id))
+    choice_task = asyncio.create_task(server.wait_for_choice(battle_id=battle_id,
+        **({"expected_rqid": expected_rqid} if expected_rqid is not None else {})))
     process_task = asyncio.create_task(process.wait())
     try:
         done, pending = await asyncio.wait(

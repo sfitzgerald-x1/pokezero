@@ -68,6 +68,19 @@ the signature hashes the (state, public) pytree structure and leaf shapes and
 dtypes, which every constructed world of the frame must share. So a table never
 hands a D3 program to pre-built worlds or one carry structure's program to
 another. Without `worlds` nothing changes: same keys, programs and frames.
+
+Opponent prior below the root (`price(..., opponent_prior=...)`; the live search's reply_scope 'tree'): a callable
+(states, publics, owners) -> (logits [C, 9] float32, usable [C] bool, view_error [C] bool) of `opponent_prior.chunk` = C
+gathered node rows, the reply model's policy on the opponent seat's view of each node (depthn_reply_prior.ReplyPrior.tree,
+its own views and archive). Before each ply's selection (after P1, and after each expand ply), every expanded node whose
+opponent is requested is gathered from the level's pool in calls of C rows (padded with the call's first row) and its
+`opp_logits` (at ply 1 the frame's t1_peer_logits) become the reply model's, so the top-k selection of the next ply and the
+backup's weighting of the opponent's slots both read the one configured opponent model. A node the reply model cannot price
+follows the block programs' rule with their codes: a reply view error is PEER_VIEW_ERROR, an unusable prior (a non-finite
+logit or an invalid forward) PEER_PRIOR_REFUSED, status 3 and zero opponent logits (the root refuses through the backups as
+for the evaluator's own codes 5/6). No block program changes; the gather is the pricer's keyed gather of C rows and the reply
+program is the reply model's own (keyed by its identity). timing['tree_prior'] records nodes, calls and rows per ply.
+Without it (the default) nothing changes: same keys, programs and frames.
 """
 from dataclasses import dataclass,replace
 import hashlib
@@ -860,7 +873,37 @@ class DepthNPricer:
         own[~expanded]=-1;opp[~expanded]=-1
         return own,opp
 
-    def price(self,requests,materializer,recipe,params,*,selection_maps=None,worlds=None,depth=None):
+    def _tree_prior(self,level,errors,owners,prior):
+        """The opponent prior below the root (module docstring) on one node level, in place: `level` (ply p-1, before ply p's
+        selection) gets the reply model's opp_logits on every expanded node whose opponent is requested; `errors` is the
+        level's error array (t1_error at ply 1). Returns the level's record (nodes, calls, rows, refused, seconds)."""
+        started=time.perf_counter();C=prior.chunk
+        if type(C)is not int or C<=0:raise ValueError('an opponent prior with a positive integer chunk of rows required')
+        w,node=np.nonzero((level['status']==2)&level['opp_requested']);m=len(w)
+        record=dict(ply=level['ply'],nodes=m,calls=-(-m//C),rows=-(-m//C)*C,refused=0,seconds=0.)
+        if not m:return record
+        rows=level['row_of'][w,node];seats=owners[w].astype(np.int32)
+        if (rows<0).any():raise ValueError(f'ply{level["ply"]}: an expanded node without a pool row')
+        out=[]
+        for c in range(record['calls']):
+            r=rows[c*C:(c+1)*C];o=seats[c*C:(c+1)*C];pad=C-len(r)
+            if pad:r=np.concatenate((r,np.full(pad,r[0],r.dtype)));o=np.concatenate((o,np.full(pad,o[0],o.dtype)))
+            states,publics=self._gather(level['pool'],r)
+            out.append(prior(states,publics,o));del states,publics
+        out=jax.device_get(out)
+        logits=np.concatenate([np.asarray(x[0],np.float32).reshape(-1,9)for x in out])[:m]
+        usable=np.concatenate([np.asarray(x[1],bool).reshape(-1)for x in out])[:m]
+        viewed=np.concatenate([np.asarray(x[2],bool).reshape(-1)for x in out])[:m]
+        usable&=np.isfinite(logits).all(axis=-1)
+        code=np.where(viewed,PEER_VIEW_ERROR,np.where(usable,0,PEER_PRIOR_REFUSED)).astype(errors.dtype)
+        good=code==0;bad=~good
+        level['opp_logits'][w[good],node[good]]=logits[good]
+        if bad.any():
+            level['opp_logits'][w[bad],node[bad]]=0.;level['status'][w[bad],node[bad]]=3;errors[w[bad],node[bad]]=code[bad]
+        record.update(refused=int(bad.sum()),seconds=time.perf_counter()-started)
+        return record
+
+    def price(self,requests,materializer,recipe,params,*,selection_maps=None,worlds=None,depth=None,opponent_prior=None):
         """One frame for `requests`. D3 (worlds=None): `materializer` is the D3 Tables and each request's two worlds are
         materialized here. Pre-built (worlds=PrebuiltWorlds): `materializer` is the pricer-side WorldBinding, the worlds are
         `worlds.pairs[i]` for request i, `world_prepare_seconds` is the check time, and timing and reports gain the world
@@ -868,7 +911,9 @@ class DepthNPricer:
         `depth` (None: the pricer's own): 1 prices turn 1 only, i.e. P1 (the same program, key and executable as this pricer's
         depth-N call, so it compiles nothing new) and no ply below it: a depth-1 frame (depth 1, no ply widths, no nodes, empty
         leaves) whose t1_* fields are bitwise the depth-N call's on the same requests and worlds (depthn_backups.backup_depth1
-        reads its prices). Prior selection only, without selection maps."""
+        reads its prices). Prior selection only, without selection maps.
+        `opponent_prior` (None: the evaluator's own opponent priors, as before): the reply model below the root (module
+        docstring); at depth 1 there is no ply below the root, so it is never called."""
         requests=tuple(requests);count=len(requests)
         N=self.depth if depth is None else depth
         if N not in(1,self.depth):raise ValueError(f'price depth 1 or the pricer\'s {self.depth} required, got {depth!r}')
@@ -918,8 +963,11 @@ class DepthNPricer:
         owners=np.repeat(data['owner']if data is not None else np.zeros(capacity,np.int32),2)
         actors=np.zeros((n,2),np.int32);actors[:2*count]=np.repeat([(r.learner_actor,depth2.child_actor(r))for r in requests],2,axis=0)   # plies >= 2: the opponent's actor below the root
         levels=[level];work=[];leaves=self._empty_leaves(n)if N==1 else None   # depth 1: P1 alone, no ply below it
+        tree=[]   # opponent_prior: each node level's record (timing['tree_prior'])
         for p in range(2,N+1):
             k_own,k_opp=self.k_own[p-2],self.k_opp[p-2];K=k_own*k_opp;B=block_nodes(self.block_lanes,k_own,k_opp);leaf=p==N
+            if opponent_prior is not None and level['pool']is not None:   # the reply model's opponent prior, before this ply's selection
+                tree.append(self._tree_prior(level,t1['t1_error'].reshape(n,LANES)if p==2 else level['error'],owners,opponent_prior))
             own_maps,opp_maps=self._maps(level,p,selection_maps,count,n)
             level['own_actions']=own_maps;level['opp_actions']=opp_maps
             pw,pid=np.nonzero(level['status']==2)
@@ -999,6 +1047,7 @@ class DepthNPricer:
             bytes_per_node_state=node_bytes)
         if source is not None:timing.update(source)
         if self.leaf_layout!='blocks':timing.update(leaf_layout=self.leaf_layout)   # the default's timing keys are unchanged
+        if opponent_prior is not None:timing.update(tree_prior=tuple(tree))   # without it the timing keys are unchanged
         self.last_timing=timing
         frame=self._frame(t1,levels,count,leaves,timing,depth=N)
         tag=None if source is None else source['world_source']

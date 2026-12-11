@@ -1024,6 +1024,7 @@ def capture_parser():
 def capture_options(argv):
     rr = _rr();p = capture_parser();args = p.parse_args(argv)
     rr.server.evaluators.check_arguments(p, args);rr.server.check_precision_environment(p, args)
+    rr.server.check_scope_arguments(p, args, default='root')   # the reply rule before --reply-scope, as the captured runs priced
     if not args.champion_archive:p.error('--champion-archive with its two sha256 flags is required: the champion prices every root and leaf')
     for name in rr.BENCH_ONLY:
         if getattr(args, name, None):p.error(f'--{name.replace("_", "-")} is the bench\'s; cells come from --cells or --sample')

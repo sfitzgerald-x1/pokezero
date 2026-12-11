@@ -41,6 +41,9 @@ class Factory:
     deterministic:bool
     compute_dtype:str
     allow_maybe_trapped_switches: bool = False
+    # A per-game backend class in place of _Backend (with_backend): the Foul Play search arm's actor, or the raw arm's
+    # timing backend. None is the raw actor.
+    backend: object = None
 
     @property
     def encoder_kind(self):return 'jax-owning'
@@ -52,8 +55,9 @@ class Factory:
     def create_actor(self):
         _checked(self)
         holder={}
+        backend_class=_Backend if self.backend is None else self.backend
         def backend(contract,**game):
-            result=_Backend(self,contract,**game);holder['backend']=result;return result
+            result=backend_class(self,contract,**game);holder['backend']=result;return result
         def policy(contract):
             current=holder['backend']
             select,reset=current.select_action,current.reset_policy
@@ -176,6 +180,21 @@ def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_che
     register_factory(result,lambda:dict(fold=encoder.step,
         encode=encoder.encode_step if encoder.law_encode_step is None else encoder.law_encode_step,append=append,forward=forward))
     _checked(result);return result
+
+
+def with_backend(factory,backend):
+    """The same immutable factory (weights, catalog, compiled functions, flags) whose actors use `backend`, a _Backend
+    subclass, for each game: the Foul Play search arm's owning actor over the raw actor's encode, forward and choice routing
+    (gpu_engine.v5_live_search), or a raw arm's per-decision timing backend."""
+    _checked(factory)
+    if type(backend) is not type or not issubclass(backend,_Backend):raise ValueError('a _Backend subclass required')
+    result=replace(factory,backend=backend)
+    _FACTORIES[result]=tuple(getattr(result,name) for name in result.__dataclass_fields__)
+    # The same compiled functions as the factory it wraps: reuse its registered lookup (owning_worker_runtime), so a law
+    # catalog's law encode step is counted exactly as for the raw actor.
+    from pokezero.owning_worker_runtime import _ENCODERS,register_factory
+    register_factory(result,_ENCODERS[factory])
+    return _checked(result)
 
 
 _REQUEST=threading.local()

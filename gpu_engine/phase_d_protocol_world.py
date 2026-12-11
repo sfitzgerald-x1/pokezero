@@ -31,6 +31,7 @@ from pokezero import set_posterior
 from pokezero.set_posterior import NON_GAME_LINE_TAGS,game_lines_sha256
 from . import device_public_worlds as public_worlds,device_public_world_state as states
 from . import phase_d_live_worlds as live,phase_d_tail as tail,phase_d_transform as transform_facts
+from . import phase_d_oracle as oracle
 from .v5_hypothetical_state import map_spec
 from .phase_d_constructor_rules import public_hp_bin,request_ordered_packed,own_pp_carry,sleep_support
 from .state import BattleState,partially_trapped
@@ -94,6 +95,15 @@ def _device_carry(carry):
 
 
 @dataclass(frozen=True)
+class TrueRoster:
+    start:BattleStartOverride
+    team:list
+
+    def binding(self):
+        return ('oracle-team',hashlib.sha256(json.dumps(self.team,sort_keys=True,separators=(',',':')).encode()).hexdigest())
+
+
+@dataclass(frozen=True)
 class ProtocolInputs:
     root:public_worlds.Root
     lines:tuple
@@ -105,6 +115,9 @@ class ProtocolInputs:
     joint_plan:object=None
     law_notes:dict=field(default_factory=dict,compare=False,repr=False)
     law_state:bytes|None=None
+    truth:TrueRoster|None=None
+    condition:oracle.DrawCondition|None=None
+    world_prior:str='archived'
     batch_host_states:bool=field(default=False,compare=False,repr=False)
     reuse_materialization_facts:bool=field(default=False,compare=False,repr=False)
 
@@ -725,9 +738,57 @@ def _set_posteriors(inputs,root):
     return _once(inputs,root,'set_posterior',compute,shared=True)
 
 
+# The world prior: which belief the opponent's hidden team is drawn from. It changes the worlds only, never the root's
+# encoding (the belief tokens stay as the model was trained, from the catalog's declared law).
+# - archived: today's sampler, exactly: the catalog's declared law on revealed foes (the stage-1 uniform draw over the
+#   hard-fact survivors times damage narrowing when it declares none) and a uniform random backline.
+# - legacy: the stage-1 uniform draw times damage narrowing (law-off catalogs; under a law catalog use archived).
+# - law3: the shared set-posterior law 3 (generator prior x hard facts x damage evidence, set_posterior_law_fold.HostFold)
+#   on revealed foes, and a generator-weighted backline (no species or variant of zero generator weight), on any catalog.
+# - model: follow the archive: law3 when the catalog declares law 3, else the catalog's law as archived.
+# - joint: the stage-2 joint team posterior (the constructor's joint generator), the catalog's law on revealed foes.
+WORLD_PRIORS=('model','legacy','law3','joint','archived')
+
+
+def check_world_prior(prior,catalog):
+    """`prior` if the catalog can serve it (module comment above)."""
+    if prior not in WORLD_PRIORS:raise ValueError(f'world prior must be one of {WORLD_PRIORS}, not {prior!r}')
+    if prior=='legacy' and getattr(getattr(catalog,'masks',None),'set_posterior_law',None) is not None:
+        raise ValueError('the legacy world prior serves law-off catalogs; archived reproduces a law catalog\'s worlds')
+    return prior
+
+
+def draws_as_archived(prior,catalog):
+    """Whether `prior` draws exactly the archived worlds for this catalog: archived; model unless the catalog declares
+    law 3; legacy (law-off catalogs only). A run record may omit such a prior."""
+    declared=getattr(getattr(catalog,'masks',None),'set_posterior_law',None)
+    return (check_world_prior(prior,catalog)=='archived' or (prior=='model' and declared!=3)
+            or (prior=='legacy' and declared is None))
+
+
 def _law(inputs):
-    """The shared set-posterior law the root's B2 catalog declares (2 or 3), None when off."""
-    return getattr(getattr(inputs.catalog,'masks',None),'set_posterior_law',None)
+    """The set-posterior law the worlds are drawn under (2 or 3), None for the stage-1 draw: the law the root's B2 catalog
+    declares, but 3 under the law3 world prior and for a law-3 catalog under model (WORLD_PRIORS)."""
+    declared=getattr(getattr(inputs.catalog,'masks',None),'set_posterior_law',None)
+    if inputs.world_prior=='law3':return 3
+    if inputs.world_prior=='legacy':return None
+    return declared
+
+
+def _generator_backline(inputs):
+    """Whether this root's random backline follows the generator prior: under law 3 drawn by the law3 or model prior."""
+    return inputs.world_prior in ('law3','model') and _law(inputs)==3
+
+
+_GENERATOR_WEIGHTS={}
+
+
+def _generator_weights(source):
+    """The generator weights of every source species in source order (the K1 prior as floats), once per process."""
+    key=source.metadata.source_hash
+    if key not in _GENERATOR_WEIGHTS:
+        _GENERATOR_WEIGHTS[key]={species:tuple(float(w) for w in row) for species,row in _k1_prior(source).items()}
+    return _GENERATOR_WEIGHTS[key]
 
 
 _K1_PRIORS={}
@@ -843,6 +904,88 @@ def _set_posterior_row(inputs,root,rows,foes,diagnostics):
         if not record['b2_agrees'] and SET_POSTERIOR_CHECK_FATAL:raise ValueError(set_posterior.B2_DISAGREEMENT)
 
 
+def _literal_peer_species(physical, order, foe, vocab, *, target=None):
+    """Restore exact physical tokens from the literal party in mapper order, including cosmetic Unown."""
+    if len(order)!=6 or len(set(order))!=6:
+        raise ValueError('ORACLE_TEAM_SPECIES_MISMATCH')
+    species=np.array(physical.species[0,foe],copy=True)
+    for slot,name in enumerate(order):
+        mapped=normalize_id(vocab['species'][int(species[slot])])
+        if target is not None and target not in (name,mapped):
+            continue
+        if mapped!=name:
+            if mapped!=_engine_species_id(name):
+                raise ValueError('ORACLE_TEAM_SPECIES_MISMATCH: '+name)
+            species[slot]=live._lookup(vocab['species'],name)
+    return physical._replace(species=tail._put(physical.species,(0,foe),species))
+
+
+@jax.jit
+def _oracle_struggling(state):
+    from .state import usable_moves
+    return ~usable_moves(state).any(axis=-1)
+
+
+@jax.jit
+def _oracle_request_mask(state, combat_table):
+    """One small compiled request-mask call per materialized proposal, shared across roots and arms' vocabularies."""
+    from types import SimpleNamespace
+    from . import transition
+    from .benchmark_device_selfplay import request_seats
+    mask=transition.action_mask(state,SimpleNamespace(combat=combat_table)) & request_seats(state)[...,None]
+    return mask,_oracle_struggling(state)
+
+
+def _exact_peer(physical,inputs,world,foe,assignment):
+    """Check the materialized roster against all six private entries, then install exact HP and base abilities."""
+    from pokezero.determinization import _level_from_details, _gender_from_details
+    from pokezero.foulplay_oracle import _hidden_power
+    vocab=inputs.metadata['vocabulary']
+    team={normalize_id(oracle.species(mon)):mon for mon in inputs.truth.team}
+    order=tuple(map(normalize_id,world.party_species[f'p{foe+1}']))
+    if len(team)!=6 or set(order)!=set(team):raise ValueError('ORACLE_TEAM_SPECIES_MISMATCH')
+    if bool(physical.transformed[0,foe]):raise ValueError('ORACLE_TRANSFORMED_BASE_SET_UNAVAILABLE')
+    hp=np.array(physical.hp[0,foe],copy=True)
+    base=np.array(physical.base_ability[0,foe],copy=True)
+    physical=_literal_peer_species(physical,order,foe,vocab)
+    gender=np.array(physical.gender[0,foe],copy=True)
+    shown={slot:int(inputs.root.view['hp_percent'][0,public]) for public,slot in assignment.items()}
+    active=int(physical.active[0,foe])
+    for slot,name in enumerate(order):
+        mon=team[name];value,maximum,status=oracle.condition(mon)
+        top=int(physical.max_hp[0,foe,slot])
+        expected_gender={None:0,'N':0,'M':1,'F':2}[_gender_from_details(mon['details'])]
+        if int(gender[slot]) not in ((-1,0) if expected_gender==0 else (expected_gender,)):
+            raise ValueError('ORACLE_TEAM_GENDER_MISMATCH: '+name)
+        gender[slot]=expected_gender
+        if int(physical.level[0,foe,slot])!=(_level_from_details(mon['details']) or 100):
+            raise ValueError('ORACLE_TEAM_LEVEL_MISMATCH: '+name)
+        if mon['active']!=(slot==active) or maximum is not None and top!=maximum:
+            raise ValueError('ORACLE_TEAM_ACTIVE_OR_MAX_HP_MISMATCH: '+name)
+        if slot in shown:
+            lo,hi=public_hp_bin(top,shown[slot])
+            if not lo<=value<=hi:raise ValueError('ORACLE_TEAM_PUBLIC_HP_MISMATCH: '+name)
+        stats=tuple(map(int,physical.stats[0,foe,slot,1:]))
+        if stats!=tuple(mon['stats'][k] for k in oracle.STATS):raise ValueError('ORACLE_TEAM_STATS_MISMATCH: '+name)
+        moves=[vocab['moves'][int(i)] for i in physical.moves[0,foe,slot] if int(i)]
+        if [live._source_move(m) for m in moves]!=[live._source_move(m) for m in mon['moves']]:
+            raise ValueError('ORACLE_TEAM_MOVES_MISMATCH: '+name)
+        for literal in mon['moves']:
+            if literal.startswith('hiddenpower'):
+                at=(0,foe,slot)
+                kind=normalize_id(vocab['types'][int(physical.hidden_power_type[at])])
+                if not oracle.hp_matches(_hidden_power(literal),kind,int(physical.hidden_power_power[at])):
+                    raise ValueError('ORACLE_TEAM_HIDDEN_POWER_MISMATCH: '+name)
+        if int(physical.item[0,foe,slot])!=live._lookup(vocab['items'],mon['item']):raise ValueError('ORACLE_TEAM_ITEM_MISMATCH: '+name)
+        if value and int(physical.status[0,foe,slot])!=oracle.STATUS[status]:raise ValueError('ORACLE_TEAM_STATUS_MISMATCH: '+name)
+        if mon.get('ability') and int(physical.ability[0,foe,slot])!=live._lookup(vocab['abilities'],mon['ability']):
+            raise ValueError('ORACLE_TEAM_ABILITY_MISMATCH: '+name)
+        base[slot]=live._lookup(vocab['abilities'],mon.get('baseAbility') or mon['ability'])
+        hp[slot]=value
+    updates=dict(hp=hp,base_ability=base,gender=gender)
+    return physical._replace(**{key:tail._put(getattr(physical,key),(0,foe),value) for key,value in updates.items()})
+
+
 def _range_fact(inputs, root, compute, *args):
     """Each producer here reads only this capture and has one argument set per range."""
     if not inputs.reuse_materialization_facts:
@@ -866,7 +1009,7 @@ def _project_effects(payload, tail_facts, lines, detached, owner):
 
 
 def materialize_protocol(root,start,*,inputs,seed,key=None):
-    """Pure typed mapping with exact own request and no true-opponent donor."""
+    """Typed mapping of the owning root and either a sampled start or an explicit oracle roster."""
     if type(root)is not PublicRoot or type(start)is not BattleStartOverride or type(inputs)is not ProtocolInputs:
         raise ValueError('typed genuine public root/start/protocol inputs required')
     detached=inputs.root;catalog=inputs.catalog;metadata=inputs.metadata;owner=detached.address.owner;foe=1-owner
@@ -887,9 +1030,12 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         law=_law(inputs)
         # Under the law the root's public posterior is the law's (its ladder can fall back to the pool, past a zero or
         # law-emptied legacy mask): _revealed keeps its view checks without the legacy refusals (device_public_worlds #9).
-        rows=_once(inputs,root,'revealed',lambda:tuple(public_worlds._revealed(detached,inputs.source,law=law is not None)),shared=True)
         foes=unpack_team(start.player_teams[f'p{foe+1}'])
-        if law is not None:
+        if inputs.truth is None:
+            rows=_once(inputs,root,'revealed',lambda:tuple(public_worlds._revealed(detached,inputs.source,law=law is not None)),shared=True)
+        if inputs.truth is not None:
+            if start!=inputs.truth.start:raise ValueError('ORACLE_TEAM_START_MISMATCH')
+        elif law is not None:
             _law_row(inputs,root,foes,diagnostics)   # the law replaces the stage-1 draw and its checks
             # The sampled foe's set lies in the law's support (the sampler draws only there), not the legacy candidates.
             from pokezero.determinization import _normalize_species_id
@@ -1031,6 +1177,11 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
             at=int(physical.active[0,owner])
             if any(int(physical.hp[0,owner,k])>0 for k in range(6) if k!=at):failures.append('OWN_TRAP_REQUEST_DISAGREEMENT')
         if failures:raise ValueError(failures[0])
+        if inputs.truth is not None:
+            physical=_exact_peer(physical,inputs,world,foe,assignment)
+        elif inputs.condition is not None and inputs.condition.required_species is not None:
+            order=tuple(map(normalize_id,world.party_species[f'p{foe+1}']))
+            physical=_literal_peer_species(physical,order,foe,metadata['vocabulary'],target=inputs.condition.required_species)
         host=isinstance(physical.hp,np.ndarray)
         carry=(states._rebase_host if host else states._rebase)(detached,assignment,active,state=physical)
         if bool(np.asarray(physical.transformed).any()):
@@ -1041,6 +1192,14 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
             physical=completion.fix_copied_pp(physical,owner,facts,tables)
             carry=completion.fill_copied_pp(physical,carry,owner,facts,tables)
             physical=_transform_history(physical,detached,metadata)
+        if inputs.condition is not None:
+            from . import combat,constructor_worlds as completion
+            facts=_once(inputs,root,'transform_line_facts',lambda:completion.line_facts(inputs.lines,owner),shared=True)
+            # Completion installs the public recharge counter before pricing. Copied PP was completed above.
+            physical=completion.fix_recharge(physical,facts)
+            table=_once(inputs,root,'oracle_combat',lambda:combat.from_metadata(metadata),shared=True)
+            mask,struggling=map(np.asarray,_oracle_request_mask(physical,table))
+            oracle.check_materialized(inputs.condition.action,physical,foe,metadata['vocabulary'],mask[0,foe],struggling[0,foe])
         diagnostics.append(dict(kind='FINAL_PUBLIC_CARRY',status='CLEAR',fatal=True))
         body=dict(schema=SCHEMA,prefix=root.owner_lines_sha256,address=vars(root.address),seed=seed,
             public_source=catalog.source.source_hash,sampled_teams=dict(start.player_teams))
@@ -1158,11 +1317,19 @@ class WorldRange:
     joint_unarrangeable:int=0
 
 
-def world_range_binding(root, detached, seed, game, joint_plan):
+def world_range_binding(root, detached, seed, game, joint_plan, *, truth=None, condition=None, world_prior='archived'):
     binding = (root.context.battle_id, root.owner_lines_sha256, detached.address,
                detached.source_binding_sha256, seed, game)
     if joint_plan is not None:
         binding += (joint_plan.diagnostic['law_sha256'],)
+    # Worlds drawn under another prior are another world set of the same root (archived keeps the binding it had).
+    if world_prior != 'archived':
+        binding += (('world_prior', world_prior),)
+    # Oracle worlds (gpu_engine.phase_d_oracle) are a different world set of the same root.
+    if truth is not None:
+        binding += (truth.binding(),)
+    if condition is not None:
+        binding += (condition,)
     return binding
 
 
@@ -1180,6 +1347,7 @@ def validate_world_range_header(part, *, start, stop, count):
 
 
 def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,battle_id,seed,count,joint_plan=None,law_state=None,
+                truth=None,condition=None,world_prior='archived',
                 batch_host_states=False,reuse_materialization_facts=False,reuse_state_buffers=False):
     """Sample [start, stop) of an already carried root, without capture or B2 work.
 
@@ -1202,10 +1370,12 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
         joint_plan = replace(joint_plan, diagnostic=dict(joint_plan.diagnostic))
         joint_baseline = joint_plan.diagnostic.get('unarrangeable', 0)
     inputs=ProtocolInputs(detached,tuple(lines),catalog,metadata,source,joint_plan=joint_plan,law_state=law_state,
-                          batch_host_states=batch_host_states,reuse_materialization_facts=reuse_materialization_facts)
+                        truth=truth,condition=condition,world_prior=check_world_prior(world_prior,catalog),
+                        batch_host_states=batch_host_states,reuse_materialization_facts=reuse_materialization_facts)
+    backline=dict(hidden_weights=_generator_weights(source.original)) if _generator_backline(inputs) else {}
     pending=[]
     result=[];seeds=[];diagnostics=[];game=game_lines_sha256(lines)
-    binding=world_range_binding(root,detached,seed,game,joint_plan)
+    binding=world_range_binding(root,detached,seed,game,joint_plan,truth=truth,condition=condition,world_prior=world_prior)
     pairs=[world_seeds(root,detached,game,seed,index) for index in range(start,stop)]
     keys=states.world_keys([kernel for _,kernel in pairs]) if HOST_WORLDS else [None]*len(pairs)
     sampler_options = {}
@@ -1222,15 +1392,29 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
                 from pokezero.joint_serving import opponent_team
                 joint['joint_opponent_team'] = lambda rng: opponent_team(joint_plan,index,
                     context=root.context,source=source.original,rng=rng)
-            sampled_start,reason=_gen3_randbat_belief_start_override_result(context=root.context,set_source=source.original,
-                rng=random.Random(world_seed),team_size=6,canonicalize_revealed_variants=True,
-                **(dict(set_posteriors=lambda:_law_posteriors(inputs,root)['posts']) if _law(inputs) is not None else
-                   dict(set_posteriors=lambda:_set_posteriors(inputs,root)) if SET_POSTERIOR_DRAW else {}),**joint,**sampler_options)
-            if sampled_start is None:
-                unknown=[];_downstream_unknowns(unknown,'Original public sampler unavailable: '+str(reason))
+            rng=random.Random(world_seed)
+            def draw(required_species):
+                return _gen3_randbat_belief_start_override_result(context=root.context,set_source=source.original,
+                    rng=rng,team_size=6,canonicalize_revealed_variants=True,
+                    **({} if required_species is None else dict(required_hidden_species=required_species)),
+                    **(dict(set_posteriors=lambda:_law_posteriors(inputs,root)['posts']) if _law(inputs) is not None else
+                       dict(set_posteriors=lambda:_set_posteriors(inputs,root)) if SET_POSTERIOR_DRAW else {}),**joint,
+                    **({} if joint else backline),**sampler_options)
+            def materialize(sampled):
+                return v5_public_world.materialize(root,sampled,prepared=inputs,history=None,own_static=None,seed=kernel_seed,host_key=keys[offset])
+            conditioning=[]
+            if condition is not None:
+                made,reason,check=oracle.condition_draw(draw,condition,materialize,fixed_team=bool(joint))
+                conditioning.append(check)
+            else:
+                sampled,reason=(truth.start,None) if truth is not None else draw(None)
+                made=materialize(sampled) if sampled is not None else None
+            if made is None:
+                # The ordinary sampler keeps its original diagnostic text; oracle worlds name their own source.
+                label='Original public sampler unavailable: ' if condition is None and truth is None else 'Public world unavailable: '
+                unknown=[];_downstream_unknowns(unknown,label+str(reason))
                 made=ProtocolWorld(None,None,(reason or 'public-sampler-unavailable',),mapper_diagnostics=tuple(unknown))
-            else:made=v5_public_world.materialize(root,sampled_start,prepared=inputs,history=None,own_static=None,seed=kernel_seed,host_key=keys[offset])
-            checks=list(made.mapper_diagnostics)
+            checks=list(made.mapper_diagnostics)+conditioning
             if joint_plan is not None:checks.append(dict(joint_plan.diagnostic))
             diagnostics.append(dict(world=index,checks=checks))
             result.append(states.World(index,made.state,made.public,made.refusals,kernel_seed,False))

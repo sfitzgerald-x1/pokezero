@@ -129,6 +129,7 @@ jobs:
           tests.test_local_showdown
           tests.test_v2_distributed
           tests.test_v2_distributed_launch
+          tests.test_v2_foulplay_client
           tests.test_v2_fused_deferred
           tests.test_v2_fused_resume_provenance
           tests.test_v2_learner_profile
@@ -140,10 +141,12 @@ jobs:
           tests.test_v5_data
           tests.test_v5_deferred_evaluation
           tests.test_v5_deferred_training
+          tests.test_v5_endpoint
           tests.test_v5_evaluation
           tests.test_v5_evaluation_capture
           tests.test_v5_foulplay
           tests.test_v5_foulplay_source
+          tests.test_v5_live_search
           tests.test_v5_model_loss
           tests.test_v5_model_types
           tests.test_v5_training

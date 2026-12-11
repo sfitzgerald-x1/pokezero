@@ -7,8 +7,29 @@ for both, so a legal base action always exists. Search's critical path therefore
 carries the encode but not the greedy forward (the lead's actor-time check: the
 greedy forward is about 0.5 s on one pinned core). Any refusal, client deadline,
 transport failure, illegal action or bad Q plays that greedy action with one
-counted cause. A single-legal decision is never searched. No retries,
-ever. Arm RAW is the same actor with search disabled: greedy only, no client.
+counted cause. A single-legal decision is never searched. The r5b W32
+policy (retry_on_timeout: 6 s attempts over a 3 s wire budget) may make one
+fresh exchange after a client timeout; otherwise there are no retries.
+Arm RAW is the same actor with search disabled: greedy only, no client.
+
+Per-request search modes (a server built with modes, gpu_engine.depthn_live_search
+"Modes"): a Client made with search_depth / reply_model sends both on every request
+and accepts only a response naming the same mode. battle_tag namespaces the battle id
+it sends (battle_id~tag), so the arms of one pair that share a server (same seed, so
+the same battle id) never share a constructor session (MODE_SESSION_CONFLICT, or a
+retried game's stale prefix) or a proxy home. The owner, stream id and decision index
+are unchanged; the world seeds hash the battle id, so each tagged arm draws its own
+worlds (as a stream id per mode would).
+reply_scope (optional; any server of this commit): 'tree' (one configured opponent
+model at every opponent decision of the tree) or 'root' (the reply model at the
+root only, the old rule), sent on every request; a COMPLETE response under a reply
+archive must name the same scope in its reply_prior record (scope 'tree', or no
+scope for root). None sends nothing: the server's default applies.
+Oracle modes (oracle_mode, pokezero.foulplay_oracle: M, T, MT, L, X, D) need an
+explicit per-request mode (any served depth and reply model); X carries the
+client's oracle_lambda. Every COMPLETE response must name the root operator the
+mode implies (foulplay_oracle.root_operator), and only an action oracle may carry
+oracle_coverage.
 The budget clock starts when the owning snapshot reaches encode. Import loads no
 model, JAX program or GPU stack; this module never imports gpu_engine.
 
@@ -47,6 +68,7 @@ because of server content is replaced by a minimal server_error row and the
 greedy decision is played: select() never raises on anything the server sends.
 """
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import replace
 import json
 import math
@@ -54,16 +76,23 @@ import os
 from pathlib import Path
 import socket
 import struct
+import threading
 import time
 import uuid
 
 from . import phase_d_search_server as wire
+from . import foulplay_oracle
 from .live_protocol_actor import ActorContract,RawPolicy
 from .live_protocol_bridge import OwningActorFactory,require_actor_factory
 from .phase_d_ladder_panel import encoded
 from .policy import PolicyDecision
 
 SEARCH_ARMS=('DN2W8','DN2W16')
+# The client's rungs: the champion panel's search arms (SEARCH_ARMS, which fix its cell ordinals and layout) and DN2W32, the
+# V2 Foul Play arms' rung (gpu_engine.v5_live_search) under the r5b W32 retry policy.
+CLIENT_RUNGS=SEARCH_ARMS+('DN2W32',)
+SEARCH_DEPTHS=(1,2,3)
+REPLY_SCOPES=('tree','root')
 ARMS=('RAW',)+SEARCH_ARMS
 POLICY_IDS={'RAW':'champion-raw-ours',**{arm:'champion-depthn-'+arm for arm in SEARCH_ARMS}}
 ROW_SCHEMA='depthn-live.decision.v1'
@@ -72,7 +101,8 @@ SERVER_CAUSES=('constructor_refused','depthn_refused','expired_in_queue','server
 CHAMPION_ARCHIVE_SHA256='e450515351bce1497ab50a712955fe17b761bbb5f424b23ec299e96cda5b165c'
 OWN_RECHARGE='OWN_RECHARGE_UNREPRESENTED'
 TRAPPED_SWITCH='trapped_switch'
-CAUSES=SERVER_CAUSES+('timeout','connection_error','illegal_action','bad_q',OWN_RECHARGE,'UNREPRESENTED_EFFECT',TRAPPED_SWITCH)
+CAUSES=SERVER_CAUSES+('timeout','connection_error','illegal_action','bad_q',OWN_RECHARGE,'UNREPRESENTED_EFFECT',TRAPPED_SWITCH,
+                      foulplay_oracle.CaptureFailure.cause, foulplay_oracle.ProjectionFailure.cause)
 SOURCES=('search','greedy_fallback','single_legal','raw_arm')
 REQUEST_KINDS=('move','switch','forced')
 Q_BOUND=1.+1e-9
@@ -81,6 +111,59 @@ clock=time.monotonic
 
 class _Refused(Exception):
     def __init__(self,cause,message):super().__init__(message);self.cause=cause
+
+
+class _OracleEchoError(ValueError):
+    """A response contained private data in the wrong arm or changed the requested oracle."""
+
+
+class _OracleOperatorError(ValueError):
+    """A response advertised root pricing or coverage inconsistent with the FP arm."""
+
+
+def _contains_field(value, field):
+    # A valid response may already be near the JSON decoder's nesting limit.
+    pending = [value]
+    seen = set()
+    while pending:
+        item = pending.pop()
+        if not isinstance(item, (dict, list, tuple)) or id(item) in seen:
+            continue
+        seen.add(id(item))
+        if isinstance(item, dict):
+            if field in item:
+                return True
+            pending.extend(item.values())
+        else:
+            pending.extend(item)
+    return False
+
+
+def check_oracle_echo(expected, response):
+    """Compare literal JSON types too (e.g. true and 1). Never log a rejected private response."""
+    present = "oracle" in response
+    if present != ("oracle" in expected) or any(
+            _contains_field(value, "oracle") for key, value in response.items() if key != "oracle"
+            and isinstance(value, (dict, list, tuple))):
+        raise _OracleEchoError("unexpected, missing or different FP oracle echo")
+    if present:
+        try:
+            same = encoded(response["oracle"]) == encoded(expected["oracle"])
+        except (TypeError, ValueError, RecursionError):
+            same = False
+        if not same:
+            raise _OracleEchoError("unexpected, missing or different FP oracle echo")
+
+
+def check_decision_oracle(expected, row):
+    """Check both copies in the decision log. Client-local failures have no server echo."""
+    if row.get("request_kind") == "forced" or row.get("source") in ("single_legal", "raw", "raw_arm"):
+        if expected or _contains_field(row, "oracle") or _contains_field(row, "oracle_coverage"):
+            raise _OracleEchoError("oracle data on an ineligible decision")
+    check_oracle_echo(expected, {key: value for key, value in row.items() if key != "search"})
+    response = row.get("search")
+    if response is not None:
+        check_oracle_echo({} if response["client_refused"] else expected, response)
 
 
 # A battle's end, sent once its game's result is recorded (Client.end): scripts/depthn_live_proxy.BATTLE_END_SCHEMA (a test pins
@@ -95,11 +178,45 @@ class Client:
     Anything the server sends maps to a REFUSED cause; request() never raises
     on server content.
     """
-    def __init__(self,host,port,*,rung,deadline_seconds=3.,reserve_seconds=.15):
-        if (rung not in SEARCH_ARMS or type(host)is not str or not host or type(port)is not int or not 0<port<65536
+    retry_on_timeout=False
+    search_depth=None
+    reply_model=None
+    battle_tag=None
+    oracle_mode=None
+    oracle_lambda=None
+    reply_scope=None
+
+    def __init__(self,host,port,*,rung,deadline_seconds=3.,reserve_seconds=.15,retry_on_timeout=False,search_depth=None,
+                 reply_model=None,battle_tag=None,oracle_mode=None,oracle_lambda=None,reply_scope=None):
+        if (rung not in CLIENT_RUNGS or type(host)is not str or not host or type(port)is not int or not 0<port<65536
                 or any(type(x)not in (int,float)or not math.isfinite(x)for x in (deadline_seconds,reserve_seconds))
                 or not 0<deadline_seconds<=60 or not 0<=reserve_seconds<deadline_seconds):
             raise ValueError('declared DepthN rung and bounded client deadline required')
+        # r5b's W32 policy: a 3 s wire budget, a 6 s attempt deadline that only absorbs queueing, and one fresh
+        # exchange (new request id) after a client timeout, within 12 s of encode.
+        if type(retry_on_timeout)is not bool or retry_on_timeout and (rung,float(deadline_seconds),float(reserve_seconds))!=('DN2W32',6.,.15):
+            raise ValueError('the r5b W32 retry requires its six-second deadline and 150 ms reserve')
+        # Per-request mode: both fields or neither (a modes server then applies its defaults); never one silently.
+        if (search_depth is None)!=(reply_model is None):raise ValueError('search_depth and reply_model are sent together')
+        if search_depth is not None and (type(search_depth)is not int or search_depth not in SEARCH_DEPTHS
+                                         or type(reply_model)is not str or not reply_model.strip()):
+            raise ValueError(f'a per-request mode is search_depth in {SEARCH_DEPTHS} and a named reply_model')
+        if battle_tag is not None and (type(battle_tag)is not str or not battle_tag or any(c.isspace() or c=='~' for c in battle_tag)):
+            raise ValueError('a battle tag is a nonempty token without spaces or ~')
+        self.retry_on_timeout,self.search_depth,self.reply_model,self.battle_tag=retry_on_timeout,search_depth,reply_model,battle_tag
+        if oracle_mode is not None and (type(oracle_mode) is not str or oracle_mode not in foulplay_oracle.MODE_KEYS
+                or search_depth is None):
+            raise ValueError("an FP oracle mode requires an explicit per-request mode (search depth and reply model)")
+        if (oracle_lambda is not None) != (oracle_mode == "X") or oracle_lambda is not None and (
+                type(oracle_lambda) not in (int, float) or isinstance(oracle_lambda, bool) or not 0 <= oracle_lambda <= 1):
+            raise ValueError("oracle_lambda in [0, 1] goes with oracle mode X, and X requires it")
+        if reply_scope is not None and reply_scope not in REPLY_SCOPES:
+            raise ValueError(f"reply_scope in {REPLY_SCOPES} or None required")
+        self.oracle_mode = oracle_mode
+        self.oracle_lambda = oracle_lambda
+        self.reply_scope = reply_scope
+        self._oracle_lock = threading.Lock()
+        self._bound_oracle = None
         # A slow lookup or a second dead address must never spend a decision's budget:
         # resolve here once and connect to ONE address (the first IPv4 one, if any).
         found=socket.getaddrinfo(host,port,type=socket.SOCK_STREAM)
@@ -108,28 +225,105 @@ class Client:
         self.battles=[]   # (battle_id, owner) of every battle this client searched, in order: end() closes them at the proxy
 
     def budget(self,started):
-        """Deadline from the decision's start (encode), less elapsed and the reserve."""
-        return self.deadline-(clock()-started)-self.reserve
+        """The server's budget from the decision's start (encode), less elapsed and the reserve (the r5b policy: the 3 s wire
+        budget, whatever the attempt deadline)."""
+        wire_deadline=3. if self.retry_on_timeout else self.deadline
+        return wire_deadline-(clock()-started)-self.reserve
+
+    def battle_id(self,snapshot):
+        """The battle id this client sends: the game's own, namespaced by battle_tag when set."""
+        return snapshot.battle_id if self.battle_tag is None else f'{snapshot.battle_id}~{self.battle_tag}'
+
+    def mode(self):
+        return {**({}if self.search_depth is None else dict(search_depth=self.search_depth,reply_model=self.reply_model)),
+                **({}if self.reply_scope is None else dict(reply_scope=self.reply_scope))}
+
+    def oracle_options(self):
+        """The capture's keywords for this client's oracle mode (foulplay_oracle.capture): X's lambda."""
+        return {"lam": self.oracle_lambda} if self.oracle_mode == "X" else {}
+
+    @contextmanager
+    def oracle_scope(self, snapshot, oracle):
+        """Bind the bridge's lazy projection to one snapshot. Freeze its result once for the row and transport."""
+        if self.oracle_mode is None or snapshot.owner not in ("p1", "p2"):
+            raise ValueError("FP oracle callback requires an oracle client and an owning snapshot")
+        peer = "p2" if snapshot.owner == "p1" else "p1"
+        blob = None
+
+        def read():
+            nonlocal blob
+            if blob is None:
+                try:
+                    value = oracle(**self.oracle_options()) if callable(oracle) else oracle
+                    foulplay_oracle.validate(value, self.oracle_mode, peer)
+                    if self.oracle_mode == "X" and value["lambda"] != self.oracle_lambda:
+                        raise ValueError("the X oracle's lambda is not this client's")
+                    blob = encoded(value)
+                except (foulplay_oracle.CaptureFailure, foulplay_oracle.ProjectionFailure):
+                    raise
+                except Exception as error:
+                    raise foulplay_oracle.ProjectionFailure("FP oracle projection failed") from error
+            return json.loads(blob)
+
+        if not callable(oracle):
+            read()  # Preserve the direct-call contract for already projected inputs.
+        if not self._oracle_lock.acquire(blocking=False):
+            raise ValueError("overlapping FP oracle scopes on one client")
+        try:
+            self._bound_oracle = (snapshot, read)
+            yield
+        finally:
+            self._bound_oracle = None
+            self._oracle_lock.release()
+
+    def oracle_fields(self, snapshot):
+        if self.oracle_mode is None:
+            return {}
+        bound = self._bound_oracle
+        if bound is None or bound[0] is not snapshot:
+            raise ValueError("missing FP oracle scope for this owning snapshot")
+        return {"oracle": bound[1]()}
 
     def request(self,snapshot,*,decision_index,started):
-        budget=self.budget(started)
-        if (snapshot.battle_id,snapshot.owner)not in self.battles:self.battles.append((snapshot.battle_id,snapshot.owner))
-        request=dict(schema=wire.SCHEMA,request_id=uuid.uuid4().hex,battle_id=snapshot.battle_id,owner=snapshot.owner,
+        extra = self.oracle_fields(snapshot)
+        budget=self.budget(started);battle=self.battle_id(snapshot)
+        if (battle,snapshot.owner)not in self.battles:self.battles.append((battle,snapshot.owner))
+        owning_root=dict(schema=wire.SCHEMA,battle_id=battle,owner=snapshot.owner,
             stream_id=snapshot.stream_id,decision_index=decision_index,generation=snapshot.generation,
             prefix_sha256=snapshot.prefix_sha256,lines=list(snapshot.lines),own_request_line=snapshot.own_request_line,
-            rung=self.rung,budget_seconds=budget)
-        sent=clock()
+            rung=self.rung,budget_seconds=budget,**self.mode(),**extra)
+        if not self.retry_on_timeout:return self._attempt(owning_root,budget)
+        cap=started+2*self.deadline-self.reserve
+        first=self._attempt(owning_root,0.,deadline=started+self.deadline-self.reserve)
+        attempts=[self._attempt_record(first)];response=first
+        if budget>0 and first.get('cause')=='timeout'and first.get('client_refused')is True:
+            now=clock();retry_deadline=min(now+self.deadline,cap)
+            if now<retry_deadline:
+                response=self._attempt(owning_root,0.,deadline=retry_deadline);attempts.append(self._attempt_record(response))
+        return dict(response,attempts=attempts)
+
+    @staticmethod
+    def _attempt_record(response):
+        return {key:response.get(key)for key in ('request_id','status','cause','client_refused','client_wall_seconds')}
+
+    def _attempt(self,owning_root,transport_budget,*,deadline=None):
+        request=dict(owning_root,request_id=uuid.uuid4().hex);sent=clock()
+        if deadline is not None:transport_budget=deadline-sent
         try:
-            if not budget>0:raise TimeoutError('no client budget left after the greedy decision')
+            if transport_budget<=0 or request['budget_seconds']<=0:raise TimeoutError('no client budget left after encode')
             try:packet=wire.encode(request)
             except (ValueError,TypeError)as error:raise _Refused('bad_request',str(error))
-            response=self._exchange(packet,sent,budget);self._check(response,request)
+            response=self._exchange(packet,sent,transport_budget);self._check(response,request)
             response=dict(response,client_refused=False)
+        except _OracleEchoError as error:
+            response = dict(self._refused(request, 'server_error', error), oracle_echo_mismatch=True)
+        except _OracleOperatorError as error:
+            response = dict(self._refused(request, 'server_error', error), oracle_operator_mismatch=True)
         except _Refused as error:response=self._refused(request,error.cause,error)
         except TimeoutError as error:response=self._refused(request,'timeout',error)
         except OSError as error:response=self._refused(request,'connection_error',error)
         except Exception as error:response=self._refused(request,'server_error',error)
-        return dict(response,budget_seconds=budget,client_wall_seconds=clock()-sent)
+        return dict(response,budget_seconds=request['budget_seconds'],client_wall_seconds=clock()-sent)
 
     def end(self,*,timeout_seconds=2.):
         """One battle end frame per battle this client searched, for the proxy's GPU load count (scripts/depthn_live_proxy). Called
@@ -178,10 +372,31 @@ class Client:
             return json.loads(exact(length))
 
     def _check(self,response,request):
+        if type(response) is dict:
+            check_oracle_echo(request, response)
         if (type(response)is not dict or response.get('schema')!=wire.SCHEMA
                 or response.get('request_id')!=request['request_id']or response.get('rung')!=self.rung):
             raise ValueError('same schema/request_id/rung response required')
+        # A modes server names the mode it served on every response; it must be the one asked (a server of another mode
+        # set, or one serving no modes, is never trusted with this arm's decision).
+        for key in('search_depth','reply_model'):
+            if key in request and (type(response.get(key)) is not type(request[key]) or response.get(key)!=request[key]):
+                raise ValueError(f'response {key} differs from the request')
         status,cause=response.get('status'),response.get('cause')
+        if self.oracle_mode is not None or request.get("reply_model") == "FP":
+            action_oracle = self.oracle_mode is not None and "action" in foulplay_oracle.MODE_KEYS[self.oracle_mode]
+            if not action_oracle and _contains_field(response, "oracle_coverage"):
+                raise _OracleOperatorError("response carries unexpected action-oracle coverage")
+            operator = foulplay_oracle.root_operator(self.oracle_mode, request.get("reply_model"), self.oracle_lambda)
+            if status == "COMPLETE" and operator is not None:
+                prior = response.get("reply_prior")
+                if type(prior) is not dict or prior.get("operator") != operator:
+                    raise _OracleOperatorError("unexpected root pricing operator for the oracle mode and reply model")
+        if (self.reply_scope is not None and request.get("reply_model") != "O" and status == "COMPLETE"
+                and type(response.get("reply_prior")) is dict
+                and response["reply_prior"].get("operator") != "own_prior"
+                and response["reply_prior"].get("scope", "root") != self.reply_scope):
+            raise ValueError("response reply scope differs from the request")
         if not (status=='COMPLETE'and cause is None or status=='REFUSED'and cause in SERVER_CAUSES):
             raise ValueError('literal status and declared refusal cause required')
         guard=response.get('effect_guard')
@@ -194,7 +409,7 @@ class Client:
     def _refused(self,request,cause,error):
         return dict(schema=wire.SCHEMA,request_id=request['request_id'],rung=self.rung,status='REFUSED',
             action_index=None,q_values=None,refusal=(type(error).__name__+': '+str(error))[:1000],cause=cause,
-            requested_worlds=None,constructed_worlds=None,decision_seconds=None,client_refused=True)
+            requested_worlds=None,constructed_worlds=None,decision_seconds=None,client_refused=True,**self.mode())
 
 
 def request_kind(legal_action_mask):

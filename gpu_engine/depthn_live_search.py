@@ -111,6 +111,24 @@ hosted one compiles its own reply programs (both owner seats) at warmup. Every r
 own call. A mode not served is refused bad_request (MODE_NOT_SERVED); so is a request whose battle stream (battle, owner,
 stream_id: the constructor's session key) was already searched in another mode (MODE_SESSION_CONFLICT: a client gives each mode its
 own stream_id); modes are served by the serial search only (no prepare workers). Warmup runs every non-default mode end to end and refuses READY unless each completes a root.
+Oracle requests (an optional `oracle` field, phase_d_oracle) are served only when the constructor allows them (allow_oracle: the
+server's --allow-oracle); otherwise they are refused bad_request ORACLE_NOT_SERVED before any work.
+Reply scope (`reply_scope`: the search's default, and an optional per-request field naming one of REPLY_SCOPES): which opponent
+decisions the root's reply model prices. 'tree' (DEFAULT_REPLY_SCOPE, the default for new configurations): ONE opponent model at
+every opponent decision of the tree, the configured reply model (br_fp's at the root, and below it the turn-1 children's and every
+deeper ply's opponent prior, for both the top-k selection and the backup's weighting: DepthNPricer.price's opponent_prior, the
+reply model's own views and archive on each expanded node, ReplyPrior.tree), while our own moves stay on our policy. 'root' is
+the behaviour before the field, exactly: the reply model replaces the root prior only and the evaluator's own policy prices every
+opponent decision below it (the same programs, program keys and results). Under the reply model O there is no reply archive, so
+tree is root (nothing is substituted); at depth 1 there is no opponent decision below the root, so tree is root too. A batch
+prices each (depth, below-root reply model) in its own call. Under tree a br_fp record's champion_action_index / champion_q_values
+are the averaging of the same tree with the evaluator's own root prior (the root swap alone), and reply_prior carries
+scope='tree' with the batch's below-root work (tree: nodes, rows, calls, refused, seconds; the frame's timing['tree_prior']);
+under root, reply_prior is unchanged. A node the reply model cannot price refuses its root through the backups (codes 5/6, as the
+evaluator's own). --reply-below-root (child_opponent_actor: the reply model as the pricer's second bank entry, possible only when
+its network configuration and precision are the evaluator's) is the actor-bank route of the same rule; such a search's scope is
+'root' (the hook off: the bank already prices below the root) and it refuses 'tree'. With prepare workers only the default scope
+is served (MODE_NOT_SERVED otherwise); the batching pipeline prices it with the default's below-root prior.
 warmup(requests): per bucket, the full path on saved Showdown requests forced to that bucket (cold: compiles P1 and the
 selection per capacity, the gather per pool, the shared leaf block program, the root forward), then once more (warm).
 Session state is cleared around every pass, and full (gen-2) collections are deferred while the programs trace. At the end
@@ -118,7 +136,7 @@ jit's tracing caches are emptied, the heap is collected once and each bucket's w
 (gpu_engine.trace_release: the executables stay, the traces go; the warm report's trace_release records it). The server is
 READY only after it.
 """
-from collections import OrderedDict
+from collections import Counter,OrderedDict
 from contextlib import nullcontext
 import gc
 import math
@@ -132,7 +150,8 @@ from pokezero import v5_gumbel as original
 from pokezero.phase_d_search_server import SCHEMA,encode
 from pokezero import depthn_effect_guard as effect_guard
 from . import champion_evaluator as evaluators,constructor_worlds as cw,depthn_backups as backups,device_depthn_pricer as dn,search_hedge as hedge
-from . import depthn_guard_inputs as guard_inputs,trace_release
+from . import depthn_guard_inputs as guard_inputs,phase_d_oracle as oracle_rules,trace_release
+from .depthn_reply_prior import TREE_CHUNK
 
 RUNGS={'DN2W8':8,'DN2W16':16,'DN2W32':32,'DN2W64':64}   # W32 and W64: the MC ladder's world-count rungs (offline replays)
 ROOT_OPERATOR='ARGMAX_MEAN_COMPLETED_Q'
@@ -149,23 +168,42 @@ OURS=('rung','budget_seconds')
 ARRIVAL='_arrival_monotonic'   # stamped by the server's queue (time.monotonic at arrival); a client's value is overwritten
 STAGES=('queue_seconds','prepare_seconds','classify_seconds','structure_seconds','build_seconds','price_seconds','reduce_seconds')
 DEPTH=2;WIDTH=9
-DEPTHS=(1,DEPTH)   # the search depths a server may serve per request: 1 (turn 1 alone, DepthNPricer.price's depth 1) and DEPTH
+DEEP=3;DEEP_WIDTHS=(3,3)   # depth 3 (modes only): its own pricers, top-k widths per ply 2..3 (deep_widths; DN3K3's 3 x 3 by default)
+DEPTHS=(1,DEPTH,DEEP)   # the search depths a server may serve per request: 1 (turn 1 alone, DepthNPricer.price's depth 1), DEPTH, DEEP
 OWN_REPLY='O'      # the reply model named O: the evaluator's own policy on each world's peer view (root_peer_logits, no reply archive)
 MODE_KEYS=('search_depth','reply_model')   # a request's optional per-request mode (served only by a search built with modes)
+REPLY_SCOPES=('tree','root')   # module docstring, Reply scope: tree, the one configured opponent model everywhere; root, the old rule
+DEFAULT_REPLY_SCOPE='tree'
+SCOPE_KEY='reply_scope'   # a request's optional reply scope (any search; absent: the search's default)
 FATAL=(MemoryError,)
 WARMUP_BUDGET=3600.
+_DEFAULT=object()   # _price's below: the search's default mode's below-root reply model
+
+
+def protocol_request(request):
+    """Project only the owning protocol and an explicitly supplied, validated oracle."""
+    p={k:request[k] for k in PROTOCOL_KEYS}
+    if 'oracle' in request:p['oracle']=request['oracle']
+    return p
 
 
 def make_pricers(executor,forward,params,*,worlds,buckets=(1,2,4),block_lanes=2187,blocks_per_call=16,labels=guard_inputs.child_labels,
-        leaf_layout='blocks',wide_nodes=None,program_cache=None):
+        leaf_layout='blocks',wide_nodes=None,program_cache=None,depth=DEPTH,widths=None,programs=None):
     """The live pricers: {bucket b: ObservedDepthNPricer(capacity b x W/2, depth 2, k 9, k1 9/9, prior, fixed_capacity)} with
     `forward` (the champion) and one program table shared after binding `params` (block programs compile once, P1 once per
     bucket); `labels` is the effect guard's turn-1 child gather (depthn_guard_inputs); `leaf_layout`/`wide_nodes` the leaf
-    program (device_depthn_pricer.LEAF_LAYOUTS: 'blocks', the default, or 'wide')."""
+    program (device_depthn_pricer.LEAF_LAYOUTS: 'blocks', the default, or 'wide'). `depth` DEEP with `widths` (one top-k
+    width per ply 2..DEEP, default DEEP_WIDTHS): the depth-3 pricers of a modes search (DepthNLiveSearch's deep_pricers);
+    `programs`: a program table to share (the depth-2 pricers', so P1 and the gathers compile once for both depths)."""
     if forward is None:raise ValueError('an explicit evaluator (the champion) required')
-    guard_inputs.check_seam();table={};out={}
+    if depth not in(DEPTH,DEEP):raise ValueError(f'live pricers of depth {DEPTH} or {DEEP} required')
+    widths=(WIDTH,)if depth==DEPTH else tuple(DEEP_WIDTHS if widths is None else widths)
+    if depth==DEPTH and widths!=(WIDTH,)or len(widths)!=depth-1 or any(type(k)is not int or not 1<=k<=WIDTH for k in widths):
+        raise ValueError(f'depth {depth}: one width in 1..{WIDTH} per ply 2..{depth} required (depth {DEPTH}: {WIDTH})')
+    guard_inputs.check_seam();table={}if programs is None else programs;out={}
+    k=WIDTH if depth==DEPTH else widths
     for b in buckets:
-        p=guard_inputs.ObservedDepthNPricer(executor,None,capacity=b*(worlds//2),depth=DEPTH,k_own=WIDTH,k_opp=WIDTH,k1_own=WIDTH,k1_opp=WIDTH,block_lanes=block_lanes,
+        p=guard_inputs.ObservedDepthNPricer(executor,None,capacity=b*(worlds//2),depth=depth,k_own=k,k_opp=k,k1_own=WIDTH,k1_opp=WIDTH,block_lanes=block_lanes,
             blocks_per_call=blocks_per_call,selection='prior',fixed_capacity=True,forward=forward,actor_capacity=len(params),labels=labels,
             leaf_layout=leaf_layout,wide_nodes=wide_nodes,program_cache=program_cache)
         p.bind(params);p.programs=table;out[b]=p
@@ -357,7 +395,7 @@ class DepthNLiveSearch:
     def __init__(self,*,constructor,pricers,params,binding,recipe,tree_commit,min_price_seconds=1.,max_requests=None,session_cap=256,
             archive_sha256=None,device='cpu',clock=time.monotonic,refuse_classes=(),redact_private_reveals=False,peer_view_b=False,reply=None,
             root_operator=ROOT_OPERATOR,ability_guard=False,child_opponent_actor=None,depths=(DEPTH,),default_depth=DEPTH,replies=None,
-            default_reply=None):
+            default_reply=None,reply_scope=None,tree_chunk=None,deep_pricers=None):
         """`pricers`: make_pricers' {bucket: DepthNPricer}; `binding`: the pricer side's WorldBinding (constructor_worlds.binding of
         the executor's source, engine metadata and catalog); `recipe`: the lane-order Recipe; `clock` must be the server's
         arrival clock (time.monotonic); `redact_private_reveals`: constructor_worlds' private-reveal redaction in every
@@ -376,7 +414,10 @@ class DepthNLiveSearch:
         `replies` ({name: ReplyPrior}, the reply archives this server hosts; OWN_REPLY is always served and is not a key), the
         default `default_reply` (a hosted name or OWN_REPLY; `reply` must then be None: the default's prior becomes self.reply). A
         search built with neither has modes None: its requests and responses are exactly as before, and a request naming a mode
-        is refused bad_request."""
+        is refused bad_request. `reply_scope` in REPLY_SCOPES (module docstring, Reply scope; None: DEFAULT_REPLY_SCOPE, or 'root'
+        with child_opponent_actor, whose bank already prices below the root); `tree_chunk` the below-root reply call's node rows
+        (None: depthn_reply_prior.TREE_CHUNK). `deep_pricers`: make_pricers(depth=DEEP)'s {bucket: pricer}, exactly when `depths`
+        holds DEEP (the same buckets, executor and evaluator; prior selection, k1 9/9): a depth-3 root prices on them."""
         if root_operator not in ROOT_OPERATORS:raise ValueError(f'root_operator in {ROOT_OPERATORS} required')
         self.root_operator=root_operator
         self.ability_guard=bool(ability_guard)   # the effect guard's ability arms (depthn_guard_inputs.effect_record's metadata); off by default
@@ -413,6 +454,17 @@ class DepthNLiveSearch:
         if isinstance(self.forward,evaluators.ChampionEvaluator):evaluators.check_binding(self.forward,constructor.catalog)
         if isinstance(self.forward,evaluators.V2ArchiveEvaluator):evaluators.check_v2_binding(self.forward,constructor.catalog)
         self.constructor,self.pricers,self.params,self.binding,self.recipe=constructor,dict(pricers),params,binding,recipe
+        if(deep_pricers is not None)!=(DEEP in(depths if type(depths)in(tuple,list)else())):raise ValueError(f'deep_pricers go with search depth {DEEP}, and it requires them')
+        if deep_pricers is not None:
+            if set(deep_pricers)!=set(self.buckets):raise ValueError('deep pricers of the same buckets required')
+            widths=deep_pricers[self.buckets[0]].k_own
+            for b,p in deep_pricers.items():
+                if(not isinstance(p,dn.DepthNPricer)or p.depth!=DEEP or p.selection!='prior'or p.fixed_capacity is not True or p.capacity!=b*self.K
+                        or p.k_own!=widths or p.k_opp!=widths or(p.k1_own,p.k1_opp)!=(WIDTH,WIDTH)or p.executor is not first.executor
+                        or p.forward is not first.forward or type(p)is not type(first)):
+                    raise ValueError(f'deep bucket {b}: a fixed-capacity DepthNPricer of capacity {b}x{self.K}, depth {DEEP}, one width per ply, '
+                        'k1 9/9, prior, sharing the executor and evaluator (and the observer seam) required')
+            self.deep_pricers,self.deep_widths=dict(deep_pricers),tuple(widths)
         self.tree_commit,self.min_price_seconds,self.max_requests,self.session_cap=tree_commit,float(min_price_seconds),max_requests,session_cap
         self.archive_sha256=archive_sha256 or getattr(self.forward,'archive_sha256',None)or ident[1]
         from .depthn_reply_prior import ReplyPrior
@@ -427,6 +479,13 @@ class DepthNLiveSearch:
                     or reply.evaluator.config!=self.forward.config or reply.evaluator.precision!=self.forward.precision):
                 raise ValueError('below-root reply routing requires matching champion and reply evaluator configurations and precision')
         self.child_opponent_actor=child_opponent_actor
+        if reply_scope is None:reply_scope='root'if child_opponent_actor is not None else DEFAULT_REPLY_SCOPE
+        if reply_scope not in REPLY_SCOPES:raise ValueError(f'reply_scope in {REPLY_SCOPES} required, got {reply_scope!r}')
+        if child_opponent_actor is not None and reply_scope!='root':
+            raise ValueError('child_opponent_actor (--reply-below-root) is the actor-bank route of the tree rule: its search keeps reply_scope root')
+        tree_chunk=TREE_CHUNK if tree_chunk is None else tree_chunk
+        if type(tree_chunk)is not int or tree_chunk<=0:raise ValueError('a positive integer tree_chunk required')
+        self.reply_scope,self.tree_chunk=reply_scope,tree_chunk
         self.device,self.clock,self.reply=device,clock,reply;self.reply_completed=0   # roots the reply prior completed (warmup's check)
         self.battles=OrderedDict();self.evicted=0;self.warm=None;self.pool=None
         self.session_modes={}   # modes only: (battle, owner, stream) -> the mode its session is searched in
@@ -497,10 +556,26 @@ class DepthNLiveSearch:
         if getattr(self,'modes',None)is None or name is None:return getattr(self,'reply',None)
         return None if name==OWN_REPLY else self.replies[name]
 
+    def _default_scope(self):
+        """The search's reply scope ('root' for a search built before the field, or without __init__: its old rule)."""
+        return getattr(self,'reply_scope','root')
+
+    def _scope_of(self,request):
+        """A well-formed request's reply scope: its own reply_scope, else the search's default."""
+        return request.get(SCOPE_KEY,self._default_scope())if isinstance(request,dict)else self._default_scope()
+
+    def _below(self,name,scope):
+        """The ReplyPrior that prices the opponent below the root for a root of reply model `name` under `scope` (module
+        docstring, Reply scope), or None: the evaluator's own policy (root scope, the reply model O, or the bank route of
+        --reply-below-root, which already prices below the root)."""
+        if scope!='tree'or getattr(self,'child_opponent_actor',None)is not None:return None
+        return self._reply_of(name)
+
     @property
     def programs(self):
-        """Every compiled program of the live pricers (the union of their tables; one shared table from make_pricers)."""
-        return{k for p in self.pricers.values()for k in p.programs}
+        """Every compiled program of the live pricers (the union of their tables; one shared table from make_pricers), the depth-3
+        pricers' too."""
+        return{k for p in[*self.pricers.values(),*(getattr(self,'deep_pricers',None)or{}).values()]for k in p.programs}
 
     # Requests -----------------------------------------------------------------------------------------------------------------------
     def _response(self,request_id,n):
@@ -514,7 +589,15 @@ class DepthNLiveSearch:
             tree_commit=self.tree_commit,pricer=dict(self.pricer_identity),**({'peer_view_b':None}if self._view_b()else{}),
             **({}if getattr(self,'child_opponent_actor',None)is None else dict(reply_below_root=True)),
             **({}if not self._hosts_reply()else dict(reply_prior=None)),**({'noise_gate':None}if self._gated()else{}),
-            **({}if getattr(self,'modes',None)is None else dict(search_depth=None,reply_model=None)))
+            **({}if getattr(self,'modes',None)is None else dict(search_depth=None,reply_model=None)),**self._world_prior_field())
+
+    def _world_prior_field(self):
+        """A response's world_prior: the constructor's, recorded only when it draws other worlds than the archived sampler for
+        the served catalog (as the server header), so a proxy can refuse backends drawing from different beliefs."""
+        constructor=getattr(self,'constructor',None);prior=getattr(constructor,'world_prior','archived')
+        if prior=='archived':return{}
+        from .phase_d_protocol_world import draws_as_archived
+        return{}if draws_as_archived(prior,constructor.catalog)else dict(world_prior=prior)
 
     @staticmethod
     def _problem(request):
@@ -522,8 +605,10 @@ class DepthNLiveSearch:
         process_many cannot tell a client's from the server's, so a client-sent `_arrival_monotonic` is only safe behind
         scripts/depthn_live_server's ArrivalQueue, which overwrites it with the server's own arrival time before any batch."""
         if not isinstance(request,dict):return'MALFORMED_REQUEST: a JSON object required'
-        keys=set(request)-{ARRIVAL}-set(MODE_KEYS);want=set(PROTOCOL_KEYS)|set(OURS)
+        keys=set(request)-{ARRIVAL,'oracle',SCOPE_KEY}-set(MODE_KEYS);want=set(PROTOCOL_KEYS)|set(OURS)
         if keys!=want:return'MALFORMED_REQUEST: missing '+','.join(sorted(want-keys))+'; unexpected '+','.join(sorted(map(str,keys-want)))
+        if SCOPE_KEY in request and(type(request[SCOPE_KEY])is not str or request[SCOPE_KEY]not in REPLY_SCOPES):
+            return f'MALFORMED_REQUEST: reply_scope (one of {list(REPLY_SCOPES)})'
         if'search_depth'in request and type(request['search_depth'])is not int:return'MALFORMED_REQUEST: search_depth (an integer)'
         if'reply_model'in request and type(request['reply_model'])is not str:return'MALFORMED_REQUEST: reply_model (a string)'
         if request['schema']!=SCHEMA:return'MALFORMED_REQUEST: schema'
@@ -543,17 +628,44 @@ class DepthNLiveSearch:
         """(response row, refusal): the request's response skeleton (a batch of n) and its bad_request refusal, or None."""
         rid=request.get('request_id')if isinstance(request,dict)else None
         row=self._response(rid if type(rid)is str else None,n);problem=self._problem(request)
+        if isinstance(request,dict) and 'oracle' in request and not getattr(getattr(self,'constructor',None),'allow_oracle',False):
+            problem=problem or'ORACLE_NOT_SERVED: this server does not accept oracle requests (start it with --allow-oracle)'
+        elif isinstance(request,dict) and 'oracle' in request:
+            try:
+                oracle_rules.validate(request['oracle'],request.get('owner'))
+                encode(request['oracle'])  # unknown optional Showdown fields must also be safe to echo
+            except (ValueError,TypeError) as error:
+                problem=f'MALFORMED_REQUEST: {error}'
+            else:
+                row['oracle']=request['oracle']
+                if not self._hosts_reply():row['reply_prior']=None   # an oracle's root operator is recorded on any server
         if isinstance(request,dict)and type(request.get('rung'))is str:row['rung']=request['rung']   # the client matches its own rung
         if problem is None and request['rung']!=self.rung:problem=f'RUNG_NOT_SERVED: {request["rung"]!r} (this server serves {self.rung})'
         if problem is None:
             mode,problem=self._mode(request)
+            # The oracle prices the root opponent decision only, at any served depth and under any served reply model (O
+            # included: the evaluator's own root prior is the model L, X and T keep); below the root the request's reply scope
+            # applies. An oracle mode this server cannot evaluate refuses in the decision, never silently.
+            scope=self._scope_of(request)
+            if problem is None and scope!=self._default_scope():
+                if getattr(self,'pool',None)is not None:
+                    problem='MODE_NOT_SERVED: a non-default reply_scope is served by the serial search only (no prepare workers)'
+                elif scope=='tree'and getattr(self,'child_opponent_actor',None)is not None:
+                    problem='MODE_NOT_SERVED: reply_scope tree: this server prices below the root through --reply-below-root\'s bank (scope root)'
             if mode is not None and getattr(self,'modes',None)is not None:
                 row.update(search_depth=mode[0],reply_model=mode[1])
-                if mode[0]!=DEPTH:row['pricer']=dict(row['pricer'],depth=mode[0])   # what priced it: turn 1 alone
+                if mode[0]==1:row['pricer']=dict(row['pricer'],depth=1)   # what priced it: turn 1 alone
+                elif mode[0]==DEEP:row['pricer']=dict(row['pricer'],depth=DEEP,k=[list(self.deep_widths)]*2)   # its own pricers' widths
                 # One mode per constructor session (its key's battle, owner and stream): two arms sharing a battle's session
                 # would refuse each other's prefixes (SEARCH_PREFIX_NOT_ORIGINAL_SUCCESSOR), so a second mode is refused here.
-                key=(request['battle_id'],request['owner'],request['stream_id']);held=self.session_modes.setdefault(key,mode)
-                if held!=mode:problem=f'MODE_SESSION_CONFLICT: this battle stream is searched in mode {list(held)}; give each mode its own stream_id'
+                if problem is None:
+                    if type(request['battle_id']) is not str or request['owner'] not in ('p1','p2') or type(request['stream_id']) is not int:
+                        problem='MALFORMED_REQUEST: battle, owning seat and stream required'
+                    else:
+                        key=(request['battle_id'],request['owner'],request['stream_id'])
+                        own=mode if scope==self._default_scope()else(*mode,scope)   # a non-default scope is its own arm's mode
+                        held=self.session_modes.setdefault(key,own)
+                        if held!=own:problem=f'MODE_SESSION_CONFLICT: this battle stream is searched in mode {list(held)}; give each mode its own stream_id'
         return row,problem
 
     def _expired(self,request,row,started):
@@ -574,35 +686,49 @@ class DepthNLiveSearch:
         """The row, or server_error RESPONSE_NOT_ENCODABLE when phase_d_search_server.encode refuses it."""
         try:encode(row)
         except(ValueError,TypeError)as error:
-            return dict(self._response(row.get('request_id'),n),cause='server_error',refusal=f'RESPONSE_NOT_ENCODABLE: {type(error).__name__}: {error}')
+            return dict(self._response(row.get('request_id'),n),cause='server_error',refusal=f'RESPONSE_NOT_ENCODABLE: {type(error).__name__}: {error}',
+                **({'oracle':row['oracle']} if 'oracle' in row else {}))
         return row
 
     def _batch(self,requests,*,bucket=None):
-        started=self.clock();n=len(requests);out=[None]*n;todo=[]
+        started=self.clock();n=len(requests);out=[None]*n;todo=[];scopes={}
+        ids=Counter(r['request_id'] for r in requests if isinstance(r,dict) and type(r.get('request_id')) is str)
+        oracle_ids={r['request_id'] for r in requests if isinstance(r,dict) and 'oracle' in r and type(r.get('request_id')) is str}
         for i,request in enumerate(requests):
             row,problem=self._admit(request,n)
+            if problem is None and request['request_id'] in oracle_ids and ids[request['request_id']]>1:
+                problem='MALFORMED_REQUEST: duplicate oracle request_id in shared batch'
             if problem is not None:out[i]=dict(row,cause='bad_request',refusal=problem);continue
             expired=self._expired(request,row,started)
             if expired is not None:out[i]=expired;continue
-            todo.append((i,{k:request[k]for k in PROTOCOL_KEYS},row))
+            todo.append((i,protocol_request(request),row));scopes[i]=self._scope_of(request)
         if todo:
-            groups={}   # one price call per search depth (modes only; else one group, as before), in order of first appearance
-            for item in todo:groups.setdefault(item[2].get('search_depth')or DEPTH,[]).append(item)
+            # One price call per (search depth, below-root reply model) (modes or a tree scope; else one group, as before), in
+            # order of first appearance; a root scope's (or O's) key is the depth alone, as before the field.
+            groups={};below={}
+            for item in todo:
+                depth=item[2].get('search_depth')or DEPTH;name=item[2].get('reply_model')
+                prior=self._below(name,scopes[item[0]])if depth>1 else None   # depth 1: no opponent decision below the root
+                key=depth if prior is None else(depth,'tree',name)
+                below[key]=prior;groups.setdefault(key,[]).append(item)
             self._touch(p for _,p,_ in todo)   # every group's battles are this batch's before any group's eviction
             try:
-                for depth,group in groups.items():
+                for key,group in groups.items():
                     classified={}   # filled per root as soon as it is classified, so a batch exception still reports the classes
-                    try:done=self._search(group,started,bucket,classified,depth=depth)
+                    depth=key if type(key)is int else key[0]
+                    try:done=self._search(group,started,bucket,classified,depth=depth,below=below[key],
+                        scopes={p['request_id']:scopes[i]for i,p,_ in group})
                     except FATAL:raise
                     except Exception as error:done={i:self._failed(row,classified.get(i),error)for i,_,row in group}
                     for i,row in done.items():out[i]=row
             finally:self._evict()
         return[self._encodable(row,n)for row in out]
 
-    def _search(self,todo,started,bucket,classified,*,depth=DEPTH):
+    def _search(self,todo,started,bucket,classified,*,depth=DEPTH,below=None,scopes=None):
         """prepare -> classify -> gates (refused classes, carry structure) -> build -> one price -> decide for the batch's valid
         requests; {response index: response}. The stages are the batching pipeline's too (gpu_engine.depthn_batching). `depth`:
-        every request's search depth (_batch groups them); each root plays its own reply model (its row's reply_model)."""
+        every request's search depth (_batch groups them); each root plays its own reply model (its row's reply_model). `below`:
+        the group's below-root reply model (_below; None: the evaluator's own); `scopes`: {request_id: reply scope}."""
         self._touch(p for _,p,_ in todo)
         prepared=self._prepare(todo,classified)
         gates={}
@@ -610,8 +736,8 @@ class DepthNLiveSearch:
             gate=self._gate(i,p,item,classified)
             if gate is not None:gates[i]=gate
         gated=[_gated(item)if i in gates else item for(i,_,_),item in zip(todo,prepared)]
-        priced=self._price(gated,bucket,depth=depth)
-        results=self._decide(todo,prepared,priced,modes={p['request_id']:row.get('reply_model')for _,p,row in todo})
+        priced=self._price(gated,bucket,depth=depth,below=below)
+        results=self._decide(todo,prepared,priced,modes={p['request_id']:row.get('reply_model')for _,p,row in todo},scopes=scopes)
         t_reduce=time.perf_counter();decided=self.clock()-started
         return self._assemble(todo,prepared,results,classified,gates,priced,t_reduce,{i:decided for i,_,_ in todo})
 
@@ -661,12 +787,16 @@ class DepthNLiveSearch:
             if diff:return('depthn_refused','WORLD_STRUCTURE_MISMATCH:'+diff)
         return None
 
-    def _price(self,gated,bucket,depth=DEPTH):
+    def _price(self,gated,bucket,depth=DEPTH,below=_DEFAULT):
         """build (only complete roots) -> ONE price call on the smallest bucket holding the blocks (or `bucket`), the effect
         guard's observer seam around it. dict(made, chosen, frame, children, seam_notes, labels, build_seconds, price_seconds,
-        price_end: its perf_counter, depth). `depth` 1 prices turn 1 alone on the same pricer (DepthNPricer.price's depth 1: its
-        P1 program, nothing new compiled)."""
+        price_end: its perf_counter, depth, and tree: the frame's below-root reply work when `below` priced it). `depth` 1 prices
+        turn 1 alone on the same pricer (DepthNPricer.price's depth 1: its P1 program, nothing new compiled). `below`: the
+        ReplyPrior pricing the opponent below the root (None: the evaluator's own; default: the search's default mode's, as the
+        batching pipeline prices)."""
         if depth not in DEPTHS:raise ValueError(f'a search depth in {DEPTHS} required')
+        if below is _DEFAULT:below=self._below(None,self._default_scope())
+        tree=None if below is None or depth<2 else below.tree(getattr(self,'tree_chunk',None)or TREE_CHUNK)
         clock=time.perf_counter()
         made=cw.build(self.constructor,gated,self.pricers[self.buckets[0]],self.params,binding=self.binding,recipe=self.recipe,only_complete=True,
             **({}if getattr(self,'child_opponent_actor',None)is None else dict(child_opponent_actor=self.child_opponent_actor)))
@@ -674,37 +804,43 @@ class DepthNLiveSearch:
         if made.requests:
             chosen=bucket if bucket is not None else next((b for b in self.buckets if len(made.requests)<=b*self.K),None)
             if chosen is None:raise ValueError(f'{len(made.requests)} blocks exceed the largest bucket\'s capacity')
-            pricer=self.pricers[chosen];observer=pricer if isinstance(pricer,guard_inputs.ObservedDepthNPricer)else None
+            pricer=(self.deep_pricers if depth==DEEP else self.pricers)[chosen];observer=pricer if isinstance(pricer,guard_inputs.ObservedDepthNPricer)else None
             if observer is not None:observer.observe()
             try:
-                if depth==DEPTH:frame,_=cw.price(pricer,made,self.binding,self.recipe,self.params)
+                if depth>=DEPTH:frame,_=cw.price(pricer,made,self.binding,self.recipe,self.params,**({}if tree is None else dict(opponent_prior=tree)))
                 else:frame=pricer.price(made.requests,self.binding,self.recipe,self.params,worlds=made.worlds,depth=depth)   # cw.price's prior call, at depth 1
             finally:children,seam_notes=observer.observed()if observer is not None else([],['the pricer has no observer seam'])
             labels=getattr(observer,'labels',guard_inputs.child_labels)
         t_price=time.perf_counter()
         return dict(made=made,chosen=chosen,frame=frame,children=children,seam_notes=seam_notes,labels=labels,build_seconds=t_build-clock,
-            price_seconds=t_price-t_build,price_end=t_price,depth=depth)
+            price_seconds=t_price-t_build,price_end=t_price,depth=depth,
+            **({}if tree is None else dict(tree=[dict(r)for r in(frame.timing.get('tree_prior',())if frame is not None else())])))
 
-    def _decide(self,todo,prepared,priced,modes=None):
+    def _decide(self,todo,prepared,priced,modes=None,scopes=None):
         """Per root of the priced batch (build's order, the batch's): its result (decide, the noise gate, the reply prior, the
-        effect guard). `modes`: {request_id: reply model name} (None: the default's). ValueError unless the results answer the
-        batch's requests in order."""
+        effect guard). `modes`: {request_id: reply model name} (None: the default's); `scopes`: {request_id: reply scope} (None:
+        the search's default). ValueError unless the results answer the batch's requests in order."""
         made,frame,children,seam_notes,labels=(priced[k]for k in('made','frame','children','seam_notes','labels'))
         causes=backups.refusal_summary(frame)['roots']if made.requests else()
         items={p['request_id']:item for(_,p,_),item in zip(todo,prepared)};by_id={p['request_id']:p for _,p,_ in todo}
         logits=priced.get('reply_logits')or{}   # the batching pipeline's reply forward, done beside the price (else per root, here)
         errors=priced.get('reply_errors')or{}
-        depth=priced.get('depth',DEPTH);modes=modes or{}
+        depth=priced.get('depth',DEPTH);modes=modes or{};scopes=scopes or{}
         results=[self._decide_root(root,frame,made,causes,items,by_id,children,seam_notes,labels,logits.get(root['request_id']),
             **({'reply_error':errors[root['request_id']]}if root['request_id']in errors else{}),
-            **({}if depth==DEPTH else dict(depth=depth)),**({}if modes.get(root['request_id'])is None else dict(reply_name=modes[root['request_id']])))
+            **({}if depth==DEPTH else dict(depth=depth)),**({}if modes.get(root['request_id'])is None else dict(reply_name=modes[root['request_id']])),
+            **({}if scopes.get(root['request_id'],self._default_scope())=='root'else dict(tree=priced.get('tree',[]))))
             for root in made.roots]
         if len(prepared)!=len(todo)or len(results)!=len(todo)or any(r['request_id']!=p['request_id']for r,(_,p,_)in zip(results,todo)):
             raise ValueError('the decisions do not answer the batch\'s requests in order')
         return results
 
     def _decide_root(self,root,frame,made,causes,items,by_id,children,seam_notes,labels,reply_logits=None,*,reply_error=None,reply_name=None,
-            depth=DEPTH):
+            depth=DEPTH,tree=None):
+        """One priced root's result. The root opponent prior: an oracle's (phase_d_oracle: a point mass for M, MT and X at
+        lambda 1; the configured model's for T, L and X at lambda 0; their mixture for X inside (0, 1); the request's
+        distribution for D), else the configured reply model's (br_fp; the evaluator's own under O). `tree`: the batch's
+        below-root reply work when this root's scope is tree (its reply_prior record then names scope 'tree'); None: root."""
         view=dict(root_view_source=root.get('root_view_source'),b2_view=wire_b2_view(root.get('b2_view')))
         prior=self._reply_of(reply_name)   # this root's reply model (the default's without modes); None: the evaluator's own
         if root['status']!='PRICED':return dict(request_id=root['request_id'],status='REFUSED',refusal=root['reason'],block_causes=None,**view)
@@ -714,7 +850,25 @@ class DepthNLiveSearch:
         try:blocks=[backup(frame,r)for r in root['rows']]   # WorldPrices: averaging's value and logit rules (bitwise the reference's)
         except ValueError as error:return dict(base,status='REFUSED',refusal=f'AVERAGING_ERROR: {error}')
         reply=None
-        if prior is not None:   # br_fp: the reply model's logits on the same worlds; the champion's averaging is reported
+        request=by_id[root['request_id']]
+        oracle=request.get('oracle')or{}
+        action=oracle.get('action')
+        mode=oracle_rules.effective_mode(oracle)if oracle else None
+        scoped=({}if tree is None or prior is None else dict(scope='tree',tree=tree))   # tree scope under a reply model: named
+        identity={f'reply_{k}':v for k,v in((getattr(prior,'identity',None)or{})if prior is not None else{}).items()}
+        if mode in('M','MT','D'):   # the root prior is the oracle's own: a point mass, or FP's distribution
+            started=time.perf_counter()
+            try:
+                worlds=[world for r in root['rows'] for world in made.worlds.pairs[r]]
+                vocabulary=self.constructor.metadata['vocabulary']
+                blocks=(oracle_rules.distribution if mode=='D'else oracle_rules.root_replies)(blocks,worlds,request,vocabulary)
+            except (ValueError,KeyError,IndexError,TypeError) as error:
+                return dict(base,status='REFUSED',refusal=str(error))
+            reply=dict(operator='oracle_distribution'if mode=='D'else'oracle_point_mass',views=None if prior is None else prior.mode,
+                seconds=time.perf_counter()-started,**identity,**scoped)
+        elif prior is None and oracle:   # T, L, X: the configured model is the evaluator's own root prior (O)
+            reply=dict(operator='own_prior',views=None,seconds=0.)
+        elif prior is not None:   # br_fp: the reply model's logits on the same worlds; the champion's averaging is reported
             item=items[root['request_id']]
             try:
                 if reply_error is not None:raise reply_error
@@ -724,21 +878,32 @@ class DepthNLiveSearch:
             except Exception as error:return dict(base,status='REFUSED',refusal=f'REPLY_PRIOR_ERROR: {type(error).__name__}: {error}')
             champion=decide(blocks,root['root_logits'],root['root_legal'])
             reply=dict(operator='br_fp',views=prior.mode,seconds=seconds,champion_action_index=champion['action_index'],champion_q_values=champion['q_values'],
-                **{f'reply_{k}':v for k,v in (getattr(prior,'identity',None)or{}).items()})   # the served archive: the proxy's and panel's pin
+                **identity,**scoped)   # the served archive: the proxy's and panel's pin
             if check is not None:   # --reply-views check: the jitted views' logits, averaged and reported beside (eager plays)
                 if check.get('error'):reply.update(jit_error=check['error'])
                 else:
                     alt=decide(check['blocks'],root['root_logits'],root['root_legal'])
                     reply.update(jit_action_index=alt['action_index'],jit_q_values=alt['q_values'],jit_max_abs_logit_diff=check['max_abs_logit_diff'])
             blocks=replied
+        if mode=='X':   # lambda * onehot(FP's action) + (1 - lambda) * the configured model, on the model's blocks
+            started=time.perf_counter()
+            try:
+                worlds=[world for r in root['rows'] for world in made.worlds.pairs[r]]
+                blocks=oracle_rules.mixture(blocks,worlds,request,self.constructor.metadata['vocabulary'],oracle['lambda'])
+            except (ValueError,KeyError,IndexError,TypeError) as error:
+                return dict(base,status='REFUSED',refusal=str(error))
+            model=reply
+            reply=dict(operator='oracle_mixture',views=None if prior is None else prior.mode,seconds=time.perf_counter()-started,
+                **{'lambda':oracle['lambda']},model=model,**identity,**scoped)
         played=self._substitute(blocks,root,items[root['request_id']])   # THE HOOK: after the reply prior, before decide and the noise gate
         decision=decide(played,root['root_logits'],root['root_legal'])
         if self._gated()and decision['status']=='COMPLETE':decision=noise_gate(decision,played,root['root_logits'],root['root_legal'])
         if reply is not None:
             decision['reply_prior']=reply;self.reply_completed+=decision['status']=='COMPLETE'and prior is getattr(self,'reply',None)
-        if decision['status']=='COMPLETE':decision['effect_guard']=self._effect_guard(frame,root,made,by_id[root['request_id']],children,seam_notes,
+        if decision['status']=='COMPLETE':decision['effect_guard']=self._effect_guard(frame,root,made,request,children,seam_notes,
             decision['action_index'],labels,reply_logits=None if reply is None else[None if w is None or not w.opponent_requested else
-                w.opponent_logits for pair in blocks for w in pair])   # br_fp: the union guard on the reply model's logits (the PRE-hook blocks)
+                w.opponent_logits for pair in blocks for w in pair],
+            **({} if action is None else dict(reply_legal=[w.opponent_legal for pair in blocks for w in pair])))
         return dict(base,**decision)
 
     def _substitute(self,blocks,root,item):
@@ -761,22 +926,28 @@ class DepthNLiveSearch:
                 root_view_source=result['root_view_source'],b2_view=result['b2_view'],
                 private_reveals=getattr(item,'private_reveals',None)if type(item)is cw.Prepared else None,
                 **({'peer_view_b':getattr(item,'peer_view_b',None)if type(item)is cw.Prepared else None}if self._view_b()else{}))
+            if 'action' in row.get('oracle',{}) and type(item) is cw.Prepared:
+                checks=[check for w in item.made.mapper_diagnostics for check in w['checks'] if check.get('kind')=='ORACLE_ACTION_CONDITION']
+                base['oracle_coverage']=dict(conditioned_worlds=len(checks),first_draw_matches=sum(c['first_match'] for c in checks),
+                    accepted=sum(c['accepted'] for c in checks),proposals=sum(c['attempts'] for c in checks),
+                    legal_rejections=sum(c['legal_rejections'] for c in checks))
             if i in gates:out[i]=dict(base,cause=gates[i][0],refusal=gates[i][1])
             elif result['status']=='COMPLETE':
                 out[i]=dict(base,**{k:result[k]for k in('status','action_index','q_values','completed_q','policy_target','root_value','action_mean_q',
                     'action_policy_target','mean_q_agrees','reduction_note','effect_guard')},decision_seconds=decided[i],
-                    **({}if not self._hosts_reply()else dict(reply_prior=result.get('reply_prior'))),
+                    **({}if not(self._hosts_reply()or'reply_prior'in row)else dict(reply_prior=result.get('reply_prior'))),
                     **({'noise_gate':result.get('noise_gate')}if self._gated()else{}))
             else:out[i]=dict(base,cause=refusal_cause(result['refusal']),refusal=result['refusal'])
         return out
 
-    def _effect_guard(self,frame,root,made,request,children,notes,choice,labels,reply_logits=None):
+    def _effect_guard(self,frame,root,made,request,children,notes,choice,labels,reply_logits=None,reply_legal=None):
         """The root's effect guard record (depthn_guard_inputs.effect_record over this frame's observed P1 children); the
         fail-closed error record when its inputs cannot be read (pokezero.depthn_effect_guard.error_record)."""
         try:
             pairs=made.worlds.pairs;worlds=[w for r in root['rows']for w in pairs[r]];owner={'p1':0,'p2':1}[request['owner']]
             return guard_inputs.effect_record(frame,root,worlds,children,request,owner,self.constructor.metadata['vocabulary'],choice,labels=labels,
-                notes=notes,reply_logits=reply_logits,metadata=self.constructor.metadata if getattr(self,'ability_guard',False)else None)
+                notes=notes,reply_logits=reply_logits,metadata=self.constructor.metadata if getattr(self,'ability_guard',False)else None,
+                **({} if reply_legal is None else dict(reply_legal=reply_legal)))
         except FATAL:raise
         except Exception as error:return effect_guard.error_record(f'{type(error).__name__}: {error}')
 
@@ -971,7 +1142,7 @@ class DepthNLiveSearch:
         released=trace_release.release();clock=time.perf_counter();gc.collect();collected=time.perf_counter()-clock
         clock=time.perf_counter();outcome=lambda rows:[(r['status'],r['cause'],r['bucket'],r['action_index'])for r in rows]
         for b,(batch,warm) in batches.items():   # every bucket's warm batch, then (modes) every non-default mode's at bucket 1
-            self.reset_sessions();again=self._batch(batch,bucket=b if type(b)is int else self.buckets[0])
+            self.reset_sessions();again=self._batch(batch,bucket=b if type(b)is int else b[3]if len(b)==4 else self.buckets[0])
             if outcome(again)!=outcome(warm):
                 self.reset_sessions()
                 raise RuntimeError(f'warmup: the re-warm of {"bucket "+str(b)if type(b)is int else b} answered {outcome(again)}, its warm pass {outcome(warm)}')
@@ -1022,26 +1193,30 @@ class DepthNLiveSearch:
         bucket's), until one window completes a root in that mode (RuntimeError if none does: a mode that never completes never
         reaches READY). Depth 1 runs P1 alone, already compiled by the buckets' passes; a reply model's programs were compiled by
         _hold_to_reference (both seats); these passes check each mode end to end and warm its eager ops. batches[('mode', depth,
-        reply)] = (batch, warm rows): the trace release re-runs them."""
+        reply)] = (batch, warm rows): the trace release re-runs them. A mode with programs of its own that depend on the capacity
+        (depth DEEP's selection and gathers; a reply model's below-root gathers under the default reply scope tree) warms at every
+        bucket: past the first, report key '<depth>-<reply>-b<bucket>' and batches[('mode', depth, reply, bucket)]. A request's
+        non-default reply_scope is not warmed (its first request compiles what it needs)."""
         modes=getattr(self,'modes',None)
         if modes is None:return{},{}
-        b=self.buckets[0];report={};batches={};default=(modes['default_depth'],modes['default_reply'])
-        for depth in modes['depths']:
-            for name in modes['reply_models']:
-                if(depth,name)==default:continue
-                key=f'{depth}-{name}';done=None
-                for attempt in range(-(-len(pool)//b)):
-                    batch=[dict(pool[(attempt*b+j)%len(pool)],schema=SCHEMA,request_id=f'warmup-mode-{key}-{attempt}-{j}',rung=self.rung,
-                        budget_seconds=WARMUP_BUDGET,search_depth=depth,reply_model=name)for j in range(b)]
-                    self.reset_sessions();clock=time.perf_counter();rows=self._batch(batch,bucket=b);cold=time.perf_counter()-clock
-                    if any(r['status']=='COMPLETE'for r in rows):done=attempt;break
-                if done is None:
-                    self.reset_sessions()
-                    raise RuntimeError(f'warmup: mode {key} completed no saved request: '+'; '.join(sorted({f'{r["cause"]}: {r["refusal"]}'for r in rows})))
-                self.reset_sessions();clock=time.perf_counter();again=self._batch(batch,bucket=b);warm=time.perf_counter()-clock
-                report[key]=dict(search_depth=depth,reply_model=name,cold_seconds=cold,warm_seconds=warm,attempts=done+1,
-                    complete=sum(r['status']=='COMPLETE'for r in again))
-                batches[('mode',depth,name)]=(batch,again)
+        report={};batches={};default=(modes['default_depth'],modes['default_reply']);first=self.buckets[0]
+        wide=lambda d,n:d==DEEP or d>=DEPTH and self._below(n,self._default_scope())is not None   # capacity-dependent programs
+        plan=[(d,n,b)for d in modes['depths']for n in modes['reply_models']for b in(self.buckets if wide(d,n)else(first,))
+            if(d,n)!=default]   # the default mode: the buckets' own passes
+        for depth,name,b in plan:
+            key=f'{depth}-{name}'+(''if b==first else f'-b{b}');done=None
+            for attempt in range(-(-len(pool)//b)):
+                batch=[dict(pool[(attempt*b+j)%len(pool)],schema=SCHEMA,request_id=f'warmup-mode-{key}-{attempt}-{j}',rung=self.rung,
+                    budget_seconds=WARMUP_BUDGET,search_depth=depth,reply_model=name)for j in range(b)]
+                self.reset_sessions();clock=time.perf_counter();rows=self._batch(batch,bucket=b);cold=time.perf_counter()-clock
+                if any(r['status']=='COMPLETE'for r in rows):done=attempt;break
+            if done is None:
+                self.reset_sessions()
+                raise RuntimeError(f'warmup: mode {key} completed no saved request: '+'; '.join(sorted({f'{r["cause"]}: {r["refusal"]}'for r in rows})))
+            self.reset_sessions();clock=time.perf_counter();again=self._batch(batch,bucket=b);warm=time.perf_counter()-clock
+            report[key]=dict(search_depth=depth,reply_model=name,cold_seconds=cold,warm_seconds=warm,attempts=done+1,
+                complete=sum(r['status']=='COMPLETE'for r in again),**({}if b==first else dict(bucket=b)))
+            batches[('mode',depth,name)if b==first else('mode',depth,name,b)]=(batch,again)
         self.reset_sessions()
         return report,batches
 

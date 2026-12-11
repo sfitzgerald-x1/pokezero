@@ -620,7 +620,7 @@ class V2ArchiveAndModeArguments(unittest.TestCase):
         self.assertEqual(self.options(self.V2+self.H+['--reply-views','jit']).reply_views,'jit')   # the hosted models' views
         reply=['--reply-archive','r.npz','--reply-archive-sha256','e'*64,'--reply-checkpoint-sha256','f'*64]
         for bad in([],self.V2[:2],self.V2+['--champion-archive','c.npz','--champion-archive-sha256','c'*64,'--champion-checkpoint-sha256','d'*64],
-                ['--set-posterior-law','3'],self.V2+['--search-depths','1'],self.V2+['--search-depths','3,2'],self.V2+['--default-search-depth','1'],
+                ['--set-posterior-law','3'],self.V2+['--search-depths','1'],self.V2+['--search-depths','4,2'],self.V2+['--deep-widths','3,3'],self.V2+['--default-search-depth','1'],
                 self.V2+self.H+reply,self.V2+self.H+['--reply-below-root'],self.V2+self.H+['--prepare-workers','2'],
                 self.V2+self.H+['--default-reply-model','X'],self.V2+['--reply-model','O','h.npz','e'*64,'f'*64],
                 self.V2+self.H+self.H,self.V2+['--reply-model','H','h.npz','x','f'*64],self.V2+['--reply-model','a b','h.npz','e'*64,'f'*64]):

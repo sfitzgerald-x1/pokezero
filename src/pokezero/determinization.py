@@ -399,6 +399,8 @@ def _gen3_randbat_belief_start_override_result(
     canonicalize_revealed_variants: bool = False,
     set_posteriors: Any = None,
     joint_opponent_team: Any = None,
+    required_hidden_species: str | None = None,
+    hidden_weights: Mapping[str, Sequence[float]] | None = None,
     _start_fact=operator.call,
 ) -> tuple[BattleStartOverride | None, str | None]:
     """Return a sampled start override plus a public-data failure reason for diagnostics.
@@ -406,6 +408,9 @@ def _gen3_randbat_belief_start_override_result(
     ``set_posteriors`` (None: today's uniform draw) is set_posterior.posterior's mapping for this root, or a zero-argument
     callable returning it (evaluated once, when the first revealed opponent is drawn): each revealed opponent's variant is
     then set_posterior.draw's over the sampler's own survivors, which is today's call when their weights are equal.
+    ``hidden_weights`` (None: today's uniform backline) maps each source species key to its generator weights in source
+    order (set_posterior_tables.k1_prior); the random hidden backline then draws only species with positive weight and
+    each member's variant in proportion to its weights (_sample_hidden_backline).
     """
 
     prefix, reason = _start_fact(_gen3_start_prefix, context, set_source, team_size)
@@ -413,6 +418,8 @@ def _gen3_randbat_belief_start_override_result(
         return None, reason
     view, self_team, team_index_constraints = prefix
     if joint_opponent_team is not None:
+        if required_hidden_species is not None:
+            raise ValueError("direct hidden-species conditioning requires the independent backline sampler")
         opponent_team, opponent_team_failure = tuple(joint_opponent_team(rng)), None
     else:
         opponent_team, opponent_team_failure = _opponent_team_from_belief_result(
@@ -427,6 +434,8 @@ def _gen3_randbat_belief_start_override_result(
             witnessed_fallback=witnessed_fallback,
             canonicalize_revealed_variants=canonicalize_revealed_variants,
             set_posteriors=set_posteriors,
+            **({} if required_hidden_species is None else {"required_hidden_species": required_hidden_species}),
+            **({} if hidden_weights is None else {"hidden_weights": hidden_weights}),
         )
     if opponent_team is None:
         return None, opponent_team_failure or "opponent belief could not be materialized"
@@ -1195,6 +1204,8 @@ def _opponent_team_from_belief_result(
     canonicalize_revealed_variants: bool = False,
     public_context: PolicyContext | None = None,
     set_posteriors: Any = None,
+    required_hidden_species: str | None = None,
+    hidden_weights: Mapping[str, Sequence[float]] | None = None,
 ) -> tuple[tuple[FixturePokemon, ...] | None, str | None]:
     team: list[FixturePokemon] = []
     used_species: set[str] = set()
@@ -1225,6 +1236,7 @@ def _opponent_team_from_belief_result(
         move_slot_constraints=move_slot_constraints or {},
         count_limit=hidden_needed,
         rng=rng,
+        **({} if hidden_weights is None else {"weights": hidden_weights}),
     )
     if constrained_hidden is None:
         return None, "public constrained hidden opponent species could not be sampled"
@@ -1235,6 +1247,8 @@ def _opponent_team_from_belief_result(
         used_species=used_species,
         count=hidden_needed,
         rng=rng,
+        **({} if required_hidden_species is None else {"required_species": required_hidden_species}),
+        **({} if hidden_weights is None else {"weights": hidden_weights}),
     )
     if hidden is None:
         return None, "random hidden opponent backline could not be sampled"
@@ -1768,7 +1782,11 @@ def _sample_constrained_hidden_backline(
     move_slot_constraints: Mapping[str, Mapping[int, str]],
     count_limit: int,
     rng: random.Random,
+    weights: Mapping[str, Sequence[float]] | None = None,
 ) -> tuple[FixturePokemon, ...] | None:
+    """The hidden species the public team-index constraints name, each with a variant consistent with its revealed moves:
+    uniform over those variants, or (``weights``: the generator prior, as _sample_weighted_hidden_backline) in proportion to
+    their generator weights, never one of zero weight (None when every consistent variant has zero weight)."""
     required_species = [
         species
         for species, _index in sorted(team_index_constraints.items(), key=lambda item: (item[1], item[0]))
@@ -1798,7 +1816,25 @@ def _sample_constrained_hidden_backline(
             variants = tuple(variant.to_summary() for variant in universe.variants)
         if not variants:
             return None
-        variant = variants[rng.randrange(len(variants))]
+        if weights is None:
+            variant = variants[rng.randrange(len(variants))]
+        else:
+            key = next((k for k, u in set_source.universes.items() if u is universe), None)
+            row = None if key is None else _generator_row(set_source, weights, key)
+            if row is None:
+                return None
+            position: dict[str, int] = {}
+            for j, source_variant in enumerate(universe.variants):
+                position.setdefault(source_variant.variant_id, j)
+            mass, counted = [], set()   # each source variant's weight once, on its first candidate
+            for candidate in variants:
+                vid = candidate.get("variant_id")
+                mass.append(row[position[vid]] if vid in position and vid not in counted else 0.0)
+                counted.add(vid)
+            index = _weighted_index(mass, rng)
+            if index is None:
+                return None
+            variant = variants[index]
         fixture = _fixture_from_variant_payload(
             variant,
             fallback_species=universe.species,
@@ -1819,19 +1855,110 @@ def _sample_hidden_backline(
     used_species: set[str],
     count: int,
     rng: random.Random,
+    required_species: str | None = None,
+    weights: Mapping[str, Sequence[float]] | None = None,
 ) -> tuple[FixturePokemon, ...] | None:
+    if weights is not None:
+        return _sample_weighted_hidden_backline(set_source, used_species=used_species, count=count, rng=rng,
+                                                required_species=required_species, weights=weights)
     candidates = [
         universe
         for universe in set_source.universes.values()
         if universe.variants and _normalize_species_id(universe.species) not in used_species
     ]
-    team: list[FixturePokemon] = []
-    for _ in range(count):
-        if not candidates:
+    # The original species draw is uniform without replacement. Conditional on a
+    # species being present, its position is uniform and the other positions are
+    # a uniform draw from the remaining pool. Its set and gender are still drawn.
+    target = None
+    position = None
+    if required_species is not None and _normalize_species_id(required_species) not in used_species:
+        target = set_source.universe_for(required_species)
+        if count == 0 or target is None or target not in candidates:
             return None
-        universe_index = rng.randrange(len(candidates))
-        universe = candidates.pop(universe_index)
+        candidates.remove(target)
+        position = rng.randrange(count)
+    team: list[FixturePokemon] = []
+    for i in range(count):
+        if i == position:
+            universe = target
+        elif candidates:
+            universe = candidates.pop(rng.randrange(len(candidates)))
+        else:
+            return None
         variant = universe.variants[rng.randrange(len(universe.variants))]
+        used_species.add(_normalize_species_id(universe.species))
+        fixture = _fixture_from_variant(variant, set_source=set_source, rng=rng)
+        if fixture is None:
+            return None
+        team.append(fixture)
+    return tuple(team)
+
+
+def _generator_row(set_source: Gen3RandbatSource, weights: Mapping[str, Sequence[float]], key: str) -> tuple[float, ...] | None:
+    """One source species' generator weights (source order), or None when it has none or none is positive."""
+    row = weights.get(key)
+    if row is None:
+        return None
+    row = tuple(float(w) for w in row)
+    if len(row) != len(set_source.universes[key].variants) or any(not math.isfinite(w) or w < 0 for w in row):
+        raise ValueError(f"generator weights for {key} must be finite, nonnegative and one per source variant")
+    return row if any(w > 0 for w in row) else None
+
+
+def _weighted_index(row: Sequence[float], rng: random.Random) -> int | None:
+    """An index drawn in proportion to `row` (one rng.random() call; zero weights never drawn), or None if none is positive."""
+    if not any(w > 0 for w in row):
+        return None
+    goal = rng.random() * math.fsum(row)
+    running, index = 0.0, None
+    for j, weight in enumerate(row):
+        if weight > 0:
+            index = j
+            running += weight
+            if goal < running:
+                break
+    return index
+
+
+def _sample_weighted_hidden_backline(
+    set_source: Gen3RandbatSource,
+    *,
+    used_species: set[str],
+    count: int,
+    rng: random.Random,
+    required_species: str | None,
+    weights: Mapping[str, Sequence[float]],
+) -> tuple[FixturePokemon, ...] | None:
+    """_sample_hidden_backline under the generator prior: the species draw is uniform without replacement over the source
+    species whose generator weights are positive somewhere (never-generated species are not drawn), and each member's
+    variant is drawn in proportion to its weights (one rng.random() call, source order), so a variant of zero weight (never
+    generated, or a duplicate of an earlier entry) is never drawn. A required species follows the same rule."""
+    def positive(key: str) -> tuple[float, ...] | None:
+        return _generator_row(set_source, weights, key)
+    candidates = [
+        (key, universe, row)
+        for key, universe in set_source.universes.items()
+        if universe.variants and _normalize_species_id(universe.species) not in used_species
+        for row in (positive(key),) if row is not None
+    ]
+    target = None
+    position = None
+    if required_species is not None and _normalize_species_id(required_species) not in used_species:
+        universe = set_source.universe_for(required_species)
+        target = next((entry for entry in candidates if entry[1] is universe), None)
+        if count == 0 or target is None:
+            return None
+        candidates.remove(target)
+        position = rng.randrange(count)
+    team: list[FixturePokemon] = []
+    for i in range(count):
+        if i == position:
+            _key, universe, row = target
+        elif candidates:
+            _key, universe, row = candidates.pop(rng.randrange(len(candidates)))
+        else:
+            return None
+        variant = universe.variants[_weighted_index(row, rng)]
         used_species.add(_normalize_species_id(universe.species))
         fixture = _fixture_from_variant(variant, set_source=set_source, rng=rng)
         if fixture is None:

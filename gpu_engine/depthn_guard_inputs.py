@@ -217,7 +217,7 @@ def ability_root(facts, labels, world, owner, own_lanes, peer_lanes):
 
 
 def effect_record(frame, root, worlds, children, request, owner, vocabulary, choice, *, labels=child_labels, notes=(), reply_logits=None,
-                  metadata=None):
+                  metadata=None, reply_legal=None):
     """The guard record of one priced root (module docstring). `frame`: the DepthN frame; `root`: build's root dict (rows,
     root_logits, root_legal); `worlds`: the root's worlds in block order (block k's world j is world 2k + j); `children`:
     ObservedDepthNPricer.observed()'s children of this frame's price call (one P1 call); `request`: the protocol request
@@ -294,7 +294,10 @@ def effect_record(frame, root, worlds, children, request, owner, vocabulary, cho
             logits = reply_logits[w['world']]
             if w['requested'] and (logits is None or len(logits) != len(w['logits'])):
                 raise ValueError(f'reply logits for requested world {w["world"]}: {None if logits is None else len(logits)} values, not {len(w["logits"])}')
-            replied.append(dict(w, logits=[float(x) for x in logits]) if w['requested'] else dict(w))
+            row = dict(w, logits=[float(x) for x in logits]) if w['requested'] else dict(w)
+            if reply_legal is not None:
+                row['legal'] = list(reply_legal[w['world']])
+            replied.append(row)
         reply = guard.evaluate(cond, own_turn1=own_turn1, peer_turn1=replied, turn2=[dict(t) for t in turn2], turn2_available=available, choice=choice,
             ability=ability)
         def summary(r):

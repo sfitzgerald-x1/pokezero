@@ -272,7 +272,7 @@ class Pipeline:
             row, problem = search._response(None, 1), f'MALFORMED_REQUEST: {type(error).__name__}'
         if problem is not None:
             return self._respond_now(None, done, search._encodable(dict(row, cause='bad_request', refusal=problem), 1))
-        p = {k: request[k] for k in live.PROTOCOL_KEYS};task = Task(next(self.ids), request, p, row, done)
+        p = live.protocol_request(request);task = Task(next(self.ids), request, p, row, done)
         budget = float(request['budget_seconds']);arrival = task.arrival if live._real(task.arrival) else self.clock()
         task.deadline = arrival + budget;self.tasks[task.id] = task
         battle = p['battle_id'] if type(p['battle_id']) is str else None

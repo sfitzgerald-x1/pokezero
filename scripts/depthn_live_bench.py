@@ -100,12 +100,15 @@ def parser():
         'per-battle sessions (saved-root admission off), as the live server does')
     p.add_argument('--band-weights', type=band_weights, default=(1.,) * len(BANDS),
         help='weights of the turn bands ' + ', '.join(BANDS) + ' for the reweighted searched share (default equal)')
-    p.set_defaults(saved_root_admission=True, buckets=(1,))
+    # A replay draws the worlds and prices the replies as the runs it reproduces did: the sampler before --world-prior (archived)
+    # and the reply rule before --reply-scope (root; options' check_scope_arguments). Either flag still overrides.
+    p.set_defaults(saved_root_admission=True, buckets=(1,), world_prior='archived')
     return p
 
 
 def options(argv=None):
     p = parser();args = p.parse_args(argv);server.evaluators.check_arguments(p, args);server.check_precision_environment(p, args)
+    server.check_scope_arguments(p, args, default='root')
     if not args.champion_archive:p.error('--champion-archive with its two sha256 flags is required: the champion prices every root and leaf')
     if args.buckets != (1,):p.error('the bench prices at bucket 1 only (one decision per call)')
     if args.warmup_count < 1:p.error('--warmup-count must be >= 1')

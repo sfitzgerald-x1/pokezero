@@ -57,6 +57,16 @@ def _score(config,game):
     raise ValueError('uncorroborated original terminal remains unknown')
 
 
+def recipe_config(document):
+    """The `config` a recipe records for one resolved ControlledFoulPlayConfig document (its JSON fields): an unset fp_first_arm
+    is left out, so recipes and namespaces of panels declared before the field stay byte-identical. _recipe builds the recipe's
+    config here and v5_endpoint._checked_result its expected config, so the two always agree."""
+    resolved=dict(document)
+    if resolved.get('fp_first_arm') is None:
+        resolved.pop('fp_first_arm', None)  # Preserve previously declared panel namespaces.
+    return resolved
+
+
 def _recipe(config,factory):
     from . import foulplay_bridge as old
     from .live_protocol_bridge import require_actor_factory
@@ -66,7 +76,7 @@ def _recipe(config,factory):
     old._validate_external_paths(config);_require_source(config,factory.contract)
     if _checkpoint_sha(config.checkpoint)!=factory.contract.checkpoint_sha256:
         raise ValueError('original explicit v5 checkpoint path differs from archived source')
-    resolved=json.loads(json.dumps(asdict(config),default=_json_default,allow_nan=False))
+    resolved=recipe_config(json.loads(json.dumps(asdict(config),default=_json_default,allow_nan=False)))
     # V2 self_moves: an on factory (an archive declaring it) records it; off recipes are byte-identical.
     declared=dict(self_moves=True) if getattr(factory.contract,'self_moves',False) else {}
     # The set-posterior law: a law factory records its version (off recipes are byte-identical); the namespace binds it.
@@ -99,7 +109,7 @@ async def load_and_run(config,archive,*,catalog,contract,expected_archive_sha256
 
 async def run_panel(config,factory,*,previous=None,expected_previous_sha256=None,progress_callback=None,
         trajectory_callback=None,progress_path=None,enable_v5=False,game_offsets=None,packed_starts=None,
-        packed_birth_callback=None):
+        packed_birth_callback=None,oracle_callback=None):
     """One original finite declared panel; exceptions remain unknown cells.
 
     The original low-level runner receives explicit offsets of the ORIGINAL
@@ -111,6 +121,7 @@ async def run_panel(config,factory,*,previous=None,expected_previous_sha256=None
     from . import foulplay_bridge as old
     from .observation import ObservationFeatureMasks
     from .showdown import V4_REPLAY_OBSERVATION_SPEC
+    check_fp_first_transport(config, factory, oracle_callback)
     recipe=_recipe(config,factory)
     if game_offsets is not None:
         if (type(game_offsets) is not tuple or not game_offsets
@@ -190,7 +201,8 @@ async def run_panel(config,factory,*,previous=None,expected_previous_sha256=None
                 checkpoint_sha256=factory.contract.checkpoint_sha256,trajectory_callback=trajectory_callback,
                 owning_actor_factory=factory,actor_runtime=factory,actor_version='v5',game_offsets=(row['offset'],),
                 **(dict(packed_starts={row['offset']: packed_starts[row['offset']]}) if packed_starts is not None else {}),
-                **(dict(packed_birth_callback=packed_birth_callback) if packed_birth_callback is not None else {}))
+                **(dict(packed_birth_callback=packed_birth_callback) if packed_birth_callback is not None else {}),
+                **(dict(oracle_callback=oracle_callback) if oracle_callback is not None else {}))
             if (len(result.games)!=1 or result.games[0].seed!=row['seed']
                     or result.foulplay_random_seed_schedule!=(row['fp_seed'],)):
                 raise ValueError('actual original FP game cell/seed differs')
@@ -207,6 +219,35 @@ async def run_panel(config,factory,*,previous=None,expected_previous_sha256=None
         row['worker_compilation']['after']=compilation_snapshot(factory)
         row['duration_seconds']=time.monotonic()-clock;publish()
     return report()
+
+
+def check_fp_first_transport(config, factory, callback):
+    """Bind the controlled arm, actual search backend and private transport before play."""
+    from .foulplay_oracle import ARM_MODES
+
+    arm = getattr(config, "fp_first_arm", None)
+    backend = getattr(factory, "backend", None)
+    client = getattr(backend, "client", None)
+    if arm is None:
+        if callback is not None or getattr(client, "oracle_mode", None) is not None:
+            raise ValueError("FP oracle transport requires an explicit controlled arm")
+        return
+    from .depthn_live_actor import Client, check_oracle_echo
+
+    check_oracle_echo({}, {"cell": getattr(backend, "cell", None)})
+    if arm == "R":
+        if client is not None or callback is not None:
+            raise ValueError("raw FP-first arm requires a raw factory without a search client")
+        return
+    # Any served rung, depth and reply model (an explicit per-request mode); DN2W32 keeps its r5b retry policy.
+    if (arm not in ARM_MODES or type(client) is not Client or client.oracle_mode != ARM_MODES[arm]
+            or client.search_depth is None or client.reply_model is None
+            or client.rung == "DN2W32" and not client.retry_on_timeout):
+        raise ValueError("FP-first arm requires its matching search client: an explicit search depth and reply model "
+                         "(DN2W32 with the r5b retry policy)")
+    expected = client.oracle_scope if ARM_MODES[arm] is not None else None
+    if callback != expected:
+        raise ValueError("FP oracle callback must match the controlled factory's own client")
 
 
 def _stop_panel_owned_group(process,group,grace,*,group_exists,signal_group,sleep):
