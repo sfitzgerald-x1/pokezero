@@ -20,6 +20,16 @@ the same battle id) never share a constructor session (MODE_SESSION_CONFLICT, or
 retried game's stale prefix) or a proxy home. The owner, stream id and decision index
 are unchanged; the world seeds hash the battle id, so each tagged arm draws its own
 worlds (as a stream id per mode would).
+reply_scope (optional; any server of this commit): 'tree' (one configured opponent
+model at every opponent decision of the tree) or 'root' (the reply model at the
+root only, the old rule), sent on every request; a COMPLETE response under a reply
+archive must name the same scope in its reply_prior record (scope 'tree', or no
+scope for root). None sends nothing: the server's default applies.
+Oracle modes (oracle_mode, pokezero.foulplay_oracle: M, T, MT, L, X, D) need an
+explicit per-request mode (any served depth and reply model); X carries the
+client's oracle_lambda. Every COMPLETE response must name the root operator the
+mode implies (foulplay_oracle.root_operator), and only an action oracle may carry
+oracle_coverage.
 The budget clock starts when the owning snapshot reaches encode. Import loads no
 model, JAX program or GPU stack; this module never imports gpu_engine.
 
@@ -81,7 +91,8 @@ SEARCH_ARMS=('DN2W8','DN2W16')
 # The client's rungs: the champion panel's search arms (SEARCH_ARMS, which fix its cell ordinals and layout) and DN2W32, the
 # V2 Foul Play arms' rung (gpu_engine.v5_live_search) under the r5b W32 retry policy.
 CLIENT_RUNGS=SEARCH_ARMS+('DN2W32',)
-SEARCH_DEPTHS=(1,2)
+SEARCH_DEPTHS=(1,2,3)
+REPLY_SCOPES=('tree','root')
 ARMS=('RAW',)+SEARCH_ARMS
 POLICY_IDS={'RAW':'champion-raw-ours',**{arm:'champion-depthn-'+arm for arm in SEARCH_ARMS}}
 ROW_SCHEMA='depthn-live.decision.v1'
@@ -172,9 +183,11 @@ class Client:
     reply_model=None
     battle_tag=None
     oracle_mode=None
+    oracle_lambda=None
+    reply_scope=None
 
     def __init__(self,host,port,*,rung,deadline_seconds=3.,reserve_seconds=.15,retry_on_timeout=False,search_depth=None,
-                 reply_model=None,battle_tag=None,oracle_mode=None):
+                 reply_model=None,battle_tag=None,oracle_mode=None,oracle_lambda=None,reply_scope=None):
         if (rung not in CLIENT_RUNGS or type(host)is not str or not host or type(port)is not int or not 0<port<65536
                 or any(type(x)not in (int,float)or not math.isfinite(x)for x in (deadline_seconds,reserve_seconds))
                 or not 0<deadline_seconds<=60 or not 0<=reserve_seconds<deadline_seconds):
@@ -192,9 +205,16 @@ class Client:
             raise ValueError('a battle tag is a nonempty token without spaces or ~')
         self.retry_on_timeout,self.search_depth,self.reply_model,self.battle_tag=retry_on_timeout,search_depth,reply_model,battle_tag
         if oracle_mode is not None and (type(oracle_mode) is not str or oracle_mode not in foulplay_oracle.MODE_KEYS
-                or (rung, search_depth, reply_model) != ("DN2W32", 2, "FP")):
-            raise ValueError("FP oracle mode requires the depth-2 DN2W32 FP client")
+                or search_depth is None):
+            raise ValueError("an FP oracle mode requires an explicit per-request mode (search depth and reply model)")
+        if (oracle_lambda is not None) != (oracle_mode == "X") or oracle_lambda is not None and (
+                type(oracle_lambda) not in (int, float) or isinstance(oracle_lambda, bool) or not 0 <= oracle_lambda <= 1):
+            raise ValueError("oracle_lambda in [0, 1] goes with oracle mode X, and X requires it")
+        if reply_scope is not None and reply_scope not in REPLY_SCOPES:
+            raise ValueError(f"reply_scope in {REPLY_SCOPES} or None required")
         self.oracle_mode = oracle_mode
+        self.oracle_lambda = oracle_lambda
+        self.reply_scope = reply_scope
         self._oracle_lock = threading.Lock()
         self._bound_oracle = None
         # A slow lookup or a second dead address must never spend a decision's budget:
@@ -215,7 +235,12 @@ class Client:
         return snapshot.battle_id if self.battle_tag is None else f'{snapshot.battle_id}~{self.battle_tag}'
 
     def mode(self):
-        return {}if self.search_depth is None else dict(search_depth=self.search_depth,reply_model=self.reply_model)
+        return {**({}if self.search_depth is None else dict(search_depth=self.search_depth,reply_model=self.reply_model)),
+                **({}if self.reply_scope is None else dict(reply_scope=self.reply_scope))}
+
+    def oracle_options(self):
+        """The capture's keywords for this client's oracle mode (foulplay_oracle.capture): X's lambda."""
+        return {"lam": self.oracle_lambda} if self.oracle_mode == "X" else {}
 
     @contextmanager
     def oracle_scope(self, snapshot, oracle):
@@ -229,8 +254,10 @@ class Client:
             nonlocal blob
             if blob is None:
                 try:
-                    value = oracle() if callable(oracle) else oracle
+                    value = oracle(**self.oracle_options()) if callable(oracle) else oracle
                     foulplay_oracle.validate(value, self.oracle_mode, peer)
+                    if self.oracle_mode == "X" and value["lambda"] != self.oracle_lambda:
+                        raise ValueError("the X oracle's lambda is not this client's")
                     blob = encoded(value)
                 except (foulplay_oracle.CaptureFailure, foulplay_oracle.ProjectionFailure):
                     raise
@@ -356,15 +383,20 @@ class Client:
             if key in request and (type(response.get(key)) is not type(request[key]) or response.get(key)!=request[key]):
                 raise ValueError(f'response {key} differs from the request')
         status,cause=response.get('status'),response.get('cause')
-        if request.get("reply_model") == "FP":
-            point_mass = self.oracle_mode in ("M", "MT")
-            if not point_mass and _contains_field(response, "oracle_coverage"):
-                raise _OracleOperatorError("FP response carries unexpected action-oracle coverage")
-            if status == "COMPLETE":
+        if self.oracle_mode is not None or request.get("reply_model") == "FP":
+            action_oracle = self.oracle_mode is not None and "action" in foulplay_oracle.MODE_KEYS[self.oracle_mode]
+            if not action_oracle and _contains_field(response, "oracle_coverage"):
+                raise _OracleOperatorError("response carries unexpected action-oracle coverage")
+            operator = foulplay_oracle.root_operator(self.oracle_mode, request.get("reply_model"), self.oracle_lambda)
+            if status == "COMPLETE" and operator is not None:
                 prior = response.get("reply_prior")
-                operator = "oracle_point_mass" if point_mass else "br_fp"
                 if type(prior) is not dict or prior.get("operator") != operator:
-                    raise _OracleOperatorError("unexpected FP root pricing operator")
+                    raise _OracleOperatorError("unexpected root pricing operator for the oracle mode and reply model")
+        if (self.reply_scope is not None and request.get("reply_model") != "O" and status == "COMPLETE"
+                and type(response.get("reply_prior")) is dict
+                and response["reply_prior"].get("operator") != "own_prior"
+                and response["reply_prior"].get("scope", "root") != self.reply_scope):
+            raise ValueError("response reply scope differs from the request")
         if not (status=='COMPLETE'and cause is None or status=='REFUSED'and cause in SERVER_CAUSES):
             raise ValueError('literal status and declared refusal cause required')
         guard=response.get('effect_guard')

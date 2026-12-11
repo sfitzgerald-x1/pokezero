@@ -39,18 +39,21 @@ def line(value):
     return "|request|" + json.dumps(value, separators=(",", ":"))
 
 
+LAMBDA = .5   # the X arm's mixture weight in these fixtures
+
+
 def make_client(arm):
     return live.Client("127.0.0.1", 1, rung="DN2W32", deadline_seconds=6., reserve_seconds=.15,
                        retry_on_timeout=True, search_depth=2, reply_model="FP", battle_tag=arm + ".a0",
-                       oracle_mode=oracle.ARM_MODES[arm])
+                       oracle_mode=oracle.ARM_MODES[arm], oracle_lambda=LAMBDA if oracle.ARM_MODES[arm] == "X" else None)
 
 
 def answer(request):
     result = dict(schema=live.wire.SCHEMA, request_id=request["request_id"], rung=request["rung"],
                   status="COMPLETE", cause=None, effect_guard={"tripped": False}, action_index=0,
                   q_values=[.1] * 9, search_depth=2, reply_model="FP")
-    mode = request.get("oracle", {}).get("mode")
-    result["reply_prior"] = {"operator": "oracle_point_mass" if mode in ("M", "MT") else "br_fp"}
+    sent = request.get("oracle", {})
+    result["reply_prior"] = {"operator": oracle.root_operator(sent.get("mode"), request["reply_model"], sent.get("lambda"))}
     if "oracle" in request:
         result["oracle"] = deepcopy(request["oracle"])
     return result
@@ -239,6 +242,11 @@ class BarrierTests(unittest.IsolatedAsyncioTestCase):
             for arm, mode in oracle.ARM_MODES.items():
                 with self.subTest(arm=arm, owner=owner):
                     order, requests, rows = await self.play(arm, owner=owner)
+                    if mode == "D":   # capture refuses D until the bridge builds FP's K-resample distribution: no search
+                        self.assertEqual((order, requests, len(rows)), (["fp", "owner", "submit"], [], 1))
+                        self.assertEqual(rows[0]["oracle_capture_failure"], "oracle_capture_failed")
+                        self.assertNotIn("oracle", rows[0])
+                        continue
                     self.assertEqual(order, ["fp", "owner"] + ([] if arm == "R" else ["search"]) + ["submit"])
                     self.assertEqual(len(requests), int(arm != "R"))
                     self.assertEqual(len(rows), 1)
@@ -255,15 +263,15 @@ class BarrierTests(unittest.IsolatedAsyncioTestCase):
                         self.assertNotIn("oracle", row["search"])
                         self.assertNotIn("Metagross", json.dumps(req))
                         continue
-                    wanted = {"mode": mode}
-                    if "M" in mode:
+                    wanted = {"mode": mode, **({"lambda": LAMBDA} if mode == "X" else {})}
+                    if "action" in oracle.MODE_KEYS[mode]:
                         wanted["action"] = {"kind": "move", "id": "hiddenpower", "type": "ice", "power": 70}
-                    if "T" in mode:
+                    if "team" in oracle.MODE_KEYS[mode]:
                         wanted["team"] = packet(fp)["side"]["pokemon"]
                     self.assertEqual(req["oracle"], wanted)
                     self.assertEqual(row["oracle"], wanted)
                     self.assertEqual(row["search"]["oracle"], wanted)
-                    if mode == "M":
+                    if "team" not in oracle.MODE_KEYS[mode]:
                         self.assertNotIn("Metagross", json.dumps(req))
 
     async def test_default_order_and_owner_wait(self):

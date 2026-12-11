@@ -12,7 +12,15 @@ Views (--reply-views):
   the device) and runs the reply model on them; faster, but its float rounding may differ from the eager path's.
 - check: plays eager and also computes the jitted logits, reported beside (the max |logit difference| and the jitted blocks,
   whose averaging the search reports): the validation of jit on the RR rows.
-A requested world's opponent logits become the reply model's; a waiting world keeps column 0."""
+A requested world's opponent logits become the reply model's; a waiting world keeps column 0.
+
+Below the root (the live search's reply_scope 'tree', DepthNLiveSearch's module docstring): `tree(chunk)` is the
+device_depthn_pricer opponent_prior of this reply model, one jitted program over `chunk` gathered node rows (the reply
+model's own views of the opponent seat, vmapped with each row's owner traced, then its forward): logits [chunk, 9] float32,
+usable (finite logits and, when the forward reports one, its valid flag) and the reply view's error flag. Its executable-cache
+key is ('reply', ('tree', chunk), self_moves, this model's identity), so it is never shared with another reply model's or with
+the root programs. The views are the same function the root uses (eager, jit and check alike: one program, whatever the
+root's mode), so the tree prior needs no check mode of its own."""
 import time
 
 import numpy as np
@@ -20,6 +28,7 @@ import numpy as np
 from pokezero import v5_gumbel as original
 
 VIEWS = ('eager', 'jit', 'check')
+TREE_CHUNK = 512   # node rows per below-root reply call (reply_scope 'tree'): one gather and one reply program per pool size
 
 
 def host_stack(trees):
@@ -79,7 +88,7 @@ class ReplyPrior:
                               None if own is None else tuple(x if isinstance(x, (str, int, float, bool, type(None))) else str(x)
                                                              for x in own))
         self.program_cache = program_cache if self._aot_identity != (None, None) else None
-        self._compiled = {}
+        self._compiled = {};self._tree = None
 
     def _call(self, name, jit_program, args):
         if self.program_cache is None:
@@ -129,6 +138,35 @@ class ReplyPrior:
             self._jitted[owner] = jax.jit(program)
         args = (self.params, host_stack([w.state for w in worlds]), host_stack([w.public for w in worlds]))
         return self._call(('jit', owner), self._jitted[owner], args)
+
+    def tree(self, chunk=TREE_CHUNK):
+        """The opponent prior below the root (module docstring): a callable (states, publics, owners) -> (logits, usable,
+        view_error) device arrays over `chunk` node rows, with attribute `chunk` (device_depthn_pricer.DepthNPricer.price's
+        opponent_prior)."""
+        import jax
+        import jax.numpy as jnp
+        if type(chunk) is not int or chunk <= 0:raise ValueError('a positive integer chunk of node rows required')
+        if self._tree is None:
+            views, evaluator = self.views, self.evaluator
+            def program(params, states, publics, owners):
+                _, peer, _, inputs = jax.vmap(views)(states, publics, owners)   # [C, 1, ...] per key: one node each
+                inputs = jax.tree.map(lambda x: x.reshape((x.shape[0] * x.shape[1],) + x.shape[2:]), inputs)
+                out = evaluator(params, inputs)
+                logits = jnp.asarray(out.policy_logits).astype(jnp.float32).reshape(-1, 9)
+                usable = jnp.all(jnp.isfinite(logits), axis=-1)
+                valid = getattr(out, 'valid', None)
+                if valid is not None:usable = usable & jnp.asarray(valid).reshape(-1).astype(bool)
+                error = jnp.asarray(peer.error).reshape(logits.shape[0], -1)[:, 0] != 0
+                return logits, usable, error
+            self._tree = jax.jit(program)
+        reply = self
+
+        def prior(states, publics, owners):
+            owners = np.asarray(owners, np.int32)
+            if owners.shape != (chunk,):raise ValueError(f'{owners.shape} owners for a chunk of {chunk} node rows')
+            return reply._call(('tree', chunk), reply._tree, (reply.params, states, publics, jnp.asarray(owners)))
+        prior.chunk = chunk
+        return prior
 
     def warm(self, worlds):
         """Compile what a live root of these worlds' shapes runs, for both owner seats, before READY (a seat first compiled on

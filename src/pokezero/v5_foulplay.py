@@ -231,10 +231,12 @@ def check_fp_first_transport(config, factory, callback):
         if client is not None or callback is not None:
             raise ValueError("raw FP-first arm requires a raw factory without a search client")
         return
+    # Any served rung, depth and reply model (an explicit per-request mode); DN2W32 keeps its r5b retry policy.
     if (arm not in ARM_MODES or type(client) is not Client or client.oracle_mode != ARM_MODES[arm]
-            or (client.rung, client.search_depth, client.reply_model) != ("DN2W32", 2, "FP")
-            or not client.retry_on_timeout):
-        raise ValueError("FP-first arm requires its matching DN2W32 depth-2 FP search client and retry policy")
+            or client.search_depth is None or client.reply_model is None
+            or client.rung == "DN2W32" and not client.retry_on_timeout):
+        raise ValueError("FP-first arm requires its matching search client: an explicit search depth and reply model "
+                         "(DN2W32 with the r5b retry policy)")
     expected = client.oracle_scope if ARM_MODES[arm] is not None else None
     if callback != expected:
         raise ValueError("FP oracle callback must match the controlled factory's own client")

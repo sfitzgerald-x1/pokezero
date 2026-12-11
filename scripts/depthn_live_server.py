@@ -49,9 +49,16 @@ server serves (champion_evaluator.check_v2_declarations): its law (version and h
 law the constructor's catalog encodes, and its v5 calculator declaration against --v5-calc-k1 (the K1 payload, its bytes held to
 --v5-calc-k1-sha256) under that law; then its vocabulary, masks and self_moves against the catalog (check_v2_binding). READY records
 the archive's declarations.
-Per-request modes (--search-depths 1,2 and/or --reply-model NAME ARCHIVE SHA256 CHECKPOINT_SHA256, repeatable; off by default):
+Per-request modes (--search-depths 1,2[,3] and/or --reply-model NAME ARCHIVE SHA256 CHECKPOINT_SHA256, repeatable; off by default):
 a request may name its search_depth and reply_model (O, the evaluator's own policy, is always served), each defaulting to
---default-search-depth / --default-reply-model (depthn_live_search's module docstring, Modes). Serial prepare only.
+--default-search-depth / --default-reply-model (depthn_live_search's module docstring, Modes). Serial prepare only. Depth 3 prices
+on its own pricers (top-k widths per ply 2..3, --deep-widths, default 3,3), sharing the depth-2 pricers' program table.
+Reply scope (--reply-scope, default tree; depthn_live_search's module docstring, Reply scope): under tree the reply model (a
+--reply-archive or a hosted --reply-model) prices every opponent decision of the tree, the root and every ply below it; root keeps
+the rule before the flag exactly (the reply model at the root only: the same programs, AOT keys and results). A request may name
+its own reply_scope. --reply-below-root is the actor-bank route of the tree rule (a reply model with the evaluator's own network
+configuration); with it the scope is root (the bank already prices below the root) and --reply-scope tree is refused. The AOT
+static key gains ('reply_scope', 'tree', chunk) only when a reply model is served under tree, so root's keys are unchanged.
 """
 import argparse
 import asyncio
@@ -357,6 +364,14 @@ def buckets_arg(text):
     return values
 
 
+def widths_arg(text):
+    try:values=tuple(int(x)for x in text.split(','))
+    except ValueError:values=()
+    if len(values)!=live.DEEP-1 or any(not 1<=v<=live.WIDTH for v in values):
+        raise argparse.ArgumentTypeError(f'{live.DEEP-1} comma-separated top-k widths in 1..{live.WIDTH} (plies 2..{live.DEEP}) required')
+    return values
+
+
 def depths_arg(text):
     try:values=tuple(sorted({int(x)for x in text.split(',')}))
     except ValueError:values=()
@@ -461,8 +476,15 @@ def parser():
     p.add_argument('--reply-views',choices=('eager','jit','check'),default='eager',help='how --reply-archive builds the peer inputs: eager '
         '(default; bit-exact with the RR re-pricer), jit (one vmapped program per root), or check (eager plays; jit reported beside)')
     p.add_argument('--search-depths',type=depths_arg,default=(live.DEPTH,),help='per-request modes: the search depths this server serves, '
-        'comma-separated from 1 (turn 1 alone, the depth-2 call\'s own P1 program) and 2 (default: 2 alone, no modes)')
+        'comma-separated from 1 (turn 1 alone, the depth-2 call\'s own P1 program), 2 (default: 2 alone, no modes) and 3 (DN3: its own '
+        'pricers over the depth-2 program table, top-k per --deep-widths)')
     p.add_argument('--default-search-depth',type=int,help='the depth of a request that names none (default 2)')
+    p.add_argument('--deep-widths',type=widths_arg,help=f'with --search-depths holding {live.DEEP}: the depth-{live.DEEP} pricers\' top-k '
+        f'widths per ply 2..{live.DEEP}, comma-separated (default {",".join(map(str,live.DEEP_WIDTHS))})')
+    p.add_argument('--reply-scope',choices=live.REPLY_SCOPES,help='which opponent decisions the reply model prices: tree (default; every '
+        'opponent decision of the tree, one opponent model throughout) or root (the root prior only, the evaluator below it: the rule '
+        'before this flag, exactly). With --reply-below-root the scope is root (its bank prices below the root)')
+    p.add_argument('--tree-chunk',type=int,help='reply scope tree: node rows per below-root reply call (default depthn_reply_prior.TREE_CHUNK)')
     p.add_argument('--reply-model',nargs=4,action='append',metavar=('NAME','ARCHIVE','ARCHIVE_SHA256','CHECKPOINT_SHA256'),
         help='per-request modes: a reply archive this server hosts under NAME (a champion_evaluator .npz export, as --reply-archive, '
         'served br_fp at the root), repeatable; the reply model O (the evaluator\'s own policy on each world\'s peer view) is always '
@@ -509,6 +531,7 @@ def check_mode_arguments(p,args):
     args.default_search_depth (2) and args.default_reply_model (O) when modes are on."""
     hosted=getattr(args,'reply_model',None)or[];depths=getattr(args,'search_depths',(live.DEPTH,))
     on=bool(hosted)or depths!=(live.DEPTH,)or getattr(args,'default_search_depth',None)is not None or getattr(args,'default_reply_model',None)is not None
+    if getattr(args,'deep_widths',None)is not None and live.DEEP not in depths:p.error(f'--deep-widths goes with --search-depths holding {live.DEEP}')
     if not on:return args
     if getattr(args,'reply_archive',None):p.error('--reply-model / --search-depths (per-request modes) and --reply-archive are exclusive: host it with --reply-model')
     if getattr(args,'reply_below_root',False):p.error('--reply-below-root serves one reply model: not with per-request modes')
@@ -522,6 +545,30 @@ def check_mode_arguments(p,args):
     if args.default_reply_model is None:args.default_reply_model=live.OWN_REPLY
     if args.default_reply_model not in[live.OWN_REPLY,*names]:p.error(f'--default-reply-model must be {live.OWN_REPLY} or a --reply-model NAME')
     return args
+
+
+def check_scope_arguments(p,args):
+    """--reply-scope and --tree-chunk: the scope defaults to tree, or root with --reply-below-root (whose bank already prices below
+    the root; tree is refused with it). Sets args.reply_scope."""
+    below=bool(getattr(args,'reply_below_root',False));scope=getattr(args,'reply_scope',None)
+    if below and scope=='tree':p.error('--reply-below-root is the actor-bank route of the tree rule: its scope is root, not --reply-scope tree')
+    args.reply_scope=scope or('root'if below else live.DEFAULT_REPLY_SCOPE)
+    chunk=getattr(args,'tree_chunk',None)
+    if chunk is not None and chunk<=0:p.error('--tree-chunk must be a positive number of node rows')
+    return args
+
+
+def serves_reply(args):
+    """Whether a reply model prices the root of some request (--reply-archive, or a hosted --reply-model)."""
+    return bool(getattr(args,'reply_archive',None)or getattr(args,'reply_model',None))
+
+
+def tree_static(args):
+    """The AOT static key's reply-scope term: ('reply_scope', 'tree', chunk) when a reply model is served under tree, else
+    nothing (root, or no reply model: the keys before the flag)."""
+    if getattr(args,'reply_scope','root')!='tree'or not serves_reply(args):return()
+    from gpu_engine.depthn_reply_prior import TREE_CHUNK
+    return(('reply_scope','tree',getattr(args,'tree_chunk',None)or TREE_CHUNK),)
 
 
 def modes_on(args):
@@ -538,7 +585,7 @@ def options(argv=None):
     except ValueError as error:p.error(str(error))
     if not args.champion_archive and not getattr(args,'v2_archive',None):
         p.error('--champion-archive (or --v2-archive) with its sha256 flags is required: the evaluator prices every root and leaf')
-    check_reply_arguments(p,args);check_mode_arguments(p,args)
+    check_reply_arguments(p,args);check_mode_arguments(p,args);check_scope_arguments(p,args)
     if getattr(args,'eager_peer_fold',False)and not(args.redact_private_reveals or args.peer_view_b):
         p.error('--eager-peer-fold folds the peer wire for the redaction: it needs --redact-private-reveals or --peer-view-b')
     if args.prepare_workers<0:p.error('--prepare-workers must be >= 0')
@@ -654,7 +701,8 @@ def build(args):
             args.leaf_layout,args.wide_nodes,args.block_lanes,args.blocks_per_call,
             args.peer_view_b,args.ability_guard,args.redact_private_reveals,args.eager_peer_fold)+(('reply_below_root',)if below_root else())+(
             (('modes',tuple(getattr(args,'search_depths',())),tuple(sorted((n,i['archive_sha256'],i['checkpoint_sha256'])for n,(_,i)in hosted.items()))),)
-            if modes_on(args)else())
+            if modes_on(args)else())+tree_static(args)+(
+            (('deep_widths',tuple(getattr(args,'deep_widths',None)or live.DEEP_WIDTHS)),)if live.DEEP in tuple(getattr(args,'search_depths',()))else())
         cache=ExecutableCache(args.aot_cache,source=aot_head,static=static,device=jax.devices()[0])
     cache_option={} if cache is None else dict(program_cache=cache)
     params=(evaluator.params,)+((reply_model.params,)if below_root else())   # --reply-below-root: the reply model is bank entry 1
@@ -662,6 +710,16 @@ def build(args):
     pricers=live.make_pricers(executor,evaluator,params,worlds=W,buckets=args.buckets,block_lanes=args.block_lanes,blocks_per_call=args.blocks_per_call,
         labels=guard_inputs.ability_labels if getattr(args,'ability_guard',False)else guard_inputs.child_labels,
         leaf_layout=getattr(args,'leaf_layout','blocks'),wide_nodes=getattr(args,'wide_nodes',None),**cache_option)
+    deep={}
+    if live.DEEP in tuple(getattr(args,'search_depths',())):   # depth 3: its own pricers, the depth-2 pricers' program table
+        table=next(iter(pricers.values())).programs if isinstance(pricers,dict)and pricers else None
+        deep=dict(deep_pricers=live.make_pricers(executor,evaluator,params,worlds=W,buckets=args.buckets,block_lanes=args.block_lanes,
+            blocks_per_call=args.blocks_per_call,labels=guard_inputs.ability_labels if getattr(args,'ability_guard',False)else guard_inputs.child_labels,
+            leaf_layout=getattr(args,'leaf_layout','blocks'),wide_nodes=getattr(args,'wide_nodes',None),depth=live.DEEP,
+            widths=getattr(args,'deep_widths',None)or live.DEEP_WIDTHS,programs=table,**cache_option))
+    scope=(dict(reply_scope=getattr(args,'reply_scope',None)or live.DEFAULT_REPLY_SCOPE)
+        if serves_reply(args)or getattr(args,'reply_scope',None)not in(None,live.DEFAULT_REPLY_SCOPE)else{})
+    if getattr(args,'tree_chunk',None)is not None:scope.update(tree_chunk=args.tree_chunk)
     reply=None
     if reply_model is not None:
         from gpu_engine.depthn_reply_prior import ReplyPrior
@@ -679,7 +737,7 @@ def build(args):
         redact_private_reveals=bool(getattr(args,'redact_private_reveals',False)),reply=reply,
         root_operator=getattr(args,'root_operator',live.ROOT_OPERATOR),
         **({'peer_view_b':True}if getattr(args,'peer_view_b',False)else{}),**({'ability_guard':True}if getattr(args,'ability_guard',False)else{}),
-        **({'child_opponent_actor':1}if below_root else{}))   # --reply-below-root: bank entry 1 (the reply model) prices every ply below the root
+        **({'child_opponent_actor':1}if below_root else{}),**deep,**scope)   # --reply-below-root: bank entry 1 (the reply model) prices every ply below the root
     if cache is not None:
         search.program_cache=cache
     return search
@@ -765,6 +823,9 @@ def header(args,search):
             v5_calc_k1_sha256=getattr(args,'v5_calc_k1_sha256',None),
             v2_declarations=search.forward.declarations()if callable(getattr(getattr(search,'forward',None),'declarations',None))else None)),
         **({}if getattr(search,'modes',None)is None else dict(modes=search.modes)),
+        **({}if not serves_reply(args)else dict(reply_scope=getattr(args,'reply_scope',None)or live.DEFAULT_REPLY_SCOPE,
+            **({}if getattr(args,'reply_scope',None)!='tree'else dict(tree_chunk=getattr(search,'tree_chunk',None))))),
+        **({}if getattr(search,'deep_widths',None)is None else dict(deep_widths=list(search.deep_widths))),
         **({}if not getattr(args,'reply_archive',None)else dict(root_operator='br_fp',reply_archive_sha256=args.reply_archive_sha256,
             reply_checkpoint_sha256=args.reply_checkpoint_sha256,reply_views=args.reply_views,reply_archive_view=reply_view(getattr(getattr(getattr(search,'reply',None),'evaluator',None),'meta',None)),
             **({'reply_below_root':True}if getattr(search,'child_opponent_actor',None)is not None else{}))),

@@ -1,12 +1,44 @@
-"""Private request projection for the explicitly controlled Gen 3 FP search client."""
+"""Private request projection for the explicitly controlled Gen 3 FP search client.
 
+Oracle modes (the request's `oracle`; gpu_engine.phase_d_oracle prices them at the root opponent decision only):
+- M: FP's committed action (worlds conditioned on it, root prior a point mass on it);
+- T: FP's true private team (worlds materialize it, root prior the configured reply model);
+- MT: both (true-team worlds, point mass);
+- L: the committed action as a leak only (conditioned worlds, root prior the configured reply model);
+- X: `lambda` in [0, 1]: conditioned worlds, root prior lambda * onehot(action) + (1 - lambda) * the configured model
+  (lambda 0 is L, lambda 1 is M);
+- D: `distribution`, a list of {action, p} (FP's action distribution, e.g. its own K resamples; 1-9 distinct action
+  identities, finite weights >= 0 summing above 0): conditioned worlds, root prior that distribution renormalized over each
+  world's legal replies. Capture: FP-first's bridge supplies the committed action; the distribution must come from a
+  `distribution` source (payload's argument), which the FP-first bridge does not build yet (capture raises CaptureFailure).
+"""
+
+import math
 import re
 
 from .dex import normalize_id
 from .showdown import _HIDDEN_POWER_TYPES
 
-ARM_MODES = {"R": None, "S": None, "S+M": "M", "S+T": "T", "S+M+T": "MT"}
-MODE_KEYS = {"M": {"mode", "action"}, "T": {"mode", "team"}, "MT": {"mode", "action", "team"}}
+ARM_MODES = {"R": None, "S": None, "S+M": "M", "S+T": "T", "S+M+T": "MT", "S+L": "L", "S+X": "X", "S+D": "D"}
+MODE_KEYS = {"M": {"mode", "action"}, "T": {"mode", "team"}, "MT": {"mode", "action", "team"},
+             "L": {"mode", "action"}, "X": {"mode", "action", "lambda"}, "D": {"mode", "action", "distribution"}}
+POINT_MASS_MODES = ("M", "MT")   # root prior a point mass on the committed action (X at lambda 1 too)
+MAX_DISTRIBUTION = 9
+
+
+def root_operator(mode, reply_model, lam=None):
+    """The reply_prior operator a COMPLETE response names for an oracle `mode` under `reply_model` (None: no oracle):
+    oracle_point_mass (M, MT, X at lambda 1), oracle_mixture (X inside (0, 1)), oracle_distribution (D), else the configured
+    model's: br_fp for a hosted reply model, own_prior for O on an oracle request, None (no record) for O without one."""
+    if mode in POINT_MASS_MODES or mode == "X" and lam == 1:
+        return "oracle_point_mass"
+    if mode == "X" and lam != 0:
+        return "oracle_mixture"
+    if mode == "D":
+        return "oracle_distribution"
+    if reply_model == "O":
+        return None if mode is None else "own_prior"
+    return "br_fp"
 _MON_FIELDS = {"ident", "details", "condition", "active", "stats", "moves", "baseAbility", "ability", "item", "pokeball"}
 _REQUIRED = {"ident", "details", "condition", "active", "stats", "moves", "item"}
 _STATS = {"atk", "def", "spa", "spd", "spe"}
@@ -182,53 +214,99 @@ def decode_choice(packet, choice):
     return action
 
 
-def capture(mode, history, seat, choice):
+def capture(mode, history, seat, choice, *, lam=None, distribution=None):
+    """The oracle of `mode` for FP's held `choice` at its current request. X takes `lam`; D takes `distribution` (FP's
+    choices with weights, payload's argument; None: not captured, so D refuses with CaptureFailure: the FP-first bridge
+    builds no K-resample source yet)."""
+    if mode == "D" and distribution is None:
+        raise CaptureFailure("FP action distribution not captured (D needs FP's K-resample distribution)")
     try:
         packet = current_request(history, seat, team=mode in ("T", "MT"), choice=choice)
     except Exception as error:
         raise CaptureFailure("FP request capture failed") from error
     try:
-        return payload(mode, packet, choice)
+        return payload(mode, packet, choice, lam=lam, distribution=distribution)
     except Exception as error:
         raise ProjectionFailure("FP action or roster projection failed") from error
 
 
-def payload(mode, packet, fp_action):
-    """Project the held choice; an ordinal or generic move name commits no Hidden Power attributes."""
+def _action(packet, fp_action):
+    """FP's choice (a choice string, an action index, or None for a pass) as an oracle action identity."""
     from .live_protocol_actor import _actionable, _request_targets
 
+    choice = fp_action if type(fp_action) is str else None
+    if choice is not None:
+        fp_action = decode_choice(packet, choice)
+    if fp_action is None:
+        if _actionable(packet) or packet.get("teamPreview"):
+            raise ValueError("cannot pass for an actionable FP request")
+        return {"kind": "pass"}
+    if type(fp_action) is not int or not 0 <= fp_action < 9 or not choice_view(packet).legal_action_mask[fp_action]:
+        raise ValueError("FP chose an action outside its current request")
+    if fp_action < 4:
+        move_id = packet["active"][0]["moves"][fp_action]["id"]
+        ident = _id(move_id)
+        action = {"kind": "move", "id": ident}
+        if ident.startswith("hiddenpower"):
+            action["id"] = "hiddenpower"
+            if choice is not None:
+                name = _id(choice.split(maxsplit=1)[1])
+                if name.startswith("hiddenpower"):
+                    action.update(_hidden_power(name))
+        return action
+    index = _request_targets(packet)[fp_action - 4]
+    slot = packet["side"]["pokemon"][index]
+    return {"kind": "switch", "id": slot["ident"], "species": _species(slot)}
+
+
+def payload(mode, packet, fp_action, *, lam=None, distribution=None):
+    """Project the held choice; an ordinal or generic move name commits no Hidden Power attributes. X: `lam` in [0, 1]. D:
+    `distribution`, pairs (choice, weight) of FP's choices (each a choice string or an action index, as fp_action), merged by
+    action identity."""
     if type(mode) is not str or mode not in MODE_KEYS:
         raise ValueError("an explicit FP oracle mode is required")
+    if (lam is not None) != (mode == "X") or (distribution is not None) != (mode == "D"):
+        raise ValueError("lambda goes with X and the distribution with D, and each requires it")
     oracle = {"mode": mode}
     if "action" in MODE_KEYS[mode]:
-        choice = fp_action if type(fp_action) is str else None
-        if choice is not None:
-            fp_action = decode_choice(packet, choice)
-        if fp_action is None:
-            if _actionable(packet) or packet.get("teamPreview"):
-                raise ValueError("cannot pass for an actionable FP request")
-            action = {"kind": "pass"}
-        elif type(fp_action) is not int or not 0 <= fp_action < 9 or not choice_view(packet).legal_action_mask[fp_action]:
-            raise ValueError("FP chose an action outside its current request")
-        elif fp_action < 4:
-            move_id = packet["active"][0]["moves"][fp_action]["id"]
-            ident = _id(move_id)
-            action = {"kind": "move", "id": ident}
-            if ident.startswith("hiddenpower"):
-                action["id"] = "hiddenpower"
-                if choice is not None:
-                    name = _id(choice.split(maxsplit=1)[1])
-                    if name.startswith("hiddenpower"):
-                        action.update(_hidden_power(name))
-        else:
-            index = _request_targets(packet)[fp_action - 4]
-            slot = packet["side"]["pokemon"][index]
-            action = {"kind": "switch", "id": slot["ident"], "species": _species(slot)}
-        oracle["action"] = action
+        oracle["action"] = _action(packet, fp_action)
     if "team" in MODE_KEYS[mode]:
         oracle["team"] = packet["side"]["pokemon"]
+    if mode == "X":
+        oracle["lambda"] = lam
+    if mode == "D":
+        merged = {}
+        for choice, weight in distribution:
+            action = _action(packet, choice)
+            key = tuple(sorted(action.items()))
+            if type(weight) not in (int, float) or isinstance(weight, bool):
+                raise ValueError("FP distribution weights are numbers")
+            merged.setdefault(key, [action, 0.])[1] += float(weight)
+        oracle["distribution"] = [{"action": action, "p": weight} for action, weight in merged.values()]
     validate(oracle, mode, packet["side"]["id"])
     return oracle
+
+
+def _valid_action(action, seat):
+    if type(action) is not dict:
+        raise ValueError("FP oracle action must be an object")
+    kind = action.get("kind")
+    if kind == "pass":
+        valid = set(action) == {"kind"}
+    elif kind == "move":
+        ident = action.get("id")
+        if ident == "hiddenpower":
+            valid = (set(action) <= {"kind", "id", "type", "power"}
+                     and ("type" not in action or type(action["type"]) is str and action["type"] in _HIDDEN_POWER_TYPES)
+                     and ("power" not in action or type(action["power"]) is int and 30 <= action["power"] <= 70))
+        else:
+            valid = (set(action) == {"kind", "id"} and type(ident) is str and re.fullmatch("[a-z0-9]+", ident)
+                     and not ident.startswith("hiddenpower"))
+    else:
+        valid = (kind == "switch" and set(action) == {"kind", "id", "species"} and _ident(action["id"], seat)
+                 and type(action["species"]) is str and re.fullmatch("[a-z0-9]+", action["species"]))
+    if not valid:
+        raise ValueError("invalid FP oracle action identity")
 
 
 def validate(oracle, mode, seat):
@@ -237,26 +315,32 @@ def validate(oracle, mode, seat):
             or set(oracle) != MODE_KEYS[mode] or oracle["mode"] != mode):
         raise ValueError("FP oracle fields differ from the declared mode")
     if "action" in oracle:
-        action = oracle["action"]
-        if type(action) is not dict:
-            raise ValueError("FP oracle action must be an object")
-        kind = action.get("kind")
-        if kind == "pass":
-            valid = set(action) == {"kind"}
-        elif kind == "move":
-            ident = action.get("id")
-            if ident == "hiddenpower":
-                valid = (set(action) <= {"kind", "id", "type", "power"}
-                         and ("type" not in action or type(action["type"]) is str and action["type"] in _HIDDEN_POWER_TYPES)
-                         and ("power" not in action or type(action["power"]) is int and 30 <= action["power"] <= 70))
-            else:
-                valid = (set(action) == {"kind", "id"} and type(ident) is str and re.fullmatch("[a-z0-9]+", ident)
-                         and not ident.startswith("hiddenpower"))
-        else:
-            valid = (kind == "switch" and set(action) == {"kind", "id", "species"} and _ident(action["id"], seat)
-                     and type(action["species"]) is str and re.fullmatch("[a-z0-9]+", action["species"]))
-        if not valid:
-            raise ValueError("invalid FP oracle action identity")
+        _valid_action(oracle["action"], seat)
+    if "lambda" in oracle:
+        lam = oracle["lambda"]
+        if type(lam) not in (int, float) or isinstance(lam, bool) or not math.isfinite(lam) or not 0 <= lam <= 1:
+            raise ValueError("FP oracle lambda must be a number in [0, 1]")
+    if "distribution" in oracle:
+        rows = oracle["distribution"]
+        if type(rows) is not list or not 1 <= len(rows) <= MAX_DISTRIBUTION:
+            raise ValueError(f"FP oracle distribution: 1-{MAX_DISTRIBUTION} entries required")
+        seen = set()
+        for row in rows:
+            if type(row) is not dict or set(row) != {"action", "p"}:
+                raise ValueError("FP oracle distribution entries are {action, p}")
+            _valid_action(row["action"], seat)
+            p = row["p"]
+            if type(p) not in (int, float) or isinstance(p, bool) or not math.isfinite(p) or p < 0:
+                raise ValueError("FP oracle distribution weights are finite numbers >= 0")
+            key = tuple(sorted(row["action"].items()))
+            if key in seen:
+                raise ValueError("FP oracle distribution actions must be distinct")
+            seen.add(key)
+        if not math.fsum(row["p"] for row in rows) > 0:
+            raise ValueError("FP oracle distribution needs positive total weight")
+        passes = [row["action"]["kind"] == "pass" for row in rows]
+        if any(passes) and len(rows) != 1 or any(passes) != (oracle["action"]["kind"] == "pass"):
+            raise ValueError("a pass is FP's whole distribution exactly when FP passes")
     if "team" in oracle:
         ids = _team_ids(oracle["team"], seat)
         if len(ids) != 6:

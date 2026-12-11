@@ -56,8 +56,10 @@ class V5ClientTests(unittest.TestCase):
                 move["disabled"] = i != 0
         self.fixture.feed(actor, request=owner_packet)
         snapshot = actor.snapshot_boundary()
-        fields = {"oracle": oracle.payload(mode, packet("p2"), "move hiddenpowerice70")} if mode and not forced else {}
-        def project():
+        # X's lambda; D with a captured distribution (the bridge builds none yet: capture refuses D; here the transport alone)
+        options = dict(lam=.5) if mode == "X" else dict(distribution=[("move hiddenpowerice70", 1.)]) if mode == "D" else {}
+        fields = {"oracle": oracle.payload(mode, packet("p2"), "move hiddenpowerice70", **options)} if mode and not forced else {}
+        def project(**_):
             self.assertFalse(forced, "a forced decision projected an oracle")
             return fields["oracle"]
         # The synthetic socket is instantaneous. CPU compilation is outside this transport test.
