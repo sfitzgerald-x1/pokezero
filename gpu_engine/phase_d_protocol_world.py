@@ -744,10 +744,15 @@ def _set_posteriors(inputs,root):
 #   hard-fact survivors times damage narrowing when it declares none) and a uniform random backline.
 # - legacy: the stage-1 uniform draw times damage narrowing (law-off catalogs; under a law catalog use archived).
 # - law3: the shared set-posterior law 3 (generator prior x hard facts x damage evidence, set_posterior_law_fold.HostFold)
-#   on revealed foes, and a generator-weighted backline (no species or variant of zero generator weight), on any catalog.
+#   on revealed foes, and the generator's backline: each hidden member drawn as the pinned generator draws it given the
+#   team so far (a base by its tokens among the bases its team rules admit, a form, a variant by its generator weights;
+#   determinization.GeneratorTeamRules), so no world holds an illegal team or a set of zero generator weight. Any catalog.
+# - law3-uncapped: law3 with the earlier generator-weighted backline (species uniform over those of positive weight,
+#   blind to the team rules), exactly: reproduces runs recorded as law3 before the team rules.
 # - model: follow the archive: law3 when the catalog declares law 3, else the catalog's law as archived.
 # - joint: the stage-2 joint team posterior (the constructor's joint generator), the catalog's law on revealed foes.
-WORLD_PRIORS=('model','legacy','law3','joint','archived')
+WORLD_PRIORS=('model','legacy','law3','law3-uncapped','joint','archived')
+LAW3_PRIORS=('law3','law3-uncapped')
 
 
 def check_world_prior(prior,catalog):
@@ -768,16 +773,37 @@ def draws_as_archived(prior,catalog):
 
 def _law(inputs):
     """The set-posterior law the worlds are drawn under (2 or 3), None for the stage-1 draw: the law the root's B2 catalog
-    declares, but 3 under the law3 world prior and for a law-3 catalog under model (WORLD_PRIORS)."""
+    declares, but 3 under the law3 world priors and for a law-3 catalog under model (WORLD_PRIORS)."""
     declared=getattr(getattr(inputs.catalog,'masks',None),'set_posterior_law',None)
-    if inputs.world_prior=='law3':return 3
+    if inputs.world_prior in LAW3_PRIORS:return 3
     if inputs.world_prior=='legacy':return None
     return declared
 
 
 def _generator_backline(inputs):
-    """Whether this root's random backline follows the generator prior: under law 3 drawn by the law3 or model prior."""
-    return inputs.world_prior in ('law3','model') and _law(inputs)==3
+    """Whether this root's random backline follows the generator prior: under law 3 drawn by a law3 or the model prior."""
+    return inputs.world_prior in LAW3_PRIORS+('model',) and _law(inputs)==3
+
+
+def backline_record(prior,catalog):
+    """The random backline a run draws under `prior` for `catalog`, for its records (the server header, each response): {}
+    unless the backline is generator-weighted (law3, law3-uncapped, model under a law-3 catalog); then backline 'capped' (the
+    generator's team rules, with the pinned team model's sha256 as team_model_sha256) or 'uncapped'. law3 and model (law 3)
+    drew the uncapped backline before the team rules and recorded no backline, so such a record is the uncapped draw."""
+    declared=getattr(getattr(catalog,'masks',None),'set_posterior_law',None)
+    if not(prior in LAW3_PRIORS or(prior=='model'and declared==3)):return{}
+    if prior=='law3-uncapped':return dict(backline='uncapped')
+    from pokezero.determinization import generator_team_rules
+    return dict(backline='capped',team_model_sha256=generator_team_rules().sha256)
+
+
+def _backline(inputs,source):
+    """The random backline's sampler arguments (determinization._sample_hidden_backline): the generator's draw under its
+    team rules (law3, model under law 3), its weights alone (law3-uncapped), or the uniform draw ({})."""
+    if not _generator_backline(inputs):return {}
+    from pokezero.determinization import generator_team_rules
+    weights=dict(hidden_weights=_generator_weights(source.original))
+    return weights if inputs.world_prior=='law3-uncapped' else dict(weights,hidden_rules=generator_team_rules())
 
 
 _GENERATOR_WEIGHTS={}
@@ -1372,7 +1398,7 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
     inputs=ProtocolInputs(detached,tuple(lines),catalog,metadata,source,joint_plan=joint_plan,law_state=law_state,
                         truth=truth,condition=condition,world_prior=check_world_prior(world_prior,catalog),
                         batch_host_states=batch_host_states,reuse_materialization_facts=reuse_materialization_facts)
-    backline=dict(hidden_weights=_generator_weights(source.original)) if _generator_backline(inputs) else {}
+    backline=_backline(inputs,source)
     pending=[]
     result=[];seeds=[];diagnostics=[];game=game_lines_sha256(lines)
     binding=world_range_binding(root,detached,seed,game,joint_plan,truth=truth,condition=condition,world_prior=world_prior)

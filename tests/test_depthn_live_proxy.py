@@ -417,7 +417,7 @@ class CodexLikeBackendTests(unittest.TestCase):
 
 
 def identity_backend(name, script, seen, *, tree='t1', archive='a1', worlds=16, precision='highest', K=8, reply=None, view_b=False, views='jit', reply_below_root=None,
-                     world_prior=None):
+                     world_prior=None, backline=None):
     """Answers each framed request with the next status in `script` (COMPLETE, or a refusal cause) and the identity fields."""
     steps = iter(script)
     async def handle(reader, writer):
@@ -430,7 +430,7 @@ def identity_backend(name, script, seen, *, tree='t1', archive='a1', worlds=16, 
                 **({} if reply is None else dict(reply_prior=dict(operator='br_fp', views=views, reply_archive_sha256=reply))),
                 **(dict(peer_view_b=dict(enabled=True)) if view_b else {}),
                 **(dict(reply_below_root=reply_below_root) if reply_below_root is not None else {}),
-                **(dict(world_prior=world_prior) if world_prior is not None else {}))).encode()
+                **(dict(world_prior=world_prior) if world_prior is not None else {}), **(backline or {}))).encode()
             writer.write(struct.pack('!I', len(out)) + out);await writer.drain()
         except asyncio.IncompleteReadError:pass
         finally:writer.close()
@@ -512,6 +512,14 @@ class IdentityTests(unittest.TestCase):
         for other in ({}, dict(world_prior='joint')):
             with self.subTest(other=other), self.assertRaisesRegex(SystemExit, 'disagree'):
                 self.go([('a', [], dict(world_prior='law3')), ('b', [], other)])
+        # law3 under the generator's team rules against law3 from before them (no backline record), or another team model.
+        capped = dict(world_prior='law3', backline=dict(backline='capped', team_model_sha256='t' * 64))
+        ready, _ = self.go([('a', [], capped), ('b', [], capped)])
+        self.assertEqual((ready['identity']['backline'], ready['identity']['team_model_sha256']), ('capped', 't' * 64))
+        for other in (dict(world_prior='law3'), dict(capped, backline=dict(backline='capped', team_model_sha256='u' * 64)),
+                      dict(world_prior='law3-uncapped', backline=dict(backline='uncapped'))):
+            with self.subTest(other=other), self.assertRaisesRegex(SystemExit, 'disagree'):
+                self.go([('a', [], capped), ('b', [], other)])
 
     def test_a_backend_without_a_complete_probe_refuses_to_start(self):
         with self.assertRaisesRegex(SystemExit, 'no COMPLETE'):self.go([('a', ['server_error'], {})])
