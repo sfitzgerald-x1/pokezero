@@ -83,6 +83,39 @@ class ServerFlagTests(unittest.TestCase):
         self.assertEqual((pricers[1]['depth'], pricers[1]['widths'], pricers[1]['programs']), (live.DEEP, live.DEEP_WIDTHS, {}))
         self.assertEqual(set(made['deep_pricers']), {1});self.assertEqual(made['depths'], (1, 2, 3))
 
+        # A caller that never ran check_scope_arguments (reply_scope None) builds and records root, the rule before the flag.
+        def unset(extra):
+            built = self.options(extra);built.reply_scope = None;return built
+        for extra, child in ((REPLY, None), (REPLY + ['--reply-below-root'], 1)):
+            with self.subTest(extra=extra[-1]):
+                args = unset(extra);made.clear()
+                with ExitStack() as stack:
+                    for target, name, value in stand_ins:stack.enter_context(patch.object(target, name, side_effect=value))
+                    S.build(args)
+                self.assertEqual((made['reply_scope'], made.get('child_opponent_actor')), ('root', child))
+                self.assertEqual(S.header(args, search)['reply_scope'], 'root');self.assertEqual(S.tree_static(args), ())
+
+    def test_replay_tools_default_to_the_rules_before_the_flags(self):
+        """rr_reprice, the bench and the view-parity capture replay old runs: root reply scope and the archived worlds unless a
+        flag names another; --reply-below-root with --reply-scope tree is refused as on the server."""
+        from scripts import depthn_live_bench as bench, depthn_opponent_view_parity as parity, depthn_rr_reprice as rr
+        replay = ['--showdown-root', 's', '--node-binary', 'n', '--metadata', 'm', '--expected-metadata-sha256', 'x', '--vocabulary', 'v',
+                  '--expected-vocabulary-sha256', 'y', '--warmup-requests', 'w.jsonl', '--arm', 'DN2W16', '--rung', 'DN2W16',
+                  '--champion-archive', 'a', '--champion-archive-sha256', 'c' * 64, '--champion-checkpoint-sha256', 'd' * 64,
+                  '--run-directory', 'r', '--out', 'o', '--cells', '1001']
+        reply = ['--reply-archive', 'p.npz', '--reply-archive-sha256', 'e' * 64, '--reply-checkpoint-sha256', 'f' * 64]
+        with patch.dict(os.environ, PINNED), patch.object(S.evaluators, 'check_arguments'):
+            for extra in ([], reply, reply + ['--reply-below-root']):
+                with self.subTest(extra=extra[-1:]):
+                    args = rr.options(replay + extra)
+                    self.assertEqual((args.reply_scope, args.world_prior), ('root', 'archived'))
+            self.assertEqual(rr.options(replay + reply + ['--reply-scope', 'tree', '--world-prior', 'model']).reply_scope, 'tree')
+            self.assertEqual(rr.options(replay + ['--world-prior', 'law3']).world_prior, 'law3')
+            with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+                rr.options(replay + reply + ['--reply-below-root', '--reply-scope', 'tree'])
+            self.assertEqual(bench.parser().get_default('world_prior'), 'archived')
+            self.assertEqual(parity.capture_parser().get_default('world_prior'), 'archived')
+
 
 if __name__ == '__main__':
     unittest.main()

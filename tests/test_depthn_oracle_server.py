@@ -1,6 +1,7 @@
 """Synthetic CPU conformance for the live server, materializer and root reducer."""
 from collections import namedtuple
 from dataclasses import replace
+import os
 from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import Mock, patch
@@ -23,7 +24,8 @@ def server():
     s.reply = NS(mode='jit', identity={}, apply=Mock(side_effect=AssertionError('unexpected reply forward')))
     s.replies, s.reply_completed = {'FP': s.reply}, 0
     s.clock, s.min_price_seconds = lambda: 3., 4.
-    s.constructor = NS(catalog=NS(dex=None), metadata={'vocabulary': {'moves': ['', 'tackle', 'rest', 'hiddenpowerice']}})
+    s.constructor = NS(catalog=NS(dex=None), metadata={'vocabulary': {'moves': ['', 'tackle', 'rest', 'hiddenpowerice']}},
+                       allow_oracle=True)   # the server's --allow-oracle
     return s
 
 
@@ -75,6 +77,36 @@ class OracleServer(unittest.TestCase):
         for bad in ('leaf', 1, None):
             row = s.process_many([dict(reqs[1], battle_id='bad-scope', reply_scope=bad)])[0]
             self.assertEqual(row['cause'], 'bad_request');self.assertIn('reply_scope', row['refusal'])
+
+    def test_oracle_requests_need_allow_oracle(self):
+        """Without --allow-oracle (the constructor's allow_oracle off, the default) an oracle request is refused bad_request
+        ORACLE_NOT_SERVED before any work and echoes no oracle; a request without one is admitted as before."""
+        action = dict(kind='switch', id='p2: Starmie', species='starmie')
+        oracle_request = request('b1', 0, oracle=dict(mode='M', action=action))
+        for constructor in (dict(allow_oracle=False), {}):
+            with self.subTest(constructor=constructor):
+                s = server();s.constructor = NS(catalog=NS(dex=None), metadata={}, **constructor)
+                refused, plain = s.process_many([oracle_request, request('b2', 0)])
+                self.assertEqual(refused['cause'], 'bad_request');self.assertIn('ORACLE_NOT_SERVED', refused['refusal'])
+                self.assertNotIn('oracle', refused)
+                self.assertEqual(plain['cause'], 'expired_in_queue')   # admitted (then expires on the fixture's 3 s budget)
+        allowed = server().process_many([oracle_request])[0]
+        self.assertEqual((allowed['cause'], allowed['oracle']), ('expired_in_queue', oracle_request['oracle']))
+
+    def test_the_server_flag_sets_allow_oracle(self):
+        from scripts import depthn_live_server as S
+        argv = ['--showdown-root', 's', '--node-binary', 'n', '--metadata', 'm', '--expected-metadata-sha256', 'a' * 64, '--vocabulary',
+                'v', '--expected-vocabulary-sha256', 'b' * 64, '--port', '9000', '--warmup-requests', 'w.jsonl', '--champion-archive',
+                'c.npz', '--champion-archive-sha256', 'c' * 64, '--champion-checkpoint-sha256', 'd' * 64]
+        made = []
+        with patch.dict(os.environ, {'JAX_DEFAULT_MATMUL_PRECISION': 'highest'}), \
+                patch('gpu_engine.phase_d_protocol_constructor.load_inputs', return_value=('catalog', 'source', 'metadata', 'config')), \
+                patch('gpu_engine.phase_d_protocol_constructor.ProtocolConstructor', side_effect=lambda **kw: made.append(kw)):
+            for extra, want in (([], False), (['--allow-oracle'], True)):
+                args = S.options(argv + extra);S.build_constructor(args)
+                self.assertIs(made[-1]['allow_oracle'], want)
+                S.worker_constructor({k: getattr(args, k) for k in S.CONSTRUCTOR_ARGUMENTS})   # a prepare worker's, from the same arguments
+                self.assertEqual((len(made), made[-1]['allow_oracle']), (2 * (1 + want), want))
 
     def test_point_mass_changes_only_root_and_missing_identity_refuses_whole_decision(self):
         s = server()

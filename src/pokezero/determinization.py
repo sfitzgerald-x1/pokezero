@@ -1245,6 +1245,7 @@ def _opponent_team_from_belief_result(
         move_slot_constraints=move_slot_constraints or {},
         count_limit=hidden_needed,
         rng=rng,
+        **({} if hidden_weights is None else {"weights": hidden_weights}),
     )
     if constrained_hidden is None:
         return None, "public constrained hidden opponent species could not be sampled"
@@ -1791,7 +1792,11 @@ def _sample_constrained_hidden_backline(
     move_slot_constraints: Mapping[str, Mapping[int, str]],
     count_limit: int,
     rng: random.Random,
+    weights: Mapping[str, Sequence[float]] | None = None,
 ) -> tuple[FixturePokemon, ...] | None:
+    """The hidden species the public team-index constraints name, each with a variant consistent with its revealed moves:
+    uniform over those variants, or (``weights``: the generator prior, as _sample_weighted_hidden_backline) in proportion to
+    their generator weights, never one of zero weight (None when every consistent variant has zero weight)."""
     required_species = [
         species
         for species, _index in sorted(team_index_constraints.items(), key=lambda item: (item[1], item[0]))
@@ -1821,7 +1826,25 @@ def _sample_constrained_hidden_backline(
             variants = tuple(variant.to_summary() for variant in universe.variants)
         if not variants:
             return None
-        variant = variants[rng.randrange(len(variants))]
+        if weights is None:
+            variant = variants[rng.randrange(len(variants))]
+        else:
+            key = next((k for k, u in set_source.universes.items() if u is universe), None)
+            row = None if key is None else _generator_row(set_source, weights, key)
+            if row is None:
+                return None
+            position: dict[str, int] = {}
+            for j, source_variant in enumerate(universe.variants):
+                position.setdefault(source_variant.variant_id, j)
+            mass, counted = [], set()   # each source variant's weight once, on its first candidate
+            for candidate in variants:
+                vid = candidate.get("variant_id")
+                mass.append(row[position[vid]] if vid in position and vid not in counted else 0.0)
+                counted.add(vid)
+            index = _weighted_index(mass, rng)
+            if index is None:
+                return None
+            variant = variants[index]
         fixture = _fixture_from_variant_payload(
             variant,
             fallback_species=universe.species,
@@ -1887,6 +1910,32 @@ def _sample_hidden_backline(
     return tuple(team)
 
 
+def _generator_row(set_source: Gen3RandbatSource, weights: Mapping[str, Sequence[float]], key: str) -> tuple[float, ...] | None:
+    """One source species' generator weights (source order), or None when it has none or none is positive."""
+    row = weights.get(key)
+    if row is None:
+        return None
+    row = tuple(float(w) for w in row)
+    if len(row) != len(set_source.universes[key].variants) or any(not math.isfinite(w) or w < 0 for w in row):
+        raise ValueError(f"generator weights for {key} must be finite, nonnegative and one per source variant")
+    return row if any(w > 0 for w in row) else None
+
+
+def _weighted_index(row: Sequence[float], rng: random.Random) -> int | None:
+    """An index drawn in proportion to `row` (one rng.random() call; zero weights never drawn), or None if none is positive."""
+    if not any(w > 0 for w in row):
+        return None
+    goal = rng.random() * math.fsum(row)
+    running, index = 0.0, None
+    for j, weight in enumerate(row):
+        if weight > 0:
+            index = j
+            running += weight
+            if goal < running:
+                break
+    return index
+
+
 def _sample_weighted_hidden_backline(
     set_source: Gen3RandbatSource,
     *,
@@ -1901,7 +1950,7 @@ def _sample_weighted_hidden_backline(
     variant is drawn in proportion to its weights (one rng.random() call, source order), so a variant of zero weight (never
     generated, or a duplicate of an earlier entry) is never drawn. A required species follows the same rule."""
     def positive(key: str) -> tuple[float, ...] | None:
-        return _positive_generator_row(set_source, weights, key)
+        return _generator_row(set_source, weights, key)
     candidates = [
         (key, universe, row)
         for key, universe in set_source.universes.items()
@@ -1925,15 +1974,7 @@ def _sample_weighted_hidden_backline(
             _key, universe, row = candidates.pop(rng.randrange(len(candidates)))
         else:
             return None
-        goal = rng.random() * math.fsum(row)
-        running, index = 0.0, None
-        for j, weight in enumerate(row):
-            if weight > 0:
-                index = j
-                running += weight
-                if goal < running:
-                    break
-        variant = universe.variants[index]
+        variant = universe.variants[_weighted_index(row, rng)]
         used_species.add(_normalize_species_id(universe.species))
         fixture = _fixture_from_variant(variant, set_source=set_source, rng=rng)
         if fixture is None:
@@ -1942,30 +1983,10 @@ def _sample_weighted_hidden_backline(
     return tuple(team)
 
 
-def _positive_generator_row(
-    set_source: Gen3RandbatSource, weights: Mapping[str, Sequence[float]], key: str
-) -> tuple[float, ...] | None:
-    """A source species' generator weights in source order, None when it has none or every weight is 0."""
-    row = weights.get(key)
-    if row is None:
-        return None
-    row = tuple(float(w) for w in row)
-    if len(row) != len(set_source.universes[key].variants) or any(not math.isfinite(w) or w < 0 for w in row):
-        raise ValueError(f"generator weights for {key} must be finite, nonnegative and one per source variant")
-    return row if any(w > 0 for w in row) else None
-
-
 def _weighted_variant(universe: Any, row: Sequence[float], rng: random.Random) -> Any:
-    """A variant in proportion to its weights: one rng.random() call, source order (zero weights never drawn)."""
-    goal = rng.random() * math.fsum(row)
-    running, index = 0.0, None
-    for j, weight in enumerate(row):
-        if weight > 0:
-            index = j
-            running += weight
-            if goal < running:
-                break
-    return universe.variants[index]
+    """A variant in proportion to its weights (a row with a positive weight): one rng.random() call, source order (zero
+    weights never drawn)."""
+    return universe.variants[_weighted_index(row, rng)]
 
 
 TEAM_MODEL_PATH = Path(__file__).with_name("data") / "gen3_team_model.json"
@@ -2088,7 +2109,7 @@ def _drawable_forms(set_source: Gen3RandbatSource, weights: Mapping[str, Sequenc
         drawable = []
         for form in base["forms"]:
             universe = set_source.universes.get(form)
-            row = None if universe is None or not universe.variants else _positive_generator_row(set_source, weights, form)
+            row = None if universe is None or not universe.variants else _generator_row(set_source, weights, form)
             if row is not None:
                 drawable.append((form, universe, row))
         forms.append(tuple(drawable))

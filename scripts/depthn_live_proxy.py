@@ -351,7 +351,8 @@ def identity(answer):
         pricer=answer.get('pricer'), reply_archive_sha256=reply.get('reply_archive_sha256') or 'none', reply_views=reply.get('views') or 'none',
         peer_view_b='on' if 'peer_view_b' in answer else 'off',
         **({'reply_below_root': 'on'} if answer.get('reply_below_root') is True else {}),
-        **({'reply_scope': reply['scope']} if 'scope' in reply else {}))   # tree scope only: a root-scope identity is unchanged
+        **({'reply_scope': reply['scope']} if 'scope' in reply else {}),   # tree scope only: a root-scope identity is unchanged
+        **({'world_prior': answer['world_prior']} if 'world_prior' in answer else {}))   # only a prior drawing other worlds than archived
 
 
 NEXT_ROOT = ('constructor_refused', 'depthn_refused', 'class_refused')

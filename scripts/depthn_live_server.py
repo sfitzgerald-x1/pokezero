@@ -458,6 +458,9 @@ def parser():
         'archives); law3: law 3 for any archive; law3-uncapped: law3 with the earlier backline blind to the team rules (reproduces '
         'law3 runs before them); joint: the stage-2 joint team posterior; archived: the sampler before this flag, exactly. The header '
         'records world_prior')
+    p.add_argument('--allow-oracle',action='store_true',help='accept oracle requests (a request\'s optional `oracle` field, '
+        'gpu_engine.phase_d_oracle: the search-ceiling harness\'s true-team, point-mass and distribution modes). Off (the default): '
+        'such a request is refused bad_request ORACLE_NOT_SERVED. The header records allow_oracle')
     p.add_argument('--ability-guard',action='store_true',help='the effect guard also guards lanes whose outcome depends on an ability the '
         'engine does not model (Wonder Guard, Blaze/Torrent/Overgrow/Swarm, Poison Point/Flame Body/Effect Spore: '
         'pokezero.depthn_effect_guard.ability_evaluate under its ABILITY_ARMS and PINCH_ROOT); the header records ability_guard')
@@ -592,15 +595,22 @@ def check_mode_arguments(p,args):
     return args
 
 
-def check_scope_arguments(p,args):
-    """--reply-scope and --tree-chunk: the scope defaults to tree, or root with --reply-below-root (whose bank already prices below
-    the root; tree is refused with it). Sets args.reply_scope."""
+def check_scope_arguments(p,args,*,default=None):
+    """--reply-scope and --tree-chunk: the scope defaults to `default` (None: live.DEFAULT_REPLY_SCOPE, tree, for a new server
+    configuration), or root with --reply-below-root (whose bank already prices below the root; tree is refused with it). Replay
+    and bench tools pass default='root', the rule before --reply-scope, so their old runs reproduce. Sets args.reply_scope."""
     below=bool(getattr(args,'reply_below_root',False));scope=getattr(args,'reply_scope',None)
     if below and scope=='tree':p.error('--reply-below-root is the actor-bank route of the tree rule: its scope is root, not --reply-scope tree')
-    args.reply_scope=scope or('root'if below else live.DEFAULT_REPLY_SCOPE)
+    args.reply_scope=scope or('root'if below else default or live.DEFAULT_REPLY_SCOPE)
     chunk=getattr(args,'tree_chunk',None)
     if chunk is not None and chunk<=0:p.error('--tree-chunk must be a positive number of node rows')
     return args
+
+
+def reply_scope_of(args):
+    """The reply scope build serves and the header records: args.reply_scope as check_scope_arguments set it, or root when the
+    caller never set it (the rule before --reply-scope). A missing scope never means tree."""
+    return getattr(args,'reply_scope',None)or'root'
 
 
 def serves_reply(args):
@@ -770,7 +780,7 @@ def build(args):
             blocks_per_call=args.blocks_per_call,labels=guard_inputs.ability_labels if getattr(args,'ability_guard',False)else guard_inputs.child_labels,
             leaf_layout=getattr(args,'leaf_layout','blocks'),wide_nodes=getattr(args,'wide_nodes',None),depth=live.DEEP,
             widths=getattr(args,'deep_widths',None)or live.DEEP_WIDTHS,programs=table,**cache_option))
-    scope=(dict(reply_scope=getattr(args,'reply_scope',None)or live.DEFAULT_REPLY_SCOPE)
+    scope=(dict(reply_scope=reply_scope_of(args))
         if serves_reply(args)or getattr(args,'reply_scope',None)not in(None,live.DEFAULT_REPLY_SCOPE)else{})
     if getattr(args,'tree_chunk',None)is not None:scope.update(tree_chunk=args.tree_chunk)
     reply=None
@@ -803,11 +813,12 @@ def build_constructor(args):
     catalog,source,metadata,config=load_inputs(args)
     return ProtocolConstructor(catalog=catalog,source=source,metadata=metadata,owning_config=config,count=live.RUNGS[args.rung],seed=args.seed,rung=args.rung,
         saved_root_admission=args.saved_root_admission,incremental_roots=bool(getattr(args,'incremental_roots',False)),
-        eager_peer_fold=bool(getattr(args,'eager_peer_fold',False)),allow_oracle=True,world_prior=getattr(args,'world_prior','archived'))
+        eager_peer_fold=bool(getattr(args,'eager_peer_fold',False)),allow_oracle=bool(getattr(args,'allow_oracle',False)),
+        world_prior=getattr(args,'world_prior','archived'))
 
 
 CONSTRUCTOR_ARGUMENTS=('showdown_root','node_binary','metadata','expected_metadata_sha256','vocabulary','expected_vocabulary_sha256','rung','seed',
-    'saved_root_admission','incremental_roots','eager_peer_fold','set_posterior_law','self_moves','world_prior')   # the served law and self_moves (load_inputs' catalog masks)
+    'saved_root_admission','incremental_roots','eager_peer_fold','set_posterior_law','self_moves','world_prior','allow_oracle')   # the served law and self_moves (load_inputs' catalog masks)
 
 
 def worker_constructor(payload):
@@ -836,7 +847,8 @@ def make_pool(args):
     build their constructors while this process loads the champion; run() waits for them."""
     if not args.prepare_workers:return None
     from gpu_engine.prepare_pool import PreparePool
-    payload={k:getattr(args,k)if k!='world_prior'else getattr(args,k,'archived')for k in CONSTRUCTOR_ARGUMENTS}
+    payload={k:getattr(args,k)for k in CONSTRUCTOR_ARGUMENTS if k not in('world_prior','allow_oracle')}
+    payload.update(world_prior=getattr(args,'world_prior','archived'),allow_oracle=bool(getattr(args,'allow_oracle',False)))
     redaction={**({'redact_private_reveals':True}if args.redact_private_reveals or args.peer_view_b else{}),**({'peer_view_b':True}if args.peer_view_b else{})}
     cache={}if not args.compilation_cache else dict(jax_enable_compilation_cache=True,jax_compilation_cache_dir=str(Path(args.compilation_cache).resolve()),
         jax_persistent_cache_min_compile_time_secs=0.)   # the workers' prepare uses the server's persistent cache (written whole, as the server)
@@ -874,6 +886,7 @@ def header(args,search):
         batch_wait_seconds=args.batch_wait_seconds,queue_limit=args.queue_limit,constructor_seed=args.seed,
         recipe_seed=args.recipe_seed,saved_root_admission=args.saved_root_admission,**({'incremental_roots':True}if getattr(args,'incremental_roots',False)else{}),
         **({'eager_peer_fold':True}if getattr(args,'eager_peer_fold',False)else{}),**world_prior_record(args,search),
+        **({'allow_oracle':True}if getattr(args,'allow_oracle',False)else{}),
         **({}if not getattr(search,'ability_guard',False)else dict(ability_guard=dict(arms={f:list(a)for f,a in effect_guard.ABILITY_ARMS.items()},
             pinch_root=effect_guard.PINCH_ROOT,families=dict(effect_guard.ABILITY_FAMILIES)))),
         metadata_sha256=args.expected_metadata_sha256,
@@ -885,8 +898,8 @@ def header(args,search):
             v5_calc_k1_sha256=getattr(args,'v5_calc_k1_sha256',None),
             v2_declarations=search.forward.declarations()if callable(getattr(getattr(search,'forward',None),'declarations',None))else None)),
         **({}if getattr(search,'modes',None)is None else dict(modes=search.modes)),
-        **({}if not serves_reply(args)else dict(reply_scope=getattr(args,'reply_scope',None)or live.DEFAULT_REPLY_SCOPE,
-            **({}if getattr(args,'reply_scope',None)!='tree'else dict(tree_chunk=getattr(search,'tree_chunk',None))))),
+        **({}if not serves_reply(args)else dict(reply_scope=reply_scope_of(args),
+            **({}if reply_scope_of(args)!='tree'else dict(tree_chunk=getattr(search,'tree_chunk',None))))),
         **({}if getattr(search,'deep_widths',None)is None else dict(deep_widths=list(search.deep_widths))),
         **({}if not getattr(args,'reply_archive',None)else dict(root_operator='br_fp',reply_archive_sha256=args.reply_archive_sha256,
             reply_checkpoint_sha256=args.reply_checkpoint_sha256,reply_views=args.reply_views,reply_archive_view=reply_view(getattr(getattr(getattr(search,'reply',None),'evaluator',None),'meta',None)),
