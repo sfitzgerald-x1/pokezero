@@ -25,6 +25,19 @@ class V5ClientTests(unittest.TestCase):
         cls.fixture = V5LiveProtocolTests()
         with jax.default_matmul_precision("highest"):
             cls.raw = cls.fixture.make_factory(deterministic=True)
+        # Compile the owning ingest, encode and forward once outside the learner budget (as
+        # v5_live_protocol.prime_evaluation does), so a cold CPU compile is not charged to the first timed decision.
+        import math
+        with jax.default_matmul_precision("highest"), jax.enable_x64(False):
+            actor = cls.fixture.actor(factory=cls.raw)
+            try:
+                cls.fixture.feed(actor, request=cls.fixture.f.fixture.request(0))
+                backend = actor._backend
+                backend.deadline = math.inf
+                backend.encode(actor.snapshot_boundary())
+                jax.block_until_ready(cls.raw.forward(backend.pending[2]))
+            finally:
+                actor.close_game()
 
     def run_cell(self, directory, arm, *, forced=False, alter=None):
         from types import SimpleNamespace as NS
