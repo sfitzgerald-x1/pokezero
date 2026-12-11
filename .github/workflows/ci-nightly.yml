@@ -53,7 +53,7 @@ jobs:
           python-version: '3.13'
       - name: Check sharding and memory-monitor behavior
         if: steps.decide.outputs.run == 'true'
-        run: python -m unittest tests.test_gpu_component_shards tests.test_component_memory_check -v
+        run: python -m unittest tests.test_gpu_component_shards tests.test_component_memory_check tests.test_fp_journal_archive -v
 
   light:
     needs: source
