@@ -409,6 +409,52 @@ class JournalArchiveTests(unittest.TestCase):
             with self.assertRaises(archive.ArchiveError) as caught:archive.load_own_actions(self.row)
             self.assertEqual(caught.exception.code, 'invalid_trapped_correction_join')
 
+    def test_surrogate_paths_fail_with_registered_code(self):
+        path = 'bad'+chr(0xD800)+'path'
+        for consume in [archive.read_json, archive.file_sha256, lambda p: list(archive.load_manifest(p))]:
+            with self.assertRaises(archive.ArchiveError) as caught:consume(path)
+            self.assertEqual(caught.exception.code, 'invalid_input_path')
+        for change in [{'journal_path': path}, {'telemetry_path': path},
+                       {'replay_refs': [{'path': path, 'sha256': 'x', 'role': 'fixture'}]}]:
+            row = json.loads(json.dumps(dict(self.row, **change)))
+            for consume in [archive.load_replay_bundle, lambda r: list(archive.iter_decisions(r)), archive.load_own_actions]:
+                with self.assertRaises(archive.ArchiveError) as caught:consume(row)
+                self.assertEqual(caught.exception.code, 'invalid_input_path')
+
+    def test_excluded_telemetry_requires_a_valid_own_seat(self):
+        for value in [None, '', 0, [], 'p3', 'missing']:
+            row = dict(self.row, split='excluded', own_seat=value)
+            if value == 'missing':row.pop('own_seat')
+            with self.assertRaises(archive.ArchiveError) as caught:archive.load_own_actions(row)
+            self.assertEqual(caught.exception.code, 'invalid_own_seat')
+
+    def test_malformed_public_inputs_never_raise_native_exceptions(self):
+        values = [None, 0, True, '', [], {}, ['x'], {'bad': None}]
+        calls = []
+        for value in values:
+            calls.extend([(archive.read_json, value), (archive.file_sha256, value),
+                          (lambda p: list(archive.load_manifest(p)), value)])
+            for field in self.row:
+                row = dict(self.row, **{field: value})
+                calls.extend((consume, row) for consume in
+                             [archive.load_replay_bundle, lambda r: list(archive.iter_decisions(r)), archive.load_own_actions])
+        for consume, value in calls:
+            with self.subTest(consume=consume, value=value):
+                try:consume(value)
+                except archive.ArchiveError as error:self.assertIn(error.code, archive.ERROR_CODES)
+                except Exception as error:self.fail(f'native exception {type(error).__name__}: {error}')
+        config = {'battle_base': 100, 'fp_base': 200, 'cluster_stop': 50,
+                  'finished_unix': 9, 'cutoff_unix': 10, 'validation_modulus': 10,
+                  'validation_residue': 0}
+        for field in config:
+            for value in values+[float('nan'), float('inf')]:
+                try:archive.split_for_game(102, 202, **dict(config, **{field: value}))
+                except archive.ArchiveError as error:self.assertEqual(error.code, 'invalid_validation_rule')
+                except Exception as error:self.fail(f'native split exception {type(error).__name__}: {error}')
+        for value in [b'unsupported', {1: 'number', 'mixed': 'key'}, {1, 2}]:
+            with self.assertRaises(archive.ArchiveError) as caught:archive.canonical_sha256(value)
+            self.assertEqual(caught.exception.code, 'invalid_json')
+
     def test_team_preview_is_unsupported(self):
         self.game['opponent_moves'][0]['choice'] = 'team 123456'
         with self.assertRaisesRegex(archive.ArchiveError, 'unsupported'):

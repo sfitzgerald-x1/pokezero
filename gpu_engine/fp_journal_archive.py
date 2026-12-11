@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import os
 from pathlib import Path
 import re
 import tempfile
@@ -46,7 +48,7 @@ ERROR_CODES = frozenset({
     "source_own_decision_seat_mismatch", "unfinished_or_capped_game",
     "source_completion_status_mismatch", "missing_completion_evidence", "invalid_terminal_witness",
     "source_terminal_witness_mismatch", "missing_or_changed_replay_configuration",
-    "malformed_replay_reference",
+    "malformed_replay_reference", "invalid_own_seat",
 })
 
 
@@ -63,6 +65,10 @@ class ArchiveError(ValueError):
 def _path(path: str | Path) -> Path:
     if not isinstance(path, (str, Path)) or not str(path) or "\x00" in str(path):
         raise ArchiveError("invalid input path")
+    try:
+        os.fsencode(path)
+    except (UnicodeError, TypeError, ValueError) as error:
+        raise ArchiveError("invalid input path") from error
     return Path(path)
 
 
@@ -79,8 +85,11 @@ def file_sha256(path: str | Path) -> str:
 
 
 def canonical_sha256(value: object) -> str:
-    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"),
-                                    ensure_ascii=True).encode()).hexdigest()
+    try:
+        blob = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+    except (TypeError, ValueError, RecursionError) as error:
+        raise ArchiveError("invalid JSON value", code="invalid_json") from error
+    return hashlib.sha256(blob).hexdigest()
 
 
 def _bytes(path: str | Path, expected: str | None = None,
@@ -108,6 +117,8 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict:
 
 
 def _object(blob: bytes) -> dict:
+    if not isinstance(blob, bytes):
+        raise ArchiveError("malformed JSON object", code="invalid_json")
     try:
         value = json.loads(blob.decode("utf-8"), object_pairs_hook=_unique_object)
     except ArchiveError:
@@ -228,15 +239,22 @@ def split_for_game(battle_seed: int, fp_seed: int, *, battle_base: int,
                    cutoff_unix: float, validation_modulus: int = 10,
                    validation_residue: int = 0) -> tuple[str, str | None]:
     """Fail closed outside a caller-supplied frozen domain and date cutoff."""
+    if (any(type(value) is not int for value in
+            (battle_base, fp_base, cluster_stop, validation_modulus, validation_residue))
+            or cluster_stop <= 0 or validation_modulus < 2
+            or not 0 <= validation_residue < validation_modulus
+            or type(cutoff_unix) not in (int, float)
+            or (type(cutoff_unix) is float and not math.isfinite(cutoff_unix))):
+        raise ArchiveError("invalid validation rule")
     if type(battle_seed) is not int or type(fp_seed) is not int:
         return "excluded", "missing_seed"
     cluster = battle_seed - battle_base
     if not 0 <= cluster < cluster_stop or fp_seed - fp_base != cluster:
         return "excluded", "outside_training_seed_domain"
-    if finished_unix is None or not finished_unix < cutoff_unix:
+    if (type(finished_unix) not in (int, float)
+            or (type(finished_unix) is float and not math.isfinite(finished_unix))
+            or not finished_unix < cutoff_unix):
         return "excluded", "not_proven_before_cutoff"
-    if validation_modulus < 2 or not 0 <= validation_residue < validation_modulus:
-        raise ArchiveError("invalid validation rule")
     return ("validation" if cluster % validation_modulus == validation_residue else "train"), None
 
 
@@ -340,6 +358,8 @@ def load_manifest(path: str | Path, *, split: str | None = None,
 def load_own_actions(row: dict, *, verify: bool = True) -> list[dict]:
     """Return recorded actions only, joining literal own-seat correction records."""
     _row_contract(row)
+    if not isinstance(row.get("own_seat"), str) or row["own_seat"] not in {"p1", "p2"}:
+        raise ArchiveError("invalid own seat")
     path = row.get("telemetry_path")
     if not path or not isinstance(row.get("telemetry_sha256"), str) or not row["telemetry_sha256"]:
         raise ArchiveError("missing own actions")
