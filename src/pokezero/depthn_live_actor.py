@@ -179,6 +179,7 @@ class Client:
     on server content.
     """
     retry_on_timeout=False
+    retry_wire_budget_seconds=3.
     search_depth=None
     reply_model=None
     battle_tag=None
@@ -187,15 +188,27 @@ class Client:
     reply_scope=None
 
     def __init__(self,host,port,*,rung,deadline_seconds=3.,reserve_seconds=.15,retry_on_timeout=False,search_depth=None,
-                 reply_model=None,battle_tag=None,oracle_mode=None,oracle_lambda=None,reply_scope=None):
+                 reply_model=None,battle_tag=None,oracle_mode=None,oracle_lambda=None,reply_scope=None,retry_wire_budget_seconds=None):
         if (rung not in CLIENT_RUNGS or type(host)is not str or not host or type(port)is not int or not 0<port<65536
                 or any(type(x)not in (int,float)or not math.isfinite(x)for x in (deadline_seconds,reserve_seconds))
                 or not 0<deadline_seconds<=60 or not 0<=reserve_seconds<deadline_seconds):
             raise ValueError('declared DepthN rung and bounded client deadline required')
         # r5b's W32 policy: a 3 s wire budget, a 6 s attempt deadline that only absorbs queueing, and one fresh
         # exchange (new request id) after a client timeout, within 12 s of encode.
-        if type(retry_on_timeout)is not bool or retry_on_timeout and (rung,float(deadline_seconds),float(reserve_seconds))!=('DN2W32',6.,.15):
-            raise ValueError('the r5b W32 retry requires its six-second deadline and 150 ms reserve')
+        if type(retry_on_timeout)is not bool:
+            raise ValueError('retry_on_timeout must be a boolean')
+        if retry_wire_budget_seconds is None:
+            if retry_on_timeout and (rung,float(deadline_seconds),float(reserve_seconds))!=('DN2W32',6.,.15):
+                raise ValueError('the r5b W32 retry requires its six-second deadline and 150 ms reserve')
+            self.retry_wire_budget_seconds=3.
+        else:
+            # Explicit offline budgets retain the same one-retry algorithm and reserve. The
+            # two attempts must fit within the owning actor's upper bound, including encoding.
+            if (not retry_on_timeout or rung!='DN2W32' or type(retry_wire_budget_seconds)not in (int,float)
+                    or not math.isfinite(retry_wire_budget_seconds)
+                    or not reserve_seconds<retry_wire_budget_seconds<=deadline_seconds or 2*deadline_seconds>60):
+                raise ValueError('explicit W32 retry budget requires reserve < wire <= attempt and two attempts <= 60 seconds')
+            self.retry_wire_budget_seconds=float(retry_wire_budget_seconds)
         # Per-request mode: both fields or neither (a modes server then applies its defaults); never one silently.
         if (search_depth is None)!=(reply_model is None):raise ValueError('search_depth and reply_model are sent together')
         if search_depth is not None and (type(search_depth)is not int or search_depth not in SEARCH_DEPTHS
@@ -225,9 +238,9 @@ class Client:
         self.battles=[]   # (battle_id, owner) of every battle this client searched, in order: end() closes them at the proxy
 
     def budget(self,started):
-        """The server's budget from the decision's start (encode), less elapsed and the reserve (the r5b policy: the 3 s wire
-        budget, whatever the attempt deadline)."""
-        wire_deadline=3. if self.retry_on_timeout else self.deadline
+        """Server budget from encode start, less elapsed and reserve. Retry defaults
+        retain the r5b 3 s wire budget; offline callers may explicitly opt into another."""
+        wire_deadline=self.retry_wire_budget_seconds if self.retry_on_timeout else self.deadline
         return wire_deadline-(clock()-started)-self.reserve
 
     def battle_id(self,snapshot):
