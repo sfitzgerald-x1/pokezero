@@ -8709,7 +8709,8 @@ async def _handle_owning_decision_boundary(
             snapshot = session.boundary(requested_players=requested_players,
                 decision_round=decision_round, requests=state.request_lines)
             scope = contextlib.nullcontext() if oracle_callback is None else oracle_callback(
-                snapshot, lambda **options: foulplay_oracle.capture(mode, state.request_history, fp, choices.get(fp), **options))
+                snapshot, lambda **options: foulplay_oracle.capture(
+                    mode, state.request_history, fp, None if mode == "P" else choices.get(fp), **options))
             with scope:
                 decision = session.actor.decide(snapshot,
                     rng=random.Random(f"{state.seed}:{owner}:{decision_round}"))
@@ -8741,7 +8742,8 @@ async def _handle_owning_decision_boundary(
             decision_round=decision_round, requests=state.request_lines)
     if fp in requested_players:
         if fp_first:
-            _record_fp_journal(config, state, decision_round, choices[fp])
+            if mode != "P":
+                _record_fp_journal(config, state, decision_round, choices[fp])
         else:
             view = _player_state(state, fp, set_source=_resolved_belief_set_source(config))
             choices[fp], _ = await _select_live_foulplay_decision(player_state=view, **fp_args)
@@ -8771,6 +8773,12 @@ async def _handle_owning_decision_boundary(
             record_decision(decision, session.actor.decision_observation(snapshot), elapsed, retried=True)
         else:
             session.reject_event("unexpected guarded switch result", event)
+    if fp_first and mode == "P" and fp in requested_players:
+        # This is bridge-owned, post-selection analysis state, never a search input.
+        # Even a tentative switch must be accepted or reselected before the current
+        # held choice enters the journal. Exceptions/timeouts above publish no entry.
+        # The server reads only its framed owning request, not this journal/result file.
+        _record_fp_journal(config, state, decision_round, choices[fp])
     if phase_progress is not None:
         phase_progress.emit("submission", "started", seed=state.seed, decision_round=decision_round)
     submission_id=session.prepare_submission(choices,requested_players=requested_players,decision_round=decision_round)

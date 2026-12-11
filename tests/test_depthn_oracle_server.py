@@ -93,6 +93,18 @@ class OracleServer(unittest.TestCase):
         allowed = server().process_many([oracle_request])[0]
         self.assertEqual((allowed['cause'], allowed['oracle']), ('expired_in_queue', oracle_request['oracle']))
 
+    def test_distribution_overflow_is_bad_request_not_server_error(self):
+        action = dict(kind='move', id='rest')
+        for mode in ('D', 'P'):
+            for weights in ([10**400], [1e308, 1e308], [-1.], [float('nan')], [float('inf')]):
+                entries = [dict(action=dict(kind='move', id=name), p=p) for name, p in zip(('rest', 'tackle'), weights)]
+                value = dict(mode=mode, distribution=entries, **({'action': action} if mode == 'D' else {}))
+                with self.subTest(mode=mode, weights=weights):
+                    row = server().process_many([request('bad-distribution', 0, oracle=value)])[0]
+                    self.assertEqual(row['cause'], 'bad_request')
+                    self.assertNotIn('oracle', row)
+                    self.assertIn('FP_DISTRIBUTION_', row['refusal'])
+
     def test_the_server_flag_sets_allow_oracle(self):
         from scripts import depthn_live_server as S
         argv = ['--showdown-root', 's', '--node-binary', 'n', '--metadata', 'm', '--expected-metadata-sha256', 'a' * 64, '--vocabulary',

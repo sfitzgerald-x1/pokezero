@@ -397,12 +397,14 @@ def _name(source, kind, value, *, absent=False):
     return None if int(value) == 0 else names[int(value)]
 
 
-def _revealed(root, source, *, law=False):
+def _revealed(root, source, *, law=False, experimental_public_level_worlds=False):
     """Join hard source bits to current public facts, never private set labels.
 
     law: the declared set-posterior law decides each revealed slot's support (_law_rows, the encoder's ladder), whose
     pool rung covers an empty hard support. A zero public mask or no source-consistent variant is then that fallback,
     not a refusal; the remaining malformed-view checks still refuse."""
+    from .public_opponent_levels import check_mode
+    check_mode(experimental_public_level_worlds)
     view = root.view
     if np.any(_array(view, 'error', (1,), np.dtype('int32'))):
         raise ValueError('public tracker input error')
@@ -452,6 +454,8 @@ def _revealed(root, source, *, law=False):
         # Original belief also excludes the forced pseudo-move Struggle.
         revealed_moves = tuple('hiddenpower' if normalize_id(name).startswith('hiddenpower')
             else name for name in shown_moves if normalize_id(name) != 'struggle')
+        if experimental_public_level_worlds and not 1 <= int(level[slot]) <= 100:
+            raise ValueError('public opponent level outside 1..100')
         known_ability = _name(source, 'abilities', ability[slot], absent=True)
         known_item = _name(source, 'items', item[slot], absent=True)
         if known_item is not None and swapped is None:
@@ -461,7 +465,7 @@ def _revealed(root, source, *, law=False):
         eligible = tuple((index, variant) for index, variant in enumerate(universe.variants)
             if raw & (1 << index) and variant.matches(revealed_moves=revealed_moves,
                 revealed_ability=known_ability, revealed_item=known_item)
-            and variant.level == int(level[slot]))
+            and (experimental_public_level_worlds or variant.level == int(level[slot])))
         if not eligible and not law:
             raise ValueError('current public facts have no source-consistent variant mass')
         if gender[slot] not in (-1, 0, 1, 2):
