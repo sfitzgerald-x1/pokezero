@@ -8,6 +8,7 @@ Unsupported clocks are named refusals. No true opponent request/state API exists
 from dataclasses import dataclass, replace
 import hashlib
 import json
+import os
 import random
 import re
 
@@ -139,8 +140,12 @@ def _exact_own(request, state, catalog, source, metadata, owner, *, defer_sleep=
         raise Refusal('OWN_COMPLETE_ORDINARY_REQUEST_REQUIRED')
     if request.get('wait') or request.get('teamPreview') or (any(request.get('forceSwitch', ())) and not replacement):
         raise Refusal('SUSPENDED_OR_REPLACEMENT_BOUNDARY')
-    template = empty_state(1)
-    own = {name: np.array(getattr(template, name)[0, owner], copy=True)
+    # Only blank defaults come from the template. Each request owns its writable slices.
+    if protocol_facts is not None and os.environ.get('POKEZERO_SEARCH_HOST_EXTRACT') == '1':
+        template = materializer._empty_arrays()
+    else:
+        template = empty_state(1)._asdict()
+    own = {name: np.array(template[name][0, owner], copy=True)
            for name in original.OWN_MON_FIELDS + original.OWN_SIDE_FIELDS}
     v = source.vocabulary
     active = [i for i, mon in enumerate(party) if mon.get('active') is True]
@@ -573,7 +578,9 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
         seat='p'+str(owner+1)
         own_fresh=fresh.get(seat)==own_species and seat not in ((protocol_facts or {}).get('substitute_origins') or {})
         t=t._replace(law=_law_seed(adapter,species,v,owner,own_fresh))
-    view=trackers.readout(t,j.asarray([owner],j.int32))
+    from . import search_readout
+    read = trackers.readout if protocol_facts is None else search_readout.selected(trackers.readout)
+    view=read(t,j.asarray([owner],j.int32))
     snapshot=original._freeze({**view._asdict(),'hp_percent':j.asarray(percent[:,foe]),'_b2_root_inputs':expected_inputs})
     return original.Root(address,original._freeze(own),snapshot,original._redact_peer_private(t,owner),
         source.binding_sha256,owning_wire=owning_wire)

@@ -8,6 +8,7 @@ B3 scientific admission remain separate gates.
 """
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 import hashlib
+from operator import is_
 from pathlib import Path
 import shutil
 import subprocess
@@ -29,7 +30,8 @@ def _catalog_structure_guard(catalog):
     import jax
     import numpy as np
     from .category_vocab import CategoryVocabulary
-    seen, attributes, mappings = set(), [], []
+    seen, mappings = set(), []
+    owners, names_to_check, expected_values = [], [], []
 
     def bind(value):
         if id(value) in seen:
@@ -44,7 +46,10 @@ def _catalog_structure_guard(catalog):
                 # the dataclass fields. The OOV logging set is not an input.
                 names += ('_index', '_oov_offset')
             edges = tuple((name, getattr(value, name)) for name in names)
-            attributes.append((value, edges))
+            for name, child in edges:
+                owners.append(value)
+                names_to_check.append(name)
+                expected_values.append(child)
             for _, child in edges:
                 bind(child)
         elif type(value) is dict or isinstance(value, MappingProxyType):
@@ -63,9 +68,9 @@ def _catalog_structure_guard(catalog):
     bind(catalog)
 
     def validate():
-        for value, edges in attributes:
-            _require(all(getattr(value, name) is child for name, child in edges),
-                     'compiled encoder catalog namespace drift: structure')
+        actual_values = map(getattr, owners, names_to_check)
+        _require(all(map(is_, actual_values, expected_values)),
+                 'compiled encoder catalog namespace drift: structure')
         for value, edges in mappings:
             _require(len(value) == len(edges)
                 and all(key in value and value[key] is child for key, child in edges),

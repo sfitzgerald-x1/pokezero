@@ -672,6 +672,16 @@ def _ply_widths(k,depth,name,limit):
     return k
 
 
+_SITE_POLICY = ('site-policy-v1', ('root', 'p1'), 'a6a7e25d97c81b85127ba8e538e3f07245e1fc081d6027629ac939acfe92870b')
+
+
+def _site_binding(forward, site, suffix):
+    if not isinstance(forward, evaluators.V2ArchiveEvaluator) or not forward.search_calc13:
+        return forward, suffix
+    selected = replace(forward, search_calc13=False) if site in _SITE_POLICY[1] else forward
+    return selected, (_SITE_POLICY,) + evaluators.program_suffix(selected)
+
+
 class DepthNPricer:
     def __init__(self,executor,model,*,capacity,depth,k_own,k_opp,k1_own=9,k1_opp=9,block_lanes=2187,blocks_per_call=16,selection='prior',
             fixed_capacity=False,digest=False,forward=None,actor_capacity=33,leaf_layout='blocks',wide_nodes=None,program_cache=None):
@@ -720,6 +730,9 @@ class DepthNPricer:
         if any(type(x)is not int or x<=0 for x in(block_lanes,blocks_per_call)):raise ValueError('positive block lane budget and blocks per call required')
         if any(type(x)is not bool for x in(fixed_capacity,digest)):raise ValueError('explicit digest/fixed-capacity bools required')
         if leaf_layout not in LEAF_LAYOUTS:raise ValueError(f'leaf_layout in {LEAF_LAYOUTS} required')
+        if (isinstance(forward, evaluators.V2ArchiveEvaluator) and forward.search_calc13
+                and (depth != 2 or leaf_layout != 'wide')):
+            raise ValueError("search_calc13 requires depth=2 and leaf_layout='wide'")
         if wide_nodes is not None and(leaf_layout!='wide'or type(wide_nodes)is not int or wide_nodes<=0):
             raise ValueError('wide_nodes is a positive node capacity of the wide leaf layout')
         self.leaf_layout=leaf_layout;self.wide_nodes=wide_nodes
@@ -727,6 +740,8 @@ class DepthNPricer:
         self.k1_own=k1_own;self.k1_opp=k1_opp;self.block_lanes=block_lanes;self.blocks_per_call=blocks_per_call;self.selection=selection;self.fixed_capacity=fixed_capacity
         self.digest=digest;self.forward=forward if forward is not None else depth2.default_forward(model)
         self.evaluator_suffix=evaluators.program_suffix(forward)
+        self._p1_forward, self._p1_suffix = _site_binding(self.forward, 'p1', self.evaluator_suffix)
+        self._wide_forward, self._wide_suffix = _site_binding(self.forward, 'wide', self.evaluator_suffix)
         self._world_suffix=()  # set per price(): () for D3's own worlds, (('worlds', tag, carry signature),) for pre-built ones
         self.program_cache=program_cache
         self.programs={};self.compiles=();self.param_key=None;self.params=None;self.source_params=None;self.last_timing=None
@@ -741,7 +756,12 @@ class DepthNPricer:
     def _program(self,key,build,*args):
         """Lower and compile once per shape key, evaluator and world source (the key gains `evaluator_suffix`, then the call's
         world suffix: nothing for D3's own worlds); later calls reuse the executable (args must keep their shapes and dtypes)."""
-        key=key+self.evaluator_suffix+self._world_suffix
+        suffix = self.evaluator_suffix
+        if key[0] == 'P1':
+            suffix = self._p1_suffix
+        elif key[:2] == ('leaf', 'wide'):
+            suffix = self._wide_suffix
+        key = key + suffix + self._world_suffix
         if key not in self.programs:
             if self.program_cache is None:
                 clock=time.perf_counter();lowered=build().lower(*args);lower=time.perf_counter()-clock
@@ -769,7 +789,7 @@ class DepthNPricer:
 
     def _wide_leaf_program(self,p):
         k_own,k_opp=self.k_own[p-2],self.k_opp[p-2];nodes,lanes,chunk=self._wide_geometry(p)
-        return ('leaf','wide',nodes,lanes,chunk,k_own,k_opp),lambda:make_wide_leaf_program(self.executor,params=self.params,forward=self.forward,
+        return ('leaf','wide',nodes,lanes,chunk,k_own,k_opp),lambda:make_wide_leaf_program(self.executor,params=self.params,forward=self._wide_forward,
             nodes=nodes,lanes=lanes,chunk=chunk,digest=self.digest)
 
     def _wide_leaf(self,level,p,pw,pid,group,own_maps,opp_maps,owners,n):
@@ -925,7 +945,7 @@ class DepthNPricer:
             key=('P1',capacity,tuple(len(x)for x in data['peer_rows']),tuple(len(x)for x in data['leaf_rows']))+depth2.child_rows_key(data)
             device_data=jax.device_put(data)
             program=self._program(key,lambda:make_p1(self.executor,self.model,params=self.params,capacity=capacity,k1_own=self.k1_own,k1_opp=self.k1_opp,
-                digest=self.digest,forward=self.forward),device_data)
+                digest=self.digest,forward=self._p1_forward),device_data)
             clock=time.perf_counter();out=jax.block_until_ready(program(device_data));device+=time.perf_counter()-clock;invocations=1
             pool=(out.pop('states'),out.pop('publics'));host=jax.device_get(out);device_data=out=None
         node_bytes=self._node_bytes(pool);ply_loop=host_pack=0.

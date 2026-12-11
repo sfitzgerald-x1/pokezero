@@ -302,6 +302,124 @@ class DepthNPricerTests(unittest.TestCase):
             with patch.object(mapping,'materialize_host',side_effect=T.Depth2PricerTests.materialize(specs)),patch.object(batch.v5_model,'forward',side_effect=forward):
                 engine.price(bad,self.tables,self.recipe,PARAMS)
 
+    def test_calc13_requires_a_bound_calculator_archive(self):
+        import argparse
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from gpu_engine import champion_evaluator as ev
+
+        parser = argparse.ArgumentParser()
+        ev.add_v2_arguments(parser)
+        flags = ['--v2-archive', 'actor', '--v2-archive-sha256', 'a' * 64,
+                 '--v2-checkpoint-sha256', 'c' * 64, '--v2-label-vocabulary-sha256', 'd' * 64]
+        self.assertFalse(ev.check_v2_arguments(parser, parser.parse_args(flags)).v2_search_calc13)
+        args = parser.parse_args(flags + ['--v2-search-calc13'])
+        self.assertTrue(ev.check_v2_arguments(parser, args).v2_search_calc13)
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            ev.check_v2_arguments(parser, parser.parse_args(['--v2-search-calc13']))
+        stock = ev.V2ArchiveEvaluator({}, None, dict(weights_archive_sha256='a' * 64, checkpoint_sha256='c' * 64))
+        with self.assertRaisesRegex(ValueError, 'requires a v5 calculator archive'):
+            replace(stock, search_calc13=True)
+
+    def test_calc13_requires_depth_two_wide_pricers(self):
+        from gpu_engine import champion_evaluator as ev, depthn_live_search as live
+
+        meta = dict(weights_archive_sha256='a' * 64, checkpoint_sha256='c' * 64, v5_calc={})
+        stock = ev.V2ArchiveEvaluator({}, None, meta)
+        selected = replace(stock, search_calc13=True)
+        executor = object()
+        error = "search_calc13 requires depth=2 and leaf_layout='wide'"
+        for depth, layout in ((2, 'blocks'), (3, 'blocks'), (3, 'wide')):
+            geometry = dict(capacity=1, depth=depth, k_own=9, k_opp=9, leaf_layout=layout)
+            with self.subTest(depth=depth, layout=layout):
+                ordinary = dn.DepthNPricer(executor, None, forward=stock, **geometry)
+                self.assertEqual((ordinary.depth, ordinary.leaf_layout), (depth, layout))
+                with self.assertRaisesRegex(ValueError, error):
+                    dn.DepthNPricer(executor, None, forward=selected, **geometry)
+
+        # Omitting leaf_layout at the public factory selects blocks.
+        with self.assertRaisesRegex(ValueError, error):
+            live.make_pricers(executor, selected, (selected.params,), worlds=2, buckets=(1,))
+        ordinary = live.make_pricers(executor, stock, (stock.params,), worlds=2, buckets=(1,))[1]
+        self.assertEqual(ordinary.leaf_layout, 'blocks')
+        wide = live.make_pricers(executor, selected, (selected.params,), worlds=2, buckets=(1,), leaf_layout='wide')[1]
+        self.assertEqual((wide.depth, wide.leaf_layout), (2, 'wide'))
+
+    def test_calc13_prices_only_wide_in_depth_two_wide_search(self):
+        from gpu_engine import champion_evaluator as ev, constructor_worlds as cw
+        from gpu_engine import depthn_aot as aot, depthn_live_search as live, v2_search_calc13, v5_model
+
+        ex = deep_executor()
+        specs = [((0, 4), 0, 0, 0)]  # second world's child observation is refused
+        requests = self.requests(specs, ex)
+        meta = dict(weights_archive_sha256='a' * 64, checkpoint_sha256='c' * 64, v5_calc={})
+        stock = ev.V2ArchiveEvaluator(PARAMS[0], object(), meta)
+        selected = replace(stock, search_calc13=True)
+        delta = 1 / 32
+
+        def model(params, inputs, config, *, compute_dtype, calc_features=0):
+            self.assertIs(config, stock.config)
+            self.assertEqual(compute_dtype, stock.precision)
+            out = forward(params, inputs)
+            return out._replace(value=out.value + calc_features, policy_logits=out.policy_logits + calc_features)
+
+        # Keep compiled objects in memory. The cache computes its real storage names for both modes.
+        binaries = {}
+
+        def read(path, device):
+            if path not in binaries:
+                raise FileNotFoundError(path)
+            return binaries[path]
+
+        cache = aot.ExecutableCache('.', source='test', static=stock.identity, device=jax.devices()[0])
+
+        def price(actor, depth=None):
+            pricer = live.make_pricers(ex, actor, (actor.params,), worlds=2, buckets=(1,), leaf_layout='wide',
+                                       block_lanes=81, blocks_per_call=1, program_cache=cache)[1]
+            root = cw._root_forward(pricer.forward)(actor.params, requests[0].root_inputs)
+            frame = pricer.price(requests, self.tables, self.recipe, (actor.params,), depth=depth)
+            return root, frame, pricer.programs
+
+        with patch.object(mapping, 'materialize_host', side_effect=T.Depth2PricerTests.materialize(specs)), \
+             patch.object(v5_model, 'forward', model), patch.object(v2_search_calc13, 'features', lambda p, x, c: delta), \
+             patch.object(cache, 'acquire', wraps=cache.acquire) as lookup, \
+             patch.object(aot, '_read', read), patch.object(aot, '_write', binaries.__setitem__):
+            base_root, base, base_keys = price(stock)
+            root, result, keys = price(selected)
+            writes = cache.events['writes']
+            hits = cache.events['hits']
+            _, warm, _ = price(selected)
+            self.assertEqual(cache.events['writes'], writes)
+            self.assertGreater(cache.events['hits'], hits)
+            # An explicit D1 request reopens only the same stock P1 program as selected D2.
+            _, shallow, shallow_keys = price(selected, depth=1)
+            self.assertEqual(cache.events['writes'], writes)
+            self.assertEqual(set(shallow_keys), {key for key in keys if key[0] == 'P1'})
+            self.assertEqual((shallow.depth, shallow.leaf_status.size), (1, 0))
+
+        np.testing.assert_array_equal(root.policy_logits, base_root.policy_logits)
+        np.testing.assert_array_equal(root.value, base_root.value)
+        for field in dn.T1_FIELDS:
+            np.testing.assert_array_equal(getattr(result, field), getattr(base, field), err_msg=field)
+            np.testing.assert_array_equal(getattr(shallow, field), getattr(base, field), err_msg=field)
+        self.assertTrue(np.any(base.t1_error[0, 1] == 3))
+        np.testing.assert_array_equal(result.leaf_status, base.leaf_status)
+        np.testing.assert_array_equal(result.leaf_error, base.leaf_error)
+        priced = base.leaf_status == 4
+        self.assertTrue(priced.any())
+        np.testing.assert_array_equal(result.leaf_value, base.leaf_value + priced * delta)
+        np.testing.assert_array_equal(warm.leaf_value, result.leaf_value)
+        acquired = {call.args[0] for call in lookup.call_args_list}
+        for prefix in [('P1',), ('leaf', 'wide')]:
+            old, = [key for key in base_keys if key[:len(prefix)] == prefix]
+            new, = [key for key in keys if key[:len(prefix)] == prefix]
+            geometry = old[:-1]
+            self.assertEqual(old, geometry + ev.program_suffix(stock))
+            self.assertEqual(new[:len(geometry)], geometry)
+            self.assertNotIn(new, (old, geometry + ev.program_suffix(selected)))
+            for key in (old, new):
+                self.assertIn(('pricer', key, 9, 9, False), acquired)
+
     def test_n2_as_depth2_frame_is_bit_equal_to_depth2_pricer(self):
         specs=(((0,27),0,0,1),((27,21),1,1,0),((22,23),0,2,2),((24,25),1,0,2),((29,30),0,1,1),((20,6),1,2,0))
         for ex,widths,extra in((T.executor()[0],(9,9),dict()),(T.executor()[0],(2,3),dict()),(T.permuting_executor(),(3,2),dict()),(T.executor()[0],(9,9),dict(digest=True))):

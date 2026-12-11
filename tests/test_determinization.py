@@ -282,6 +282,32 @@ class Gen3RandbatBeliefStartOverrideTest(unittest.TestCase):
         self.assertEqual(view.opponent_pokemon[0].species, "Xatu")
         self.assertEqual(view.opponent_pokemon[0].revealed_moves, ("Psychic",))
 
+    def test_reusing_one_roots_start_facts_preserves_seeded_worlds(self) -> None:
+        from pokezero import determinization
+
+        context = _context(_metadata())
+        source = _source()
+        memo = {}
+
+        def reuse(producer, *args):
+            if producer not in memo:
+                memo[producer] = producer(*args)
+            return memo[producer]
+
+        def sample(seed, **options):
+            rng = random.Random(seed)
+            override, reason = determinization._gen3_randbat_belief_start_override_result(
+                context=context, set_source=source, team_size=3, rng=rng, **options)
+            self.assertIsNone(reason)
+            self.assertIsNotNone(override)
+            return override, rng.getstate()
+
+        for seed in range(32):
+            self.assertEqual(sample(seed, _start_fact=reuse), sample(seed))
+        self.assertEqual(set(memo), {determinization._gen3_start_prefix,
+                                     determinization._public_opponent_move_slot_constraints,
+                                     determinization.pack_team})
+
     def test_public_and_sampled_gender_reach_determinized_teams(self) -> None:
         metadata = _metadata()
         opponent = metadata["belief_view"]["opponent_pokemon"][0]  # type: ignore[index]

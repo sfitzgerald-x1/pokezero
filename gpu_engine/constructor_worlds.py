@@ -279,6 +279,7 @@ from dataclasses import dataclass,replace
 import hashlib
 import json
 import re
+import os
 import time
 
 import jax
@@ -1691,11 +1692,21 @@ def prepare_roots(constructor,protocol_requests,*,start_index=0,device='cpu',red
     else:
         try:context=jax.default_device(jax.devices(device)[0])
         except RuntimeError as error:raise ValueError(f'device {device!r} unavailable ({error}); pass device=None for the process default')from None
+    from . import search_readout
+    place_options = {}
+    if (os.getenv('POKEZERO_SEARCH_DISTINCT_STATE_BUFFERS') == '1'
+            and device == 'cpu' and peer_view_b and type(protocol_requests) in (list, tuple)
+            and len(protocol_requests) == 1):
+        from .phase_d_protocol_constructor import ProtocolConstructor
+        if (type(constructor) is ProtocolConstructor
+                and getattr(getattr(constructor.catalog, 'masks', None), 'set_posterior_law', None) == 3
+                and search_readout.eligible(constructor)):
+            place_options['reuse_state_buffers'] = True
     out=[];complete=None
-    with context:
+    with context, search_readout.route(constructor, protocol_requests, device, peer_view_b):
         for i,request in enumerate(protocol_requests):
             rid=request.get('request_id')if isinstance(request,dict)else None;clock=time.perf_counter()
-            try:result=constructor.prepare(request,start_index+i)
+            try:result=constructor.prepare(request,start_index+i,**place_options)
             except ROOT_ERRORS as error:
                 if redact_private_reveals and getattr(constructor,'eager_peer_fold',False):   # a refused root's lines extend the battle
                     seat=request.get('owner')if isinstance(request,dict)else None             # too: no catch-up fold after a run of refusals
@@ -1764,10 +1775,14 @@ ROOT_FORWARD_CACHE=8
 def _root_forward(forward):
     """One jitted root forward per evaluator object, the ROOT_FORWARD_CACHE most recent kept (each entry holds its
     evaluator, so a live entry's id is never reused)."""
-    held=_ROOT_FORWARDS.get(id(forward))
+    key = id(forward)
+    if isinstance(forward, evaluators.V2ArchiveEvaluator) and forward.search_calc13:
+        key = (key, dn._SITE_POLICY)
+    held = _ROOT_FORWARDS.get(key)
     if held is None or held[0]is not forward:
         while len(_ROOT_FORWARDS)>=ROOT_FORWARD_CACHE:_ROOT_FORWARDS.pop(next(iter(_ROOT_FORWARDS)))
-        held=_ROOT_FORWARDS[id(forward)]=(forward,jax.jit(lambda p,x:forward(p,x)))
+        selected, _ = dn._site_binding(forward, 'root', ())
+        held = _ROOT_FORWARDS[key] = (forward, jax.jit(lambda p, x: selected(p, x)))
     return held[1]
 
 

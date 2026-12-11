@@ -50,6 +50,10 @@ ERROR_REASONS={1:'hypothetical original action route invalid',2:'hypothetical te
     3:'current direct-encoder input error',4:'current public actor output refused/nonfinite',
     PEER_VIEW_ERROR:'opponent child view direct-encoder input error',PEER_PRIOR_REFUSED:'opponent child prior refused/nonfinite'}
 
+# The turn-1 pre check's law-lane tolerance (pre-ladder item 18) lives with the teacher batch's identical check.
+LAW_TOKENS,LAW_COLUMNS,LAW_TOLERANCE=batch.LAW_TOKENS,batch.LAW_COLUMNS,batch.LAW_TOLERANCE
+law_lane_cells,inputs_match=batch.law_lane_cells,batch.inputs_match
+
 
 @dataclass(frozen=True)
 class Depth2Frame:
@@ -219,7 +223,7 @@ def make_turn1_stage(executor,model,*,params,capacity,k1_own=9,k1_opp=9,digest=F
         for index,key in enumerate(k for k in INPUT_KEYS if k in a['expected']):
             if key not in own_inputs:continue
             expected=j.repeat(a['expected'][key],2,axis=0);value=own_inputs[key]
-            same=j.all(value==expected,axis=tuple(range(1,value.ndim)))
+            same=inputs_match(key,value,expected,j)
             pre=j.where((pre==0)&~same,3+index,pre)
         pre=j.where((pre==0)&(peer.error[:,0]!=0),8,pre)
         logits,pv,valid=grouped_forward(peer_inputs,a['peer_rows'])

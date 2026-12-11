@@ -7,6 +7,7 @@ import hashlib
 from itertools import permutations
 import json
 import math
+import operator
 import random
 import re
 from typing import Any, Mapping, Sequence
@@ -360,29 +361,7 @@ def gen3_randbat_belief_start_override(
     return override
 
 
-def _gen3_randbat_belief_start_override_result(
-    *,
-    context: PolicyContext,
-    set_source: Gen3RandbatSource,
-    rng: random.Random,
-    team_size: int = DEFAULT_RANDBAT_TEAM_SIZE,
-    witnessed_fallback: bool = False,
-    canonicalize_revealed_variants: bool = False,
-    set_posteriors: Any = None,
-    joint_opponent_team: Any = None,
-    required_hidden_species: str | None = None,
-    hidden_weights: Mapping[str, Sequence[float]] | None = None,
-) -> tuple[BattleStartOverride | None, str | None]:
-    """Return a sampled start override plus a public-data failure reason for diagnostics.
-
-    ``set_posteriors`` (None: today's uniform draw) is set_posterior.posterior's mapping for this root, or a zero-argument
-    callable returning it (evaluated once, when the first revealed opponent is drawn): each revealed opponent's variant is
-    then set_posterior.draw's over the sampler's own survivors, which is today's call when their weights are equal.
-    ``hidden_weights`` (None: today's uniform backline) maps each source species key to its generator weights in source
-    order (set_posterior_tables.k1_prior); the random hidden backline then draws only species with positive weight and
-    each member's variant in proportion to its weights (_sample_hidden_backline).
-    """
-
+def _gen3_start_prefix(context: PolicyContext, set_source: Gen3RandbatSource, team_size: int):
     if team_size <= 0:
         raise ValueError("team_size must be positive.")
     if not set_source.supports(context.format_id):
@@ -407,6 +386,37 @@ def _gen3_randbat_belief_start_override_result(
     )
     if team_index_constraints is None:
         return None, "public opponent switch constraints are inconsistent"
+    return (view, self_team, team_index_constraints), None
+
+
+def _gen3_randbat_belief_start_override_result(
+    *,
+    context: PolicyContext,
+    set_source: Gen3RandbatSource,
+    rng: random.Random,
+    team_size: int = DEFAULT_RANDBAT_TEAM_SIZE,
+    witnessed_fallback: bool = False,
+    canonicalize_revealed_variants: bool = False,
+    set_posteriors: Any = None,
+    joint_opponent_team: Any = None,
+    required_hidden_species: str | None = None,
+    hidden_weights: Mapping[str, Sequence[float]] | None = None,
+    _start_fact=operator.call,
+) -> tuple[BattleStartOverride | None, str | None]:
+    """Return a sampled start override plus a public-data failure reason for diagnostics.
+
+    ``set_posteriors`` (None: today's uniform draw) is set_posterior.posterior's mapping for this root, or a zero-argument
+    callable returning it (evaluated once, when the first revealed opponent is drawn): each revealed opponent's variant is
+    then set_posterior.draw's over the sampler's own survivors, which is today's call when their weights are equal.
+    ``hidden_weights`` (None: today's uniform backline) maps each source species key to its generator weights in source
+    order (set_posterior_tables.k1_prior); the random hidden backline then draws only species with positive weight and
+    each member's variant in proportion to its weights (_sample_hidden_backline).
+    """
+
+    prefix, reason = _start_fact(_gen3_start_prefix, context, set_source, team_size)
+    if prefix is None:
+        return None, reason
+    view, self_team, team_index_constraints = prefix
     if joint_opponent_team is not None:
         if required_hidden_species is not None:
             raise ValueError("direct hidden-species conditioning requires the independent backline sampler")
@@ -418,7 +428,7 @@ def _gen3_randbat_belief_start_override_result(
             format_id=context.format_id,
             rng=rng,
             team_size=team_size,
-            move_slot_constraints=_public_opponent_move_slot_constraints(context, view.opponent_slot),
+            move_slot_constraints=_start_fact(_public_opponent_move_slot_constraints, context, view.opponent_slot),
             team_index_constraints=team_index_constraints,
             public_context=context,
             witnessed_fallback=witnessed_fallback,
@@ -434,7 +444,7 @@ def _gen3_randbat_belief_start_override_result(
     return (
         BattleStartOverride(
             player_teams={
-                view.self_slot: pack_team(self_team),
+                view.self_slot: _start_fact(pack_team, self_team),
                 view.opponent_slot: pack_team(opponent_team),
             },
             observation_format_id=context.format_id,

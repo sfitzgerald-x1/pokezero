@@ -12,6 +12,10 @@ import time
 
 _local = threading.local()
 _installed = {}
+# world_range options every helper range takes (the worlds depend on them), and the owner's switches that only a helper
+# building the whole range takes.
+RANGE_OPTIONS = frozenset({'joint_plan', 'law_state', 'truth', 'condition', 'world_prior'})
+FULL_RANGE_OPTIONS = frozenset({'batch_host_states', 'reuse_state_buffers', 'reuse_materialization_facts'})
 
 
 def worker_range(constructor, blob):
@@ -19,15 +23,15 @@ def worker_range(constructor, blob):
     import jax
     from . import prepare_pool as pp, phase_d_protocol_world as protocol
     with jax.default_device(jax.devices('cpu')[0]):
-        root, detached, lines, seed, start, stop, count, *extra = pp.pickle.loads(blob)
-        options = extra[0] if extra else {}
+        root, detached, lines, seed, start, stop, count, options, full_range_options = pp.pickle.loads(blob)
         had_backend = hasattr(_local, 'backend')
         previous = getattr(_local, 'backend', None)
         _local.backend = None
         try:
             part = protocol.world_range(root, detached, start=start, stop=stop, lines=lines,
                 catalog=constructor.catalog, metadata=constructor.metadata, source=constructor.source,
-                config=constructor.owning_config, battle_id=root.context.battle_id, seed=seed, count=count, **options)
+                config=constructor.owning_config, battle_id=root.context.battle_id, seed=seed, count=count,
+                **options, **full_range_options)
         finally:
             if had_backend:
                 _local.backend = previous
@@ -60,6 +64,9 @@ class Backend:
 
     def worlds(self, root, detached, lines, seed, count, **options):
         from .constructor_worlds import ROOT_ERRORS
+        unknown = options.keys() - RANGE_OPTIONS - FULL_RANGE_OPTIONS
+        if unknown:
+            raise RuntimeError(f'unsupported world split range options: {sorted(unknown)}')
         try:
             return self._worlds(root, detached, lines, seed, count, options)
         except ROOT_ERRORS as error:
@@ -80,8 +87,11 @@ class Backend:
         k = min(self.k, count)
         bounds = [(count * i // k, count * (i + 1) // k) for i in range(k)]
         clock = time.perf_counter()
-        suffix = (options,) if options else ()
-        blobs = [pp.dumps((root, detached, lines, seed, a, b, count) + suffix) for a, b in bounds]
+        # The owner's optional range switches apply only to a helper that builds the whole range.
+        full_range_options = {name: value for name, value in options.items() if name in FULL_RANGE_OPTIONS}
+        options = {name: value for name, value in options.items() if name in RANGE_OPTIONS}
+        blobs = [pp.dumps((root, detached, lines, seed, a, b, count, options,
+                           full_range_options if (a, b) == (0, count) else {})) for a, b in bounds]
         shipped = time.perf_counter()
         replies = tuple(self.ranges(blobs));back = time.perf_counter()
         if len(replies) != k:
