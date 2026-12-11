@@ -131,6 +131,7 @@ def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, h
         for seat,side in enumerate(sides):
             if type(side.active_index) is not int or not 0<=side.active_index<len(side.pokemon):raise ValueError('active-index')
             active=side.active_index
+            if type(side.pokemon[active].hp) is not int:raise ValueError('noninteger-mon-field')
             if side.pokemon[active].hp<=0:raise ValueError('ordinary-root-active-fainted')
             arrays['active'][0,seat]=active
             arrays['active_turns'][0,seat]=active_turns[seat]
@@ -262,6 +263,6 @@ def map_spec(spec, *, metadata, seed, turn, active_turns, happiness, dex=None, h
             if type(spec.weather_turns_remaining) is not int or not -1<=spec.weather_turns_remaining<=5:raise ValueError('weather-clock')
             arrays['weather_counter'][0]=max(0,spec.weather_turns_remaining)
         arrays['turn'][0]=turn-1;arrays['done'][0]=False;arrays['winner'][0]=-1
-    except (ValueError,KeyError,IndexError) as error:return Mapping(None,(str(error),))
+    except (ValueError,KeyError,IndexError,TypeError) as error:return Mapping(None,(str(error),))
     if host:return Mapping(BattleState(**arrays),())
     return Mapping(type(state)(**{name:j.asarray(value) for name,value in arrays.items()}),())

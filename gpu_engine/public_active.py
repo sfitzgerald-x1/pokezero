@@ -304,6 +304,12 @@ def project_line(line,*,catalog):
     elif len(p)>=3:
         slot=reference._slot_from_ident(p[2]);side=int(slot[1])-1 if slot in ('p1','p2') else -1
         name=reference._side_condition_identifier(p[3]) if len(p)>=4 else ''
+        # Normalization alone cannot authorize an ability's activated state.
+        # The physical mapper consumes this bag, so reject forged move/item
+        # origins and single-action aliases before they become public facts.
+        if name=='flashfire' and kind in ('-start','-end','-singlemove','-singleturn'):
+            if kind not in ('-start','-end') or len(p)!=4 or p[3]!='ability: Flash Fire':
+                raise ValueError('canonical Flash Fire ability activation/end required')
         def add(op,val=0):
             if side<0: raise ValueError('active fact requires public side')
             facts.append((op,side,val))

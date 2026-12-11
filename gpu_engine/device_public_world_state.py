@@ -20,6 +20,7 @@ from pokezero.v5_gumbel import Recipe
 from . import device_public_worlds as plans
 from .public_active import NAMES as VOLATILES
 from .state import empty_state, BattleState, LEECH_SEED, ROOTED, ATTRACT
+from .absorption import FLASH_FIRE
 
 
 @dataclass(frozen=True)
@@ -435,6 +436,7 @@ def _materialize(root, start, tables, recipe, host_keys=None, transform_mapper=N
                     if name == 'leechseed':arrays['volatile'][address] |= LEECH_SEED
                     elif name == 'ingrain':arrays['volatile'][address] |= ROOTED
                     elif name == 'attract':arrays['volatile'][address] |= ATTRACT
+                    elif name == 'flashfire':arrays['volatile'][address] |= FLASH_FIRE
                     elif name == 'trapped':arrays['trap_source'][address] = int(arrays['active'][0, owner])
                     else:raise ValueError('public volatile/latent clock not materialized: '+name)
                 last = view.get('last_moves')
