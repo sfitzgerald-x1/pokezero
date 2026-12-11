@@ -151,10 +151,12 @@ class TargetTests(unittest.TestCase):
     def test_reader_uses_verified_bytes_not_reopened_path(self):
         with tempfile.TemporaryDirectory() as root:
             _, _, identity, _, folder, _ = self.fixture(root, state='qualified')
-            def replace_then_unpickle(data):
+            checked = target._checked
+            def checked_then_replace(*args):
+                result = checked(*args)
                 (folder/'executable.jax').write_bytes(b'replaced-after-verification')
-                return 'in', 'out'
-            with mock.patch.object(target, '_attached_target_digest', return_value='target'), mock.patch.object(target.pickle, 'loads', side_effect=replace_then_unpickle), mock.patch.object(target.depthn_aot.serialize_executable, 'deserialize_and_load') as deserialize:
+                return result
+            with mock.patch.object(target, '_checked', side_effect=checked_then_replace), mock.patch.object(target, '_attached_target_digest', return_value='target'), mock.patch.object(target.pickle, 'loads', return_value=('in', 'out')), mock.patch.object(target.depthn_aot.serialize_executable, 'deserialize_and_load') as deserialize:
                 target.read_executable(root, expected_identity=identity, device=mock.Mock())
                 self.assertEqual(bytes(deserialize.call_args.args[0]), b'executable-original')
 
