@@ -274,7 +274,9 @@ class TargetTests(unittest.TestCase):
                     unpickle.assert_not_called()
 
     def test_manifest_fields_types_and_json_are_strict(self):
-        cases = ('extra', 'bool-state', 'short-hash', 'string-timing', 'negative-timing', 'duplicate', 'nan', 'missing-file', 'missing-executable')
+        cases = ('extra', 'bool-state', 'short-hash', 'string-timing', 'negative-timing', 'duplicate', 'nan', 'missing-file', 'missing-executable',
+                 'huge-int-timing', 'huge-int-lower', 'bool-timing', 'inf-timing', 'negative-float-timing', 'oversized-float-timing',
+                 'giant-literal-timing', 'bool-key', 'int-state')
         for case in cases:
             with self.subTest(case=case), tempfile.TemporaryDirectory() as root:
                 _, _, identity, manifest, folder, _ = self.fixture(root)
@@ -283,9 +285,18 @@ class TargetTests(unittest.TestCase):
                 if case == 'short-hash': manifest['executable_sha256'] = manifest['executable_sha256'][:10]
                 if case == 'string-timing': manifest['compile_seconds'] = '1'
                 if case == 'negative-timing': manifest['compile_seconds'] = -1
+                if case == 'huge-int-timing': manifest['compile_seconds'] = 10**309
+                if case == 'huge-int-lower': manifest['lower_seconds'] = 10**400
+                if case == 'bool-timing': manifest['compile_seconds'] = True
+                if case == 'negative-float-timing': manifest['lower_seconds'] = -0.5
+                if case == 'oversized-float-timing': manifest['lower_seconds'] = 1e300
+                if case == 'bool-key': manifest['key'] = True
+                if case == 'int-state': manifest['state'] = 2
                 text = target._json(manifest).decode()
                 if case == 'duplicate': text = text[:-1] + ',"state":"qualified"}'
                 if case == 'nan': text = text[:-1] + ',"compile_seconds":NaN}'
+                if case == 'inf-timing': text = text[:-1] + ',"compile_seconds":1e400}'
+                if case == 'giant-literal-timing': text = text[:-1] + ',"compile_seconds":' + '9' * 5000 + '}'
                 self.write_manifest(folder, text)
                 if case == 'missing-file': (folder/'manifest.json').unlink()
                 if case == 'missing-executable': (folder/'executable.jax').unlink()
@@ -293,6 +304,38 @@ class TargetTests(unittest.TestCase):
                     with self.assertRaises(ERROR):
                         target.read_executable(root, expected_identity=identity, device=mock.Mock(), qualification_only=True)
                     unpickle.assert_not_called()
+
+    def test_valid_integer_and_float_timings_are_accepted(self):
+        for timings in (dict(lower_seconds=0, compile_seconds=3224), dict(lower_seconds=963.637, compile_seconds=10**9)):
+            with self.subTest(timings=timings), tempfile.TemporaryDirectory() as root:
+                _, _, identity, manifest, folder, _ = self.fixture(root)
+                self.write_manifest(folder, target._json(dict(manifest, **timings)).decode())
+                checked, _ = target._checked(root, identity)
+                self.assertEqual(checked['compile_seconds'], timings['compile_seconds'])
+
+    def test_numeric_identity_fields_reject_huge_bool_negative_and_non_finite_without_native_errors(self):
+        with tempfile.TemporaryDirectory() as root:
+            _, _, identity, _, _, _ = self.fixture(root)
+            signature, config = identity['signature'], identity['config']
+            aval = signature[1][0]
+            def with_dims(dims):
+                return dict(identity, signature=[signature[0], [[dims] + aval[1:]]])
+            def with_device(value):
+                return dict(identity, config=config[:7] + [value] + config[8:])
+            invalid = [dict(identity, schema=10**309), dict(identity, schema=-2), dict(identity, schema=2.0), dict(identity, schema=True),
+                       with_dims([-1]), with_dims([True]), with_dims([3.0]), with_dims([float('inf')]),
+                       with_device(-1), with_device(True), with_device(0.0), with_device(float('nan')),
+                       dict(identity, program=['family', float('inf')]), dict(identity, program=['family', float('nan')])]
+            for expected in invalid:
+                with self.subTest(expected=repr(expected)[:100]), mock.patch.object(Path, 'read_bytes') as read:
+                    with self.assertRaisesRegex(ERROR, 'expected identity'):
+                        target.read_executable(root, expected_identity=expected, device=mock.Mock())
+                    read.assert_not_called()
+            # Huge exact integers are compared exactly, never converted: a mismatch, not a native error.
+            for expected in (with_dims([10**309]), with_device(10**309), dict(identity, program=['family', 10**309])):
+                with self.subTest(huge=repr(expected)[:60]):
+                    with self.assertRaisesRegex(ERROR, 'manifest is unavailable'):
+                        target.read_executable(root, expected_identity=expected, device=mock.Mock())
 
     def test_malformed_envelopes_reject_before_unpickle(self):
         for case in ('short', 'checksum', 'empty-tree', 'oversized-tree', 'empty-executable', 'tree-at-boundary'):

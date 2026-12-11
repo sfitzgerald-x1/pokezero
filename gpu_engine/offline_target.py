@@ -306,6 +306,16 @@ def _identity(target, args, source, program):
                                     config=depthn_aot._stack(jax.devices()[0])), 'producer identity')
 
 
+MAX_SECONDS = 10 ** 9
+
+
+def _is_seconds(value):
+    """A recorded duration: exact int or finite float in [0, MAX_SECONDS]; never converts ints to float."""
+    if type(value) is int:
+        return 0 <= value <= MAX_SECONDS
+    return type(value) is float and math.isfinite(value) and 0.0 <= value <= MAX_SECONDS
+
+
 def _is_manifest(manifest, key):
     if type(manifest) is not dict or not MANIFEST_REQUIRED <= set(manifest) <= MANIFEST_REQUIRED | MANIFEST_OPTIONAL:
         return False
@@ -313,7 +323,7 @@ def _is_manifest(manifest, key):
     return (type(manifest['key']) is str and manifest['key'] == key
             and type(manifest['state']) is str and manifest['state'] in COMPLETE_STATES
             and _is_sha(manifest['executable_sha256'])
-            and all(type(value) in (int, float) and math.isfinite(value) and value >= 0 for value in timings))
+            and all(_is_seconds(value) for value in timings))
 
 
 def _checked(directory, expected_identity):
