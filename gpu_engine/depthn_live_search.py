@@ -1009,6 +1009,8 @@ class DepthNLiveSearch:
             ident=w.ident or{}
             if ident.get('binding')!=self.binding or ident.get('count')!=self.W:
                 raise ValueError(f'prepare worker {w.index} builds another binding or world count than this search\'s')
+            if ident.get('experimental_public_level_worlds',False) is not getattr(self.constructor,'experimental_public_level_worlds',False):
+                raise ValueError(f'prepare worker {w.index} uses another experimental public level world mode')
             if ident.get('matmul_precision')!=self.pricer_identity['matmul_precision']or ident.get('x64')is not bool(jax.config.jax_enable_x64):
                 raise ValueError(f'prepare worker {w.index} runs other JAX settings ({ident.get("matmul_precision")}, x64 {ident.get("x64")})')
         self.pool=pool
