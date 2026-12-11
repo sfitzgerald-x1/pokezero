@@ -95,9 +95,10 @@ def _write(path, compiled):
 
 
 class ExecutableCache:
-    def __init__(self, directory, *, source, static, device):
+    def __init__(self, directory, *, source, static, device, warm_only=False):
         self.directory = Path(directory).resolve()
         self.device = device
+        self.warm_only = warm_only
         self.namespace = (SCHEMA, source, static, _stack(device))
         self.events = Counter()
         self.load_seconds = 0.
@@ -126,6 +127,9 @@ class ExecutableCache:
             return compiled, 0., 0.
 
         self.events['misses'] += 1
+        if self.warm_only:
+            from gpu_engine.warm_only import refuse
+            refuse('serialized executable unavailable')
         start = time.perf_counter()
         lowered = build().lower(*args)
         lower_seconds = time.perf_counter() - start
