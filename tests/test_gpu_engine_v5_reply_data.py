@@ -75,6 +75,19 @@ class DataTests(unittest.TestCase):
         self.assertEqual(got['switch_error'], 0)
         self.assertAlmostEqual(got['nll'], -.75*np.log(.75)-.25*np.log(.25))
 
+    def test_clustered_comparison_holm_and_support_merging(self):
+        labels = np.zeros(400, int)
+        left = np.zeros((400, 9)); left[:, 0] = .75; left[:, 4] = .25
+        right = np.zeros((400, 9)); right[:, 0] = .5; right[:, 4] = .5
+        compared = metrics.paired_cluster_difference(left, right, labels, np.repeat(np.arange(40), 10), replicates=200)
+        self.assertAlmostEqual(compared['mean'], np.log(2/3))
+        self.assertEqual(compared['clusters'], 40)
+        self.assertEqual(metrics.holm([.001, .04, .2])['rejected'], [True, True, False])
+        support = metrics.supported_adjacent_cells(np.array(['early']*200 + ['middle']*100 + ['late']*100),
+                    np.arange(400)//10, ['early', 'middle', 'late'])
+        self.assertEqual([c['labels'] for c in support['cells']], [['early'], ['middle', 'late']])
+        self.assertTrue(all(c['sufficient'] for c in support['cells']))
+
     def test_illegal_logits_never_change_predictions(self):
         legal = np.zeros((2, 9), bool); legal[:, [0, 4]] = True
         logits = np.zeros((2, 9)); logits[:, 1] = 1e6
