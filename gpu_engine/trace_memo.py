@@ -306,10 +306,12 @@ def _build(fn, tree, leaves, positions, avals):
             return None, 'static_output'
     fresh = []
     for x, y in zip(consts, other):
+        if isinstance(x, jcore.Tracer) or isinstance(y, jcore.Tracer):
+            return None, 'const_tracer'   # a closed-over tracer is never replayed, even one both builds share
         if x is y:
             fresh.append(False)
             continue
-        if not isinstance(x, jax.Array) or isinstance(x, jcore.Tracer):
+        if not isinstance(x, jax.Array):
             return None, 'const_type'
         if jcore.typeof(x) != jcore.typeof(y) or np.asarray(x).tobytes() != np.asarray(y).tobytes():
             return None, 'const_value'   # bitwise: a per-call constant must not depend on anything but the signature
