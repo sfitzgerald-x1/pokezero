@@ -16,6 +16,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from pokezero import depthn_live_actor as live
+from pokezero import depthn_live_panel as panel
 from pokezero import foulplay_bridge as bridge
 from pokezero import foulplay_oracle as oracle
 from pokezero import live_protocol_actor as owning
@@ -45,9 +46,9 @@ def line(value):
 LAMBDA = .5   # the X arm's mixture weight in these fixtures
 
 
-def make_client(arm):
+def make_client(arm, *, timed=False):
     return live.Client("127.0.0.1", 1, rung="DN2W32", deadline_seconds=6., reserve_seconds=.15,
-                       retry_on_timeout=True, search_depth=2, reply_model="FP", battle_tag=arm + ".a0",
+                       retry_on_timeout=True, search_depth=2, reply_model="FP", battle_tag=arm + ".a0", ladder_timer=timed,
                        oracle_mode=oracle.ARM_MODES[arm], oracle_lambda=LAMBDA if oracle.ARM_MODES[arm] == "X" else None)
 
 
@@ -130,9 +131,10 @@ class BarrierTests(unittest.IsolatedAsyncioTestCase):
 
     async def play(self, arm, *, owner="p1", peer_requests=None, owner_wait=False, fp_choice="/choose move hiddenpowerice70",
                    stale_id=False, trapped=False, forced=False, alter=None, journal="off",
-                   independent=False, journal_events=None, separate_process=False, accept_switch=False, finalize_error=False):
+                   independent=False, journal_events=None, separate_process=False, accept_switch=False, finalize_error=False,
+                   timed=False):
         fp = "p2" if owner == "p1" else "p1"
-        client = make_client(arm) if arm and arm != "R" else None
+        client = make_client(arm, timed=timed) if arm and arm != "R" else None
         order, requests, submissions, fp_wire = [], [], [], []
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -147,7 +149,7 @@ class BarrierTests(unittest.IsolatedAsyncioTestCase):
             session = live_protocol_bridge.OwningWireSession(config, factory, factory, seed=13, battle_id="battle",
                                                            start_seed=(1, 2, 3, 4), actor_version="v5")
         session.begin()
-        self.addCleanup(session.actor.close_game)
+        self.addCleanup(lambda: session.actor.close_game() if session.actor.status in ('ACTIVE', 'POISONED') else None)
         session.started = True
         state = bridge._ControlledBattleState("battle", 13, "gen3randombattle", trajectory=[])
         server = bridge._FoulPlayWebsocketServer(username="bot", host="localhost")
@@ -296,6 +298,8 @@ json.dump(out, sys.stdout)
             self.assertEqual(req["lines"], [line(own)])
             self.assertEqual(req["own_request_line"], line(own))
             self.assertNotIn("OMNISCIENT_ONLY", json.dumps(req))
+        if timed:
+            self.assertTrue(session.actor.close_game()['telemetry_complete'])
         rows = [json.loads(row) for row in path.read_text().splitlines()] if client else [
             {"source": "raw"} for decision in state.decisions]
         decisions = [row for row in rows if row.get("schema") != "v2f.trapped-switch.v1"]
@@ -343,6 +347,48 @@ json.dump(out, sys.stdout)
                     self.assertEqual(row["search"]["oracle"], wanted)
                     if "team" not in oracle.MODE_KEYS[mode]:
                         self.assertNotIn("Metagross", json.dumps(req))
+
+    async def test_distribution_capture_failures_are_counted_by_panel(self):
+        for owner in ('p1', 'p2'):
+            for arm, mode in oracle.ARM_MODES.items():
+                if mode not in ('D', 'P'):
+                    continue
+                for timed in (False, True):
+                    with self.subTest(owner=owner, arm=arm, timed=timed):
+                        _, requests, (row,) = await self.play(arm, owner=owner, timed=timed)
+                        self.assertEqual(requests, [])
+                        self.assertEqual((row['source'], row['cause'], row['oracle_capture_failure']),
+                                         ('greedy_fallback', 'oracle_capture_failed', 'oracle_capture_failed'))
+                        self.assertIsNone(row['search'])
+                        self.assertEqual('timer' in row, timed)
+                        summary = panel.decisions([row], deadline=6.)
+                        self.assertEqual((summary['decisions'], summary['eligible_decisions']), (1, 1))
+                        self.assertEqual(summary['fallback_by_cause'], {'oracle_capture_failed': dict(count=1, share=1.)})
+                        self.assertEqual(summary['by_server'], {})
+
+    async def test_local_oracle_failures_are_read_from_actual_timed_and_legacy_rows(self):
+        for owner in ('p1', 'p2'):
+            peer = 'p2' if owner == 'p1' else 'p1'
+            invalid = packet(peer)
+            invalid['side']['pokemon'][1]['ident'] = f'{peer}: Starmie'
+            cases = [('S+T', invalid, '/choose move recover', 'oracle_capture_failed'),
+                     ('S+M', packet(peer), '/choose move hiddenpowerfire70', 'oracle_projection_failed'),
+                     ('S+M+T', packet(peer), '/choose move hiddenpowerice59', 'oracle_projection_failed')]
+            for arm, request, choice, cause in cases:
+                for timed in (False, True):
+                    with self.subTest(owner=owner, arm=arm, timed=timed):
+                        _, requests, (row,) = await self.play(arm, owner=owner, peer_requests=[request],
+                                                             fp_choice=choice, journal='full', timed=timed)
+                        self.assertEqual(requests, [])
+                        self.assertEqual((row['source'], row['cause'], row['oracle_capture_failure']),
+                                         ('greedy_fallback', cause, cause))
+                        self.assertIsNone(row['search'])
+                        self.assertEqual('timer' in row, timed)
+                        summary = panel.decisions([row], deadline=6.)
+                        self.assertEqual(summary['fallback_by_cause'], {cause: dict(count=1, share=1.)})
+                        self.assertEqual(summary['fallback_share'], 1.)
+                        self.assertEqual(summary['searched_share'], 0.)
+                        self.assertEqual(summary['by_server'], {})
 
     async def test_p_journal_is_post_final_selection_and_separate_from_transport(self):
         for trapped, accepted, tail in ((False, False, []), (True, False, ['attempt', 'retry']),

@@ -1249,6 +1249,7 @@ def decisions(rows,*,deadline,worlds=None,archive=None,precision=None):
     seen=set();sources=Counter();causes=Counter();pre_reselection=Counter();kinds={};differs=late=wrong_worlds=wrong_archive=wrong_precision=0
     local_timer_causes=('hard_deadline','timer_unavailable','timer_exhausted','timer_bank_reserve',
                         'search_busy','server_error','search_local_error','raw_deadline_miss')
+    local_oracle_causes=('oracle_capture_failed','oracle_projection_failed')
     times={k:[]for k in ('select','encode','greedy','client','server_wall','queue','prepare','build','price','reduce')}
     provenance={k:Counter()for k in ('tree_commit','archive_sha256','root_operator','pricer','reply')};servers={};kinds_refused=Counter()
     for row in rows:
@@ -1258,12 +1259,15 @@ def decisions(rows,*,deadline,worlds=None,archive=None,precision=None):
         if previous is not None and not (source=='greedy_fallback' and cause=='trapped_switch'
                 and isinstance(row.get('timer'),dict) and previous in CAUSES and previous!='trapped_switch'):
             raise ValueError('literal timed pre-reselection cause required')
+        local_cause=previous if previous is not None else cause
+        local_oracle_failure=(local_cause in local_oracle_causes
+                              and row.get('oracle_capture_failure')==local_cause)
         if (row.get('schema')!=ROW_SCHEMA or key in seen or source not in SOURCES or kind not in REQUEST_KINDS
                 or (cause is None)!=(source!='greedy_fallback')or cause is not None and cause not in CAUSES
                 or source in ('raw_arm','single_legal') and row.get('search') is not None
                 or source not in ('raw_arm','single_legal') and row.get('search') is None and not (
-                    source=='greedy_fallback' and isinstance(row.get('timer'),dict) and
-                    (cause in local_timer_causes or cause=='trapped_switch' and previous in local_timer_causes))
+                    source=='greedy_fallback' and (local_oracle_failure or isinstance(row.get('timer'),dict) and
+                    (cause in local_timer_causes or cause=='trapped_switch' and previous in local_timer_causes)))
                 or (source=='single_legal')!=(kind=='forced'and source!='raw_arm')):
             raise ValueError('literal unique decision rows required')
         seen.add(key);sources[source]+=1
