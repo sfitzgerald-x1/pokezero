@@ -62,13 +62,14 @@ def replay_bundle(env, bundle, factory):
     return _replay_bundle(env, bundle, factory, collect_labels=True)
 
 
-def verify_replay_bundle(env, bundle, factory):
+def verify_replay_bundle(env, bundle, factory=None):
     """Verify an entire captured game without extracting any supervision.
 
     Excluded games may be checked for reconstruction integrity, but their
-    eligibility is never changed and this boundary returns no labels.
+    eligibility is never changed and this boundary returns no labels. No model
+    view is built; the optional factory is accepted only for caller compatibility.
     """
-    _replay_bundle(env, bundle, factory, collect_labels=False)
+    _replay_bundle(env, bundle, None, collect_labels=False)
 
 
 def _replay_bundle(env, bundle, factory, *, collect_labels):
@@ -97,7 +98,7 @@ def _replay_bundle(env, bundle, factory, *, collect_labels):
     require(len(journal) == len(bundle['opponent_moves']) == row['decision_count'], 'journal count differs')
     own_actions = bundle['own_actions']
     own_index, records = 0, []
-    session = factory.session(foe, row['game_id'])
+    session = factory.session(foe, row['game_id']) if collect_labels else None
     allow_maybe_trapped = row.get('actor_definition', {}).get('allow_maybe_trapped_switches')
     if allow_maybe_trapped is None:
         # A captured ordinary mask is always admitted; never broaden it from an
@@ -128,11 +129,11 @@ def _replay_bundle(env, bundle, factory, *, collect_labels):
                 legal = tuple(_legal_action_mask(request))
                 require(action == entry['action'] and 0 <= action < 9 and legal[action]
                         and legal == tuple(state.legal_action_mask), 'recorded choice or legal mask differs')
-                observation = session.encode(env.protocol_lines, request)
-                require(tuple(observation['legal_action_mask']) == legal
-                        and decode_choice(showdown_choice_for_action(state, action), observation) == action, 'v5 mask or route differs')
-                forced = any(request.get('forceSwitch', ()))
-                if collect_labels and entry['eligible']:
+                if collect_labels:
+                    observation = session.encode(env.protocol_lines, request)
+                    require(tuple(observation['legal_action_mask']) == legal
+                            and decode_choice(showdown_choice_for_action(state, action), observation) == action, 'v5 mask or route differs')
+                    forced = any(request.get('forceSwitch', ()))
                     records.append(dict(obs=observation, label=action, forced=forced, locked=False,
                         turn=env._latest_turn, kind=KINDS.index('switch' if forced else 'move'), seat=int(foe[1])-1,
                         replay=int(row['cluster_index']), vintage=1, rating=0., imputation=0, censor=CENSORS.index('none')))

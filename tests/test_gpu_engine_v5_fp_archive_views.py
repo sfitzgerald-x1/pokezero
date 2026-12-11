@@ -56,8 +56,9 @@ class ReplayTests(unittest.TestCase):
         with patch('pokezero.teacher_capture.action_index_from_choice_string', return_value=0), \
              patch('pokezero.showdown._legal_action_mask', return_value=(True,) * 9), \
              patch('pokezero.showdown.showdown_choice_for_action', return_value='move 1'):
-            replay = views.verify_replay_bundle if verify_only else views.replay_bundle
-            return replay(env or Env(), bundle or self.bundle, self.factory)
+            if verify_only:
+                return views.verify_replay_bundle(env or Env(), bundle or self.bundle)
+            return views.replay_bundle(env or Env(), bundle or self.bundle, self.factory)
 
     def test_legacy_v5_builder_refuses_filler_supervision_before_replay(self):
         from gpu_engine import v5_fp_reply_data as legacy_v5
@@ -90,6 +91,15 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(self.bundle, original)
         with self.assertRaisesRegex(Mismatch, 'non_captured_submission'):
             self.run_replay()
+
+    def test_verification_ignores_optional_model_factory(self):
+        def forbidden(*_):
+            self.fail('verification must not construct a model view')
+        factory = SimpleNamespace(session=forbidden)
+        with patch('pokezero.teacher_capture.action_index_from_choice_string', return_value=0), \
+             patch('pokezero.showdown._legal_action_mask', return_value=(True,) * 9), \
+             patch('pokezero.showdown.showdown_choice_for_action', return_value='move 1'):
+            self.assertIsNone(views.verify_replay_bundle(Env(), self.bundle, factory))
 
     def test_verification_does_not_reopen_unexplained_ineligibility(self):
         self.bundle['manifest']['split'] = 'train'
