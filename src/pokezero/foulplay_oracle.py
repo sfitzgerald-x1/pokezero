@@ -11,6 +11,10 @@ Oracle modes (the request's `oracle`; gpu_engine.phase_d_oracle prices them at t
   identities, finite weights >= 0 summing above 0): conditioned worlds, root prior that distribution renormalized over each
   world's legal replies. Capture: FP-first's bridge supplies the committed action; the distribution must come from a
   `distribution` source (payload's argument), which the FP-first bridge does not build yet (capture raises CaptureFailure).
+- P: distribution only, without a committed action or team. Worlds remain ordinary unconditioned draws; the supplied
+  distribution is restricted to each world's legal replies. It must come from an independent distribution source.
+  Optional unsupported_mass_limit in [0, 1] bounds the normalized mass lost in every world (default 0: refuse any loss).
+  The response reports per-world loss and its request mean/maximum, including refusals.
 """
 
 import math
@@ -19,9 +23,9 @@ import re
 from .dex import normalize_id
 from .showdown import _HIDDEN_POWER_TYPES
 
-ARM_MODES = {"R": None, "S": None, "S+M": "M", "S+T": "T", "S+M+T": "MT", "S+L": "L", "S+X": "X", "S+D": "D"}
+ARM_MODES = {"R": None, "S": None, "S+M": "M", "S+T": "T", "S+M+T": "MT", "S+L": "L", "S+X": "X", "S+D": "D", "S+P": "P"}
 MODE_KEYS = {"M": {"mode", "action"}, "T": {"mode", "team"}, "MT": {"mode", "action", "team"},
-             "L": {"mode", "action"}, "X": {"mode", "action", "lambda"}, "D": {"mode", "action", "distribution"}}
+             "L": {"mode", "action"}, "X": {"mode", "action", "lambda"}, "D": {"mode", "action", "distribution"}, "P": {"mode", "distribution"}}
 POINT_MASS_MODES = ("M", "MT")   # root prior a point mass on the committed action (X at lambda 1 too)
 MAX_DISTRIBUTION = 9
 
@@ -34,7 +38,7 @@ def root_operator(mode, reply_model, lam=None):
         return "oracle_point_mass"
     if mode == "X" and lam != 0:
         return "oracle_mixture"
-    if mode == "D":
+    if mode in ("D", "P"):
         return "oracle_distribution"
     if reply_model == "O":
         return None if mode is None else "own_prior"
@@ -214,18 +218,19 @@ def decode_choice(packet, choice):
     return action
 
 
-def capture(mode, history, seat, choice, *, lam=None, distribution=None):
+def capture(mode, history, seat, choice, *, lam=None, distribution=None, unsupported_mass_limit=None):
     """The oracle of `mode` for FP's held `choice` at its current request. X takes `lam`; D takes `distribution` (FP's
     choices with weights, payload's argument; None: not captured, so D refuses with CaptureFailure: the FP-first bridge
     builds no K-resample source yet)."""
-    if mode == "D" and distribution is None:
+    if mode in ("D", "P") and distribution is None:
         raise CaptureFailure("FP action distribution not captured (D needs FP's K-resample distribution)")
     try:
-        packet = current_request(history, seat, team=mode in ("T", "MT"), choice=choice)
+        packet = current_request(history, seat, team=mode in ("T", "MT", "P"), choice=None if mode == "P" else choice)
     except Exception as error:
         raise CaptureFailure("FP request capture failed") from error
     try:
-        return payload(mode, packet, choice, lam=lam, distribution=distribution)
+        return payload(mode, packet, choice, lam=lam, distribution=distribution,
+                       unsupported_mass_limit=unsupported_mass_limit)
     except Exception as error:
         raise ProjectionFailure("FP action or roster projection failed") from error
 
@@ -259,32 +264,75 @@ def _action(packet, fp_action):
     return {"kind": "switch", "id": slot["ident"], "species": _species(slot)}
 
 
-def payload(mode, packet, fp_action, *, lam=None, distribution=None):
+def _distribution_weight(value):
+    """Validate each source weight before duplicate choices can cancel one another."""
+    if type(value) not in (int, float):
+        raise ValueError("FP_DISTRIBUTION_INVALID_WEIGHT: finite number >= 0 required")
+    try:
+        weight = float(value)
+    except (OverflowError, ValueError) as error:
+        raise ValueError("FP_DISTRIBUTION_INVALID_WEIGHT: non-representable weight") from error
+    if not math.isfinite(weight) or weight < 0:
+        raise ValueError("FP_DISTRIBUTION_INVALID_WEIGHT: finite number >= 0 required")
+    return weight
+
+
+def _distribution_sum(weights, *, sequential=False):
+    try:
+        if sequential:
+            # Preserve D's original binary64 addition order (including its wire bytes).
+            total = 0.
+            for weight in weights:
+                total += weight
+        else:
+            total = math.fsum(weights)
+    except (OverflowError, ValueError) as error:
+        raise ValueError("FP_DISTRIBUTION_INVALID_TOTAL: non-representable sum") from error
+    if not math.isfinite(total):
+        raise ValueError("FP_DISTRIBUTION_INVALID_TOTAL: finite sum required")
+    return total
+
+
+def payload(mode, packet, fp_action, *, lam=None, distribution=None, unsupported_mass_limit=None):
     """Project the held choice; an ordinal or generic move name commits no Hidden Power attributes. X: `lam` in [0, 1]. D:
     `distribution`, pairs (choice, weight) of FP's choices (each a choice string or an action index, as fp_action), merged by
     action identity."""
     if type(mode) is not str or mode not in MODE_KEYS:
         raise ValueError("an explicit FP oracle mode is required")
-    if (lam is not None) != (mode == "X") or (distribution is not None) != (mode == "D"):
-        raise ValueError("lambda goes with X and the distribution with D, and each requires it")
+    if (lam is not None) != (mode == "X") or (distribution is not None) != (mode in ("D", "P")):
+        raise ValueError("lambda goes with X and the distribution with D or P, and each requires it")
+    if unsupported_mass_limit is not None and mode != "P":
+        raise ValueError("unsupported_mass_limit belongs only to P")
     oracle = {"mode": mode}
+    if unsupported_mass_limit is not None:
+        oracle["unsupported_mass_limit"] = unsupported_mass_limit
     if "action" in MODE_KEYS[mode]:
         oracle["action"] = _action(packet, fp_action)
     if "team" in MODE_KEYS[mode]:
         oracle["team"] = packet["side"]["pokemon"]
     if mode == "X":
         oracle["lambda"] = lam
-    if mode == "D":
+    if mode in ("D", "P"):
         merged = {}
         for choice, weight in distribution:
+            weight = _distribution_weight(weight)
             action = _action(packet, choice)
             key = tuple(sorted(action.items()))
-            if type(weight) not in (int, float) or isinstance(weight, bool):
-                raise ValueError("FP distribution weights are numbers")
-            merged.setdefault(key, [action, 0.])[1] += float(weight)
-        oracle["distribution"] = [{"action": action, "p": weight} for action, weight in merged.values()]
+            merged.setdefault(key, [action, []])[1].append(weight)
+        oracle["distribution"] = [{"action": action, "p": _distribution_sum(weights, sequential=mode == "D")}
+                                  for action, weights in merged.values()]
     validate(oracle, mode, packet["side"]["id"])
     return oracle
+
+
+def distribution_support(losses, limit, *, empty_worlds=()):
+    """P's pre-renormalization loss. Empty support is measured, never inferred from a rounded ratio."""
+    empty = set(empty_worlds)
+    return dict(unsupported_mass_limit=float(limit), world_count=len(losses),
+                worlds=[dict(world=i, unsupported_mass=loss, empty_support=i in empty) for i, loss in enumerate(losses)],
+                mean_unsupported_mass=math.fsum(losses) / len(losses),
+                max_unsupported_mass=max(losses), unsupported_worlds=sum(loss > 0 for loss in losses),
+                over_limit_worlds=sum(loss > limit for loss in losses), empty_support_worlds=len(empty))
 
 
 def _valid_action(action, seat):
@@ -312,8 +360,15 @@ def _valid_action(action, seat):
 def validate(oracle, mode, seat):
     """Require exactly the fields permitted in this mode, including the peer's seat."""
     if (type(mode) is not str or mode not in MODE_KEYS or seat not in ("p1", "p2") or type(oracle) is not dict
-            or set(oracle) != MODE_KEYS[mode] or oracle["mode"] != mode):
+            or oracle.get("mode") != mode):
         raise ValueError("FP oracle fields differ from the declared mode")
+    optional = {"unsupported_mass_limit"} if mode == "P" else set()
+    if not MODE_KEYS[mode] <= set(oracle) <= MODE_KEYS[mode] | optional:
+        raise ValueError("FP oracle fields differ from the declared mode")
+    if "unsupported_mass_limit" in oracle:
+        limit = oracle["unsupported_mass_limit"]
+        if type(limit) not in (int, float) or not 0 <= limit <= 1:
+            raise ValueError("FP oracle unsupported_mass_limit must be a number in [0, 1]")
     if "action" in oracle:
         _valid_action(oracle["action"], seat)
     if "lambda" in oracle:
@@ -329,17 +384,16 @@ def validate(oracle, mode, seat):
             if type(row) is not dict or set(row) != {"action", "p"}:
                 raise ValueError("FP oracle distribution entries are {action, p}")
             _valid_action(row["action"], seat)
-            p = row["p"]
-            if type(p) not in (int, float) or isinstance(p, bool) or not math.isfinite(p) or p < 0:
-                raise ValueError("FP oracle distribution weights are finite numbers >= 0")
+            _distribution_weight(row["p"])
             key = tuple(sorted(row["action"].items()))
             if key in seen:
                 raise ValueError("FP oracle distribution actions must be distinct")
             seen.add(key)
-        if not math.fsum(row["p"] for row in rows) > 0:
+        if not _distribution_sum(float(row["p"]) for row in rows) > 0:
             raise ValueError("FP oracle distribution needs positive total weight")
         passes = [row["action"]["kind"] == "pass" for row in rows]
-        if any(passes) and len(rows) != 1 or any(passes) != (oracle["action"]["kind"] == "pass"):
+        if (any(passes) and len(rows) != 1 or "action" in oracle
+                and any(passes) != (oracle["action"]["kind"] == "pass")):
             raise ValueError("a pass is FP's whole distribution exactly when FP passes")
     if "team" in oracle:
         ids = _team_ids(oracle["team"], seat)
