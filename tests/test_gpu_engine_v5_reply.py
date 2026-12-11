@@ -2,6 +2,7 @@
 from dataclasses import replace
 import hashlib
 import importlib.util
+import json
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -145,7 +146,7 @@ class ReplyTests(unittest.TestCase):
             manifest = Path(directory) / 'manifest'; manifest.write_text('synthetic')
             args = dict(cpu_threads=1, seed=0, manifest=str(manifest), checkpoint='fixture', checkpoint_sha256='c'*64,
                         layers=None, expert_width=None, device='cpu', lr=1e-3, type_lr=1e-3,
-                        batch_size=2, epochs=2, type_dropout=.5, validate_every=2, checkpoint_every=1, resume=False)
+                        batch_size=2, epochs=2, type_dropout=.5, validate_every=2, checkpoint_every=1, resume=False, domain='human')
             def load(*a, **k):
                 return copy.deepcopy(self.base), self.payload
             with patch.object(training.data_io, 'load_manifest', return_value=(dict(train=arrays, validation=arrays),
@@ -196,6 +197,15 @@ class ReplyTests(unittest.TestCase):
                     for a, b in zip(left, right): equal(a, b)
                 else: self.assertEqual(left, right)
             equal(uninterrupted['optimizer'], resumed['optimizer'])
+            equal(uninterrupted['visits'], resumed['visits'])
+            equal(uninterrupted['type_counts'], resumed['type_counts'])
+            proof = json.loads((full / 'TRAINING_DONE.json').read_text())
+            self.assertEqual(proof['rows_visited_per_epoch'], [4, 4])
+            self.assertEqual(proof['original_type_counts'], [2, 2, 2, 2, 0, 0])
+            self.assertEqual(sum(proof['effective_type_counts']), 8)
+            self.assertGreater(proof['type_dropout_rows'], 0)
+            self.assertTrue(proof['frozen_auxiliary_parameters_unchanged'])
+            self.assertTrue(proof['frozen_auxiliary_parameter_names'])
             for key in uninterrupted['model']:
                 torch.testing.assert_close(uninterrupted['model'][key], resumed['model'][key], rtol=0, atol=0)
             torch.testing.assert_close(uninterrupted['rng'], resumed['rng'], rtol=0, atol=0)
@@ -236,6 +246,7 @@ class ReplyTests(unittest.TestCase):
                 block.bias.normal_(std=.01)
         features, index = random_inputs(92, b=4, m=4)
         features, index = cm.torch_inputs(features, index)
+        features = {key: value.float() if value.is_floating_point() else value for key, value in features.items()}
         canonical = dict(self.inputs)
         canonical.update({cm.STORE_PREFIX + k: v for k, v in features.items()})
         canonical.update({cm.STORE_PREFIX + cm.INDEX_PREFIX + k: v for k, v in index.items()})

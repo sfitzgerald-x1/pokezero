@@ -227,6 +227,42 @@ class DataTests(unittest.TestCase):
         self.assertTrue(domain_mask(arrays, 'unified').all())
         with self.assertRaises(ValueError): domain_mask(arrays, 'unknown')
 
+    def test_epochs_type_dropout_and_checkpoint_ties_are_explicit(self):
+        import torch
+        from gpu_engine.v5_reply_train import epoch_order, apply_type_dropout, is_better
+        eligible = np.array([0, 4, 7, 20, 23, 31, 41, 52])
+        for epoch in range(8):
+            order = epoch_order(eligible, 0, epoch)
+            np.testing.assert_array_equal(np.sort(order), eligible)
+            np.testing.assert_array_equal(order, epoch_order(eligible, 0, epoch))
+        kinds = torch.arange(6).repeat(8)
+        torch.manual_seed(29); expected_drop = torch.rand(len(kinds)) < .15
+        torch.manual_seed(29); actual, dropped = apply_type_dropout(kinds, .15)
+        self.assertTrue(torch.equal(dropped, expected_drop))
+        self.assertTrue(torch.equal(actual, torch.where(expected_drop, 0, kinds)))
+        self.assertFalse(apply_type_dropout(kinds, 0)[1].any())
+        self.assertTrue(apply_type_dropout(kinds, 1)[1].all())
+        with self.assertRaises(ValueError): apply_type_dropout(kinds, 1.01)
+        self.assertTrue(is_better(1., float('inf')))
+        self.assertFalse(is_better(1., 1.))
+        self.assertFalse(is_better(float('nan'), 1.))
+        self.assertTrue(is_better(.9, 1.))
+
+    def test_unified_recipe_refuses_missing_domains(self):
+        from gpu_engine.v5_reply_train import validate_domains
+        arrays = dict(label=np.zeros(4, int), legal_action_mask=np.ones((4, 9), bool),
+            censor=np.zeros(4, int), forced=np.zeros(4, bool), locked=np.zeros(4, bool),
+            opponent_type=np.array([1, 5, 5, 5]))
+        validate_domains(arrays, arrays, np.arange(4), 'unified')
+        with self.assertRaisesRegex(ValueError, 'training requires both'):
+            validate_domains(arrays, arrays, np.array([0]), 'unified')
+        one = dict(arrays, opponent_type=np.ones(4, int))
+        with self.assertRaisesRegex(ValueError, 'validation requires both'):
+            validate_domains(arrays, one, np.arange(4), 'unified')
+        bad = dict(arrays, opponent_type=np.full(4, 6))
+        with self.assertRaisesRegex(ValueError, 'unknown row'):
+            validate_domains(bad, arrays, np.arange(4), 'unified')
+
     def test_unified_selection_weights_domains_not_row_counts(self):
         import torch
         from gpu_engine.v5_reply_train import evaluate

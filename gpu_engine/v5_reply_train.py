@@ -19,6 +19,24 @@ def fit_mask(data):
     return data_io.fitting_masks(data)
 
 
+def epoch_order(eligible, seed, epoch):
+    """Visit every admitted combined-domain row exactly once in each epoch."""
+    return np.random.default_rng(seed + epoch).permutation(eligible)
+
+
+def apply_type_dropout(kinds, probability):
+    import torch
+    if not 0 <= probability <= 1:
+        raise ValueError('type dropout must be in [0, 1]')
+    dropped = torch.rand(len(kinds), device=kinds.device) < probability
+    return torch.where(dropped, 0, kinds), dropped
+
+
+def is_better(score, best):
+    """Strict comparison leaves the earlier selected checkpoint on a tie."""
+    return math.isfinite(score) and score < best
+
+
 def learning_rate_scale(index, total_steps):
     """Fixed linear five-percent warm-up, then cosine to one tenth."""
     progress = index / max(1, total_steps)
@@ -60,6 +78,22 @@ def domain_mask(data, domain):
     if domain != 'unified':
         raise ValueError('unknown reply domain')
     return np.ones(len(foulplay), bool)
+
+
+def validate_domains(training, validation, eligible, domain):
+    for arrays in (training, validation):
+        kinds = np.asarray(arrays['opponent_type'])
+        if not np.isin(kinds, np.arange(len(model_io.TYPES))).all():
+            raise ValueError('unknown row opponent type')
+    valid = metric.decision_mask(validation) & domain_mask(validation, domain)
+    if not valid.any():
+        raise ValueError('empty admitted validation domain')
+    if domain == 'unified':
+        for flag in (False, True):
+            if not ((training['opponent_type'][eligible] == 5) == flag).any():
+                raise ValueError('unified training requires both domains')
+            if not (((validation['opponent_type'] == 5) == flag) & valid).any():
+                raise ValueError('unified validation requires both domains')
 
 
 def evaluate(model, data, device, batch_size, domain='unified'):
@@ -109,6 +143,7 @@ def train(args):
     if hasattr(base, 'v5_calc') and not any(k.startswith('v5_calc.') for k in sets['train']):
         raise ValueError('calculator preparation must finish before fitting')
     model = model_io.build(base, typed=True).to(args.device)
+    frozen = {name: value.detach().clone() for name, value in model.named_parameters() if not value.requires_grad}
     optimizer = torch.optim.AdamW([
         dict(params=[p for p in model.base.parameters() if p.requires_grad], lr=args.lr),
         dict(params=[model.type_embedding], lr=args.type_lr)], weight_decay=.01)
@@ -117,8 +152,7 @@ def train(args):
     admitted, partial = fit_mask(data)
     domain = getattr(args, 'domain', 'unified')
     eligible = np.flatnonzero(admitted & domain_mask(data, domain))
-    if not (metric.decision_mask(sets['validation']) & domain_mask(sets['validation'], domain)).any():
-        raise ValueError('empty admitted validation domain')
+    validate_domains(data, sets['validation'], eligible, domain)
     if not len(eligible):
         raise ValueError('empty admitted training data')
     per_epoch = math.ceil(len(eligible) / args.batch_size)
@@ -138,6 +172,8 @@ def train(args):
                      eligible_foulplay_rows=int(np.count_nonzero(admitted & domain_mask(data, domain) & (data['opponent_type'] == 5))),
                      validation_selection='equal-domain-mean-full-label-nll-earliest-tie')
     step, best = 0, float('inf')
+    visits = [0] * args.epochs
+    type_counts = torch.zeros(13, dtype=torch.long, device=args.device)
     if args.resume:
         previous = torch.load(out / 'resume.pt', map_location='cpu', weights_only=False)
         if previous['signature'] != signature:
@@ -145,6 +181,8 @@ def train(args):
         model.load_state_dict(previous['model'])
         optimizer.load_state_dict(previous['optimizer'])
         step, best = previous['step'], previous['best']
+        visits = previous['visits']
+        type_counts = previous['type_counts'].to(args.device)
         torch.set_rng_state(previous['rng'])
         if args.device.startswith('cuda'):
             torch.cuda.set_rng_state_all(previous['cuda_rng'])
@@ -153,7 +191,8 @@ def train(args):
 
     def snapshot():
         atomic_save(out / 'resume.pt', dict(signature=signature, model=model.state_dict(), optimizer=optimizer.state_dict(),
-            step=step, best=best, rng=torch.get_rng_state(),
+            step=step, best=best, visits=visits, type_counts=type_counts,
+            rng=torch.get_rng_state(),
             cuda_rng=torch.cuda.get_rng_state_all() if args.device.startswith('cuda') else []))
 
     # Only completed optimizer boundaries may replace the durable checkpoint.
@@ -167,7 +206,7 @@ def train(args):
     started = time.monotonic()
     try:
         for epoch in range(step // per_epoch, args.epochs):
-            order = np.random.default_rng(args.seed + epoch).permutation(eligible)
+            order = epoch_order(eligible, args.seed, epoch)
             for batch in range(per_epoch):
                 index = epoch * per_epoch + batch
                 if index < step:
@@ -175,7 +214,8 @@ def train(args):
                 selected = order[batch*args.batch_size:(batch+1)*args.batch_size]
                 model.train()
                 kinds = torch.as_tensor(data['opponent_type'][selected], device=args.device, dtype=torch.long)
-                kinds = torch.where(torch.rand(len(kinds), device=args.device) < args.type_dropout, 0, kinds)
+                original_kinds = kinds
+                kinds, dropped = apply_type_dropout(kinds, args.type_dropout)
                 scale = learning_rate_scale(index, total_steps)
                 for group, rate in zip(optimizer.param_groups, (args.lr, args.type_lr)):
                     group['lr'] = rate * scale
@@ -191,9 +231,13 @@ def train(args):
                 objective.backward()
                 norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1., error_if_nonfinite=True)
                 optimizer.step(); step = index + 1
+                visits[epoch] += len(selected)
+                type_counts[:6] += torch.bincount(original_kinds, minlength=6)
+                type_counts[6:12] += torch.bincount(kinds, minlength=6)
+                type_counts[12] += dropped.sum()
                 if step % args.validate_every == 0 or step == total_steps:
                     score, predictions = evaluate(model, sets['validation'], args.device, args.batch_size, domain=domain)
-                    if score < best:
+                    if is_better(score, best):
                         best = score
                         atomic_save(out / 'best.pt', dict(model=model.state_dict(), step=step, score=score, signature=signature))
                         np.save(out / 'validation-logits.npy', predictions)
@@ -209,7 +253,16 @@ def train(args):
         signal.signal(signal.SIGTERM, previous_handler)
     # Archive conversion is CPU work. End an accelerator lease at the final
     # training boundary and export the selected checkpoint in a separate job.
+    if visits != [len(eligible)] * args.epochs:
+        raise ValueError('training did not visit each admitted row once per epoch')
+    for name, value in model.named_parameters():
+        if name in frozen and not torch.equal(value.detach(), frozen[name]):
+            raise ValueError('frozen auxiliary parameter changed: ' + name)
+    counts = type_counts.cpu().tolist()
     fitting = dict(signature=signature, steps=step, bench_shuffle_updates=step, best_validation_nll=best,
+                   rows_visited_per_epoch=visits, original_type_counts=counts[:6], effective_type_counts=counts[6:12],
+                   type_dropout_rows=counts[12], frozen_auxiliary_parameters_unchanged=True,
+                   frozen_auxiliary_parameter_names=sorted(frozen),
                    best_checkpoint_sha256=data_io.file_digest(out / 'best.pt'))
     temporary = out / 'TRAINING_DONE.json.partial'
     temporary.write_text(json.dumps(fitting, indent=2)); temporary.replace(out / 'TRAINING_DONE.json')
