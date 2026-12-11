@@ -57,6 +57,11 @@ class ReplayTests(unittest.TestCase):
              patch('pokezero.showdown.showdown_choice_for_action', return_value='move 1'):
             return views.replay_bundle(env or Env(), bundle or self.bundle, self.factory)
 
+    def test_legacy_v5_builder_refuses_filler_supervision_before_replay(self):
+        from gpu_engine import v5_fp_reply_data as legacy_v5
+        with self.assertRaisesRegex(Mismatch, 'fillers'):
+            legacy_v5.replay(None, None, {'journal': {0: {'tag': 'fill'}}}, None)
+
     def test_complete_game_returns_decisions_only_after_terminal_check(self):
         rows = self.run_replay()
         self.assertEqual(len(rows), 1)

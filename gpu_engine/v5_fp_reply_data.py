@@ -17,6 +17,8 @@ from .v5_reply_views import decode_choice
 
 
 def replay(env, collection_policy, game, factory, *, rng=None):
+    if any(entry.get('tag') == 'fill' for entry in game['journal'].values()):
+        raise legacy.Mismatch('reconstruction fillers are not reply supervision')
     session = factory.session(game['fp'], str(game['seed']))
 
     def convert(env, player, request, entry):
