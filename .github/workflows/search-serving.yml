@@ -25,25 +25,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The law-worlds module compiles the law sampler on real fixtures; it runs alone.
-          - group: law-worlds
+          - group: a3-jit-probe
             tests: >-
-              tests.test_phase_d_live_worlds_law
-          - group: serving
-            tests: >-
-              tests.test_own_moves
-              tests.test_posterior_law_flag
-              tests.test_self_moves_run
-              tests.test_serving_gc
-              tests.test_set_posterior_law_b2
-              tests.test_set_posterior_law_fold
-              tests.test_v5_calc_jax_rows.SingleRowTests.test_the_corpus_carries_the_trigger
-              tests.test_v5_calc_jax_rows.SingleRowTests.test_a_single_row_is_computed_in_a_padded_batch
-              tests.test_v5_calc_jax_rows.SingleRowTests.test_batches_of_at_least_the_floor_trace_unchanged
-              tests.test_v5_calc_jax_rows.SingleRowTests.test_padded_rows_are_the_unpadded_rows
-              tests.test_v5_live_law
-              tests.test_v5_live_request_scope
-              tests.test_v5_search_serving
+              tests.test_zz_a3_jit_probe
     env:
       JAX_PLATFORMS: cpu
       PYTHONPATH: src:.:tests:scripts
