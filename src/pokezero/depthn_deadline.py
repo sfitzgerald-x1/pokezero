@@ -55,6 +55,7 @@ class TimerState:
                        (self.last_received is None or now >= self.last_received))
         if not valid_clock:
             self.notice = None
+            self.accept_notice = False  # An untrusted chunk consumes this request's admission.
         else:
             self.last_received = now
         for line in lines:
@@ -105,6 +106,14 @@ class TimerState:
         return Budget(now + allowance, cause, remaining, allowance, reserve, now + available)
 
 
+def _close_fd(fd):
+    """Best-effort cleanup must never replace an already prepared fallback."""
+    try:
+        os.close(fd)
+    except Exception:
+        pass
+
+
 class _Task:
     def __init__(self, operation):
         self.reader, writer = os.pipe()
@@ -123,18 +132,18 @@ class _Task:
                 except OSError:
                     pass  # The caller already cut over; never publish a late result.
                 finally:
-                    os.close(writer)
+                    _close_fd(writer)
         try:
             threading.Thread(target=work, name='deadline-search', daemon=True).start()
         except Exception:
-            os.close(writer)
+            _close_fd(writer)
             self.close()
             raise
 
     def close(self):
-        if self.reader is not None:
-            os.close(self.reader)
-            self.reader = None
+        reader, self.reader = self.reader, None
+        if reader is not None:
+            _close_fd(reader)
 
 
 class DeadlineSearch:
@@ -182,16 +191,26 @@ class TelemetryWriter:
         self.error = None
         self.dropped = 0
         self.closed = False
+        self.accepted = 0
+        self.written = 0
+        self.admission = threading.Lock()
         self.stopping = threading.Event()
         def work():
             while True:
                 try:
                     blob = self.pending.get(timeout=.05)
                 except queue.Empty:
-                    if self.stopping.is_set():return
-                    continue
+                    if not self.stopping.is_set():
+                        continue
+                    # close() has fenced submitters. The timeout may predate
+                    # their final enqueue, so check again after seeing shutdown.
+                    try:
+                        blob = self.pending.get_nowait()
+                    except queue.Empty:
+                        return
                 try:
                     write(blob)
+                    self.written += 1
                 except BaseException as error:
                     self.error = error
                 finally:
@@ -200,20 +219,32 @@ class TelemetryWriter:
         self.thread.start()
 
     def submit(self, blob):
-        if self.closed:
+        # Never wait for another publisher or closer on the decision path.
+        if not self.admission.acquire(blocking=False):
             self.dropped += 1
             return
         try:
-            self.pending.put_nowait(blob)
-        except queue.Full:
-            self.dropped += 1
+            if self.closed:
+                self.dropped += 1
+                return
+            try:
+                self.pending.put_nowait(blob)
+                self.accepted += 1
+            except queue.Full:
+                self.dropped += 1
+        finally:
+            self.admission.release()
 
     def status(self):
-        return dict(complete=self.closed and not self.thread.is_alive() and self.error is None and not self.dropped,
-                    dropped=self.dropped,error=None if self.error is None else type(self.error).__name__)
+        return dict(complete=self.closed and not self.thread.is_alive() and self.error is None and not self.dropped
+                    and self.written == self.accepted,
+                    accepted=self.accepted,written=self.written,dropped=self.dropped,
+                    error=None if self.error is None else type(self.error).__name__)
 
     def close(self, timeout=1.):
-        self.closed = True
-        self.stopping.set()
+        # No publisher can enqueue after the consumer observes stopping.
+        with self.admission:
+            self.closed = True
+            self.stopping.set()
         self.thread.join(timeout)
-        return not self.thread.is_alive() and self.error is None and not self.dropped
+        return self.status()['complete']

@@ -44,10 +44,10 @@ def classify(line):
     parts=line.split('|')
     if len(parts)<2 or parts[0]:return None
     kind=parts[1]
-    # Timer announcements are host display text, not battle evidence. Preserve
-    # their raw bytes for the owning timer consumer; that consumer alone admits
-    # an exact, fresh time-left notice. Unknown text grants no timer budget and
-    # must not poison an otherwise legal raw-policy decision.
+    # Admit the host inactive/inactiveoff display-message families, including
+    # unknown and empty payloads; this is not an exact timer-text allowlist.
+    # Preserve raw bytes for the owning timer consumer, which alone admits an
+    # exact, fresh time-left notice. Display text itself grants no timer budget.
     if kind in ('inactive','inactiveoff') and len(parts)>=3:
         # Generic proc consumers still inspect the raw line after classification.
         # No display text may impersonate one of their attribution tags.

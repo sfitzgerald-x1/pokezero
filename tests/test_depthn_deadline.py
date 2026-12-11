@@ -1,5 +1,7 @@
 """Timer admission and actor cut-over with event-controlled client faults."""
 import json
+import os
+import queue
 from pathlib import Path
 import random
 import tempfile
@@ -73,7 +75,8 @@ class TimerTests(unittest.TestCase):
         from gpu_engine.public_refresh_stream import family,NOOP
         lines=(notice(), "|inactive|Battle timer is ON: inactive players will automatically lose when time's up.",
                '|inactiveoff|Battle timer is now OFF.',
-               '|inactive|Time left: NaN sec this turn | 25 sec total')
+               '|inactive|Time left: NaN sec this turn | 25 sec total',
+               '|inactive|', '|inactiveoff|', '|inactive|unknown host display text')
         for line in lines:
             self.assertEqual(classify(line),'text')
             self.assertEqual(family(line),NOOP)
@@ -92,7 +95,7 @@ class TimerTests(unittest.TestCase):
                 self.assertIsNone(classify(line))
                 with self.assertRaises(ValueError):family(line)
         timer=TimerState(required=True)
-        timer.feed([request(),lines[-1]],now=0.)
+        timer.feed([request(),lines[3]],now=0.)
         self.assertEqual(timer.budget(now=1.,turn=1).cause,'timer_unavailable')
         self.assertIsNone(classify('|unrecognized|Time left: 25 sec this turn | 25 sec total'))
         self.assertIsNone(classify('|inactive|text\n|-damage|p1a: A|0 fnt'))
@@ -109,6 +112,19 @@ class TimerTests(unittest.TestCase):
         timer.feed([request(6),notice()],now=12.)
         timer.feed([request(7),notice()],now=11.)
         self.assertEqual(timer.budget(now=12.,turn=1).cause,'timer_unavailable')
+
+    def test_invalid_receipt_consumes_notice_admission_across_chunks(self):
+        for invalid in (99., None, float('nan'), float('inf'), True, '100'):
+            with self.subTest(clock=invalid):
+                timer = TimerState(True)
+                timer.feed([request(1)], now=100.)
+                timer.feed([notice()], now=invalid)
+                timer.feed([notice()], now=110.)
+                self.assertFalse(timer.accept_notice)
+                self.assertEqual(timer.budget(now=110., turn=1).cause, 'timer_unavailable')
+                timer.feed([request(2)], now=111.)
+                timer.feed([notice()], now=112.)
+                self.assertIsNone(timer.budget(now=112., turn=1).cause)
 
     def test_bank_policy_and_grace(self):
         timer = TimerState(True)
@@ -151,6 +167,40 @@ class CutoverTests(unittest.TestCase):
         for fd in (reader,writer):
             with self.assertRaises(OSError):os.fstat(fd)
 
+    def test_cleanup_errors_cannot_override_cutover_or_setup_failure(self):
+        # No real worker is needed: control the pipe wait and fail close itself.
+        for failure in ('pipe', 'start', 'select', 'deadline'):
+            with self.subTest(failure=failure):
+                reader, writer = os.pipe()
+                attempted = []
+                def bad_close(fd):
+                    attempted.append(fd)
+                    raise OSError('authored close failure')
+                try:
+                    with patch('pokezero.depthn_deadline.os.pipe',
+                               side_effect=OSError('pipe') if failure == 'pipe' else None,
+                               return_value=(reader, writer)), \
+                            patch('pokezero.depthn_deadline.threading.Thread.start',
+                                  side_effect=RuntimeError('start') if failure == 'start' else None), \
+                            patch('pokezero.depthn_deadline.select.select',
+                                  side_effect=OSError('select') if failure == 'select' else None,
+                                  return_value=([], [], [])), \
+                            patch('pokezero.depthn_deadline.os.close', side_effect=bad_close):
+                        runner = DeadlineSearch()
+                        self.assertEqual(runner.run(lambda: 1, time.monotonic()+1.),
+                                         (None, 'hard_deadline' if failure == 'deadline' else 'search_local_error'))
+                        if failure == 'start':
+                            self.assertEqual(attempted, [writer, reader])
+                        elif failure == 'pipe':
+                            self.assertEqual(attempted, [])
+                        else:
+                            self.assertEqual(attempted, [reader])
+                            self.assertIsNone(runner.task.reader)
+                            runner.task.close()
+                            self.assertEqual(attempted, [reader])
+                finally:
+                    os.close(reader); os.close(writer)
+
     def test_late_result_is_discarded_before_next_request(self):
         release=threading.Event();finished=threading.Event();runner=DeadlineSearch()
         def old():
@@ -174,6 +224,65 @@ class CutoverTests(unittest.TestCase):
         release.set();writer.pending.join()
         self.assertTrue(writer.close());self.assertTrue(writer.status()['complete'])
         self.assertFalse(writer.thread.is_alive())
+
+    def test_telemetry_shutdown_rechecks_after_empty_and_counts_every_row(self):
+        empty = threading.Event(); release = threading.Event(); rows = []
+        class PausedEmpty(queue.Queue):
+            first = True
+            def get(self, block=True, timeout=None):
+                if self.first:
+                    self.first = False
+                    empty.set()
+                    if not release.wait(2.):
+                        raise RuntimeError('test did not release empty result')
+                    raise queue.Empty
+                return super().get(block, timeout)
+        with patch('pokezero.depthn_deadline.queue.Queue', PausedEmpty):
+            writer = TelemetryWriter(rows.append)
+        try:
+            self.assertTrue(empty.wait(1.))
+            writer.submit(b'accepted-after-empty')
+            self.assertFalse(writer.close(timeout=0.))
+            self.assertFalse(writer.status()['complete'])
+            release.set()
+            self.assertTrue(writer.close())
+            self.assertEqual(rows, [b'accepted-after-empty'])
+            self.assertEqual(writer.status(), dict(complete=True, accepted=1, written=1, dropped=0, error=None))
+        finally:
+            release.set(); writer.close()
+
+    def test_telemetry_inflight_submission_is_fenced_before_shutdown(self):
+        entered = threading.Event(); release = threading.Event(); rows = []
+        writer = TelemetryWriter(rows.append)
+        put = writer.pending.put_nowait
+        def paused_put(blob):
+            entered.set()
+            if not release.wait(2.):raise RuntimeError('test did not release submit')
+            put(blob)
+        publisher = threading.Thread(target=lambda: writer.submit(b'inflight'))
+        closer = threading.Thread(target=writer.close)
+        try:
+            with patch.object(writer.pending, 'put_nowait', paused_put):
+                publisher.start(); self.assertTrue(entered.wait(1.)); closer.start()
+                self.assertFalse(writer.stopping.is_set())
+                self.assertFalse(writer.status()['complete'])
+                release.set(); publisher.join(1.); closer.join(1.)
+            self.assertFalse(publisher.is_alive()); self.assertFalse(closer.is_alive())
+            self.assertTrue(writer.close()); self.assertEqual(rows, [b'inflight'])
+            writer.submit(b'after-close')
+            self.assertFalse(writer.status()['complete'])
+            self.assertEqual(writer.status()['dropped'], 1)
+        finally:
+            release.set(); publisher.join(1.)
+            if closer.ident is not None:closer.join(1.)
+            writer.close()
+
+    def test_telemetry_write_error_never_claims_completeness(self):
+        def broken(blob):raise OSError('write failed')
+        writer = TelemetryWriter(broken)
+        writer.submit(b'one')
+        self.assertFalse(writer.close())
+        self.assertEqual(writer.status(), dict(complete=False, accepted=1, written=0, dropped=0, error='OSError'))
 
     def test_success_error_and_expired_admission(self):
         runner = DeadlineSearch()
@@ -260,6 +369,50 @@ class ActorTests(unittest.TestCase):
                 changed=dict(row,cause=cause,search=search)
                 summary=decisions([changed],deadline=150.,worlds=8)
                 self.assertEqual(summary['fallback_by_cause'][cause]['count'],1)
+
+    def test_timed_switch_reselection_preserves_counted_cutoff_without_response(self):
+        from dataclasses import replace
+        from pokezero.depthn_live_panel import decisions
+        causes = ('hard_deadline', 'timer_unavailable', 'timer_exhausted', 'timer_bank_reserve',
+                  'search_busy', 'server_error', 'search_local_error', 'raw_deadline_miss')
+        for cause in causes:
+            with self.subTest(cause=cause), tempfile.TemporaryDirectory() as directory:
+                calls = []
+                raw = replace(fixtures.raw_factory(calls, action=4), allow_maybe_trapped_switches=True)
+                client = live.Client.for_ladder('127.0.0.1', 1, rung='DN2W8')
+                path = Path(directory)/'rows.jsonl'
+                with patch.object(live, 'require_actor_factory', side_effect=lambda c,f:f):
+                    factory = live.factory(SimpleNamespace(), raw_factory=raw, client=client,
+                                           telemetry_path=path, arm='DN2W8')
+                actor = factory.actor((None, None, None))
+                actor.begin_game(battle_id='literal', owner='p1', seed=9, stream_id=1)
+                try:
+                    req = json.loads(fixtures.fixture.request().removeprefix('|request|'))
+                    req['active'][0]['maybeTrapped'] = True
+                    fixtures.fixture.feed(actor, ('|turn|1', '|request|'+json.dumps(req)))
+                    snapshot = actor.snapshot_boundary()
+                    budget = Budget(time.monotonic()+10., None, 11., 10., 1.)
+                    with patch.object(TimerState, 'budget', return_value=budget), \
+                            patch.object(client.deadline_search, 'run', return_value=(None, cause)):
+                        self.assertEqual(actor.decide(snapshot, rng=random.Random(4)).action_index, 4)
+                    self.assertEqual(path.read_bytes(), b'')
+                    self.assertEqual(actor.retry_trapped_switch(snapshot, rng=random.Random(4)).action_index, 0)
+                    self.assertEqual(path.read_bytes(), b'')
+                    actor.confirm_choice('move 1')
+                finally:
+                    actor.close_game()
+                row, = [json.loads(line) for line in path.read_bytes().splitlines()]
+                self.assertEqual((row['cause'], row['pre_reselection_cause']), ('trapped_switch', cause))
+                self.assertEqual((row['attempted_action_index'], row['played_action_index']), (4, 0))
+                self.assertIsNone(row['search'])
+                summary = decisions([row], deadline=150., worlds=8)
+                self.assertEqual(summary['fallback_by_cause']['trapped_switch']['count'], 1)
+                self.assertEqual(summary['pre_reselection_by_cause'], {cause: 1})
+                changed = dict(row); changed.pop('pre_reselection_cause')
+                with self.assertRaises(ValueError):decisions([changed], deadline=150.)
+                for previous in ('bogus', 'trapped_switch'):
+                    with self.assertRaises(ValueError):
+                        decisions([dict(row, pre_reselection_cause=previous)], deadline=150.)
 
     def test_refusal_and_transport_error_keep_counted_raw(self):
         for answer,cause in ((lambda r:fixtures.refused(r,'constructor_refused'),'constructor_refused'),

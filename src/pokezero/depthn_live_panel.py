@@ -1246,22 +1246,28 @@ def decisions(rows,*,deadline,worlds=None,archive=None,precision=None):
     'unknown' when the client got no answer to read it from), the responses by status and their select, client and
     server-wall latency quantiles.
     """
-    seen=set();sources=Counter();causes=Counter();kinds={};differs=late=wrong_worlds=wrong_archive=wrong_precision=0
+    seen=set();sources=Counter();causes=Counter();pre_reselection=Counter();kinds={};differs=late=wrong_worlds=wrong_archive=wrong_precision=0
+    local_timer_causes=('hard_deadline','timer_unavailable','timer_exhausted','timer_bank_reserve',
+                        'search_busy','server_error','search_local_error','raw_deadline_miss')
     times={k:[]for k in ('select','encode','greedy','client','server_wall','queue','prepare','build','price','reduce')}
     provenance={k:Counter()for k in ('tree_commit','archive_sha256','root_operator','pricer','reply')};servers={};kinds_refused=Counter()
     for row in rows:
         key=(row.get('battle_id'),row.get('owner'),row.get('decision_index'),row.get('prefix_sha256'))
         source,cause,kind=row.get('source'),row.get('cause'),row.get('request_kind')
+        previous=row.get('pre_reselection_cause')
+        if previous is not None and not (source=='greedy_fallback' and cause=='trapped_switch'
+                and isinstance(row.get('timer'),dict) and previous in CAUSES and previous!='trapped_switch'):
+            raise ValueError('literal timed pre-reselection cause required')
         if (row.get('schema')!=ROW_SCHEMA or key in seen or source not in SOURCES or kind not in REQUEST_KINDS
                 or (cause is None)!=(source!='greedy_fallback')or cause is not None and cause not in CAUSES
                 or source in ('raw_arm','single_legal') and row.get('search') is not None
                 or source not in ('raw_arm','single_legal') and row.get('search') is None and not (
                     source=='greedy_fallback' and isinstance(row.get('timer'),dict) and
-                    cause in ('hard_deadline','timer_unavailable','timer_exhausted','timer_bank_reserve',
-                              'search_busy','server_error','search_local_error','raw_deadline_miss'))
+                    (cause in local_timer_causes or cause=='trapped_switch' and previous in local_timer_causes))
                 or (source=='single_legal')!=(kind=='forced'and source!='raw_arm')):
             raise ValueError('literal unique decision rows required')
         seen.add(key);sources[source]+=1
+        if previous is not None:pre_reselection[previous]+=1
         k=kinds.setdefault(kind,dict(decisions=0,searched=0,fallback=0,differs=0,causes=Counter()));k['decisions']+=1
         if source=='search':
             k['searched']+=1;hit=row['search_differs']is True;k['differs']+=hit;differs+=hit
@@ -1295,6 +1301,7 @@ def decisions(rows,*,deadline,worlds=None,archive=None,precision=None):
             if row.get('source')=='search':nh_searched+=1;nh_differs+=row.get('search_differs')is True
     n=len(seen);searched=sources['search'];eligible=n-sources['single_legal']
     return dict(decisions=n,eligible_decisions=eligible,by_source=dict(sources),searched_share=_share(searched,eligible),
+        **(dict(pre_reselection_by_cause=dict(sorted(pre_reselection.items()))) if pre_reselection else {}),
         fallback_share=_share(sources['greedy_fallback'],eligible),
         fallback_by_cause={c:dict(count=v,share=v/eligible)for c,v in sorted(causes.items())},
         transport_failure_share=_share(sum(causes[c]for c in TRANSPORT),eligible),

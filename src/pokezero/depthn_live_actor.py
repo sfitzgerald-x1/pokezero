@@ -534,6 +534,8 @@ def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha
                 row['attempted_action_index'] = row['played_action_index']
                 row['played_action_index'] = decision.action_index
                 if client is not None:
+                    if isinstance(row.get('timer'), dict) and row['cause'] is not None:
+                        row.setdefault('pre_reselection_cause', row['cause'])
                     row.update(source='greedy_fallback', cause=TRAPPED_SWITCH, search_differs=None)
                 return replace(decision, metadata={**dict(decision.metadata), 'depthn_live': dict(
                     arm=arm, source=row['source'], cause=row['cause'],
