@@ -155,7 +155,7 @@ class ProtocolConstructor:
                 # The normal sampler uses the same bound source, default K1 prior and format as this owning encoder.
                 # Keep its snapshot independent of later decisions and safe to pass to a helper sampling this root.
                 law_state=None
-                if (getattr(self.catalog.masks,'set_posterior_law',None) is not None and adapter.law_prior is None
+                if (getattr(getattr(self.catalog,'masks',None),'set_posterior_law',None) is not None and adapter.law_prior is None
                         and public.context.format_id=='gen3randombattle'):
                     law_state=json.dumps(adapter.last_law_state,separators=(',',':'),allow_nan=False).encode()
                 return PreparedRoot(public,detached,lines,legal,self.count,self.seed,joint_plan,law_state)

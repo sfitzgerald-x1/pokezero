@@ -37,7 +37,10 @@ jobs:
               tests.test_serving_gc
               tests.test_set_posterior_law_b2
               tests.test_set_posterior_law_fold
-              tests.test_v5_calc_jax_rows
+              tests.test_v5_calc_jax_rows.SingleRowTests.test_the_corpus_carries_the_trigger
+              tests.test_v5_calc_jax_rows.SingleRowTests.test_a_single_row_is_computed_in_a_padded_batch
+              tests.test_v5_calc_jax_rows.SingleRowTests.test_batches_of_at_least_the_floor_trace_unchanged
+              tests.test_v5_calc_jax_rows.SingleRowTests.test_padded_rows_are_the_unpadded_rows
               tests.test_v5_live_law
               tests.test_v5_live_request_scope
               tests.test_v5_search_serving
@@ -78,5 +81,12 @@ jobs:
       # V5 archive serving, set-posterior law worlds, owning move history and
       # serving heap hygiene. DepthN and GPU component modules run in their own
       # nightly suites.
+      # One process per selector: several modules pin JAX configuration for their fixtures.
+      # The GPU-only single-row calculator check runs with the GPU smoke, not here.
       - name: Run search serving coverage without skips
-        run: python -m scripts.run_ci_unittest ${{ matrix.tests }}
+        run: |
+          status=0
+          for selector in ${{ matrix.tests }}; do
+            python -m scripts.run_ci_unittest "$selector" || status=1
+          done
+          exit "$status"
