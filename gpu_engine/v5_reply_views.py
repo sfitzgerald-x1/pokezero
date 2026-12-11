@@ -170,6 +170,37 @@ def decode_choice(choice, observation):
     return action
 
 
+def human_encoding_lines(lines):
+    """Project archive-only metadata out of a human encoding prefix.
+
+    Keep the raw replay for facts, requests, decision boundaries and labels.
+    This projection is deliberately not part of the shared/FP encoder or the
+    public evidence parser. Unknown shapes remain visible and fail closed.
+    """
+    result = []
+    started = False
+    for line in lines:
+        parts = line.split('|')
+        kind = parts[1] if len(parts) > 1 else ''
+        if kind in ('start', 'switch', 'drag', 'move', 'turn'):
+            started = True
+        # Ladder labels and generator seeds are pre-battle metadata, not
+        # observed battle evidence. Only the scalar archive forms are removed.
+        if not started and kind == 'rated' and len(parts) in (2, 3):
+            if not any(tag in line for tag in ('[from]', '[of]')):
+                continue
+        if not started and kind == 'seed' and len(parts) == 3:
+            seed = parts[2].split(',')
+            if len(seed) == 4 and all(x.isascii() and x.isdecimal() for x in seed):
+                continue
+        # An empty name records a player leaving, including during a battle.
+        # Named joins remain unchanged; so do malformed seats/extra fields.
+        if kind == 'player' and len(parts) == 4 and parts[2] in ('p1', 'p2') and parts[3] == '':
+            continue
+        result.append(line)
+    return result
+
+
 def human_rows(tables, factory, row, *, imputations=1):
     """Keep the legacy imputation/label conventions; rebuild all v5 inputs."""
     lines = [x for x in row['log'].split('\n') if x.startswith('|') and not x.startswith('|request|')]
@@ -188,7 +219,7 @@ def human_rows(tables, factory, row, *, imputations=1):
                     continue
                 prefix = human.seat_lines(lines[:end], seat)
                 request = human.request(tables, team, prefix, seat, kind, struggle=label == 'move struggle')
-                obs = session.encode(lines[:end], request)
+                obs = session.encode(human_encoding_lines(lines[:end]), request)
                 choice = human.choice(request, label) if censor == 'none' and label else None
                 action = decode_choice(choice, obs)
                 if censor == 'none' and action is None:

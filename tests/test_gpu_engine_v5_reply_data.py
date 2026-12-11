@@ -202,6 +202,57 @@ class PackedStoreTests(unittest.TestCase):
             store.narrow('v5_calc.mine',np.array([.12345678],np.float32))
 
 
+class HumanMetadataTests(unittest.TestCase):
+    def test_archive_metadata_projection_preserves_battle_evidence(self):
+        kept = ['|player|p1|Alice||1200', '|player|p2|Bob||', '|start',
+                '|switch|p1a: Lead|Pikachu|100/100', '|turn|1',
+                '|player|p1|Alice||', '|-item|p1a: Lead|Leftovers',
+                '|move|p1a: Lead|Thunderbolt|p2a: Lead']
+        raw = ['|rated', '|rated|', '|rated|Smogon University',
+               '|seed|12345,23456,34567,45678'] + kept[:6] + ['|player|p1|'] + kept[6:]
+        self.assertEqual(views.human_encoding_lines(raw), kept)
+        # Projection must not rewrite or mutate the replay supplied by callers.
+        self.assertIn('|player|p1|', raw)
+        self.assertIn('|seed|12345,23456,34567,45678', raw)
+        for n in range(len(raw) + 1):
+            prefix = views.human_encoding_lines(raw[:n])
+            self.assertEqual(prefix, views.human_encoding_lines(raw)[:len(prefix)])
+
+    def test_unknown_metadata_shapes_remain_fail_closed(self):
+        raw = ['|rated|label|extra', '|rated|[from] ability: Pressure',
+               '|seed|1,2,3', '|seed|1,2,3,-4', '|seed|1,2,3,４',
+               '|seed|1,2,3,4|extra', '|player|p3|', '|player|p1||',
+               '|player|p1|[of] p2a: Lead', '|start', '|rated|late label',
+               '|seed|1,2,3,4', '|-damage|p1a: Lead|90/100']
+        self.assertEqual(views.human_encoding_lines(raw), raw)
+
+    def test_human_reconstruction_keeps_raw_metadata_until_encoding(self):
+        raw = ['|player|p1|Alice||', '|rated|Smogon University',
+               '|seed|1,2,3,4', '|start', '|turn|1', '|player|p2|']
+        row = dict(log='\n'.join(raw), id='fixture', index=0, vintage='strict')
+        observation = dict(legal_action_mask=np.ones(9, bool))
+        from unittest.mock import Mock
+        session = Mock(); session.encode.return_value = observation
+        factory = Mock(); factory.session.return_value = session
+        facts = {'p1': [], 'p2': []}
+        request = {'side': {'id': 'p1'}}
+        point = (len(raw), 'p1', 'move', 'move thunderbolt', False, 'none', 1)
+        with patch.object(views.human, 'facts', return_value=(facts, {})) as get_facts, \
+                patch.object(views.human, 'decisions', return_value=[point]) as decisions, \
+                patch.object(views.human, 'draw_team', return_value=[]), \
+                patch.object(views.human, 'seat_lines', side_effect=lambda lines, seat: lines), \
+                patch.object(views.human, 'request', return_value=request) as get_request, \
+                patch.object(views.human, 'choice', return_value='move 1'):
+            rows = views.human_rows(None, factory, row)
+        get_facts.assert_called_once_with(raw)
+        decisions.assert_called_once_with(raw)
+        self.assertEqual(get_request.call_args.args[2], raw)
+        session.encode.assert_called_once_with(views.human_encoding_lines(raw), request)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['label'], 0)
+        self.assertEqual(rows[0]['censor'], 0)
+
+
 class LawViewTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
