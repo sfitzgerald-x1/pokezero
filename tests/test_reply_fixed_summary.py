@@ -116,9 +116,15 @@ class SummaryTests(unittest.TestCase):
         lines, dex = self.public_fixture()
         lines = [l.replace('|Tackle|', '|Struggle|') for l in lines]
         x = summary.public_features(lines, dex)
-        self.assertEqual(x[(4, 0)][1], 0)
-        self.assertEqual(x[(4, 0)][3], 0)
-        self.assertEqual(x[(4, 0)][5], 0)
+        np.testing.assert_array_equal(x[(4, 0)], np.zeros(6))
+
+    def test_each_public_turn_start_lock_resets_repetition(self):
+        for lock in ('|-start|p1a: C|Encore', '|-mustrecharge|p1a: C', '|-item|p1a: C|Choice Band'):
+            lines, dex = self.public_fixture(); at = lines.index('|turn|3'); lines.insert(at, lock)
+            x = summary.public_features(lines, dex)
+            self.assertEqual(x[(4, 0)][4], 0, lock)
+            self.assertEqual(x[(4, 0)][5], 0, lock)
+            self.assertEqual(x[(4, 0)][1], 1/64, lock)
 
     def test_validation_boundary_resume_has_no_skipped_phase(self):
         for paused in (3, 8):
