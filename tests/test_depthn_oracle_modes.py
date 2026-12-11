@@ -245,6 +245,24 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(self.client(reply_scope='tree').mode(), dict(search_depth=2, reply_model='FP', reply_scope='tree'))
         self.assertEqual(self.client().mode(), dict(search_depth=2, reply_model='FP'))
 
+    def test_distribution_only_capture_and_client_round_trip(self):
+        fp = packet('p2')
+        history = ['|request|' + json.dumps(fp)]
+        value = oracle.capture('P', history, 'p2', 'unused current choice', distribution=[(0, 3), (4, 1)])
+        self.assertEqual(set(value), {'mode', 'distribution'})
+        self.assertEqual([row['action']['kind'] for row in value['distribution']], ['move', 'switch'])
+        client = self.client(oracle_mode='P')
+        answering = Answering(client)
+        response = self.ask(client, value)
+        self.assertFalse(response['client_refused'], response)
+        self.assertEqual(answering.seen[0]['oracle'], value)
+        self.assertEqual(response['oracle'], value)
+        with self.assertRaises(ValueError):rules.validate(dict(value, action=REST), 'p1')
+        passing = dict(mode='P', distribution=[dict(action=dict(kind='pass'), p=1)])
+        rules.validate(passing, 'p1')
+        bad = dict(mode='P', distribution=passing['distribution'] + [dict(action=REST, p=1)])
+        with self.assertRaises(ValueError):rules.validate(bad, 'p1')
+
     def test_x_sends_its_lambda_and_the_scope(self):
         client = self.client(rung='DN2W16', search_depth=3, reply_model='H', oracle_mode='X', oracle_lambda=.25, reply_scope='tree')
         answering = Answering(client)

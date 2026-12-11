@@ -242,7 +242,7 @@ class BarrierTests(unittest.IsolatedAsyncioTestCase):
             for arm, mode in oracle.ARM_MODES.items():
                 with self.subTest(arm=arm, owner=owner):
                     order, requests, rows = await self.play(arm, owner=owner)
-                    if mode == "D":   # capture refuses D until the bridge builds FP's K-resample distribution: no search
+                    if mode in ("D", "P"):   # neither distribution mode searches without an independent distribution source
                         self.assertEqual((order, requests, len(rows)), (["fp", "owner", "submit"], [], 1))
                         self.assertEqual(rows[0]["oracle_capture_failure"], "oracle_capture_failed")
                         self.assertNotIn("oracle", rows[0])

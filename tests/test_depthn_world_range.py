@@ -133,7 +133,10 @@ class WorldRanges(unittest.TestCase):
         request = dict(schema=pc.SCHEMA, request_id='r', battle_id='range-test', owner='p1', stream_id=5,
             decision_index=7, generation=1, prefix_sha256=hashlib.sha256(''.join(x+'\n' for x in lines).encode()).hexdigest(),
             lines=lines, own_request_line=lines[-1])
-        if oracle is not None:request['oracle'] = oracle
+        if oracle is not None:
+            request['oracle'] = oracle
+            with self.assertRaisesRegex(ValueError, 'MALFORMED_SEARCH_REQUEST'):con.prepare_root(request)
+            con.allow_oracle = True
         from gpu_engine import phase_d_oracle
         with self.patches(), patch.object(phase_d_oracle, 'draw_condition', side_effect=AssertionError('unexpected condition')), \
                 patch.object(phase_d_oracle, 'true_start', side_effect=AssertionError('unexpected true team')), patch.object(pc, 'JaxRecordedAdapter', return_value=Adapter()), \
@@ -142,7 +145,10 @@ class WorldRanges(unittest.TestCase):
                 patch.object(pc.worlds, 'from_b2', return_value=prepared.root), \
                 patch.object(pw, '_carried_root', return_value=prepared.root) as carry:
             got = con.prepare_root(request)
-            con.sample_range(got, 0, 8);con.sample_range(got, 8, 16)
+            self.assertIsNone(got.condition);self.assertIsNone(got.truth)
+            actual = pw.assemble((con.sample_range(got, 0, 8),con.sample_range(got, 8, 16)),count=16)
+            expected = pw.assemble((con.sample_range(prepared, 0, 16),),count=16)
+            self.assertEqual(self.signature(actual),self.signature(expected))
             self.assertEqual(events, ['reset', 'feed', 'encode']);capture.assert_called_once();carry.assert_called_once()
             with self.assertRaisesRegex(ValueError, 'SEARCH_REQUEST_ALREADY_ATTEMPTED'):con.prepare_root(request)
 
