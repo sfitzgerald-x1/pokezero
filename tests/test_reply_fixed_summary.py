@@ -1,4 +1,5 @@
 import unittest
+import importlib.util
 import numpy as np
 
 from gpu_engine import reply_fixed_summary as summary
@@ -72,6 +73,7 @@ class SummaryTests(unittest.TestCase):
         other = np.array([[1, 0], [1, 0], [1, 0], [0, 0]])
         np.testing.assert_array_equal(summary.adverse_matchup(own, other, chart), [True, False, False, False])
 
+    @unittest.skipUnless(importlib.util.find_spec('torch'), 'optional torch runtime')
     def test_initial_adapter_is_zero_and_trainable(self):
         import torch
         from types import SimpleNamespace
@@ -86,8 +88,8 @@ class SummaryTests(unittest.TestCase):
         model = make(Base(), True)
         values = torch.randn(5, len(summary.FEATURES))
         all_tokens, action_tokens = model.history(values)
-        self.assertEqual(float(all_tokens.abs().max()), 0)
-        self.assertEqual(float(action_tokens.abs().max()), 0)
+        self.assertEqual(float(all_tokens.detach().abs().max()), 0)
+        self.assertEqual(float(action_tokens.detach().abs().max()), 0)
         (all_tokens.sum() + action_tokens.sum()).backward()
         self.assertGreater(float(model.history.to_all.weight.grad.abs().sum()), 0)
         self.assertTrue(all(p.requires_grad for p in model.history.parameters()))
