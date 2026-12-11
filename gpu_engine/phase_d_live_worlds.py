@@ -29,6 +29,7 @@ from . import device_public_worlds as original, device_public_world_state as mat
 from . import engine_device_trackers as trackers, engine_device_public_hooks as hooks
 from . import engine_device_public_port as port, engine_device_damage_history as damage
 from .state import empty_state, LEECH_SEED, ROOTED, DESTINY_BOND, ATTRACT
+from .absorption import FLASH_FIRE
 
 SCHEMA = 'pokezero.phase-d.live-public-worlds.v1'
 STATUS = (0, 5, 1, 2, 6, 3, 4)
@@ -452,7 +453,7 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
     # partial trap's drawn count and trapper (partiallytrapped: Showdown never shows its duration, to us either) come only
     # from the protocol world (map_spec held_volatiles, _write_held_counts, _write_encores, _write_wraps), so they are
     # admitted only on that route (protocol_facts); elsewhere they still refuse.
-    allowed = {'', 'leechseed', 'ingrain', 'trapped', 'destinybond', 'attract'}
+    allowed = {'', 'leechseed', 'ingrain', 'trapped', 'destinybond', 'attract', 'flashfire'}
     if bool(own['transformed']):allowed |= {'transform','transformed'}
     if protocol_facts is not None:allowed |= {'perish1', 'perish2', 'perish3', 'yawn', 'encore', 'partiallytrapped'}   # encore, partiallytrapped: a drawn count
     if fresh.get('p'+str(owner+1))==own_species:
@@ -473,7 +474,7 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
     own['ability'][own_slot] = running[0,owner,pub_slot] or own['ability'][own_slot]
     # Attract's source is the opposing active in singles. Keep the public bit
     # even at its source-faint replacement boundary; departure clears it.
-    for name, bit in (('leechseed',LEECH_SEED),('ingrain',ROOTED),('destinybond',DESTINY_BOND),('attract',ATTRACT)):
+    for name, bit in (('leechseed',LEECH_SEED),('ingrain',ROOTED),('destinybond',DESTINY_BOND),('attract',ATTRACT),('flashfire',FLASH_FIRE)):
         if name in own_vols:own['volatile'][own_slot] |= bit
     # Trap link names the current opposing active in the sampled physical map;
     # the existing materializer rebases this link using the retained public fact
