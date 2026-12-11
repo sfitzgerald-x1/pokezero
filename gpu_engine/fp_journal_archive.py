@@ -95,7 +95,6 @@ def split_for_game(battle_seed: int, fp_seed: int, *, battle_base: int,
 
 def load_manifest(path: str | Path, *, split: str | None = None) -> Iterator[dict]:
     """Validate split assignments globally before yielding any requested rows."""
-    rows = []
     by_battle, by_fp = {}, {}
     with Path(path).open() as stream:
         for line_number, line in enumerate(stream, 1):
@@ -115,10 +114,15 @@ def load_manifest(path: str | Path, *, split: str | None = None) -> Iterator[dic
                     if seed in seen and seen[seed] != assigned:
                         raise ArchiveError(f"seed crosses splits: {field}")
                     seen[seed] = assigned
-            rows.append(row)
-    for row in rows:
-        if split is None or row["split"] == split:
-            yield row
+        # Keep only seed assignments in memory. Game configuration and provenance
+        # can be much larger than the seed inventory in a multi-run manifest.
+        stream.seek(0)
+        for line in stream:
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            if split is None or row["split"] == split:
+                yield row
 
 
 def load_own_actions(row: dict, *, verify: bool = True) -> list[dict]:
