@@ -107,6 +107,44 @@ class DataTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(logits.grad).all())
 
 
+class PackedStoreTests(unittest.TestCase):
+    def test_sparse_calculator_store_reconstructs_exact_inputs(self):
+        from gpu_engine import v5_reply_store as store
+        from gpu_engine.v5_reply_data import save_shard
+        from gpu_engine.v5_reply_train import tensor_batch
+        from pokezero import v5_calc_model as calc
+        import torch
+        data = dict(label=np.array([0, 1]), categorical_ids=np.zeros((2,29,41),np.int64),
+                    numeric_features=np.zeros((2,29,132),np.float32),
+                    token_type_ids=np.zeros((2,29),np.int64), attention_mask=np.ones((2,29),bool))
+        for key, shape in {'mine':(2,6,4,6,44), 'theirs':(2,6,10,6,48),
+                           'move_desc':(2,12,10,7)}.items():
+            data[calc.STORE_PREFIX+key] = np.zeros(shape,np.float32)
+        data[calc.STORE_PREFIX+'mine'][0,0,0,3,0] = .5
+        data[calc.STORE_PREFIX+'theirs'][1,2,1,0,0] = -.25
+        data[calc.STORE_PREFIX+'move_desc'][1,8,1,0] = .75
+        data[calc.STORE_PREFIX+'cell_mine'] = np.zeros((2,6,4,6),bool)
+        data[calc.STORE_PREFIX+'cell_theirs'] = np.zeros((2,6,10,6),bool)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); records=[]
+            for i in range(2):
+                records.append(save_shard(root/f'{i}.npz',{k:v[i:i+1] for k,v in data.items()},
+                    split='train',groups=[f'g{i}'],binding={'same':True}))
+            packed=store.materialize_split(records,root/'store')
+            self.assertTrue(packed.blobs)
+            selected=np.array([1,0,1])
+            actual=store.batch(packed,selected)
+            for key,value in data.items():
+                if key.startswith(calc.STORE_PREFIX):
+                    np.testing.assert_array_equal(actual[key].astype(value.dtype),value[selected])
+            dense_tensor=tensor_batch(data,selected,'cpu'); packed_tensor=tensor_batch(packed,selected,'cpu')
+            self.assertEqual(set(dense_tensor),set(packed_tensor))
+            for key in dense_tensor:
+                self.assertTrue(torch.equal(dense_tensor[key],packed_tensor[key]),key)
+        with self.assertRaisesRegex(ValueError,'exactly representable'):
+            store.narrow('v5_calc.mine',np.array([.12345678],np.float32))
+
+
 class LawViewTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

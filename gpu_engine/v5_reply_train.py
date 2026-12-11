@@ -39,15 +39,25 @@ def tensor_batch(data, indices, device):
         dtype = torch.float32 if key == 'numeric_features' else torch.bool if key == 'attention_mask' else torch.long
         result[key] = torch.as_tensor(value[:, None], device=device, dtype=dtype)
     result['history_mask'] = torch.ones((len(indices), 1), device=device, dtype=torch.bool)
-    for key in data:
-        if key.startswith('v5_calc.'):
-            value = data[key][indices]
-            dtype = torch.float32 if value.dtype.kind == 'f' else torch.bool if value.dtype.kind == 'b' else torch.long
-            result[key] = torch.as_tensor(value, device=device, dtype=dtype)
+    from .v5_reply_store import batch as calculator_batch
+    for key, value in calculator_batch(data, indices).items():
+        dtype = torch.float32 if value.dtype.kind == 'f' else torch.bool if value.dtype.kind == 'b' else torch.long
+        result[key] = torch.as_tensor(value, device=device, dtype=dtype)
     return result
 
 
-def evaluate(model, data, device, batch_size):
+def domain_mask(data, domain):
+    foulplay = data['opponent_type'] == 5
+    if domain == 'foulplay':
+        return foulplay
+    if domain == 'human':
+        return ~foulplay
+    if domain != 'unified':
+        raise ValueError('unknown reply domain')
+    return np.ones(len(foulplay), bool)
+
+
+def evaluate(model, data, device, batch_size, domain='unified'):
     import torch
     model.eval()
     logits = []
@@ -57,7 +67,7 @@ def evaluate(model, data, device, batch_size):
             types = torch.as_tensor(data['opponent_type'][indices], device=device, dtype=torch.long)
             logits.append(model(tensor_batch(data, indices, device), types).float().cpu().numpy())
     logits = np.concatenate(logits)
-    valid = metric.decision_mask(data)
+    valid = metric.decision_mask(data) & domain_mask(data, domain)
     probabilities = metric.probabilities(logits[valid], data['legal_action_mask'][valid])
     labels = data['label'][valid]
     domains = data['opponent_type'][valid] == 5
@@ -97,7 +107,10 @@ def train(args):
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     data = sets['train']
     admitted, partial = fit_mask(data)
-    eligible = np.flatnonzero(admitted)
+    domain = getattr(args, 'domain', 'unified')
+    eligible = np.flatnonzero(admitted & domain_mask(data, domain))
+    if not (metric.decision_mask(sets['validation']) & domain_mask(sets['validation'], domain)).any():
+        raise ValueError('empty admitted validation domain')
     if not len(eligible):
         raise ValueError('empty admitted training data')
     per_epoch = math.ceil(len(eligible) / args.batch_size)
@@ -105,7 +118,7 @@ def train(args):
     signature = dict(manifest_sha256=digest, binding=binding, checkpoint_sha256=args.checkpoint_sha256,
                      seed=args.seed, epochs=args.epochs, batch_size=args.batch_size, lr=args.lr,
                      type_lr=args.type_lr, type_dropout=args.type_dropout, layers=base.config.layers,
-                     expert_width=base.config.expert_width)
+                     expert_width=base.config.expert_width, domain=domain)
     step, best = 0, float('inf')
     if args.resume:
         previous = torch.load(out / 'resume.pt', map_location='cpu', weights_only=False)
@@ -160,7 +173,7 @@ def train(args):
                 norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1., error_if_nonfinite=True)
                 optimizer.step(); step = index + 1
                 if step % args.validate_every == 0 or step == total_steps:
-                    score, predictions = evaluate(model, sets['validation'], args.device, args.batch_size)
+                    score, predictions = evaluate(model, sets['validation'], args.device, args.batch_size, domain=domain)
                     if score < best:
                         best = score
                         atomic_save(out / 'best.pt', dict(model=model.state_dict(), step=step, score=score, signature=signature))
@@ -187,6 +200,7 @@ def main():
         p.add_argument('--' + name, required=True)
     p.add_argument('--store', help='CPU-materialized mmap store; required for accelerator training')
     p.add_argument('--device', default='cuda:0')
+    p.add_argument('--domain', choices=('human', 'foulplay', 'unified'), default='unified')
     p.add_argument('--epochs', type=int, default=8)
     p.add_argument('--batch-size', type=int, default=512)
     p.add_argument('--lr', type=float, default=6e-5)

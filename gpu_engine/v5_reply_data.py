@@ -75,7 +75,7 @@ def save_shard(path, data, *, split, groups, binding):
         raise FileExistsError(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open('xb') as f:
-        np.savez(f, **data, group=np.asarray(groups, dtype='U'))
+        np.savez_compressed(f, **data, group=np.asarray(groups, dtype='U'))
     return dict(schema=SCHEMA, path=str(path.resolve()), sha256=file_digest(path),
                 split=split, rows=len(groups), binding=binding)
 
@@ -119,37 +119,22 @@ def load_manifest(path, *, splits=('train', 'validation'), materialize=None):
                 raise ValueError('reply shard columns differ')
             output[split] = {k: np.concatenate([shard[k] for shard in shards]) for k in keys}
         else:
-            directory = target / split; directory.mkdir()
-            total = sum(record['rows'] for record in shards)
-            with np.load(shards[0]['path'], allow_pickle=False) as first:
-                # Groups are already audited; variable-length strings need not
-                # occupy the learner store or truncate another shard's names.
-                keys = set(first.files) - {'group'}
-                arrays = {k: np.lib.format.open_memmap(directory / (k + '.npy'), mode='w+',
-                    dtype=first[k].dtype, shape=(total,) + first[k].shape[1:]) for k in keys}
-            offset = 0
-            for record in shards:
-                with np.load(record['path'], allow_pickle=False) as shard:
-                    if set(shard.files) - {'group'} != keys:
-                        raise ValueError('reply shard columns differ')
-                    for key in keys:
-                        value = shard[key]
-                        if value.dtype != arrays[key].dtype or value.shape[1:] != arrays[key].shape[1:]:
-                            raise ValueError('reply shard column layout differs')
-                        arrays[key][offset:offset+record['rows']] = value
-                offset += record['rows']
-            for value in arrays.values():
-                value.flush()
-            output[split] = arrays
+            from .v5_reply_store import materialize_split
+            output[split] = materialize_split(shards, target / split)
     binding = json.loads(next(iter(bindings)))
     if target is not None:
         record = dict(schema=SCHEMA, binding=binding,
-            manifest_sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest(), splits={})
+            manifest_sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest(), splits={}, blobs={})
         for split, arrays in output.items():
             record['splits'][split] = {key: dict(shape=list(value.shape), dtype=str(value.dtype),
                 bytes=(target / split / (key + '.npy')).stat().st_size,
                 mtime_ns=(target / split / (key + '.npy')).stat().st_mtime_ns,
                 sha256=file_digest(target / split / (key + '.npy'))) for key, value in arrays.items()}
+            record['blobs'][split] = {key: dict(shape=list(value.shape), dtype=str(value.dtype),
+                bytes=(target / split / 'blobs' / (key + '.npy')).stat().st_size,
+                mtime_ns=(target / split / 'blobs' / (key + '.npy')).stat().st_mtime_ns,
+                sha256=file_digest(target / split / 'blobs' / (key + '.npy')))
+                for key, value in getattr(arrays, 'blobs', {}).items()}
         (target / 'store.json').write_text(json.dumps(record, sort_keys=True, indent=2))
     return output, binding
 
@@ -170,6 +155,17 @@ def load_store(directory, *, manifest_sha256):
                     or path.stat().st_size != layout['bytes'] or path.stat().st_mtime_ns != layout['mtime_ns']):
                 raise ValueError('prepared store layout differs')
             sets[split][key] = value
+        blobs = {}
+        for key, layout in record.get('blobs', {}).get(split, {}).items():
+            path = directory / split / 'blobs' / (key + '.npy')
+            value = np.load(path, mmap_mode='r', allow_pickle=False)
+            if (list(value.shape) != layout['shape'] or str(value.dtype) != layout['dtype']
+                    or path.stat().st_size != layout['bytes'] or path.stat().st_mtime_ns != layout['mtime_ns']):
+                raise ValueError('prepared calculator blob layout differs')
+            blobs[key] = value
+        if blobs:
+            from .v5_reply_store import PackedColumns
+            sets[split] = PackedColumns(sets[split], blobs)
     return sets, record['binding']
 
 
