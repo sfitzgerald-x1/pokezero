@@ -201,8 +201,22 @@ def human_encoding_lines(lines):
     return result
 
 
-def human_rows(tables, factory, row, *, imputations=1):
-    """Keep the legacy imputation/label conventions; rebuild all v5 inputs."""
+HUMAN_ADMISSION_POLICY = 'skip-unmatched-own-team-seat-imputation-v1'
+
+
+def human_rows(tables, factory, row, *, imputations=1, admission=None):
+    """Keep legacy seat/imputation skips; all other failures reject the replay.
+
+    Each retained seat uses only its own sampled request and the public prefix.
+    An unsupported peer's private sample is never an input to its session.
+    Optional admission counters include attempts that precede a later failure.
+    """
+    if admission is None:
+        admission = {}
+
+    def count(reason, seat):
+        for key in (reason, f'{reason}:{seat}'):
+            admission[key] = admission.get(key, 0) + 1
     lines = [x for x in row['log'].split('\n') if x.startswith('|') and not x.startswith('|request|')]
     facts, lead = human.facts(lines)
     points = human.decisions(lines)
@@ -210,9 +224,12 @@ def human_rows(tables, factory, row, *, imputations=1):
     for imputation in range(imputations):
         for seat in ('p1', 'p2'):
             seed = int(hashlib.sha256(f'{row["id"]}:{seat}:{imputation}'.encode()).hexdigest()[:16], 16)
+            count('seat_imputation_attempted', seat)
             team = human.draw_team(tables, facts[seat], lead.get(seat), random.Random(seed))
             if team is None:
-                raise ValueError('imputed seat has no supported team')
+                count('seat_team_unmatched', seat)
+                continue
+            count('seat_team_supported', seat)
             session = factory.session(seat, f'{row["id"]}:{seat}:{imputation}')
             for end, owner, kind, label, locked, censor, turn in points:
                 if owner != seat:

@@ -12,6 +12,90 @@ from gpu_engine import v5_reply_data as data, v5_reply_metrics as metrics, v5_re
 
 
 class DataTests(unittest.TestCase):
+    def human_seat_fixture(self, unsupported=(), fail_seat=None, fail_imputation=None, fail_request=False):
+        from contextlib import ExitStack
+        row = dict(id='fixture', index=12, vintage=views.human.VINTAGES[0],
+                   log='|start\n|turn|1\n|move|p1a: A|Tackle|p2a: B')
+        calls = dict(sessions=[], requests=[], encoded=[])
+        points = [(2, seat, 'move', 'move tackle', False, 'none', 1) for seat in ('p1', 'p2')]
+        class Factory:
+            def session(self, seat, key):
+                calls['sessions'].append((seat, key))
+                def encode(prefix, request):
+                    calls['encoded'].append((seat, key, tuple(prefix), dict(request)))
+                    if seat == fail_seat and int(key.rsplit(':', 1)[1]) == fail_imputation:
+                        raise ValueError('unchanged encoding guard')
+                    return dict(legal_action_mask=np.ones(9, bool), switch_targets=np.arange(1, 6),
+                                observation=np.array([int(seat[1]), len(prefix)], dtype=np.int32))
+                return SimpleNamespace(encode=encode)
+        def request(tables, team, prefix, seat, kind, **kwargs):
+            calls['requests'].append(seat)
+            if fail_request and seat == fail_seat:
+                raise ValueError('unchanged request guard')
+            return {'seat': seat, 'private_team': team}
+        stack = ExitStack()
+        stack.enter_context(patch.object(views.human, 'facts', return_value=({'p1': 'p1', 'p2': 'p2'}, {})))
+        stack.enter_context(patch.object(views.human, 'decisions', return_value=points))
+        stack.enter_context(patch.object(views.human, 'draw_team',
+            side_effect=lambda tables, facts, lead, rng: None if facts in unsupported else facts + '-private'))
+        stack.enter_context(patch.object(views.human, 'seat_lines', side_effect=lambda lines, seat: lines))
+        stack.enter_context(patch.object(views.human, 'request', side_effect=request))
+        stack.enter_context(patch.object(views.human, 'choice', return_value='move 1'))
+        return stack, row, Factory(), calls
+
+    def test_human_unsupported_seat_matches_legacy_skip_and_kept_inputs(self):
+        stack, row, factory, all_calls = self.human_seat_fixture()
+        with stack:
+            full = views.human_rows(None, factory, row, imputations=2)
+        stack, row, factory, calls = self.human_seat_fixture(unsupported=('p2',))
+        admission = {}
+        with stack:
+            kept = views.human_rows(None, factory, row, imputations=2, admission=admission)
+        expected = [record for record in full if record['seat'] == 0]
+        self.assertEqual(len(kept), 2)
+        for actual, original in zip(kept, expected):
+            self.assertEqual(actual.keys(), original.keys())
+            for key in actual:
+                if key == 'obs':
+                    for column in actual[key]:
+                        np.testing.assert_array_equal(actual[key][column], original[key][column])
+                else:
+                    self.assertEqual(actual[key], original[key])
+        self.assertEqual(calls['requests'], ['p1', 'p1'])
+        self.assertTrue(all(seat == 'p1' for seat, _ in calls['sessions']))
+        self.assertEqual(calls['encoded'], [record for record in all_calls['encoded'] if record[0] == 'p1'])
+        self.assertEqual(admission['seat_team_unmatched'], 2)
+        self.assertEqual(admission['seat_team_unmatched:p2'], 2)
+        self.assertEqual(admission['seat_team_supported'], 2)
+        self.assertEqual(admission['seat_imputation_attempted'], 4)
+
+    def test_human_both_unsupported_has_no_requests_or_sessions(self):
+        stack, row, factory, calls = self.human_seat_fixture(unsupported=('p1', 'p2'))
+        admission = {}
+        with stack:
+            self.assertEqual(views.human_rows(None, factory, row, imputations=3, admission=admission), [])
+        self.assertEqual(calls, dict(sessions=[], requests=[], encoded=[]))
+        self.assertEqual(admission['seat_team_unmatched'], 6)
+
+    def test_other_human_failures_reject_whole_replay_even_after_good_imputation(self):
+        for fail_request in (False, True):
+            stack, row, factory, calls = self.human_seat_fixture(unsupported=('p2',),
+                fail_seat='p1', fail_imputation=1, fail_request=fail_request)
+            with stack, self.assertRaisesRegex(ValueError, 'unchanged .* guard'):
+                views.human_rows(None, factory, row, imputations=2)
+            if not fail_request:
+                self.assertEqual(len(calls['encoded']), 2)  # first success was not returned
+
+    def test_human_admission_policy_is_in_resume_identity_not_fp_binding(self):
+        from gpu_engine.v5_human_reply_data import input_identity
+        args = SimpleNamespace(shard=0, shards=2, imputations=4)
+        binding = dict(schema='fixture')
+        identity = input_identity(args, 'a'*64, binding)
+        self.assertEqual(identity['human_admission_policy'], views.HUMAN_ADMISSION_POLICY)
+        self.assertEqual(identity['binding'], binding)
+        old = {key: value for key, value in identity.items() if key != 'human_admission_policy'}
+        self.assertNotEqual(identity, old)
+
     def test_root_support_ladder(self):
         for hard, prior, expected, reason, conflict in (
                 ([1, 1, 0], [1, 0, 1], [1, 0, 0], 0, False),

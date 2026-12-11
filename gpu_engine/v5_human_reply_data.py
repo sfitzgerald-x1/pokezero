@@ -1,8 +1,9 @@
 """Rebuild human reply observations in the v5 public-peer root contract.
 
 Input JSONL rows carry explicit replay group and split, chosen before feature
-construction. A replay is written only after both seats and every imputation
-finish. Failures are recorded separately and never silently made training data.
+construction. Unsupported own-team seat/imputations follow the legacy skip;
+a replay is written only after all remaining seat/imputations finish. Every
+other failure rejects the replay and is recorded separately.
 """
 from __future__ import annotations
 
@@ -13,6 +14,12 @@ import json
 from pathlib import Path
 
 from . import g3rb_views as legacy, v5_reply_data as packing, v5_reply_model, v5_reply_views
+
+
+def input_identity(args, input_sha256, binding):
+    return dict(input_sha256=input_sha256, binding=binding, shard=args.shard,
+                shards=args.shards, imputations=args.imputations,
+                human_admission_policy=v5_reply_views.HUMAN_ADMISSION_POLICY)
 
 
 def build(args):
@@ -43,13 +50,14 @@ def build(args):
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     records, counts, groups = [], collections.Counter(), {}
     input_sha256 = packing.file_digest(args.input)
-    identity = dict(input_sha256=input_sha256, binding=binding, shard=args.shard,
-                    shards=args.shards, imputations=args.imputations)
+    identity = input_identity(args, input_sha256, binding)
     identity_path = out / 'input.json'
     if identity_path.exists():
         if json.loads(identity_path.read_text()) != identity:
             raise ValueError('resumed input/binding differs')
     else:
+        if (out / 'manifest.jsonl').exists() or any(out.glob('replay-*.npz')):
+            raise ValueError('existing replay output has no input identity')
         identity_path.write_text(json.dumps(identity, sort_keys=True))
     completed = packing.recover_manifest(out)
     if any(record['binding'] != binding for record in completed.values()):
@@ -68,11 +76,12 @@ def build(args):
             records.append(completed[name]); counts['resumed'] += 1
             counts.update(completed[name].get('census', dict(decisions=completed[name]['rows'])))
             continue
+        admission = collections.Counter()
         try:
-            rows = v5_reply_views.human_rows(tables, factory, row, imputations=args.imputations)
+            rows = v5_reply_views.human_rows(tables, factory, row, imputations=args.imputations, admission=admission)
             raw = packing.columns(rows)
             arrays = packing.select_fitting_rows(raw) if binding['fit_only'] else raw
-            census = packing.replay_census(raw, len(arrays['label']))
+            census = dict(packing.replay_census(raw, len(arrays['label'])), **admission)
             if calc_tables is not None and len(arrays['label']):
                 arrays = packing.prepare_calculator(arrays, calc_tables, chunk=args.calc_chunk)
             record = packing.save_shard(out / name, arrays, split=split,
@@ -80,8 +89,10 @@ def build(args):
                                         census=census, source_groups=[group])
         except (ValueError, KeyError, IndexError, TypeError) as error:
             counts['rejected'] += 1
+            counts.update({f'rejected:{key}': value for key, value in admission.items()})
             with (out / 'rejections.jsonl').open('a') as f:
-                f.write(json.dumps(dict(index=index, group=group, error=type(error).__name__, detail=str(error))) + '\n')
+                f.write(json.dumps(dict(index=index, group=group, error=type(error).__name__, detail=str(error),
+                    human_admission_policy=v5_reply_views.HUMAN_ADMISSION_POLICY, admission=dict(admission))) + '\n')
             if counts['rejected'] >= args.max_errors:
                 raise RuntimeError('replay failure budget exhausted; diagnose before continuing') from error
             continue
@@ -91,7 +102,7 @@ def build(args):
     if not records:
         raise ValueError('no complete replays admitted')
     (out / 'DONE.json').write_text(json.dumps(dict(counts=counts, binding=binding,
-        input_sha256=input_sha256), indent=2))
+        input_sha256=input_sha256, human_admission_policy=v5_reply_views.HUMAN_ADMISSION_POLICY), indent=2))
 
 
 def main():
