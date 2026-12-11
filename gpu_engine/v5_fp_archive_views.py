@@ -58,6 +58,20 @@ def require(condition, detail):
 
 
 def replay_bundle(env, bundle, factory):
+    """Return fitting rows only when every captured entry is explicitly eligible."""
+    return _replay_bundle(env, bundle, factory, collect_labels=True)
+
+
+def verify_replay_bundle(env, bundle, factory):
+    """Verify an entire captured game without extracting any supervision.
+
+    Excluded games may be checked for reconstruction integrity, but their
+    eligibility is never changed and this boundary returns no labels.
+    """
+    _replay_bundle(env, bundle, factory, collect_labels=False)
+
+
+def _replay_bundle(env, bundle, factory, *, collect_labels):
     from pokezero.teacher_capture import action_index_from_choice_string
     from pokezero.showdown import _legal_action_mask, showdown_choice_for_action
     row, game, config = bundle['manifest'], bundle['game'], bundle['base_config']
@@ -76,7 +90,9 @@ def replay_bundle(env, bundle, factory):
         require(type(eligible) is bool and provenance in (
             'captured_submission', 'reconstructed_public_choice', 'replay_filler'),
             'decision lacks explicit evidence eligibility/provenance')
-        require(eligible is True and provenance == 'captured_submission', 'non_captured_submission')
+        require(provenance == 'captured_submission' and
+                (eligible is True or (not collect_labels and row.get('split') == 'excluded')),
+                'non_captured_submission')
     journal = {entry['round']: entry for entry in bundle['opponent_moves']}
     require(len(journal) == len(bundle['opponent_moves']) == row['decision_count'], 'journal count differs')
     own_actions = bundle['own_actions']
@@ -116,7 +132,7 @@ def replay_bundle(env, bundle, factory):
                 require(tuple(observation['legal_action_mask']) == legal
                         and decode_choice(showdown_choice_for_action(state, action), observation) == action, 'v5 mask or route differs')
                 forced = any(request.get('forceSwitch', ()))
-                if entry['eligible']:
+                if collect_labels and entry['eligible']:
                     records.append(dict(obs=observation, label=action, forced=forced, locked=False,
                         turn=env._latest_turn, kind=KINDS.index('switch' if forced else 'move'), seat=int(foe[1])-1,
                         replay=int(row['cluster_index']), vintage=1, rating=0., imputation=0, censor=CENSORS.index('none')))

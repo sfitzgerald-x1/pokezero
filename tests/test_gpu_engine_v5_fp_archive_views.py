@@ -52,11 +52,12 @@ class ReplayTests(unittest.TestCase):
         self.observation = dict(legal_action_mask=np.ones(9, bool), switch_targets=np.arange(1, 6))
         self.factory = SimpleNamespace(session=lambda *_: SimpleNamespace(encode=lambda *_: self.observation))
 
-    def run_replay(self, bundle=None, env=None):
+    def run_replay(self, bundle=None, env=None, *, verify_only=False):
         with patch('pokezero.teacher_capture.action_index_from_choice_string', return_value=0), \
              patch('pokezero.showdown._legal_action_mask', return_value=(True,) * 9), \
              patch('pokezero.showdown.showdown_choice_for_action', return_value='move 1'):
-            return views.replay_bundle(env or Env(), bundle or self.bundle, self.factory)
+            replay = views.verify_replay_bundle if verify_only else views.replay_bundle
+            return replay(env or Env(), bundle or self.bundle, self.factory)
 
     def test_legacy_v5_builder_refuses_filler_supervision_before_replay(self):
         from gpu_engine import v5_fp_reply_data as legacy_v5
@@ -80,6 +81,37 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]['label'], 0)
         self.assertEqual(rows[0]['seat'], 1)
+
+    def test_excluded_game_verification_returns_no_labels_or_eligibility_change(self):
+        self.bundle['manifest']['split'] = 'excluded'
+        self.bundle['opponent_moves'][0]['eligible'] = False
+        original = copy.deepcopy(self.bundle)
+        self.assertIsNone(self.run_replay(verify_only=True))
+        self.assertEqual(self.bundle, original)
+        with self.assertRaisesRegex(Mismatch, 'non_captured_submission'):
+            self.run_replay()
+
+    def test_verification_does_not_reopen_unexplained_ineligibility(self):
+        self.bundle['manifest']['split'] = 'train'
+        self.bundle['opponent_moves'][0]['eligible'] = False
+        with self.assertRaisesRegex(Mismatch, 'non_captured_submission'):
+            self.run_replay(verify_only=True)
+        self.bundle['manifest']['split'] = 'excluded'
+        self.bundle['opponent_moves'][0]['label_provenance'] = 'replay_filler'
+        with self.assertRaisesRegex(Mismatch, 'non_captured_submission'):
+            self.run_replay(verify_only=True)
+
+    def test_excluded_verification_still_checks_request_and_terminal(self):
+        self.bundle['manifest']['split'] = 'excluded'
+        self.bundle['opponent_moves'][0]['eligible'] = False
+        bad = copy.deepcopy(self.bundle)
+        bad['opponent_moves'][0]['request_sha256'] = 'f' * 12
+        with self.assertRaisesRegex(Mismatch, 'exact request digest'):
+            self.run_replay(bad, verify_only=True)
+        bad = copy.deepcopy(self.bundle)
+        bad['game']['terminal_witness']['winner_player'] = 'p2'
+        with self.assertRaisesRegex(Mismatch, 'terminal winner'):
+            self.run_replay(bad, verify_only=True)
 
     def test_named_choice_is_canonicalized_after_authoritative_decode(self):
         named = copy.deepcopy(self.bundle)
