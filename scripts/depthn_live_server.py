@@ -514,6 +514,7 @@ def parser():
     p.add_argument('--reply-archive',help='br_fp: a reply model (a champion_evaluator .npz export, e.g. pi_FP-red2) whose logits on each '
         'world\'s peer view replace root_peer_logits before averaging; default off (the champion\'s own averaging)')
     p.add_argument('--reply-archive-sha256',help='sha256 of --reply-archive\'s bytes (required with it)')
+    p.add_argument('--reply-v5-label-vocabulary-sha256',help='label namespace for v5 reply archives; defaults to the V2 player namespace')
     p.add_argument('--root-operator',choices=live.ROOT_OPERATORS,default=live.ROOT_OPERATOR,help='the live root operator: '
         'ARGMAX_MEAN_COMPLETED_Q (default: averaging plays, or br_fp under --reply-archive) or NOISE_GATED_K2 (that choice only past '
         'a 2-standard-error per-world gap over the root logits\' argmax; screen-r4a variant B with --reply-archive)')
@@ -558,6 +559,30 @@ def check_reply_arguments(p,args):
 def reply_precision(args):
     """A reply model's forward precision: the evaluator's (--champion-precision or --v2-precision; bf16 by default)."""
     return evaluators.PRECISIONS[getattr(args,'champion_precision',None)or getattr(args,'v2_precision',None)or'bf16']
+
+
+def load_reply(path, archive_sha256, checkpoint_sha256, args, catalog):
+    """Dispatch a bound reply archive without changing the legacy loader."""
+    import hashlib
+    import io
+    import numpy as np
+    from gpu_engine import v5_model, v5_reply_model
+    blob=Path(path).read_bytes()
+    if hashlib.sha256(blob).hexdigest()!=archive_sha256:
+        raise ValueError('reply archive bytes differ from expected digest')
+    with np.load(io.BytesIO(blob),allow_pickle=False)as archive:
+        meta=json.loads(archive['metadata_json'].tobytes())
+    if meta.get('schema')!=v5_model.ARCHIVE_SCHEMA:
+        return evaluators.load(path,expected_archive_sha256=archive_sha256,
+            expected_checkpoint_sha256=checkpoint_sha256,precision=reply_precision(args))
+    if getattr(args,'reply_below_root',False):
+        raise ValueError('v5 replies require --reply-scope tree, not the legacy actor-bank route')
+    namespace=getattr(args,'reply_v5_label_vocabulary_sha256',None)or getattr(args,'v2_label_vocabulary_sha256',None)
+    if not namespace:raise ValueError('v5 reply label vocabulary binding required')
+    k1=evaluators.read_k1(args.v5_calc_k1,args.v5_calc_k1_sha256)if getattr(args,'v5_calc_k1',None)else None
+    return v5_reply_model.load_served(path,expected_archive_sha256=archive_sha256,
+        expected_checkpoint_sha256=checkpoint_sha256,catalog=catalog,expected_label_vocabulary_sha256=namespace,
+        set_posterior_law=getattr(args,'set_posterior_law',None),k1=k1,precision=reply_precision(args))
 
 
 def reply_view(meta):
@@ -744,17 +769,18 @@ def build(args):
     binding=cw.binding(source,metadata,catalog)
     reply_model=None;below_root=bool(getattr(args,'reply_below_root',False))
     if getattr(args,'reply_archive',None):   # br_fp: the reply model at the champion's precision, on the same executor's views
-        reply_model=evaluators.load(args.reply_archive,expected_archive_sha256=args.reply_archive_sha256,
-            expected_checkpoint_sha256=args.reply_checkpoint_sha256,precision=reply_precision(args))
+        reply_model=load_reply(args.reply_archive,args.reply_archive_sha256,args.reply_checkpoint_sha256,args,catalog)
         check_reply_view(getattr(reply_model,'meta',None),args)
-        refuse_search_serving(meta=getattr(reply_model,'meta',None),context='depthn live server reply model')
+        if getattr(reply_model,'kind',None)!='v5-reply':
+            refuse_search_serving(meta=getattr(reply_model,'meta',None),context='depthn live server reply model')
         if below_root and (reply_model.config!=evaluator.config or reply_model.precision!=evaluator.precision):
             raise ValueError('--reply-below-root requires matching champion and reply evaluator configurations and precision')
     hosted={}
     for name,path,archive_sha256,checkpoint_sha256 in(getattr(args,'reply_model',None)or[]):   # per-request modes: each hosted reply archive
-        model=evaluators.load(path,expected_archive_sha256=archive_sha256,expected_checkpoint_sha256=checkpoint_sha256,precision=reply_precision(args))
+        model=load_reply(path,archive_sha256,checkpoint_sha256,args,catalog)
         check_reply_view(getattr(model,'meta',None),args)
-        refuse_search_serving(meta=getattr(model,'meta',None),context=f'depthn live server reply model {name}')
+        if getattr(model,'kind',None)!='v5-reply':
+            refuse_search_serving(meta=getattr(model,'meta',None),context=f'depthn live server reply model {name}')
         hosted[name]=(model,dict(archive_sha256=archive_sha256,checkpoint_sha256=checkpoint_sha256,view=reply_view(getattr(model,'meta',None))))
     cache=None
     if aot_head is not None:
