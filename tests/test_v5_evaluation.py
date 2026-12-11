@@ -515,7 +515,9 @@ class PreFieldDocuments(unittest.TestCase):
         self.assertEqual(e._config(before), e._config(current))
         self.assertIsNone(e._config(before).fp_first_arm)
         e._config_keys(before);e._config_keys(current)
-        armed = self.document(fp_first_arm='R')
+        # FP-first needs the owning encoder, whose config is the raw champion's on CPU (as tests/test_v5_endpoint's fixture).
+        armed = self.document(fp_first_arm='R', encoder_kind='jax-owning', games=1000, policy_mode='raw', device='cpu',
+                              belief_set_source=True, allow_search_fallback=False, opponent_crash_retries=0)
         self.assertEqual(e._config(armed).fp_first_arm, 'R')
         for bad in ({k: v for k, v in before.items() if k != 'games'}, dict(current, unknown=1), dict(before, unknown=1)):
             with self.subTest(keys=sorted(set(bad) ^ set(current))), self.assertRaisesRegex(ValueError, 'complete explicit evaluation fields'):

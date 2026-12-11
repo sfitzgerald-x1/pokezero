@@ -221,7 +221,9 @@ def _checked_result(row,result,configs,protocol):
     duration=actual.get('duration_seconds')
     if type(duration) not in (int,float) or not math.isfinite(duration) or duration<0:raise ValueError('actual completed/refused cell duration required')
     original=next(a for a in protocol['arms'] if a['name']==row['arm']);snapshot=original['snapshot']
-    expected=json.loads(json.dumps(asdict(config),default=fp._json_default,allow_nan=False)) if not isinstance(config,SimpleNamespace) else dict(vars(config))
+    # The recipe's config as v5_foulplay._recipe records it (recipe_config: an unset fp_first_arm is left out).
+    expected=fp.recipe_config(json.loads(json.dumps(asdict(config),default=fp._json_default,allow_nan=False))
+        if not isinstance(config,SimpleNamespace) else vars(config))
     expected['foulplay_cpu_affinity']=row['fp_core']
     from .live_protocol_actor import ActorContract
     # V2 self_moves: the served archive's declaration, recorded in the recipe only when on (v5_foulplay._recipe) and bound
