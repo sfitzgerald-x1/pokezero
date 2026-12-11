@@ -120,6 +120,9 @@ class ExecutableCache:
             raise
         except Exception as error:
             self.events['read_errors'] += 1
+            if self.warm_only:
+                from gpu_engine.warm_only import refuse
+                refuse('serialized executable rejected')
             LOG.warning('AOT executable %s rejected: %s', key, error)
         else:
             self.events['hits'] += 1

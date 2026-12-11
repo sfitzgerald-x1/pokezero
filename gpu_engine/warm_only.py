@@ -3,6 +3,10 @@
 This is intentionally process-wide and irreversible. Cache loads are allowed;
 tracing/lowering is not a backend compile. The internal JAX adapter is explicitly
 version-gated: an unvalidated runtime must not silently weaken the guarantee.
+
+The fatal path only exits with status 78; it performs no I/O and leaves ordinary
+logging descriptors unchanged. The launcher must record exit status and enforce
+a startup deadline as the backstop for kernel-level stalls.
 """
 import inspect
 import os
@@ -14,13 +18,9 @@ PARAMETERS = ('backend', 'module', 'executable_devices', 'options', 'host_callba
 
 
 def refuse(reason):
-    """Exit even from a serving thread or an exception-catching request handler."""
-    try:
-        os.write(2, ('WARM_ONLY_MISS: ' + reason + '\n').encode())
-    finally:
-        # Raising an Exception is not sufficient: request handlers may catch it
-        # and keep the process (and its device allocation) alive indefinitely.
-        os._exit(EXIT_CODE)
+    """Exit without diagnostics; the caller's reason is for inspection only."""
+    # A catchable exception could leave an executor or request handler alive.
+    os._exit(EXIT_CODE)
 
 
 def _install(compiler, version):
@@ -40,7 +40,10 @@ def _install(compiler, version):
 
 
 def install():
-    """Install before model/constructor initialization; refuse unknown runtimes."""
+    """Install before initialization; unknown runtimes use the same fatal exit."""
     import jax
     from jax._src import compiler
-    _install(compiler, jax.__version__)
+    try:
+        _install(compiler, jax.__version__)
+    except (RuntimeError, TypeError, ValueError):
+        refuse('unvalidated compiler runtime')
