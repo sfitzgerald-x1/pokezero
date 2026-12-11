@@ -46,17 +46,23 @@ class PreparedRoot:
     law_state:bytes|None=None
     truth:object=None
     condition:object=None
+    experimental_public_level_worlds:bool=False
 
 
 class ProtocolConstructor:
     def __init__(self,*,catalog,source,metadata,owning_config,count,seed=20261103,
                  rung='R1',saved_root_admission=True,functions=None,seen=None,sessions=None,incremental_roots=False,eager_peer_fold=False,
-                 team_producer='shared-battle',joint_generator=False,allow_oracle=False,world_prior='archived'):
+                 team_producer='shared-battle',joint_generator=False,allow_oracle=False,world_prior='archived',
+                 experimental_public_level_worlds=False):
         if count not in (2,8,16,32,64)or type(seed)is not int or type(saved_root_admission)is not bool:
             raise ValueError('original fixed world budget, seed and saved-root mode required')
         if type(incremental_roots)is not bool or(incremental_roots and saved_root_admission):
             raise ValueError('incremental roots need per-battle sessions (saved-root admission off)')
         if type(eager_peer_fold)is not bool:raise ValueError('eager_peer_fold must be a bool')
+        from .public_opponent_levels import check_mode
+        self.experimental_public_level_worlds=check_mode(experimental_public_level_worlds)
+        if experimental_public_level_worlds and allow_oracle:
+            raise ValueError('experimental public level worlds do not support oracle requests')
         self.catalog,self.source,self.metadata=catalog,source,metadata
         self.owning_config,self.count,self.seed,self.rung=owning_config,count,seed,rung
         self.saved_root_admission=saved_root_admission
@@ -185,9 +191,10 @@ class ProtocolConstructor:
                     switches=line_facts(lines,owner).peer_switches
                     start=phase_d_oracle.true_start(public,team,switches,self.source.original,owner,lines)
                     truth=protocol.TrueRoster(start,team)
-                elif 'oracle' in request:
+                elif 'action' in request.get('oracle',{}):
                     condition=phase_d_oracle.draw_condition(request['oracle']['action'],public,lines,owner)
-                return PreparedRoot(public,detached,lines,legal,self.count,self.seed,joint_plan,law_state,truth,condition)
+                return PreparedRoot(public,detached,lines,legal,self.count,self.seed,joint_plan,law_state,truth,condition,
+                    experimental_public_level_worlds=getattr(self,'experimental_public_level_worlds',False))
 
     def sample_range(self,prepared,start,stop,*,complete=None,reuse_state_buffers=False):
         """Build [start, stop) of prepare_root's decision with global world seeds.
@@ -198,7 +205,11 @@ class ProtocolConstructor:
         """
         if type(prepared)is not PreparedRoot or (prepared.count,prepared.seed)!=(self.count,self.seed):
             raise ValueError('prepared root with the same world budget and seed required')
-        options = {}
+        from .public_opponent_levels import check_mode
+        mode=check_mode(getattr(self,'experimental_public_level_worlds',False))
+        if check_mode(prepared.experimental_public_level_worlds)!=mode:
+            raise ValueError('prepared root uses another experimental public level world mode')
+        options = dict(experimental_public_level_worlds=True) if mode else {}
         if (os.getenv('POKEZERO_SEARCH_BATCH_HOST_STATES') == '1'
                 and self.rung == 'DN2W32' and start == 0 and stop == self.count == 32):
             options['batch_host_states'] = True

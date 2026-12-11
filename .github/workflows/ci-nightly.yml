@@ -125,8 +125,10 @@ jobs:
         run: >-
           python -m scripts.run_ci_unittest
           tests.test_cluster_env
+          tests.test_warm_only
           tests.test_foulplay_bridge
           tests.test_local_showdown
+          tests.test_public_opponent_levels
           tests.test_v2_distributed
           tests.test_v2_distributed_launch
           tests.test_v2_foulplay_client
