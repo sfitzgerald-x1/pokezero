@@ -247,7 +247,7 @@ class ClientTests(unittest.TestCase):
 
     def test_distribution_only_capture_and_client_round_trip(self):
         fp = packet('p2')
-        history = ['|request|' + json.dumps(fp)]
+        history = [('p2', '|request|' + json.dumps(fp))]
         value = oracle.capture('P', history, 'p2', 'unused current choice', distribution=[(0, 3), (4, 1)])
         self.assertEqual(set(value), {'mode', 'distribution'})
         self.assertEqual([row['action']['kind'] for row in value['distribution']], ['move', 'switch'])

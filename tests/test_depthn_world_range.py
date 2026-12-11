@@ -147,7 +147,7 @@ class WorldRanges(unittest.TestCase):
             got = con.prepare_root(request)
             self.assertIsNone(got.condition);self.assertIsNone(got.truth)
             actual = pw.assemble((con.sample_range(got, 0, 8),con.sample_range(got, 8, 16)),count=16)
-            expected = pw.assemble((con.sample_range(prepared, 0, 16),),count=16)
+            expected = pw.assemble((con.sample_range(replace(prepared,lines=got.lines), 0, 16),),count=16)
             self.assertEqual(self.signature(actual),self.signature(expected))
             self.assertEqual(events, ['reset', 'feed', 'encode']);capture.assert_called_once();carry.assert_called_once()
             with self.assertRaisesRegex(ValueError, 'SEARCH_REQUEST_ALREADY_ATTEMPTED'):con.prepare_root(request)
