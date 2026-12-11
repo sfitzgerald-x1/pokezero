@@ -42,6 +42,16 @@ JAX_DEFAULT_MATMUL_PRECISION; Codex's ladder server uses 'highest' too). The ser
 names another precision (checked before anything heavy loads) and again when JAX's own jax_default_matmul_precision differs
 once it is imported (in build, before any warmup); READY and the telemetry header record it, and depthn_live_search
 records it in every response's pricer identity. The champion's own precision flag (bf16 by default) sets its forward.
+V2 archives (--v2-archive with its archive, checkpoint and label-vocabulary sha256s; exclusive with --champion-archive): a committed
+V2 actor archive prices every root and leaf (champion_evaluator.V2ArchiveEvaluator; a calculator-on archive computes its own
+calculator features at every forward). Before anything compiles, build refuses an archive whose declarations differ from what this
+server serves (champion_evaluator.check_v2_declarations): its law (version and hash) against --set-posterior-law and against the
+law the constructor's catalog encodes, and its v5 calculator declaration against --v5-calc-k1 (the K1 payload, its bytes held to
+--v5-calc-k1-sha256) under that law; then its vocabulary, masks and self_moves against the catalog (check_v2_binding). READY records
+the archive's declarations.
+Per-request modes (--search-depths 1,2 and/or --reply-model NAME ARCHIVE SHA256 CHECKPOINT_SHA256, repeatable; off by default):
+a request may name its search_depth and reply_model (O, the evaluator's own policy, is always served), each defaulting to
+--default-search-depth / --default-reply-model (depthn_live_search's module docstring, Modes). Serial prepare only.
 """
 import argparse
 import asyncio
@@ -347,6 +357,14 @@ def buckets_arg(text):
     return values
 
 
+def depths_arg(text):
+    try:values=tuple(sorted({int(x)for x in text.split(',')}))
+    except ValueError:values=()
+    if not values or any(v not in live.DEPTHS for v in values)or live.DEPTH not in values:
+        raise argparse.ArgumentTypeError(f'comma-separated search depths from {live.DEPTHS} holding {live.DEPTH} required')
+    return values
+
+
 def classes_arg(text):
     values=tuple(x for x in text.split(',')if x)
     if any(x not in live.CLASSES for x in values):raise argparse.ArgumentTypeError(f'comma-separated root classes from {", ".join(live.CLASSES)} required')
@@ -356,7 +374,7 @@ def classes_arg(text):
 def parser():
     p=argparse.ArgumentParser(description=__doc__.split('\n')[0])
     for name in('showdown-root','node-binary','metadata','expected-metadata-sha256','vocabulary','expected-vocabulary-sha256'):p.add_argument('--'+name,required=True)
-    evaluators.add_arguments(p)
+    evaluators.add_arguments(p);evaluators.add_v2_arguments(p)
     p.add_argument('--rung',choices=tuple(live.RUNGS),default='DN2W8',help='DN2W8 (W=8) or DN2W16 (W=16); DN2W32 / DN2W64 for offline replays')
     p.add_argument('--host',default='127.0.0.1');p.add_argument('--port',type=int,required=True)
     p.add_argument('--buckets',type=buckets_arg,default=(1,2,4),help='capacity buckets, in roots per price call (default 1,2,4)')
@@ -437,6 +455,14 @@ def parser():
         'br_fp\'s substitution. Default off: the champion prices every ply below the root, as before')
     p.add_argument('--reply-views',choices=('eager','jit','check'),default='eager',help='how --reply-archive builds the peer inputs: eager '
         '(default; bit-exact with the RR re-pricer), jit (one vmapped program per root), or check (eager plays; jit reported beside)')
+    p.add_argument('--search-depths',type=depths_arg,default=(live.DEPTH,),help='per-request modes: the search depths this server serves, '
+        'comma-separated from 1 (turn 1 alone, the depth-2 call\'s own P1 program) and 2 (default: 2 alone, no modes)')
+    p.add_argument('--default-search-depth',type=int,help='the depth of a request that names none (default 2)')
+    p.add_argument('--reply-model',nargs=4,action='append',metavar=('NAME','ARCHIVE','ARCHIVE_SHA256','CHECKPOINT_SHA256'),
+        help='per-request modes: a reply archive this server hosts under NAME (a champion_evaluator .npz export, as --reply-archive, '
+        'served br_fp at the root), repeatable; the reply model O (the evaluator\'s own policy on each world\'s peer view) is always '
+        'served. Exclusive with --reply-archive')
+    p.add_argument('--default-reply-model',help='the reply model of a request that names none (a --reply-model NAME or O; default O)')
     p.add_argument('--matmul-precision',choices=('highest','high','default'),default='highest',
         help='the pinned JAX default matmul precision (default highest, the gates\' certified precision); the server refuses to start '
         'unless JAX_DEFAULT_MATMUL_PRECISION and JAX\'s own setting both name it')
@@ -447,10 +473,16 @@ def check_reply_arguments(p,args):
     """--reply-archive and its two sha256 flags go together, as 64-hex sha256s (the server's and the re-pricer's options)."""
     reply=[getattr(args,k,None)for k in('reply_archive','reply_archive_sha256','reply_checkpoint_sha256')]
     if any(reply)and not all(reply):p.error('--reply-archive, --reply-archive-sha256 and --reply-checkpoint-sha256 go together')
-    if not any(reply)and getattr(args,'reply_views','eager')!='eager':p.error('--reply-views goes with --reply-archive')
+    if not any(reply)and not getattr(args,'reply_model',None)and getattr(args,'reply_views','eager')!='eager':
+        p.error('--reply-views goes with --reply-archive (or --reply-model)')
     if not any(reply)and getattr(args,'reply_below_root',False):p.error('--reply-below-root goes with --reply-archive')
     if all(reply)and not all(type(x)is str and len(x)==64 and all(c in'0123456789abcdef'for c in x)for x in reply[1:]):
         p.error('--reply-archive-sha256 and --reply-checkpoint-sha256 must be 64-hex sha256s')
+
+
+def reply_precision(args):
+    """A reply model's forward precision: the evaluator's (--champion-precision or --v2-precision; bf16 by default)."""
+    return evaluators.PRECISIONS[getattr(args,'champion_precision',None)or getattr(args,'v2_precision',None)or'bf16']
 
 
 def reply_view(meta):
@@ -466,15 +498,42 @@ def check_reply_view(meta,args):
         raise ValueError('the reply archive was trained on peer view b: serve it with --peer-view-b')
 
 
+def check_mode_arguments(p,args):
+    """Per-request modes (--search-depths, --reply-model, their defaults): hosted reply names unique, [A-Za-z0-9_-], never O, their
+    sha256s 64-hex; exclusive with --reply-archive and --reply-below-root; the defaults served; serial prepare only. Sets
+    args.default_search_depth (2) and args.default_reply_model (O) when modes are on."""
+    hosted=getattr(args,'reply_model',None)or[];depths=getattr(args,'search_depths',(live.DEPTH,))
+    on=bool(hosted)or depths!=(live.DEPTH,)or getattr(args,'default_search_depth',None)is not None or getattr(args,'default_reply_model',None)is not None
+    if not on:return args
+    if getattr(args,'reply_archive',None):p.error('--reply-model / --search-depths (per-request modes) and --reply-archive are exclusive: host it with --reply-model')
+    if getattr(args,'reply_below_root',False):p.error('--reply-below-root serves one reply model: not with per-request modes')
+    if getattr(args,'prepare_workers',0):p.error('per-request modes are served by the serial search only: not with --prepare-workers')
+    names=[h[0]for h in hosted]
+    if len(set(names))!=len(names)or any(not n or len(n)>32 or not all(c.isalnum()or c in'_-'for c in n)or n==live.OWN_REPLY for n in names):
+        p.error(f'--reply-model names: unique, 1-32 characters [A-Za-z0-9_-], never {live.OWN_REPLY!r} (the evaluator\'s own)')
+    if not all(evaluators._hex64(h[i])for h in hosted for i in(2,3)):p.error('--reply-model ARCHIVE_SHA256 and CHECKPOINT_SHA256 must be 64-hex sha256s')
+    if args.default_search_depth is None:args.default_search_depth=live.DEPTH
+    if args.default_search_depth not in depths:p.error(f'--default-search-depth must be one of --search-depths {list(depths)}')
+    if args.default_reply_model is None:args.default_reply_model=live.OWN_REPLY
+    if args.default_reply_model not in[live.OWN_REPLY,*names]:p.error(f'--default-reply-model must be {live.OWN_REPLY} or a --reply-model NAME')
+    return args
+
+
+def modes_on(args):
+    """Whether the server serves per-request modes (check_mode_arguments set their defaults)."""
+    return getattr(args,'default_reply_model',None)is not None
+
+
 def options(argv=None):
-    p=parser();args=p.parse_args(argv);evaluators.check_arguments(p,args);check_precision_environment(p,args)
-    # V2 self_moves: the server encodes what its champion contract declares (the contract's masks carry no self_moves, so
-    # False); an OBS_SELF_MOVES override is for measurement tools and refuses a serving start.
+    p=parser();args=p.parse_args(argv);evaluators.check_arguments(p,args);evaluators.check_v2_arguments(p,args);check_precision_environment(p,args)
+    # V2 self_moves: the server encodes what it serves (--self-moves, a V2 archive's declaration; the champion's contract: off); an
+    # OBS_SELF_MOVES override is for measurement tools and refuses a serving start.
     from pokezero.observation import require_declared_self_moves
-    try:require_declared_self_moves(False,context='depthn live server')
+    try:require_declared_self_moves(bool(getattr(args,'self_moves',False)),context='depthn live server')
     except ValueError as error:p.error(str(error))
-    if not args.champion_archive:p.error('--champion-archive with its two sha256 flags is required: the champion prices every root and leaf')
-    check_reply_arguments(p,args)
+    if not args.champion_archive and not getattr(args,'v2_archive',None):
+        p.error('--champion-archive (or --v2-archive) with its sha256 flags is required: the evaluator prices every root and leaf')
+    check_reply_arguments(p,args);check_mode_arguments(p,args)
     if getattr(args,'eager_peer_fold',False)and not(args.redact_private_reveals or args.peer_view_b):
         p.error('--eager-peer-fold folds the peer wire for the redaction: it needs --redact-private-reveals or --peer-view-b')
     if args.prepare_workers<0:p.error('--prepare-workers must be >= 0')
@@ -560,26 +619,37 @@ def build(args):
     from pokezero import v5_gumbel
     from gpu_engine import constructor_worlds as cw
     constructor=build_constructor(args);catalog,source,metadata=constructor.catalog,constructor.source,constructor.metadata
-    evaluator=evaluators.load_from_arguments(args);W=live.RUNGS[args.rung]
-    from gpu_engine.private_self_moves import refuse_search_serving   # V2 self_moves: fail closed until the search threading lands
-    refuse_search_serving(catalog=catalog,meta=getattr(evaluator,'meta',None),context='depthn live server')
+    # --v2-archive: a committed V2 actor archive (v5_model, its law and calculator declarations checked against what this server
+    # serves: --set-posterior-law, --v5-calc-k1) prices roots and leaves instead of the champion.
+    evaluator=evaluators.load_v2_from_arguments(args,catalog)or evaluators.load_from_arguments(args);W=live.RUNGS[args.rung]
+    from gpu_engine.private_self_moves import refuse_search_serving   # V2 self_moves: fail closed but for a served V2 archive
+    if getattr(evaluator,'kind',None)!='v2-archive':refuse_search_serving(catalog=catalog,meta=getattr(evaluator,'meta',None),context='depthn live server')
+    else:evaluators.check_v2_self_moves(evaluator,catalog,bool(getattr(args,'self_moves',False)))   # archive, flag and catalog agree
     executor=cw.live_executor(metadata,catalog)   # the constructor's own engine metadata and catalog (the depth-N gate's CONSTRUCTOR_ROOTS uses the same)
     binding=cw.binding(source,metadata,catalog)
     reply_model=None;below_root=bool(getattr(args,'reply_below_root',False))
     if getattr(args,'reply_archive',None):   # br_fp: the reply model at the champion's precision, on the same executor's views
         reply_model=evaluators.load(args.reply_archive,expected_archive_sha256=args.reply_archive_sha256,
-            expected_checkpoint_sha256=args.reply_checkpoint_sha256,precision=evaluators.PRECISIONS[args.champion_precision])
+            expected_checkpoint_sha256=args.reply_checkpoint_sha256,precision=reply_precision(args))
         check_reply_view(getattr(reply_model,'meta',None),args)
         refuse_search_serving(meta=getattr(reply_model,'meta',None),context='depthn live server reply model')
         if below_root and (reply_model.config!=evaluator.config or reply_model.precision!=evaluator.precision):
             raise ValueError('--reply-below-root requires matching champion and reply evaluator configurations and precision')
+    hosted={}
+    for name,path,archive_sha256,checkpoint_sha256 in(getattr(args,'reply_model',None)or[]):   # per-request modes: each hosted reply archive
+        model=evaluators.load(path,expected_archive_sha256=archive_sha256,expected_checkpoint_sha256=checkpoint_sha256,precision=reply_precision(args))
+        check_reply_view(getattr(model,'meta',None),args)
+        refuse_search_serving(meta=getattr(model,'meta',None),context=f'depthn live server reply model {name}')
+        hosted[name]=(model,dict(archive_sha256=archive_sha256,checkpoint_sha256=checkpoint_sha256,view=reply_view(getattr(model,'meta',None))))
     cache=None
     if aot_head is not None:
         from gpu_engine.depthn_aot import ExecutableCache
         static=(astuple(binding),evaluators.identity(evaluator),W,live.DEPTH,live.WIDTH,
             args.reply_archive_sha256,args.reply_checkpoint_sha256,args.reply_views,
             args.leaf_layout,args.wide_nodes,args.block_lanes,args.blocks_per_call,
-            args.peer_view_b,args.ability_guard,args.redact_private_reveals,args.eager_peer_fold)+(('reply_below_root',)if below_root else())
+            args.peer_view_b,args.ability_guard,args.redact_private_reveals,args.eager_peer_fold)+(('reply_below_root',)if below_root else())+(
+            (('modes',tuple(getattr(args,'search_depths',())),tuple(sorted((n,i['archive_sha256'],i['checkpoint_sha256'])for n,(_,i)in hosted.items()))),)
+            if modes_on(args)else())
         cache=ExecutableCache(args.aot_cache,source=aot_head,static=static,device=jax.devices()[0])
     cache_option={} if cache is None else dict(program_cache=cache)
     params=(evaluator.params,)+((reply_model.params,)if below_root else())   # --reply-below-root: the reply model is bank entry 1
@@ -593,7 +663,12 @@ def build(args):
         model=reply_model
         reply=ReplyPrior(executor,model,mode=args.reply_views,identity=dict(archive_sha256=args.reply_archive_sha256,
             checkpoint_sha256=args.reply_checkpoint_sha256,view=reply_view(getattr(model,'meta',None))),**cache_option)
-    search=live.DepthNLiveSearch(constructor=constructor,pricers=pricers,params=params,binding=binding,
+    replies={}
+    for name,(model,identity)in hosted.items():
+        from gpu_engine.depthn_reply_prior import ReplyPrior
+        replies[name]=ReplyPrior(executor,model,mode=args.reply_views,identity=identity,**cache_option)
+    modes=dict(depths=tuple(args.search_depths),default_depth=args.default_search_depth,replies=replies,default_reply=args.default_reply_model)if modes_on(args)else{}
+    search=live.DepthNLiveSearch(constructor=constructor,pricers=pricers,params=params,binding=binding,**modes,
         recipe=v5_gumbel.Recipe(args.recipe_seed),tree_commit=args.tree_commit or aot_head or tree_commit(),min_price_seconds=args.min_price_seconds,
         max_requests=args.max_requests,session_cap=args.session_cap,refuse_classes=args.refuse_classes,
         redact_private_reveals=bool(getattr(args,'redact_private_reveals',False)),reply=reply,
@@ -616,7 +691,7 @@ def build_constructor(args):
 
 
 CONSTRUCTOR_ARGUMENTS=('showdown_root','node_binary','metadata','expected_metadata_sha256','vocabulary','expected_vocabulary_sha256','rung','seed',
-    'saved_root_admission','incremental_roots','eager_peer_fold')
+    'saved_root_admission','incremental_roots','eager_peer_fold','set_posterior_law','self_moves')   # the served law and self_moves (load_inputs' catalog masks)
 
 
 def worker_constructor(payload):
@@ -679,6 +754,12 @@ def header(args,search):
         metadata_sha256=args.expected_metadata_sha256,
         vocabulary_sha256=args.expected_vocabulary_sha256,champion_archive_sha256=args.champion_archive_sha256,
         champion_checkpoint_sha256=args.champion_checkpoint_sha256,champion_precision=args.champion_precision,pricer=search.pricer_identity,
+        **({}if not getattr(args,'v2_archive',None)else dict(evaluator='v2-archive',v2_archive_sha256=args.v2_archive_sha256,
+            v2_checkpoint_sha256=args.v2_checkpoint_sha256,v2_label_vocabulary_sha256=args.v2_label_vocabulary_sha256,v2_precision=args.v2_precision,
+            set_posterior_law=getattr(args,'set_posterior_law',None),self_moves=bool(getattr(args,'self_moves',False)),
+            v5_calc_k1_sha256=getattr(args,'v5_calc_k1_sha256',None),
+            v2_declarations=search.forward.declarations()if callable(getattr(getattr(search,'forward',None),'declarations',None))else None)),
+        **({}if getattr(search,'modes',None)is None else dict(modes=search.modes)),
         **({}if not getattr(args,'reply_archive',None)else dict(root_operator='br_fp',reply_archive_sha256=args.reply_archive_sha256,
             reply_checkpoint_sha256=args.reply_checkpoint_sha256,reply_views=args.reply_views,reply_archive_view=reply_view(getattr(getattr(getattr(search,'reply',None),'evaluator',None),'meta',None)),
             **({'reply_below_root':True}if getattr(search,'child_opponent_actor',None)is not None else{}))),

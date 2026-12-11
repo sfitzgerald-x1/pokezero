@@ -164,6 +164,11 @@ class LiveSearchTests(unittest.TestCase):
 
     def test_complete_responses_follow_the_contract_and_the_direct_pipeline(self):
         reqs=[request(f'b{i}',0,stream=10+i)for i in range(3)];outcomes={(f'b{i}',0):self.outcome(i)for i in range(3)}
+        # the pricer identity records JAX's matmul precision: pinned to production serving's ('highest': depthn_live_server's
+        # --matmul-precision default, the precision of the P4/E/r5b servers), whatever this process's environment says
+        import jax
+        previous=jax.config.jax_default_matmul_precision;jax.config.update('jax_default_matmul_precision','highest')
+        self.addCleanup(jax.config.update,'jax_default_matmul_precision',previous)
         s=self.search();rows,codex=self.run_batch(s,reqs,outcomes)
         self.assertEqual([r['request_id']for r in rows],[r['request_id']for r in reqs]);self.assertEqual(len(set(codex.captures)),3)
         legal=CW.T.ROOT_LEGAL
@@ -186,7 +191,7 @@ class LiveSearchTests(unittest.TestCase):
             self.assertEqual({k:row['pricer'][k]for k in('depth','k','k1','selection','W','K','buckets','capacities','fixed_capacity','precision','evaluator',
                 'root_operator','root_operator_impl','matmul_precision')},dict(depth=2,k=[9,9],k1=[9,9],selection='prior',W=8,K=4,buckets=[1,2,4],
                 capacities=[4,8,16],fixed_capacity=True,precision='bfloat16',evaluator=['champion','ab'*32,'bfloat16'],root_operator='ARGMAX_MEAN_COMPLETED_Q',
-                root_operator_impl='search_hedge.averaging',matmul_precision='default'))
+                root_operator_impl='search_hedge.averaging',matmul_precision='highest'))
         # The same roots through constructor_worlds directly, on the same bucket's pricer: the played action and q_values are the
         # deployment cell's averaging over each root's 2K backed-up worlds (block order), the reported fields constructor_worlds.reduce's.
         constructor=self.cw.constructor(8)

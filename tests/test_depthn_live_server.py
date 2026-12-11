@@ -551,4 +551,87 @@ class SelfMovesBuildGuards(unittest.TestCase):
                     build.assert_called_once_with(args)
 
 
+
+class V2ArchiveAndModeArguments(unittest.TestCase):
+    """--v2-archive (a committed V2 actor archive as the evaluator, its declarations checked against --set-posterior-law and
+    --v5-calc-k1) and the per-request modes (--search-depths, --reply-model, their defaults) through options, build and header."""
+    BASE=['--showdown-root','s','--node-binary','n','--metadata','m','--expected-metadata-sha256','a'*64,'--vocabulary','v',
+        '--expected-vocabulary-sha256','b'*64,'--port','9000','--warmup-requests','w.jsonl','--tree-commit','t'*40]
+    V2=['--v2-archive','a.npz','--v2-archive-sha256','a'*64,'--v2-checkpoint-sha256','c'*64,'--v2-label-vocabulary-sha256','d'*64]
+    H=['--reply-model','H','h.npz','e'*64,'f'*64]
+
+    def options(self,argv):
+        with patch.dict(os.environ,PINNED):return S.options(self.BASE+argv)
+
+    def refused(self,argv):
+        with self.assertRaises(SystemExit),redirect_stderr(io.StringIO()):self.options(argv)
+
+    def test_command_line(self):
+        args=self.options(self.V2+['--set-posterior-law','3','--v5-calc-k1','k.json','--v5-calc-k1-sha256','e'*64])
+        self.assertEqual((args.v2_precision,args.set_posterior_law,args.v5_calc_k1,args.champion_archive),('bf16',3,'k.json',None))
+        self.assertFalse(S.modes_on(args));self.assertEqual(args.search_depths,(2,))
+        modes=self.options(self.V2+self.H+['--search-depths','1,2','--peer-view-b'])
+        self.assertTrue(S.modes_on(modes))
+        self.assertEqual((modes.search_depths,modes.default_search_depth,modes.default_reply_model,modes.reply_model),((1,2),2,'O',[['H','h.npz','e'*64,'f'*64]]))
+        self.assertEqual(self.options(self.V2+self.H+['--default-reply-model','H']).default_reply_model,'H')
+        self.assertEqual(self.options(self.V2+['--search-depths','2,1','--default-search-depth','1']).default_search_depth,1)
+        self.assertEqual(self.options(self.V2+self.H+['--reply-views','jit']).reply_views,'jit')   # the hosted models' views
+        reply=['--reply-archive','r.npz','--reply-archive-sha256','e'*64,'--reply-checkpoint-sha256','f'*64]
+        for bad in([],self.V2[:2],self.V2+['--champion-archive','c.npz','--champion-archive-sha256','c'*64,'--champion-checkpoint-sha256','d'*64],
+                ['--set-posterior-law','3'],self.V2+['--search-depths','1'],self.V2+['--search-depths','3,2'],self.V2+['--default-search-depth','1'],
+                self.V2+self.H+reply,self.V2+self.H+['--reply-below-root'],self.V2+self.H+['--prepare-workers','2'],
+                self.V2+self.H+['--default-reply-model','X'],self.V2+['--reply-model','O','h.npz','e'*64,'f'*64],
+                self.V2+self.H+self.H,self.V2+['--reply-model','H','h.npz','x','f'*64],self.V2+['--reply-model','a b','h.npz','e'*64,'f'*64]):
+            with self.subTest(bad=bad[:4]):self.refused(bad)
+
+    def test_build_and_header(self):
+        import jax
+        from gpu_engine import constructor_worlds as cw,depthn_reply_prior as rp,private_self_moves
+        made={};loaded=[];catalog=NS(masks=NS(self_moves=False,set_posterior_law=None))
+        v2=S.evaluators.V2ArchiveEvaluator(params='v2',config=NS(),meta=dict(weights_archive_sha256='a'*64,checkpoint_sha256='c'*64))
+        stand_ins=((S,'matmul_precision',lambda:'highest'),(jax,'devices',lambda:[NS(platform='gpu')]),
+            (S,'build_constructor',lambda a:NS(catalog=catalog,source='source',metadata='metadata')),
+            (S.evaluators,'load_v2_from_arguments',lambda a,catalog:loaded.append(('v2',catalog))or v2),
+            (S.evaluators,'load',lambda path,**kw:loaded.append((path,kw))or NS(params='h',meta=dict(extra=dict(view='b')))),
+            (private_self_moves,'refuse_search_serving',lambda **kw:None),(cw,'live_executor',lambda *a:'executor'),(cw,'binding',lambda *a:'binding'),
+            (S.live,'make_pricers',lambda executor,forward,params,**k:loaded.append(('pricers',forward,params))or'pricers'),
+            (rp,'ReplyPrior',lambda executor,model,mode,identity:('reply-prior',model.params,mode,identity)),
+            (S.live,'DepthNLiveSearch',lambda **kw:made.update(kw)or NS(**kw)))
+        args=self.options(self.V2+self.H+['--search-depths','1,2','--peer-view-b','--reply-views','jit'])
+        with ExitStack()as stack:
+            for target,name,value in stand_ins:stack.enter_context(patch.object(target,name,side_effect=value))
+            search=S.build(args)
+        self.assertEqual(loaded[0],('v2',catalog));self.assertEqual(loaded[1],('h.npz',dict(expected_archive_sha256='e'*64,expected_checkpoint_sha256='f'*64,
+            precision='bfloat16')))
+        self.assertEqual(loaded[2],('pricers',v2,('v2',)))   # the V2 archive prices every root and leaf: bank (params,)
+        self.assertEqual((made['depths'],made['default_depth'],made['default_reply'],made['reply']),((1,2),2,'O',None))
+        self.assertEqual(made['replies'],dict(H=('reply-prior','h','jit',dict(archive_sha256='e'*64,checkpoint_sha256='f'*64,view='b'))))
+        plain=self.options(self.V2);made.clear()
+        with ExitStack()as stack:
+            for target,name,value in stand_ins:stack.enter_context(patch.object(target,name,side_effect=value))
+            S.build(plain)
+        self.assertFalse({'depths','default_depth','replies','default_reply'}&set(made))   # no modes: built exactly as before
+        with ExitStack()as stack:   # a view-b reply model needs --peer-view-b, hosted or not
+            for target,name,value in stand_ins:stack.enter_context(patch.object(target,name,side_effect=value))
+            with self.assertRaisesRegex(ValueError,'--peer-view-b'):S.build(self.options(self.V2+self.H))
+        on=S.evaluators.V2ArchiveEvaluator(params='v2',config=NS(),meta=dict(weights_archive_sha256='a'*64,checkpoint_sha256='c'*64,self_moves=True))
+        swapped=tuple((t,n,(lambda a,catalog:on)if n=='load_v2_from_arguments'else v)for t,n,v in stand_ins)
+        for flags,masks,error in(([],False,'declares self_moves=True; the server serves self_moves=False'),(['--self-moves'],False,'encodes self_moves=False'),
+                (['--self-moves'],True,None)):
+            catalog.masks.self_moves=masks
+            with self.subTest(flags=flags,masks=masks),ExitStack()as stack:
+                for target,name,value in swapped:stack.enter_context(patch.object(target,name,side_effect=value))
+                if error:
+                    with self.assertRaisesRegex(ValueError,error):S.build(self.options(self.V2+flags))
+                else:S.build(self.options(self.V2+flags))
+        catalog.masks.self_moves=False
+        self.assertIn('self_moves',S.CONSTRUCTOR_ARGUMENTS);self.assertIs(self.options(self.V2+['--self-moves']).self_moves,True)
+        search=NS(tree_commit='t',rung='DN2W8',max_requests=4,min_price_seconds=1.,session_cap=256,refuse_classes=(),pricer_identity={},
+            forward=v2,modes=dict(depths=[1,2],default_depth=2,reply_models=['O','H'],default_reply='O'))
+        h=S.header(args,search)
+        self.assertEqual((h['evaluator'],h['v2_archive_sha256'],h['set_posterior_law'],h['modes']['reply_models']),('v2-archive','a'*64,None,['O','H']))
+        self.assertEqual(h['v2_declarations'],dict(self_moves=False,set_posterior_law=None,set_posterior_law_sha256=None,v5_calc=None,damage_calc=None))
+        self.assertNotIn('modes',S.header(plain,NS(vars(search),modes=None)))
+
+
 if __name__=='__main__':unittest.main()

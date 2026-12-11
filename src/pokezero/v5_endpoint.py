@@ -229,8 +229,9 @@ def _checked_result(row,result,configs,protocol):
     # by the namespace check below.
     declared=recipe.get('self_moves',False)
     if type(declared) is not bool:raise ValueError('endpoint recipe self_moves must be a bool')
+    from .posterior_law_flag import read
     contract=replace(ActorContract.champion(),checkpoint_sha256=snapshot['checkpoint_sha256'],model_config_sha256=snapshot['model_sha256'],
-        self_moves=declared)
+        self_moves=declared,set_posterior_law=read(recipe,context='endpoint recipe'))
     model=configs.models[row['arm']]
     if (recipe.get('schema')!=fp.SCHEMA or recipe.get('actor_version')!='v5' or recipe.get('config')!=expected
             or recipe.get('game_offsets')!=[row['offset']] or recipe.get('archive_sha256')!=snapshot['archive_sha256']

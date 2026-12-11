@@ -56,7 +56,6 @@ def build(runtime_document, model_config, k1, *, rung=None, set_posterior_law=No
     workstream P's K1 class-table payload (the source is one build argument: a refresh rebuilds all three)."""
     from . import damage_calc as dc, v5_calc as v5, v5_calc_classes as vcl, v5_worker as worker
     from .dex import load_showdown_dex_cached
-    from .posterior_law_flag import check as check_law
     dc.check_layout()
     vocabulary = worker._record(runtime_document['category_vocabulary'])
     dex = load_showdown_dex_cached(runtime_document['showdown']['root'])
@@ -75,18 +74,27 @@ def build(runtime_document, model_config, k1, *, rung=None, set_posterior_law=No
         # the declared law's item-held column, carried as an array length so a traced consumer reads it statically
         merged[v5.LAW_HELD_KEY] = np.zeros(v5.HELD_ITEM_COLUMN + 1, np.int32)
     declared = dict(version=v5.VERSION, rung=rung, normalisation_sha256=v5.normalisation_sha256(),
-                    tables_sha256=vcl.tables_sha256(merged),
-                    k1=dict(sha256=k1.get('sha256'), prior_sha256=k1.get('prior_sha256'), source_hash=k1.get('source_hash'),
-                            declared=k1.get('declared'), law=check_law(set_posterior_law)),
+                    tables_sha256=vcl.tables_sha256(merged), k1=k1_declaration(k1, set_posterior_law=set_posterior_law),
                     source=dict(showdown=runtime_document['showdown'].get('commit')))
+    return merged, json.loads(json.dumps(declared)), {k: v for k, v in meta.items() if k != 'text'}
+
+
+def k1_declaration(k1, *, set_posterior_law=None):
+    """The calculator declaration's ``k1`` entry for a K1 class-table payload under a law (build's, and what a consumer such as
+    the search server derives from the K1 payload it serves to compare an archive's): the payload's own sha256, prior,
+    source hash and class sizes, the law version, and when the law is declared its hash and held-item column."""
+    from . import v5_calc as v5
+    from .posterior_law_flag import check as check_law
+    out = dict(sha256=k1.get('sha256'), prior_sha256=k1.get('prior_sha256'), source_hash=k1.get('source_hash'),
+               declared=k1.get('declared'), law=check_law(set_posterior_law))
     if set_posterior_law is not None:   # the law's hash and held column beside its version (absent when off)
         from .posterior_law_flag import run_declaration
         from .set_posterior_tables import K1_PRIOR_SHA256
         if k1.get('prior_sha256') != K1_PRIOR_SHA256:
             raise ValueError('K1 class tables were built on a different prior than the declared law reads')
-        declared['k1']['law_sha256'] = run_declaration(set_posterior_law)[1]
-        declared['k1']['held_column'] = v5.HELD_ITEM_COLUMN
-    return merged, json.loads(json.dumps(declared)), {k: v for k, v in meta.items() if k != 'text'}
+        out['law_sha256'] = run_declaration(set_posterior_law)[1]
+        out['held_column'] = v5.HELD_ITEM_COLUMN
+    return json.loads(json.dumps(out))
 
 
 def split_tables(tables):
@@ -96,10 +104,37 @@ def split_tables(tables):
     return calc, classes
 
 
-def features_of(cats, nums, tables, ops, rung=None, *, a3='default'):
+# The fewest rows a JAX calculator program computes. XLA's GPU program for a single row is wrong: it drops defender
+# classes 1 and 2 from the opponent's wish_hp_after mixture (v5_calc._their_mon_mixture), while numpy, Torch, JAX eager,
+# a CPU jit and the GPU's batched programs are right (2026-12-06, v5-search-calc WISH-BATCH-DEBUG). Fewer rows are
+# computed in a batch of this many; batches of at least this many (every training program) trace unchanged.
+JAX_MIN_ROWS = 2
+
+
+def features_of(cats, nums, tables, ops, rung=None, *, a3='default', min_rows=None):
     """Canonical features (v5_calc.features) of observation rows [B, 29, *] with the run's tables and rung (the rung's
     M and R default to the tables' own: the lengths of ``rung.M`` / ``rung.R``). ``a3``: the A3 budgets (default
-    v5_calc.A3; None enumerates every cell); every budget gives bitwise the same features."""
+    v5_calc.A3; None enumerates every cell); every budget gives bitwise the same features.
+
+    JAX (``ops.name == 'jax'``) with 0 < B < ``min_rows`` (default JAX_MIN_ROWS): the rows are computed in a batch of
+    ``min_rows``, padded with copies of row 0, between optimization barriers (so XLA neither sees the copies nor sinks
+    the slice back into a smaller program), and their own B rows returned. ``min_rows=1`` turns this off (diagnostics)."""
+    floor = JAX_MIN_ROWS if min_rows is None else int(min_rows)
+    rows = int(cats.shape[0])
+    if getattr(ops, 'name', None) != 'jax' or not 0 < rows < floor:
+        return _features_of(cats, nums, tables, ops, rung, a3)
+    import jax
+    xp = ops.xp
+
+    def pad(a):
+        a = xp.asarray(a)
+        return xp.concatenate([a, xp.broadcast_to(a[:1], (floor - rows,) + tuple(a.shape[1:]))], 0)
+    cats, nums = jax.lax.optimization_barrier((pad(cats), pad(nums)))
+    out = jax.lax.optimization_barrier(_features_of(cats, nums, tables, ops, rung, a3))
+    return jax.tree.map(lambda v: v[:rows], out)
+
+
+def _features_of(cats, nums, tables, ops, rung, a3):
     from . import v5_calc as v5
     calc, classes = split_tables(tables)
     M = rung['M'] if rung else tables['rung.M'].shape[0]

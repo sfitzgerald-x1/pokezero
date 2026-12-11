@@ -104,6 +104,22 @@ class WorldSplit(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'does not match its dispatched root'), ws.split(ws.Backend(2, stale)):
                     self.con.prepare({}, 0)
 
+    def test_owning_law_snapshot_reaches_every_helper_range(self):
+        self.ranges = []
+        prepared = replace(self.prepared, law_state=b'{"law":"snapshot"}')
+        seen = []
+        with self.fixture.patches(), patch.object(self.con, 'prepare_root', return_value=prepared):
+            ws.install()
+            real = ws._installed['world_range']
+
+            def spy(*args, **kwargs):
+                seen.append(kwargs.get('law_state'))
+                return real(*args, **kwargs)
+
+            with patch.dict(ws._installed, world_range=spy), ws.split(ws.Backend(2, self.dispatch)):
+                self.con.prepare({}, 0)
+        self.assertEqual(seen, [prepared.law_state] * 2)
+
     def test_synchronous_helper_fallback_preserves_results_and_owner_context(self):
         with self.fixture.patches(), patch.object(self.con, 'prepare_root', return_value=self.prepared):
             _, serial, legal = self.con.prepare({}, 0)

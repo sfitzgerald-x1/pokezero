@@ -110,9 +110,10 @@ def _prepare(config):
     return profile, show, metadata, vocabulary, compile_catalog, dex, engine, champion, champion_tables
 
 
-def _candidate(request, vocab, metadata, compile_catalog):
+def _candidate(request, vocab, metadata, compile_catalog, *, champion_tables=None):
     from pokezero import v5_deferred_evaluation as deferred, v5_run
     from pokezero.checkpoint_self_moves import archive_self_moves
+    from pokezero import posterior_law_flag as law
     from pokezero.live_protocol_actor import ActorContract
     from pokezero.v5_model import V5ModelConfig
     from pokezero.v5_phasec import category_binding
@@ -127,11 +128,19 @@ def _candidate(request, vocab, metadata, compile_catalog):
         expected_label_vocabulary_sha256=declared_model.label_vocabulary.sha256, enable_v5=True)
     if model_config != declared_model or v5_run._sha(model_config.metadata()) != request.snapshot.model_sha256:
         raise ValueError('the candidate model differs from the committed milestone')
-    contract = replace(ActorContract.champion(), checkpoint_sha256=request.snapshot.checkpoint_sha256,
-                       model_config_sha256=request.snapshot.model_sha256, self_moves=archive_self_moves(actor))
+    declared_law = law.read(declaration, context='candidate run')
+    law.require_equal_declaration(law.read_declaration(actor, context='candidate archive'),
+                                  law.run_declaration(declared_law), context='candidate archive')
+    champion_contract = ActorContract.champion()
+    contract = replace(champion_contract, checkpoint_sha256=request.snapshot.checkpoint_sha256,
+                       model_config_sha256=request.snapshot.model_sha256, self_moves=archive_self_moves(actor),
+                       set_posterior_law=declared_law)
     if contract.self_moves != declaration.get('self_moves', False):
         raise ValueError('candidate self-move encoding differs from its declaration')
-    tables = engine_device_observation.compile_tables(metadata, catalog=compile_catalog(contract))
+    if champion_tables is not None and contract.encoder_masks() == champion_contract.encoder_masks():
+        tables = champion_tables
+    else:
+        tables = engine_device_observation.compile_tables(metadata, catalog=compile_catalog(contract))
     return candidate, model_config, tables
 
 
@@ -210,15 +219,16 @@ def evaluate(dispatch, config_ref, output, *, source_sha, batch_size, progress=N
     if config['schema'] != CONFIG_SCHEMA or set(config['banks']) != set(PANEL_PAIRS):
         raise ValueError('the two original PROGRESS team banks are required')
     profile, show, metadata, vocab, compile_catalog, dex, engine, champion, champion_tables = _prepare(config)
-    candidate, model_config, candidate_tables = _candidate(request, vocab, metadata, compile_catalog)
+    candidate, model_config, candidate_tables = _candidate(
+        request, vocab, metadata, compile_catalog, champion_tables=champion_tables)
     max_damage = v2_engine_eval_max_damage.compile_tables(metadata['vocabulary'], dex)
     rivals = {
-        'champion_9375': (device.champion_opponent(champion, champion_tables), champion.params),
-        'max_damage': (v2_engine_eval_max_damage.opponent(max_damage, engine.struggle), None),
+        'champion_9375': (device.champion_opponent(champion, champion_tables), champion.params, champion_tables),
+        'max_damage': (v2_engine_eval_max_damage.opponent(max_damage, engine.struggle), None, None),
     }
     cap = profile['max_requests']
     panels = {}
-    for name, (opponent, weights) in rivals.items():
+    for name, (opponent, weights, opponent_tables) in rivals.items():
         panel_start = time.perf_counter()
         bank = _artifact(config['banks'][name]).document()
         if len(bank) != PANEL_PAIRS[name]:
@@ -228,7 +238,8 @@ def evaluate(dispatch, config_ref, output, *, source_sha, batch_size, progress=N
         if notify is not None:
             notify(0)
         arrays, gender_policy = _decode(bank, metadata=metadata, show=show)
-        execute = device.make_batch(engine, candidate_tables, model_config, opponent, max_requests=cap)
+        execute = device.make_batch(engine, candidate_tables, model_config, opponent, max_requests=cap,
+                                    opponent_tables=opponent_tables)
         outcomes = _play(cells, arrays, gender_policy, execute, candidate, weights, batch_size, progress=notify)
         stats = score(cells, outcomes, max_requests=cap, interim=name == 'champion_9375')
         elapsed = time.perf_counter() - panel_start

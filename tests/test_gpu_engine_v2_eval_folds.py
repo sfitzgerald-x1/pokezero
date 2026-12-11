@@ -1,0 +1,96 @@
+"""Posterior-law binding and per-policy public knowledge in PROGRESS evals."""
+from contextlib import ExitStack
+from types import SimpleNamespace
+from typing import NamedTuple
+import unittest
+from unittest.mock import Mock, patch
+
+
+class EvalFoldTests(unittest.TestCase):
+    def test_candidate_compiles_the_archived_law_and_rejects_a_mismatch(self):
+        from gpu_engine import engine_device_observation, v2_engine_eval_runner as runner, v5_model
+        from pokezero import posterior_law_flag as law, v5_deferred_evaluation, v5_phasec, v5_run
+        from pokezero.v5_model import V5ModelConfig
+
+        config = Mock()
+        config.metadata.return_value = {}
+        snapshot = SimpleNamespace(model_sha256=v5_run._sha({}), checkpoint_sha256='b' * 64, archive_sha256='c' * 64)
+        request = SimpleNamespace(run_directory='run', declaration_sha256='d' * 64, snapshot=snapshot, archive_path='actor')
+        declaration = law.write_declaration({'model': {}, 'self_moves': True}, *law.run_declaration(3))
+        actor = {k: v for k, v in declaration.items() if k != 'model'}
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(v5_deferred_evaluation, 'read_evaluation_declaration', return_value=declaration))
+            stack.enter_context(patch.object(V5ModelConfig, 'from_metadata', return_value=config))
+            stack.enter_context(patch.object(v5_phasec, 'category_binding', return_value='vocab'))
+            stack.enter_context(patch.object(v5_model, 'load', return_value=('params', config, actor)))
+            compile_tables = stack.enter_context(patch.object(engine_device_observation, 'compile_tables'))
+            catalog = Mock()
+            runner._candidate(request, None, {}, catalog)
+            contract, = catalog.call_args.args
+            self.assertEqual(contract.encoder_masks()['set_posterior_law'], 3)
+            self.assertTrue(contract.self_moves)
+            compile_tables.assert_called_once_with({}, catalog=catalog.return_value)
+            for bad in ({'self_moves': True}, {**actor, law.SHA_KEY: '0' * 64}):
+                with self.subTest(archive=bad), patch.object(v5_model, 'load', return_value=('params', config, bad)):
+                    with self.assertRaisesRegex(ValueError, 'set_posterior_law'):
+                        runner._candidate(request, None, {}, catalog)
+            compile_tables.assert_called_once()
+
+    def test_each_player_reads_its_own_fold_across_ticks_and_seats(self):
+        import jax
+        import jax.numpy as jnp
+        import numpy as np
+        from gpu_engine import v2_engine_evaluation_device as device
+
+        class State(NamedTuple):
+            done: object
+            winner: object
+
+        seats = jnp.array([0, 1])
+        state = State(jnp.zeros(2, bool), seats)
+        tables_a = SimpleNamespace(belief=3)
+        tables_b = SimpleNamespace(belief=1)
+        own, foe, steps = [], [], []
+        chance = object()
+
+        def initialize(raw, engine, *, belief_tables):
+            return raw, belief_tables
+
+        def step(before, actions, engine, public, *, belief_tables, chance_inputs):
+            self.assertIs(chance_inputs, chance)
+            steps.append((int(public), belief_tables, np.asarray(actions).tolist()))
+            return SimpleNamespace(step=SimpleNamespace(state=before, invalid_actions=jnp.zeros(2, bool)),
+                                   trackers=public + belief_tables)
+
+        def observe(state, public, owners, legal, tables):
+            own.append((int(public), owners.tolist()))
+            return SimpleNamespace(legal_action_mask=legal[:, 0], error=jnp.zeros(2, int))
+
+        def opponent(params, state, public, owners, legal, seeds, requests):
+            foe.append((int(public), owners.tolist()))
+            return jnp.ones(2, int), jnp.ones(2, bool)
+
+        legal = jnp.ones((2, 2, 2), bool)
+        output = SimpleNamespace(policy_logits=jnp.array([[1., 0.], [1., 0.]]), value=jnp.zeros(2), valid=jnp.ones(2, bool))
+        with ExitStack() as stack:
+            stack.enter_context(jax.disable_jit())
+            for mod, name, impl in (
+                    (device.transition, 'initialize_with_public', initialize),
+                    (device.transition, 'step_with_public', step),
+                    (device.transition, 'action_mask', lambda *_: legal),
+                    (device.sampling, 'request_seats', lambda _: jnp.ones((2, 2), bool)),
+                    (device, '_observe', observe),
+                    (device.encoder, 'actor_inputs', lambda observation: {}),
+                    (device.encoder, 'map_actions', lambda obs, state, owners, actions: actions),
+                    (device.v5_model, 'forward', lambda *args, **kw: output)):
+                stack.enter_context(patch.object(mod, name, impl))
+            draw = stack.enter_context(patch.object(device.transition, 'sample_chance_inputs', return_value=chance))
+            play = device.make_batch(None, tables_a, None, opponent, opponent_tables=tables_b, max_requests=3)
+            status, _, requests = play(state, seats, seats, jnp.ones(2, bool), None, None)
+
+        np.testing.assert_array_equal(requests, [3, 3])
+        np.testing.assert_array_equal(status, [device.CAPPED] * 2)
+        self.assertEqual(own, [(v, [0, 1]) for v in (3, 6, 9)])
+        self.assertEqual(foe, [(v, [1, 0]) for v in (1, 2, 3)])
+        self.assertEqual(draw.call_count, 3)
+        self.assertEqual(steps, [(n * law, law, [[0, 1], [1, 0]]) for n in (1, 2, 3) for law in (3, 1)])

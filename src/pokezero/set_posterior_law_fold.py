@@ -40,6 +40,7 @@ class HostFold:
                  format_id: str = 'gen3randombattle', source_binding: Optional[str] = None):
         self.reference = R.Reference(source=source, dex=dex, prior=prior, owner=owner, law=law, format_id=format_id)
         self._live = self.reference.incremental()
+        self._last = None   # (lines, views) of the last fold: state() and a search root's seed share one fold
         self.law, self.owner, self.source = law, owner, source
         self.prior_sha256 = LAW.prior_sha256(self.reference.prior)
         self.law_sha256 = LAW.law_sha256(law=law, prior_sha256=self.prior_sha256,
@@ -48,7 +49,10 @@ class HostFold:
     def views(self, lines: Sequence[str]) -> dict[str, R.MonView]:
         """The law state after `lines`, folded incrementally (Reference.incremental): one HostFold follows one growing
         history (the live actor's), committing each finished turn once; any other history restarts the fold."""
-        return self._live.state(tuple(lines))
+        lines = tuple(lines)
+        if self._last is None or self._last[0] != lines:
+            self._last = (lines, self._live.state(lines))
+        return self._last[1]
 
     def state(self, lines: Sequence[str]) -> dict[str, Any]:
         lines = tuple(lines)

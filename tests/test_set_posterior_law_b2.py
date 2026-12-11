@@ -1,6 +1,7 @@
 """B2 (the retained protocol encoder) under the shared set-posterior law (workstream P, P5): the host fold's law inputs
-replace the summary's support, reason and conflict, the stored law lanes pass through, the v5 tail writes K1's lanes, and
-a law-off catalog is unchanged. Literal test source; the law rows are built directly (the real-source host fold check is a
+replace the summary's support, reason and conflict, the law lanes are the device's own float32 routine
+(engine_device_belief.law_weights on the fold's support and LOGP + loglik) and pass through, the v5 tail writes K1's
+lanes, and a law-off catalog is unchanged. Literal test source; the law rows are built directly (the real-source host fold check is a
 separate script)."""
 from fractions import Fraction
 import unittest
@@ -46,16 +47,17 @@ class LawB2(unittest.TestCase):
                 # The first slot exercises the pool fallback (reason 2): a support wider than B2's hard set.
                 support, reason, conflict = [True] * len(variants), 2, True
                 weights = LAW.uniform(support)
+                loglik = [0] * len(variants)
             else:
                 reason, conflict = 0, False
                 loglik = [LAW.LOG_Q[1 + (3 * v) % 16] if s else 0 for v, s in enumerate(support)]
                 weights = LAW.weights(support, loglik, LAW.logp_row(prior))
-            rows[name] = dict(variant_ids=[v.variant_id for v in variants], support=support, loglik=[0] * len(variants),
+            rows[name] = dict(variant_ids=[v.variant_id for v in variants], support=support, loglik=loglik,
                               conflict=conflict, reason=reason, mode='normal', weights=list(weights))
             cls.expected[slot] = rows[name]
         cls.payload = dict(schema='pokezero.set_posterior_law.rows.v1', law=3, law_sha256='l' * 64, prior_sha256='p' * 64,
                            owner='p1', game_sha256='g' * 64, rows=rows)
-        cls.inputs = F.compile_law_inputs(cls.payload, cls.on.catalog, cls.on_state, owner=0, law=3)
+        cls.inputs = F.compile_law_inputs(cls.payload, cls.on.catalog, cls.on_state, owner=0, law=3, prior=cls.prior)
 
     def encode(self, fixture, state, post=None):
         own = E.parse_own_requests(fixture.catalog, [fixture.request(0)], owner_sides=[0])
@@ -119,26 +121,56 @@ class LawB2(unittest.TestCase):
             sid = int(np.asarray(self.on_state.beliefs.species)[0, 0, slot])
             name = canonical_gen3_randbat_species_id(source.species_names[sid])
             mask = sum(1 << i for i, s in enumerate(row['support']) if s)
+            lanes = tuple(map(float, np.asarray(self.inputs.weights)[0, slot, :len(row['support'])]))
             posterior = C.PublicPosterior(labels, name, mask, LAW.p1_lanes(self.prior[name]), C.BELIEF_REASONS[row['reason']],
-                                          row['conflict'], law=3, weights=tuple(row['weights']))
+                                          row['conflict'], law=3, weights=lanes)
             with self.subTest(slot=slot):
                 np.testing.assert_array_equal(tail[slot], np.asarray(posterior.numeric_row(), np.float32))
+
+    def test_law_lanes_are_the_device_routine(self):
+        # The lanes are engine_device_belief.law_weights on (support, K1 LOGP + loglik, ladder fallback), bitwise, and
+        # within the law's float tolerance of the host fold's own lanes; nonzero exactly on the support.
+        from gpu_engine import engine_device_belief as B
+        source = self.on.catalog.source
+        selected = np.zeros((1, 6, 64), bool); score = np.zeros((1, 6, 64), np.int32); uniform = np.zeros((1, 6), bool)
+        for slot, row in self.expected.items():
+            sid = int(np.asarray(self.on_state.beliefs.species)[0, 0, slot])
+            logp = LAW.logp_row(self.prior[canonical_gen3_randbat_species_id(source.species_names[sid])])
+            n = len(row['support'])
+            selected[0, slot, :n] = row['support']
+            score[0, slot, :n] = [q + l if p > 0 else l for q, l, p in
+                                  zip(logp, row['loglik'], self.prior[canonical_gen3_randbat_species_id(source.species_names[sid])])]
+            uniform[0, slot] = row['reason'] == 2
+        expected = np.asarray(B.law_weights(self.on.j.asarray(selected), self.on.j.asarray(score), self.on.j.asarray(uniform)))
+        width = np.asarray(self.inputs.weights).shape[-1]
+        np.testing.assert_array_equal(np.asarray(self.inputs.weights), expected[..., :width])
+        for slot, row in self.expected.items():
+            lanes = np.asarray(self.inputs.weights)[0, slot, :len(row['support'])]
+            self.assertEqual([bool(x > 0) for x in lanes], list(row['support']))
+            np.testing.assert_allclose(lanes, np.asarray(row['weights'], np.float64), atol=1e-6, rtol=0)
+        # The host fold's own float lanes are not read: changing them changes nothing.
+        import json
+        payload = json.loads(json.dumps(self.payload))
+        for row in payload['rows'].values():row['weights'] = [0.5] * len(row['weights'])
+        again = F.compile_law_inputs(payload, self.on.catalog, self.on_state, owner=0, law=3, prior=self.prior)
+        np.testing.assert_array_equal(np.asarray(again.weights), np.asarray(self.inputs.weights))
 
     def test_law_inputs_fail_closed(self):
         import json
         with self.assertRaisesRegex(ValueError, 'catalog set_posterior_law'):
-            F.compile_law_inputs(self.payload, self.on.catalog, self.on_state, owner=0, law=2)
+            F.compile_law_inputs(self.payload, self.on.catalog, self.on_state, owner=0, law=2, prior=self.prior)
         payload = json.loads(json.dumps(self.payload)); name = next(iter(payload['rows']))
         payload['rows'][name]['variant_ids'] = payload['rows'][name]['variant_ids'][::-1]
         if payload['rows'][name]['variant_ids'] != self.payload['rows'][name]['variant_ids']:
             with self.assertRaisesRegex(ValueError, 'variant order'):
-                F.compile_law_inputs(payload, self.on.catalog, self.on_state, owner=0, law=3)
+                F.compile_law_inputs(payload, self.on.catalog, self.on_state, owner=0, law=3, prior=self.prior)
         payload = json.loads(json.dumps(self.payload)); payload['rows']['notaspecies'] = payload['rows'][name]
         with self.assertRaisesRegex(ValueError, 'foreign'):
-            F.compile_law_inputs(payload, self.on.catalog, self.on_state, owner=0, law=3)
-        payload = json.loads(json.dumps(self.payload)); payload['rows'][name]['weights'][0] = 0.1
-        with self.assertRaisesRegex(ValueError, 'float32'):
-            F.compile_law_inputs(payload, self.on.catalog, self.on_state, owner=0, law=3)
+            F.compile_law_inputs(payload, self.on.catalog, self.on_state, owner=0, law=3, prior=self.prior)
+        for bad in (0.5, 2 ** 31):
+            payload = json.loads(json.dumps(self.payload)); payload['rows'][name]['loglik'][0] = bad
+            with self.assertRaisesRegex(ValueError, 'int32'):
+                F.compile_law_inputs(payload, self.on.catalog, self.on_state, owner=0, law=3, prior=self.prior)
 
 
 if __name__ == '__main__':
