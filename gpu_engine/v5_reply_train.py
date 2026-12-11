@@ -12,10 +12,18 @@ import numpy as np
 
 from . import v5_reply_data as data_io, v5_reply_metrics as metric, v5_reply_model as model_io
 from .g3rb_views import CENSORS
+from . import v5_reply_augmentation as augmentation
 
 
 def fit_mask(data):
     return data_io.fitting_masks(data)
+
+
+def learning_rate_scale(index, total_steps):
+    """Fixed linear five-percent warm-up, then cosine to one tenth."""
+    progress = index / max(1, total_steps)
+    return (min(1., (index + 1) / max(1., .05 * total_steps)) if progress < .05
+            else .1 + .9 * (1 + math.cos(math.pi * (progress - .05) / .95)) / 2)
 
 
 def loss(logits, legal, labels, partial):
@@ -86,6 +94,7 @@ def train(args):
     torch.set_num_threads(args.cpu_threads)
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
+    torch.set_float32_matmul_precision('highest')
     torch.manual_seed(args.seed)
     torch.use_deterministic_algorithms(True)
     digest = hashlib.sha256(Path(args.manifest).read_bytes()).hexdigest()
@@ -118,7 +127,16 @@ def train(args):
                      seed=args.seed, epochs=args.epochs, batch_size=args.batch_size, lr=args.lr,
                      type_lr=args.type_lr, type_dropout=args.type_dropout, layers=base.config.layers,
                      expert_width=base.config.expert_width, domain=domain, validate_every=args.validate_every,
-                     fitting_population=data_io.FITTING_POPULATION)
+                     fitting_population=data_io.FITTING_POPULATION, bench_augmentation=augmentation.POLICY,
+                     optimizer='AdamW', weight_decay=.01, clip_grad_norm=1., dtype='float32', tf32=False,
+                     schedule='linear-five-percent-then-cosine-to-tenth',
+                     trainer_sha256=data_io.file_digest(__file__),
+                     model_sha256=data_io.file_digest(model_io.__file__),
+                     augmentation_sha256=data_io.file_digest(augmentation.__file__),
+                     eligible_training_rows=len(eligible),
+                     eligible_human_rows=int(np.count_nonzero(admitted & domain_mask(data, domain) & (data['opponent_type'] != 5))),
+                     eligible_foulplay_rows=int(np.count_nonzero(admitted & domain_mask(data, domain) & (data['opponent_type'] == 5))),
+                     validation_selection='equal-domain-mean-full-label-nll-earliest-tie')
     step, best = 0, float('inf')
     if args.resume:
         previous = torch.load(out / 'resume.pt', map_location='cpu', weights_only=False)
@@ -158,14 +176,15 @@ def train(args):
                 model.train()
                 kinds = torch.as_tensor(data['opponent_type'][selected], device=args.device, dtype=torch.long)
                 kinds = torch.where(torch.rand(len(kinds), device=args.device) < args.type_dropout, 0, kinds)
-                progress = index / max(1, total_steps)
-                scale = min(1., (index + 1) / max(1., .05 * total_steps)) if progress < .05 else .1 + .9 * (1 + math.cos(math.pi * (progress-.05)/.95)) / 2
+                scale = learning_rate_scale(index, total_steps)
                 for group, rate in zip(optimizer.param_groups, (args.lr, args.type_lr)):
                     group['lr'] = rate * scale
-                logits = model(tensor_batch(data, selected, args.device), kinds)
-                objective = loss(logits, torch.as_tensor(data['legal_action_mask'][selected], device=args.device, dtype=torch.bool),
-                                 torch.as_tensor(data['label'][selected], device=args.device, dtype=torch.long),
-                                 torch.as_tensor(partial[selected], device=args.device))
+                inputs, legal, labels = augmentation.shuffle_bench(
+                    tensor_batch(data, selected, args.device),
+                    torch.as_tensor(data['legal_action_mask'][selected], device=args.device, dtype=torch.bool),
+                    torch.as_tensor(data['label'][selected], device=args.device, dtype=torch.long))
+                logits = model(inputs, kinds)
+                objective = loss(logits, legal, labels, torch.as_tensor(partial[selected], device=args.device))
                 if not torch.isfinite(objective):
                     raise FloatingPointError('nonfinite reply loss')
                 optimizer.zero_grad(set_to_none=True)
@@ -190,7 +209,7 @@ def train(args):
         signal.signal(signal.SIGTERM, previous_handler)
     # Archive conversion is CPU work. End an accelerator lease at the final
     # training boundary and export the selected checkpoint in a separate job.
-    fitting = dict(signature=signature, steps=step, best_validation_nll=best,
+    fitting = dict(signature=signature, steps=step, bench_shuffle_updates=step, best_validation_nll=best,
                    best_checkpoint_sha256=data_io.file_digest(out / 'best.pt'))
     temporary = out / 'TRAINING_DONE.json.partial'
     temporary.write_text(json.dumps(fitting, indent=2)); temporary.replace(out / 'TRAINING_DONE.json')
@@ -206,6 +225,11 @@ def export_selected(args):
     out = Path(args.out)
     fitting = json.loads((out / 'TRAINING_DONE.json').read_text())
     signature = fitting['signature']
+    if (signature.get('bench_augmentation') != augmentation.POLICY
+            or fitting.get('bench_shuffle_updates') != fitting['steps'] or fitting['steps'] <= 0
+            or signature.get('model_sha256') != data_io.file_digest(model_io.__file__)
+            or signature.get('augmentation_sha256') != data_io.file_digest(augmentation.__file__)):
+        raise ValueError('completed training augmentation or model declaration differs')
     if (data_io.file_digest(out / 'best.pt') != fitting['best_checkpoint_sha256']
             or args.checkpoint_sha256 != signature['checkpoint_sha256']
             or data_io.file_digest(args.manifest) != signature['manifest_sha256']):
@@ -217,7 +241,7 @@ def export_selected(args):
         layers=signature['layers'], expert_width=signature['expert_width'])
     model = model_io.build(base, typed=True).eval()
     model.load_state_dict(selected['model'])
-    exports = {name: model_io.export(model, payload, out / 'exports' / name, opponent_type=i)
+    exports = {name: model_io.export(model, payload, out / 'exports' / name, opponent_type=i, training_receipt=fitting)
                for i, name in enumerate(model_io.TYPES)}
     temporary = out / 'DONE.json.partial'
     temporary.write_text(json.dumps(dict(fitting, exports=exports), indent=2)); temporary.replace(out / 'DONE.json')

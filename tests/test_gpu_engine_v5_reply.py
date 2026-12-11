@@ -30,6 +30,7 @@ class ReplyTests(unittest.TestCase):
                            token_type_ids=torch.tensor(TOKEN_ROLES).expand(4, 1, -1).clone(),
                            attention_mask=torch.ones(4, 1, 29, dtype=torch.bool),
                            history_mask=torch.ones(4, 1, dtype=torch.bool))
+        self.inputs['categorical_ids'][:, :, 17:22, 3] = torch.arange(5) + 1
         metadata = dict(schema=v5_model.CHECKPOINT_SCHEMA, training_schema=c.TRAINING_CONTRACT_SCHEMA,
                         observation_schema=c.OBSERVATION_SCHEMA_VERSION_V5, model=self.config.metadata(),
                         source_contract=c.contract_descriptor(), source_contract_sha256=v5_model._sha(c.contract_descriptor()),
@@ -91,6 +92,15 @@ class ReplyTests(unittest.TestCase):
             target = Path(directory) / 'export'
             first = reply.export(model, payload, target)
             self.assertEqual(first, reply.export(model, payload, target))
+            self.assertFalse(first['extra']['bench_shuffled'])
+            from gpu_engine.v5_reply_augmentation import POLICY
+            with self.assertRaisesRegex(ValueError, 'completed bench-augmentation'):
+                reply.export(model, payload, Path(directory) / 'false-claim', training_receipt={})
+            proof = dict(signature=dict(bench_augmentation=POLICY), steps=3, bench_shuffle_updates=3)
+            trained = reply.export(model, payload, Path(directory) / 'trained', training_receipt=proof)
+            self.assertTrue(trained['extra']['bench_shuffled'])
+            with self.assertRaisesRegex(ValueError, 'differs'):
+                reply.export(model, payload, target, training_receipt=proof)
             checkpoint = self.torch.load(target / 'reply.pt', weights_only=False)
             self.assertEqual(set(checkpoint), {'metadata', 'metadata_sha256', 'state_dict'})
             self.assertNotIn('training', checkpoint['metadata'])
@@ -168,9 +178,98 @@ class ReplyTests(unittest.TestCase):
             uninterrupted = torch.load(full / 'resume.pt', weights_only=False)
             resumed = torch.load(restarted / 'resume.pt', weights_only=False)
             self.assertEqual(uninterrupted['step'], resumed['step'])
+            self.assertEqual(uninterrupted['signature']['bench_augmentation'], 'own-bench-and-switch-per-update-v1')
+            self.assertEqual(uninterrupted['signature']['optimizer'], 'AdamW')
+            self.assertEqual(uninterrupted['signature']['eligible_training_rows'], 4)
+            self.assertEqual(uninterrupted['signature']['eligible_human_rows'], 4)
+            self.assertEqual(uninterrupted['signature']['eligible_foulplay_rows'], 0)
+            for name, value in self.base.state_dict().items():
+                if name.startswith(('value_', 'opponent_semantic_head', 'hidden_species_head', 'hidden_variant_head', 'survival_head', 'final_hp_head')):
+                    torch.testing.assert_close(uninterrupted['model']['base.' + name], value, rtol=0, atol=0)
+            def equal(left, right):
+                if torch.is_tensor(left): torch.testing.assert_close(left, right, rtol=0, atol=0)
+                elif isinstance(left, dict):
+                    self.assertEqual(left.keys(), right.keys())
+                    for key in left: equal(left[key], right[key])
+                elif isinstance(left, (list, tuple)):
+                    self.assertEqual(len(left), len(right))
+                    for a, b in zip(left, right): equal(a, b)
+                else: self.assertEqual(left, right)
+            equal(uninterrupted['optimizer'], resumed['optimizer'])
             for key in uninterrupted['model']:
                 torch.testing.assert_close(uninterrupted['model'][key], resumed['model'][key], rtol=0, atol=0)
             torch.testing.assert_close(uninterrupted['rng'], resumed['rng'], rtol=0, atol=0)
+
+    def test_bench_permutation_matches_independent_legacy_inputs_and_labels(self):
+        from gpu_engine.v5_reply_augmentation import permute_bench, CALC_TOKEN_ORDER
+        from gpu_engine.human_reply_train import shuffle_bench
+        torch = self.torch
+        legal = np.array([[True, False, True, False, True, False, True, False, True]]*4)
+        labels = np.array([0, 4, 8, -1])
+        old = {k: v[:, 0, :23].numpy().copy() for k, v in self.inputs.items() if k != 'history_mask'}
+        old.update(legal=legal.copy(), label=labels.copy())
+        permutation = shuffle_bench(old, 41)
+        fresh, got_legal, got_labels = permute_bench(self.inputs, torch.tensor(legal), torch.tensor(labels), torch.tensor(permutation))
+        for key in ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask'):
+            np.testing.assert_array_equal(fresh[key][:, 0, :23], old[key])
+            torch.testing.assert_close(fresh[key][:, :, 23:], self.inputs[key][:, :, 23:], rtol=0, atol=0)
+        np.testing.assert_array_equal(got_legal, old['legal'])
+        np.testing.assert_array_equal(got_labels, old['label'])
+        torch.testing.assert_close(self.inputs['categorical_ids'][:, 0, 17:22, 3], torch.arange(1, 6).expand(4, -1))
+        self.assertEqual(fresh[CALC_TOKEN_ORDER].shape, (4, 29))
+        with self.assertRaisesRegex(ValueError, 'already applied'):
+            permute_bench(fresh, got_legal, got_labels, torch.tensor(permutation))
+        with self.assertRaisesRegex(ValueError, 'five-slot permutation'):
+            permute_bench(self.inputs, got_legal, got_labels, torch.zeros(4, 5, dtype=torch.long))
+
+    def test_calculator_bench_token_gather_matches_independent_cell_reindexing(self):
+        from gpu_engine.v5_reply_augmentation import permute_bench, CALC_TOKEN_ORDER
+        from pokezero import v5_calc_model as cm
+        from tests.test_v5_calc_model import random_inputs
+        from tests.test_v5_calc_layer import stand_in
+        torch = self.torch
+        _, declared = stand_in(self.config.width)
+        self.base.v5_calc = cm.V5CalcLayer(self.config.width, declared)
+        with torch.no_grad():
+            for block in self.base.v5_calc.blocks.values():
+                block.shared.normal_(std=.01)
+                block.bias.normal_(std=.01)
+        features, index = random_inputs(92, b=4, m=4)
+        features, index = cm.torch_inputs(features, index)
+        canonical = dict(self.inputs)
+        canonical.update({cm.STORE_PREFIX + k: v for k, v in features.items()})
+        canonical.update({cm.STORE_PREFIX + cm.INDEX_PREFIX + k: v for k, v in index.items()})
+        permutation = torch.tensor([[4, 1, 3, 0, 2], [1, 2, 3, 4, 0], [0, 4, 3, 2, 1], [3, 1, 0, 2, 4]])
+        shuffled, _, _ = permute_bench(canonical, torch.ones(4, 9, dtype=torch.bool), torch.tensor([4, 0, 7, -1]), permutation)
+        # Independent reference: physically reindex every canonical cell axis,
+        # descriptor and gather index, not the learned output token tensor.
+        own = torch.cat([torch.zeros(4, 1, dtype=torch.long), permutation + 1], 1)
+        inverse = own.argsort(1)
+        all_mons = torch.cat([own, torch.arange(6, 12).expand(4, -1)], 1)
+        def gather(value, axis, order):
+            shape = [4] + [1]*(value.ndim-1); shape[axis] = order.shape[1]
+            size = list(value.shape); size[axis] = order.shape[1]
+            return value.gather(axis, order.reshape(shape).expand(size))
+        reference = dict(shuffled); reference.pop(CALC_TOKEN_ORDER)
+        for key, axis, order in (
+                ('mine', 1, own), ('cell_mine', 1, own), ('theirs', 3, own), ('cell_theirs', 3, own),
+                ('pair', 1, own), ('pair_present', 1, own), ('mon', 1, all_mons),
+                ('mon_present', 1, all_mons), ('move_desc', 1, all_mons)):
+            reference[cm.STORE_PREFIX + key] = gather(features[key], axis, order)
+        prefix = cm.STORE_PREFIX + cm.INDEX_PREFIX
+        reference[prefix + 'own_active'] = inverse.gather(1, index['own_active'][:, None]).squeeze(1)
+        reference[prefix + 'switch_own'] = inverse.gather(1, index['switch_own'].gather(1, permutation))
+        reference[prefix + 'switch_ok'] = index['switch_ok'].gather(1, permutation)
+        model = reply.build(self.base).eval()
+        a = model(shuffled, torch.arange(4)); a.sum().backward()
+        grads = {name: p.grad.clone() for name, p in model.named_parameters() if p.grad is not None}
+        model.zero_grad(set_to_none=True)
+        b = model(reference, torch.arange(4)); b.sum().backward()
+        torch.testing.assert_close(a, b, rtol=0, atol=1e-5)
+        for name, parameter in model.named_parameters():
+            if name in grads:
+                torch.testing.assert_close(grads[name], parameter.grad, rtol=1e-4, atol=1e-5)
+        self.assertTrue(any('v5_calc' in name and bool(value.abs().sum()) for name, value in grads.items()))
 
     def test_root_and_tree_use_reply_shape_not_player_shape(self):
         import jax.numpy as j

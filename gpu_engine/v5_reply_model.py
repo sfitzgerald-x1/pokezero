@@ -49,7 +49,12 @@ def build(base, *, typed=True):
                 features = v5_calc_model.batch_inputs(tensors)
                 if features is None:
                     raise ValueError('reply training requires prepared full calculator inputs')
-                x = x + b.v5_calc(*features).to(x.dtype)
+                calculated = b.v5_calc(*features).to(x.dtype)
+                from .v5_reply_augmentation import CALC_TOKEN_ORDER
+                if CALC_TOKEN_ORDER in tensors:
+                    order = tensors[CALC_TOKEN_ORDER]
+                    calculated = calculated.gather(1, order[:, :, None].expand_as(calculated))
+                x = x + calculated
             x = x.masked_fill(~mask[..., None], 0)
             encoded = b.final_norm(b.encoder(x, mask)).masked_fill(~mask[..., None], 0)
             return b.policy_head(encoded[:, 13:22]).squeeze(-1)
@@ -133,11 +138,18 @@ def inference_payload(base_payload):
     return metadata, tables
 
 
-def export(reply, base_payload, out, *, opponent_type=0):
-    """Publish one complete export atomically; completed identical exports resume."""
+def export(reply, base_payload, out, *, opponent_type=0, training_receipt=None):
+    """Publish an atomic export; diagnostics never claim completed augmentation."""
+    from .v5_reply_augmentation import POLICY
+    bench_shuffled = training_receipt is not None
+    if bench_shuffled and (training_receipt.get('signature', {}).get('bench_augmentation') != POLICY
+            or type(training_receipt.get('steps')) is not int or training_receipt['steps'] <= 0
+            or training_receipt.get('bench_shuffle_updates') != training_receipt['steps']):
+        raise ValueError('completed bench-augmentation training receipt required')
     import tempfile
     target = Path(out)
     fingerprint = hashlib.sha256()
+    fingerprint.update(json.dumps(dict(bench_shuffled=bench_shuffled), sort_keys=True).encode())
     fingerprint.update(json.dumps(reply.base.config.metadata(), sort_keys=True).encode())
     metadata, tables = inference_payload(base_payload)
     fingerprint.update(json.dumps(metadata, sort_keys=True).encode())
@@ -167,14 +179,14 @@ def export(reply, base_payload, out, *, opponent_type=0):
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.reply-export-', dir=target.parent) as temporary:
         staged = Path(temporary) / 'complete'
-        receipt = _export(reply, base_payload, staged, opponent_type=opponent_type)
+        receipt = _export(reply, base_payload, staged, opponent_type=opponent_type, bench_shuffled=bench_shuffled)
         receipt['reply_state_sha256'] = identity
         (staged / 'export.json').write_text(json.dumps(receipt, sort_keys=True, indent=2) + '\n')
         staged.rename(target)
     return json.loads((target / 'export.json').read_text())
 
 
-def _export(reply, base_payload, out, *, opponent_type=0):
+def _export(reply, base_payload, out, *, opponent_type=0, bench_shuffled=False):
     """Build a standalone inference checkpoint, without unrelated trainer state."""
     import torch
     from pokezero.checkpoint_self_moves import _writer_receipt, off_from_receipt
@@ -186,7 +198,7 @@ def _export(reply, base_payload, out, *, opponent_type=0):
     metadata['model'] = reply.base.config.metadata()
     metadata['model_training'] = False
     declaration = dict(schema=REPLY_SCHEMA, policy_only=True, view='b', gender_blind=True,
-                       bench_shuffled=True, opponent_type=TYPES[opponent_type])
+                       bench_shuffled=bench_shuffled, opponent_type=TYPES[opponent_type])
     metadata['reply'] = declaration
     payload.update(metadata=metadata, metadata_sha256=v5_model._sha(metadata), state_dict=fold_state(reply, opponent_type))
     with checkpoint.open('xb') as stream:

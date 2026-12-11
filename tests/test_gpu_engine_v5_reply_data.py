@@ -214,6 +214,34 @@ class DataTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'fitting population differs'):
                 train(args)
 
+    def test_registered_schedule_and_domain_membership(self):
+        from gpu_engine.v5_reply_train import learning_rate_scale, domain_mask
+        self.assertAlmostEqual(learning_rate_scale(0, 2000), .01)
+        self.assertAlmostEqual(learning_rate_scale(99, 2000), 1.)
+        self.assertAlmostEqual(learning_rate_scale(100, 2000), 1.)
+        self.assertAlmostEqual(learning_rate_scale(1050, 2000), .55)
+        self.assertAlmostEqual(learning_rate_scale(2000, 2000), .1)
+        arrays = {'opponent_type': np.arange(6)}
+        np.testing.assert_array_equal(domain_mask(arrays, 'human'), [True]*5 + [False])
+        np.testing.assert_array_equal(domain_mask(arrays, 'foulplay'), [False]*5 + [True])
+        self.assertTrue(domain_mask(arrays, 'unified').all())
+        with self.assertRaises(ValueError): domain_mask(arrays, 'unknown')
+
+    def test_unified_selection_weights_domains_not_row_counts(self):
+        import torch
+        from gpu_engine.v5_reply_train import evaluate
+        arrays = dict(label=np.zeros(4, int), legal_action_mask=np.ones((4, 9), bool),
+            censor=np.zeros(4, int), forced=np.zeros(4, bool), locked=np.zeros(4, bool),
+            opponent_type=np.array([1, 5, 5, 5]))
+        logits = np.zeros((4, 9), np.float32); logits[0, 0] = 2
+        class FixedModel:
+            def eval(self): return self
+            def __call__(self, indices, kinds): return torch.tensor(logits[indices])
+        with patch('gpu_engine.v5_reply_train.tensor_batch', side_effect=lambda a, ix, device: ix):
+            score, _ = evaluate(FixedModel(), arrays, 'cpu', 2)
+        expected = (np.log1p(8*np.exp(-2)) + np.log(9)) / 2
+        self.assertAlmostEqual(score, expected)
+
     def test_illegal_logits_never_change_predictions(self):
         legal = np.zeros((2, 9), bool); legal[:, [0, 4]] = True
         logits = np.zeros((2, 9)); logits[:, 1] = 1e6
