@@ -159,7 +159,7 @@ def train(args):
     total_steps = per_epoch * args.epochs
     signature = dict(manifest_sha256=digest, binding=binding, checkpoint_sha256=args.checkpoint_sha256,
                      seed=args.seed, epochs=args.epochs, batch_size=args.batch_size, lr=args.lr,
-                     type_lr=args.type_lr, type_dropout=args.type_dropout, layers=base.config.layers,
+                     type_lr=args.type_lr, type_dropout=args.type_dropout, width=base.config.width, layers=base.config.layers,
                      expert_width=base.config.expert_width, domain=domain, validate_every=args.validate_every,
                      fitting_population=data_io.FITTING_POPULATION, bench_augmentation=augmentation.POLICY,
                      optimizer='AdamW', weight_decay=.01, clip_grad_norm=1., dtype='float32', tf32=False,

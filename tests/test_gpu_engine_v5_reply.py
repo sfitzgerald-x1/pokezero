@@ -153,7 +153,23 @@ class ReplyTests(unittest.TestCase):
                     dict(checkpoint_sha256='c'*64))), patch.object(training.model_io, 'load_base', side_effect=load), \
                     patch.object(training.model_io, 'export', return_value={}):
                 full = Path(directory) / 'full'; restarted = Path(directory) / 'restarted'
-                training.train(SimpleNamespace(**args, out=str(full)))
+                clip = torch.nn.utils.clip_grad_norm_; clips = []
+                def checked_clip(parameters, max_norm, **kwargs):
+                    parameters = list(parameters)
+                    gradients = [p.grad for p in parameters if p.grad is not None]
+                    before = [g.clone() for g in gradients]
+                    norm = torch.stack([g.float().square().sum() for g in before]).sum().sqrt()
+                    returned = clip(parameters, max_norm, **kwargs)
+                    self.assertEqual(max_norm, 1.)
+                    factor = min(1., 1. / (float(norm) + 1e-6))
+                    for old, new in zip(before, gradients):
+                        torch.testing.assert_close(new, old * factor, rtol=1e-5, atol=1e-7)
+                    torch.testing.assert_close(returned, norm, rtol=1e-5, atol=1e-7)
+                    clips.append(float(norm))
+                    return returned
+                with patch.object(torch.nn.utils, 'clip_grad_norm_', checked_clip):
+                    training.train(SimpleNamespace(**args, out=str(full)))
+                self.assertEqual(len(clips), 4)
                 original = torch.optim.AdamW.step
                 attempts = [0]
                 def interrupted(optimizer, *a, **k):
@@ -173,6 +189,13 @@ class ReplyTests(unittest.TestCase):
                 self.assertFalse((deferred / 'DONE.json').exists())
                 training.export_selected(export_args)
                 self.assertTrue((deferred / 'DONE.json').exists())
+                tied = Path(directory) / 'tied'
+                with patch.object(training, 'evaluate', return_value=(1., np.zeros((4, 9)))) as scored:
+                    training.train(SimpleNamespace(**dict(args, validate_every=3), out=str(tied)))
+                self.assertEqual(scored.call_count, 2)
+                tie_best = torch.load(tied / 'best.pt', weights_only=False)
+                self.assertEqual(tie_best['step'], 3)  # step 4 is the final partial validation interval
+                self.assertEqual([json.loads(line)['step'] for line in (tied / 'progress.jsonl').read_text().splitlines()], [3, 4])
                 with (deferred / 'best.pt').open('ab') as changed:changed.write(b'changed')
                 with self.assertRaisesRegex(ValueError, 'declaration differs'):
                     training.export_selected(export_args)
@@ -239,7 +262,7 @@ class ReplyTests(unittest.TestCase):
         from tests.test_v5_calc_layer import stand_in
         torch = self.torch
         _, declared = stand_in(self.config.width)
-        self.base.v5_calc = cm.V5CalcLayer(self.config.width, declared)
+        self.base.v5_calc = cm.V5CalcLayer(self.config.width, declared, dtype=self.base.numeric_projection.weight.dtype)
         with torch.no_grad():
             for block in self.base.v5_calc.blocks.values():
                 block.shared.normal_(std=.01)
