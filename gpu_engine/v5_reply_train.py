@@ -199,6 +199,7 @@ def train(args):
 def export_selected(args):
     """Export a completed, digest-bound best checkpoint without loading data."""
     import torch
+    torch.set_num_threads(args.cpu_threads)
     out = Path(args.out)
     fitting = json.loads((out / 'TRAINING_DONE.json').read_text())
     signature = fitting['signature']
