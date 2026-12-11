@@ -118,6 +118,45 @@ class ReplyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 reply.load_base(path, expected_sha256='f' * 64)
 
+    def test_interrupted_training_replays_from_committed_rng_boundary(self):
+        from unittest.mock import patch
+        import copy
+        from gpu_engine import v5_reply_train as training
+        torch = self.torch
+        arrays = {k: value[:, 0].numpy() for k, value in self.inputs.items() if k != 'history_mask'}
+        arrays.update(label=np.arange(4), opponent_type=np.arange(4), forced=np.zeros(4, bool),
+                      locked=np.zeros(4, bool), censor=np.zeros(4, int), legal_action_mask=np.ones((4, 9), bool))
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = Path(directory) / 'manifest'; manifest.write_text('synthetic')
+            args = dict(cpu_threads=1, seed=0, manifest=str(manifest), checkpoint='fixture', checkpoint_sha256='c'*64,
+                        layers=None, expert_width=None, device='cpu', lr=1e-3, type_lr=1e-3,
+                        batch_size=2, epochs=2, type_dropout=.5, validate_every=2, checkpoint_every=1, resume=False)
+            def load(*a, **k):
+                return copy.deepcopy(self.base), self.payload
+            with patch.object(training.data_io, 'load_manifest', return_value=(dict(train=arrays, validation=arrays),
+                    dict(checkpoint_sha256='c'*64))), patch.object(training.model_io, 'load_base', side_effect=load), \
+                    patch.object(training.model_io, 'export', return_value={}):
+                full = Path(directory) / 'full'; restarted = Path(directory) / 'restarted'
+                training.train(SimpleNamespace(**args, out=str(full)))
+                original = torch.optim.AdamW.step
+                attempts = [0]
+                def interrupted(optimizer, *a, **k):
+                    attempts[0] += 1
+                    if attempts[0] == 2:
+                        raise RuntimeError('injected before optimizer commit')
+                    return original(optimizer, *a, **k)
+                with patch.object(torch.optim.AdamW, 'step', interrupted), self.assertRaisesRegex(RuntimeError, 'injected'):
+                    training.train(SimpleNamespace(**args, out=str(restarted)))
+                saved = torch.load(restarted / 'resume.pt', weights_only=False)
+                self.assertEqual(saved['step'], 1)
+                training.train(SimpleNamespace(**dict(args, resume=True), out=str(restarted)))
+            uninterrupted = torch.load(full / 'resume.pt', weights_only=False)
+            resumed = torch.load(restarted / 'resume.pt', weights_only=False)
+            self.assertEqual(uninterrupted['step'], resumed['step'])
+            for key in uninterrupted['model']:
+                torch.testing.assert_close(uninterrupted['model'][key], resumed['model'][key], rtol=0, atol=0)
+            torch.testing.assert_close(uninterrupted['rng'], resumed['rng'], rtol=0, atol=0)
+
     def test_root_and_tree_use_reply_shape_not_player_shape(self):
         import jax.numpy as j
         from gpu_engine.depthn_reply_prior import ReplyPrior

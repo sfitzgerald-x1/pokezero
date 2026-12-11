@@ -24,7 +24,10 @@ def replay(env, collection_policy, game, factory, *, rng=None):
         # present. Legacy owning-wire equality remains in the replay driver.
         expected = entry.get('request_sha256')
         if expected:
-            actual = hashlib.sha256(json.dumps(request, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+            wire = getattr(env, 'last_request', {}).get(player)
+            if wire is None or not wire.startswith('|request|') or json.loads(wire[9:]) != request:
+                raise legacy.Mismatch('exact raw request wire required for digest validation')
+            actual = hashlib.sha256(wire.encode()).hexdigest()
             if actual[:len(expected)] != expected:
                 raise legacy.Mismatch('Foul Play request digest differs')
         view = session.encode(env.protocol_lines, request)
