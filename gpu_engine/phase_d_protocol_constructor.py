@@ -191,7 +191,7 @@ class ProtocolConstructor:
                     switches=line_facts(lines,owner).peer_switches
                     start=phase_d_oracle.true_start(public,team,switches,self.source.original,owner,lines)
                     truth=protocol.TrueRoster(start,team)
-                elif 'oracle' in request:
+                elif 'action' in request.get('oracle',{}):
                     condition=phase_d_oracle.draw_condition(request['oracle']['action'],public,lines,owner)
                 return PreparedRoot(public,detached,lines,legal,self.count,self.seed,joint_plan,law_state,truth,condition,
                     experimental_public_level_worlds=getattr(self,'experimental_public_level_worlds',False))
