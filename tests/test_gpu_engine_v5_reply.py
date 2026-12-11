@@ -155,6 +155,16 @@ class ReplyTests(unittest.TestCase):
                 saved = torch.load(restarted / 'resume.pt', weights_only=False)
                 self.assertEqual(saved['step'], 1)
                 training.train(SimpleNamespace(**dict(args, resume=True), out=str(restarted)))
+                deferred = Path(directory) / 'deferred'
+                export_args = SimpleNamespace(**dict(args, defer_export=True), out=str(deferred))
+                training.train(export_args)
+                self.assertTrue((deferred / 'TRAINING_DONE.json').exists())
+                self.assertFalse((deferred / 'DONE.json').exists())
+                training.export_selected(export_args)
+                self.assertTrue((deferred / 'DONE.json').exists())
+                with (deferred / 'best.pt').open('ab') as changed:changed.write(b'changed')
+                with self.assertRaisesRegex(ValueError, 'declaration differs'):
+                    training.export_selected(export_args)
             uninterrupted = torch.load(full / 'resume.pt', weights_only=False)
             resumed = torch.load(restarted / 'resume.pt', weights_only=False)
             self.assertEqual(uninterrupted['step'], resumed['step'])

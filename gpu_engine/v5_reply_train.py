@@ -185,10 +185,38 @@ def train(args):
                     raise SystemExit('stopped at a committed optimizer boundary; resume to continue')
     finally:
         signal.signal(signal.SIGTERM, previous_handler)
-    model.load_state_dict(torch.load(out / 'best.pt', map_location=args.device, weights_only=False)['model'])
-    model.eval()
-    exports = {name: model_io.export(model, payload, out / 'exports' / name, opponent_type=i) for i, name in enumerate(model_io.TYPES)}
-    (out / 'DONE.json').write_text(json.dumps(dict(signature=signature, steps=step, best_validation_nll=best, exports=exports), indent=2))
+    # Archive conversion is CPU work. End an accelerator lease at the final
+    # training boundary and export the selected checkpoint in a separate job.
+    fitting = dict(signature=signature, steps=step, best_validation_nll=best,
+                   best_checkpoint_sha256=data_io.file_digest(out / 'best.pt'))
+    temporary = out / 'TRAINING_DONE.json.partial'
+    temporary.write_text(json.dumps(fitting, indent=2)); temporary.replace(out / 'TRAINING_DONE.json')
+    if args.device.startswith('cuda') or getattr(args, 'defer_export', False):
+        return
+    export_selected(args)
+
+
+def export_selected(args):
+    """Export a completed, digest-bound best checkpoint without loading data."""
+    import torch
+    out = Path(args.out)
+    fitting = json.loads((out / 'TRAINING_DONE.json').read_text())
+    signature = fitting['signature']
+    if (data_io.file_digest(out / 'best.pt') != fitting['best_checkpoint_sha256']
+            or args.checkpoint_sha256 != signature['checkpoint_sha256']
+            or data_io.file_digest(args.manifest) != signature['manifest_sha256']):
+        raise ValueError('selected fitting checkpoint or declaration differs')
+    selected = torch.load(out / 'best.pt', map_location='cpu', weights_only=False)
+    if selected['signature'] != signature:
+        raise ValueError('selected fitting recipe differs')
+    base, payload = model_io.load_base(args.checkpoint, expected_sha256=args.checkpoint_sha256,
+        layers=signature['layers'], expert_width=signature['expert_width'])
+    model = model_io.build(base, typed=True).eval()
+    model.load_state_dict(selected['model'])
+    exports = {name: model_io.export(model, payload, out / 'exports' / name, opponent_type=i)
+               for i, name in enumerate(model_io.TYPES)}
+    temporary = out / 'DONE.json.partial'
+    temporary.write_text(json.dumps(dict(fitting, exports=exports), indent=2)); temporary.replace(out / 'DONE.json')
 
 
 def main():
@@ -210,10 +238,15 @@ def main():
     p.add_argument('--validate-every', type=int, default=300)
     p.add_argument('--checkpoint-every', type=int, default=100)
     p.add_argument('--resume', action='store_true')
+    p.add_argument('--defer-export', action='store_true', help='end after fitting; automatic for accelerator jobs')
+    p.add_argument('--export-only', action='store_true', help='CPU-export an already completed selected checkpoint')
     args = p.parse_args()
-    if args.device.startswith('cuda') and not args.store:
-        p.error('accelerator fitting requires a CPU-materialized --store')
-    train(args)
+    if args.export_only:
+        export_selected(args)
+    else:
+        if args.device.startswith('cuda') and not args.store:
+            p.error('accelerator fitting requires a CPU-materialized --store')
+        train(args)
 
 
 if __name__ == '__main__':
