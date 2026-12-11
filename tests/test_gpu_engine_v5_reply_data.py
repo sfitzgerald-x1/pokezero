@@ -1,0 +1,107 @@
+"""Reply data privacy, support fallback, split, masking and metrics fixtures."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import numpy as np
+
+from gpu_engine import v5_reply_data as data, v5_reply_metrics as metrics, v5_reply_views as views
+
+
+class DataTests(unittest.TestCase):
+    def test_root_support_ladder(self):
+        for hard, prior, expected, reason, conflict in (
+                ([1, 1, 0], [1, 0, 1], [1, 0, 0], 0, False),
+                ([0, 1, 0], [1, 0, 1], [0, 1, 0], 2, True),
+                ([0, 0, 0], [1, 0, 1], [1, 1, 1], 2, False)):
+            support, got_reason, got_conflict = views.root_support(hard, prior)
+            np.testing.assert_array_equal(support, expected)
+            self.assertEqual((got_reason, got_conflict), (reason, conflict))
+
+    def test_request_positions_use_encoded_switch_targets(self):
+        obs = dict(legal_action_mask=np.ones(9, bool), switch_targets=np.array([5, 1, 4, 2, 3]))
+        self.assertEqual(views.decode_choice('move 4', obs), 3)
+        self.assertEqual(views.decode_choice('switch 6', obs), 4)
+        self.assertEqual(views.decode_choice('switch 2', obs), 5)
+        obs['legal_action_mask'][5] = False
+        with self.assertRaises(ValueError):
+            views.decode_choice('switch 2', obs)
+
+    def test_manifest_rejects_group_crossing_even_unrequested_holdout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            array = dict(label=np.array([0]), numeric_features=np.zeros((1, 29, 132), np.float32))
+            records = [data.save_shard(directory / (split + '.npz'), array, split=split,
+                                      groups=['seed:1'], binding={'a': 1}) for split in ('train', 'holdout')]
+            path = directory / 'manifest.jsonl'
+            path.write_text('\n'.join(json.dumps(r) for r in records))
+            with self.assertRaisesRegex(ValueError, 'crosses split'):
+                data.load_manifest(path, splits=('train',))
+
+    def test_calibrated_switch_frequency_fixture(self):
+        # Confidence .75 and top-1 frequency .75; switch share .25 exactly.
+        probabilities = np.zeros((400, 9)); probabilities[:, 0] = .75; probabilities[:, 4] = .25
+        labels = np.tile([0, 0, 0, 4], 100)
+        got = metrics.metrics(probabilities, labels)
+        self.assertEqual(got['top1'], .75)
+        self.assertEqual(got['ece'], 0)
+        self.assertEqual(got['predicted_switch_share'], .25)
+        self.assertEqual(got['actual_switch_share'], .25)
+        self.assertEqual(got['switch_error'], 0)
+        self.assertAlmostEqual(got['nll'], -.75*np.log(.75)-.25*np.log(.25))
+
+    def test_illegal_logits_never_change_predictions(self):
+        legal = np.zeros((2, 9), bool); legal[:, [0, 4]] = True
+        logits = np.zeros((2, 9)); logits[:, 1] = 1e6
+        got = metrics.probabilities(logits, legal)
+        self.assertTrue((got[:, 1] == 0).all())
+        np.testing.assert_array_equal(got[:, [0, 4]], np.full((2, 2), .5))
+
+    def test_partial_loss_has_no_nan_for_switch_only_full_label(self):
+        import torch
+        from gpu_engine.v5_reply_train import loss
+        logits = torch.zeros((2, 9), requires_grad=True)
+        legal = torch.zeros((2, 9), dtype=torch.bool)
+        legal[0, 4] = True; legal[1, :2] = True
+        objective = loss(logits, legal, torch.tensor([4, -1]), torch.tensor([False, True]))
+        objective.backward()
+        self.assertEqual(float(objective), 0)
+        self.assertTrue(torch.isfinite(logits.grad).all())
+
+
+class LawViewTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from tests.test_set_posterior_law_b2 import LawB2
+        LawB2.setUpClass()
+        cls.fixture = LawB2
+
+    def test_public_root_support_ignores_private_host_likelihood(self):
+        fixture = self.fixture
+        tail, _ = fixture().adapter()
+        fake = SimpleNamespace(catalog=fixture.on.catalog, state=fixture.on_state)
+        from gpu_engine import set_posterior_features
+        with patch('pokezero.set_posterior_tables.k1_prior', return_value=fixture.prior), patch.object(
+                set_posterior_features, 'compile_law_inputs', wraps=set_posterior_features.compile_law_inputs) as compile_inputs:
+            post = views.peer_law_inputs(fake, tail, 0)
+            payload = compile_inputs.call_args.args[0]
+        self.assertTrue(all(not any(row['loglik']) for row in payload['rows'].values()))
+        # Every represented posterior is a genuine normalized support row.
+        weights = np.asarray(post.weights)[0]
+        for row in weights:
+            if row.sum():
+                self.assertAlmostEqual(float(row.sum()), 1., places=6)
+        encoded = fixture().encode(fixture.on, fixture.on_state, post)
+        from gpu_engine import v5_observation
+        observation = v5_observation.append_law_device(encoded, fixture.on_state, tail,
+            observer_sides=fixture.on.j.array([0], fixture.on.j.int32), law_inputs=post)
+        self.assertTrue(np.asarray(observation.admitted).all())
+        self.assertEqual(observation.numeric_features.shape, (1, 29, 132))
+        np.testing.assert_array_equal(observation.numeric_features[:, 23:, :64], observation.posterior_weights)
+
+
+if __name__ == '__main__':
+    unittest.main()

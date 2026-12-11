@@ -1,0 +1,195 @@
+"""Resumable policy-only v5 reply fitting from CPU-prepared, split-bound shards."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+import time
+
+import numpy as np
+
+from . import v5_reply_data as data_io, v5_reply_metrics as metric, v5_reply_model as model_io
+from .g3rb_views import CENSORS
+
+
+def fit_mask(data):
+    full = metric.decision_mask(data)
+    partial = np.isin(data['censor'], [CENSORS.index('cant'), CENSORS.index('fainted_before_acting')])
+    partial &= ~data['forced'].astype(bool) & ~data['locked'].astype(bool) & data['legal_action_mask'][:, :4].any(-1)
+    return full | partial, partial
+
+
+def loss(logits, legal, labels, partial):
+    import torch
+    logp = torch.log_softmax(logits.masked_fill(~legal, -torch.inf), -1)
+    full = -logp.gather(1, labels.clamp(0, 8)[:, None]).squeeze(1)
+    # An ordinary label may have no legal move. Do not backpropagate through
+    # logsumexp(all -inf) even when torch.where would discard that value.
+    move = -torch.logsumexp(torch.where(partial[:, None], logp[:, :4], torch.zeros_like(logp[:, :4])), -1)
+    return torch.where(partial, move, full).mean()
+
+
+def tensor_batch(data, indices, device):
+    import torch
+    result = {}
+    for key in ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask'):
+        value = data[key][indices]
+        dtype = torch.float32 if key == 'numeric_features' else torch.bool if key == 'attention_mask' else torch.long
+        result[key] = torch.as_tensor(value[:, None], device=device, dtype=dtype)
+    result['history_mask'] = torch.ones((len(indices), 1), device=device, dtype=torch.bool)
+    for key in data:
+        if key.startswith('v5_calc.'):
+            value = data[key][indices]
+            dtype = torch.float32 if value.dtype.kind == 'f' else torch.bool if value.dtype.kind == 'b' else torch.long
+            result[key] = torch.as_tensor(value, device=device, dtype=dtype)
+    return result
+
+
+def evaluate(model, data, device, batch_size):
+    import torch
+    model.eval()
+    logits = []
+    with torch.no_grad():
+        for start in range(0, len(data['label']), batch_size):
+            indices = np.arange(start, min(start + batch_size, len(data['label'])))
+            types = torch.as_tensor(data['opponent_type'][indices], device=device, dtype=torch.long)
+            logits.append(model(tensor_batch(data, indices, device), types).float().cpu().numpy())
+    logits = np.concatenate(logits)
+    valid = metric.decision_mask(data)
+    probabilities = metric.probabilities(logits[valid], data['legal_action_mask'][valid])
+    labels = data['label'][valid]
+    domains = data['opponent_type'][valid] == 5
+    parts = [metric.metrics(probabilities[domains == flag], labels[domains == flag])['nll']
+             for flag in (False, True) if (domains == flag).any()]
+    return float(np.mean(parts)), logits
+
+
+def atomic_save(path, payload):
+    import torch
+    path = Path(path)
+    temporary = path.with_suffix(path.suffix + '.partial')
+    torch.save(payload, temporary)
+    temporary.replace(path)
+
+
+def train(args):
+    import torch
+    torch.set_num_threads(args.cpu_threads)
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
+    torch.manual_seed(args.seed)
+    torch.use_deterministic_algorithms(True)
+    digest = hashlib.sha256(Path(args.manifest).read_bytes()).hexdigest()
+    sets, binding = data_io.load_manifest(args.manifest)
+    if binding.get('checkpoint_sha256') != args.checkpoint_sha256:
+        raise ValueError('prepared views name a different base checkpoint')
+    base, payload = model_io.load_base(args.checkpoint, expected_sha256=args.checkpoint_sha256,
+                                      layers=args.layers, expert_width=args.expert_width)
+    if hasattr(base, 'v5_calc') and not any(k.startswith('v5_calc.') for k in sets['train']):
+        raise ValueError('calculator preparation must finish before fitting')
+    model = model_io.build(base, typed=True).to(args.device)
+    optimizer = torch.optim.AdamW([
+        dict(params=[p for p in model.base.parameters() if p.requires_grad], lr=args.lr),
+        dict(params=[model.type_embedding], lr=args.type_lr)], weight_decay=.01)
+    out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
+    data = sets['train']
+    admitted, partial = fit_mask(data)
+    eligible = np.flatnonzero(admitted)
+    if not len(eligible):
+        raise ValueError('empty admitted training data')
+    per_epoch = math.ceil(len(eligible) / args.batch_size)
+    total_steps = per_epoch * args.epochs
+    signature = dict(manifest_sha256=digest, binding=binding, checkpoint_sha256=args.checkpoint_sha256,
+                     seed=args.seed, epochs=args.epochs, batch_size=args.batch_size, lr=args.lr,
+                     type_lr=args.type_lr, type_dropout=args.type_dropout, layers=base.config.layers,
+                     expert_width=base.config.expert_width)
+    step, best = 0, float('inf')
+    if args.resume:
+        previous = torch.load(out / 'resume.pt', map_location='cpu', weights_only=False)
+        if previous['signature'] != signature:
+            raise ValueError('resume recipe/data differs')
+        model.load_state_dict(previous['model'])
+        optimizer.load_state_dict(previous['optimizer'])
+        step, best = previous['step'], previous['best']
+        torch.set_rng_state(previous['rng'])
+        if args.device.startswith('cuda'):
+            torch.cuda.set_rng_state_all(previous['cuda_rng'])
+    elif (out / 'resume.pt').exists():
+        raise ValueError('existing run requires explicit resume')
+
+    def snapshot():
+        atomic_save(out / 'resume.pt', dict(signature=signature, model=model.state_dict(), optimizer=optimizer.state_dict(),
+            step=step, best=best, rng=torch.get_rng_state(),
+            cuda_rng=torch.cuda.get_rng_state_all() if args.device.startswith('cuda') else []))
+
+    started = time.monotonic()
+    try:
+        for epoch in range(step // per_epoch, args.epochs):
+            order = np.random.default_rng(args.seed + epoch).permutation(eligible)
+            for batch in range(per_epoch):
+                index = epoch * per_epoch + batch
+                if index < step:
+                    continue
+                selected = order[batch*args.batch_size:(batch+1)*args.batch_size]
+                model.train()
+                kinds = torch.as_tensor(data['opponent_type'][selected], device=args.device, dtype=torch.long)
+                kinds = torch.where(torch.rand(len(kinds), device=args.device) < args.type_dropout, 0, kinds)
+                progress = index / max(1, total_steps)
+                scale = min(1., (index + 1) / max(1., .05 * total_steps)) if progress < .05 else .1 + .9 * (1 + math.cos(math.pi * (progress-.05)/.95)) / 2
+                for group, rate in zip(optimizer.param_groups, (args.lr, args.type_lr)):
+                    group['lr'] = rate * scale
+                logits = model(tensor_batch(data, selected, args.device), kinds)
+                objective = loss(logits, torch.as_tensor(data['legal_action_mask'][selected], device=args.device, dtype=torch.bool),
+                                 torch.as_tensor(data['label'][selected], device=args.device, dtype=torch.long),
+                                 torch.as_tensor(partial[selected], device=args.device))
+                if not torch.isfinite(objective):
+                    raise FloatingPointError('nonfinite reply loss')
+                optimizer.zero_grad(set_to_none=True)
+                objective.backward()
+                norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1., error_if_nonfinite=True)
+                optimizer.step(); step = index + 1
+                if step % args.validate_every == 0 or step == total_steps:
+                    score, predictions = evaluate(model, sets['validation'], args.device, args.batch_size)
+                    if score < best:
+                        best = score
+                        atomic_save(out / 'best.pt', dict(model=model.state_dict(), step=step, score=score, signature=signature))
+                        np.save(out / 'validation-logits.npy', predictions)
+                    snapshot()
+                    with (out / 'progress.jsonl').open('a') as f:
+                        f.write(json.dumps(dict(step=step, loss=float(objective.detach()), grad_norm=float(norm), validation_nll=score,
+                                                best=best, elapsed_seconds=time.monotonic()-started)) + '\n')
+                elif step % args.checkpoint_every == 0:
+                    snapshot()
+    except BaseException:
+        snapshot()
+        raise
+    model.load_state_dict(torch.load(out / 'best.pt', map_location=args.device, weights_only=False)['model'])
+    model.eval()
+    exports = {name: model_io.export(model, payload, out / 'exports' / name, opponent_type=i) for i, name in enumerate(model_io.TYPES)}
+    (out / 'DONE.json').write_text(json.dumps(dict(signature=signature, steps=step, best_validation_nll=best, exports=exports), indent=2))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    for name in ('manifest', 'checkpoint', 'checkpoint-sha256', 'out'):
+        p.add_argument('--' + name, required=True)
+    p.add_argument('--device', default='cuda:0')
+    p.add_argument('--epochs', type=int, default=8)
+    p.add_argument('--batch-size', type=int, default=512)
+    p.add_argument('--lr', type=float, default=6e-5)
+    p.add_argument('--type-lr', type=float, default=3e-4)
+    p.add_argument('--type-dropout', type=float, default=.15)
+    p.add_argument('--seed', type=int, default=0)
+    p.add_argument('--layers', type=int)
+    p.add_argument('--expert-width', type=int)
+    p.add_argument('--cpu-threads', type=int, default=2)
+    p.add_argument('--validate-every', type=int, default=300)
+    p.add_argument('--checkpoint-every', type=int, default=100)
+    p.add_argument('--resume', action='store_true')
+    train(p.parse_args())
+
+
+if __name__ == '__main__':
+    main()

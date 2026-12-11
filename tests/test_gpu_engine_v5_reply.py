@@ -111,8 +111,10 @@ class ReplyTests(unittest.TestCase):
             def __call__(self, p, inputs):
                 b = inputs['numeric_features'].shape[0]
                 return Output(j.broadcast_to(p['bias'], (b, 9)), j.zeros(b), None, j.ones(b, bool))
+        from collections import namedtuple
+        Observation = namedtuple('Observation', 'error')
         def views(state, public, owner):
-            observation = SimpleNamespace(error=j.zeros(1, j.int32))
+            observation = Observation(error=j.zeros(1, j.int32))
             return observation, observation, {}, {'numeric_features': j.zeros((1, 1, 29, 132))}
         evaluator = Evaluator()
         prior = ReplyPrior(SimpleNamespace(), evaluator, views=views)
