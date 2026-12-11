@@ -63,7 +63,7 @@ class PublicFacts(unittest.TestCase):
                         actor.feed((f'|-end|{side}a: Alpha|ability: Flash Fire',))
                     else:
                         actor.feed((f'|faint|{side}a: Alpha',))
-                        self.assertFalse(np.any(np.asarray(actor.state.context.public_volatiles)[0,owner,:,hooks.VOLATILE_NAMES.index('flashfire')]))
+                        self.assertFalse(np.any(np.asarray(actor.state.context.active.volatiles)[0,owner,hooks.VOLATILE_NAMES.index('flashfire')]))
                         # Ordinary typed roots require a live active; check the next
                         # legal replacement root, with the faint kept in private HP.
                         actor.feed((f'|switch|{side}a: Gamma|Gamma, L80|291/291',))
@@ -71,8 +71,7 @@ class PublicFacts(unittest.TestCase):
                         for i,row in enumerate(request['side']['pokemon']):row['active']=i==2
                     root=self.root(actor,request,owner)
                     self.assertFalse(np.any(np.asarray(root.own['volatile'])&FLASH_FIRE))
-                    active=int(np.asarray(actor.state.mons.active)[0,owner])
-                    bag=np.asarray(actor.state.context.public_volatiles)[0,owner,active]
+                    bag=np.asarray(actor.state.context.active.volatiles)[0,owner]
                     names=tuple(hooks.VOLATILE_NAMES[i] for i in np.flatnonzero(bag))
                     mapped=TypedMapping().build(names)
                     self.assertFalse(mapped.refusals,mapped.refusals)
