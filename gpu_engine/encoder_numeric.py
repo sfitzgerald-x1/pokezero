@@ -11,6 +11,8 @@ import jax
 import jax.numpy as j
 import numpy as np
 
+from . import trace_memo
+
 
 def _lookup_or_exact(eligible, operands, lookup, exact):
     """Keep the lookup branch lazy under vmap without mixing fallback groups."""
@@ -108,6 +110,7 @@ def _ratio_table(limit, pair):
     return np.stack((high, (exact - high.astype(np.float64)).astype(np.float32)), axis=-1)
 
 
+@trace_memo.memoize
 def ratio(numerator, denominator, *, limit=714, pair=False):
     """Bounded nonnegative integer ratio; denominator zero has legacy value 1.
 

@@ -32,6 +32,7 @@ from . import transition, engine_device_trackers as trackers
 from . import engine_device_observation as encoder, v5_model
 from . import benchmark_device_selfplay as sampling
 from . import v5_device_rollout as rollout
+from . import trace_memo
 from .v5_device_rollout import RUNNING, COMPLETE, CAPPED, REFUSED, STATUS
 
 EMPTY = 4  # lane-only status: no roster game assigned; never a game disposition
@@ -802,6 +803,7 @@ class RefillCollector:
             for i, x in enumerate(shrink_levels(layout, factor=shrink_factor, min_lanes=min(min_lanes, lanes))))
         self.rows_per_game = rows_per_game;self.donate = donate
         self._jit = {};self._exe = {};self.compile_seconds = {}
+        self.trace_memo_stats = None   # compile(): the lowering memo's per-helper counters
         self.calc_shared = None   # per level: one calculator feature set for every actor (bind_calc; Codex finding #5)
 
     def bind_calc(self, params):
@@ -921,15 +923,20 @@ class RefillCollector:
         begin = time.perf_counter();start = self.start().lower(device).compile()
         timings['start'] = time.perf_counter() - begin
         lowered = [];compacts = {}
+        # Trace-time memo of the engine's pure helpers: the lowered text is byte-identical, the trace much shorter.
+        # POKEZERO_TRACE_MEMO=0 disables it (gpu_engine/trace_memo.py).
+        memo = trace_memo.Session()
         for level in range(len(self.levels)):
             begin = time.perf_counter()
-            lowered.append(self.kernel(level).lower(lanes, book, rows, device, params))
+            with memo:
+                lowered.append(self.kernel(level).lower(lanes, book, rows, device, params))
             timings[f'lower_{self.levels[level].lanes}'] = time.perf_counter() - begin
             if progress:progress(dict(phase='LOWERED', lanes=self.levels[level].lanes, seconds=timings[f'lower_{self.levels[level].lanes}']))
             if level + 1 < len(self.levels):
                 begin = time.perf_counter();compact = self.compactor(level)
                 compacts[level] = compact.lower(lanes).compile();lanes = jax.eval_shape(compact, lanes)
                 timings[f'compact_{self.levels[level].lanes}'] = time.perf_counter() - begin
+        memo.close();self.trace_memo_stats = dict(active=memo.active, helpers=memo.stats())
         def build(level):
             begin = time.perf_counter();executable = lowered[level].compile();seconds = time.perf_counter() - begin
             if progress:progress(dict(phase='COMPILED', lanes=self.levels[level].lanes, seconds=seconds))
