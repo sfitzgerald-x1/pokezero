@@ -374,10 +374,14 @@ def mixture(blocks, worlds, request, vocabulary, lam):
     return [tuple(out[i:i+2]) for i in range(0, len(out), 2)]
 
 
-def distribution(blocks, worlds, request, vocabulary):
-    """D's root prior (module docstring): per world, each entry's weight on its one priced legal lane (an entry without one
-    in this world drops; one with several refuses ORACLE_DISTRIBUTION_AMBIGUOUS), renormalized over the lanes reached
-    (ORACLE_DISTRIBUTION_UNSUPPORTED when none is). The committed action is rechecked per world exactly as M's."""
+def distribution(blocks, worlds, request, vocabulary, *, support=None):
+    """Map the supplied root law to priced legal lanes. D retains its conditioned-world behavior.
+
+    P measures normalized unsupported mass BEFORE renormalization, in every world. Its optional
+    unsupported_mass_limit bounds each world's loss (default zero); exceeding it refuses the whole
+    request. `support` receives per-world and request-aggregate measurements even on that refusal.
+    Total loss of support still refuses at a permissive limit. No world is dropped or redrawn.
+    """
     oracle = request['oracle']
     foe = int(request['owner'] == 'p1')
     prices = _priced_worlds(blocks, worlds)
@@ -388,15 +392,20 @@ def distribution(blocks, worlds, request, vocabulary):
     for entry in entries:
         if entry['action']['kind'] == 'switch':
             switch_species(entry['action'])
-    out = []
+    probability_only = oracle['mode'] == 'P'
+    source_total = math.fsum(float(entry['p']) for entry in entries) if probability_only else None
+    out, losses, empty_worlds = [], [], []
     for i, (one, price, world) in enumerate(zip(point, prices, worlds)):
         if passing != (not price.opponent_requested):
             raise ValueError(f'ORACLE_DISTRIBUTION_PASS_MISMATCH: world {i}')
         if not price.opponent_requested:
             out.append(one)
+            losses.append(0.)
             continue
-        weights = [0.] * 9
+        weights, missing = [0.] * 9, []
         for entry in entries:
+            if probability_only and entry['p'] == 0:
+                continue   # zero mass cannot make P's support ambiguous or unsupported
             action = entry['action']
             labels = _world_labels(action, price, world, foe, vocabulary)
             lanes = [k for k, label in enumerate(labels) if price.opponent_legal[k] and label == action['id']]
@@ -404,10 +413,31 @@ def distribution(blocks, worlds, request, vocabulary):
                 raise ValueError(f'ORACLE_DISTRIBUTION_AMBIGUOUS: world {i}, {action}, {len(lanes)} priced legal matches')
             if lanes:
                 weights[lanes[0]] += float(entry['p'])
+            elif probability_only:
+                missing.append(float(entry['p']))
         total = math.fsum(weights)
+        if probability_only:
+            lost = math.fsum(missing)
+            # Positive loss must not underflow to zero and evade the strict default.
+            losses.append(max(math.ulp(0.), lost / source_total) if lost else 0.)
         if not total > 0:
-            raise ValueError(f'ORACLE_DISTRIBUTION_UNSUPPORTED: world {i} has no priced legal action with weight')
-        out.append(_restricted(price, tuple(w / total for w in weights)))
+            if not probability_only:
+                raise ValueError(f'ORACLE_DISTRIBUTION_UNSUPPORTED: world {i} has no priced legal action with weight')
+            empty_worlds.append(i)
+            out.append(None)
+        else:
+            out.append(_restricted(price, tuple(w / total for w in weights)))
+    if probability_only:
+        limit = float(oracle.get('unsupported_mass_limit', 0.))
+        from pokezero.foulplay_oracle import distribution_support
+        measured = distribution_support(losses, limit)
+        if support is not None:
+            support.update(measured)
+        if measured['over_limit_worlds']:
+            raise ValueError(f'ORACLE_P_UNSUPPORTED_MASS: {measured["over_limit_worlds"]} worlds exceed limit {limit}; '
+                             f'max {measured["max_unsupported_mass"]}')
+        if empty_worlds:
+            raise ValueError(f'ORACLE_DISTRIBUTION_UNSUPPORTED: world {empty_worlds[0]} has no priced legal action with weight')
     return [tuple(out[i:i+2]) for i in range(0, len(out), 2)]
 
 

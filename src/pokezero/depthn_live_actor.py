@@ -96,7 +96,7 @@ REPLY_SCOPES=('tree','root')
 ARMS=('RAW',)+SEARCH_ARMS
 POLICY_IDS={'RAW':'champion-raw-ours',**{arm:'champion-depthn-'+arm for arm in SEARCH_ARMS}}
 ROW_SCHEMA='depthn-live.decision.v1'
-SERVER_CAUSES=('constructor_refused','depthn_refused','expired_in_queue','server_error','bad_request','class_refused')
+SERVER_CAUSES=('constructor_refused','depthn_refused','expired_in_queue','server_error','bad_request','class_refused','oracle_unsupported_mass')
 # The certified bf16 champion archive (gpu_engine/declared_bounds/champion-9375-bf16-*.json).
 CHAMPION_ARCHIVE_SHA256='e450515351bce1497ab50a712955fe17b761bbb5f424b23ec299e96cda5b165c'
 OWN_RECHARGE='OWN_RECHARGE_UNREPRESENTED'
@@ -153,6 +153,44 @@ def check_oracle_echo(expected, response):
             same = False
         if not same:
             raise _OracleEchoError("unexpected, missing or different FP oracle echo")
+
+
+def check_oracle_support(request, response):
+    """Require P's loss accounting at reduction, preserving it on counted server refusals."""
+    field = "oracle_distribution_support"
+    probability_only = request.get("oracle", {}).get("mode") == "P"
+    present = field in response
+    if any(_contains_field(v, field) for k, v in response.items() if k != field):
+        raise _OracleOperatorError("nested distribution support record")
+    if not probability_only:
+        if present or response.get("cause") == "oracle_unsupported_mass":
+            raise _OracleOperatorError("distribution support outside P")
+        return
+    required = response.get("status") == "COMPLETE" or response.get("cause") == "oracle_unsupported_mass"
+    if not present:
+        if required:
+            raise _OracleOperatorError("missing distribution support record")
+        return  # constructor/queue/other refusals may precede support measurement
+    record = response[field]
+    rows = record.get("worlds") if type(record) is dict else None
+    if type(rows) is not list or not rows:
+        raise _OracleOperatorError("invalid distribution support worlds")
+    losses = []
+    for i, row in enumerate(rows):
+        if (type(row) is not dict or set(row) != {"world", "unsupported_mass"}
+                or type(row["world"]) is not int or row["world"] != i
+                or type(row["unsupported_mass"]) not in (int, float) or not 0 <= row["unsupported_mass"] <= 1):
+            raise _OracleOperatorError("invalid distribution support world")
+        losses.append(row["unsupported_mass"])
+    expected = foulplay_oracle.distribution_support(losses, request["oracle"].get("unsupported_mass_limit", 0.))
+    if encoded(record) != encoded(expected):
+        raise _OracleOperatorError("different distribution support limit or aggregates")
+    if response.get("constructed_worlds") is not None and response["constructed_worlds"] != len(rows):
+        raise _OracleOperatorError("distribution support world count mismatch")
+    if response.get("status") == "COMPLETE" and (expected["over_limit_worlds"] or max(losses) == 1):
+        raise _OracleOperatorError("completed distribution outside support limit")
+    if response.get("cause") == "oracle_unsupported_mass" and not expected["over_limit_worlds"]:
+        raise _OracleOperatorError("unsupported-mass refusal without exceeded limit")
 
 
 def check_decision_oracle(expected, row):
@@ -374,6 +412,7 @@ class Client:
     def _check(self,response,request):
         if type(response) is dict:
             check_oracle_echo(request, response)
+            check_oracle_support(request, response)
         if (type(response)is not dict or response.get('schema')!=wire.SCHEMA
                 or response.get('request_id')!=request['request_id']or response.get('rung')!=self.rung):
             raise ValueError('same schema/request_id/rung response required')

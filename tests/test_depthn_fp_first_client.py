@@ -7,6 +7,9 @@ import importlib.util
 import json
 from pathlib import Path
 import struct
+import subprocess
+import sys
+import os
 import tempfile
 from types import SimpleNamespace as NS
 import unittest
@@ -56,6 +59,8 @@ def answer(request):
     result["reply_prior"] = {"operator": oracle.root_operator(sent.get("mode"), request["reply_model"], sent.get("lambda"))}
     if "oracle" in request:
         result["oracle"] = deepcopy(request["oracle"])
+    if sent.get('mode') == 'P':
+        result['oracle_distribution_support'] = oracle.distribution_support([0., 0.], sent.get('unsupported_mass_limit', 0.))
     return result
 
 
@@ -122,7 +127,8 @@ class BarrierTests(unittest.IsolatedAsyncioTestCase):
         cls.addClassCleanup(lambda: [pool.shutdown() for pool in cls.search._SEARCHER])
 
     async def play(self, arm, *, owner="p1", peer_requests=None, owner_wait=False, fp_choice="/choose move hiddenpowerice70",
-                   stale_id=False, trapped=False, forced=False, alter=None, journal="off"):
+                   stale_id=False, trapped=False, forced=False, alter=None, journal="off",
+                   independent=False, journal_events=None, separate_process=False, accept_switch=False, finalize_error=False):
         fp = "p2" if owner == "p1" else "p1"
         client = make_client(arm) if arm and arm != "R" else None
         order, requests, submissions, fp_wire = [], [], [], []
@@ -176,12 +182,60 @@ class BarrierTests(unittest.IsolatedAsyncioTestCase):
 
         server.wait_for_choice = observed_choice
 
+        journal_path = Path(directory.name) / 'bridge-journal.json'
+        original_journal, original_capture = bridge._record_fp_journal, oracle.capture
+
+        def record_journal(config, state, decision_round, choice, *args):
+            if journal_events is not None:
+                self.assertFalse(submissions)
+                self.assertTrue(state.decisions or owner_wait, 'owner selection must be final')
+                order.append('journal')
+                journal_events.append(choice)
+                journal_path.write_text(json.dumps(dict(choice=choice)))
+            return original_journal(config, state, decision_round, choice, *args)
+
+        def capture(mode, history, seat, choice, **options):
+            if independent:
+                self.assertIsNone(choice, 'P capture must not even receive the held commitment')
+                self.assertFalse(state.opponent_journal)
+                options['distribution'] = [(0, 1)]  # independent synthetic law: never the held choice
+            return original_capture(mode, history, seat, choice, **options)
+
         def exchange(data, sent, timeout):
             self.assertFalse(submissions, "Showdown saw a choice before search")
+            if journal_events is not None:
+                self.assertFalse(state.opponent_journal)
+                self.assertFalse(journal_path.exists())
             req = unpack(data)
             requests.append(req)
             order.append("search")
-            response = answer(req)
+            if separate_process:
+                # The peer gets only the serialized owning frame, no bridge state, journal
+                # path, inherited descriptors or output directory. No file reads are needed.
+                peer_dir = Path(directory.name) / 'peer';peer_dir.mkdir(exist_ok=True)
+                code = '''import builtins, json, os, sys
+request = json.load(sys.stdin)
+assert 'hiddenpowerice70' not in json.dumps(request)
+assert set(request['oracle']) == {'mode', 'distribution'}
+assert os.listdir('.') == []
+def no_file(*a, **k): raise AssertionError('peer attempted a file read')
+builtins.open = no_file
+out = dict(schema=request['schema'], request_id=request['request_id'], rung=request['rung'],
+           status='COMPLETE', cause=None, effect_guard={'tripped':False}, action_index=0,
+           q_values=[.1]*9, search_depth=2, reply_model='FP', oracle=request['oracle'],
+           reply_prior={'operator':'oracle_distribution'}, server_pid=os.getpid(),
+           oracle_distribution_support=dict(unsupported_mass_limit=0., world_count=2,
+               worlds=[dict(world=i, unsupported_mass=0.) for i in range(2)],
+               mean_unsupported_mass=0., max_unsupported_mass=0., unsupported_worlds=0, over_limit_worlds=0))
+json.dump(out, sys.stdout)
+'''
+                result = subprocess.run([sys.executable, '-I', '-S', '-c', code], input=json.dumps(req),
+                                        capture_output=True, text=True, check=True, timeout=10,
+                                        cwd=peer_dir, env={}, close_fds=True)
+                response = json.loads(result.stdout)
+                self.assertNotEqual(response['server_pid'], os.getpid())
+            else:
+                response = answer(req)
             if trapped:
                 response["action_index"] = 4
             return alter(response) if alter else response
@@ -198,10 +252,20 @@ class BarrierTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("choices", event)
                 guarded.append({k: v for k, v in event.items() if k != "type"})
                 return
+            if journal_events is not None:
+                self.assertTrue(journal_path.exists())
+                self.assertEqual(json.loads(journal_path.read_text())['choice'], bridge._choice_body_from_outgoing_message(fp_choice))
             order.append("submit")
             submissions.append(event)
 
         async def trap_reply():
+            if journal_events is not None:
+                self.assertFalse(state.opponent_journal)
+                self.assertFalse(journal_path.exists())
+            if finalize_error:
+                raise TimeoutError('guarded selection did not finalize')
+            if accept_switch:
+                return dict(type='choice_ack', **guarded[0])
             return dict(type="choice_rejected", reason="trapped", **guarded[0])
 
         requested = tuple(p for p in ("p1", "p2") if (p == owner and not owner_wait) or (p == fp and peer_acts))
@@ -209,7 +273,9 @@ class BarrierTests(unittest.IsolatedAsyncioTestCase):
         legacy_view = oracle.choice_view(peer_requests[-1]) if arm is None else None
         with patch.object(bridge, "_player_state", side_effect=lambda *a, **k: legacy_view) as mixed, \
              patch.object(bridge, "_resolved_belief_set_source", return_value=None), \
-             patch.object(bridge, "_foulplay_think_observation", AsyncMock(return_value={})):
+             patch.object(bridge, "_foulplay_think_observation", AsyncMock(return_value={})), \
+             patch.object(bridge, '_record_fp_journal', side_effect=record_journal), \
+             patch.object(oracle, 'capture', side_effect=capture):
             await bridge._handle_decision_boundary(
                 config=config, bridge=NS(send=submit, next_event=trap_reply), server=server, state=state, owning_session=session,
                 policy=None, vocab=None, dex=None, observation_spec=None,
@@ -219,7 +285,7 @@ class BarrierTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session.owner_lines, (line(own),))
         self.assertTrue(all("Tauros" not in msg and "OMNISCIENT_ONLY" not in msg for msg in fp_wire))
         self.assertEqual(len(submissions), 1)
-        self.assertEqual(set(submissions[0]["choices"]), set(requested))
+        self.assertEqual(set(submissions[0]["choices"]), set(requested) - ({owner} if accept_switch else set()))
         if peer_acts:
             self.assertEqual(submissions[0]["choices"][fp], bridge._choice_body_from_outgoing_message(fp_choice))
         for req in requests:
@@ -273,6 +339,35 @@ class BarrierTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(row["search"]["oracle"], wanted)
                     if "team" not in oracle.MODE_KEYS[mode]:
                         self.assertNotIn("Metagross", json.dumps(req))
+
+    async def test_p_journal_is_post_final_selection_and_separate_from_transport(self):
+        for trapped, accepted, tail in ((False, False, []), (True, False, ['attempt', 'retry']),
+                                        (True, True, ['attempt'])):
+            events = []
+            order, requests, rows = await self.play('S+P', independent=True, journal='full',
+                journal_events=events, separate_process=True, trapped=trapped, accept_switch=accepted)
+            self.assertEqual(order, ['fp', 'owner', 'search', *tail, 'journal', 'submit'])
+            self.assertEqual(events, ['move hiddenpowerice70'])
+            self.assertEqual(len(requests), 1)
+            self.assertNotIn('hiddenpowerice70', json.dumps(requests))
+            self.assertNotIn('bridge-journal', json.dumps(requests))
+            self.assertFalse(rows[0]['search']['client_refused'], rows[0]['search'])
+        events = []
+        with self.assertRaisesRegex(TimeoutError, 'did not finalize'):
+            await self.play('S+P', independent=True, journal='full', journal_events=events,
+                            trapped=True, finalize_error=True)
+        self.assertEqual(events, [])
+
+    async def test_p_unsupported_mass_is_counted_in_fallback_telemetry(self):
+        support = oracle.distribution_support([0., .5], 0.)
+        _, requests, (row,) = await self.play('S+P', independent=True, alter=lambda r: dict(r,
+            status='REFUSED', cause='oracle_unsupported_mass', action_index=None, q_values=None,
+            oracle_distribution_support=support))
+        self.assertEqual(row['cause'], 'oracle_unsupported_mass')
+        self.assertEqual(row['source'], 'greedy_fallback')
+        self.assertEqual(row['search']['oracle_distribution_support'], support)
+        self.assertFalse(row['search']['client_refused'])
+        self.assertEqual(len(requests), 1)
 
     async def test_default_order_and_owner_wait(self):
         self.assertEqual((await self.play(None))[0], ["owner", "fp", "submit"])

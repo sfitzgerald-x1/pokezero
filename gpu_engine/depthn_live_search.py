@@ -159,7 +159,7 @@ ROOT_OPERATOR_IMPL='search_hedge.averaging'
 NOISE_GATED_K2='NOISE_GATED_K2'   # screen-r4a variant B: averaging's (br_fp's, under a reply model) choice only past a 2-SE per-world gap
 ROOT_OPERATORS=(ROOT_OPERATOR,NOISE_GATED_K2)   # the declarable live root operators; the first is the default
 NOISE_GATE_K=2
-CAUSES=('constructor_refused','depthn_refused','expired_in_queue','server_error','bad_request','class_refused')
+CAUSES=('constructor_refused','depthn_refused','expired_in_queue','server_error','bad_request','class_refused','oracle_unsupported_mass')
 WARM_IN_UNUSABLE=('MALFORMED_SEARCH_REQUEST','MALFORMED_SEARCH_ADDRESS','SEARCH_PREFIX_OR_REQUEST_MISMATCH','SEARCH_REQUEST_ALREADY_ATTEMPTED',
     'SEARCH_PREFIX_NOT_ORIGINAL_SUCCESSOR')   # ProtocolConstructor.prepare's address and format refusals: a warm-in entry that warms nothing
 CLASSES=('forced_switch','fresh_substitute','wish','sleep')   # root_class priority order
@@ -325,6 +325,7 @@ def structure_diff(got,want,limit=3):
 
 def refusal_cause(reason):
     """constructor_refused for a root prepare() refused or with a refused world (Codex's all-W rule), else depthn_refused."""
+    if reason.startswith('ORACLE_P_UNSUPPORTED_MASS:'):return'oracle_unsupported_mass'
     return('constructor_refused'if reason.startswith(('constructor-root:','WORLD_CONSTRUCTOR_REFUSED'))or reason=='materialization'
         else'depthn_refused')
 
@@ -640,7 +641,7 @@ class DepthNLiveSearch:
             try:
                 oracle_rules.validate(request['oracle'],request.get('owner'))
                 encode(request['oracle'])  # unknown optional Showdown fields must also be safe to echo
-            except (ValueError,TypeError) as error:
+            except (ValueError,TypeError,OverflowError) as error:
                 problem=f'MALFORMED_REQUEST: {error}'
             else:
                 row['oracle']=request['oracle']
@@ -864,12 +865,18 @@ class DepthNLiveSearch:
         identity={f'reply_{k}':v for k,v in((getattr(prior,'identity',None)or{})if prior is not None else{}).items()}
         if mode in('M','MT','D','P'):   # the root prior is the oracle's own: a point mass, or FP's distribution
             started=time.perf_counter()
+            support={}
             try:
                 worlds=[world for r in root['rows'] for world in made.worlds.pairs[r]]
                 vocabulary=self.constructor.metadata['vocabulary']
-                blocks=(oracle_rules.distribution if mode in('D','P')else oracle_rules.root_replies)(blocks,worlds,request,vocabulary)
-            except (ValueError,KeyError,IndexError,TypeError) as error:
+                if mode=='P':
+                    blocks=oracle_rules.distribution(blocks,worlds,request,vocabulary,support=support)
+                else:
+                    blocks=(oracle_rules.distribution if mode=='D'else oracle_rules.root_replies)(blocks,worlds,request,vocabulary)
+            except (ValueError,KeyError,IndexError,TypeError,OverflowError) as error:
+                if support:base['oracle_distribution_support']=support
                 return dict(base,status='REFUSED',refusal=str(error))
+            if support:base['oracle_distribution_support']=support
             reply=dict(operator='oracle_distribution'if mode in('D','P')else'oracle_point_mass',views=None if prior is None else prior.mode,
                 seconds=time.perf_counter()-started,**identity,**scoped)
         elif prior is None and oracle:   # T, L, X: the configured model is the evaluator's own root prior (O)
@@ -932,6 +939,10 @@ class DepthNLiveSearch:
                 root_view_source=result['root_view_source'],b2_view=result['b2_view'],
                 private_reveals=getattr(item,'private_reveals',None)if type(item)is cw.Prepared else None,
                 **({'peer_view_b':getattr(item,'peer_view_b',None)if type(item)is cw.Prepared else None}if self._view_b()else{}))
+            # Echo the measured P support record on success AND refusal. The request's oracle
+            # is echoed unchanged; this separate field includes the effective default limit.
+            if 'oracle_distribution_support' in result:
+                base['oracle_distribution_support']=result['oracle_distribution_support']
             if 'action' in row.get('oracle',{}) and type(item) is cw.Prepared:
                 checks=[check for w in item.made.mapper_diagnostics for check in w['checks'] if check.get('kind')=='ORACLE_ACTION_CONDITION']
                 base['oracle_coverage']=dict(conditioned_worlds=len(checks),first_draw_matches=sum(c['first_match'] for c in checks),
