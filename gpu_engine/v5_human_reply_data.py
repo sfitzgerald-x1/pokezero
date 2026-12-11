@@ -37,7 +37,7 @@ def build(args):
                    category_vocabulary_sha256=base.config.category_vocabulary_sha256,
                    label_vocabulary_sha256=base.config.label_vocabulary.sha256,
                    self_moves=payload['metadata']['self_moves'], set_posterior_law=payload['metadata']['set_posterior_law'],
-                   view='b', law_evidence='protocol-root-peer', gender_blind=True, bench_shuffled=True,
+                   view='b', law_evidence='protocol-root-peer', gender_blind=True, human_bench_shuffled=True,
                    calculator=payload['metadata'].get(v5_calc_model.METADATA_KEY))
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     records, counts, groups = [], collections.Counter(), {}
