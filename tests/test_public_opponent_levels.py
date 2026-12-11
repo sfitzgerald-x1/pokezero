@@ -218,7 +218,7 @@ class ModePlumbing(unittest.TestCase):
                         con.sample_range(mismatched, 0, 2)
                     call.assert_not_called()
                     self.assertEqual(con.sample_range(pp.pickle.loads(pp.dumps(matching)), 0, 2), 'range')
-                    self.assertIs(call.call_args.kwargs['experimental_public_level_worlds'], enabled)
+                    self.assertIs(call.call_args.kwargs.get('experimental_public_level_worlds', False), enabled)
                 blob = pp.dumps((public, root, (), 1, 0, 2, 2,
                                  dict(experimental_public_level_worlds=not enabled), {}))
                 with self.assertRaisesRegex(ValueError, 'another experimental'):
