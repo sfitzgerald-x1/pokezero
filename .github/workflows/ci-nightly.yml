@@ -51,9 +51,9 @@ jobs:
         if: steps.decide.outputs.run == 'true'
         with:
           python-version: '3.13'
-      - name: Check sharding and memory-monitor behavior
+      - name: Check sharding, memory-monitor and job-manager behavior
         if: steps.decide.outputs.run == 'true'
-        run: python -m unittest tests.test_gpu_component_shards tests.test_component_memory_check tests.test_fp_journal_archive -v
+        run: python -m unittest tests.test_gpu_component_shards tests.test_component_memory_check tests.test_fp_journal_archive tests.test_job_manager -v
 
   light:
     needs: source
