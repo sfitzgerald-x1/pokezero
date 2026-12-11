@@ -49,6 +49,13 @@ class TimerTests(unittest.TestCase):
         timer.feed(['|request|{}'], now=2.)
         self.assertEqual(timer.budget(now=2., turn=1).cause, 'timer_unavailable')
 
+    def test_emergency_bank_survives_consecutive_search_faults(self):
+        timer = TimerState(True)
+        timer.feed([notice(20,20)], now=0.)
+        self.assertEqual(timer.budget(now=0., turn=30).allowance,0.)
+        timer.feed([notice(21,21)], now=0.)
+        self.assertEqual(timer.budget(now=0., turn=30).allowance,1.)
+
     def test_bank_policy_and_grace(self):
         timer = TimerState(True)
         timer.feed([notice()], now=0.)

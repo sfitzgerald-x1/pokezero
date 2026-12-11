@@ -486,6 +486,7 @@ def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha
     cell=None if cell is None else json.loads(encoded(cell))
     policy_id=POLICY_IDS[arm];pending={}
     def write(blob):
+        if type(blob)is dict:blob=encoded(blob)
         with path.open('ab')as stream:stream.write(blob+b'\n');stream.flush();os.fsync(stream.fileno())
     writer=None if client is None else TelemetryWriter(write)
     def emit(blob):
@@ -527,7 +528,7 @@ def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha
             def confirm_choice(self, choice):
                 row = pending.pop('choice_row', None)
                 if row is not None:
-                    emit(encoded(row))
+                    emit(row if pending['timer'].enabled else encoded(row))
 
             def close(self):
                 try:fallback.close()
@@ -586,7 +587,7 @@ def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha
                 select_seconds=clock()-started)
             if budget is not None:
                 row['timer']=dict(budget.record(),telemetry_dropped=writer.dropped if writer else 0)
-            try:blob=encoded(row)
+            try:blob=row if budget is not None else encoded(row)
             except Exception as error:
                 if response is None:raise
                 # Server content the row cannot hold: a minimal server_error row, and greedy is played.

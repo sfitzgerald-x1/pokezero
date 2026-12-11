@@ -183,6 +183,9 @@ class SearchBackend(v5._Backend):
     def _emit_row(self, oracle_fields):
         row, self._row = self._row, None
         live_actor.check_decision_oracle(oracle_fields, row)
+        if self._timer.enabled:
+            self._write(row)
+            return
         try:
             blob = encoded(row)
         except Exception as error:   # server content the row cannot hold: a minimal row, the decision already stands
@@ -205,6 +208,8 @@ class SearchBackend(v5._Backend):
             self._write_sync(blob)
 
     def _write_sync(self, blob):
+        if type(blob) is dict:
+            blob = encoded(blob)
         with open(self.telemetry, 'ab') as stream:
             stream.write(blob + b'\n')
             stream.flush()

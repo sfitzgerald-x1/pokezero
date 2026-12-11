@@ -75,9 +75,13 @@ class TimerState:
         # Spend sustainable credit plus a small part of the bank above a buffer.
         # Actual server notices, not this credit estimate, cap every decision.
         credit = 10. if turn is not None and turn <= 100 else 5. if turn is not None and turn <= 200 else 2.5
-        allowance = min(available, credit + max(0., bank - elapsed - 20.) / 10.)
-        return Budget(now + allowance, None if allowance > 0 else 'timer_exhausted',
-                      remaining, allowance, reserve)
+        # Keep an emergency bank for consecutive replacement requests and late
+        # turns with no increment. A per-decision delivery reserve alone is not
+        # enough when several forced switches arrive in the same turn.
+        spendable = max(0., bank - elapsed - 20.)
+        allowance = min(available, spendable, credit + spendable / 10.)
+        cause = None if allowance > 0 else 'timer_exhausted' if available <= 0 else 'timer_bank_reserve'
+        return Budget(now + allowance, cause, remaining, allowance, reserve)
 
 
 class _Task:
@@ -92,13 +96,13 @@ class _Task:
             except BaseException as error:
                 self.error = error
             finally:
+                self.done = True
                 try:
                     os.write(writer, b'1')
                 except OSError:
                     pass  # The caller already cut over; never publish a late result.
                 finally:
                     os.close(writer)
-                    self.done = True
         threading.Thread(target=work, name='deadline-search', daemon=True).start()
 
     def close(self):
@@ -140,8 +144,8 @@ class DeadlineSearch:
 class TelemetryWriter:
     """Nonblocking publication on the action path; flush only outside decisions.
 
-    Rows are immutable bytes prepared by the actor. The writer owns all file
-    operations. Errors remain observable through error and close(), never by
+    Rows are detached values no longer mutated by the actor. The writer owns
+    serialization and all file operations. Errors remain observable through error and close(), never by
     holding a move behind disk I/O. A bounded queue refuses overflow explicitly.
     """
     def __init__(self, write, capacity=1024):
