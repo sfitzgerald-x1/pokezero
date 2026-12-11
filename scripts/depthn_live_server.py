@@ -726,7 +726,7 @@ def build(args):
     import jax
     if getattr(args,'warm_only',False):
         from gpu_engine.warm_only import install
-        install(receipt_directory=args.aot_cache)
+        install()
     aot_head=aot_source(args) if getattr(args,'aot_cache',None) else None
     jax.config.update('jax_enable_x64',False)   # pinned off, as phase_d_ladder_server
     if matmul_precision()!=args.matmul_precision:   # the hard pin, again once JAX is imported, before anything loads or warms up

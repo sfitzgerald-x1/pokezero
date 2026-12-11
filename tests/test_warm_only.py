@@ -1,6 +1,5 @@
 from contextlib import ExitStack, redirect_stderr
 import io
-import json
 import os
 import subprocess
 import sys
@@ -37,7 +36,8 @@ class WarmOnlyTests(unittest.TestCase):
             self.assertIs(compiler.backend_compile_and_load, entry)
 
     def test_miss_exits_even_inside_exception_handler(self):
-        code = '''from gpu_engine.warm_only import refuse
+        code = '''from gpu_engine.warm_only import refuse, _prepare_diagnostic
+_prepare_diagnostic()
 try:
     refuse('test')
 except BaseException:
@@ -83,7 +83,7 @@ jax.jit(lambda x: x + 1)(np.ones(3, dtype=np.float32))
                         cache(source, warm=True).acquire('identity', builder, args)
                 builder.assert_not_called()
 
-    def test_blocked_stderr_does_not_delay_exit_and_receipt_is_written(self):
+    def test_blocked_stderr_does_not_delay_exit(self):
         read, write = os.pipe()
         try:
             os.set_blocking(write, False)
@@ -93,22 +93,17 @@ jax.jit(lambda x: x + 1)(np.ones(3, dtype=np.float32))
             except BlockingIOError:
                 pass
             os.set_blocking(write, True)
-            with tempfile.TemporaryDirectory() as directory:
-                code = '''import sys
-from gpu_engine import warm_only
-warm_only._receipt_directory = sys.argv[1]
+            code = '''from gpu_engine import warm_only
+warm_only._prepare_diagnostic()
 warm_only.refuse('blocked pipe')
 '''
-                process = subprocess.Popen([sys.executable, '-c', code, directory], stderr=write)
-                try:
-                    self.assertEqual(process.wait(timeout=5), warm_only.EXIT_CODE)
-                finally:
-                    if process.poll() is None:
-                        process.kill()
-                        process.wait()
-                receipts = list(Path(directory).glob('warm-only-miss-*.json'))
-                self.assertEqual(len(receipts), 1)
-                self.assertEqual(json.loads(receipts[0].read_text())['exit_code'], 78)
+            process = subprocess.Popen([sys.executable, '-c', code], stderr=write)
+            try:
+                self.assertEqual(process.wait(timeout=5), warm_only.EXIT_CODE)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
         finally:
             os.close(read)
             os.close(write)
