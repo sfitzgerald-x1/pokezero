@@ -593,11 +593,17 @@ class DepthNLiveSearch:
 
     def _world_prior_field(self):
         """A response's world_prior: the constructor's, recorded only when it draws other worlds than the archived sampler for
-        the served catalog (as the server header), so a proxy can refuse backends drawing from different beliefs."""
-        constructor=getattr(self,'constructor',None);prior=getattr(constructor,'world_prior','archived')
-        if prior=='archived':return{}
-        from .phase_d_protocol_world import draws_as_archived
-        return{}if draws_as_archived(prior,constructor.catalog)else dict(world_prior=prior)
+        the served catalog (as the server header), with the backline it draws (backline, team_model_sha256:
+        phase_d_protocol_world.backline_record), so a proxy can refuse backends drawing from different beliefs. Computed once
+        per constructor."""
+        constructor=getattr(self,'constructor',None);memo=getattr(self,'_world_prior_memo',None)
+        if memo is not None and memo[0] is constructor:return memo[1]
+        prior=getattr(constructor,'world_prior','archived');field={}
+        if prior!='archived':
+            from .phase_d_protocol_world import draws_as_archived,backline_record
+            if not draws_as_archived(prior,constructor.catalog):field=dict(world_prior=prior,**backline_record(prior,constructor.catalog))
+        self._world_prior_memo=(constructor,field)
+        return field
 
     @staticmethod
     def _problem(request):

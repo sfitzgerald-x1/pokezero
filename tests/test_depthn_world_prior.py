@@ -152,12 +152,33 @@ class Plumbing(unittest.TestCase):
                 pc.ProtocolConstructor(catalog=cat, source=NS(binding_sha256='bound', original='source'),
                     metadata={}, owning_config=None, count=8, functions=NS(catalog=cat), seed=17, world_prior='model')
 
+    # A generator-weighted prior also names its backline: capped (the generator's team rules, pinned by the team model's
+    # sha256) or uncapped. Before the team rules law3/model (law 3) drew the uncapped backline and recorded no backline.
+    CAPPED = None
+
+    @classmethod
+    def capped(cls, prior):
+        if cls.CAPPED is None:
+            cls.CAPPED = dict(backline='capped', team_model_sha256=determinization.generator_team_rules().sha256)
+        return dict(world_prior=prior, **cls.CAPPED)
+
+    def test_the_backline_record_names_the_generator_backline(self):
+        sha = determinization.generator_team_rules().sha256
+        self.assertRegex(sha, '^[0-9a-f]{64}$')
+        for law, prior, record in ((None, 'law3', dict(backline='capped', team_model_sha256=sha)),
+                                   (2, 'law3', dict(backline='capped', team_model_sha256=sha)),
+                                   (3, 'model', dict(backline='capped', team_model_sha256=sha)),
+                                   (None, 'law3-uncapped', dict(backline='uncapped')), (3, 'law3-uncapped', dict(backline='uncapped')),
+                                   (None, 'model', {}), (2, 'model', {}), (3, 'archived', {}), (None, 'legacy', {}), (3, 'joint', {})):
+            with self.subTest(law=law, prior=prior):
+                self.assertEqual(pw.backline_record(prior, catalog(law)), record)
+
     def test_the_server_header_records_a_prior_only_when_it_draws_other_worlds(self):
         from scripts import depthn_live_server as S
         for law, prior, record in ((None, 'model', {}), (None, 'archived', {}), (None, 'legacy', {}),
-                                   (None, 'law3', {'world_prior': 'law3'}), (2, 'model', {}),
-                                   (3, 'law3-uncapped', {'world_prior': 'law3-uncapped'}),
-                                   (3, 'model', {'world_prior': 'model'}), (3, 'archived', {}),
+                                   (None, 'law3', self.capped('law3')), (2, 'model', {}),
+                                   (3, 'law3-uncapped', {'world_prior': 'law3-uncapped', 'backline': 'uncapped'}),
+                                   (3, 'model', self.capped('model')), (3, 'archived', {}),
                                    (3, 'joint', {'world_prior': 'joint'})):
             search = NS(constructor=NS(catalog=catalog(law)))
             with self.subTest(law=law, prior=prior):
@@ -168,12 +189,14 @@ class Plumbing(unittest.TestCase):
     def test_a_response_names_the_prior_only_when_it_draws_other_worlds(self):
         # The proxy's backend identity reads this field (scripts/depthn_live_proxy.identity).
         from gpu_engine import depthn_live_search as live
-        for law, prior, record in ((None, 'model', {}), (None, 'archived', {}), (None, 'law3', {'world_prior': 'law3'}),
-                                   (3, 'model', {'world_prior': 'model'}), (3, 'archived', {}), (3, 'joint', {'world_prior': 'joint'})):
+        for law, prior, record in ((None, 'model', {}), (None, 'archived', {}), (None, 'law3', self.capped('law3')),
+                                   (3, 'law3-uncapped', {'world_prior': 'law3-uncapped', 'backline': 'uncapped'}),
+                                   (3, 'model', self.capped('model')), (3, 'archived', {}), (3, 'joint', {'world_prior': 'joint'})):
             search = live.DepthNLiveSearch.__new__(live.DepthNLiveSearch)
             search.constructor = NS(catalog=catalog(law), world_prior=prior)
             with self.subTest(law=law, prior=prior):
                 self.assertEqual(search._world_prior_field(), record)
+                self.assertEqual(search._world_prior_field(), record)   # memoized per constructor
         search.constructor = NS(catalog=catalog(3))   # a stand-in without a prior: the archived sampler
         self.assertEqual(search._world_prior_field(), {})
 
@@ -511,6 +534,75 @@ class CappedBackline(unittest.TestCase):
                 team = self.draw(seed, core)
                 with self.subTest(core=core, seed=seed):
                     self.assertEqual([(m.species, m.moves, m.ability, m.item, m.gender) for m in team], reference(seed, core))
+
+    # law3-uncapped reproduces law3 from before the team rules, seed for seed. Generated once from main e70311e9 (the
+    # pre-team-rules law3: world_range's backline is hidden_weights only) and checked equal on e7bf4675's law3-uncapped, on the
+    # pinned Showdown f76228a1 (CPU job v2s-c6c18a6226-cpu): per configuration, the sha256 over every draw (64 seeds) and the
+    # species of seed 0. Configurations: (revealed species, hidden count, required species).
+    UNCAPPED_PIN = {
+        'empty6': ((), 6, None, 'ecd1b94100cd8ea8ba4e90f8ceaea385720013f74bbb356eebd9fd21ba37893a',
+                   ['Deoxys', 'Dunsparce', 'Unown', 'Rayquaza', 'Houndoom', 'Blissey']),
+        'revealed3': (('tauros', 'snorlax', 'zapdos'), 3, None, '42acc21dbb453de42a52d2f6663f3cf61861ee744dd45bad426e4192beaf6794',
+                      ['Deoxysspeed', 'Granbull', 'Forretress']),
+        'required4': (('starmie', 'gengar'), 4, 'blissey', '2277270e96eab4ebeecbde7a81f7a2eace2686857598ba53e5520bea5587b5de',
+                      ['Chimecho', 'Kabutops', 'Forretress', 'Blissey']),
+    }
+    UNCAPPED_TEAM_PIN = ('f4ea7312e70c30cef94db9bfec13d407f45e141de95ada2cd839770482d5ce5c',
+                         ['Deoxys', 'Dunsparce', 'Unown', 'Rayquaza', 'Houndoom', 'Blissey'])
+
+    def test_law3_uncapped_reproduces_the_pre_team_rules_law3_draws(self):
+        from dataclasses import asdict
+        import hashlib
+        backline = pw._backline(NS(world_prior='law3-uncapped', catalog=catalog(None)), NS(original=self.source))
+        self.assertEqual(set(backline), {'hidden_weights'})   # weights only: no team rules
+        def row(team):
+            return None if team is None else [json.loads(json.dumps(asdict(m), sort_keys=True, default=str)) for m in team]
+        def digest(rows):
+            return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        for name, (revealed, count, required, sha, first) in self.UNCAPPED_PIN.items():
+            rows = []
+            for seed in range(64):
+                used = {determinization._normalize_species_id(s) for s in revealed}
+                rows.append(row(determinization._sample_hidden_backline(
+                    self.source, used_species=used, count=count, rng=random.Random(seed), weights=backline['hidden_weights'],
+                    **({} if required is None else dict(required_species=required)))))
+            with self.subTest(configuration=name):
+                self.assertEqual([m['species'] for m in rows[0]], first)
+                self.assertEqual(digest(rows), sha)
+        view = NS(opponent_pokemon=(), opponent_slot='p2')
+        rows = []
+        for seed in range(64):   # the opponent-team sampler with the prior's world-range backline arguments
+            team, reason = determinization._opponent_team_from_belief_result(
+                view, set_source=self.source, format_id='gen3randombattle', rng=random.Random(seed), team_size=6, **backline)
+            rows.append([row(team), reason])
+        self.assertEqual([m['species'] for m in rows[0][0]], self.UNCAPPED_TEAM_PIN[1])
+        self.assertEqual(digest(rows), self.UNCAPPED_TEAM_PIN[0])
+
+    def test_a_dead_end_is_an_explicit_failure_not_a_fallback(self):
+        # Generator weight on the forms of two mutually admitted bases only: every other base has no drawable form and is
+        # filtered out of the admitted bases (never drawn), so two members are drawn from those two bases and a third slot
+        # admits no base (None). The opponent-team sampler turns that into its explicit failure reason; nothing falls back.
+        forms = determinization._drawable_forms(self.source, self.weights, self.rules)
+        drawable = [i for i, f in enumerate(forms) if f]
+        first, second = next((i, j) for i in drawable for j in drawable if j != i and j in self.rules.admitted(1 << i)[0]
+                             and i in self.rules.admitted(1 << j)[0])
+        keep = {key for i in (first, second) for key, _universe, _row in forms[i]}
+        weights = {key: (row if key in keep else (0.0,) * len(row)) for key, row in self.weights.items()}
+        kept = determinization._drawable_forms(self.source, weights, self.rules)
+        self.assertEqual([i for i, f in enumerate(kept) if f], sorted((first, second)))
+        for seed in range(8):
+            team = determinization._sample_hidden_backline(self.source, used_species=set(), count=2, rng=random.Random(seed),
+                                                           weights=weights, rules=self.rules)
+            self.assertEqual({self.rules.form_base[determinization._normalize_species_id(m.species)] for m in team}, {first, second})
+            self.assertIsNone(determinization._sample_hidden_backline(self.source, used_species=set(), count=3,
+                                                                      rng=random.Random(seed), weights=weights, rules=self.rules))
+        view = NS(opponent_pokemon=(), opponent_slot='p2')
+        self.assertEqual(determinization._opponent_team_from_belief_result(
+            view, set_source=self.source, format_id='gen3randombattle', rng=random.Random(0), team_size=3,
+            hidden_weights=weights, hidden_rules=self.rules), (None, 'random hidden opponent backline could not be sampled'))
+        everything_zero = {key: (0.0,) * len(row) for key, row in self.weights.items()}   # no base drawable at all
+        self.assertIsNone(determinization._sample_hidden_backline(self.source, used_species=set(), count=1,
+                                                                  rng=random.Random(0), weights=everything_zero, rules=self.rules))
 
     def test_rules_require_generator_weights(self):
         with self.assertRaisesRegex(ValueError, 'generator weights'):

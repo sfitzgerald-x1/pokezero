@@ -785,6 +785,18 @@ def _generator_backline(inputs):
     return inputs.world_prior in LAW3_PRIORS+('model',) and _law(inputs)==3
 
 
+def backline_record(prior,catalog):
+    """The random backline a run draws under `prior` for `catalog`, for its records (the server header, each response): {}
+    unless the backline is generator-weighted (law3, law3-uncapped, model under a law-3 catalog); then backline 'capped' (the
+    generator's team rules, with the pinned team model's sha256 as team_model_sha256) or 'uncapped'. law3 and model (law 3)
+    drew the uncapped backline before the team rules and recorded no backline, so such a record is the uncapped draw."""
+    declared=getattr(getattr(catalog,'masks',None),'set_posterior_law',None)
+    if not(prior in LAW3_PRIORS or(prior=='model'and declared==3)):return{}
+    if prior=='law3-uncapped':return dict(backline='uncapped')
+    from pokezero.determinization import generator_team_rules
+    return dict(backline='capped',team_model_sha256=generator_team_rules().sha256)
+
+
 def _backline(inputs,source):
     """The random backline's sampler arguments (determinization._sample_hidden_backline): the generator's draw under its
     team rules (law3, model under law 3), its weights alone (law3-uncapped), or the uniform draw ({})."""

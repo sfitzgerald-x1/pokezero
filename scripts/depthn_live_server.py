@@ -869,11 +869,12 @@ def warm_in_requests(args):
 
 def world_prior_record(args,search):
     """The header's world_prior: recorded when it draws other worlds than the archived sampler for the served catalog
-    (phase_d_protocol_world.draws_as_archived), so a run that draws as before keeps its header."""
+    (phase_d_protocol_world.draws_as_archived), so a run that draws as before keeps its header; with it, the backline a
+    generator-weighted prior draws (backline capped/uncapped, the team model's sha256: phase_d_protocol_world.backline_record)."""
     from gpu_engine import phase_d_protocol_world as protocol
     prior=getattr(args,'world_prior','archived')
     catalog=getattr(getattr(search,'constructor',None),'catalog',None)
-    return {}if protocol.draws_as_archived(prior,catalog)else dict(world_prior=prior)
+    return {}if protocol.draws_as_archived(prior,catalog)else dict(world_prior=prior,**protocol.backline_record(prior,catalog))
 
 
 def header(args,search):
