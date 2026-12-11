@@ -62,7 +62,7 @@ class V5LiveSearchTests(unittest.TestCase):
         request = self.base.f.fixture.request(0)
         lines = tuple(self.base.f.fixture.public.prefix) + ('|turn|1', '|request|' + json.dumps(request))
         actor.accept_owner_stream(battle_id=actor.battle_id, owner=actor.owner, generation=actor.generation,
-                                  prefix_sha256=actor.prefix_sha256, lines=lines)
+                                  prefix_sha256=actor.prefix_sha256, lines=lines, received_at=time.monotonic())
         return actor
 
     def test_with_backend_plays_the_raw_decision_on_the_same_compiled_functions(self):

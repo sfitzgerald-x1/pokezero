@@ -73,9 +73,8 @@ class SearchBackend(v5._Backend):
         self._timer = live_actor.TimerState(required=self.client.ladder_timer)
         self._telemetry_writer = live_actor.TelemetryWriter(self._write_sync)
 
-    def ingest(self, lines):
-        self._timer.feed(lines, now=clock())
-        return super().ingest(lines)
+    def observe_timer_receipt(self, lines, *, received_at):
+        self._timer.feed(lines, now=received_at)
 
     def close(self):
         self.telemetry_complete = self._telemetry_writer.close()
@@ -111,6 +110,7 @@ class SearchBackend(v5._Backend):
         greedy_seconds = clock() - entered
         snapshot, kind = pending['snapshot'], pending['kind']
         budget = pending['budget']
+        raw_late = budget is not None and budget.hard_deadline is not None and clock() >= budget.hard_deadline
         response = action = cause = guard = None
         guards = []
         if kind == 'forced':
@@ -120,6 +120,8 @@ class SearchBackend(v5._Backend):
         else:
             if budget is None:
                 response = pending['future'].result()
+            elif raw_late:
+                cause = 'raw_deadline_miss'
             elif budget.cause:
                 cause = budget.cause
             else:
@@ -166,7 +168,7 @@ class SearchBackend(v5._Backend):
             search_differs=None if action is None else action != greedy.action_index, recharge_guard=guard, guard_causes=guards,
             select_seconds=clock() - pending['started'], **pending['oracle_fields'])
         if budget is not None:
-            self._row['timer'] = dict(budget.record(), telemetry_dropped=self._telemetry_writer.dropped)
+            self._row['timer'] = dict(budget.record(), raw_ready_after_cutoff=raw_late, telemetry_dropped=self._telemetry_writer.dropped)
         if pending['capture_failure']:
             self._row['oracle_capture_failure'] = pending['capture_failure']
         self._emit_row(pending['oracle_fields'])

@@ -1254,9 +1254,11 @@ def decisions(rows,*,deadline,worlds=None,archive=None,precision=None):
         source,cause,kind=row.get('source'),row.get('cause'),row.get('request_kind')
         if (row.get('schema')!=ROW_SCHEMA or key in seen or source not in SOURCES or kind not in REQUEST_KINDS
                 or (cause is None)!=(source!='greedy_fallback')or cause is not None and cause not in CAUSES
-                or (row.get('search')is None)!=(source in ('raw_arm','single_legal') or
+                or source in ('raw_arm','single_legal') and row.get('search') is not None
+                or source not in ('raw_arm','single_legal') and row.get('search') is None and not (
                     source=='greedy_fallback' and isinstance(row.get('timer'),dict) and
-                    cause in ('hard_deadline','timer_unavailable','timer_exhausted','timer_bank_reserve','search_busy','server_error'))
+                    cause in ('hard_deadline','timer_unavailable','timer_exhausted','timer_bank_reserve',
+                              'search_busy','server_error','search_local_error','raw_deadline_miss'))
                 or (source=='single_legal')!=(kind=='forced'and source!='raw_arm')):
             raise ValueError('literal unique decision rows required')
         seen.add(key);sources[source]+=1

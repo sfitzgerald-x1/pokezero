@@ -18,10 +18,14 @@ def notice(turn=150, bank=150):
     return f'|inactive|Time left: {turn} sec this turn | {bank} sec total'
 
 
+def request(rqid=1, **fields):
+    return '|request|'+json.dumps(dict(rqid=rqid,**fields))
+
+
 class TimerTests(unittest.TestCase):
     def test_receipt_clock_bank_and_delivery_reserve(self):
         timer = TimerState(True)
-        timer.feed(['|request|{}', notice(9, 40)], now=100.)
+        timer.feed([request(), notice(9, 40)], now=100.)
         budget = timer.budget(now=103., turn=150)
         self.assertEqual(budget.remaining, 6.)
         self.assertEqual(budget.allowance, 5.)
@@ -30,20 +34,20 @@ class TimerTests(unittest.TestCase):
 
     def test_forced_switch_cannot_reset_or_reuse_bank(self):
         timer = TimerState()
-        timer.feed([notice(2, 2)], now=100.)
+        timer.feed([request(),notice(2, 2)], now=100.)
         self.assertTrue(timer.enabled)
         self.assertEqual(timer.budget(now=102., turn=1).cause, 'timer_exhausted')
-        timer.feed(['|request|{"forceSwitch":[true]}'], now=103.)
+        timer.feed([request(2,forceSwitch=[True])], now=103.)
         self.assertEqual(timer.budget(now=103., turn=1).cause, 'timer_unavailable')
         timer.feed([notice(1, 1)], now=104.)
         self.assertEqual(timer.budget(now=104., turn=1).allowance, 0.)
 
     def test_coalesced_chunks_preserve_request_notice_order(self):
-        for lines in ([notice(), '|request|{}'],
-                      ['|request|{}', notice(), '|request|{}']):
+        for lines in ([notice(), request()],
+                      [request(), notice(), request()]):
             timer=TimerState(True);timer.feed(lines,now=1.)
             self.assertEqual(timer.budget(now=1.,turn=1).cause,'timer_unavailable')
-        timer=TimerState(True);timer.feed(['|request|{}',notice()],now=1.)
+        timer=TimerState(True);timer.feed([request(),notice()],now=1.)
         self.assertIsNone(timer.budget(now=1.,turn=1).cause)
 
     def test_missing_malformed_opponent_and_off_notices_fail_closed(self):
@@ -54,21 +58,33 @@ class TimerTests(unittest.TestCase):
             timer.feed([line], now=1.)
             self.assertEqual(timer.budget(now=1., turn=1).cause, 'timer_unavailable')
         timer.feed([notice(150, 150)], now=1.)
-        timer.feed(['|request|{}'], now=2.)
+        timer.feed([request()], now=2.)
         self.assertEqual(timer.budget(now=2., turn=1).cause, 'timer_unavailable')
 
     def test_emergency_bank_survives_consecutive_search_faults(self):
         timer = TimerState(True)
-        timer.feed([notice(20,20)], now=0.)
+        timer.feed([request(),notice(20,20)], now=0.)
         self.assertEqual(timer.budget(now=0., turn=30).allowance,0.)
-        timer.feed([notice(21,21)], now=0.)
+        timer.feed([request(2),notice(21,21)], now=0.)
         self.assertEqual(timer.budget(now=0., turn=30).allowance,1.)
+
+    def test_duplicate_old_and_updated_requests_cannot_grant_time(self):
+        timer=TimerState(True);timer.feed([request(4),notice()],now=1.)
+        deadline=timer.budget(now=1.,turn=1).deadline
+        timer.feed([notice()],now=10.)
+        self.assertLessEqual(timer.budget(now=10.,turn=1).deadline,deadline+10.)
+        for value in (request(4),request(3),request(5,update=True)):
+            timer.feed([value,notice()],now=11.)
+            self.assertEqual(timer.budget(now=11.,turn=1).cause,'timer_unavailable')
+        timer.feed([request(6),notice()],now=12.)
+        timer.feed([request(7),notice()],now=11.)
+        self.assertEqual(timer.budget(now=12.,turn=1).cause,'timer_unavailable')
 
     def test_bank_policy_and_grace(self):
         timer = TimerState(True)
-        timer.feed([notice()], now=0.)
+        timer.feed([request(),notice()], now=0.)
         self.assertEqual([timer.budget(now=0., turn=t).allowance for t in (1, 101, 201)], [23., 18., 15.5])
-        timer.feed(['|request|{}', '|inactive|Time left: 5 sec this turn | 2 sec total | 3 sec grace'], now=1.)
+        timer.feed([request(2), '|inactive|Time left: 5 sec this turn | 2 sec total | 3 sec grace'], now=1.)
         self.assertEqual(timer.budget(now=1., turn=1).remaining, 5.)
 
 
@@ -92,6 +108,41 @@ class CutoverTests(unittest.TestCase):
                 self.assertIs(runner.task, task)
         finally:
             release.set()
+
+    def test_local_runner_failures_keep_raw_and_close_descriptors(self):
+        import os
+        for target in ('os.pipe','threading.Thread.start','select.select'):
+            with self.subTest(target=target):
+                with patch('pokezero.depthn_deadline.'+target,side_effect=OSError('authored failure')):
+                    self.assertEqual(DeadlineSearch().run(lambda:1,time.monotonic()+1.),(None,'search_local_error'))
+        reader,writer=os.pipe()
+        with patch('pokezero.depthn_deadline.os.pipe',return_value=(reader,writer)),patch('threading.Thread.start',side_effect=RuntimeError()):
+            self.assertEqual(DeadlineSearch().run(lambda:1,time.monotonic()+1.),(None,'search_local_error'))
+        for fd in (reader,writer):
+            with self.assertRaises(OSError):os.fstat(fd)
+
+    def test_late_result_is_discarded_before_next_request(self):
+        release=threading.Event();finished=threading.Event();runner=DeadlineSearch()
+        def old():
+            release.wait(2.);finished.set();return 'old'
+        first=runner.run(old,time.monotonic()+.02)
+        self.assertEqual(first,(None,'hard_deadline'))
+        release.set();self.assertTrue(finished.wait(1.))
+        # The worker publishes done after returning its value; wait on its pipe
+        # is deliberately not part of the action path.
+        for _ in range(1000):
+            if runner.task.done:break
+            threading.Event().wait(.001)
+        self.assertEqual(runner.run(lambda:'new',time.monotonic()+1.),('new',None))
+        self.assertEqual(first,(None,'hard_deadline'))
+
+    def test_full_telemetry_queue_close_is_retryable(self):
+        release=threading.Event();started=threading.Event()
+        def write(blob):started.set();release.wait(2.)
+        writer=TelemetryWriter(write,capacity=1);writer.submit(b'one');self.assertTrue(started.wait(1.))
+        writer.submit(b'two');self.assertFalse(writer.close(timeout=.01));self.assertFalse(writer.closed)
+        release.set();writer.pending.join()
+        self.assertTrue(writer.close());self.assertTrue(writer.closed)
 
     def test_success_error_and_expired_admission(self):
         runner = DeadlineSearch()
@@ -130,7 +181,8 @@ class ActorTests(unittest.TestCase):
         actor.begin_game(battle_id='literal', owner='p1', seed=9, stream_id=1)
         rows = ['|turn|1', fixtures.fixture.request()]
         if not missing: rows.append(notice(2,2))
-        fixtures.fixture.feed(actor, tuple(rows))
+        actor.accept_owner_stream(battle_id=actor.battle_id,owner=actor.owner,generation=actor.generation,
+                                  prefix_sha256=actor.prefix_sha256,lines=tuple(rows),received_at=time.monotonic())
         # Exercise the real actor path with a short, injected available budget.
         budget = lambda *a,**kw: Budget(time.monotonic()+.05, None, 1., .05, 1.)
         context = patch.object(TimerState, 'budget', budget) if not missing else patch.object(time, 'monotonic', time.monotonic)

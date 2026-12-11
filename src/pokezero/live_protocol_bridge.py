@@ -259,7 +259,8 @@ class OwningWireSession:
                     groups.append((line,))
             for group in groups:
                 self.actor.accept_owner_stream(battle_id=self.battle_id,owner=self.owner,
-                    generation=self.actor.generation,prefix_sha256=self.actor.prefix_sha256,lines=group)
+                    generation=self.actor.generation,prefix_sha256=self.actor.prefix_sha256,lines=group,
+                    received_at=event.get('_received_at'))
             self.owner_lines+=tuple(lines)
         if terminal is not None:
             self.terminal_streams[role]=terminal

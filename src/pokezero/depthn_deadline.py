@@ -5,6 +5,7 @@ bank from a turn number. The reserve covers delivery/scheduling, not process
 suspension or a broken battle connection. Untimed screens use their own policy.
 """
 from dataclasses import dataclass
+import json
 import math
 import os
 import queue
@@ -23,6 +24,7 @@ class Budget:
     remaining: float | None
     allowance: float
     reserve: float
+    hard_deadline: float | None = None
 
     def record(self):
         return dict(remaining_seconds=self.remaining, search_seconds=self.allowance,
@@ -40,20 +42,39 @@ class TimerState:
         self.required = required
         self.seen = False
         self.notice = None
+        self.request_id = None
+        self.accept_notice = False
+        self.last_received = None
 
     @property
     def enabled(self):
         return self.required or self.seen
 
     def feed(self, lines, *, now=None):
-        now = time.monotonic() if now is None else now
+        valid_clock = (type(now) in (float,int) and math.isfinite(now) and
+                       (self.last_received is None or now >= self.last_received))
+        if not valid_clock:
+            self.notice = None
+        else:
+            self.last_received = now
         for line in lines:
             if line.startswith('|request|'):
                 self.notice = None
+                try:
+                    request = json.loads(line[len('|request|'):])
+                    rid = request.get('rqid')
+                    fresh = type(rid) is int and rid >= 0 and (self.request_id is None or rid > self.request_id)
+                    self.accept_notice = fresh and not request.get('update') and valid_clock
+                    if fresh:self.request_id = rid
+                except (ValueError,TypeError,AttributeError):
+                    self.accept_notice = False
             if line.startswith('|inactive|Battle timer is ON'):
                 self.seen = True
             if line.startswith('|inactive|Time left:'):
                 self.seen = True
+                if not self.accept_notice or not valid_clock:
+                    continue
+                self.accept_notice = False  # Duplicate notices cannot refresh the receipt clock.
                 match = _TIMER.fullmatch(line)
                 if match is None:
                     self.notice = None
@@ -81,7 +102,7 @@ class TimerState:
         spendable = max(0., bank - elapsed - 20.)
         allowance = min(available, spendable, credit + spendable / 10.)
         cause = None if allowance > 0 else 'timer_exhausted' if available <= 0 else 'timer_bank_reserve'
-        return Budget(now + allowance, cause, remaining, allowance, reserve)
+        return Budget(now + allowance, cause, remaining, allowance, reserve, now + available)
 
 
 class _Task:
@@ -103,7 +124,12 @@ class _Task:
                     pass  # The caller already cut over; never publish a late result.
                 finally:
                     os.close(writer)
-        threading.Thread(target=work, name='deadline-search', daemon=True).start()
+        try:
+            threading.Thread(target=work, name='deadline-search', daemon=True).start()
+        except Exception:
+            os.close(writer)
+            self.close()
+            raise
 
     def close(self):
         if self.reader is not None:
@@ -124,12 +150,13 @@ class DeadlineSearch:
     def run(self, operation, deadline):
         if not math.isfinite(deadline) or time.monotonic() >= deadline:
             return None, 'hard_deadline'
-        if self.task is not None:
-            if not self.task.done:
-                return None, 'search_busy'
-            self.task.close()
-        task = self.task = _Task(operation)
+        task = None
         try:
+            if self.task is not None:
+                if not self.task.done:
+                    return None, 'search_busy'
+                self.task.close()
+            task = self.task = _Task(operation)
             left = max(0., deadline - time.monotonic())
             ready, _, _ = select.select([task.reader], [], [], left)
             if not ready or time.monotonic() >= deadline:
@@ -137,8 +164,10 @@ class DeadlineSearch:
             if task.error is not None:
                 return None, 'server_error'
             return task.value, None
+        except Exception:
+            return None, 'search_local_error'
         finally:
-            task.close()
+            if task is not None:task.close()
 
 
 class TelemetryWriter:
@@ -175,10 +204,10 @@ class TelemetryWriter:
 
     def close(self, timeout=1.):
         if not self.closed:
-            self.closed = True
             try:
                 self.pending.put_nowait(None)
             except queue.Full:
                 return False
+            self.closed = True
         self.thread.join(timeout)
         return not self.thread.is_alive() and self.error is None and not self.dropped
