@@ -27,8 +27,14 @@ class DataTests(unittest.TestCase):
         self.assertEqual(views.decode_choice('switch 6', obs), 4)
         self.assertEqual(views.decode_choice('switch 2', obs), 5)
         obs['legal_action_mask'][5] = False
-        with self.assertRaises(ValueError):
-            views.decode_choice('switch 2', obs)
+        self.assertIsNone(views.decode_choice('switch 2', obs))
+        # Human synthetic requests may disagree with the observed move. Keep
+        # the legacy undecodable censor; never force the action legal.
+        from pokezero.teacher_capture import action_index_from_choice_string
+        state = SimpleNamespace(legal_action_mask=obs['legal_action_mask'])
+        obs['legal_action_mask'][3] = False
+        self.assertIsNone(views.decode_choice('move 4', obs))
+        self.assertIsNone(action_index_from_choice_string(state, 'move 4'))
 
     def test_manifest_rejects_group_crossing_even_unrequested_holdout(self):
         with tempfile.TemporaryDirectory() as tmp:

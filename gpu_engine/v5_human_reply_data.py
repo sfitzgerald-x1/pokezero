@@ -63,6 +63,7 @@ def build(args):
                 raise RuntimeError('replay failure budget exhausted; diagnose before continuing') from error
             continue
         records.append(record); counts['accepted'] += 1; counts['decisions'] += len(rows)
+        counts.update('censor:' + legacy.CENSORS[r['censor']] for r in rows)
         with (out / 'manifest.jsonl').open('a') as f:
             f.write(json.dumps(record, sort_keys=True) + '\n')
     if not records:

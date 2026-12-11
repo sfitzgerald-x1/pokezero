@@ -148,7 +148,7 @@ def decode_choice(choice, observation):
     else:
         action = None
     if action is not None and not observation['legal_action_mask'][action]:
-        raise ValueError('recorded choice is illegal in its reconstructed view')
+        return None  # Same censoring contract as teacher_capture's decoder.
     return action
 
 
@@ -172,12 +172,7 @@ def human_rows(tables, factory, row, *, imputations=1):
                 request = human.request(tables, team, prefix, seat, kind, struggle=label == 'move struggle')
                 obs = session.encode(lines[:end], request)
                 choice = human.choice(request, label) if censor == 'none' and label else None
-                try:
-                    action = decode_choice(choice, obs)
-                except ValueError as error:
-                    raise ValueError(f'replay={row["id"]} seat={seat} turn={turn} choice={choice} '
-                                     f'legal={obs["legal_action_mask"].tolist()} switch_targets={obs["switch_targets"].tolist()} '
-                                     f'active={request.get("active")}') from error
+                action = decode_choice(choice, obs)
                 if censor == 'none' and action is None:
                     censor = 'label_undecodable'
                 result.append(dict(obs=obs, label=-1 if censor != 'none' else action,

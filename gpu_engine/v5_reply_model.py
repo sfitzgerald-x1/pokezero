@@ -169,7 +169,7 @@ def export(reply, base_payload, out, *, opponent_type=0):
         receipt['reply_state_sha256'] = identity
         (staged / 'export.json').write_text(json.dumps(receipt, sort_keys=True, indent=2) + '\n')
         staged.rename(target)
-    return receipt
+    return json.loads((target / 'export.json').read_text())
 
 
 def _export(reply, base_payload, out, *, opponent_type=0):

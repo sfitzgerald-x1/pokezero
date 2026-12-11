@@ -1,0 +1,83 @@
+"""Authored archive replay boundary failures; no external engine needed."""
+from dataclasses import dataclass
+import copy
+import hashlib
+import json
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+
+from gpu_engine import v5_fp_archive_views as views
+from gpu_engine.fp_reply_data import Mismatch
+
+
+@dataclass(frozen=True)
+class State:
+    legal_action_mask: tuple = (True,) * 9
+
+
+class Env:
+    def begin(self, seed, players, format_id):
+        self._latest_turn = 1
+        self._battle_token = 'fixture'
+        self._latest_requests = {p: dict(side=dict(id=p, name=players[p]), active=[{}]) for p in players}
+        self.last_request = {p: '|request|' + json.dumps(r) for p, r in self._latest_requests.items()}
+        self.protocol_lines = []
+        self.done = False
+    def requested_players(self): return ('p1', 'p2')
+    def terminal(self): return SimpleNamespace(winner='p1') if self.done else None
+    def _state_for_player(self, player): return State()
+    def _submit_step_choices(self, *, choices, payload, observation_players):
+        self.done = True
+        self.protocol_lines.append('|win|one')
+
+
+class ReplayTests(unittest.TestCase):
+    def setUp(self):
+        players = dict(p1='one', p2='two')
+        env = Env(); env.begin(10, players, 'gen3randombattle')
+        self.bundle = dict(fidelity='unverified_requires_full_replay', manifest=dict(
+            own_seat='p1', fp_seat='p2', battle_seed=10, decision_count=1, game_id='fixture',
+            cluster_index=1, status='COMPLETE'), base_config={}, game=dict(decision_rounds=1,
+            pokezero_decisions=1, capped=False, terminal_witness=dict(players=players, decision_rounds=1,
+            capped=False, winner_player='p1', public_terminal_line='|win|one')),
+            opponent_moves=[dict(round=0, seat='p2', action=0, choice='move 1',
+                request_sha256=hashlib.sha256(env.last_request['p2'].encode()).hexdigest()[:12])],
+            own_actions=[dict(action=0, turn=1)])
+        self.observation = dict(legal_action_mask=np.ones(9, bool), switch_targets=np.arange(1, 6))
+        self.factory = SimpleNamespace(session=lambda *_: SimpleNamespace(encode=lambda *_: self.observation))
+
+    def run_replay(self, bundle=None, env=None):
+        with patch('pokezero.teacher_capture.action_index_from_choice_string', return_value=0), \
+             patch('pokezero.showdown._legal_action_mask', return_value=(True,) * 9), \
+             patch('pokezero.showdown.showdown_choice_for_action', return_value='move 1'):
+            return views.replay_bundle(env or Env(), bundle or self.bundle, self.factory)
+
+    def test_complete_game_returns_decisions_only_after_terminal_check(self):
+        rows = self.run_replay()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['label'], 0)
+        self.assertEqual(rows[0]['seat'], 1)
+
+    def test_raw_wire_digest_not_reserialized_request_is_required(self):
+        bad = copy.deepcopy(self.bundle)
+        bad['opponent_moves'][0]['request_sha256'] = 'f' * 12
+        with self.assertRaisesRegex(Mismatch, 'exact request digest'):
+            self.run_replay(bad)
+
+    def test_whole_game_fails_on_wrong_terminal_witness(self):
+        bad = copy.deepcopy(self.bundle)
+        bad['game']['terminal_witness']['winner_player'] = 'p2'
+        with self.assertRaisesRegex(Mismatch, 'terminal winner'):
+            self.run_replay(bad)
+
+    def test_no_current_policy_can_fill_missing_owner_actions(self):
+        bad = copy.deepcopy(self.bundle); bad['own_actions'] = []
+        with self.assertRaisesRegex(Mismatch, 'extra owner'):
+            self.run_replay(bad)
+
+
+if __name__ == '__main__':
+    unittest.main()
