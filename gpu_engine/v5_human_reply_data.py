@@ -39,7 +39,7 @@ def build(args):
                    self_moves=payload['metadata']['self_moves'], set_posterior_law=payload['metadata']['set_posterior_law'],
                    view='b', law_evidence='protocol-root-peer', gender_blind=True, human_bench_shuffled=True,
                    calculator=payload['metadata'].get(v5_calc_model.METADATA_KEY),
-                   fit_only=bool(getattr(args, 'fit_only', False)))
+                   fit_only=bool(getattr(args, 'fit_only', False)), fitting_population=packing.FITTING_POPULATION)
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     records, counts, groups = [], collections.Counter(), {}
     input_sha256 = packing.file_digest(args.input)

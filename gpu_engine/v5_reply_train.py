@@ -93,6 +93,8 @@ def train(args):
                      else data_io.load_manifest(args.manifest))
     if binding.get('checkpoint_sha256') != args.checkpoint_sha256:
         raise ValueError('prepared views name a different base checkpoint')
+    if binding.get('fit_only') and binding.get('fitting_population') != data_io.FITTING_POPULATION:
+        raise ValueError('prepared fitting population differs')
     base, payload = model_io.load_base(args.checkpoint, expected_sha256=args.checkpoint_sha256,
                                       layers=args.layers, expert_width=args.expert_width)
     if hasattr(base, 'v5_calc') and not any(k.startswith('v5_calc.') for k in sets['train']):
@@ -115,7 +117,8 @@ def train(args):
     signature = dict(manifest_sha256=digest, binding=binding, checkpoint_sha256=args.checkpoint_sha256,
                      seed=args.seed, epochs=args.epochs, batch_size=args.batch_size, lr=args.lr,
                      type_lr=args.type_lr, type_dropout=args.type_dropout, layers=base.config.layers,
-                     expert_width=base.config.expert_width, domain=domain, validate_every=args.validate_every)
+                     expert_width=base.config.expert_width, domain=domain, validate_every=args.validate_every,
+                     fitting_population=data_io.FITTING_POPULATION)
     step, best = 0, float('inf')
     if args.resume:
         previous = torch.load(out / 'resume.pt', map_location='cpu', weights_only=False)

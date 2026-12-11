@@ -138,12 +138,81 @@ class DataTests(unittest.TestCase):
                     censor=np.array([0, CENSORS.index('cant'), 0, 0, CENSORS.index('no_action')]),
                     legal_action_mask=np.ones((5, 9), bool), identity=np.arange(5))
         take, partial = fitting_masks(data)
-        np.testing.assert_array_equal(take, [True, True, False, False, False])
+        np.testing.assert_array_equal(take, [True, True, True, True, False])
         np.testing.assert_array_equal(fit_mask(data)[0], take)
         chosen = select_fitting_rows(data)
-        np.testing.assert_array_equal(chosen['identity'], [0, 1])
+        np.testing.assert_array_equal(chosen['identity'], [0, 1, 2, 3])
         np.testing.assert_array_equal(fit_mask(chosen)[1], partial[take])
         self.assertTrue(fit_mask(chosen)[0].all())
+
+    def test_fitting_population_is_all_legal_full_labels_plus_partials(self):
+        from gpu_engine.g3rb_views import CENSORS
+        from gpu_engine.v5_reply_train import fit_mask
+        labels = np.array([0, 4, 0, -1, -1, -1, -1, 9, 2, 0])
+        legal = np.ones((10, 9), bool); legal[5, :4] = False; legal[8, 2] = False
+        arrays = dict(label=labels, legal_action_mask=legal,
+            forced=np.array([0, 1, 0, 0, 0, 0, 0, 0, 0, 0], bool),
+            locked=np.array([0, 0, 1, 0, 0, 0, 0, 0, 0, 0], bool),
+            censor=np.array([0, 0, 0, CENSORS.index('cant'), CENSORS.index('fainted_before_acting'),
+                CENSORS.index('cant'), CENSORS.index('no_action'), 0, 0, CENSORS.index('recharge')]))
+        # This independent expected population must not derive from the mask
+        # being tested: forced and locked full labels are still supervision.
+        full = np.array([True]*3 + [False]*7)
+        partial = np.array([False]*3 + [True]*2 + [False]*5)
+        np.testing.assert_array_equal(metrics.decision_mask(arrays), full)
+        take, got_partial = data.fitting_masks(arrays)
+        np.testing.assert_array_equal(take, full | partial)
+        np.testing.assert_array_equal(got_partial, partial)
+        np.testing.assert_array_equal(fit_mask(arrays)[0], full | partial)
+        np.testing.assert_array_equal(data.select_fitting_rows(arrays)['label'], labels[:5])
+
+    def population_fixture(self):
+        from gpu_engine.g3rb_views import CENSORS
+        legal = np.zeros((4, 9), bool)
+        legal[0, :2] = True; legal[1, 4:6] = True; legal[2, 0] = True; legal[3, :2] = True
+        arrays = dict(label=np.array([0, 4, 0, -1]), legal_action_mask=legal,
+            forced=np.array([0, 1, 0, 0], bool), locked=np.array([0, 0, 1, 0], bool),
+            censor=np.array([0, 0, 0, CENSORS.index('cant')]), rating=np.full(4, 1500),
+            turn=np.array([1, 1, 1, 20]), opponent_type=np.ones(4, int))
+        logits = np.zeros((4, 9), np.float32); logits[1, 4] = -2
+        return arrays, logits
+
+    def test_primary_and_each_group_keep_contested_metrics_beside_full_labels(self):
+        arrays, logits = self.population_fixture()
+        report = metrics.report(logits, arrays)
+        self.assertEqual(report['primary_population'], 'all legal full-label decisions')
+        self.assertEqual(report['all']['n'], 3)
+        self.assertAlmostEqual(report['all']['nll'], (np.log(2) + np.log1p(np.exp(2))) / 3)
+        self.assertEqual(report['ordinary_decisions']['n'], 1)
+        self.assertEqual(report['forced_switch']['n'], 1)
+        self.assertEqual(report['contested_decisions']['n'], 2)
+        for cell in (report['all'], report['rating']['1500_plus'], report['turn']['1_3'],
+                     report['rating_by_turn']['1500_plus']['1_3']):
+            self.assertEqual(cell['n'], 3)
+            self.assertEqual(cell['contested']['n'], 2)
+
+    def test_checkpoint_selection_uses_forced_and_locked_full_labels(self):
+        import torch
+        from gpu_engine.v5_reply_train import evaluate
+        arrays, logits = self.population_fixture()
+        class FixedModel:
+            def eval(self): return self
+            def __call__(self, batch, kinds): return torch.as_tensor(logits[batch])
+        with patch('gpu_engine.v5_reply_train.tensor_batch', side_effect=lambda a, ix, device: ix):
+            score, _ = evaluate(FixedModel(), arrays, 'cpu', 2, domain='human')
+        self.assertAlmostEqual(score, (np.log(2) + np.log1p(np.exp(2))) / 3)
+
+    def test_old_filtered_store_cannot_silently_enter_changed_fitting_population(self):
+        from gpu_engine.v5_reply_train import train
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binding = dict(fit_only=True, checkpoint_sha256='c'*64)
+            records = [data.save_shard(root/(split+'.npz'), dict(label=np.array([0])),
+                split=split, groups=[split], binding=binding) for split in ('train', 'validation')]
+            manifest = root/'manifest.jsonl'; manifest.write_text('\n'.join(json.dumps(r) for r in records))
+            args = SimpleNamespace(cpu_threads=1, seed=0, manifest=str(manifest), checkpoint_sha256='c'*64)
+            with self.assertRaisesRegex(ValueError, 'fitting population differs'):
+                train(args)
 
     def test_illegal_logits_never_change_predictions(self):
         legal = np.zeros((2, 9), bool); legal[:, [0, 4]] = True

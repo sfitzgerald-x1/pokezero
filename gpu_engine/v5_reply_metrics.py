@@ -17,9 +17,10 @@ def probabilities(logits, legal, temperature=1.):
 
 
 def decision_mask(data):
+    """All valid full labels, including forced switches and locked actions."""
     label = np.asarray(data['label'])
     legal = np.asarray(data['legal_action_mask'], bool)
-    valid = (label >= 0) & (label < 9) & ~np.asarray(data['forced'], bool) & ~np.asarray(data['locked'], bool)
+    valid = (label >= 0) & (label < 9)
     valid &= np.asarray(data['censor']) == 0
     valid &= legal[np.arange(len(label)), np.clip(label, 0, 8)]
     return valid
@@ -61,18 +62,23 @@ def report(logits, data, *, temperature=1.):
              '1200_1499': (rating >= 1200) & (rating < 1500), '1500_plus': rating >= 1500}
     turns = {'1_3': turn <= 3, '4_9': (turn >= 4) & (turn <= 9),
              '10_19': (turn >= 10) & (turn <= 19), '20_plus': turn >= 20}
-    full = (np.asarray(data['label']) >= 0) & (np.asarray(data['label']) < 9) & (np.asarray(data['censor']) == 0)
-    full &= data['legal_action_mask'][np.arange(len(full)), np.clip(data['label'], 0, 8)]
-    full_probs = probabilities(logits[full], data['legal_action_mask'][full], temperature)
-    full_labels = data['label'][full]
-    forced = np.asarray(data['forced'], bool)[full]
-    contested = np.asarray(data['legal_action_mask'])[full].sum(-1) > 1
-    return dict(all=metrics(probs, label), primary_population='ordinary full-label, nonlocked',
-                all_decisions=metrics(full_probs, full_labels),
-                contested_decisions=metrics(full_probs[contested], full_labels[contested]),
-                forced_switch=metrics(full_probs[forced], full_labels[forced]), rating={k: metrics(probs[v], label[v]) for k, v in bands.items()},
-                turn={k: metrics(probs[v], label[v]) for k, v in turns.items()},
-                rating_by_turn={r: {t: metrics(probs[rv & tv], label[rv & tv]) for t, tv in turns.items()} for r, rv in bands.items()},
+    forced = np.asarray(data['forced'], bool)[take]
+    ordinary = ~forced & ~np.asarray(data['locked'], bool)[take]
+    contested = np.asarray(data['legal_action_mask'])[take].sum(-1) > 1
+
+    def describe(mask):
+        # Keep the contested comparison beside every full-label table cell.
+        result = metrics(probs[mask], label[mask])
+        result['contested'] = metrics(probs[mask & contested], label[mask & contested])
+        return result
+
+    all_decisions = describe(np.ones(len(label), bool))
+    return dict(all=all_decisions, primary_population='all legal full-label decisions',
+                all_decisions=all_decisions, ordinary_decisions=describe(ordinary),
+                contested_decisions=metrics(probs[contested], label[contested]),
+                forced_switch=describe(forced), rating={k: describe(v) for k, v in bands.items()},
+                turn={k: describe(v) for k, v in turns.items()},
+                rating_by_turn={r: {t: describe(rv & tv) for t, tv in turns.items()} for r, rv in bands.items()},
                 temperature=temperature)
 
 

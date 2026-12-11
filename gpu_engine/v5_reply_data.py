@@ -14,6 +14,7 @@ import numpy as np
 from .v5_reply_views import SCHEMA
 
 OBSERVATIONS = ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask', 'legal_action_mask', 'switch_targets')
+FITTING_POPULATION = 'legal-full-label-and-move-partial-v1'
 
 
 def file_digest(path):
@@ -49,7 +50,7 @@ def fitting_masks(data):
     from .g3rb_views import CENSORS
     full = decision_mask(data)
     partial = np.isin(data['censor'], [CENSORS.index('cant'), CENSORS.index('fainted_before_acting')])
-    partial &= ~data['forced'].astype(bool) & ~data['locked'].astype(bool) & data['legal_action_mask'][:, :4].any(-1)
+    partial &= (np.asarray(data['label']) < 0) & data['legal_action_mask'][:, :4].any(-1)
     return full | partial, partial
 
 
