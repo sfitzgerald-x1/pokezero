@@ -124,6 +124,14 @@ def train(args):
             step=step, best=best, rng=torch.get_rng_state(),
             cuda_rng=torch.cuda.get_rng_state_all() if args.device.startswith('cuda') else []))
 
+    # Only completed optimizer boundaries may replace the durable checkpoint.
+    # SIGTERM requests a stop after that boundary; abrupt failures retain the
+    # last committed snapshot and replay whole steps with their saved RNG.
+    import signal
+    stopping = [False]
+    previous_handler = signal.signal(signal.SIGTERM, lambda *_: stopping.__setitem__(0, True))
+    if not args.resume:
+        snapshot()
     started = time.monotonic()
     try:
         for epoch in range(step // per_epoch, args.epochs):
@@ -160,11 +168,12 @@ def train(args):
                     with (out / 'progress.jsonl').open('a') as f:
                         f.write(json.dumps(dict(step=step, loss=float(objective.detach()), grad_norm=float(norm), validation_nll=score,
                                                 best=best, elapsed_seconds=time.monotonic()-started)) + '\n')
-                elif step % args.checkpoint_every == 0:
+                elif step % args.checkpoint_every == 0 or stopping[0]:
                     snapshot()
-    except BaseException:
-        snapshot()
-        raise
+                if stopping[0]:
+                    raise SystemExit('stopped at a committed optimizer boundary; resume to continue')
+    finally:
+        signal.signal(signal.SIGTERM, previous_handler)
     model.load_state_dict(torch.load(out / 'best.pt', map_location=args.device, weights_only=False)['model'])
     model.eval()
     exports = {name: model_io.export(model, payload, out / 'exports' / name, opponent_type=i) for i, name in enumerate(model_io.TYPES)}

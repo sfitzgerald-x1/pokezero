@@ -121,22 +121,71 @@ def fold_state(reply, opponent_type):
     return state
 
 
+def inference_payload(base_payload):
+    from pokezero import v5_calc_model, posterior_law_flag
+    allowed = ('schema', 'training_schema', 'observation_schema', 'source_contract',
+               'source_contract_sha256', 'category_vocabulary_sha256', 'label_vocabulary_sha256',
+               'self_moves', posterior_law_flag.KEY, posterior_law_flag.SHA_KEY, v5_calc_model.METADATA_KEY)
+    metadata = {key: copy.deepcopy(base_payload['metadata'][key]) for key in allowed if key in base_payload['metadata']}
+    tables = {key: copy.deepcopy(base_payload[key]) for key in (v5_calc_model.TABLES_KEY,) if key in base_payload}
+    return metadata, tables
+
+
 def export(reply, base_payload, out, *, opponent_type=0):
-    """Write a standalone policy-only checkpoint and its bound v5 actor archive."""
+    """Publish one complete export atomically; completed identical exports resume."""
+    import tempfile
+    target = Path(out)
+    fingerprint = hashlib.sha256()
+    fingerprint.update(json.dumps(reply.base.config.metadata(), sort_keys=True).encode())
+    metadata, tables = inference_payload(base_payload)
+    fingerprint.update(json.dumps(metadata, sort_keys=True).encode())
+    def bind(value):
+        if isinstance(value, dict):
+            for key, child in sorted(value.items()):
+                fingerprint.update(str(key).encode()); bind(child)
+        elif isinstance(value, (tuple, list)):
+            for child in value:
+                bind(child)
+        else:
+            array = value.detach().cpu().numpy() if hasattr(value, 'detach') else np.asarray(value)
+            fingerprint.update(str(array.dtype).encode()); fingerprint.update(str(array.shape).encode())
+            fingerprint.update(array.tobytes())
+    bind(tables)
+    for name, tensor in sorted(fold_state(reply, opponent_type).items()):
+        fingerprint.update(name.encode()); fingerprint.update(tensor.numpy().tobytes())
+    identity = fingerprint.hexdigest()
+    if target.exists():
+        receipt = json.loads((target / 'export.json').read_text())
+        if (receipt.get('reply_state_sha256') != identity
+                or receipt.get('extra', {}).get('opponent_type') != TYPES[opponent_type]
+                or hashlib.sha256((target / 'reply.pt').read_bytes()).hexdigest() != receipt['checkpoint_sha256']
+                or hashlib.sha256((target / 'reply.npz').read_bytes()).hexdigest() != receipt['weights_archive_sha256']):
+            raise ValueError('existing reply export differs or is incomplete')
+        return receipt
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.reply-export-', dir=target.parent) as temporary:
+        staged = Path(temporary) / 'complete'
+        receipt = _export(reply, base_payload, staged, opponent_type=opponent_type)
+        receipt['reply_state_sha256'] = identity
+        (staged / 'export.json').write_text(json.dumps(receipt, sort_keys=True, indent=2) + '\n')
+        staged.rename(target)
+    return receipt
+
+
+def _export(reply, base_payload, out, *, opponent_type=0):
+    """Build a standalone inference checkpoint, without unrelated trainer state."""
     import torch
     from pokezero.checkpoint_self_moves import _writer_receipt, off_from_receipt
     from . import v5_model
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     checkpoint, archive = out / 'reply.pt', out / 'reply.npz'
-    metadata = copy.deepcopy(base_payload['metadata'])
+    metadata, payload = inference_payload(base_payload)
     metadata['model'] = reply.base.config.metadata()
     metadata['model_training'] = False
     declaration = dict(schema=REPLY_SCHEMA, policy_only=True, view='b', gender_blind=True,
                        bench_shuffled=True, opponent_type=TYPES[opponent_type])
     metadata['reply'] = declaration
-    payload = {k: copy.deepcopy(v) for k, v in base_payload.items()
-               if k not in ('state_dict', 'optimizer_state', 'rng', 'v2')}
     payload.update(metadata=metadata, metadata_sha256=v5_model._sha(metadata), state_dict=fold_state(reply, opponent_type))
     with checkpoint.open('xb') as stream:
         torch.save(payload, stream)

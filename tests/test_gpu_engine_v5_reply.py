@@ -83,6 +83,26 @@ class ReplyTests(unittest.TestCase):
                 with torch.no_grad():
                     np.testing.assert_allclose(folded(**clean).policy_logits.numpy(), expected, rtol=0, atol=1e-5)
 
+    def test_export_is_restartable_and_drops_training_metadata(self):
+        model = reply.build(self.base).eval()
+        payload = dict(self.payload, optimizer_state={'private': 1}, v2_sha256='stale')
+        payload['metadata'] = dict(self.payload['metadata'], training={'private': 1}, manifest='unrelated')
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / 'export'
+            first = reply.export(model, payload, target)
+            self.assertEqual(first, reply.export(model, payload, target))
+            checkpoint = self.torch.load(target / 'reply.pt', weights_only=False)
+            self.assertEqual(set(checkpoint), {'metadata', 'metadata_sha256', 'state_dict'})
+            self.assertNotIn('training', checkpoint['metadata'])
+            self.assertNotIn('manifest', checkpoint['metadata'])
+            changed = dict(payload, metadata=dict(payload['metadata'], self_moves=False))
+            with self.assertRaisesRegex(ValueError, 'differs'):
+                reply.export(model, changed, target)
+            with self.torch.no_grad():
+                model.base.policy_head.bias.add_(1)
+            with self.assertRaisesRegex(ValueError, 'differs'):
+                reply.export(model, payload, target)
+
     def test_capacity_expansion_preserves_initial_function(self):
         torch = self.torch
         with tempfile.TemporaryDirectory() as directory:
