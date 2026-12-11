@@ -162,5 +162,23 @@ class VisibleBeliefTests(unittest.TestCase):
         cell=next(x for x in manifest if x['section']=='belief' and x['kind']=='numeric' and x['column']==131)
         self.assertEqual(cell['status'],'TRACKED');self.assertIn('constant0',cell['reason'])
 
+    def test_conflicts_alone_match_materialize_bit_for_bit_and_in_lowering(self):
+        # refresh keeps only materialize()'s conflict count; materialized_conflicts must be that count, and under jit
+        # (where the discarded summary is dead) the two lower to the same program.
+        rng=np.random.default_rng(7);shape=(5,2,6);species=8
+        pool=j.asarray(rng.integers(0,2**32,(species,2),dtype=np.uint64).astype(np.uint32)).at[0].set(0)
+        bits=lambda: j.asarray(rng.integers(0,2**32,shape+(2,),dtype=np.uint64).astype(np.uint32)
+            &rng.choice(np.array([0,0xffffffff],np.uint32),shape+(2,)))
+        flag=lambda: j.asarray(rng.random(shape)<.5)
+        for _ in range(8):
+            state=b.BeliefState(j.asarray(rng.integers(0,species,shape),j.int32),flag(),bits(),bits(),flag(),flag(),
+                j.asarray(rng.integers(0,4,shape),j.int32))
+            np.testing.assert_array_equal(np.asarray(b.materialized_conflicts(state,NS(pool=pool))),
+                                          np.asarray(b.materialize(state,NS(pool=pool))[0].conflicts))
+        def conflicts(state):return b.materialize(state,NS(pool=pool))[0].conflicts
+        old=jax.jit(conflicts).trace(state).lower().as_text()
+        def conflicts(state):return b.materialized_conflicts(state,NS(pool=pool))
+        self.assertEqual(jax.jit(conflicts).trace(state).lower().as_text(),old)
+
 
 if __name__=='__main__':unittest.main()

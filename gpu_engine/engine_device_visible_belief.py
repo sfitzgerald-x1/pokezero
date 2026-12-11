@@ -62,13 +62,14 @@ def refresh(trackers,tables,side,physical,use):
     trackers=_ensure(trackers,tables);carry=trackers.visible_belief
     r,at,species,pool,valid=_member(trackers,tables,side,physical,use)
     current=_state(trackers,r,side,at,species)
-    materialized,_=original.materialize(current,_Pool(tables.species_initial_mask))
+    # materialize()'s conflict count only: refresh discards its summary (dead equations under jit).
+    conflicts=original.materialized_conflicts(current,_Pool(tables.species_initial_mask))
     def copy(old,new):
         gate=valid.reshape(valid.shape+(1,)*(old.ndim-3))
         return _li.update(old,r,(side,at),lambda v,gate,new:j.where(gate,new,v),gate,new)
     return trackers._replace(visible_belief=carry._replace(
         visible_hard=copy(carry.visible_hard,current.hard),visible_pin=copy(carry.visible_pin,current.pin),
-        visible_pin_active=copy(carry.visible_pin_active,current.pin_active),conflicts=copy(carry.conflicts,materialized.conflicts)))
+        visible_pin_active=copy(carry.visible_pin_active,current.pin_active),conflicts=copy(carry.conflicts,conflicts)))
 
 
 def register_variant_survivors(trackers,tables,side,physical,incoming,use):

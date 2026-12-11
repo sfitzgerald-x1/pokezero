@@ -206,6 +206,27 @@ def narrow_pin(state: BeliefState, incoming, *, valid=True):
         conflicts=state.conflicts + (disjoint & jnp.asarray(valid)).astype(jnp.int32)), changed
 
 
+def _resolve(state: BeliefState, tables: DeviceTables):
+    """materialize()'s fallback and standing-pin resolution, up to and including the pin conflict."""
+    pool = jnp.where(state.source_available[..., None], tables.pool[state.species], 0)
+    known = jnp.any(pool != 0, axis=-1)
+    inconsistent = known & state.has_evidence & ~jnp.any(state.hard != 0, axis=-1)
+    base = jnp.where(inconsistent[..., None], pool, state.hard)
+    intersect = base & state.pin
+    pin_conflict = known & ~inconsistent & state.pin_active & ~jnp.any(intersect != 0, axis=-1)
+    return pool, known, inconsistent, base, intersect, pin_conflict
+
+
+def materialized_conflicts(state: BeliefState, tables: DeviceTables):
+    """materialize(state, tables)[0].conflicts alone.
+
+    For callers that keep only the conflict count: the summary (effective mask, count, the exact-ratio uncertainty
+    and reason) is not traced. Under jit those equations would be dead, so the lowered program is the same.
+    """
+    *_, pin_conflict = _resolve(state, tables)
+    return state.conflicts + pin_conflict.astype(jnp.int32)
+
+
 def materialize(state: BeliefState, tables: DeviceTables):
     """Resolve fallback and standing pin exactly once, as Python snapshot does.
 
@@ -213,12 +234,7 @@ def materialize(state: BeliefState, tables: DeviceTables):
     Consumers should reuse the returned summary rather than materialize again.
     Raw hard/pin masks are never widened by a fallback or conflicting summary.
     """
-    pool = jnp.where(state.source_available[..., None], tables.pool[state.species], 0)
-    known = jnp.any(pool != 0, axis=-1)
-    inconsistent = known & state.has_evidence & ~jnp.any(state.hard != 0, axis=-1)
-    base = jnp.where(inconsistent[..., None], pool, state.hard)
-    intersect = base & state.pin
-    pin_conflict = known & ~inconsistent & state.pin_active & ~jnp.any(intersect != 0, axis=-1)
+    pool, known, inconsistent, base, intersect, pin_conflict = _resolve(state, tables)
     use_pin = known & ~inconsistent & state.pin_active & ~pin_conflict
     effective = jnp.where(use_pin[..., None], intersect, base)
     count = jnp.sum(jax.lax.population_count(effective), axis=-1).astype(jnp.int32)
