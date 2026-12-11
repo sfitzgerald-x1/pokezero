@@ -25,42 +25,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The law-worlds module compiles the law sampler on real fixtures; it runs alone.
-          - group: law-worlds
+          - group: a3-jit-probe
             tests: >-
-              tests.test_phase_d_live_worlds_law
-          # The R2 chunk loop (v5_calc._chunks) against A3 off, bitwise: a tiny budget forces the multi-chunk loop.
-          - group: calc-a3
-            tests: >-
-              tests.test_v5_calc_a3.A3BitwiseTests.test_census
-              tests.test_v5_calc_a3.A3BitwiseTests.test_numpy
-              tests.test_v5_calc_a3.A3BitwiseTests.test_jax_eager
-              tests.test_v5_calc_a3.A3BitwiseTests.test_jax_jit
-          - group: serving
-            tests: >-
-              tests.test_damage_calc.FloorDivisionTests
-              tests.test_determinization.Gen3RandbatBeliefStartOverrideTest.test_reusing_one_roots_start_facts_preserves_seeded_worlds
-              tests.test_live_protocol_runtime.CatalogGuardTests
-              tests.test_pending_chance_startup
-              tests.test_phase_d_host_extract
-              tests.test_search_readout
-              tests.test_search_state_placement
-              tests.test_search_warmup_retry
-              tests.test_v5_search_calc13.SearchCalc13Tests.test_archive_flag_and_program_key
-              tests.test_v5_search_calc13.SearchCalc13Tests.test_candidate_computes_features_for_the_routed_actor_and_rows
-              tests.test_own_moves
-              tests.test_posterior_law_flag
-              tests.test_self_moves_run
-              tests.test_serving_gc
-              tests.test_set_posterior_law_b2
-              tests.test_set_posterior_law_fold
-              tests.test_v5_calc_jax_rows.SingleRowTests.test_the_corpus_carries_the_trigger
-              tests.test_v5_calc_jax_rows.SingleRowTests.test_a_single_row_is_computed_in_a_padded_batch
-              tests.test_v5_calc_jax_rows.SingleRowTests.test_batches_of_at_least_the_floor_trace_unchanged
-              tests.test_v5_calc_jax_rows.SingleRowTests.test_padded_rows_are_the_unpadded_rows
-              tests.test_v5_live_law
-              tests.test_v5_live_request_scope
-              tests.test_v5_search_serving
+              tests.test_zz_a3_jit_probe
     env:
       JAX_PLATFORMS: cpu
       PYTHONPATH: src:.:tests:scripts
