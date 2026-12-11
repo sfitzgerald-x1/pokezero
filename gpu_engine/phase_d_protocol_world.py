@@ -118,6 +118,7 @@ class ProtocolInputs:
     truth:TrueRoster|None=None
     condition:oracle.DrawCondition|None=None
     world_prior:str='archived'
+    experimental_public_level_worlds:bool=False
     batch_host_states:bool=field(default=False,compare=False,repr=False)
     reuse_materialization_facts:bool=field(default=False,compare=False,repr=False)
 
@@ -126,6 +127,7 @@ def _once(inputs,root,name,compute,*,shared=False):
     """compute() once per (inputs, root) for every world of one sample(): the same value (a deep copy per world unless shared,
     for read-only results) or the same exception re-raised at the same call site, exactly as computing it in every world."""
     key=(name,id(root))
+    if inputs.experimental_public_level_worlds:key+=('experimental_public_level_worlds',)
     if key not in inputs.memo:
         try:inputs.memo[key]=(True,compute())
         except Exception as error:inputs.memo[key]=(False,error)
@@ -1017,6 +1019,7 @@ def _range_fact(inputs, root, compute, *args):
     if not inputs.reuse_materialization_facts:
         return compute(*args)
     key = (compute, id(root))
+    if inputs.experimental_public_level_worlds:key+=('experimental_public_level_worlds',)
     if key not in inputs.memo:
         # Publish only a successful result. A refused slot leaves later slots free to retry.
         inputs.memo[key] = compute(*args)
@@ -1045,6 +1048,10 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
             raise ValueError('same genuine owning prefix/address required')
         if catalog.source.source_hash!=root.context.public_materialization_state.belief_engine.set_source.metadata.source_hash:
             raise ValueError('same public source namespace required')
+        from . import public_opponent_levels as public_levels
+        public_levels.check_mode(inputs.experimental_public_level_worlds)
+        if inputs.experimental_public_level_worlds and (inputs.truth is not None or inputs.condition is not None):
+            raise ValueError('experimental public level worlds do not support oracle requests')
         state=root.context.public_materialization_state
         tail_facts=_once(inputs,root,'tail_facts',lambda:tail.facts(root,state.self_request,inputs.lines))
         removed=_once(inputs,root,'removed',lambda:_removed_items(root.materialization_payload,detached,metadata,inputs.lines))
@@ -1058,7 +1065,8 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         # law-emptied legacy mask): _revealed keeps its view checks without the legacy refusals (device_public_worlds #9).
         foes=unpack_team(start.player_teams[f'p{foe+1}'])
         if inputs.truth is None:
-            rows=_once(inputs,root,'revealed',lambda:tuple(public_worlds._revealed(detached,inputs.source,law=law is not None)),shared=True)
+            rows=_once(inputs,root,'revealed',lambda:tuple(public_worlds._revealed(detached,inputs.source,law=law is not None,
+                **(dict(experimental_public_level_worlds=True) if inputs.experimental_public_level_worlds else {}))),shared=True)
         if inputs.truth is not None:
             if start!=inputs.truth.start:raise ValueError('ORACLE_TEAM_START_MISMATCH')
         elif law is not None:
@@ -1081,6 +1089,17 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
                         and normalize_id(v.ability or '')==normalize_id(mon.ability or '')
                         and normalize_id(v.item or '')==normalize_id(mon.item or '')for index,v in candidates):
                     raise ValueError('sampled-foe-outside-b2-public-posterior')
+        # All source/prior membership checks above use the ORIGINAL pinned draw.
+        # Only now derive a separate physical start; the posterior and calculator stay pinned.
+        source_start=start
+        if inputs.experimental_public_level_worlds:
+            observed_levels=_once(inputs,root,'public_opponent_levels',lambda:public_levels.checked_levels(
+                rows,detached.view['level'],owner=owner,source=inputs.source.original,
+                lines=inputs.lines,payload=root.materialization_payload),shared=True)
+            start,changes=public_levels.physical_start(start,owner=owner,source=inputs.source.original,
+                rows=rows,levels=observed_levels)
+            diagnostics.append(dict(kind='EXPERIMENTAL_PUBLIC_LEVEL_WORLDS',status='CLEAR',fatal=False,
+                changes=list(changes),warning=public_levels.WARNING))
         state=root.context.public_materialization_state
         own_names=tuple(normalize_id(metadata['vocabulary']['species'][int(x)])for x in detached.own['species'])
         own_key=f'p{owner+1}'
@@ -1229,6 +1248,8 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         diagnostics.append(dict(kind='FINAL_PUBLIC_CARRY',status='CLEAR',fatal=True))
         body=dict(schema=SCHEMA,prefix=root.owner_lines_sha256,address=vars(root.address),seed=seed,
             public_source=catalog.source.source_hash,sampled_teams=dict(start.player_teams))
+        if inputs.experimental_public_level_worlds:
+            body.update(experimental_public_level_worlds=True,source_teams=dict(source_start.player_teams))
         digest=hashlib.sha256(json.dumps(body,sort_keys=True,separators=(',',':')).encode()).hexdigest()
         if inputs.batch_host_states and host and type(physical) is BattleState and all(
                 type(leaf) is np.ndarray and leaf.dtype in _STATE_DTYPES for leaf in physical):
@@ -1314,14 +1335,17 @@ def world_seeds(root,detached,game_lines,seed,index):
     return int.from_bytes(digest[:8],'big'),int.from_bytes(digest[8:12],'big')
 
 
-def sample(root,detached,*,lines,catalog,source,metadata,config,battle_id,seed,count):
+def sample(root,detached,*,lines,catalog,source,metadata,config,battle_id,seed,count,experimental_public_level_worlds=False):
     """Same public posterior draws and their prefix at all ladder budgets."""
+    from .public_opponent_levels import check_mode
+    check_mode(experimental_public_level_worlds)
     if count not in (2,8,16,32,64):raise ValueError('declared2/8/16/32/64 world budget required')
     if detached.source_binding_sha256!=source.binding_sha256:
         raise live.Refusal('SAME_PUBLIC_ROOT_SOURCE_BINDING_REQUIRED')
     detached=_carried_root(root,detached,lines,metadata)
     return assemble((world_range(root,detached,start=0,stop=count,lines=lines,catalog=catalog,source=source,metadata=metadata,
-        config=config,battle_id=battle_id,seed=seed,count=count),),count=count)
+        config=config,battle_id=battle_id,seed=seed,count=count,
+        **(dict(experimental_public_level_worlds=True) if experimental_public_level_worlds else {})),),count=count)
 
 
 @dataclass(frozen=True)
@@ -1343,9 +1367,13 @@ class WorldRange:
     joint_unarrangeable:int=0
 
 
-def world_range_binding(root, detached, seed, game, joint_plan, *, truth=None, condition=None, world_prior='archived'):
+def world_range_binding(root, detached, seed, game, joint_plan, *, truth=None, condition=None, world_prior='archived',
+                        experimental_public_level_worlds=False):
     binding = (root.context.battle_id, root.owner_lines_sha256, detached.address,
                detached.source_binding_sha256, seed, game)
+    from .public_opponent_levels import check_mode
+    if check_mode(experimental_public_level_worlds):
+        binding += (('experimental_public_level_worlds', True),)
     if joint_plan is not None:
         binding += (joint_plan.diagnostic['law_sha256'],)
     # Worlds drawn under another prior are another world set of the same root (archived keeps the binding it had).
@@ -1373,7 +1401,7 @@ def validate_world_range_header(part, *, start, stop, count):
 
 
 def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,battle_id,seed,count,joint_plan=None,law_state=None,
-                truth=None,condition=None,world_prior='archived',
+                truth=None,condition=None,world_prior='archived',experimental_public_level_worlds=False,
                 batch_host_states=False,reuse_materialization_facts=False,reuse_state_buffers=False):
     """Sample [start, stop) of an already carried root, without capture or B2 work.
 
@@ -1381,7 +1409,10 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
     owns its ProtocolInputs memo and batches its keys; the global world index
     determines both seeds independently of the range and total world budget.
     """
-    from . import v5_public_world
+    from . import v5_public_world,public_opponent_levels
+    public_opponent_levels.check_mode(experimental_public_level_worlds)
+    if experimental_public_level_worlds and (truth is not None or condition is not None):
+        raise ValueError('experimental public level worlds do not support oracle requests')
     if type(count)is not int or count not in (2,8,16,32,64):raise ValueError('declared2/8/16/32/64 world budget required')
     if type(start)is not int or type(stop)is not int or not 0<=start<=stop<=count:
         raise ValueError('world range must satisfy 0 <= start <= stop <= count')
@@ -1397,11 +1428,13 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
         joint_baseline = joint_plan.diagnostic.get('unarrangeable', 0)
     inputs=ProtocolInputs(detached,tuple(lines),catalog,metadata,source,joint_plan=joint_plan,law_state=law_state,
                         truth=truth,condition=condition,world_prior=check_world_prior(world_prior,catalog),
+                        experimental_public_level_worlds=experimental_public_level_worlds,
                         batch_host_states=batch_host_states,reuse_materialization_facts=reuse_materialization_facts)
     backline=_backline(inputs,source)
     pending=[]
     result=[];seeds=[];diagnostics=[];game=game_lines_sha256(lines)
-    binding=world_range_binding(root,detached,seed,game,joint_plan,truth=truth,condition=condition,world_prior=world_prior)
+    binding=world_range_binding(root,detached,seed,game,joint_plan,truth=truth,condition=condition,world_prior=world_prior,
+        experimental_public_level_worlds=experimental_public_level_worlds)
     pairs=[world_seeds(root,detached,game,seed,index) for index in range(start,stop)]
     keys=states.world_keys([kernel for _,kernel in pairs]) if HOST_WORLDS else [None]*len(pairs)
     sampler_options = {}

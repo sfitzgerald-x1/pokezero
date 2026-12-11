@@ -14,7 +14,7 @@ _local = threading.local()
 _installed = {}
 # world_range options every helper range takes (the worlds depend on them), and the owner's switches that only a helper
 # building the whole range takes.
-RANGE_OPTIONS = frozenset({'joint_plan', 'law_state', 'truth', 'condition', 'world_prior'})
+RANGE_OPTIONS = frozenset({'joint_plan', 'law_state', 'truth', 'condition', 'world_prior', 'experimental_public_level_worlds'})
 FULL_RANGE_OPTIONS = frozenset({'batch_host_states', 'reuse_state_buffers', 'reuse_materialization_facts'})
 
 
@@ -24,6 +24,10 @@ def worker_range(constructor, blob):
     from . import prepare_pool as pp, phase_d_protocol_world as protocol
     with jax.default_device(jax.devices('cpu')[0]):
         root, detached, lines, seed, start, stop, count, options, full_range_options = pp.pickle.loads(blob)
+        from .public_opponent_levels import check_mode
+        if check_mode(options.get('experimental_public_level_worlds',False)) != check_mode(
+                getattr(constructor,'experimental_public_level_worlds',False)):
+            raise ValueError('world helper uses another experimental public level world mode')
         had_backend = hasattr(_local, 'backend')
         previous = getattr(_local, 'backend', None)
         _local.backend = None
@@ -83,7 +87,8 @@ class Backend:
         expected_binding = protocol.world_range_binding(root, detached, seed, protocol.game_lines_sha256(lines),
                                                         options.get('joint_plan'), truth=options.get('truth'),
                                                         condition=options.get('condition'),
-                                                        world_prior=options.get('world_prior', 'archived'))
+                                                        world_prior=options.get('world_prior', 'archived'),
+                                                        experimental_public_level_worlds=options.get('experimental_public_level_worlds',False))
         k = min(self.k, count)
         bounds = [(count * i // k, count * (i + 1) // k) for i in range(k)]
         clock = time.perf_counter()

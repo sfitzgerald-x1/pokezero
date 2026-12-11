@@ -47,7 +47,7 @@ import types
 import numpy as np
 
 PROTOCOL = 5
-IDENTITY = ('jax', 'platforms', 'x64', 'matmul_precision', 'binding', 'count')   # what every worker of a pool must share
+IDENTITY = ('jax', 'platforms', 'x64', 'matmul_precision', 'binding', 'count', 'experimental_public_level_worlds')   # what every worker of a pool must share
 WORKER_ENVIRONMENT = {'JAX_PLATFORMS': 'cpu', 'CUDA_VISIBLE_DEVICES': ''}
 
 
@@ -356,7 +356,8 @@ def worker_main(fd):
         from . import constructor_worlds as cw
         ident = dict(pid=os.getpid(), jax=jax.__version__, atomic_cache=dict(atomic_compilation_cache.STATUS), platforms=sorted({d.platform for d in jax.devices()}),
                      x64=bool(jax.config.jax_enable_x64), matmul_precision=str(jax.config.jax_default_matmul_precision or 'default'),
-                     binding=cw.constructor_binding(constructor), count=getattr(constructor, 'count', None))
+                     binding=cw.constructor_binding(constructor), count=getattr(constructor, 'count', None),
+                     experimental_public_level_worlds=getattr(constructor, 'experimental_public_level_worlds', False))
     except BaseException as error:
         conn.send_bytes(pickle.dumps(('init_failed', f'{type(error).__name__}: {error}'), protocol=PROTOCOL));return 1
     device, redaction = options.get('device', 'cpu'), options.get('redaction') or {}
@@ -515,6 +516,9 @@ class PreparePool:
     def attach_local(self, constructor):
         """An in-process slot on `constructor` (the live search's own): battles submitted with prefer_local may be homed here,
         and are then prepared on this process's constructor, as the serial server prepares (no shipping)."""
+        mode=getattr(constructor,'experimental_public_level_worlds',False)
+        if mode != self.payload.get('experimental_public_level_worlds',False):
+            raise ValueError('prepare pool uses another experimental public level world mode')
         if self.local is None:
             self.local = _Local(self.size, constructor, self);self.workers.append(self.local)
         elif self.local.constructor is not constructor:   # another search over this pool (a test, a bench): idle, re-pointed
