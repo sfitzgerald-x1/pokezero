@@ -29,6 +29,13 @@ jobs:
           - group: law-worlds
             tests: >-
               tests.test_phase_d_live_worlds_law
+          # The R2 chunk loop (v5_calc._chunks) against A3 off, bitwise: a tiny budget forces the multi-chunk loop.
+          - group: calc-a3
+            tests: >-
+              tests.test_v5_calc_a3.A3BitwiseTests.test_census
+              tests.test_v5_calc_a3.A3BitwiseTests.test_numpy
+              tests.test_v5_calc_a3.A3BitwiseTests.test_jax_eager
+              tests.test_v5_calc_a3.A3BitwiseTests.test_jax_jit
           - group: serving
             tests: >-
               tests.test_damage_calc.FloorDivisionTests
