@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 import hashlib
 from itertools import permutations
 import json
 import math
+from pathlib import Path
 import random
 import re
 from typing import Any, Mapping, Sequence
@@ -372,6 +375,7 @@ def _gen3_randbat_belief_start_override_result(
     joint_opponent_team: Any = None,
     required_hidden_species: str | None = None,
     hidden_weights: Mapping[str, Sequence[float]] | None = None,
+    hidden_rules: "GeneratorTeamRules | None" = None,
 ) -> tuple[BattleStartOverride | None, str | None]:
     """Return a sampled start override plus a public-data failure reason for diagnostics.
 
@@ -380,7 +384,9 @@ def _gen3_randbat_belief_start_override_result(
     then set_posterior.draw's over the sampler's own survivors, which is today's call when their weights are equal.
     ``hidden_weights`` (None: today's uniform backline) maps each source species key to its generator weights in source
     order (set_posterior_tables.k1_prior); the random hidden backline then draws only species with positive weight and
-    each member's variant in proportion to its weights (_sample_hidden_backline).
+    each member's variant in proportion to its weights (_sample_hidden_backline). ``hidden_rules`` (requires
+    ``hidden_weights``; None: the species draw ignores the team rules) is generator_team_rules(): the backline's species
+    are then drawn as the generator draws them, under its team rules given the team so far (_sample_capped_hidden_backline).
     """
 
     if team_size <= 0:
@@ -426,6 +432,7 @@ def _gen3_randbat_belief_start_override_result(
             set_posteriors=set_posteriors,
             **({} if required_hidden_species is None else {"required_hidden_species": required_hidden_species}),
             **({} if hidden_weights is None else {"hidden_weights": hidden_weights}),
+            **({} if hidden_rules is None else {"hidden_rules": hidden_rules}),
         )
     if opponent_team is None:
         return None, opponent_team_failure or "opponent belief could not be materialized"
@@ -1196,6 +1203,7 @@ def _opponent_team_from_belief_result(
     set_posteriors: Any = None,
     required_hidden_species: str | None = None,
     hidden_weights: Mapping[str, Sequence[float]] | None = None,
+    hidden_rules: "GeneratorTeamRules | None" = None,
 ) -> tuple[tuple[FixturePokemon, ...] | None, str | None]:
     team: list[FixturePokemon] = []
     used_species: set[str] = set()
@@ -1238,6 +1246,7 @@ def _opponent_team_from_belief_result(
         rng=rng,
         **({} if required_hidden_species is None else {"required_species": required_hidden_species}),
         **({} if hidden_weights is None else {"weights": hidden_weights}),
+        **({} if hidden_rules is None else {"rules": hidden_rules}),
     )
     if hidden is None:
         return None, "random hidden opponent backline could not be sampled"
@@ -1824,7 +1833,13 @@ def _sample_hidden_backline(
     rng: random.Random,
     required_species: str | None = None,
     weights: Mapping[str, Sequence[float]] | None = None,
+    rules: "GeneratorTeamRules | None" = None,
 ) -> tuple[FixturePokemon, ...] | None:
+    if rules is not None:
+        if weights is None:
+            raise ValueError("the generator's team rules draw the backline under its generator weights")
+        return _sample_capped_hidden_backline(set_source, used_species=used_species, count=count, rng=rng,
+                                              required_species=required_species, weights=weights, rules=rules)
     if weights is not None:
         return _sample_weighted_hidden_backline(set_source, used_species=used_species, count=count, rng=rng,
                                                 required_species=required_species, weights=weights)
@@ -1875,13 +1890,7 @@ def _sample_weighted_hidden_backline(
     variant is drawn in proportion to its weights (one rng.random() call, source order), so a variant of zero weight (never
     generated, or a duplicate of an earlier entry) is never drawn. A required species follows the same rule."""
     def positive(key: str) -> tuple[float, ...] | None:
-        row = weights.get(key)
-        if row is None:
-            return None
-        row = tuple(float(w) for w in row)
-        if len(row) != len(set_source.universes[key].variants) or any(not math.isfinite(w) or w < 0 for w in row):
-            raise ValueError(f"generator weights for {key} must be finite, nonnegative and one per source variant")
-        return row if any(w > 0 for w in row) else None
+        return _positive_generator_row(set_source, weights, key)
     candidates = [
         (key, universe, row)
         for key, universe in set_source.universes.items()
@@ -1914,6 +1923,207 @@ def _sample_weighted_hidden_backline(
                 if goal < running:
                     break
         variant = universe.variants[index]
+        used_species.add(_normalize_species_id(universe.species))
+        fixture = _fixture_from_variant(variant, set_source=set_source, rng=rng)
+        if fixture is None:
+            return None
+        team.append(fixture)
+    return tuple(team)
+
+
+def _positive_generator_row(
+    set_source: Gen3RandbatSource, weights: Mapping[str, Sequence[float]], key: str
+) -> tuple[float, ...] | None:
+    """A source species' generator weights in source order, None when it has none or every weight is 0."""
+    row = weights.get(key)
+    if row is None:
+        return None
+    row = tuple(float(w) for w in row)
+    if len(row) != len(set_source.universes[key].variants) or any(not math.isfinite(w) or w < 0 for w in row):
+        raise ValueError(f"generator weights for {key} must be finite, nonnegative and one per source variant")
+    return row if any(w > 0 for w in row) else None
+
+
+def _weighted_variant(universe: Any, row: Sequence[float], rng: random.Random) -> Any:
+    """A variant in proportion to its weights: one rng.random() call, source order (zero weights never drawn)."""
+    goal = rng.random() * math.fsum(row)
+    running, index = 0.0, None
+    for j, weight in enumerate(row):
+        if weight > 0:
+            index = j
+            running += weight
+            if goal < running:
+                break
+    return universe.variants[index]
+
+
+TEAM_MODEL_PATH = Path(__file__).with_name("data") / "gen3_team_model.json"
+
+
+@dataclass(frozen=True)
+class GeneratorTeamRules:
+    """The pinned gen3 randomTeam's species draw and team rules: data/gen3_team_model.json, exported from the pinned
+    Showdown by scripts/export_gen3_team_model.cjs (the joint generator's model; sha256-checked).
+
+    The generator draws a base species token without replacement (``tokens`` per base: Deoxys has two for its four
+    forms), then one of the base's forms uniformly, and skips the draw when the team already holds the base (Species
+    Clause), when it would make a third member of a type, a fourth weak to a type, a second doubly weak to a type, or a
+    second level-100 member, or when it forms one of the generator's incompatible pairs. Skipped tokens are discarded and
+    the rules only tighten as the team grows, so each member is a base in proportion to its tokens among the bases the
+    rules admit given the team so far. (The cross-team Wobbuffet rule is not modeled: the first team's last member does
+    not set the battle flag, so it depends on both teams' generation order.)"""
+
+    bases: tuple[Mapping[str, Any], ...]
+    form_base: Mapping[str, int]
+    sha256: str
+
+    def state(self, species: Sequence[str]) -> "_TeamRuleState":
+        """The rule counters of a team holding ``species`` (normalized species ids, every one a modeled form)."""
+        state = _TeamRuleState(self)
+        for key in species:
+            base = self.form_base.get(key)
+            if base is None:
+                raise ValueError(f"{key} is not a species of the pinned gen3 team model")
+            state.add(base)
+        return state
+
+
+class _TeamRuleState:
+    """Counters of GeneratorTeamRules for one team: present bases, type, weakness, double-weakness, level-100 counts."""
+
+    __slots__ = ("rules", "present", "names", "types", "weak", "double_weak", "level100")
+
+    def __init__(self, rules: GeneratorTeamRules) -> None:
+        self.rules = rules
+        self.present: set[int] = set()
+        self.names: set[str] = set()
+        self.types: Counter[str] = Counter()
+        self.weak: Counter[str] = Counter()
+        self.double_weak: Counter[str] = Counter()
+        self.level100 = 0
+
+    def admits(self, index: int) -> bool:
+        base = self.rules.bases[index]
+        return (index not in self.present
+                and all(self.types[t] < 2 for t in base["types"])
+                and all(self.weak[t] < 3 for t in base["weak"])
+                and all(self.double_weak[t] < 1 for t in base["double_weak"])
+                and not (base["level100"] and self.level100 >= 1)
+                and not any(name in self.names for name in base["incompatible"])
+                and not any(base["name"] in self.rules.bases[other]["incompatible"] for other in self.present))
+
+    def add(self, index: int) -> None:
+        base = self.rules.bases[index]
+        self.present.add(index)
+        self.names.add(base["name"])
+        self.types.update(base["types"])
+        self.weak.update(base["weak"])
+        self.double_weak.update(base["double_weak"])
+        self.level100 += bool(base["level100"])
+
+
+@lru_cache(maxsize=None)
+def generator_team_rules(path: str | None = None) -> GeneratorTeamRules:
+    """The pinned team model (TEAM_MODEL_PATH unless ``path``), its sha256 checked, once per process."""
+    payload = json.loads(Path(path or TEAM_MODEL_PATH).read_text())
+    digest = payload.pop("sha256")
+    if digest != hashlib.sha256(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest():
+        raise ValueError("gen3 team model sha256 mismatch")
+    if payload.get("schema") != "gen3-joint-team-model-v1" or payload.get("slots") != 6:
+        raise ValueError("unsupported gen3 team model")
+    bases = tuple(payload["bases"])
+    form_base: dict[str, int] = {}
+    for index, base in enumerate(bases):
+        if type(base.get("tokens")) is not int or base["tokens"] < 1 or not base.get("forms"):
+            raise ValueError(f"invalid team model base {base.get('name')!r}")
+        for form in base["forms"]:
+            if form in form_base:
+                raise ValueError(f"form {form} belongs to two bases")
+            form_base[form] = index
+    names = {base["name"] for base in bases}
+    if any(other not in names for base in bases for other in base["incompatible"]):
+        raise ValueError("incompatible pair names an unknown base")
+    return GeneratorTeamRules(bases, form_base, digest)
+
+
+_DRAWABLE_FORMS: dict[tuple[int, int, str], tuple[Any, Any, tuple]] = {}
+
+
+def _drawable_forms(set_source: Gen3RandbatSource, weights: Mapping[str, Sequence[float]], rules: GeneratorTeamRules):
+    """Per team-model base, its forms with positive generator weight as (key, universe, weights), once per source and
+    weights object (both held by the cache, so their identities stay valid)."""
+    key = (id(set_source), id(weights), rules.sha256)
+    cached = _DRAWABLE_FORMS.get(key)
+    if cached is not None and cached[0] is set_source and cached[1] is weights:
+        return cached[2]
+    forms = []
+    for base in rules.bases:
+        drawable = []
+        for form in base["forms"]:
+            universe = set_source.universes.get(form)
+            row = None if universe is None or not universe.variants else _positive_generator_row(set_source, weights, form)
+            if row is not None:
+                drawable.append((form, universe, row))
+        forms.append(tuple(drawable))
+    forms = tuple(forms)
+    if len(_DRAWABLE_FORMS) > 64:
+        _DRAWABLE_FORMS.clear()
+    _DRAWABLE_FORMS[key] = (set_source, weights, forms)
+    return forms
+
+
+def _sample_capped_hidden_backline(
+    set_source: Gen3RandbatSource,
+    *,
+    used_species: set[str],
+    count: int,
+    rng: random.Random,
+    required_species: str | None,
+    weights: Mapping[str, Sequence[float]],
+    rules: GeneratorTeamRules,
+) -> tuple[FixturePokemon, ...] | None:
+    """_sample_weighted_hidden_backline with the species drawn as the generator draws them (GeneratorTeamRules), one member
+    at a time given the team so far (the revealed and publicly constrained members, ``used_species``, then the members
+    already drawn): a base in proportion to its tokens among the bases the rules admit (one rng.random() call, model
+    order), one of its forms uniformly (rng.randrange when it has more than one), and the variant in proportion to its
+    generator weights (one rng.random() call). Only forms with positive generator weight are drawn; a base with none is
+    never drawn. A required species is placed first, at a uniform position (rng.randrange(count)), when the rules admit
+    it given the revealed team (else None: no world of this root holds it), and the others are drawn given it. None when
+    the rules admit no base for a slot."""
+    state = rules.state(sorted(used_species))
+    forms = _drawable_forms(set_source, weights, rules)
+    target = None
+    position = None
+    if required_species is not None and _normalize_species_id(required_species) not in used_species:
+        key = _normalize_species_id(required_species)
+        index = rules.form_base.get(key)
+        entry = None if index is None else next((f for f in forms[index] if f[0] == key), None)
+        if count == 0 or entry is None or not state.admits(index):
+            return None
+        state.add(index)
+        target = entry
+        position = rng.randrange(count)
+    team: list[FixturePokemon] = []
+    for i in range(count):
+        if i == position:
+            _key, universe, row = target
+        else:
+            admitted = [(index, rules.bases[index]["tokens"]) for index in range(len(rules.bases))
+                        if forms[index] and state.admits(index)]
+            total = sum(tokens for _, tokens in admitted)
+            if not total:
+                return None
+            goal = rng.random() * total
+            running, chosen = 0, admitted[-1][0]
+            for index, tokens in admitted:
+                running += tokens
+                if goal < running:
+                    chosen = index
+                    break
+            state.add(chosen)
+            options = forms[chosen]
+            _key, universe, row = options[rng.randrange(len(options))] if len(options) > 1 else options[0]
+        variant = _weighted_variant(universe, row, rng)
         used_species.add(_normalize_species_id(universe.species))
         fixture = _fixture_from_variant(variant, set_source=set_source, rng=rng)
         if fixture is None:

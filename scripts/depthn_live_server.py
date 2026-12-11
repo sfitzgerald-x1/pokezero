@@ -408,10 +408,11 @@ def parser():
     p.add_argument('--eager-peer-fold',action='store_true',help='advance each battle\'s peer wire fold on every root (with the redaction '
         'on), so the first private reveal folds only the new lines instead of the whole battle (constructor_worlds.advance_peer_fold): the '
         'same fold and beliefs, without the 1-2 s first-reveal spike; the header records eager_peer_fold')
-    p.add_argument('--world-prior',choices=('model','legacy','law3','joint','archived'),default='model',help='the belief the opponent\'s '
+    p.add_argument('--world-prior',choices=('model','legacy','law3','law3-uncapped','joint','archived'),default='model',help='the belief the opponent\'s '
         'hidden team is drawn from (phase_d_protocol_world.WORLD_PRIORS); worlds only, the encoding is unchanged. model (default): the '
-        'archive\'s declared law, law 3 with a generator-weighted backline; legacy: the stage-1 uniform draw (law-off archives); law3: '
-        'law 3 for any archive; joint: the stage-2 joint team posterior; archived: the sampler before this flag, exactly. The header '
+        'archive\'s declared law, law 3 with the generator\'s backline under its team rules; legacy: the stage-1 uniform draw (law-off '
+        'archives); law3: law 3 for any archive; law3-uncapped: law3 with the earlier backline blind to the team rules (reproduces '
+        'law3 runs before them); joint: the stage-2 joint team posterior; archived: the sampler before this flag, exactly. The header '
         'records world_prior')
     p.add_argument('--ability-guard',action='store_true',help='the effect guard also guards lanes whose outcome depends on an ability the '
         'engine does not model (Wonder Guard, Blaze/Torrent/Overgrow/Swarm, Poison Point/Flame Body/Effect Spore: '

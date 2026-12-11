@@ -1,9 +1,13 @@
 """The world prior (phase_d_protocol_world.WORLD_PRIORS): which belief the opponent's hidden team is drawn from, separate
 from the law the root's encoding declares. The archived prior is the sampler before the axis, exactly; law 3 (by the law3
-prior, or by model under a law-3 catalog) also draws the random backline from the generator prior, so no variant or species
-of zero generator weight is drawn. The plumbing tests use the world-range fixture's sampler double; the backline tests use
-the real source and its generator weights (no engine compilation)."""
+prior, or by model under a law-3 catalog) also draws the random backline as the generator draws it under its team rules, so
+no world holds an illegal team or a variant or species of zero generator weight; law3-uncapped keeps the earlier backline
+(generator weights, blind to the team rules). The plumbing tests use the world-range fixture's sampler double; the backline
+tests use the real source, its generator weights and the pinned team model (no engine compilation)."""
+from collections import Counter
+import json
 from contextlib import ExitStack
+import math
 from types import SimpleNamespace as NS
 import random
 import unittest
@@ -23,9 +27,9 @@ def catalog(law):
 
 class Resolution(unittest.TestCase):
     def test_priors_and_refusals(self):
-        self.assertEqual(pw.WORLD_PRIORS, ('model', 'legacy', 'law3', 'joint', 'archived'))
+        self.assertEqual(pw.WORLD_PRIORS, ('model', 'legacy', 'law3', 'law3-uncapped', 'joint', 'archived'))
         for law in (None, 2, 3):
-            for prior in ('model', 'law3', 'joint', 'archived'):
+            for prior in ('model', 'law3', 'law3-uncapped', 'joint', 'archived'):
                 self.assertEqual(pw.check_world_prior(prior, catalog(law)), prior)
         self.assertEqual(pw.check_world_prior('legacy', catalog(None)), 'legacy')
         self.assertEqual(pw.check_world_prior('legacy', 'a catalog without masks'), 'legacy')
@@ -39,9 +43,11 @@ class Resolution(unittest.TestCase):
     def test_the_world_law_and_the_generator_backline(self):
         expected = {  # (declared law, prior): (world law, generator backline)
             (None, 'archived'): (None, False), (None, 'model'): (None, False), (None, 'legacy'): (None, False),
-            (None, 'joint'): (None, False), (None, 'law3'): (3, True),
+            (None, 'joint'): (None, False), (None, 'law3'): (3, True), (None, 'law3-uncapped'): (3, True),
             (2, 'archived'): (2, False), (2, 'model'): (2, False), (2, 'joint'): (2, False), (2, 'law3'): (3, True),
+            (2, 'law3-uncapped'): (3, True),
             (3, 'archived'): (3, False), (3, 'model'): (3, True), (3, 'joint'): (3, False), (3, 'law3'): (3, True),
+            (3, 'law3-uncapped'): (3, True),
         }
         for (law, prior), (world, backline) in expected.items():
             inputs = pw.ProtocolInputs(None, (), catalog(law), {}, None, world_prior=prior)
@@ -55,6 +61,7 @@ class Resolution(unittest.TestCase):
             (None, 'archived'): True, (None, 'model'): True, (None, 'legacy'): True, (None, 'law3'): False,
             (None, 'joint'): False, (2, 'archived'): True, (2, 'model'): True, (2, 'law3'): False, (2, 'joint'): False,
             (3, 'archived'): True, (3, 'model'): False, (3, 'law3'): False, (3, 'joint'): False,
+            (None, 'law3-uncapped'): False, (2, 'law3-uncapped'): False, (3, 'law3-uncapped'): False,
         }
         for (law, prior), same in expected.items():
             with self.subTest(law=law, prior=prior):
@@ -69,7 +76,7 @@ class Resolution(unittest.TestCase):
         base = pw.world_range_binding(root, detached, 17, 'game', None)
         self.assertEqual(base, ('b', 'wire', 'a', 'bound', 17, 'game'))
         self.assertEqual(pw.world_range_binding(root, detached, 17, 'game', None, world_prior='archived'), base)
-        for prior in ('model', 'legacy', 'law3', 'joint'):
+        for prior in ('model', 'legacy', 'law3', 'law3-uncapped', 'joint'):
             self.assertEqual(pw.world_range_binding(root, detached, 17, 'game', None, world_prior=prior),
                              base + (('world_prior', prior),))
 
@@ -105,9 +112,12 @@ class Plumbing(unittest.TestCase):
         return made, calls
 
     def test_only_law_three_worlds_draw_a_generator_backline(self):
-        for law, prior, weighted in ((None, 'archived', False), (None, 'model', False), (None, 'legacy', False),
-                                     (None, 'law3', True), (3, 'archived', False), (3, 'model', True), (3, 'law3', True),
-                                     (3, 'joint', False)):
+        # (declared law, prior, generator weights, team rules)
+        for law, prior, weighted, capped in ((None, 'archived', False, False), (None, 'model', False, False),
+                                             (None, 'legacy', False, False), (None, 'law3', True, True),
+                                             (None, 'law3-uncapped', True, False), (3, 'archived', False, False),
+                                             (3, 'model', True, True), (3, 'law3', True, True),
+                                             (3, 'law3-uncapped', True, False), (3, 'joint', False, False)):
             con, prepared = self.fixture(law, prior)
             made, calls = self.run_range(con, prepared, **({} if prior == 'archived' else dict(world_prior=prior)))
             with self.subTest(law=law, prior=prior):
@@ -115,6 +125,8 @@ class Plumbing(unittest.TestCase):
                 for kw in calls:
                     self.assertEqual(kw.get('hidden_weights'), self.WEIGHTS if weighted else None)
                     self.assertEqual('hidden_weights' in kw, weighted)
+                    self.assertIs(kw.get('hidden_rules'), determinization.generator_team_rules() if capped else None)
+                    self.assertEqual('hidden_rules' in kw, capped)
 
     def test_the_range_carries_its_prior_in_the_binding(self):
         con, prepared = self.fixture(None)
@@ -132,7 +144,7 @@ class Plumbing(unittest.TestCase):
                     pc.ProtocolConstructor(catalog=cat, source=NS(binding_sha256='bound', original='source'),
                         metadata={}, owning_config=None, count=8, functions=NS(catalog=cat), seed=17, world_prior=prior)
                 with self.subTest(law=law, prior=prior):
-                    drawn = prior == 'law3' or (prior == 'model' and law == 3)
+                    drawn = prior in ('law3', 'law3-uncapped') or (prior == 'model' and law == 3)
                     self.assertEqual(weights.call_args_list, [unittest.mock.call('source')] if drawn else [])
         with patch.object(pw, '_generator_weights', side_effect=ValueError('K1 prior binding mismatch')):
             cat = catalog(3)
@@ -144,6 +156,7 @@ class Plumbing(unittest.TestCase):
         from scripts import depthn_live_server as S
         for law, prior, record in ((None, 'model', {}), (None, 'archived', {}), (None, 'legacy', {}),
                                    (None, 'law3', {'world_prior': 'law3'}), (2, 'model', {}),
+                                   (3, 'law3-uncapped', {'world_prior': 'law3-uncapped'}),
                                    (3, 'model', {'world_prior': 'model'}), (3, 'archived', {}),
                                    (3, 'joint', {'world_prior': 'joint'})):
             search = NS(constructor=NS(catalog=catalog(law)))
@@ -271,6 +284,136 @@ class GeneratorBackline(unittest.TestCase):
             with self.assertRaises(ValueError):
                 determinization._sample_hidden_backline(self.source, used_species=set(), count=6, rng=random.Random(0),
                                                         weights={**self.weights, key: row})
+
+
+
+class CappedBackline(unittest.TestCase):
+    """The real source and the pinned team model: the law3 backline draws each hidden member as the pinned generator draws
+    it given the team so far (determinization.GeneratorTeamRules), so no drawn team breaks a team rule and no member has
+    zero generator weight, and the species draw follows the generator's tokens."""
+
+    @classmethod
+    def setUpClass(cls):
+        from pokezero.randbat import load_gen3_randbat_source_cached
+        from tests._showdown_root import showdown_root
+        cls.source = load_gen3_randbat_source_cached(showdown_root())
+        cls.weights = pw._generator_weights(cls.source)
+        cls.rules = determinization.generator_team_rules()
+        cls.model = json.loads(determinization.TEAM_MODEL_PATH.read_text())
+        cls.base_of = {form: base for base in cls.model['bases'] for form in base['forms']}
+
+    def draw(self, seed, revealed=(), count=None, **options):
+        used = {determinization._normalize_species_id(s) for s in revealed}
+        return determinization._sample_hidden_backline(self.source, used_species=used,
+            count=6 - len(revealed) if count is None else count, rng=random.Random(seed), weights=self.weights,
+            rules=self.rules, **options)
+
+    def violations(self, species):
+        """The team rules, checked directly on the model (independent of the sampler's counters)."""
+        bases = [self.base_of[determinization._normalize_species_id(s)] for s in species]
+        found = set()
+        names = [b['name'] for b in bases]
+        if len(set(names)) != len(names):
+            found.add('base')
+        for field, limit in (('types', 2), ('weak', 3), ('double_weak', 1)):
+            if any(c > limit for c in Counter(t for b in bases for t in b[field]).values()):
+                found.add(field)
+        if sum(b['level100'] for b in bases) > 1:
+            found.add('level100')
+        if any(other in names for b in bases for other in b['incompatible']):
+            found.add('incompatible')
+        return found
+
+    def test_the_model_covers_the_source(self):
+        self.assertEqual(set(self.rules.form_base), set(self.source.universes))
+        drawable = determinization._drawable_forms(self.source, self.weights, self.rules)
+        self.assertTrue(all(drawable))
+        deoxys = self.rules.bases[self.rules.form_base['deoxys']]
+        self.assertEqual((deoxys['tokens'], len(deoxys['forms'])), (2, 4))
+
+    def test_the_team_model_digest_is_checked(self):
+        import tempfile
+        payload = dict(self.model, slots=7)
+        with tempfile.NamedTemporaryFile('w', suffix='.json') as f:
+            json.dump(payload, f)
+            f.flush()
+            with self.assertRaisesRegex(ValueError, 'sha256'):
+                determinization.generator_team_rules(f.name)
+
+    def test_no_drawn_team_breaks_a_rule_or_draws_zero_weight(self):
+        # Revealed cores that leave the rules binding (two Water types, a level-100 member, Tyranitar, Deoxys) and none.
+        cores = ((), ('Suicune', 'Starmie'), ('Ditto',), ('Tyranitar', 'Gyarados'), ('Deoxys-Attack', 'Gengar', 'Ludicolo'))
+        weight = {id(v): row[i] for key, universe in self.source.universes.items()
+                  for row in (self.weights[key],) for i, v in enumerate(universe.variants)}
+        seen = []
+        original = determinization._fixture_from_variant
+        def record(variant, **kw):
+            seen.append(weight[id(variant)])
+            return original(variant, **kw)
+        with patch.object(determinization, '_fixture_from_variant', side_effect=record):
+            for core in cores:
+                self.assertEqual(self.violations(core), set())
+                for seed in range(300):
+                    team = self.draw(seed, core)
+                    with self.subTest(core=core, seed=seed):
+                        self.assertIsNotNone(team)
+                        self.assertEqual(len(team), 6 - len(core))
+                        self.assertEqual(self.violations(list(core) + [m.species for m in team]), set())
+        self.assertTrue(seen and all(w > 0 for w in seen))
+
+    def test_the_uncapped_backline_breaks_rules_the_capped_one_keeps(self):
+        uncapped = sum(bool(self.violations([m.species for m in determinization._sample_hidden_backline(
+            self.source, used_species=set(), count=6, rng=random.Random(seed), weights=self.weights)]))
+            for seed in range(400))
+        self.assertGreater(uncapped, 0)
+
+    def test_draws_are_deterministic_under_the_seed(self):
+        for seed in (0, 1, 99):
+            a, b = self.draw(seed, ('Tyranitar',)), self.draw(seed, ('Tyranitar',))
+            self.assertEqual([(m.species, m.moves, m.ability, m.item, m.gender) for m in a],
+                             [(m.species, m.moves, m.ability, m.item, m.gender) for m in b])
+
+    def test_the_first_member_follows_the_generator_tokens_and_forms(self):
+        n = 20000
+        tokens = {b['name']: b['tokens'] for b in self.model['bases']}
+        total = sum(tokens.values())
+        counts, forms = Counter(), Counter()
+        for seed in range(n):
+            (member,) = self.draw(seed, count=1)
+            key = determinization._normalize_species_id(member.species)
+            counts[self.base_of[key]['name']] += 1
+            if self.base_of[key]['name'] == 'Deoxys':
+                forms[key] += 1
+        for name in ('Deoxys', 'Venusaur', 'Tyranitar'):
+            p = tokens[name] / total
+            with self.subTest(base=name):
+                self.assertLess(abs(counts[name] / n - p), 5 * math.sqrt(p * (1 - p) / n))
+        self.assertEqual(set(forms), {'deoxys', 'deoxysattack', 'deoxysdefense', 'deoxysspeed'})
+        for form, c in forms.items():
+            p, m = 0.25, counts['Deoxys']
+            self.assertLess(abs(c / m - p), 5 * math.sqrt(p * (1 - p) / m))
+
+    def test_a_revealed_base_blocks_every_form(self):
+        for seed in range(300):
+            team = self.draw(seed, ('Deoxys-Speed',))
+            self.assertFalse(any(self.base_of[determinization._normalize_species_id(m.species)]['name'] == 'Deoxys'
+                                 for m in team))
+
+    def test_a_required_species_is_admitted_or_impossible(self):
+        for seed in range(100):
+            team = self.draw(seed, ('Tyranitar',), required_species='Gengar')
+            names = [determinization._normalize_species_id(m.species) for m in team]
+            self.assertIn('gengar', names)
+            self.assertEqual(self.violations(['Tyranitar'] + names), set())
+        # Shedinja and Tyranitar are an incompatible pair; two level-100 members break the cap.
+        self.assertIsNone(self.draw(0, ('Tyranitar',), required_species='Shedinja'))
+        self.assertIsNone(self.draw(0, ('Ditto',), required_species='Shedinja'))
+        self.assertIsNone(self.draw(0, ('Suicune', 'Starmie'), required_species='Gyarados'))
+
+    def test_rules_require_generator_weights(self):
+        with self.assertRaisesRegex(ValueError, 'generator weights'):
+            determinization._sample_hidden_backline(self.source, used_species=set(), count=6, rng=random.Random(0),
+                                                    rules=self.rules)
 
 
 if __name__ == '__main__':

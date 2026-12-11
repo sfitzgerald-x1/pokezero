@@ -75,8 +75,11 @@ class ProtocolConstructor:
         if type(allow_oracle)is not bool:raise ValueError('allow_oracle must be bool')
         # The world prior (phase_d_protocol_world.WORLD_PRIORS) changes the worlds only; 'joint' is the joint generator.
         self.world_prior=protocol.check_world_prior(world_prior,catalog)
-        if self.world_prior=='law3' or (self.world_prior=='model' and not protocol.draws_as_archived('model',catalog)):
+        if self.world_prior in protocol.LAW3_PRIORS or (self.world_prior=='model' and not protocol.draws_as_archived('model',catalog)):
             protocol._generator_weights(source.original)   # the generator-weighted backline's K1 prior, checked here once
+            if self.world_prior!='law3-uncapped':
+                from pokezero.determinization import generator_team_rules
+                generator_team_rules()                     # and its team rules (sha256-checked)
         if world_prior=='joint':joint_generator=True
         self.joint_generator=joint_generator
         self.allow_oracle=allow_oracle
@@ -171,7 +174,7 @@ class ProtocolConstructor:
                 declared=getattr(getattr(self.catalog,'masks',None),'set_posterior_law',None)
                 # The owner's fold snapshot serves worlds drawn under the catalog's own law; another world law folds the lines.
                 if (declared is not None and adapter.law_prior is None and public.context.format_id=='gen3randombattle'
-                        and (self.world_prior!='law3' or declared==3)):
+                        and (self.world_prior not in protocol.LAW3_PRIORS or declared==3)):
                     law_state=json.dumps(adapter.last_law_state,separators=(',',':'),allow_nan=False).encode()
                 truth=condition=None
                 team=request.get('oracle',{}).get('team')
