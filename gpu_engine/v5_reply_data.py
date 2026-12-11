@@ -68,20 +68,54 @@ def prepare_calculator(data, tables, *, chunk=16):
 
 
 def save_shard(path, data, *, split, groups, binding):
+    """Publish a shard and its record together; retries cannot orphan the data."""
     path = Path(path)
     if split not in ('train', 'validation', 'holdout') or len(groups) != len(data['label']):
         raise ValueError('explicit split and row-aligned game/replay groups required')
+    arrays = dict(data, group=np.asarray(groups, dtype='U'))
+    fingerprint = hashlib.sha256(json.dumps(dict(split=split, binding=binding), sort_keys=True).encode())
+    for key, value in sorted(arrays.items()):
+        value = np.ascontiguousarray(value)
+        fingerprint.update(json.dumps([key, str(value.dtype), value.shape]).encode())
+        fingerprint.update(value.tobytes())
+    digest = fingerprint.hexdigest()
+    bundle = path.with_name(path.name + '.bundle')
     if path.exists():
-        raise FileExistsError(path)
+        raise FileExistsError('unversioned pre-bundle shard exists: ' + str(path))
+    if bundle.exists():
+        record = json.loads((bundle / 'record.json').read_text())
+        if record.get('content_sha256') != digest or file_digest(record['path']) != record['sha256']:
+            raise ValueError('existing reply shard differs or is corrupt')
+        return record
     path.parent.mkdir(parents=True, exist_ok=True)
     import tempfile
     with tempfile.TemporaryDirectory(prefix='.reply-shard-', dir=path.parent) as temp:
-        staged = Path(temp) / path.name
-        with staged.open('xb') as f:
-            np.savez_compressed(f, **data, group=np.asarray(groups, dtype='U'))
-        staged.rename(path)
-    return dict(schema=SCHEMA, path=str(path.resolve()), sha256=file_digest(path),
-                split=split, rows=len(groups), binding=binding)
+        staged = Path(temp) / 'bundle'; staged.mkdir()
+        with (staged / 'rows.npz').open('xb') as f:
+            np.savez_compressed(f, **arrays)
+        record = dict(schema=SCHEMA, path=str((bundle / 'rows.npz').resolve()),
+            sha256=file_digest(staged / 'rows.npz'), split=split, rows=len(groups), binding=binding,
+            content_sha256=digest, shard_key=path.name)
+        (staged / 'record.json').write_text(json.dumps(record, sort_keys=True))
+        staged.rename(bundle)
+    return record
+
+
+def recover_manifest(directory):
+    """Rebuild the append-only progress index from atomically committed bundles."""
+    directory = Path(directory)
+    if any(directory.glob('*.npz')):
+        raise ValueError('pre-bundle shards require a fresh output directory')
+    records = [json.loads(path.read_text()) for path in sorted(directory.glob('*.npz.bundle/record.json'))]
+    for record in records:
+        if record.get('schema') != SCHEMA or file_digest(record['path']) != record['sha256']:
+            raise ValueError('committed reply shard differs or is corrupt')
+    temporary = directory / 'manifest.jsonl.partial'
+    with temporary.open('w') as stream:
+        for record in records:
+            stream.write(json.dumps(record, sort_keys=True) + '\n')
+    temporary.replace(directory / 'manifest.jsonl')
+    return {record['shard_key']: record for record in records}
 
 
 def load_manifest(path, *, splits=('train', 'validation'), materialize=None):

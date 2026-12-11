@@ -63,10 +63,12 @@ class ReplayTests(unittest.TestCase):
         with self.assertRaisesRegex(Mismatch, 'fillers'):
             legacy_v5.replay(None, None, {'journal': {0: {'tag': 'fill'}}}, None)
 
-    def test_filler_is_replayed_but_never_supervises(self):
+    def test_non_captured_choices_never_supervise(self):
         entry = self.bundle['opponent_moves'][0]
-        entry.update(eligible=False, label_provenance='replay_filler', tag='fill', reason='unobserved')
-        self.assertEqual(self.run_replay(), [])
+        for eligible, provenance in ((False, 'replay_filler'), (True, 'reconstructed_public_choice')):
+            entry.update(eligible=eligible, label_provenance=provenance)
+            with self.assertRaisesRegex(Mismatch, 'non_captured_submission'):
+                self.run_replay()
 
     def test_evidence_eligibility_is_explicit(self):
         self.bundle['opponent_moves'][0].pop('eligible')

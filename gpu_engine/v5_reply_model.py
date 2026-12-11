@@ -96,7 +96,9 @@ def load_base(checkpoint, *, expected_sha256, layers=None, expert_width=None, of
         if state[name].shape == value.shape:
             state[name] = value.clone()
         elif '.role_experts.experts.' in name:
-            target = torch.zeros_like(state[name])
+            # Keep new input units live, but zero their outgoing weights so the
+            # initial function is unchanged and those units can receive gradients.
+            target = state[name].clone() if name.endswith(('.0.weight', '.0.bias')) else torch.zeros_like(state[name])
             target[tuple(slice(0, n) for n in value.shape)] = value
             state[name] = target
         else:
@@ -105,7 +107,7 @@ def load_base(checkpoint, *, expected_sha256, layers=None, expert_width=None, of
         prefix = f'encoder.layers.{layer}.'
         for name in state:
             if name.startswith(prefix) and ('.self_attn.out_proj.' in name or
-                    '.role_experts.experts.' in name and '.2.' in name):
+                    '.role_experts.experts.' in name and name.endswith(('.2.weight', '.2.bias'))):
                 state[name].zero_()
     base.load_state_dict(state, strict=True)
     return base, payload

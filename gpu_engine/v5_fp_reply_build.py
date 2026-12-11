@@ -44,13 +44,9 @@ def build(args):
             raise ValueError('resumed archive recipe differs')
     else:
         identity_path.write_text(json.dumps(identity, sort_keys=True))
-    completed = {}
-    if (out / 'manifest.jsonl').exists():
-        for line in (out / 'manifest.jsonl').read_text().splitlines():
-            record = json.loads(line)
-            if record['binding'] != binding or packing.file_digest(record['path']) != record['sha256']:
-                raise ValueError('completed reply shard changed')
-            completed[Path(record['path']).name] = record
+    completed = packing.recover_manifest(out)
+    if any(record['binding'] != binding for record in completed.values()):
+        raise ValueError('completed reply shard binding changed')
     factories, counts = {}, collections.Counter()
     # load_manifest validates the entire split/seed namespace before yielding
     # the selected split; it is not safe to feed an appending inventory here.
@@ -72,10 +68,15 @@ def build(args):
         env = replay.make_env(config, category_vocab=vocabulary)
         try:
             rows = replay.replay_bundle(env, bundle, factories[runtime])
-        except (ValueError, KeyError, IndexError, TypeError) as error:
+        except (replay.Mismatch, ValueError, KeyError, IndexError, TypeError) as error:
             counts['rejected'] += 1
+            code = 'non_captured_submission' if str(error) == 'non_captured_submission' else 'replay_mismatch'
+            counts[code] += 1
+            if code == 'non_captured_submission':
+                counts['non_captured_entries'] += sum(entry.get('label_provenance') != 'captured_submission'
+                    for entry in bundle['opponent_moves'])
             with (out / 'rejections.jsonl').open('a') as f:
-                f.write(json.dumps(dict(game_id=row['game_id'], error=type(error).__name__, detail=str(error))) + '\n')
+                f.write(json.dumps(dict(game_id=row['game_id'], code=code, error=type(error).__name__, detail=str(error))) + '\n')
             if counts['rejected'] >= args.max_errors:
                 raise RuntimeError('exact replay failure budget exhausted') from error
             continue

@@ -36,6 +36,19 @@ class DataTests(unittest.TestCase):
         self.assertIsNone(views.decode_choice('move 4', obs))
         self.assertIsNone(action_index_from_choice_string(state, 'move 4'))
 
+    def test_shard_and_record_publish_together_and_recover_torn_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); arrays = {'label': np.array([1]), 'numeric_features': np.ones((1,29,132),np.float32)}
+            record = data.save_shard(root/'game.npz', arrays, split='train', groups=['g'], binding={'a':1})
+            # Simulate interruption before or in the progress-manifest append.
+            (root/'manifest.jsonl').write_text('{"incomplete":')
+            recovered = data.recover_manifest(root)
+            self.assertEqual(recovered, {'game.npz':record})
+            self.assertEqual(json.loads((root/'manifest.jsonl').read_text()), record)
+            self.assertEqual(record, data.save_shard(root/'game.npz', arrays, split='train', groups=['g'], binding={'a':1}))
+            with self.assertRaisesRegex(ValueError, 'differs'):
+                data.save_shard(root/'game.npz', arrays, split='validation', groups=['g'], binding={'a':1})
+
     def test_manifest_rejects_group_crossing_even_unrequested_holdout(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)

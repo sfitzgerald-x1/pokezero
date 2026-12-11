@@ -76,7 +76,7 @@ def replay_bundle(env, bundle, factory):
         require(type(eligible) is bool and provenance in (
             'captured_submission', 'reconstructed_public_choice', 'replay_filler'),
             'decision lacks explicit evidence eligibility/provenance')
-        require(eligible == (provenance != 'replay_filler'), 'inconsistent decision evidence eligibility')
+        require(eligible is True and provenance == 'captured_submission', 'non_captured_submission')
     journal = {entry['round']: entry for entry in bundle['opponent_moves']}
     require(len(journal) == len(bundle['opponent_moves']) == row['decision_count'], 'journal count differs')
     own_actions = bundle['own_actions']

@@ -118,7 +118,7 @@ def train(args):
     signature = dict(manifest_sha256=digest, binding=binding, checkpoint_sha256=args.checkpoint_sha256,
                      seed=args.seed, epochs=args.epochs, batch_size=args.batch_size, lr=args.lr,
                      type_lr=args.type_lr, type_dropout=args.type_dropout, layers=base.config.layers,
-                     expert_width=base.config.expert_width, domain=domain)
+                     expert_width=base.config.expert_width, domain=domain, validate_every=args.validate_every)
     step, best = 0, float('inf')
     if args.resume:
         previous = torch.load(out / 'resume.pt', map_location='cpu', weights_only=False)

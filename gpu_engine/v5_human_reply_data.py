@@ -50,13 +50,9 @@ def build(args):
             raise ValueError('resumed input/binding differs')
     else:
         identity_path.write_text(json.dumps(identity, sort_keys=True))
-    completed = {}
-    if (out / 'manifest.jsonl').exists():
-        for line in (out / 'manifest.jsonl').read_text().splitlines():
-            record = json.loads(line)
-            if record['binding'] != binding or packing.file_digest(record['path']) != record['sha256']:
-                raise ValueError('completed replay shard changed')
-            completed[Path(record['path']).name] = record
+    completed = packing.recover_manifest(out)
+    if any(record['binding'] != binding for record in completed.values()):
+        raise ValueError('completed replay shard binding changed')
     for index, line in enumerate(Path(args.input).open()):
         if index % args.shards != args.shard or not line.strip():
             continue

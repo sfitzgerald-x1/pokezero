@@ -115,6 +115,11 @@ class ReplyTests(unittest.TestCase):
                                            self.base(**self.inputs).policy_logits, rtol=0, atol=1e-5)
             self.assertEqual(expanded.config.layers, 3)
             self.assertEqual(expanded.config.expert_width, 24)
+            expanded(**self.inputs).policy_logits.square().mean().backward()
+            widened_out = [p.grad[:, 12:] for name, p in expanded.named_parameters()
+                if name.startswith('encoder.layers.0.') and '.role_experts.experts.' in name
+                and name.endswith('.2.weight')]
+            self.assertTrue(any(g is not None and torch.count_nonzero(g) > 0 for g in widened_out))
             with self.assertRaises(ValueError):
                 reply.load_base(path, expected_sha256='f' * 64)
 
