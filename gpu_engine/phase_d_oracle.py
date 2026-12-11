@@ -393,9 +393,13 @@ def distribution(blocks, worlds, request, vocabulary, *, support=None):
         if entry['action']['kind'] == 'switch':
             switch_species(entry['action'])
     probability_only = oracle['mode'] == 'P'
+    if probability_only and not prices:
+        raise ValueError('ORACLE_WORLD_COUNT_MISMATCH: no priced worlds')
     source_total = math.fsum(float(entry['p']) for entry in entries) if probability_only else None
     out, losses, empty_worlds = [], [], []
     for i, (one, price, world) in enumerate(zip(point, prices, worlds)):
+        if price is None:
+            raise ValueError(f'ORACLE_ACTION_UNPRICED_WORLD: world {i}')
         if passing != (not price.opponent_requested):
             raise ValueError(f'ORACLE_DISTRIBUTION_PASS_MISMATCH: world {i}')
         if not price.opponent_requested:

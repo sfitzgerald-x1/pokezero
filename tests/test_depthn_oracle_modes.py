@@ -219,6 +219,19 @@ class RootDecisionTests(unittest.TestCase):
             self.assertEqual(result['oracle_distribution_support'], oracle.distribution_support([0., 1.], limit))
         self.assertIn('ORACLE_DISTRIBUTION_UNSUPPORTED', result['refusal'])
 
+    def test_p_missing_prices_refuse_and_waiting_worlds_have_zero_loss(self):
+        value = dict(mode='P', distribution=[dict(action=REST, p=1)])
+        with self.assertRaisesRegex(ValueError, 'UNPRICED_WORLD'):
+            rules.distribution([(None, self.second)], self.worlds, dict(owner='p1', oracle=value), {})
+        with self.assertRaisesRegex(ValueError, 'WORLD_COUNT_MISMATCH'):
+            rules.distribution([], [], dict(owner='p1', oracle=value), {})
+        waiting = v5_gumbel.WorldPrices(False, (False,) * 9, (0.,) * 9, GRID)
+        support = {}
+        passing = dict(mode='P', distribution=[dict(action=dict(kind='pass'), p=1)])
+        self.assertEqual(rules.distribution([(waiting, waiting)], self.worlds,
+            dict(owner='p1', oracle=passing), {}, support=support), [(waiting, waiting)])
+        self.assertEqual(support, oracle.distribution_support([0., 0.], 0.))
+
     def test_p_zero_weight_and_subnormal_missing_mass(self):
         missing = dict(kind='move', id='surf')
         for weight in (0., math.ulp(0.)):
