@@ -807,7 +807,8 @@ class PreparePool:
                 return []
             w.gone_handled = generation
         if kind == 'ready':
-            same = lambda ident: {k: ident.get(k) for k in IDENTITY}
+            # Older workers omit the experimental mode; absence means the same default-off world semantics.
+            same = lambda ident: {k: ident.get(k, False) if k == 'experimental_public_level_worlds' else ident.get(k) for k in IDENTITY}
             if self.identity is None:
                 self.identity = same(message[1])
             if same(message[1]) != self.identity:   # a restarted worker that builds otherwise never serves

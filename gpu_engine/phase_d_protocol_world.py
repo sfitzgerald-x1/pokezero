@@ -118,9 +118,9 @@ class ProtocolInputs:
     truth:TrueRoster|None=None
     condition:oracle.DrawCondition|None=None
     world_prior:str='archived'
-    experimental_public_level_worlds:bool=False
     batch_host_states:bool=field(default=False,compare=False,repr=False)
     reuse_materialization_facts:bool=field(default=False,compare=False,repr=False)
+    experimental_public_level_worlds:bool=False
 
 
 def _once(inputs,root,name,compute,*,shared=False):

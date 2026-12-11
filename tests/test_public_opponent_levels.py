@@ -142,32 +142,45 @@ class PhysicalLevels(unittest.TestCase):
             dw._revealed(replace(changed, view={**view, 'ability': ability, 'item': item}), source,
                          experimental_public_level_worlds=True)
 
-    def test_protocol_checks_original_support_before_deriving_live_start(self):
+    def test_protocol_checks_original_support_and_derives_only_when_enabled(self):
         source, start, rows, _ = fixture()
+        _, metadata = source_fixture()
         detached, _ = root_fixture()
-        detached = replace(detached, view={**detached.view, 'level': np.full((1, 6), 79, np.int32)})
-        lines = ('|turn|1',)
+        detached = replace(detached, own={**detached.own, 'species': np.arange(1, 7, dtype=np.int32)},
+                           view={**detached.view, 'level': np.full((1, 6), 79, np.int32)})
+        lines = ('|switch|p2a: Alpha|Alpha, L79|100/100', '|turn|1')
+        payload = {'sides': {'p2': {'pokemon': [dict(species='Alpha', details='Alpha, L79')]}}}
         state = NS(belief_engine=NS(set_source=source), self_request={})
-        root = PublicRoot(detached.address, hashlib.sha256(b'|turn|1\n').hexdigest(),
-                          NS(public_materialization_state=state), {}, ())
-        inputs = pw.ProtocolInputs(detached, lines, NS(source=NS(source_hash=source.metadata.source_hash)), {},
-                                   NS(original=source), experimental_public_level_worlds=True)
-        for support in ((True, False), (False, True)):
-            with ExitStack() as stack:
-                for name, result in (('_removed_items', {}), ('preflight_checks', ()), ('_preflight', None),
-                                     ('_project_effects', ({}, (), (), False, False, {}, False)), ('_sleep_origins', {}),
-                                     ('_law', 3), ('_law_row', None), ('_law_posteriors', {'posts': {'alpha': NS(support=support)}})):
-                    stack.enter_context(patch.object(pw, name, return_value=result))
-                stack.enter_context(patch.object(pw.tail, 'facts', return_value={}))
-                stack.enter_context(patch.object(pw.public_worlds, '_revealed', return_value=rows))
-                stack.enter_context(patch.object(levels, 'checked_levels', return_value=detached.view['level']))
-                derive = stack.enter_context(patch.object(levels, 'physical_start', side_effect=ValueError('reached-physical-derivation')))
-                made = pw.materialize_protocol(root, start, inputs=replace(inputs, memo={}), seed=1)
-                if support[0]:
-                    self.assertEqual(made.refusals, ('reached-physical-derivation',)); derive.assert_called_once()
-                    self.assertIs(derive.call_args.args[0], start)
-                else:
-                    self.assertEqual(made.refusals, ('sampled-foe-outside-b2-public-posterior',)); derive.assert_not_called()
+        root = PublicRoot(detached.address, hashlib.sha256(''.join(x+'\n' for x in lines).encode()).hexdigest(),
+                          NS(public_materialization_state=state), payload, ())
+        inputs = pw.ProtocolInputs(detached, lines, NS(source=NS(source_hash=source.metadata.source_hash), dex=None),
+                                   metadata, NS(original=source))
+        for enabled in (False, True):
+            for support in ((True, False), (False, True)):
+                with self.subTest(enabled=enabled, support=support), ExitStack() as stack:
+                    for name, result in (('_removed_items', {}), ('preflight_checks', ()), ('_preflight', None),
+                                         ('_project_effects', ({}, (), (), False, False, {}, False)), ('_sleep_origins', {}),
+                                         ('_law', 3), ('_law_row', None), ('_law_posteriors', {'posts': {'alpha': NS(support=support)}})):
+                        stack.enter_context(patch.object(pw, name, return_value=result))
+                    stack.enter_context(patch.object(pw.tail, 'facts', return_value={}))
+                    stack.enter_context(patch.object(pw.public_worlds, '_revealed', return_value=rows))
+                    stack.enter_context(patch.object(pw.transform_facts, 'public_slots', return_value=()))
+                    derive = stack.enter_context(patch.object(levels, 'physical_start', wraps=levels.physical_start))
+                    mapper = stack.enter_context(patch.object(pw, 'battle_spec_from_payload', side_effect=ValueError('reached-mapper')))
+                    made = pw.materialize_protocol(root, start,
+                        inputs=replace(inputs, memo={}, experimental_public_level_worlds=enabled), seed=1)
+                    if support[0]:
+                        self.assertEqual(made.refusals, ('reached-mapper',)); mapper.assert_called_once()
+                        mapped_start = mapper.call_args.args[1]
+                        self.assertEqual(unpack_team(mapped_start.player_teams['p2'])[0].level, 79 if enabled else 80)
+                        self.assertEqual(mapped_start.player_teams['p1'], start.player_teams['p1'])
+                        if enabled:
+                            derive.assert_called_once(); self.assertIs(derive.call_args.args[0], start)
+                        else:
+                            derive.assert_not_called(); self.assertEqual(mapped_start, start)
+                    else:
+                        self.assertEqual(made.refusals, ('sampled-foe-outside-b2-public-posterior',))
+                        derive.assert_not_called(); mapper.assert_not_called()
 
 
 class ModePlumbing(unittest.TestCase):
@@ -185,28 +198,91 @@ class ModePlumbing(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'do not support oracle'):
             self.constructor(experimental_public_level_worlds=True, allow_oracle=True)
 
+    def test_existing_positional_inputs_keep_batch_and_reuse_without_enabling_mode(self):
+        inputs = pw.ProtocolInputs(None, (), None, {}, None, {}, None, {}, None, None, None, 'archived', True, True)
+        self.assertTrue(inputs.batch_host_states)
+        self.assertTrue(inputs.reuse_materialization_facts)
+        self.assertFalse(inputs.experimental_public_level_worlds)
+
     def test_prepared_transport_and_binding_disagree_fail_closed(self):
-        con = self.constructor(experimental_public_level_worlds=True)
         public = NS(context=NS(battle_id='b'), owner_lines_sha256='wire')
         root = NS(address='address', source_binding_sha256='bound')
-        off = pc.PreparedRoot(public, root, (), (), 2, con.seed)
-        on = replace(off, experimental_public_level_worlds=True)
-        with patch.object(pw, 'world_range', return_value='range') as call:
-            with self.assertRaisesRegex(ValueError, 'another experimental'):
-                con.sample_range(off, 0, 2)
-            self.assertEqual(con.sample_range(pp.pickle.loads(pp.dumps(on)), 0, 2), 'range')
-            self.assertIs(call.call_args.kwargs['experimental_public_level_worlds'], True)
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled):
+                con = self.constructor(experimental_public_level_worlds=enabled)
+                matching = pc.PreparedRoot(public, root, (), (), 2, con.seed,
+                                          experimental_public_level_worlds=enabled)
+                mismatched = replace(matching, experimental_public_level_worlds=not enabled)
+                with patch.object(pw, 'world_range', return_value='range') as call:
+                    with self.assertRaisesRegex(ValueError, 'another experimental'):
+                        con.sample_range(mismatched, 0, 2)
+                    call.assert_not_called()
+                    self.assertEqual(con.sample_range(pp.pickle.loads(pp.dumps(matching)), 0, 2), 'range')
+                    self.assertIs(call.call_args.kwargs['experimental_public_level_worlds'], enabled)
+                blob = pp.dumps((public, root, (), 1, 0, 2, 2,
+                                 dict(experimental_public_level_worlds=not enabled), {}))
+                with self.assertRaisesRegex(ValueError, 'another experimental'):
+                    ws.worker_range(con, blob)
+                pool = pp.PreparePool('unused:factory', dict(experimental_public_level_worlds=not enabled), workers=1)
+                with self.assertRaisesRegex(ValueError, 'another experimental'):
+                    pool.attach_local(con)
         a = pw.world_range_binding(public, root, 1, 'game', None)
         b = pw.world_range_binding(public, root, 1, 'game', None, experimental_public_level_worlds=True)
         self.assertEqual(b, a + (('experimental_public_level_worlds', True),))
         self.assertIn('experimental_public_level_worlds', pp.IDENTITY)
         self.assertIn('experimental_public_level_worlds', ws.RANGE_OPTIONS)
-        blob = pp.dumps((public, root, (), 1, 0, 2, 2, {}, {}))
-        with self.assertRaisesRegex(ValueError, 'another experimental'):
-            ws.worker_range(con, blob)
-        pool = pp.PreparePool('unused:factory', {}, workers=1)
-        with self.assertRaisesRegex(ValueError, 'another experimental'):
-            pool.attach_local(con)
+
+    def test_real_world_range_passes_both_modes_into_protocol_inputs(self):
+        from gpu_engine import v5_public_world
+        from tests.test_depthn_world_range import WorldRanges
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled):
+                con, prepared = WorldRanges().fixture(count=2)
+                con.experimental_public_level_worlds = enabled
+                prepared = replace(prepared, experimental_public_level_worlds=enabled)
+                seen = []
+                def materialize(root, start, *, prepared, **kwargs):
+                    self.assertIs(type(prepared), pw.ProtocolInputs)
+                    seen.append(prepared.experimental_public_level_worlds)
+                    return pw.ProtocolWorld(None, None, ('test-mapper-boundary',))
+                with patch.object(pw, '_gen3_randbat_belief_start_override_result', return_value=('draw', None)), \
+                        patch.object(v5_public_world, 'materialize', side_effect=materialize):
+                    part = con.sample_range(prepared, 0, 2)
+                self.assertEqual(seen, [enabled, enabled])
+                self.assertEqual([w.refusals for w in part.worlds], [('test-mapper-boundary',)] * 2)
+
+    def test_ready_events_accept_legacy_off_in_both_orders_and_after_restart(self):
+        base = dict(jax='test', platforms=['cpu'], x64=False, matmul_precision='highest', binding='same', count=2)
+        legacy, explicit = dict(base), dict(base, experimental_public_level_worlds=False)
+        for first, second in ((legacy, explicit), (explicit, legacy)):
+            with self.subTest(first=first):
+                pool = pp.PreparePool('unused:factory', {}, workers=2)
+                for index, ident in enumerate((first, second)):
+                    worker = pool.workers[index]
+                    self.assertEqual(pool.handle(('pool', index, worker.generation, ('ready', ident))), [])
+                    self.assertEqual(worker.state, 'ready')
+                self.assertIs(pool.identity['experimental_public_level_worlds'], False)
+                # The same worker incarnation may restart with the other version's spelling of OFF.
+                worker = pool.workers[0]
+                worker.generation += 1; worker.state = 'starting'
+                pool.handle(('pool', 0, worker.generation, ('ready', second)))
+                pool.wait_ready()
+                self.assertEqual(worker.state, 'ready')
+
+    def test_ready_events_refuse_opposite_modes_in_both_orders(self):
+        base = dict(jax='test', platforms=['cpu'], x64=False, matmul_precision='highest', binding='same', count=2)
+        for off in (dict(base), dict(base, experimental_public_level_worlds=False)):
+            on = dict(base, experimental_public_level_worlds=True)
+            for first, second in ((off, on), (on, off)):
+                with self.subTest(first=first, second=second):
+                    pool = pp.PreparePool('unused:factory', {}, workers=2)
+                    for index, ident in enumerate((first, second)):
+                        worker = pool.workers[index]
+                        pool.handle(('pool', index, worker.generation, ('ready', ident)))
+                    self.assertEqual(pool.workers[0].state, 'ready')
+                    self.assertEqual(pool.workers[1].state, 'failed')
+                    with self.assertRaisesRegex(RuntimeError, 'another identity'):
+                        pool.wait_ready()
 
     def test_remote_only_pool_requires_consumer_level_mode(self):
         import jax
