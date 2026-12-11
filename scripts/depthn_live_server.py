@@ -773,6 +773,8 @@ def build(args):
         check_reply_view(getattr(reply_model,'meta',None),args)
         if getattr(reply_model,'kind',None)!='v5-reply':
             refuse_search_serving(meta=getattr(reply_model,'meta',None),context='depthn live server reply model')
+        if below_root and getattr(reply_model,'kind',None)=='v5-reply':
+            raise SystemExit('v5 reply archives require --reply-scope tree, not the legacy actor-bank route')
         if below_root and (reply_model.config!=evaluator.config or reply_model.precision!=evaluator.precision):
             raise ValueError('--reply-below-root requires matching champion and reply evaluator configurations and precision')
     hosted={}

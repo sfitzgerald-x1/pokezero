@@ -84,8 +84,10 @@ class LawViewTests(unittest.TestCase):
         tail, _ = fixture().adapter()
         fake = SimpleNamespace(catalog=fixture.on.catalog, state=fixture.on_state)
         from gpu_engine import set_posterior_features
-        with patch('pokezero.set_posterior_tables.k1_prior', return_value=fixture.prior), patch.object(
-                set_posterior_features, 'compile_law_inputs', wraps=set_posterior_features.compile_law_inputs) as compile_inputs:
+        compile_real = set_posterior_features.compile_law_inputs
+        def compile_fixture(*args, **kwargs):
+            return compile_real(*args, **kwargs, prior=fixture.prior)
+        with patch.object(set_posterior_features, 'compile_law_inputs', side_effect=compile_fixture) as compile_inputs:
             post = views.peer_law_inputs(fake, tail, 0)
             payload = compile_inputs.call_args.args[0]
         self.assertTrue(all(not any(row['loglik']) for row in payload['rows'].values()))
