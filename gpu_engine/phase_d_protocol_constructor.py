@@ -41,6 +41,7 @@ class PreparedRoot:
     count:int
     seed:int
     joint_plan:object=None
+    law_state:bytes|None=None
 
 
 class ProtocolConstructor:
@@ -106,7 +107,7 @@ class ProtocolConstructor:
         with adapter.checked_catalog():   # the compiled catalog's structure walk once per request, not on every feed/encode
             if prior is None:adapter.reset(stream_id=request['stream_id'],battle_id=request['battle_id'])
             # reset clears own_lines; install this decision's history afterwards and clear it on every exit.
-            with literal_history(adapter,lines):
+            with literal_history(adapter,lines,successor=not self.saved_root_admission):
                 # Original Python public-root capture checks literal owning request and
                 # exact-foe/split contamination before either constructor can consume it.
                 public=self._capture(key,address,request,lines,owner)
@@ -125,26 +126,39 @@ class ProtocolConstructor:
                             request['owner'],protocol.game_lines_sha256(lines)),separators=(',',':')).encode()).digest()[:8],'big')
                         joint_plan=self.joint_session.prepare(public.context,lines,dex=self.catalog.dex,seed=joint_seed,count=self.count,
                             binding=self.source.binding_sha256,address=public.address,
-                            features=getattr(self.catalog.masks,'set_posterior_narrowing',False),deadline=deadline)
+                            features=getattr(self.catalog.masks,'set_posterior_narrowing',False),deadline=deadline,
+                            **({} if getattr(self.catalog.masks,'set_posterior_law',None) is None else
+                               dict(law=self.catalog.masks.set_posterior_law)))
                         elapsed,remaining=deadline.elapsed_seconds,deadline.remaining_seconds
                     joint_plan=JointSession.finish_handoff(joint_plan,deadline,elapsed_seconds=elapsed,remaining_seconds=remaining)
-                feature_kwargs={}
-                if getattr(getattr(self.catalog,'masks',None),'set_posterior_narrowing',False):
+                narrowing=getattr(getattr(self.catalog,'masks',None),'set_posterior_narrowing',False)
+                if narrowing:
                     if joint_plan is None:raise ValueError('joint feature producer required')
-                    feature_kwargs=dict(set_posterior_payload=joint_plan.feature_payload,game_sha256=joint_plan.game_sha256)
                     adapter.bind_set_posterior(joint_plan.feature_payload,game_sha256=joint_plan.game_sha256)
                 detached=worlds.from_b2(adapter,packet,self.source,self.metadata,address=public.address,
                     defer_sleep=True,protocol_facts=facts,lines=lines,bind_joint_root=joint_plan is not None)
                 if detached.source_binding_sha256!=self.source.binding_sha256:
                     raise worlds.Refusal('SAME_PUBLIC_ROOT_SOURCE_BINDING_REQUIRED')
                 detached=protocol._carried_root(public,detached,lines,self.metadata)
-                if feature_kwargs:
+                if narrowing:
                     from .set_posterior_features import compile_inputs,attach_root
                     feature_inputs=compile_inputs(joint_plan.feature_payload,self.catalog,adapter.state,
                         owner=owner,game_sha256=joint_plan.game_sha256)
                     detached=attach_root(detached,feature_inputs,owner=owner)
-                return PreparedRoot(public,detached,lines,tuple(map(bool,adapter.encode(packet,owner_side=owner,**feature_kwargs)['legal_action_mask'])),
-                    self.count,self.seed,joint_plan)
+                # from_b2 retains the admitted encoding of this exact request; a root that carries none is encoded here.
+                view=getattr(detached,'view',None)
+                encoded=view.get('_b2_root_inputs') if hasattr(view,'get') else None
+                if encoded is None:
+                    encoded=adapter.encode(packet,owner_side=owner,**(dict(set_posterior_payload=joint_plan.feature_payload,
+                        game_sha256=joint_plan.game_sha256) if narrowing else {}))
+                legal=tuple(map(bool,encoded['legal_action_mask']))
+                # The normal sampler uses the same bound source, default K1 prior and format as this owning encoder.
+                # Keep its snapshot independent of later decisions and safe to pass to a helper sampling this root.
+                law_state=None
+                if (getattr(getattr(self.catalog,'masks',None),'set_posterior_law',None) is not None and adapter.law_prior is None
+                        and public.context.format_id=='gen3randombattle'):
+                    law_state=json.dumps(adapter.last_law_state,separators=(',',':'),allow_nan=False).encode()
+                return PreparedRoot(public,detached,lines,legal,self.count,self.seed,joint_plan,law_state)
 
     def sample_range(self,prepared,start,stop,*,complete=None):
         """Build [start, stop) of prepare_root's decision with global world seeds.
@@ -157,7 +171,7 @@ class ProtocolConstructor:
             raise ValueError('prepared root with the same world budget and seed required')
         part=protocol.world_range(prepared.public,prepared.root,start=start,stop=stop,lines=prepared.lines,
             catalog=self.catalog,source=self.source,metadata=self.metadata,config=self.owning_config,
-            battle_id=prepared.public.context.battle_id,seed=self.seed,count=self.count,joint_plan=prepared.joint_plan)
+            battle_id=prepared.public.context.battle_id,seed=self.seed,count=self.count,joint_plan=prepared.joint_plan,law_state=prepared.law_state)
         if complete is not None:
             part=replace(part,worlds=tuple(w if w.state is None else complete(w)for w in part.worlds))
         return part
@@ -256,8 +270,15 @@ def load_inputs(args):
     vocab=vocabulary_from_document(read_bound(args.vocabulary,args.expected_vocabulary_sha256),contract)
     metadata=read_bound(args.metadata,args.expected_metadata_sha256)
     source=load_gen3_randbat_source_cached(args.showdown_root)
+    # The served archive's set_posterior_law (2 or 3; None off, the champion's masks unchanged): the B2 catalog encodes the
+    # root under it and the protocol worlds draw from its posterior (phase_d_protocol_world._law_posteriors).
+    encoder_masks=contract.encoder_masks();law=getattr(args,'set_posterior_law',None)
+    if law is not None:
+        from pokezero import posterior_law_flag
+        encoder_masks['set_posterior_law']=posterior_law_flag.check(law,context='protocol constructor')
+    if getattr(args,'self_moves',False)is True:encoder_masks['self_moves']=True   # the served archive's self_moves: B2 encodes own moves/PP
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),load_showdown_dex_cached(args.showdown_root),
-        vocab,checkpoint_sha256=contract.checkpoint_sha256,feature_masks=contract.encoder_masks())
+        vocab,checkpoint_sha256=contract.checkpoint_sha256,feature_masks=encoder_masks)
     bound=device_public_worlds.compile_source(source,metadata,expected_source_hash=contract.belief_set_source_hash,
         expected_source_rows_sha256=v5_contract.source_variant_census(source)['source_rows_sha256'])
     masks=contract.encoder_masks();masks['opponent_tendency_stats_block']=masks.pop('stats_block')

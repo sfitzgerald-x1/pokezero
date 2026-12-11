@@ -111,6 +111,52 @@ class CampaignScheduleTests(unittest.TestCase):
         self.assertEqual((actual, restored.cooldown.parent), (expected[2:], anchor))
         self.assertEqual(start.calls, [])
 
+    def test_rewarm_fork_holds_then_decays_from_a_decayed_parent(self):
+        start = StubLRStart()
+        original = CampaignSchedule((20, 40), final_cooldown=(60, 80))
+        anchor = CheckpointAnchor('a' * 64, 80, 12, start.initial_lr * .09 * .1)
+        declared = dict(hold_rate=.0006, hold_end_game=88, final_rate=.00006)
+        with self.assertRaisesRegex(ValueError, 'decayed'):
+            original.fork_cooldown(start, anchor, end_game=90)
+        child = original.fork_rewarm(start, anchor, end_game=90, **declared)
+        self.assertEqual((child.step_down_games, child.final_cooldown, child.cooldown.parent), ((20, 40), None, anchor))
+        for game, rate in ((80, .0006), (88, .0006), (89, .00033), (90, .00006)):
+            self.assertAlmostEqual(child.cooldown.rate_at_game(game), rate)
+        window = DeclaredGameWindow(80, 82, 90)
+        child.validate_next_window(start, window, 12)
+        self.assertEqual(child.window_rate(start, window, completed_updates=12, offset=0, window_updates=4), .0006)
+        self.assertEqual(CampaignSchedule(**json.loads(json.dumps(asdict(child)))), child)
+        for bad in (dict(hold_end_game=90), dict(hold_end_game=79), dict(final_rate=0.), dict(hold_rate=None)):
+            with self.assertRaisesRegex(ValueError, 're-warmed'):
+                original.fork_rewarm(start, anchor, end_game=90, **dict(declared, **bad))
+        with self.assertRaisesRegex(ValueError, 'warmup'):
+            original.fork_rewarm(start, replace(anchor, completed_updates=2), end_game=90, **declared)
+        # Legacy children keep the parent-anchored decay.
+        legacy = CampaignSchedule((20, 40)).fork_cooldown(start, replace(anchor, applied_lr=start.initial_lr * .09),
+                                                         end_game=90)
+        self.assertIsNone(legacy.cooldown.hold_rate)
+        self.assertAlmostEqual(legacy.cooldown.rate_at_game(85), start.initial_lr * .09 * .55)
+
+    def test_rewarm_chains_only_from_the_final_checkpoint_of_a_completed_rewarmed_fork(self):
+        start = StubLRStart()
+        original = CampaignSchedule((20, 40), final_cooldown=(60, 80))
+        anchor = CheckpointAnchor('a' * 64, 80, 12, start.initial_lr * .09 * .1)
+        fork = original.fork_rewarm(start, anchor, end_game=90, hold_rate=.0006, hold_end_game=88, final_rate=.00006)
+        final = CheckpointAnchor('b' * 64, 90, 20, .00006)
+        declared = dict(end_game=130, hold_rate=.0006, hold_end_game=125, final_rate=.00006)
+        child = fork.fork_rewarm(start, final, **declared)
+        self.assertEqual((child.step_down_games, child.final_cooldown, child.cooldown.parent), ((20, 40), None, final))
+        for game, rate in ((90, .0006), (125, .0006), (130, .00006)):
+            self.assertAlmostEqual(child.cooldown.rate_at_game(game), rate)
+        child.validate_next_window(start, DeclaredGameWindow(90, 92, 130), 20)
+        self.assertEqual(CampaignSchedule(**json.loads(json.dumps(asdict(child)))), child)
+        with self.assertRaisesRegex(ValueError, 'completed re-warmed fork'):
+            fork.fork_rewarm(start, replace(final, declared_games=88), **dict(declared, hold_end_game=100))
+        legacy = CampaignSchedule((20, 40)).fork_cooldown(start, replace(anchor, applied_lr=start.initial_lr * .09),
+                                                         end_game=90)
+        with self.assertRaisesRegex(ValueError, 'completed re-warmed fork'):
+            legacy.fork_rewarm(start, final, **declared)
+
     def test_rejects_inconsistent_parent_and_branch_extent(self):
         start = StubLRStart()
         schedule = CampaignSchedule()

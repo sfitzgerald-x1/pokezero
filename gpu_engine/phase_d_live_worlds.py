@@ -294,6 +294,56 @@ def live_retype_unmaterialized(ctx, mons, *, protocol):
                for side in range(2))
 
 
+def _law_seed(adapter, species, v, owner, own_fresh):
+    """Set-posterior law 3: the device fold (engine_device_law.Fold) a B2 root starts from, seeded from the owner's host fold
+    at this decision (the HostFold state adapter.encode bound into the root's B2 observation), so the root readout and every
+    leaf start from the host's evidence and the leaf's strikes keep folding it (Codex #7).
+
+    Fold[:, foe], the owner's belief about the foe's mons, for each revealed foe slot the host fold holds a row for, on the
+    device's variant axis (the bound source's order, which compile_law_inputs checks) and in the vocabulary namespaces the
+    device fold uses: hard is the host's hard support (public facts with H3b and H5, so with the root's public mask the
+    device ladder of law_hard, valid and evidence gives the host's support), evid its evidence bits and loglik its lanes
+    (bits and lanes past the species' variants as the device leaves them: evidence set, loglik 0), conflict its sticky bit,
+    previous its settled hard and valid support, original H3b's item and stay_move H5's first freely selected move of the
+    current stay (Hidden Power is left unrecorded: a world's typed Hidden Power id is drawn per world, so a recorded one
+    could falsely break the lock). Fold[:, owner], the peer's belief about the owner's mons, starts empty: its evidence is
+    the peer's private knowledge (_redact_peer_private resets it in any case). fresh_sub: the owner's active's own fresh,
+    unhit Substitute (own_fresh, D7's interval fit for hits on our side); the peer's stays clear."""
+    from pokezero.randbat import canonical_gen3_randbat_species_id as canonical
+    from . import engine_device_law as law
+    held = getattr(adapter, 'last_law_fold', None)
+    if held is None:raise Refusal('LAW_HOST_FOLD_UNAVAILABLE')
+    fold, history = held
+    views = {canonical(view.species): view for view in fold.views(history).values()}
+    seed = {name: np.array(value) for name, value in law.empty(1)._asdict().items() if value is not None}
+    foe = 1-owner
+
+    def words(bits, rest):
+        out = np.full(2, law.ALL if rest else 0, np.uint32)
+        for i, bit in enumerate(bits):
+            out[i // 32] = out[i // 32] | np.uint32(1 << i % 32) if bit else out[i // 32] & ~np.uint32(1 << i % 32)
+        return out
+
+    for slot in range(6):
+        sid = int(species[0, foe, slot])
+        view = views.get(canonical(v['species'][sid])) if sid else None
+        if view is None:continue
+        n = len(view.hard)
+        valid = tuple(p > 0 for p in fold.reference.prior[canonical(view.species)])
+        if not 0 < n <= 64 or (len(view.evid), len(view.loglik), len(valid)) != (n, n, n):
+            raise Refusal('LAW_HOST_FOLD_ROW_MALFORMED', view.species)
+        seed['hard'][0, foe, slot] = words(view.hard, True)
+        seed['evid'][0, foe, slot] = words(view.evid, True)
+        seed['loglik'][0, foe, slot, :n] = view.loglik
+        seed['conflict'][0, foe, slot] = view.conflict
+        seed['previous'][0, foe, slot] = words([h and ok for h, ok in zip(view.hard, valid)], False)
+        seed['original'][0, foe, slot] = _lookup(v['items'], view.original_item)
+        stay = view.stay_move
+        seed['stay_move'][0, foe, slot] = 0 if not stay or _source_move(stay) == 'hiddenpower' else _lookup(v['moves'], stay)
+    seed['fresh_sub'][0, owner] = bool(own_fresh)
+    return law.Fold(**{name: j.asarray(value) for name, value in seed.items()})
+
+
 def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, protocol_facts=None, lines=(),
             bind_joint_root=False):
     """One original owning fold plus own request; no engine donor accepted."""
@@ -519,6 +569,10 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
     visible=Visible(pin,pins,state.beliefs.conflicts[:,::-1],hard,pin,pins,
         j.zeros((1,2,6,(len(v['abilities'])+31)//32),j.uint32),j.zeros((1,2,6,(len(v['items'])+31)//32),j.uint32))
     t=t._replace(damage_history=hist,visible_belief=visible)
+    if getattr(catalog.masks,'set_posterior_law',None)==3:
+        seat='p'+str(owner+1)
+        own_fresh=fresh.get(seat)==own_species and seat not in ((protocol_facts or {}).get('substitute_origins') or {})
+        t=t._replace(law=_law_seed(adapter,species,v,owner,own_fresh))
     view=trackers.readout(t,j.asarray([owner],j.int32))
     snapshot=original._freeze({**view._asdict(),'hp_percent':j.asarray(percent[:,foe]),'_b2_root_inputs':expected_inputs})
     return original.Root(address,original._freeze(own),snapshot,original._redact_peer_private(t,owner),
@@ -579,8 +633,13 @@ def sample_worlds(root, source, tables, *, count, seed):
             or type(root) is not original.Root or type(source) is not original.Source
             or type(tables) is not materializer.Tables or tables.source is not source):
         raise Refusal('BOUND_PUBLIC_SOURCE_16_OR_32_REQUIRED')
+    # A source declaring the set-posterior law (device_public_worlds.compile_source's set_posterior_law): each revealed
+    # variant is drawn from the law's weights over its support, the encoder's ladder (device_public_worlds._law_rows, the
+    # plan_starts law route); without it, uniformly over the legacy candidates as before.
+    law_rows=None
     try:
-        revealed=original._revealed(root,source);error=None
+        revealed=original._revealed(root,source,law=source.law is not None);error=None
+        if source.law is not None:law_rows=original._law_rows(root,source,revealed)
     except ValueError as exc:
         revealed=();error=str(exc)
     worlds=[];seeds=[]
@@ -592,7 +651,11 @@ def sample_worlds(root, source, tables, *, count, seed):
         if failure is None:
             for slot,universe,candidates,shown_gender,shown_species in revealed:
                 gender=shown_gender or _sample_gender(shown_species,set_source=source.original,rng=rng)
-                selected,variant=candidates[rng.randrange(len(candidates))]
+                if law_rows is not None:
+                    drawn=original._law_draw(tuple(enumerate(universe.variants)),*law_rows[slot],rng)
+                    if drawn is None:failure='law support has no source-consistent revealed variant';break
+                    selected,variant=drawn
+                else:selected,variant=candidates[rng.randrange(len(candidates))]
                 fixture=_fixture_from_variant_payload(variant.to_summary(),fallback_species=shown_species,set_source=source.original,gender=gender)
                 if fixture is None:failure='original revealed fixture spread unavailable';break
                 fixtures.append(fixture);indices.append((slot,selected))

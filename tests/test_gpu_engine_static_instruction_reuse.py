@@ -30,11 +30,15 @@ SELF_MOVES_DELTAS = {
         ("masks={k: v for k, v in feature_masks.items() if k not in ENCODE_ONLY}", "masks=feature_masks"),
         (", checkpoint_sha256, self_moves=self_moves)", ", checkpoint_sha256)")),
     'parse_own_requests': (
-        ("owner_sides, own_lines=None):", "owner_sides):"),
+        ("owner_sides, own_lines=None, move_histories=None):", "owner_sides):"),
         ("    if own_lines is not None and len(own_lines) != len(requests):\n"
-         "        raise ValueError('one own line history per request required')\n", ""),
+         "        raise ValueError('one own line history per request required')\n"
+         "    if move_histories is not None and len(move_histories) != len(requests):\n"
+         "        raise ValueError('one move history per request required')\n", ""),
+        ("for i, (request, owner) in enumerate(zip(requests, owner_sides)):", "for request, owner in zip(requests, owner_sides):"),
         (", catalog.binding, None if catalog.self_moves is None or own_lines is None else private_self_moves.parse_own_moves("
-         "request, owner_side=owner, catalog=catalog.self_moves, lines=own_lines[len(rows)])))", ", catalog.binding))")),
+         "request, owner_side=owner, catalog=catalog.self_moves, lines=own_lines[i], "
+         "history=None if move_histories is None else move_histories[i])))", ", catalog.binding))")),
     'encode': (
         ("    if catalog.masks.self_moves:\n"
          "        if catalog.self_moves is None or own.self_moves is None:\n"
@@ -68,6 +72,73 @@ def reverse_self_moves(module):
         body.append(node)
     module.body = body
     return module
+
+
+def reverse_law(module):
+    """Remove the K3 set_posterior_law delta (pokezero.posterior_law_flag, 2026-12-03): an OPTIONAL fold-changing mask key,
+    its Masks field, its from_checkpoint check and compile_encoder's pop when absent."""
+    for index, node in enumerate(module.body):
+        text = ast.unparse(node)
+        if isinstance(node, ast.Assign) and text.startswith('OPTIONAL_KEYS = '):
+            assert ast.literal_eval(node.value.args[0]) == {'self_moves', 'set_posterior_narrowing', 'set_posterior_law'}
+            node.value.args[0] = ast.Set(elts=[ast.Constant('self_moves'), ast.Constant('set_posterior_narrowing')])
+        elif getattr(node, 'name', None) == 'Masks':
+            for added, original in (("    set_posterior_law: int | None = None\n", ''),
+                                    ("            if key == 'set_posterior_law':\n"
+                                     "                from pokezero.posterior_law_flag import check\n"
+                                     "                check(value, context='checkpoint masks')\n"
+                                     "            elif key == 'transition_token_budget':",
+                                     "            if key == 'transition_token_budget':")):
+                assert text.count(added) == 1, added
+                text = text.replace(added, original)
+            module.body[index] = ast.parse(text).body[0]
+        elif getattr(node, 'name', None) == 'compile_encoder':
+            added = ("    if masks.set_posterior_law is None:\n"
+                     "        feature_masks.pop('set_posterior_law', None)\n")
+            assert text.count(added) == 1
+            module.body[index] = ast.parse(text.replace(added, '')).body[0]
+        elif getattr(node, 'name', None) == 'encode':
+            # Workstream P's B2 law (P5): the host fold's law inputs replace the summary, and the stored lanes are checked.
+            for added, original in LAW_ENCODE_DELTA:
+                assert text.count(added) == 1, added
+                text = text.replace(added, original)
+            module.body[index] = ast.parse(text).body[0]
+    return module
+
+
+LAW_ENCODE_DELTA = (
+    ("    law = getattr(catalog.masks, 'set_posterior_law', None)\n"
+     "    if law is not None:\n"
+     "        from .set_posterior_features import LawInputs, apply_law\n"
+     "        if catalog.masks.set_posterior_narrowing:\n"
+     "            raise ValueError('set_posterior_law and set_posterior_narrowing are exclusive')\n"
+     "        if type(set_posterior) is not LawInputs:\n"
+     "            raise ValueError('set_posterior_law needs the host fold law inputs')\n"
+     "        summary, posterior_ok = apply_law(summary, set_posterior, state.beliefs, catalog.source.device)\n"
+     "        valid &= posterior_ok\n"
+     "    elif catalog.masks.set_posterior_narrowing:\n", "    if catalog.masks.set_posterior_narrowing:\n"),
+    ("    if law is not None:\n"
+     "        weights = set_posterior.weights\n"
+     "        from .public_belief_features import _bits\n"
+     "        selected = _bits(posterior, weights.shape[-1])\n"
+     "        weight_ok = jnp.all(jnp.isfinite(weights) & (weights >= 0) & ((weights > 0) == selected), axis=(1, 2))\n"
+     "        weight_ok &= jnp.all(jnp.where(result.attention_mask[:, 7:13], jnp.abs(weights.sum(-1) - 1) < 1e-05, "
+     "weights.sum(-1) == 0), axis=-1)\n"
+     "        valid &= weight_ok\n"
+     "    elif catalog.masks.set_posterior_narrowing:\n", "    if catalog.masks.set_posterior_narrowing:\n"),
+    # P5 device parity: under the law the candidate-move ranking base is the law's support.
+    ("    ranked = state.beliefs if law is None else state.beliefs._replace(hard=summary.effective)\n", ""),
+    ("public_belief_features.project_opponent(ranked, summary,", "public_belief_features.project_opponent(state.beliefs, summary,"),
+    ("mons, context, ranked, summary,", "mons, context, state.beliefs, summary,"),
+    # The law's HELD bit on the opponent six (showdown.NUMERIC_ITEM_HELD).
+    ("    if law is not None:\n"
+     "        held = jnp.where(result.attention_mask[:, 7:13], (~context.items.removed[rows, 1 - jnp.clip(observer, 0, 1)])"
+     ".astype(jnp.float32), 0)\n"
+     "        result = result._replace(numeric_features=result.numeric_features.at[:, 7:13, "
+     "reference.v4_numeric_index(reference.NUMERIC_ITEM_HELD)].set(held))\n"
+     "        result = result._replace(numeric_written=result.numeric_written.at[:, 7:13, "
+     "reference.v4_numeric_index(reference.NUMERIC_ITEM_HELD)].set(True))\n", ""),
+)
 
 
 def reverse_posterior(module):
@@ -268,7 +339,7 @@ class StaticInstructionReuseTests(unittest.TestCase):
                     return None
                 return self.generic_visit(node)
         current = Reverse().visit(current)
-        current = reverse_self_moves(reverse_posterior(current))
+        current = reverse_self_moves(reverse_posterior(reverse_law(current)))
         self.assertEqual(ast.dump(current, include_attributes=False), ast.dump(ast.parse(old), include_attributes=False))
         path='gpu_engine/engine_retained_encoder_driver.py'
         self.assertEqual((root/path).read_bytes(),subprocess.check_output(['git','show','b8092a85:'+path],cwd=root))

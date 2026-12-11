@@ -840,19 +840,26 @@ class DepthNPricer:
         own[~expanded]=-1;opp[~expanded]=-1
         return own,opp
 
-    def price(self,requests,materializer,recipe,params,*,selection_maps=None,worlds=None):
+    def price(self,requests,materializer,recipe,params,*,selection_maps=None,worlds=None,depth=None):
         """One frame for `requests`. D3 (worlds=None): `materializer` is the D3 Tables and each request's two worlds are
         materialized here. Pre-built (worlds=PrebuiltWorlds): `materializer` is the pricer-side WorldBinding, the worlds are
         `worlds.pairs[i]` for request i, `world_prepare_seconds` is the check time, and timing and reports gain the world
-        source (module docstring). `searched` mode passes the same worlds to the full-width pass and to this call."""
+        source (module docstring). `searched` mode passes the same worlds to the full-width pass and to this call.
+        `depth` (None: the pricer's own): 1 prices turn 1 only, i.e. P1 (the same program, key and executable as this pricer's
+        depth-N call, so it compiles nothing new) and no ply below it: a depth-1 frame (depth 1, no ply widths, no nodes, empty
+        leaves) whose t1_* fields are bitwise the depth-N call's on the same requests and worlds (depthn_backups.backup_depth1
+        reads its prices). Prior selection only, without selection maps."""
         requests=tuple(requests);count=len(requests)
+        N=self.depth if depth is None else depth
+        if N not in(1,self.depth):raise ValueError(f'price depth 1 or the pricer\'s {self.depth} required, got {depth!r}')
+        if N==1 and(self.selection!='prior'or selection_maps is not None):raise ValueError('depth 1 prices turn 1 alone: prior selection, no maps')
         if self.selection=='prior'and selection_maps is not None:raise ValueError('selection maps belong to the searched mode')
         if self.selection=='searched'and(not isinstance(selection_maps,dict)or 2 not in selection_maps):
             raise ValueError('searched selection needs selection_maps={2: (own, opp), ...}')
         if selection_maps is not None and any(type(p)is not int or not 2<=p<=self.depth for p in selection_maps):raise ValueError('selection map plies are2..N')
         if worlds is not None and(type(worlds)is not PrebuiltWorlds or type(materializer)is not WorldBinding or type(recipe)is not original.Recipe):
             raise ValueError('pre-built worlds need the pricer-side WorldBinding and a random recipe')
-        if not count:return self._frame(None,None,0,(),dict(roots=0,device_invocations=0))
+        if not count:return self._frame(None,None,0,(),dict(roots=0,device_invocations=0),depth=N)
         if worlds is None and(type(recipe)is not original.Recipe or type(materializer)is not mapping.Tables):
             raise ValueError('original materializer and random recipe required')
         if count>self.capacity:raise ValueError('one frame exceeds declared root capacity')
@@ -867,7 +874,7 @@ class DepthNPricer:
             source=dict(world_source=worlds.source,world_carry=signature);self._world_suffix=(('worlds',worlds.source,signature),)
             worlds=[tuple(pair)for pair in worlds.pairs];prepared=time.perf_counter()
         available=[w for pair in worlds for w in pair if w.state is not None]
-        n=2*capacity;N=self.depth;device=0.;invocations=0;host={};pool=None
+        n=2*capacity;device=0.;invocations=0;host={};pool=None
         data=depth2.pack_turn1(requests,worlds,recipe,capacity,params,k1_own=self.k1_own,fixed_capacity=self.fixed_capacity)
         if data is not None:
             key=('P1',capacity,tuple(len(x)for x in data['peer_rows']),tuple(len(x)for x in data['leaf_rows']))+depth2.child_rows_key(data)
@@ -890,7 +897,7 @@ class DepthNPricer:
         pool=None  # the level owns the turn-1 children now; the loop drops them once ply 2 has read them
         owners=np.repeat(data['owner']if data is not None else np.zeros(capacity,np.int32),2)
         actors=np.zeros((n,2),np.int32);actors[:2*count]=np.repeat([(r.learner_actor,depth2.child_actor(r))for r in requests],2,axis=0)   # plies >= 2: the opponent's actor below the root
-        levels=[level];work=[]
+        levels=[level];work=[];leaves=self._empty_leaves(n)if N==1 else None   # depth 1: P1 alone, no ply below it
         for p in range(2,N+1):
             k_own,k_opp=self.k_own[p-2],self.k_opp[p-2];K=k_own*k_opp;B=block_nodes(self.block_lanes,k_own,k_opp);leaf=p==N
             own_maps,opp_maps=self._maps(level,p,selection_maps,count,n)
@@ -964,7 +971,7 @@ class DepthNPricer:
                 'sync per ply; host_pack_seconds = numpy call packing (index, request and map arrays) inside the loops',
             lower_seconds=sum(c[1]for c in self.compiles),compile_seconds=sum(c[2]for c in self.compiles),compiled=tuple(c[0]for c in self.compiles),
             programs=tuple(self.programs),actor_strategy='DEPTHN_D3_TURN1_ARCHIVE_BATCHES_BLOCKED_PLIES',root_capacity=capacity,frame_wall_seconds=finished-started,
-            depth=N,k_own=self.k_own,k_opp=self.k_opp,searched_k=self.searched_k,searched_widths=None if self.searched_k is None else(self.k_own[0],self.k_opp[0]),
+            depth=N,k_own=self.k_own[:N-1],k_opp=self.k_opp[:N-1],searched_k=self.searched_k,searched_widths=None if self.searched_k is None else(self.k_own[0],self.k_opp[0]),
             k1_own=self.k1_own,k1_opp=self.k1_opp,block_lanes=self.block_lanes,blocks_per_call=self.blocks_per_call,selection=self.selection,
             fixed_capacity=self.fixed_capacity,evaluated_root_slots=0 if data is None else capacity,padding_root_slots=0 if data is None else capacity-count,
             substituted_world_slots=0 if data is None else 2*count-len(available),pre_refused_available_worlds=int(np.count_nonzero(t1['pre'][:2*count]>0)),
@@ -973,7 +980,7 @@ class DepthNPricer:
         if source is not None:timing.update(source)
         if self.leaf_layout!='blocks':timing.update(leaf_layout=self.leaf_layout)   # the default's timing keys are unchanged
         self.last_timing=timing
-        frame=self._frame(t1,levels,count,leaves,timing)
+        frame=self._frame(t1,levels,count,leaves,timing,depth=N)
         tag=None if source is None else source['world_source']
         reports=tuple(self._reports(i,r,pair,frame,tag)for i,(r,pair)in enumerate(zip(requests,worlds)))
         return replace(frame,world_reports=reports)
@@ -992,9 +999,22 @@ class DepthNPricer:
         if self.digest:shapes.update(t1_digest_own=('t1_digest_own',(9,9,2),np.uint32),t1_digest_peer=('t1_digest_peer',(9,9,2),np.uint32))
         return shapes
 
-    def _frame(self,t1,levels,count,leaves,timing):
-        """Slice the host levels to the real roots as the dense [R,2,...] surface (zero-size at count 0)."""
-        N=self.depth;R=count;rooted=lambda x:np.ascontiguousarray(x[:2*R]).reshape((R,2)+x.shape[1:])
+    def _empty_leaves(self,n):
+        """A depth-1 frame's leaves: [n,0,1,1] (no ply below turn 1)."""
+        out={name:np.zeros((n,0,1,1),dtype)for name,dtype in(('status',np.int8),('value',np.float32),('error',np.int8))}
+        if self.digest:out['digest']=np.zeros((n,0,1,1,2),np.uint32)
+        return out
+
+    def _frame(self,t1,levels,count,leaves,timing,depth=None):
+        """Slice the host levels to the real roots as the dense [R,2,...] surface (zero-size at count 0). `depth` 1: the turn-1
+        fields alone (price's depth 1), with zero-width ply-2 maps, no nodes and empty leaves."""
+        N=self.depth if depth is None else depth;R=count;rooted=lambda x:np.ascontiguousarray(x[:2*R]).reshape((R,2)+x.shape[1:])
+        if N==1:
+            if t1 is None:t1={name:np.full((0,)+shape,0,dtype)for name,(_,shape,dtype)in self._shapes().items()};leaves=self._empty_leaves(0)
+            fields={name:rooted(x)for name,x in t1.items()}
+            fields.update(t1_own_actions=np.zeros((R,2,9,9,0),np.int32),t1_opp_actions=np.zeros((R,2,9,9,0),np.int32))
+            return DepthNFrame(depth=1,k_own=(),k_opp=(),nodes=(),leaf_status=rooted(leaves['status']),leaf_value=rooted(leaves['value']),
+                leaf_error=rooted(leaves['error']),leaf_digest=rooted(leaves['digest'])if self.digest else None,world_reports=(),timing=timing,**fields)
         if t1 is None:
             t1={name:np.full((0,)+shape,0,dtype)for name,(_,shape,dtype)in self._shapes().items()}
             M=[LANES]
@@ -1022,7 +1042,7 @@ class DepthNPricer:
             own_legal=((9,),bool),opp_legal=((9,),bool),own_logits=((9,),np.float32),opp_logits=((9,),np.float32))
 
     def _reports(self,index,request,worlds,frame,world_source=None):
-        N=self.depth;reports=[]
+        N=frame.depth;reports=[]
         for wi,(start,world)in enumerate(zip(request.plans.starts,worlds)):
             report=dict(world=start.world,posterior_seed=start.seed,kernel_seed=world.kernel_seed,status='REFUSED',reason=None,
                 required_pairs=None,completed_pairs=0,unknown_pairs=None,ply_required=None,ply_unknown=None,
@@ -1037,7 +1057,8 @@ class DepthNPricer:
                 if reason is None:reason='actual learner root input differs: '+tuple(k for k in INPUT_KEYS if k in request.root_inputs)[code-3]
                 report['reason']='ValueError: '+reason;continue
             status=frame.t1_status[index,wi];required=int(np.count_nonzero(status));unknown=int(np.count_nonzero(status==3))
-            deeper={p:frame.nodes[p-2].status[index,wi]for p in range(2,N)};deeper[N]=frame.leaf_status[index,wi]
+            deeper={p:frame.nodes[p-2].status[index,wi]for p in range(2,N)}
+            if N>=2:deeper[N]=frame.leaf_status[index,wi]
             ply_required={p:int(np.count_nonzero(s))for p,s in deeper.items()};ply_unknown={p:int(np.count_nonzero(s==3))for p,s in deeper.items()}
             errors=tuple((int(a),int(r),'ValueError: '+ERROR_REASONS[int(frame.t1_error[index,wi,a,r])])for a,r in zip(*np.nonzero(status==3)))
             complete=not unknown and not any(ply_unknown.values())

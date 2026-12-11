@@ -346,7 +346,7 @@ def run(manifest,*,out,enable_reencoding=False):
     if enable_reencoding is not True:raise ValueError('explicit stored reencoding enablement required')
     root,plan,summary,bindings,runtime_plan=validate_inputs(manifest)
     out=Path(out)
-    if ('..'in out.parts or not any(out.is_relative_to(p)for p in (Path('/shared/scott'),Path('/store')))
+    if ('..'in out.parts or not any(out.is_relative_to(p)for p in collector.remote_output_roots())
             or out.exists()):raise ValueError('fresh remote-only reencoding output required')
     runtime=collector.prepare(runtime_plan)  # immutable catalogs/JITs only; no Factory.game/Native
     writer=collector.Evidence(out)
@@ -491,7 +491,7 @@ def run_prefix(manifest,*,out,enable_reencoding=False):
     if enable_reencoding is not True:raise ValueError('explicit stored diagnostic enablement required')
     root,full_plan,bindings,runtime_plan,finals=validate_prefix_inputs(manifest)
     out=Path(out)
-    if ('..'in out.parts or not any(out.is_relative_to(p)for p in (Path('/shared/scott'),Path('/store')))
+    if ('..'in out.parts or not any(out.is_relative_to(p)for p in collector.remote_output_roots())
             or out.exists()):raise ValueError('fresh remote-only prefix diagnostic output required')
     cls=_frozen_reducer(bindings,reference=manifest['original_reducer'])
     baseline=cls(source_bindings=bindings)

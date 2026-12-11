@@ -157,6 +157,9 @@ def initialize(state,belief_tables=None,*,port_tables=None):
     # Transform (B2's ctx.abilities transformed/transform_species; the copied-slot uses for device worlds).
     t=t._replace(transformed=j.zeros((b,2,6),bool),transform_species=z,copied_pp_used=j.zeros((b,2,4),j.int32),
         transform_own_view=z,transform_borrowed=j.zeros((b,2,6),bool))
+    if belief_tables is not None and getattr(belief_tables,'law_strike',None) is not None:
+        from . import engine_device_law
+        t=t._replace(law=engine_device_law.empty(b))   # set_posterior_law 3's device fold
     c=Context(t,belief_tables,port_tables)
     for side in range(2):c=install(c,state,side,j.ones(b,bool),initial=True)
     # Original startup emits switches, then TURN1 before the first request.
@@ -295,6 +298,11 @@ def install(c,state,side,use,*,initial=False):
         moved=_li.put(td.moved,r,(side,),j.where(use,False,_li.take(td.moved,r,side))))))
     c=c._replace(trackers=_write(c.trackers,'public_volatiles',side,p,j.zeros((b,len(VOLATILE_NAMES)),bool),use))
     if not initial:c=feature(c,side,p,'switches',j.ones(b,j.int32),use,add=True)
+    if law3_enabled(c):
+        # Set-posterior law 3: a new stay (H5's first move; the side's fresh-Substitute mark).
+        from . import engine_device_law
+        at=j.clip(_li.take(c.trackers.active_slot,r,side),0,5)
+        c=c._replace(trackers=engine_device_law.arrival(c.trackers,side,at,use))
     return _refresh(c,side,p,use)
 
 
@@ -306,11 +314,15 @@ def observe(c,state,use,*,record_damage=True,rest_side=None,rest_mask=False):
             c.trackers.damage_history,state,use,tr._percent,record_damage=record_damage)))
     for side in range(2):
         t=c.trackers;p=state.active[:,side];slot=j.clip(_li.take(t.physical_to_public,r,side,p),0,5)
-        status=_get(state,'status',side);changed=use&(_li.take(t.status,r,side,slot)!=status)
         hp=_get(state,'hp',side);maximum=_get(state,'max_hp',side)
+        # No status change is public at 0 HP (tr._observe): a Fire KO's thaw of a frozen target prints no -curestatus.
+        status=j.where(hp==0,_li.take(t.status,r,side,slot),_get(state,'status',side))
+        changed=use&(_li.take(t.status,r,side,slot)!=status)
         valid=(maximum>0)&(hp>=0)&(hp<=maximum)&(status>=0)&(status<=6)
         condition_changed=changed|(use&(_li.take(t.hp_percent,r,side,slot)!=tr._percent(hp,maximum)))
         rest=j.zeros_like(use)if rest_side is None else (j.asarray(rest_side)==side)&j.asarray(rest_mask)
+        c=_early_bird_pin(c,state,side,slot,_li.take(t.status,r,side,slot),status,changed)
+        t=c.trackers
         c=c._replace(trackers=port.condition(t,side,p,_li.take(t.status,r,side,slot),status,use,
             rest=rest,faint=_get(state,'hp',side)==0))
         for key in ('sleep_turns','rest_sleep','sleep_skipped_turns','sleep_cant_pending','sleep_usable_pending'):
@@ -322,6 +334,25 @@ def observe(c,state,use,*,record_damage=True,rest_side=None,rest_mask=False):
     t=c.trackers
     return c._replace(trackers=t._replace(weather=j.where(use,state.weather,t.weather),
         spikes=j.where(use[:,None],state.spikes,t.spikes)))
+
+
+def _early_bird_pin(c,state,side,slot,old,new,changed):
+    """B2's lifecycle claim (public_belief_lifecycle: CURE of an active Rest sleeper after exactly one sleep turn) and the
+    Python belief's pin: Rest sleeps two turns in Gen 3 and only Early Bird halves it, so a one-turn Rest wake reveals
+    Early Bird. Not for a mon whose original ability is already known (a Shed Skin cure reveals Shed Skin first), nor a
+    borrowing or Transformed mon (it wakes on its running ability). A no-op without the belief tables' Early Bird id."""
+    tables=c.belief_tables;t=c.trackers
+    if (tables is None or getattr(tables,'early_bird',None) is None or getattr(tables,'engine_ability',None) is None
+            or t.mon_features is None or 'rest_sleep' not in t.mon_features or t.original_ability is None):
+        return c
+    r=_r(state);b=len(t.error)
+    match=tables.engine_ability==tables.early_bird
+    vocab=j.where(j.any(match)&(tables.early_bird>0),j.argmax(match),0).astype(j.int32)
+    take=lambda x:_li.take(x,r,side,slot)
+    transformed=j.zeros(b,bool) if t.transformed is None else take(t.transformed)
+    pin=(changed&(old==5)&(new==0)&(take(t.mon_features['rest_sleep'])!=0)&(take(t.mon_features['sleep_turns'])==1)
+         &(take(t.original_ability)==0)&(take(t.borrowed_ability)==0)&~transformed&(vocab>0))
+    return reveal_ability(c,state,side,pin,ability=j.broadcast_to(vocab,(b,)))
 
 
 def hp_line(c,state,side,use,*,source_class,record_damage=True):
@@ -636,6 +667,19 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
         c=c._replace(trackers=t._replace(tendency=td._replace(moved=_li.put(td.moved,r,(side,),_li.take(td.moved,r,side)|declared))))
         c=opportunity(c,side,declared&(_get(state,'charge_move',side)==0))
     c=_narrow(c,side,p,move,declared&evidence&~copied_actor,'move') if original else c
+    stall_moves=None if c.belief_tables is None else getattr(c.belief_tables,'stall_moves',None)
+    if stall_moves is not None and not preparation:
+        # B2's STALL_ATTEMPT 0 (public_active): any declared non-stall move ends the stall chain, including one that then
+        # fails to act (a Focus Punch that lost its focus prints its move line and |cant|).
+        safe=j.clip(actual_move,0,stall_moves.shape[0]-1)
+        c=feature(c,side,p,'stall_counter',j.zeros_like(p),declared&~stall_moves[safe])
+    if law3_enabled(c):
+        # Set-posterior law 3, H5: a freely selected move (PP charged: not called, not a locked continuation, not
+        # Struggle; not transformed; not a preparation) of this stay (belief._note_choice_lock_selection).
+        from . import engine_device_law
+        freely=j.asarray(pp_use,bool)&~copied_actor&j.asarray(original,bool)&~j.asarray(preparation,bool)
+        c=c._replace(trackers=engine_device_law.note_move(c.trackers,c.belief_tables,side,slot,actual_move,
+            freely,declared,c.belief_tables.law_strike.choice_band))
     return _refresh(c,side,p,declared&~j.asarray(preparation))
 
 
@@ -685,6 +729,7 @@ def knock_off(c,before,after,side,use):
     treat it as a consumption and narrow by it.
     """
     b=len(c.trackers.error);use=_mask(use,b);r=_r(after);p=_li.take(after.active,r,side)
+    c=_law_settle(c)   # set_posterior_law 3: H3b reads the item shown before this mutation
     c=c._replace(trackers=_write(c.trackers,'shown_item',side,p,_get(before,'item',side),use))
     c=c._replace(trackers=_write(c.trackers,'item_removed',side,p,j.ones_like(use),use))
     for name in STINT_ITEM_KEYS:
@@ -727,6 +772,7 @@ def trick(c,before,after,side,use,choice_items,herb_used=None):
     when either did. A mon that received nothing keeps its own removal credit (its -enditem [silent]).
     """
     b=len(c.trackers.error);use=_mask(use,b);r=_r(after)
+    c=_law_settle(c)   # set_posterior_law 3: H3b reads the items shown before this Trick
     if herb_used is None:herb_user=herb_target=j.zeros(b,bool)
     else:
         herb_used=j.asarray(herb_used,bool);herb_user=herb_used[r,side];herb_target=herb_used[r,1-side]
@@ -808,6 +854,51 @@ def damage(c,state,side,dealt,taken,use):
     c=c._replace(trackers=_write(c.trackers,'damage_exact_taken',foe,p,exact,use))
     c=feature(c,side,_li.take(state.active,r,side),'last_damage_dealt',shown,use)
     return feature(c,foe,p,'last_damage_taken',shown,use)
+
+
+def law_enabled(c):
+    """The shared set-posterior law is declared on these belief tables (engine_device_belief.Tables.law). Static: off, no
+    law-only hook is traced and every program is unchanged."""
+    return c.belief_tables is not None and getattr(c.belief_tables,'law',None) is not None
+
+
+def law3_enabled(c):
+    """Set-posterior law 3's device fold is carried (engine_device_law; static)."""
+    from . import engine_device_law
+    return engine_device_law.enabled(c.trackers,c.belief_tables)
+
+
+def _law_settle(c):
+    if not law3_enabled(c):return c
+    from . import engine_device_law
+    return c._replace(trackers=engine_device_law.settle(c.trackers,c.belief_tables))
+
+
+def law_settle(c):
+    """The law-3 fold's eager ladder (the step's end; a no-op off)."""
+    return _law_settle(c)
+
+
+def law_move_hard(c,state,side,move_id,use):
+    """Pursuit's tagged move declaration, evaluated without committing its public writes: the law's hard facts."""
+    from . import engine_device_law
+    evidence=Context(c.trackers,c.belief_tables,c.port_tables)
+    move(evidence,state,side,move_id,use,pp_use=True,from_tag=True)
+    return engine_device_law.hard_of(evidence.trackers)
+
+
+def law_strike(c,state,side,move,caller_move,critical,hits_sub,endured,dealt,hp_before,hp_after,num,den,use,*,
+               sub_before,sub_after,pursuit=False,hit_by=None,hard_mask=None,locked=None):
+    """Set-posterior law 3 at one damage reveal (engine_device_law.strike: D7 on the attacker, D8 on the defender from
+    a shown 100%). Reads only operands the step already computed; no draw. A no-op without the law-3 fold."""
+    if not law3_enabled(c):return c
+    from . import engine_device_law
+    r=_r(state);foe=1-j.broadcast_to(j.asarray(side,j.int32),(len(r),))
+    shown=_li.take(c.trackers.hp_percent,r,foe,j.clip(_li.take(c.trackers.active_slot,r,foe),0,5))
+    trackers,_=engine_device_law.strike(c.trackers,c.belief_tables,state,side,move,caller_move,critical,hits_sub,endured,
+        dealt,hp_before,hp_after,num,den,use,sub_before=sub_before,sub_after=sub_after,shown_before=shown,pursuit=pursuit,
+        hit_by=hit_by,hard_mask=hard_mask,locked=locked)
+    return c._replace(trackers=trackers)
 
 
 def set_posterior_enabled(c):
@@ -945,7 +1036,10 @@ def drag(c,before,after,side,table,use):
     # One actual drag operation owns exactly one depart/install/entry. Its
     # pre-entry incoming private operands already exist in the actual before
     # state; only public handler results are exposed.
-    c=depart(c,before,after,side,table,use)
+    # depart reads the departing mon as the active, as on a switch (its depart runs before the active changes): a dragged
+    # Natural Cure holder's cure (-curestatus|X|...|[from] ability: Natural Cure, printed before the drag line) is
+    # observed on its own slot, not on the incoming mon that `after` already holds as active.
+    c=depart(c,before,after._replace(active=before.active),side,table,use)
     # The dragged-out mon's slot drops its stages, as withdraw does for a switch (entry.depart zeroes the engine's), so
     # no stale stages sit on a bench slot: device_public_world_state.py:388 copies every public slot's stages into a
     # materialized foe, bench included.
@@ -979,6 +1073,11 @@ def public_move_state(c,before,after,side,move,use):
         for name,field in (('confusion','confusion_counter'),('encore','encore_counter'),('substitute','substitute_hp'),('solarbeam','charge_move')):
             old=_get(before,field,target)>0;new=_get(after,field,target)>0
             c=volatile(c,after,target,name,new,use&(old!=new))
+            if name=='substitute' and law3_enabled(c):
+                # Set-posterior law 3: the side's own Substitute starts fresh (set_posterior's fresh_sub, D7's interval fit).
+                from . import engine_device_law
+                c=c._replace(trackers=engine_device_law.substitute(c.trackers,target,_mask(use,len(c.trackers.error))&~old&new,
+                    j.zeros(len(c.trackers.error),bool)))
         old=(_get(before,'volatile',target)&j.uint32(4))!=0;new=(_get(after,'volatile',target)&j.uint32(4))!=0
         c=volatile(c,after,target,'leechseed',new,use&(old!=new))
         # Fidelity M1: -mustrecharge (mustrecharge onStart) is B2's RECHARGE: set when the counter starts (0 -> 2).
@@ -1087,6 +1186,13 @@ def before_move(c,state,side,result,use,*,loafing=False,sleep_usable=False):
     c=feature(c,side,p,'sleep_cant_pending',j.ones_like(p),asleep)
     c=feature(c,side,p,'sleep_usable_pending',j.asarray(sleep_usable,j.int32),asleep)
     c=opportunity(c,side,use&~result.can_act&~result.confusion_self_hit)
+    # B2's STALL_BREAK on a |cant| line (public_active): a turn the active could not act ends its stall chain, as the
+    # Python writer's counter does (Showdown's stall volatile lapses without a stalling move).
+    c=feature(c,side,p,'stall_counter',j.zeros_like(p),use&~result.can_act&~result.confusion_self_hit)
+    # B2's EXPIRE_ACTION on the cant line or confusion self-hit (public_active): an aborted action ends a two-turn charge
+    # (gen3 twoturnmove.onMoveAborted removes the volatile with no -end line), e.g. a full paralysis on Solar Beam's
+    # release turn; the engine's charge has ended, but public_move_state never sees an aborted action.
+    c=volatile(c,state,side,'solarbeam',j.zeros_like(use),use&~result.can_act)
     # Fidelity patch B (design 2.5): the snap-out (confusion's time reaches 0 at BeforeMove) prints
     # -end|X|confusion; public_move_state cannot see it, its before being the post-BeforeMove state.
     # A result without the field (an authored fixture) carries no confusion transition.

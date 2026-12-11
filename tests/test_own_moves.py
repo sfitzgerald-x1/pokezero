@@ -2,11 +2,15 @@
 
 Pure Python. Owner p1 with an authored team; each case is an owning-wire history ending at the current request. Where
 gpu_engine.phase_d_constructor_rules.own_pp_carry (the constructor's world PP) succeeds, own_move_states' PP must equal
-it for every non-transformed member (the per-mon port's contract)."""
+it for every non-transformed member (the per-mon port's contract).
+
+The foe Absol's every Gen 3 Random Battle set has Pressure (own_moves.PRESSURE_SPECIES), so its unannounced Pressure is
+public through the species from its switch-in: a foe-targeted move costs 2 there."""
 import json
+import os
 import unittest
 
-from pokezero.own_moves import move_key, move_label, own_move_states
+from pokezero.own_moves import PRESSURE_SPECIES, OwnMoveHistory, move_key, move_label, own_move_states
 
 MAX = {'bodyslam': 24, 'rest': 16, 'sleeptalk': 16, 'curse': 16, 'thunderbolt': 24, 'hiddenpower': 24, 'explosion': 8,
        'hypnosis': 32, 'return': 32, 'toxic': 16, 'transform': 16, 'surf': 24, 'icebeam': 16, 'protect': 16,
@@ -74,6 +78,25 @@ class OwnMoveStateTests(unittest.TestCase):
             by_key = dict(zip([move_key(m) for m in s.moves], s.pp))
             self.assertEqual([by_key[move_key(m)] for m in row['moves']] + [0] * (4 - len(row['moves'])), pp, name)
 
+    def test_incremental_prefixes_rewinds_and_invalid_suffix(self):
+        history = OwnMoveHistory()
+        opening = request('Snorlax')
+        switch = request('Gengar', rqid=2)
+        prefix = START + (line(opening),)
+        charges = ('|-ability|p2a: Absol|Pressure', '|move|p1a: Snorlax|Body Slam|p2a: Absol',
+                   '|switch|p1a: Gengar|Gengar, L80|300/300')
+        branch = prefix + charges + (line(switch),)
+        no_charge = prefix + charges[-1:] + (line(switch),)
+        for lines, pkt in ((prefix, opening), (branch, switch), (branch, switch), (no_charge, switch), (prefix, opening)):
+            self.assertEqual(history.states(lines, pkt, maximum_pp=MAX.get),
+                             own_move_states(lines, pkt, maximum_pp=MAX.get))
+        with self.assertRaises(ValueError):
+            history.states(prefix + charges + ('|request|{',), switch, maximum_pp=MAX.get)
+        self.assertEqual(history.states(branch, switch, maximum_pp=MAX.get),
+                         own_move_states(branch, switch, maximum_pp=MAX.get))
+        known = {row.ident: row for row in history.states(branch, switch, maximum_pp=MAX.get)}
+        self.assertEqual(known['snorlax'].pp[0], 22)
+
     def test_never_sent_out_is_full_and_labels_canonical(self):
         r1 = request('Snorlax', rqid=1)
         got = states(START, r1)
@@ -110,7 +133,8 @@ class OwnMoveStateTests(unittest.TestCase):
         lines += (line(r2), '|move|p1a: Gengar|Hidden Power|p2a: Absol', '|turn|3', '|drag|p1a: Starmie|Starmie, L80|300/300')
         r3 = request('Starmie', rqid=3)
         got = states(lines, r3)
-        self.assertEqual(dict(zip(got['gengar'].moves, got['gengar'].pp))['hiddenpowerfire'], 23)
+        # Hidden Power at Absol (Pressure through the species) costs 2 on the generic key.
+        self.assertEqual(dict(zip(got['gengar'].moves, got['gengar'].pp))['hiddenpowerfire'], 22)
         self.assert_matches_carry(lines, r3)
 
     def test_spite_and_leppa_make_that_mons_pp_unknown_only(self):
@@ -136,12 +160,12 @@ class OwnMoveStateTests(unittest.TestCase):
         r3 = request('Ditto', {m: 5 for m in copied}, rqid=3, active_moves=copied)
         got = states(lines, r3)
         self.assertEqual(got['ditto'].moves, ('transform',))
-        self.assertEqual(got['ditto'].pp, (15,))
+        self.assertEqual(got['ditto'].pp, (14,))   # Transform at Absol: Pressure through the species, cost 2
         # After switch-out the base ledger is restored (own_pp_carry agrees for every member then).
         lines += (line(r3), '|switch|p1a: Snorlax|Snorlax, L80|400/400', '|turn|4')
         r4 = request('Snorlax', rqid=4)
         got = states(lines, r4)
-        self.assertEqual((got['ditto'].moves, got['ditto'].pp), (('transform',), (15,)))
+        self.assertEqual((got['ditto'].moves, got['ditto'].pp), (('transform',), (14,)))
         self.assert_matches_carry(lines, r4)
 
     def test_transformed_without_history_is_unknown(self):
@@ -164,14 +188,54 @@ class OwnMoveStateTests(unittest.TestCase):
         lines += (line(forced), '|switch|p1a: Starmie|Starmie, L80|300/300', '|turn|3')
         r4 = request('Starmie', rqid=4, fainted=('Gengar',))
         got = states(lines, r4)
-        self.assertEqual(dict(zip(got['gengar'].moves, got['gengar'].pp))['thunderbolt'], 23)
+        self.assertEqual(dict(zip(got['gengar'].moves, got['gengar'].pp))['thunderbolt'], 22)   # at Absol: cost 2
         self.assert_matches_carry(lines, r4)
+
+    def test_unannounced_pressure_through_the_species(self):
+        # The live-law gate's case (2026-12-06, coupled game 900006): our Explosion into a foe whose every set has
+        # Pressure, which Gen 3 never announces, then the user faints; Showdown charged 2 (8 -> 6) and no later request
+        # shows that mon active. A foe that may lack Pressure (Aerodactyl: Pressure or Rock Head) costs 1 until announced.
+        for foe, expected in (('Mewtwo', 6), ('Deoxys-Attack', 6), ('Aerodactyl', 7), ('Snorlax', 7)):
+            with self.subTest(foe=foe):
+                r1 = request('Snorlax', rqid=1)
+                lines = START + (line(r1), '|switch|p1a: Gengar|Gengar, L80|300/300', '|turn|2')
+                r2 = request('Gengar', rqid=2)
+                lines += (line(r2), f'|switch|p2a: {foe}|{foe}, L70|100/100', '|move|p1a: Gengar|Explosion|p2a: ' + foe,
+                          '|-damage|p2a: ' + foe + '|0 fnt', '|faint|p1a: Gengar', '|faint|p2a: ' + foe)
+                forced = request(None, rqid=3, force=True, fainted=('Gengar',))
+                lines += (line(forced), '|switch|p1a: Starmie|Starmie, L80|300/300', '|turn|3')
+                r4 = request('Starmie', rqid=4, fainted=('Gengar',))
+                got = states(lines, r4)
+                self.assertEqual(dict(zip(got['gengar'].moves, got['gengar'].pp))['explosion'], expected)
+                self.assert_matches_carry(lines, r4)
+        # An announced Pressure (Aerodactyl's) costs 2 from the announcement.
+        r1 = request('Snorlax', rqid=1)
+        lines = START + (line(r1), '|switch|p1a: Gengar|Gengar, L80|300/300', '|turn|2')
+        r2 = request('Gengar', rqid=2)
+        lines += (line(r2), '|switch|p2a: Aerodactyl|Aerodactyl, L70|100/100', '|-ability|p2a: Aerodactyl|Pressure',
+                  '|move|p1a: Gengar|Explosion|p2a: Aerodactyl', '|faint|p1a: Gengar')
+        forced = request(None, rqid=3, force=True, fainted=('Gengar',))
+        lines += (line(forced), '|switch|p1a: Starmie|Starmie, L80|300/300', '|turn|3')
+        got = states(lines, request('Starmie', rqid=4, fainted=('Gengar',)))
+        self.assertEqual(dict(zip(got['gengar'].moves, got['gengar'].pp))['explosion'], 6)
 
     def test_incomplete_history_refuses_every_member(self):
         r = request('Snorlax', rqid=1)
         got = own_move_states((line(r),), r, maximum_pp=maximum)
         self.assertTrue(all(s.pp is None and s.reason == 'OWN_PP_COMPLETE_UNIQUE_START_HISTORY_REQUIRED' for s in got))
         self.assertEqual(got[0].moves, ('bodyslam', 'rest', 'sleeptalk', 'curse'))
+
+
+class PressureSpeciesSourceTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get('SHOWDOWN_ROOT'), 'needs the pinned Showdown source')
+    def test_pressure_species_are_the_sources_always_pressure_species(self):
+        from pokezero.dex import normalize_id
+        from pokezero.randbat import load_gen3_randbat_source_cached
+        source = load_gen3_randbat_source_cached(os.environ['SHOWDOWN_ROOT'])
+        always = {key for key, universe in source.universes.items()
+                  if universe.variants and all(normalize_id(v.ability or '') == 'pressure' for v in universe.variants)}
+        self.assertEqual(source.metadata.source_hash, 'f5a5265143d423af')
+        self.assertEqual(always, set(PRESSURE_SPECIES))
 
 
 if __name__ == '__main__':

@@ -16,6 +16,7 @@ from .v5_device_rollout import CAPPED, COMPLETE, REFUSED, RUNNING
 class Batch(NamedTuple):
     state: object
     public: object
+    opponent_public: object
     requests: jax.Array
     status: jax.Array
 
@@ -39,18 +40,26 @@ def _choose(output, observation):
     return action, valid
 
 
-def make_batch(engine_tables, candidate_tables, model_config, opponent, *, max_requests):
+def make_batch(engine_tables, candidate_tables, model_config, opponent, *, max_requests, opponent_tables=None):
     """Compile an evaluation-only batch with one candidate and one opponent per lane.
 
     `opponent` selects a legal engine dispatch action and reports whether its
     requested input was usable. Its parameters are passed dynamically so the
-    same executable can serve multiple milestone checkpoints.
+    same executable can serve multiple milestone checkpoints. Pass its encoder
+    tables for a separately encoded opponent. State-only opponents and policies
+    sharing the candidate encoder need only the candidate fold.
     """
+    separate_fold = opponent_tables is not None and opponent_tables.belief is not candidate_tables.belief
+
     def evaluate(raw, seats, seeds, enabled, candidate_params, opponent_params):
         state, public = transition.initialize_with_public(
             raw, engine_tables, belief_tables=candidate_tables.belief)
+        opponent_public = None
+        if separate_fold:
+            _, opponent_public = transition.initialize_with_public(
+                raw, engine_tables, belief_tables=opponent_tables.belief)
         rows = jnp.arange(len(seats))
-        start = Batch(state, public, jnp.zeros_like(seats), jnp.where(enabled, RUNNING, REFUSED))
+        start = Batch(state, public, opponent_public, jnp.zeros_like(seats), jnp.where(enabled, RUNNING, REFUSED))
 
         def tick(batch):
             live = batch.status == RUNNING
@@ -63,15 +72,22 @@ def make_batch(engine_tables, candidate_tables, model_config, opponent, *, max_r
             own_action, own_valid = _choose(output, own)
             own_dispatch = encoder.map_actions(own, state, seats, own_action)
             foe = 1 - seats
-            foe_dispatch, foe_valid = opponent(opponent_params, state, batch.public, foe, legal,
+            foe_public = batch.opponent_public if separate_fold else batch.public
+            foe_dispatch, foe_valid = opponent(opponent_params, state, foe_public, foe, legal,
                                                seeds, batch.requests)
             actions = jnp.zeros_like(legal[..., 0], dtype=jnp.int32)
             actions = actions.at[rows, seats].set(own_dispatch).at[rows, foe].set(foe_dispatch)
             invalid = ((requested[rows, seats] & ~own_valid)
                        | (requested[rows, foe] & ~foe_valid))
-            stepped = transition.step_with_public(
-                state._replace(done=state.done | invalid), actions, engine_tables, batch.public,
-                belief_tables=candidate_tables.belief)
+            before = state._replace(done=state.done | invalid)
+            chance = transition.sample_chance_inputs(before)
+            stepped = transition.step_with_public(before, actions, engine_tables, batch.public,
+                                                  belief_tables=candidate_tables.belief, chance_inputs=chance)
+            next_opponent = None
+            if separate_fold:
+                next_opponent = transition.step_with_public(
+                    before, actions, engine_tables, foe_public, belief_tables=opponent_tables.belief,
+                    chance_inputs=chance).trackers
             after = stepped.step.state
             requests = batch.requests + live.astype(jnp.int32)
             refused, complete, capped = disposition(live=live,
@@ -79,7 +95,7 @@ def make_batch(engine_tables, candidate_tables, model_config, opponent, *, max_r
                 requests=requests, cap=max_requests)
             status = jnp.where(refused, REFUSED, jnp.where(complete, COMPLETE,
                                jnp.where(capped, CAPPED, batch.status)))
-            return Batch(after, stepped.trackers, requests, status)
+            return Batch(after, stepped.trackers, next_opponent, requests, status)
 
         end = jax.lax.while_loop(lambda batch: jnp.any(batch.status == RUNNING), tick, start)
         return end.status, end.state.winner, end.requests

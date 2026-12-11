@@ -159,8 +159,7 @@ def observation_to_dict(observation):
     value = {name:getattr(observation,name) for name in ('categorical_ids','numeric_features','token_type_ids',
         'attention_mask','legal_action_mask','category_vocabulary_sha256','view','schema_version')}
     value.update(address=asdict(observation.address), label_vocabulary=asdict(observation.label_vocabulary),
-        posteriors=[{key:getattr(p,key) for key in ('species','effective_mask','prior_weights','reason','pin_conflict')}
-            for p in observation.posteriors])
+        posteriors=[c.posterior_to_dict(p) for p in observation.posteriors])
     return value
 
 

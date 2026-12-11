@@ -552,7 +552,7 @@ def _factory(protocol,request,*,compute_dtype='bfloat16',cpu_only=False,allow_ma
     from .category_vocab import CategoryVocabulary
     from .live_protocol_actor import ActorContract,_vocab_sha
     from gpu_engine import v4_encoder,public_belief
-    from gpu_engine.v5_live_protocol import load_factory
+    from gpu_engine.v5_live_protocol import archive_law,load_factory
     script=Path(__file__).resolve().parents[2]/'gpu_engine'/'gender_policy.cjs'
     code="const p=require(process.argv[1]); console.log(JSON.stringify(p.compiledTree(process.argv[2])));"
     compiled=json.loads(subprocess.check_output([runtime['showdown']['node']['path'],'-e',code,str(script),
@@ -564,7 +564,10 @@ def _factory(protocol,request,*,compute_dtype='bfloat16',cpu_only=False,allow_ma
     source=load_gen3_randbat_source_cached(runtime['showdown']['root'])
     if source.metadata.source_hash!=original.belief_set_source_hash:raise ValueError('original public source differs')
     # V2 self_moves: load_factory takes the archive's declaration (take_declaration), so an on archive is evaluated on.
-    contract=replace(original,checkpoint_sha256=request.snapshot.checkpoint_sha256,model_config_sha256=request.snapshot.model_sha256)
+    # The set-posterior law: the catalog is compiled with the law the archive declares, and load_factory refuses any
+    # (version, law hash) that differs from that catalog's, so a law archive is never served on legacy inputs.
+    contract=replace(original,checkpoint_sha256=request.snapshot.checkpoint_sha256,model_config_sha256=request.snapshot.model_sha256,
+        set_posterior_law=archive_law(request.archive_path))
     catalog=v4_encoder.compile_encoder(public_belief.compile_source(source),load_showdown_dex_cached(runtime['showdown']['root']),v,
         checkpoint_sha256=contract.checkpoint_sha256,feature_masks=contract.encoder_masks())
     factory=load_factory(request.archive_path,catalog=catalog,contract=contract,

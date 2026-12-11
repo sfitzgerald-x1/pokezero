@@ -18,7 +18,7 @@ class ComponentTests(unittest.TestCase):
         return dict(schema=smoke.SCHEMA,fixture_kind='NON_GAME',games=0,updates_per_arm=2,rows_per_arm=2,
             unit_schedule_coordinates=dict(start_game=0,end_game=1,total_games=2000000),
             arms=[dict(arm=a,replicate=r)for a,r in smoke.ROLES],
-            remote_new_root='/shared/fixture/pokezero-v5-cuda-training-component-UNIT')
+            remote_new_root='/fixture/shared/pokezero-v5-cuda-training-component-UNIT')
 
     def batch(self,arm):
         row=fixtures.row()
@@ -37,12 +37,23 @@ class ComponentTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'before input access'):smoke.main()
 
     def test_exact_non_game_denominator_and_exclusive_output(self):
-        smoke.validate_plan(self.plan())
-        for update in (dict(games=1),dict(fixture_kind='GAME'),dict(rows_per_arm=512),
-                dict(updates_per_arm=3),dict(arms=list(reversed(self.plan()['arms']))),
-                dict(unit_schedule_coordinates=dict(start_game=0,end_game=2000000,total_games=2000000)),
-                dict(remote_new_root='/shared/fixture/model0')):
-            with self.subTest(update=update),self.assertRaises(ValueError):smoke.validate_plan(dict(self.plan(),**update))
+        with patch.dict('os.environ',{'POKEZERO_SHARED_OUT':'/fixture/shared/'}):
+            smoke.validate_plan(self.plan())
+            for update in (dict(games=1),dict(fixture_kind='GAME'),dict(rows_per_arm=512),
+                    dict(updates_per_arm=3),dict(arms=list(reversed(self.plan()['arms']))),
+                    dict(unit_schedule_coordinates=dict(start_game=0,end_game=2000000,total_games=2000000)),
+                    dict(remote_new_root='/fixture/shared/model0'),
+                    dict(remote_new_root='/fixture/other/pokezero-v5-cuda-training-component-UNIT'),
+                    dict(remote_new_root='/fixture/shared/nested/pokezero-v5-cuda-training-component-UNIT')):
+                with self.subTest(update=update),self.assertRaises(ValueError):smoke.validate_plan(dict(self.plan(),**update))
+
+    def test_component_root_requires_the_configured_shared_output(self):
+        with patch.dict('os.environ',{'POKEZERO_SHARED_OUT':''}):
+            with self.assertRaisesRegex(ValueError,'remote component root'):smoke.validate_plan(self.plan())
+        with patch.dict('os.environ',{'POKEZERO_SHARED_OUT':'/fixture/other'}):
+            with self.assertRaisesRegex(ValueError,'remote component root'):smoke.validate_plan(self.plan())
+        with patch.dict('os.environ',{'POKEZERO_SHARED_OUT':'/'}):
+            with self.assertRaisesRegex(RuntimeError,'POKEZERO_SHARED_OUT'):smoke.validate_plan(self.plan())
 
     def test_original_fixture_arrays_preserved_no_observed_or_terminal_truth(self):
         for arm in ('A','B','D'):

@@ -1,0 +1,92 @@
+{
+ "extra": {
+  "ko": false
+ },
+ "format_id": "gen3randombattle",
+ "generator": "scripts/set_posterior_law_battle.cjs",
+ "lines": [
+  "|t:|1796298364",
+  "|gametype|singles",
+  "|player|p1|p1||",
+  "|player|p2|p2||",
+  "|gen|3",
+  "|tier|[Gen 3] Custom Game",
+  "|rule|HP Percentage Mod: HP is shown in percentages",
+  "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+  "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
+  "|",
+  "|t:|1796298364",
+  "|teamsize|p1|1",
+  "|teamsize|p2|1",
+  "|start",
+  "|switch|p1a: Rattata|Rattata, L5, M|20/20",
+  "|switch|p2a: Alakazam|Alakazam, L76, F|100/100",
+  "|turn|1",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Tackle\",\"id\":\"tackle\",\"pp\":56,\"maxpp\":56,\"target\":\"normal\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Rattata\",\"details\":\"Rattata, L5, M\",\"condition\":\"20/20\",\"active\":true,\"stats\":{\"atk\":13,\"def\":11,\"spa\":10,\"spd\":11,\"spe\":14},\"moves\":[\"tackle\"],\"baseAbility\":\"runaway\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}",
+  "|",
+  "|t:|1796298364",
+  "|move|p2a: Alakazam|Calm Mind|p2a: Alakazam",
+  "|-boost|p2a: Alakazam|spa|1",
+  "|-boost|p2a: Alakazam|spd|1",
+  "|move|p1a: Rattata|Tackle|p2a: Alakazam",
+  "|-damage|p2a: Alakazam|99/100",
+  "|",
+  "|-heal|p2a: Alakazam|100/100|[from] item: Leftovers",
+  "|upkeep",
+  "|turn|2",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Tackle\",\"id\":\"tackle\",\"pp\":55,\"maxpp\":56,\"target\":\"normal\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Rattata\",\"details\":\"Rattata, L5, M\",\"condition\":\"20/20\",\"active\":true,\"stats\":{\"atk\":13,\"def\":11,\"spa\":10,\"spd\":11,\"spe\":14},\"moves\":[\"tackle\"],\"baseAbility\":\"runaway\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}"
+ ],
+ "lines_sha256": "cb8bd79b1ba5dbf18572201f892dbcd31705077bca679895f2f5a6b4b9f4ac0e",
+ "name": "d8_99",
+ "note": "",
+ "owner": "p1",
+ "recipe": {
+  "format": "gen3customgame@@@sleepclausemod",
+  "owner": "p1",
+  "seed": [
+   1,
+   2,
+   3,
+   1
+  ],
+  "teams": [
+   [
+    {
+     "ability": "Run Away",
+     "item": "",
+     "level": 5,
+     "moves": [
+      "tackle"
+     ],
+     "species": "Rattata"
+    }
+   ],
+   [
+    {
+     "ability": "Synchronize",
+     "item": "Leftovers",
+     "level": 76,
+     "moves": [
+      "calmmind",
+      "encore",
+      "firepunch",
+      "psychic"
+     ],
+     "species": "Alakazam"
+    }
+   ]
+  ],
+  "turns": [
+   [
+    "move tackle",
+    "move calmmind"
+   ]
+  ]
+ },
+ "schema": "pokezero.set_posterior_law.gate_r_battle.v1",
+ "source_hash": "f5a5265143d423af",
+ "truth": {
+  "key": "alakazam",
+  "variant": "alakazam-1-variant-1"
+ }
+}

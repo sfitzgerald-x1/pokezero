@@ -58,7 +58,7 @@ def components():
 
 
 @unittest.skipUnless(importlib.util.find_spec('jax'), 'requires JAX')
-class FidelityA1Tests(unittest.TestCase):
+class FidelityA1Fixture:
     @classmethod
     def setUpClass(cls):
         import jax
@@ -113,6 +113,8 @@ class FidelityA1Tests(unittest.TestCase):
     def boosts(self, s, side):
         return np.asarray(s.boosts)[:, side, 0].tolist()
 
+
+class FidelityA1Tests(FidelityA1Fixture, unittest.TestCase):
     # -- tables -----------------------------------------------------------------------------
     def test_tables(self):
         e = self.table.effects
@@ -302,32 +304,6 @@ class FidelityA1Tests(unittest.TestCase):
         self.assertEqual(np.asarray(out.pp)[:5, 0, 0, 0].tolist(), [9] * 5)
 
     # -- device: B2 attributes an ability from a -fail/-immune [from] ability line ------------
-    def test_device_reveals_follow_showdown_ability_lines(self):
-        """Charm blocked by Clear Body or Hyper Cutter prints -fail [from] ability; at -6 the capped drop
-        is zero and nothing prints (White Smoke row). A sleep move into Insomnia prints -immune [from]
-        ability (before Sleep Clause's message: the ability handler sorts first by Speed), and Rest by a
-        Vital Spirit holder -fail [from] ability. A landed Charm or an ordinary Rest reveals nothing."""
-        charm = self.uses(CHARM)
-        s = self.build([
-            self.merge(charm, {'ability': [((1, 0), CLEARBODY)]}),
-            self.merge(charm, {'ability': [((1, 0), HYPERCUTTER)]}),
-            self.merge(charm, {'ability': [((1, 0), WHITESMOKE)], 'boosts': [((1, 0, 0), -6)]}),
-            self.merge(charm, {'ability': [((1, 0), INSOMNIA)]}),
-            self.merge(self.uses(SPORE), {'ability': [((1, 0), INSOMNIA)], 'status': [((1, 3), SLP)]}),
-            self.merge(self.uses(SPLASH, REST), {'ability': [((1, 0), VITALSPIRIT)], 'hp': [((1, 0), 150)]}),
-            self.merge(self.uses(SPLASH, REST), {'hp': [((1, 0), 150)]}),
-        ])
-        init = self.t.initialize_with_public(s, self.table)
-        actions = self.j.zeros((B, 2), self.j.int32)
-        out = self.jax.jit(lambda st, a, tk, c: self.t.step_with_public(st, a, self.table, tk, chance_inputs=c))(
-            init.state, actions, init.trackers, self.chance())
-        shown = np.asarray(out.trackers.shown_ability)[:, 1, 0]
-        self.assertEqual((shown != 0).tolist(), [True, True, False, False, True, True, False, False])
-        self.assertEqual(shown[[0, 1, 4, 5]].tolist(), [CLEARBODY, HYPERCUTTER, INSOMNIA, VITALSPIRIT])
-        state = out.step.state
-        self.assertEqual(np.asarray(state.boosts)[:4, 1, 0, 0].tolist(), [0, 0, -6, -2])
-        self.assertEqual(np.asarray(state.status)[[4, 5, 6], 1, 0].tolist(), [NONE, NONE, SLP])
-
     # -- design 13: the own Substitute at a faint ---------------------------------------------
     def test_a_fainted_holder_loses_its_substitute(self):
         no_pp = {'pp': [((0, 0, k), 0) for k in range(4)]}

@@ -8,7 +8,8 @@ the moves whose missing effect carries over into the price (the lead's decision)
   (below); `guarded` keeps the tier and every condition.
 TIER_B (irontail, signalbeam, steelwing, meteormash: chance secondaries) is never guarded, only reported (tier_b_legal).
 RETIRED (tier 'R') holds the moves the guard no longer trips on because the engine now models their effect, each with the
-integration merge from which it does (a screen declares an engine at or after it): destinybond (A2, 286a5ffe: the DESTINY_BOND
+main merge from which it does (a screen declares an engine at or after it). The changes below landed together in
+#2042 (891eb158); the per-effect integration merges document the original implementations: destinybond (A2, 286a5ffe: the DESTINY_BOND
 volatile, Showdown-probed), hyperbeam (M1, 8b212312: the recharge turn; since #1949 the world constructor writes an opponent's
 recharge counter instead of refusing the root, and the live actor's own-recharge guard, RECHARGE_MOVES, is separate and
 unchanged); curse, aromatherapy, refresh, lovelykiss (A1, 4ee5d3ee: Curse's
@@ -94,15 +95,16 @@ GUARDED = {
 }
 TIER_B = {'irontail': 'target_stat_change', 'signalbeam': 'volatile', 'steelwing': 'self_boost', 'meteormash': 'self_boost'}
 # move id -> (effect class, the integration merge from which the engine models it): watched and recorded, never guarded.
-RETIRED = {'destinybond': ('volatile', '286a5ffe'), 'hyperbeam': ('multi_turn', '8b212312'),
-           'curse': ('self_boost', '4ee5d3ee'), 'aromatherapy': ('status', '4ee5d3ee'), 'refresh': ('status', '4ee5d3ee'),
-           'lovelykiss': ('status', '4ee5d3ee'), 'gigadrain': ('other', '286a5ffe'), 'mirrorcoat': ('retaliation', '286a5ffe'),
-           'counter': ('retaliation', '0d661773'), 'charm': ('target_stat_change', '4ee5d3ee'), 'spore': ('status', '4ee5d3ee'),
-           'sleeppowder': ('status', '4ee5d3ee'), 'hypnosis': ('status', '4ee5d3ee'), 'bonemerang': ('other', '0d661773'),
-           'trick': ('item_removal', '3f48093b'), 'knockoff': ('item_removal', '3f48093b'),
-           'wrap': ('volatile', 'f3e71663'), 'yawn': ('volatile', 'f3e71663'), 'perishsong': ('volatile', 'f3e71663'),
-           'superpower': ('self_stat_drop', '8823d7c5'), 'psychoboost': ('self_stat_drop', '8823d7c5'),
-           'sacredfire': ('status', '8823d7c5'), 'facade': ('other', '8823d7c5')}
+_INTEGRATION_LANDING = '891eb158002d0ab027a880ca4b5d77a83537a675'  # GitHub PR #2042
+RETIRED = {'destinybond': ('volatile', _INTEGRATION_LANDING), 'hyperbeam': ('multi_turn', _INTEGRATION_LANDING),
+           'curse': ('self_boost', _INTEGRATION_LANDING), 'aromatherapy': ('status', _INTEGRATION_LANDING), 'refresh': ('status', _INTEGRATION_LANDING),
+           'lovelykiss': ('status', _INTEGRATION_LANDING), 'gigadrain': ('other', _INTEGRATION_LANDING), 'mirrorcoat': ('retaliation', _INTEGRATION_LANDING),
+           'counter': ('retaliation', _INTEGRATION_LANDING), 'charm': ('target_stat_change', _INTEGRATION_LANDING), 'spore': ('status', _INTEGRATION_LANDING),
+           'sleeppowder': ('status', _INTEGRATION_LANDING), 'hypnosis': ('status', _INTEGRATION_LANDING), 'bonemerang': ('other', _INTEGRATION_LANDING),
+           'trick': ('item_removal', _INTEGRATION_LANDING), 'knockoff': ('item_removal', _INTEGRATION_LANDING),
+           'wrap': ('volatile', _INTEGRATION_LANDING), 'yawn': ('volatile', _INTEGRATION_LANDING), 'perishsong': ('volatile', _INTEGRATION_LANDING),
+           'superpower': ('self_stat_drop', _INTEGRATION_LANDING), 'psychoboost': ('self_stat_drop', _INTEGRATION_LANDING),
+           'sacredfire': ('status', _INTEGRATION_LANDING), 'facade': ('other', _INTEGRATION_LANDING)}
 WATCHED = frozenset(GUARDED) | frozenset(TIER_B) | frozenset(RETIRED)
 # The guarded tiers in force while records carried no per-entry `guarded` (before 49530d2a; GUARDED unchanged from 2c5c7b80 until
 # RETIRED): reach's bounds for those records use these, so a later guard set does not move them.

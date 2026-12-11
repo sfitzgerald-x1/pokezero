@@ -12,6 +12,7 @@ import json
 import math
 from numbers import Real
 import re
+import struct
 from types import MappingProxyType
 from typing import Mapping
 
@@ -27,6 +28,7 @@ OPPONENT_OFFSET, BELIEF_OFFSET, BELIEF_TYPE, MAX_VARIANTS = 7, 23, 7, 64
 V4_SPEC = ObservationSpec(categorical_feature_count=41, numeric_feature_count=132,
     transition_token_count=0, schema_version=OBSERVATION_SCHEMA_VERSION_V4)
 BELIEF_REASONS = ('RESOLVED', 'UNKNOWN_SPECIES', 'INCONSISTENT_REVEALS', 'NO_SOURCE')
+LAW_VERSIONS = (2, 3)   # set_posterior_law (posterior_law_flag.VERSIONS); absent = today's lanes
 PINNED_SOURCE_CENSUS = MappingProxyType(dict(source_hash='f5a5265143d423af', species=220,
     variant_rows=1682, maximum=44, maximum_species=('swalot',), species_over64=0))
 DECISIONS = (
@@ -69,6 +71,14 @@ def _real(value, *, low=0.0, high=1.0):
 
 def _list(value):
     return value.tolist() if hasattr(value, 'tolist') else value
+
+
+def _float32(value):
+    """A law lane: a finite value in [0, 1] that float32 represents exactly (the stored device lane)."""
+    result = _real(value)
+    if struct.unpack('<f', struct.pack('<f', result))[0] != result:
+        raise ValueError('law lanes are stored float32 values')
+    return result
 
 
 @dataclass(frozen=True)
@@ -167,15 +177,27 @@ class PublicPosterior:
     prior_weights: tuple[float, ...]
     reason: str = 'RESOLVED'
     pin_conflict: bool = False
+    # The shared set-posterior law (set_posterior_law 2 or 3; None = today's prior-proportional lanes, bitwise). Under
+    # the law the row stores its lanes as computed: `weights` are lanes 0-63 (the law's float32 weights, nonzero exactly
+    # on effective_mask, the law's support), prior_weights are lanes 64-127 (the frozen K1 P1 float32 lanes, 0 for a
+    # never-generated variant) and pin_conflict is the law's sticky conflict bit.
+    law: int | None = None
+    weights: tuple[float, ...] = ()
 
     def __post_init__(self):
         object.__setattr__(self, 'prior_weights', tuple(self.prior_weights))
+        object.__setattr__(self, 'weights', tuple(self.weights))
         if (type(self.vocabulary) is not LabelVocabulary or self.reason not in BELIEF_REASONS
                 or type(self.pin_conflict) is not bool or type(self.effective_mask) is not int
                 or not 0 <= self.effective_mask < 1 << MAX_VARIANTS):
             raise ValueError('original public posterior fields required')
+        if self.law is not None and (type(self.law) is not int or self.law not in LAW_VERSIONS):
+            raise ValueError('set_posterior_law must be absent or a declared version')
+        if self.law is None and self.weights:
+            raise ValueError('stored lane weights belong to a set_posterior_law posterior only')
         if self.species is None or self.reason == 'NO_SOURCE':
-            if self.reason not in ('UNKNOWN_SPECIES', 'NO_SOURCE') or self.effective_mask or self.prior_weights:
+            if (self.reason not in ('UNKNOWN_SPECIES', 'NO_SOURCE') or self.effective_mask or self.prior_weights
+                    or self.weights):
                 raise ValueError('unknown/unavailable public species carries zero source mass')
             if self.species is not None:
                 self.vocabulary.variant_count(self.species)
@@ -184,12 +206,31 @@ class PublicPosterior:
         if (self.reason == 'UNKNOWN_SPECIES' or len(self.prior_weights) != count
                 or not 0 < self.effective_mask < 1 << count):
             raise ValueError('posterior mask and prior axis must match the bound public species')
+        if self.law is not None:
+            self._check_law(count)
+            return
         weights = tuple(_real(value) for value in self.prior_weights)
         if sum(weights) <= 0 or sum(value for i, value in enumerate(weights) if self.effective_mask >> i & 1) <= 0:
             raise ValueError('public prior and effective posterior need positive mass')
         object.__setattr__(self, 'prior_weights', weights)
 
+    def _check_law(self, count):
+        prior = tuple(_float32(value) for value in self.prior_weights)
+        weights = tuple(_float32(value) for value in self.weights)
+        if len(weights) != count or sum(prior) <= 0:
+            raise ValueError('law lanes must match the bound public species')
+        if any((value > 0) != bool(self.effective_mask >> i & 1) for i, value in enumerate(weights)):
+            raise ValueError('law weights are nonzero exactly on the support')
+        if abs(math.fsum(weights) - 1.0) > 1e-5:
+            raise ValueError('law weights must sum to one')
+        if self.reason == 'RESOLVED' and any(self.effective_mask >> i & 1 and not value > 0 for i, value in enumerate(prior)):
+            raise ValueError('a resolved law support lies within the valid (P1 > 0) variants')
+        object.__setattr__(self, 'prior_weights', prior)
+        object.__setattr__(self, 'weights', weights)
+
     def numeric_row(self):
+        if self.law is not None:
+            return self._law_row()
         if not self.prior_weights:
             prior = posterior = (0.0,) * MAX_VARIANTS
         else:
@@ -203,6 +244,27 @@ class PublicPosterior:
         return posterior + prior + (len(self.prior_weights) / MAX_VARIANTS,
             self.effective_mask.bit_count() / MAX_VARIANTS,
             BELIEF_REASONS.index(self.reason) / 3, float(self.pin_conflict))
+
+    def _law_row(self):
+        """K1 lanes as stored: weights, P1, |valid|/64, |support|/64, reason/3, conflict (no float64 renormalisation)."""
+        pad = lambda lanes:tuple(lanes) + (0.0,) * (MAX_VARIANTS - len(lanes))
+        valid = sum(1 for value in self.prior_weights if value > 0)
+        return pad(self.weights) + pad(self.prior_weights) + (valid / MAX_VARIANTS,
+            self.effective_mask.bit_count() / MAX_VARIANTS, BELIEF_REASONS.index(self.reason) / 3, float(self.pin_conflict))
+
+
+POSTERIOR_FIELDS = ('species', 'effective_mask', 'prior_weights', 'reason', 'pin_conflict')
+
+
+def posterior_to_dict(posterior):
+    """A PublicPosterior's serialisation: today's five keys, plus `law` and `weights` only when the law is declared, so a
+    law-off row's bytes are unchanged."""
+    if type(posterior) is not PublicPosterior:
+        raise ValueError('typed public posterior required')
+    value = {name: getattr(posterior, name) for name in POSTERIOR_FIELDS}
+    if posterior.law is not None:
+        value.update(law=posterior.law, weights=posterior.weights)
+    return value
 
 
 @dataclass(frozen=True)

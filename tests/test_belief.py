@@ -480,6 +480,29 @@ class ExactStateLedgerTest(unittest.TestCase):
         # the callee IS genuine set evidence and must be revealed — while charging it no PP (Fix 2).
         self.assertIn("Flamethrower", arcanine.revealed_moves)
 
+    def test_focus_punch_preparation_reveals_without_charging(self) -> None:
+        # Gen 3 prints `-singleturn|X|move: Focus Punch` at the start of the turn, before the |move| line a faint
+        # can pre-empt: the move is public there (a reveal, no PP), and its |move| line, if any, pays once.
+        prefix = [
+            "|switch|p1a: Starmie|Starmie, L80|300/300",
+            "|switch|p2a: Machamp|Machamp, L80|350/350",
+            "|turn|1",
+            "|-singleturn|p2a: Machamp|move: Focus Punch",
+        ]
+        machamp = self.opponent(self.engine_from(prefix), "Machamp")
+        self.assertIn("Focus Punch", machamp.revealed_moves)
+        self.assertNotIn("focuspunch", dict(machamp.move_uses))
+        fainted = self.engine_from(prefix + ["|move|p1a: Starmie|Surf|p2a: Machamp", "|-damage|p2a: Machamp|0 fnt",
+                                             "|faint|p2a: Machamp"])
+        machamp = self.opponent(fainted, "Machamp")
+        self.assertEqual(machamp.revealed_moves, ("Focus Punch",))
+        self.assertNotIn("focuspunch", dict(machamp.move_uses))
+        hit = self.engine_from(prefix + ["|move|p1a: Starmie|Surf|p2a: Machamp", "|-damage|p2a: Machamp|50/100",
+                                         "|move|p2a: Machamp|Focus Punch|p1a: Starmie"])
+        machamp = self.opponent(hit, "Machamp")
+        self.assertEqual(machamp.revealed_moves, ("Focus Punch",))
+        self.assertEqual(dict(machamp.move_uses).get("focuspunch"), 1)
+
     def test_sleep_counters_rest_flag_and_early_bird(self) -> None:
         engine = self.engine_from([
             "|switch|p1a: Snorlax|Snorlax, L80|500/500",

@@ -273,8 +273,10 @@ def compile_adapter(metadata, projector, *, catalog, direct_hit_compiled=None):
                 line=f'|move|{ident[0]}|{catalog.moves.names[pid]}|{ident[target]}|[from] sleeptalk'
                 called=add(line,inputs.Kind.MOVE);miss=add(line+'|[miss]',inputs.Kind.MOVE)
                 if called and miss and mains[called]==mains[miss] and np.array_equal(templates[called],templates[miss]):sleep_talk_moves[pid]=called
-    focus_preparation=add(f'|-singleturn|{ident[0]}|move: Focus Punch',inputs.Kind.NONPROC)
-    if not focus_preparation:raise ValueError('FULL writer lacks original Focus Punch annotation schema')
+    # The preparation also carries the wire's reveal-only Focus Punch MOVE row (public_moves.PREPARATION).
+    focus_preparation=add(f'|-singleturn|{ident[0]}|move: Focus Punch',inputs.Kind.NONPROC,extra_kinds=(inputs.Kind.MOVE,))
+    # A namespace without Focus Punch refuses its preparation line; no engine receipt can name it there either.
+    if not focus_preparation and catalog.moves.ids.get('focuspunch',0):raise ValueError('FULL writer lacks original Focus Punch annotation schema')
     weather_failure=add(f'|-fail|{ident[0]}',inputs.Kind.ACTIVE)
     weather_failure_moves=np.zeros(len(catalog.moves.names),bool)
     for pid,target in targets.items():
@@ -1242,6 +1244,8 @@ def project_device(state, tape, before_registry, after_registry, tables, *, weat
             | (kinds == int(inputs.Kind.SLEEP)) | (kinds == int(inputs.Kind.STATUS))
             | (kinds == int(inputs.Kind.ITEM)) | (kinds == int(inputs.Kind.ABILITY)))
         result = result.at[:, :, 8].set(jnp.where(addressed, target_enc, result[:, :, 8]))
+        # The Focus Punch preparation's reveal-only MOVE row names its actor's (the subject's) public encounter.
+        result = result.at[:, :, 8].set(jnp.where(focus[:, None] & (kinds == int(inputs.Kind.MOVE)), new_slot[:, None]+1, result[:, :, 8]))
         prelude = (kinds == int(inputs.Kind.SWITCH_PRELUDE)) & (entry_weather|pressure|intimidate)[:,None] & (schema[:,:,10]>0)
         # Confirmed ability lexical facts use the already observed exact ident
         # and its raw species spelling, rather than schema-fixture encounter1.

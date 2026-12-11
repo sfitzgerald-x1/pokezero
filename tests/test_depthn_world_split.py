@@ -1,11 +1,14 @@
 """The measurement adapter dispatches the seam and cannot silently run serially."""
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+import hashlib
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from gpu_engine import constructor_worlds as cw, phase_d_protocol_world as pw
 from gpu_engine import prepare_pool as pp, world_split as ws
+from pokezero.joint_serving import JointPlan
 from tests import test_depthn_world_range as fixtures
 
 
@@ -55,6 +58,67 @@ class WorldSplit(unittest.TestCase):
         ws.install()
         with patch.object(pw, 'world_range', self.original), self.assertRaisesRegex(RuntimeError, 'missing or replaced'):
             with ws.split(backend):pass
+
+    def test_joint_plan_survives_transport_and_stale_law_is_rejected_before_unpack(self):
+        self.ranges = []
+        prepared = self.prepared
+        prefix = hashlib.sha256(b'|turn|3\n').hexdigest()
+        battle = prepared.public.context.battle_id
+        public = SimpleNamespace(context=SimpleNamespace(battle_id=battle, player_id='p1'),
+                                 owner_lines_sha256=prefix, address=prepared.root.address)
+        detached = SimpleNamespace(**vars(prepared.root), owning_wire=(battle, prefix))
+        self.con.source.source_hash = 'test-source'
+        teams = tuple(range(prepared.count))
+        plan = JointPlan(teams, {}, None, {'kind': 'PUBLIC_JOINT_POSTERIOR', 'law_sha256': 'a' * 64},
+                         self.con.source.source_hash,
+                         pw.game_lines_sha256(prepared.lines),
+                         root_binding=(battle, 'p1', prefix, detached.source_binding_sha256, detached.address))
+        prepared = replace(prepared, public=public, root=detached, joint_plan=plan)
+
+        def opponent_team(plan, index, **_):
+            if index in (2, 10):
+                plan.diagnostic['unarrangeable'] = plan.diagnostic.get('unarrangeable', 0) + 1
+            return plan.teams[index]
+
+        def sample(**kwargs):
+            return kwargs['joint_opponent_team'](kwargs['rng']), None
+
+        def stale(blobs):
+            replies = self.dispatch(blobs)
+            header, shells, packed = pp.pickle.loads(replies[-1])
+            replies[-1] = pp.dumps((replace(header, binding=(*header.binding[:-1], 'b' * 64)), shells, packed))
+            return replies
+
+        with self.fixture.patches(), patch.object(self.con, 'prepare_root', return_value=prepared), \
+                patch.object(pw, '_gen3_randbat_belief_start_override_result', side_effect=sample), \
+                patch('pokezero.joint_serving.opponent_team', side_effect=opponent_team):
+            _, serial, _ = self.con.prepare({}, 0)
+            with ws.split(ws.Backend(2, self.dispatch)):
+                _, split, _ = self.con.prepare({}, 0)
+            self.assertEqual(self.fixture.signature(serial), self.fixture.signature(split))
+            self.assertEqual(tuple(int(world.state[0][0]) for world in split.worlds), teams)
+            self.assertEqual([row['checks'][-1].get('unarrangeable', 0) for row in split.mapper_diagnostics],
+                             [0] * 2 + [1] * 8 + [2] * 6)
+            self.assertNotIn('unarrangeable', plan.diagnostic)
+            with patch.object(pp, 'unpack_worlds', side_effect=AssertionError('stale worlds unpacked')):
+                with self.assertRaisesRegex(RuntimeError, 'does not match its dispatched root'), ws.split(ws.Backend(2, stale)):
+                    self.con.prepare({}, 0)
+
+    def test_owning_law_snapshot_reaches_every_helper_range(self):
+        self.ranges = []
+        prepared = replace(self.prepared, law_state=b'{"law":"snapshot"}')
+        seen = []
+        with self.fixture.patches(), patch.object(self.con, 'prepare_root', return_value=prepared):
+            ws.install()
+            real = ws._installed['world_range']
+
+            def spy(*args, **kwargs):
+                seen.append(kwargs.get('law_state'))
+                return real(*args, **kwargs)
+
+            with patch.dict(ws._installed, world_range=spy), ws.split(ws.Backend(2, self.dispatch)):
+                self.con.prepare({}, 0)
+        self.assertEqual(seen, [prepared.law_state] * 2)
 
     def test_synchronous_helper_fallback_preserves_results_and_owner_context(self):
         with self.fixture.patches(), patch.object(self.con, 'prepare_root', return_value=self.prepared):
@@ -138,6 +202,26 @@ class WorldSplit(unittest.TestCase):
                         backend.check_result(item)
                 self.assertEqual(backend.parts, {})
                 self.assertIsNone(ws._local.backend)
+
+    def test_malformed_final_header_is_rejected_before_unpack(self):
+        self.ranges = []
+        broken_headers = {
+            'float-budget': lambda header: replace(header, requested_worlds=float(header.requested_worlds)),
+            'missing-seeds': lambda header: replace(header, seeds=()),
+            'wrong-diagnostic-order': lambda header: replace(header, mapper_diagnostics=header.mapper_diagnostics[::-1]),
+        }
+        with self.fixture.patches(), patch.object(self.con, 'prepare_root', return_value=self.prepared):
+            for problem, broken in broken_headers.items():
+                def malformed(blobs):
+                    replies = self.dispatch(blobs)
+                    header, shells, packed = pp.pickle.loads(replies[-1])
+                    replies[-1] = pp.dumps((broken(header), shells, packed))
+                    return replies
+
+                with self.subTest(problem=problem), patch.object(pp, 'unpack_worlds') as unpack:
+                    with self.assertRaisesRegex(RuntimeError, 'dispatch/gather failed'), ws.split(ws.Backend(2, malformed)):
+                        self.con.prepare({}, 0)
+                    unpack.assert_not_called()
 
     def _assert_stale_replies_rejected(self, k):
         self.ranges = []

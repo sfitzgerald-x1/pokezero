@@ -426,36 +426,36 @@ class V2TrainerTests(unittest.TestCase):
         fixture.assert_tree_equal(self, eager.model.state_dict(), runtime.model.state_dict())
 
     def test_compiled_update_matches_eager_on_cpu(self):
-        """torch.compile of the static forward+loss (dropout off, padded batches).
+        """Check all four production CPU compiled updates and the final parameters."""
+        from torch._inductor import compile_fx
 
-        float32: losses within 2e-7, function-relevant parameters within 1e-6.
-        bfloat16 with emulate_precision_casts: bitwise eager where Inductor's CPU
-        backend can compile it (torch 2.10 CPU codegen rejects it; that case
-        exercises the fallback instead).
-        """
         batch = varied_batch(rows=7, seed=4)
         for precision, emulate in (('float32', False), ('bfloat16', True)):
             with self.subTest(precision=precision):
                 model, loss, train = configurations(epochs=2, batch_size=4, dropout=0., precision=precision)
                 store = store_of(batch, model, loss)
-                torch._dynamo.reset()
-                runs = {}
-                for mode in ('eager', 'compiled'):
+
+                def run(mode):
                     config = v2.V2Config(mode=mode, pad_partial=True, emulate_precision_casts=emulate)
-                    runtime = v2.create(model, loss, train, config, enable_v5=True,self_moves=True)
-                    runs[mode] = (v2.Trainer(runtime).train(store), runtime)
+                    runtime = v2.create(model, loss, train, config, enable_v5=True, self_moves=True)
+                    return v2.Trainer(runtime).train(store), runtime.model.state_dict()
+
                 torch._dynamo.reset()
-                compiled = runs['compiled'][0]
-                if compiled['mode']['active'] != 'compiled':
-                    self.assertEqual(compiled['updates'], runs['eager'][0]['updates'])
-                    self.skipTest('Inductor CPU compile unavailable: ' + compiled['mode']['fallbacks'][0]['error'][:200])
-                pairs = list(zip(runs['eager'][0]['updates'], compiled['updates']))
+                eager, eager_weights = run('eager')
+                # Prove the compiler ran even when its lower-level code cache hits.
+                with patch.object(compile_fx, 'compile_fx', wraps=compile_fx.compile_fx) as codegen:
+                    compiled, compiled_weights = run('compiled')
+                torch._dynamo.reset()
+                self.assertEqual(compiled['mode']['active'], 'compiled', compiled['mode']['fallbacks'])
+                codegen.assert_called()
+                pairs = list(zip(eager['updates'], compiled['updates'], strict=True))
+                self.assertEqual(len(pairs), 4)
                 if emulate:
                     self.assertEqual([a['loss'] for a, _ in pairs], [b['loss'] for _, b in pairs])
-                    fixture.assert_tree_equal(self, runs['eager'][1].model.state_dict(), runs['compiled'][1].model.state_dict())
+                    fixture.assert_tree_equal(self, eager_weights, compiled_weights)
                 else:
                     self.assertLessEqual(max(abs(a['loss'] - b['loss']) for a, b in pairs), 2e-7)
-                    relevant, _ = split_differences(runs['eager'][1].model.state_dict(), runs['compiled'][1].model.state_dict(), model.width)
+                    relevant, _ = split_differences(eager_weights, compiled_weights, model.width)
                     self.assertLessEqual(relevant, 1e-6)
 
     # -- export ----------------------------------------------------------------

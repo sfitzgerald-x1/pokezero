@@ -161,9 +161,11 @@ def _declared_plan(document,profile,arm,category_vocabulary):
     key only when on). The rest of the document is the reviewed Phase C recipe _plan checks; the declared plan's manifest
     must reproduce the whole document, so a present false or non-bool value is refused (no default or discarded field)."""
     from . import v5_run as run
-    if 'self_moves' not in document:return _plan(document,profile,arm,category_vocabulary)
-    rest={k:v for k,v in document.items() if k!='self_moves'}
-    plan=replace(_plan(rest,profile,arm,category_vocabulary),self_moves=document['self_moves'])
+    optional=('self_moves','set_posterior_law')   # set_posterior_law: workstream P's law (2 or 3), recorded only when on
+    derived=('set_posterior_law_sha256',)        # the law hash: the manifest derives it, so a stale one is refused below
+    if not any(k in document for k in optional+derived):return _plan(document,profile,arm,category_vocabulary)
+    rest={k:v for k,v in document.items() if k not in optional+derived}
+    plan=replace(_plan(rest,profile,arm,category_vocabulary),**{k:document[k] for k in optional if k in document})
     if run._json(plan.manifest())!=run._json(document):raise ValueError('full original plan differs; no default or discarded fields')
     return plan
 
@@ -223,14 +225,16 @@ def _memory(policy,*,apply):
 
 def _probe(runtime):
     import jax,numpy as np,torch
+    from . import cluster_env as cluster
     versions=dict(python='.'.join(map(str,sys.version_info[:3])),jax=jax.__version__,numpy=np.__version__,
         torch=torch.__version__,torch_cuda=torch.version.cuda)
     if versions!=runtime['versions']:raise ValueError('bound combined JAX/Torch runtime differs')
     devices=jax.devices()
-    if (len(devices)!=1 or devices[0].platform!='gpu' or 'GB300' not in devices[0].device_kind
-            or not torch.cuda.is_available() or torch.cuda.device_count()!=1 or 'GB300' not in torch.cuda.get_device_name(0)
+    if (len(devices)!=1 or devices[0].platform!='gpu' or not cluster.device_kind_matches(devices[0].device_kind)
+            or not torch.cuda.is_available() or torch.cuda.device_count()!=1
+            or not cluster.device_kind_matches(torch.cuda.get_device_name(0))
             or not torch.cuda.is_bf16_supported()):
-        raise ValueError('one same visible GB300 per worker required')
+        raise ValueError('one same visible GPU matching POKEZERO_EXPECTED_DEVICE_KIND per worker required')
     precision=runtime['precision_policy']
     jax.config.update('jax_enable_x64',precision['jax_x64']);jax.config.update('jax_default_matmul_precision',precision['jax_matmul'])
     torch.set_float32_matmul_precision(precision['torch_matmul'])
@@ -255,12 +259,15 @@ def _source(runtime):
 def prepare_runtime(inputs):
     """Original training wrapper; compilation is shared with nontraining capture."""
     if getattr(inputs.plan,'self_moves',False):raise ValueError(SELF_MOVES_DEVICE_ONLY)
+    if getattr(inputs.plan,'set_posterior_law',None) is not None:raise ValueError(LAW_DEVICE_ONLY)
     return _prepare_runtime(inputs.runtime,inputs.vocabulary,expected_pool_sha256=inputs.plan.pool_sha256)
 
 
 # V2 self_moves: a run that declares it collects on the device route only. The Python routes (prepare_runtime and
 # v5_python_backend) encode with the champion contract's off masks and do not thread the owner's line history.
 SELF_MOVES_DEVICE_ONLY='a self_moves plan collects on the device route only (prepare_device_runtime); the Python routes are not threaded'
+# Workstream P's set-posterior law: likewise device-route only until the Python routes thread it (P5: B2 and numeric_row).
+LAW_DEVICE_ONLY='a set_posterior_law plan collects on the device route only (prepare_device_runtime); the Python routes are not threaded'
 
 
 def prepare_device_runtime(inputs, *, material_pool=None):
@@ -273,7 +280,8 @@ def prepare_device_runtime(inputs, *, material_pool=None):
     # V2 self_moves: the plan declares it (absent = off: gate scripts pass a bare pool binding); the catalog, and so the
     # prepared device tables every collector encodes with, follow it.
     runtime=inputs.runtime;v=inputs.vocabulary;show=runtime['showdown']
-    contract=replace(ActorContract.champion(),self_moves=bool(getattr(inputs.plan,'self_moves',False)))
+    contract=replace(ActorContract.champion(),self_moves=bool(getattr(inputs.plan,'self_moves',False)),
+        set_posterior_law=getattr(inputs.plan,'set_posterior_law',None))
     vocabulary=CategoryVocabulary(tuple(v['tokens']),v['oov_buckets'],v['aliases'])
     source=load_gen3_randbat_source_cached(show['root']);dex=load_showdown_dex_cached(show['root'])
     if source.metadata.source_hash!=contract.belief_set_source_hash:raise ValueError('original public belief source differs')

@@ -7,7 +7,6 @@ import functools
 import json
 from pathlib import Path
 import re
-import subprocess
 import threading
 from typing import Any, Mapping, Optional, Sequence
 
@@ -191,14 +190,8 @@ for (const type of gen3.types.all()) {
 }
 console.log(JSON.stringify(out));
 """
-    result = subprocess.run(
-        ["node", "-e", script, str(root)],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    return showdown_dex_from_payload(json.loads(result.stdout))
+    from .node_json import run_node_json
+    return showdown_dex_from_payload(run_node_json(script, str(root), what=f"Gen 3 Showdown dex from {root}"))
 
 
 def showdown_dex_from_payload(payload: Mapping[str, Any]) -> ShowdownDex:

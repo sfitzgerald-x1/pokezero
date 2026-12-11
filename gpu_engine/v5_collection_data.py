@@ -137,6 +137,8 @@ def public_observation(encoded, appended, *, row, owner, address, adapter, publi
         perspective=ObservationPerspective.from_showdown_slot(f'p{owner+1}', f'p{owner+1}'),
         schema_version=c.OBSERVATION_SCHEMA_VERSION_V4)
     vocabulary = adapter.model_config.label_vocabulary
+    from . import v5_observation
+    law = v5_observation.adapter_law(adapter)   # set_posterior_law: the tail stores the law's float32 lanes
     posteriors = []
     for slot, sid in enumerate(public_species):
         reason = int(np.asarray(appended.posterior_reason)[row, slot])
@@ -145,8 +147,10 @@ def public_observation(encoded, appended, *, row, owner, address, adapter, publi
         name = vocabulary.species[int(sid) - 1] if sid else None
         count = 0 if reason in (1, 3) else vocabulary.variant_count(name)
         prior = tuple(map(float, np.asarray(appended.prior_weights)[row, slot, :count]))
+        stored = {} if law is None else dict(law=law,
+            weights=tuple(map(float, np.asarray(appended.posterior_weights)[row, slot, :count])))
         posteriors.append(c.PublicPosterior(vocabulary, name, mask, prior, c.BELIEF_REASONS[reason],
-            bool(np.asarray(appended.pin_conflict)[row, slot])))
+            bool(np.asarray(appended.pin_conflict)[row, slot]), **stored))
     observation = c.append_belief_tokens(old, posteriors, address=address,
         category_vocabulary_sha256=adapter.model_config.category_vocabulary_sha256)
     for name in ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask'):

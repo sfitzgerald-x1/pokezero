@@ -406,11 +406,16 @@ class ObservationFeatureMasks:
     # declaration and always wins. After construction the field is a plain bool.
     self_moves: bool | None = None
     set_posterior_narrowing: bool = False
+    # Workstream P's shared set-posterior law (pokezero.posterior_law_flag): 2 or 3 when declared, None = off. It changes
+    # the fold, not only encode(); a payload records it only when declared (absent = today's bytes).
+    set_posterior_law: int | None = None
 
     def __post_init__(self) -> None:
         resolved = resolve_self_moves(self.self_moves)
         if resolved is not self.self_moves:
             object.__setattr__(self, "self_moves", resolved)
+        from .posterior_law_flag import check as _check_law
+        _check_law(self.set_posterior_law, context="ObservationFeatureMasks")
         # 0 is a valid budget: the transition region exists but is fully masked
         # (Markov-state-only ablations). The encoder fill/mask paths handle it. Under v4 there
         # is no region at all, so the budget is inert rather than meaningful — the encoder

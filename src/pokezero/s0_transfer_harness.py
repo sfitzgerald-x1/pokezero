@@ -13,6 +13,7 @@ import time
 from types import SimpleNamespace
 import zipfile
 
+from .serving_gc import freeze_after_warmup
 from .s0_transfer_roster import (
     DRY_RUN_ROOT, FP, H2H, SCHEMA, canonical, cell_key, digest, dry_run_clusters,
     expected_cells, write_json, Shard, terminal_writer,
@@ -410,6 +411,7 @@ def prime_factories(public_config, packed, seed):
         env.close()
 
 
+@freeze_after_warmup
 def prime_actors(actors, manifest, public_config):
     from gpu_engine.v5_live_protocol import prime_evaluation
 

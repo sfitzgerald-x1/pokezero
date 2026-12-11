@@ -1,0 +1,144 @@
+{
+ "extra": {
+  "hits": [
+   "earthquake",
+   "sludgebomb"
+  ]
+ },
+ "format_id": "gen3randombattle",
+ "generator": "scripts/set_posterior_law_battle.cjs",
+ "lines": [
+  "|t:|1796298135",
+  "|gametype|singles",
+  "|player|p1|p1||",
+  "|player|p2|p2||",
+  "|gen|3",
+  "|tier|[Gen 3] Custom Game",
+  "|rule|HP Percentage Mod: HP is shown in percentages",
+  "|rule|Sleep Clause Mod: Limit one foe put to sleep",
+  "|raw|<div class=\"infobox\"><details class=\"readmore\" open><summary><strong>1 custom rule:</strong></summary> sleepclausemod</details></div>",
+  "|",
+  "|t:|1796298136",
+  "|teamsize|p1|1",
+  "|teamsize|p2|1",
+  "|start",
+  "|switch|p1a: Breloom|Breloom, M|282/282",
+  "|switch|p2a: Arbok|Arbok, L85, F|100/100",
+  "|-ability|p2a: Arbok|Intimidate|boost",
+  "|-unboost|p1a: Breloom|atk|1",
+  "|turn|1",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Spore\",\"id\":\"spore\",\"pp\":24,\"maxpp\":24,\"target\":\"normal\",\"disabled\":false},{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":64,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Breloom\",\"details\":\"Breloom, M\",\"condition\":\"282/282\",\"active\":true,\"stats\":{\"atk\":317,\"def\":217,\"spa\":177,\"spd\":177,\"spe\":197},\"moves\":[\"spore\",\"splash\"],\"baseAbility\":\"effectspore\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}",
+  "|",
+  "|t:|1796298136",
+  "|move|p1a: Breloom|Spore|p2a: Arbok",
+  "|-status|p2a: Arbok|slp|[from] move: Spore",
+  "|cant|p2a: Arbok|slp",
+  "|",
+  "|upkeep",
+  "|turn|2",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Spore\",\"id\":\"spore\",\"pp\":23,\"maxpp\":24,\"target\":\"normal\",\"disabled\":false},{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":64,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Breloom\",\"details\":\"Breloom, M\",\"condition\":\"282/282\",\"active\":true,\"stats\":{\"atk\":317,\"def\":217,\"spa\":177,\"spd\":177,\"spe\":197},\"moves\":[\"spore\",\"splash\"],\"baseAbility\":\"effectspore\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}",
+  "|",
+  "|t:|1796298136",
+  "|move|p1a: Breloom|Splash|p1a: Breloom",
+  "|-nothing",
+  "|cant|p2a: Arbok|slp",
+  "|move|p2a: Arbok|Sleep Talk|p2a: Arbok",
+  "|move|p2a: Arbok|Sludge Bomb|p1a: Breloom|[from] Sleep Talk",
+  "|-supereffective|p1a: Breloom",
+  "|-damage|p1a: Breloom|122/282",
+  "|",
+  "|upkeep",
+  "|turn|3",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Spore\",\"id\":\"spore\",\"pp\":23,\"maxpp\":24,\"target\":\"normal\",\"disabled\":false},{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":63,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Breloom\",\"details\":\"Breloom, M\",\"condition\":\"122/282\",\"active\":true,\"stats\":{\"atk\":317,\"def\":217,\"spa\":177,\"spd\":177,\"spe\":197},\"moves\":[\"spore\",\"splash\"],\"baseAbility\":\"effectspore\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}",
+  "|",
+  "|t:|1796298136",
+  "|move|p1a: Breloom|Splash|p1a: Breloom",
+  "|-nothing",
+  "|cant|p2a: Arbok|slp",
+  "|move|p2a: Arbok|Sleep Talk|p2a: Arbok",
+  "|move|p2a: Arbok|Rest|p2a: Arbok|[from] Sleep Talk",
+  "|",
+  "|upkeep",
+  "|turn|4",
+  "|request|{\"active\":[{\"moves\":[{\"move\":\"Spore\",\"id\":\"spore\",\"pp\":23,\"maxpp\":24,\"target\":\"normal\",\"disabled\":false},{\"move\":\"Splash\",\"id\":\"splash\",\"pp\":62,\"maxpp\":64,\"target\":\"self\",\"disabled\":false}]}],\"side\":{\"name\":\"p1\",\"id\":\"p1\",\"pokemon\":[{\"ident\":\"p1: Breloom\",\"details\":\"Breloom, M\",\"condition\":\"122/282\",\"active\":true,\"stats\":{\"atk\":317,\"def\":217,\"spa\":177,\"spd\":177,\"spe\":197},\"moves\":[\"spore\",\"splash\"],\"baseAbility\":\"effectspore\",\"item\":\"\",\"pokeball\":\"pokeball\"}]}}",
+  "|",
+  "|t:|1796298136",
+  "|move|p1a: Breloom|Splash|p1a: Breloom",
+  "|-nothing",
+  "|cant|p2a: Arbok|slp",
+  "|move|p2a: Arbok|Sleep Talk|p2a: Arbok",
+  "|move|p2a: Arbok|Sludge Bomb|p1a: Breloom|[from] Sleep Talk",
+  "|-supereffective|p1a: Breloom",
+  "|-crit|p1a: Breloom",
+  "|-damage|p1a: Breloom|0 fnt",
+  "|faint|p1a: Breloom",
+  "|",
+  "|win|p2"
+ ],
+ "lines_sha256": "50143197b25511b7022d77b737f8e8576875f18cd168fcdb62778d5c8dc123c0",
+ "name": "sleep_talk_callee",
+ "note": "A Sleep Talk callee hitting our active: admitted (set_posterior's sleep_talk case), not refused as called.",
+ "owner": "p1",
+ "recipe": {
+  "format": "gen3customgame@@@sleepclausemod",
+  "owner": "p1",
+  "seed": [
+   1,
+   2,
+   3,
+   1
+  ],
+  "teams": [
+   [
+    {
+     "ability": "Effect Spore",
+     "item": "",
+     "level": 100,
+     "moves": [
+      "spore",
+      "splash"
+     ],
+     "species": "Breloom"
+    }
+   ],
+   [
+    {
+     "ability": "Intimidate",
+     "item": "Leftovers",
+     "level": 85,
+     "moves": [
+      "earthquake",
+      "rest",
+      "sleeptalk",
+      "sludgebomb"
+     ],
+     "species": "Arbok"
+    }
+   ]
+  ],
+  "turns": [
+   [
+    "move spore",
+    "move earthquake"
+   ],
+   [
+    "move splash",
+    "move sleeptalk"
+   ],
+   [
+    "move splash",
+    "move sleeptalk"
+   ],
+   [
+    "move splash",
+    "move sleeptalk"
+   ]
+  ]
+ },
+ "schema": "pokezero.set_posterior_law.gate_r_battle.v1",
+ "source_hash": "f5a5265143d423af",
+ "truth": {
+  "key": "arbok",
+  "variant": "arbok-1-variant-2"
+ }
+}

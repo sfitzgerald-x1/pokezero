@@ -83,6 +83,9 @@ class CompiledEncoderFunctions:
     catalog: object
     step: object = field(init=False)
     encode_step: object = field(init=False)
+    # set_posterior_law (2 or 3 on the catalog's masks): the encode that also takes the host fold's law inputs
+    # (set_posterior_features.LawInputs); None when the law is off.
+    law_encode_step: object = field(init=False)
     _validate: object = field(init=False, repr=False)
 
     def __post_init__(self):
@@ -92,16 +95,21 @@ class CompiledEncoderFunctions:
         step = jax.jit(lambda state, chunk: v4_encoder.fold_chunk(state, chunk, catalog))
         encode = jax.jit(lambda state, own, side:
             v4_encoder.encode(state, own, catalog, observer_sides=side))
+        law_encode = None
+        if getattr(catalog.masks, 'set_posterior_law', None) is not None:
+            law_encode = jax.jit(lambda state, own, side, post:
+                v4_encoder.encode(state, own, catalog, observer_sides=side, set_posterior=post))
         validate_structure = _catalog_structure_guard(catalog)
         def validate(candidate):
             _require(candidate is catalog and self.catalog is catalog
-                and self.step is step and self.encode_step is encode,
+                and self.step is step and self.encode_step is encode and self.law_encode_step is law_encode,
                 'compiled encoder catalog/function namespace drift')
             validate_structure()
             _require(not jax.config.jax_enable_x64
                 and jax.config.jax_default_matmul_precision == 'highest', 'JAX precision drift')
         object.__setattr__(self, 'step', step)
         object.__setattr__(self, 'encode_step', encode)
+        object.__setattr__(self, 'law_encode_step', law_encode)
         object.__setattr__(self, '_validate', validate)
         validate(catalog)
 

@@ -76,6 +76,11 @@ class PublicView(NamedTuple):
     own_shown_types:object=None
     set_posterior_weights:object=None
     set_posterior_prior:object=None
+    # The law-3 fold's view of the opponent six (engine_device_law.readout); None off or under law 2.
+    law_hard:object=None
+    law_evid:object=None
+    law_loglik:object=None
+    law_conflict:object=None
 
 class Trackers(NamedTuple):
     physical_to_public:object # [B,2,6], private identity cursor only; never an encoder feature
@@ -138,6 +143,8 @@ class Trackers(NamedTuple):
     transform_borrowed:object=None
     type_changed:object=None     # [B,2] sticky public type/forme event history; no policy/encoder reader
     set_posterior_weights:object=None
+    # The shared set-posterior law's device fold (engine_device_law.Fold), present only under set_posterior_law 3.
+    law:object=None
     set_posterior_prior:object=None
 
 
@@ -185,7 +192,10 @@ def _observe(t,state,side,physical,rows_active,*,identity):
         valid &= (_li.take(state.species,r,side,p)>0)&(_li.take(state.level,r,side,p)>0)&(_li.take(state.level,r,side,p)<=100)&(_li.take(state.gender,r,side,p)>=-1)&(_li.take(state.gender,r,side,p)<=2)
     error=t.error|j.where(use&~valid,BAD_PUBLIC_VALUE,0)
     values={}
-    for name,value in [('hp_percent',_percent(hp,maximum)),('status',_li.take(state.status,r,side,p)),('fainted',hp==0)]:
+    # A mon at 0 HP keeps its public status: Showdown neither sets nor cures a status at 0 HP (trySetStatus and
+    # cureStatus return false without a line), e.g. a frozen target KO'd by a Fire move stays publicly frozen.
+    status=j.where(hp==0,_li.take(t.status,r,side,at),_li.take(state.status,r,side,p))
+    for name,value in [('hp_percent',_percent(hp,maximum)),('status',status),('fainted',hp==0)]:
         values[name]=_li.update(getattr(t,name),r,(side,at),_gated,use,value)
     # A FAINTED ACTIVE KEEPS ITS PUBLIC STAGES until its replacement arrives: an observation convention, not mechanics.
     # Showdown clears them at the faint (sim/pokemon.ts:1509-1518, faintMessages' clearVolatile), and so does the engine
@@ -390,7 +400,16 @@ def readout(trackers,observer_sides):
         optional('pp_used'),optional('last_moves'),borrowed,own_last,mon,own_mon,fields,own_borrowed,optional('public_volatiles'),own_vol,optional('item_removed'),own_removed,stats,
         None if visible is None else _li.take(visible.visible_pin,r,foe),None if visible is None else _li.take(visible.visible_pin_active,r,foe),
         own_boosts=j.where((own_slot>=0)[:,None],_li.take(trackers.boosts,r,owner,j.clip(own_slot,0,5)),0),
-        set_posterior_weights=optional('set_posterior_weights'),set_posterior_prior=optional('set_posterior_prior'),**transform)
+        set_posterior_weights=optional('set_posterior_weights'),set_posterior_prior=optional('set_posterior_prior'),**transform,
+        **_law_view(trackers,observer_sides))
+
+
+def _law_view(trackers,observer_sides):
+    """The law-3 fold's fields for the observer (engine_device_law.readout; the step settles the carry before it
+    returns, so the view is the settled fold); none without the fold."""
+    if getattr(trackers,'law',None) is None:return {}
+    from . import engine_device_law as law
+    return law.readout(trackers,observer_sides)
 
 
 def clone_for_worlds(trackers,root_rows):

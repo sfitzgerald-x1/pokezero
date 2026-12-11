@@ -36,7 +36,7 @@ PENDING_NUMERIC_COLUMNS=()
 # Mask keys a checkpoint's resolved mask dict may omit (absent resolves False), and the subset that changes encode() only,
 # never the fold, so it stays out of the fold-state binding. A future fold-changing V2 mask (e.g. set-posterior narrowing)
 # is OPTIONAL but NOT encode-only: it must join the binding.
-OPTIONAL_KEYS=frozenset({'self_moves','set_posterior_narrowing'})
+OPTIONAL_KEYS=frozenset({'self_moves','set_posterior_narrowing','set_posterior_law'})
 ENCODE_ONLY=frozenset({'self_moves'})
 
 
@@ -55,6 +55,10 @@ class Masks:
     # measurement override says on (pokezero.observation.resolve_self_moves, as for the Python masks).
     self_moves: bool = False
     set_posterior_narrowing: bool = False
+    # Workstream P's set-posterior law (pokezero.posterior_law_flag): 2 or 3 when declared, None (absent) = off. OPTIONAL
+    # and NOT encode-only: declared, it changes the fold (engine_device_belief.compile_tables reads it), so it joins the
+    # fold-state binding; absent (or None) it is popped before the binding, which is then today's, byte for byte.
+    set_posterior_law: int | None = None
 
     @classmethod
     def from_checkpoint(cls,values):
@@ -63,7 +67,10 @@ class Masks:
         if not isinstance(values,dict) or not required<=set(values)<=set(cls.__dataclass_fields__):
             raise ValueError('all resolved champion mask fields required, without defaults')
         for key,value in values.items():
-            if key=='transition_token_budget':
+            if key=='set_posterior_law':
+                from pokezero.posterior_law_flag import check
+                check(value,context='checkpoint masks')
+            elif key=='transition_token_budget':
                 if type(value) is not int or value!=0:raise ValueError('23-token v4 contract requires zero transition budget')
             elif type(value) is not bool:raise ValueError('resolved checkpoint masks must be booleans')
         if values['investment_belief_narrowing']:
@@ -328,6 +335,7 @@ def compile_encoder(source,dex,vocabulary,*,checkpoint_sha256,feature_masks):
     masks=Masks.from_checkpoint(feature_masks)
     feature_masks=dict(feature_masks)
     if not masks.set_posterior_narrowing:feature_masks.pop('set_posterior_narrowing',None)
+    if masks.set_posterior_law is None:feature_masks.pop('set_posterior_law',None)
     # Request adapters also consult the dex on host. Freeze their source facts
     # along with device tables so a caller cannot mutate them after binding.
     dex=ShowdownDex(MappingProxyType({k:replace(v,boosts=MappingProxyType(dict(v.boosts))) for k,v in dex.moves.items()}),
@@ -433,7 +441,7 @@ def initialize(catalog,*,stream_ids,owner_sides=None):
     return State(cursor,beliefs,mons,context,jnp.broadcast_to(catalog.binding,(b,8)))
 
 
-def parse_own_requests(catalog,requests,*,owner_sides,own_lines=None):
+def parse_own_requests(catalog,requests,*,owner_sides,own_lines=None,move_histories=None):
     """Read only the supplied owning packets, never the opponent request.
 
     own_lines (V2 self_moves): per request, the owner's protocol history up to and including it (pokezero.own_moves);
@@ -441,8 +449,9 @@ def parse_own_requests(catalog,requests,*,owner_sides,own_lines=None):
     refuses an on catalog rather than guess."""
     if len(requests)!=len(owner_sides) or not requests:raise ValueError('matching nonempty request/owner rows required')
     if own_lines is not None and len(own_lines)!=len(requests):raise ValueError('one own line history per request required')
+    if move_histories is not None and len(move_histories)!=len(requests):raise ValueError('one move history per request required')
     rows=[]
-    for request,owner in zip(requests,owner_sides):
+    for i,(request,owner) in enumerate(zip(requests,owner_sides)):
         if type(owner) is not int or owner not in (0,1):raise ValueError('absolute owning side required')
         rows.append(OwnFacts(private_actions.parse_action_facts(request,owner_side=owner,
                 vocabulary=catalog.vocabulary,catalog=catalog.actions),
@@ -452,7 +461,8 @@ def parse_own_requests(catalog,requests,*,owner_sides,own_lines=None):
             public_exact.parse_own_abilities(request,owner_side=owner,catalog=catalog.exact,vocabulary=catalog.vocabulary),
             catalog.binding,
             None if catalog.self_moves is None or own_lines is None else
-                private_self_moves.parse_own_moves(request,owner_side=owner,catalog=catalog.self_moves,lines=own_lines[len(rows)])))
+                private_self_moves.parse_own_moves(request,owner_side=owner,catalog=catalog.self_moves,lines=own_lines[i],
+                    history=None if move_histories is None else move_histories[i])))
     return jax.tree.map(lambda *values:jnp.stack(values),*rows)
 
 
@@ -545,12 +555,24 @@ def encode(state,own,catalog,*,observer_sides,set_posterior=None):
     result=v4_assembly.project_base_sections(facts=own.actions,action_tables=catalog.actions.device,mons=mons,context=context,
         team_tables=catalog.species.device,field_tables=tables.field,tendency=tendency,observer_side=observer,
         vocabulary_binding=catalog.species.device.vocabulary_binding,category_count=catalog.vocabulary.size,exact_state=catalog.masks.exact_state)
-    if catalog.masks.set_posterior_narrowing:
+    law=getattr(catalog.masks,'set_posterior_law',None)
+    if law is not None:
+        # The shared set-posterior law (workstream P): the host fold's support, weights, reason and conflict replace the
+        # summary's on the fold's slots (set_posterior_features.LawInputs); without them a law catalog refuses.
+        from .set_posterior_features import LawInputs,apply_law
+        if catalog.masks.set_posterior_narrowing:raise ValueError('set_posterior_law and set_posterior_narrowing are exclusive')
+        if type(set_posterior) is not LawInputs:raise ValueError('set_posterior_law needs the host fold law inputs')
+        summary,posterior_ok=apply_law(summary,set_posterior,state.beliefs,catalog.source.device)
+        valid &= posterior_ok
+    elif catalog.masks.set_posterior_narrowing:
         if set_posterior is None:raise ValueError('source-bound set posterior inputs required')
         from .set_posterior_features import apply
         summary,posterior_ok=apply(summary,set_posterior,state.beliefs,catalog.source.device)
         valid &= posterior_ok
-    beliefs=public_belief_features.project_opponent(state.beliefs,summary,mons,context,catalog.features,
+    # Under the law the candidate-move ranking base is the law's support (the device and the Python writer rank the
+    # surviving variants); project_opponent ranks on states.hard, so it reads the support there.
+    ranked=state.beliefs if law is None else state.beliefs._replace(hard=summary.effective)
+    beliefs=public_belief_features.project_opponent(ranked,summary,mons,context,catalog.features,
         observer_side=observer,expected_binding=catalog.features.binding,exact_state=catalog.masks.exact_state)
     result=v4_assembly.overlay(result,beliefs.patch,section='opponent')
     expected=public_expected_stats.project_opponent(state.beliefs,summary,mons,context.abilities,catalog.expected.device,
@@ -591,7 +613,7 @@ def encode(state,own,catalog,*,observer_sides,set_posterior=None):
     ruled_out=jnp.zeros((b,2,6,len(catalog.abilities.names)),bool)
     if context.switches is not None and tables.switches is not None:
         ruled_out=context.switches.ruled_out[...,None]&(jnp.arange(len(catalog.abilities.names))==tables.switches.intimidate_id)
-    exact=public_exact.project(own.exact_abilities,own.actions.team,own.status,mons,context,state.beliefs,summary,
+    exact=public_exact.project(own.exact_abilities,own.actions.team,own.status,mons,context,ranked,summary,
         catalog.features,tables.sleep,catalog.exact.device,observer_side=observer,
         expected_binding=catalog.exact.device.binding,ruled_out_abilities=ruled_out,exact_state=catalog.masks.exact_state)
     result=v4_assembly.overlay(result,exact.own,section='own')
@@ -613,13 +635,27 @@ def encode(state,own,catalog,*,observer_sides,set_posterior=None):
     result=v4_assembly.overlay(result,clause,section='field')
     posterior=summary.effective[rows,jnp.clip(observer,0,1)]
     weights=beliefs.posterior_weights
-    if catalog.masks.set_posterior_narrowing:
+    if law is not None:
+        weights=set_posterior.weights
+        from .public_belief_features import _bits
+        selected=_bits(posterior,weights.shape[-1])
+        # Nonzero exactly on the support (the law's lanes), finite, summing to one on a present slot (float32 lanes over up
+        # to 64 variants: 1e-5, as PublicPosterior checks them).
+        weight_ok=jnp.all(jnp.isfinite(weights)&(weights>=0)&((weights>0)==selected),axis=(1,2))
+        weight_ok &= jnp.all(jnp.where(result.attention_mask[:,7:13],jnp.abs(weights.sum(-1)-1)<1e-5,weights.sum(-1)==0),axis=-1)
+        valid &= weight_ok
+    elif catalog.masks.set_posterior_narrowing:
         weights=set_posterior.weights
         from .public_belief_features import _bits
         selected=_bits(posterior,weights.shape[-1])
         weight_ok=jnp.all(jnp.isfinite(weights)&(weights>=0)&((weights==0)|selected),axis=(1,2))
         weight_ok &= jnp.all(jnp.where(result.attention_mask[:,7:13],jnp.abs(weights.sum(-1)-1)<1e-6,weights.sum(-1)==0),axis=-1)
         valid &= weight_ok
+    if law is not None:
+        held=jnp.where(result.attention_mask[:,7:13],(~context.items.removed[rows,1-jnp.clip(observer,0,1)]).astype(jnp.float32),0)
+        result=result._replace(numeric_features=result.numeric_features.at[:,7:13,reference.v4_numeric_index(reference.NUMERIC_ITEM_HELD)].set(held))
+        # The law writes the column on the whole opponent six (0 on absent tokens): its written mask says so.
+        result=result._replace(numeric_written=result.numeric_written.at[:,7:13,reference.v4_numeric_index(reference.NUMERIC_ITEM_HELD)].set(True))
     admitted=result.admitted&valid
     result=result._replace(admitted=admitted,numeric_features=jnp.where(admitted[:,None,None],result.numeric_features,0),
         categorical_ids=jnp.where(admitted[:,None,None],result.categorical_ids,0),attention_mask=result.attention_mask&admitted[:,None],

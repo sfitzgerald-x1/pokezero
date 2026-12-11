@@ -553,6 +553,13 @@ def _comparison_choice(plan,comparison_mode):
         scope='Prospective comparison choice only; physical eligibility/policy/columns unchanged, raw routing coordinates retained, no semantic routing-equivalence claim.')
 
 
+def remote_output_roots():
+    """Roots large evidence may be written under: POKEZERO_SHARED_OUT (only when set) and /store."""
+    from pokezero import cluster_env as cluster
+    shared=cluster.root('POKEZERO_SHARED_OUT',required=False)
+    return (*(() if shared is None else (shared,)),Path('/store'))
+
+
 def collect(plan, *, out, enable_collection=False, comparison_mode='legacy_strict',resume=False):
     if enable_collection is not True: raise ValueError('explicit prospective collection enablement required')
     if comparison_mode not in ('legacy_strict','source_routing_coordinates'):
@@ -560,7 +567,7 @@ def collect(plan, *, out, enable_collection=False, comparison_mode='legacy_stric
     if type(resume)is not bool:raise ValueError('explicit same-output resume mode required')
     validate_plan(plan)
     out = Path(out)
-    if '..' in out.parts or not any(out.is_relative_to(p) for p in (Path('/shared/scott'), Path('/store'))):
+    if '..' in out.parts or not any(out.is_relative_to(p) for p in remote_output_roots()):
         raise ValueError('large evidence must remain at an explicit remote output path')
     from . import device_observation_resume as recovery_source
     choice=_comparison_choice(plan,comparison_mode)

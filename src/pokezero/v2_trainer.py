@@ -41,9 +41,10 @@ import tempfile
 
 from . import v5_contract as contract, v5_data, v5_training as v5
 from .v2_lr_start import LRStart
-from .v2_campaign_schedule import CampaignSchedule, CampaignStart, CheckpointAnchor
+from .v2_campaign_schedule import CAMPAIGN_TYPES, CampaignSchedule, CampaignStart, CheckpointAnchor, campaign_from_dict
 from .v5_contract import MAX_VARIANTS, OBSERVATION_SCHEMA_VERSION_V5, TRAINING_CONTRACT_SCHEMA
-from .v5_loss import BASE_PPO_FIELDS, FLOAT_FIELDS, INTEGER_FIELDS, MASK_FIELDS, SEARCH_FIELDS, V5LossConfig, v5_loss
+from .v5_loss import (BASE_PPO_FIELDS, FLOAT_FIELDS, INTEGER_FIELDS, MASK_FIELDS,
+                      SEARCH_FIELDS, V5LossConfig, v5_loss)
 from .v5_model import MODEL_INPUTS, TOKEN_ROLES, V5ModelConfig, V5Output, forward_v5, require_v5_bindings
 
 V2_SCHEMA = 'pokezero.v2_trainer.v1'
@@ -86,13 +87,14 @@ class V2Config:
     order_seed: permutation seed; ``None`` uses ``TrainConfig.seed``.
     mode: ``reference`` (original forward_v5/v5_loss, eager), ``eager``,
         ``compiled`` (torch.compile) or ``cudagraphs`` (torch.compile with
-        reduce-overhead). A failing compile falls back one level, then to eager.
+        reduce-overhead). CPU compilation uses ATen kernels for eager numerics.
+        A failing compile falls back one level, then to eager.
     optimizer: AdamW kernel: ``fused``, ``foreach`` or ``single`` (the v5 kernel).
     check_interval: updates between host reads of the device finiteness flag.
     pad_partial: pad a short batch to ``batch_size`` with zero-weight rows.
         ``None`` pads only in the compiled modes.
     emulate_precision_casts: have Inductor round fused bf16 intermediates as
-        eager autocast does. With it on, compiled CPU updates are bitwise eager.
+        eager autocast does on the fused path.
     distributed_rows: use DistributedTrainer's canonical rank-local rows and
         globally normalized loss, never the legacy replicated-store DDP math.
     role_routing: ``indexed`` retains the original expert routing; ``sliced``
@@ -129,10 +131,10 @@ class V2Config:
             raise ValueError('explicit LR-start declaration required')
         if type(self.campaign) is dict:
             try:
-                object.__setattr__(self, 'campaign', CampaignSchedule(**self.campaign))
+                object.__setattr__(self, 'campaign', campaign_from_dict(self.campaign))
             except TypeError as error:
                 raise ValueError('invalid campaign declaration') from error
-        if self.campaign is not None and (type(self.campaign) is not CampaignSchedule
+        if self.campaign is not None and (type(self.campaign) not in CAMPAIGN_TYPES
                 or self.lr_start is None or self.lr_start.warmup_updates <= 0):
             raise ValueError('campaign anneal requires a typed schedule and positive LR-start warmup')
         if (self.order not in ORDERS or self.mode not in MODES or self.optimizer not in OPTIMIZERS
@@ -473,6 +475,17 @@ def forward_unchecked(model, tensors, *, include_auxiliary, experts, role_routin
     x = (category.sum(-2)
         + model.numeric_projection(numeric_features[:, 0])
         + model.token_type_embedding(token_type_ids[:, 0]) + model.history_position_embedding.weight[0])
+    calc = tensors.get('calc_features')
+    if calc is not None:
+        # Damage-calculator layer (pokezero.damage_calc_model): absent from the batch when the run is off.
+        x = x + model.calc_projection(calc[:, 0])
+    if hasattr(model, 'v5_calc'):
+        # v5 calculator layer (pokezero.v5_calc_model): its inputs ride in the store (absent when the run is off).
+        from . import v5_calc_model as v5_layer
+        inputs = v5_layer.batch_inputs(tensors)
+        if inputs is None:
+            raise ValueError('a v5 calculator layer needs its store inputs (add_store_features)')
+        x = x + model.v5_calc(*inputs).to(x.dtype)
     x = x.masked_fill(~mask[..., None], 0)
     for block in model.encoder.layers:
         normalized = block.norm1(x)
@@ -732,6 +745,11 @@ class Runtime:
     failed: str | None = None
     self_moves: bool = False
     lr_start_origin: tuple[int, int] | None = None
+    damage_calc: dict | None = None      # the calculator declaration (None = off)
+    calc_tables: dict | None = None      # its static numpy tables
+    set_posterior_law: int | None = None  # workstream P's law (pokezero.posterior_law_flag), recorded in checkpoints
+    v5_calc: dict | None = None           # the v5 calculator layer's declaration (None = off)
+    v5_calc_tables: dict | None = None    # its static numpy tables
 
 
 def _distributed(process_group):
@@ -754,7 +772,7 @@ def build_optimizer(parameters, train_config, kind):
 
 
 def create(model_config, loss_config, train_config, v2_config=None, *, enable_v5=False, device=None, process_group=None,
-           self_moves=False):
+           self_moves=False, damage_calc=None, set_posterior_law=None, v5_calc=None):
     """Scratch runtime. Model parameters and the RNG state come from ``v5_training.create``.
 
     ``device`` overrides ``train_config.device`` for placement only (for example,
@@ -764,16 +782,22 @@ def create(model_config, loss_config, train_config, v2_config=None, *, enable_v5
     if isinstance(v2_config, V2Config) and v2_config.campaign is not None and v2_config.campaign.cooldown is not None:
         raise ValueError('campaign cooldown starts from its verified completed parent checkpoint')
     runtime = _create_runtime(model_config, loss_config, train_config, v2_config, enable_v5=enable_v5,
-        device=device, process_group=process_group, self_moves=self_moves)
+        device=device, process_group=process_group, self_moves=self_moves, damage_calc=damage_calc,
+        set_posterior_law=set_posterior_law, v5_calc=v5_calc)
     _broadcast_parameters(runtime)
     return runtime
 
 
-def _create_runtime(model_config, loss_config, train_config, v2_config, *, enable_v5, device, process_group, self_moves):
+def _create_runtime(model_config, loss_config, train_config, v2_config, *, enable_v5, device, process_group, self_moves,
+                    damage_calc=None, set_posterior_law=None, v5_calc=None):
+    """``damage_calc`` = (tables, declaration) adds the zero calc projection before the optimizer is built.
+    ``set_posterior_law`` (2, 3 or None) changes no parameter: the learner reads stored rows; checkpoints record it."""
     if enable_v5 is not True:
         raise ValueError('explicit v5 trainer enablement required')
     if type(self_moves) is not bool:
         raise ValueError('explicit bool self_moves required')
+    from .posterior_law_flag import check as check_law
+    check_law(set_posterior_law, context='trainer runtime')
     v2_config = V2Config() if v2_config is None else v2_config
     if type(v2_config) is not V2Config:
         raise ValueError('explicit V2 configuration required')
@@ -783,6 +807,20 @@ def _create_runtime(model_config, loss_config, train_config, v2_config, *, enabl
     device = train_config.device if device is None else device
     placed = replace(train_config, device=device)
     base = v5.create(model_config, loss_config, placed, enable_v5=True, self_moves=self_moves)
+    calc_tables = calc_declared = None
+    if damage_calc is not None:
+        from . import damage_calc_model as calc_model
+        calc_tables, calc_declared = damage_calc
+        calc_model.check_declaration(calc_declared, calc_tables)
+        calc_model.attach(base.model)   # zero init, no RNG draw: the rest of the model is unchanged
+    v5_tables = v5_declared = None
+    if v5_calc is not None:
+        if damage_calc is not None:
+            raise ValueError('the v1 and v5 calculator layers are exclusive')
+        from . import v5_calc_model as v5_layer
+        v5_tables, v5_declared = v5_calc
+        v5_layer.check_declaration(v5_declared, v5_tables)
+        v5_layer.attach(base.model, v5_declared)   # own seeded W1, zero maps: no draw from the model's stream
     world_size, rank = _distributed(process_group)
     rng = base.rng
     if rank:
@@ -791,7 +829,9 @@ def _create_runtime(model_config, loss_config, train_config, v2_config, *, enabl
             rng = v5._rng_state(torch, device.startswith('cuda'))
     optimizer = build_optimizer(base.model.parameters(), train_config, v2_config.optimizer)
     runtime = Runtime(model_config, loss_config, train_config, v2_config, base.model, optimizer, rng,
-        contract.contract_descriptor(), device, world_size, rank, process_group, self_moves=self_moves)
+        contract.contract_descriptor(), device, world_size, rank, process_group, self_moves=self_moves,
+        damage_calc=calc_declared, calc_tables=calc_tables, set_posterior_law=set_posterior_law,
+        v5_calc=v5_declared, v5_calc_tables=v5_tables)
     return runtime
 
 
@@ -858,6 +898,10 @@ class Trainer:
         if mode in ('compiled', 'cudagraphs'):
             # 'reduce-overhead' is exactly triton.cudagraphs; options and mode are exclusive.
             options = {'emulate_precision_casts': self.runtime.v2_config.emulate_precision_casts}
+            if torch.device(self.runtime.device).type == 'cpu':
+                # Compiled CPU reductions can change bf16 gradients even with
+                # precision casts enabled. Keep compiled graphs with ATen kernels.
+                options.update(fallback_by_default=True, selective_decompose=True)
             if self.runtime.v2_config.fallback_random:
                 options['fallback_random'] = True
             if mode == 'cudagraphs':
@@ -993,6 +1037,11 @@ class Trainer:
         if width != real:
             keep = torch.arange(width, device=store.device) < real
             batch['training_weights'] = torch.where(keep, batch['training_weights'], 0.)
+        packed = getattr(store, 'v5_calc_packed', None)
+        if packed is not None:
+            # v5 calculator layer, packed store: the batch's dense layer inputs rebuilt (bitwise the dense store's)
+            from . import v5_calc_model as v5_layer
+            batch = v5_layer.unpack_batch(batch, packed)
         return batch, real, host
 
     # -- one optimizer step -------------------------------------------------
@@ -1167,7 +1216,15 @@ def _v5_metadata(runtime):
     shim = v5.Runtime(runtime.model_config, runtime.loss_config, runtime.train_config, runtime.model,
         runtime.optimizer, runtime.rng, runtime.source_contract, steps=runtime.steps, rows=runtime.rows,
         self_moves=runtime.self_moves)
-    return v5._metadata(shim)
+    metadata = v5._metadata(shim)
+    if runtime.damage_calc is not None:
+        metadata['damage_calc'] = dict(runtime.damage_calc)
+    if runtime.v5_calc is not None:
+        metadata['v5_calc'] = dict(runtime.v5_calc)
+    from .posterior_law_flag import run_declaration, write_declaration
+    # the version and its law hash, only when declared: law-off metadata is unchanged
+    write_declaration(metadata, *run_declaration(runtime.set_posterior_law))
+    return metadata
 
 
 def _v2_section(runtime, rng_by_rank):
@@ -1253,7 +1310,10 @@ def _validate_lr_start_checkpoint(section, metadata, optimizer, config, lr_start
         last_rate = _campaign_rate(campaign, start, window, cursor, steps, last_applied=True)
         if (child_parent is not None and window.end_game == child_parent.declared_games and complete
                 and steps == child_parent.completed_updates):
-            if last_rate != child_parent.applied_lr:
+            if campaign.cooldown.hold_rate is not None:
+                # A re-warmed fork may branch from a decayed parent; its origin keeps the parent's applied rate.
+                last_rate = child_parent.applied_lr
+            elif last_rate != child_parent.applied_lr:
                 raise ValueError('cooldown origin must match the parent applied rate')
         else:
             campaign.validate_next_window(start, window, origin[0])
@@ -1319,6 +1379,12 @@ def _write_checkpoint(path, runtime, rng_by_rank):
         state_dict={name: value.detach().cpu().clone() for name, value in runtime.model.state_dict().items()},
         optimizer_state=_canonical_optimizer_state(runtime.optimizer), rng=rng_by_rank[0],
         v2=section, v2_sha256=_v2_digest(section))
+    if runtime.damage_calc is not None:
+        from . import damage_calc_model as calc_model
+        payload[calc_model.TABLES_KEY] = calc_model.payload_tables(runtime.calc_tables)
+    if runtime.v5_calc is not None:
+        from . import v5_calc_model as v5_layer
+        payload[v5_layer.TABLES_KEY] = v5_layer.payload_tables(runtime.v5_calc_tables)
     _validate_lr_start_checkpoint(section, metadata, payload['optimizer_state'],
         runtime.train_config, runtime.v2_config.lr_start, runtime.v2_config.campaign)
     with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.' + path.name + '.', suffix='.tmp', delete=False) as stream:
@@ -1340,11 +1406,15 @@ def _write_checkpoint(path, runtime, rng_by_rank):
 
 def load_checkpoint(path, *, enable_v5=False, v2_config=None, expected_model_config=None, expected_loss_config=None,
                     expected_train_config=None, device=None, process_group=None, expected_self_moves=None,
-                    off_provenance=None, expected_checkpoint_sha256=None):
+                    off_provenance=None, expected_checkpoint_sha256=None, damage_calc=None, calc_warm_start=False,
+                    allow_world_size_change=False, set_posterior_law=None, law_warm_start=False, v5_calc=None):
     """Resume a V2 checkpoint exactly: model, optimizer, RNG, cursor and counters.
 
     ``v2_config`` may change execution-only choices (mode, check interval,
     optimizer kernel). ``order``/``order_seed`` must match an unfinished cursor.
+    ``allow_world_size_change`` (2026-12-02, branch forks at a smaller world size): a checkpoint saved at a completed round
+    boundary (complete cursor) may load at another world size; the next window binds a new batch order. Counters, optimizer state and
+    the global batch are world-size independent; rank r takes the saved rank r % saved_world_size RNG stream.
     """
     world_size, _ = _distributed(process_group)
     error = None
@@ -1353,7 +1423,9 @@ def load_checkpoint(path, *, enable_v5=False, v2_config=None, expected_model_con
             expected_model_config=expected_model_config, expected_loss_config=expected_loss_config,
             expected_train_config=expected_train_config, device=device, process_group=process_group,
             expected_self_moves=expected_self_moves, off_provenance=off_provenance,
-            expected_checkpoint_sha256=expected_checkpoint_sha256, world_size=world_size)
+            expected_checkpoint_sha256=expected_checkpoint_sha256, world_size=world_size, damage_calc=damage_calc,
+            calc_warm_start=calc_warm_start, allow_world_size_change=allow_world_size_change,
+            set_posterior_law=set_posterior_law, law_warm_start=law_warm_start, v5_calc=v5_calc)
     except Exception as exc:
         if world_size == 1:
             raise
@@ -1374,7 +1446,13 @@ def load_checkpoint(path, *, enable_v5=False, v2_config=None, expected_model_con
 
 def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, expected_loss_config,
                         expected_train_config, device, process_group, expected_self_moves,
-                        off_provenance, expected_checkpoint_sha256, world_size):
+                        off_provenance, expected_checkpoint_sha256, world_size, damage_calc=None,
+                        calc_warm_start=False, allow_world_size_change=False, set_posterior_law=None,
+                        law_warm_start=False, v5_calc=None):
+    """``damage_calc`` = (tables, declaration) or None must equal the checkpoint's own declaration, except that a
+    ``calc_warm_start`` (a branch from a parent without the layer) adds a zero projection with fresh AdamW state.
+    ``allow_world_size_change`` (branches only) restores a parent saved at another rank count; ranks beyond the
+    parent's keep their derived RNG stream."""
     if enable_v5 is not True:
         raise ValueError('explicit v5 trainer enablement required')
     from .checkpoint_self_moves import checked_checkpoint, resolve_self_moves
@@ -1414,19 +1492,74 @@ def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, ex
     if section['cursor'] is not None and not section['cursor']['complete'] and (
             (v2_config.order, v2_config.order_seed) != (saved.order, saved.order_seed)):
         raise ValueError('an unfinished cursor resumes only with its original batch order')
-    if world_size != section['world_size']:
+    if world_size != section['world_size'] and not (
+            allow_world_size_change is True and (section['cursor'] is None or section['cursor']['complete'])):
         raise ValueError('resume requires the original world size')
+    saved_calc = metadata.get('damage_calc')
+    if saved_calc is not None:
+        from . import damage_calc_model as calc_model
+        calc_model.check_declaration(saved_calc, calc_model.tables_from_payload(payload))
+        if damage_calc is None or damage_calc[1] != saved_calc:
+            raise ValueError('checkpoint damage-calc declaration differs from the run')
+    elif damage_calc is not None and not calc_warm_start:
+        raise ValueError('run declares the damage calculator but the checkpoint has none (not a warm-start branch)')
+    # Workstream P's law: the checkpoint's declaration must equal the run's, except that a branch's first load
+    # (law_warm_start) may read a parent saved without it; the branch's own checkpoints then record it.
+    from .posterior_law_flag import read_declaration, require_equal_declaration, run_declaration
+    saved_law = read_declaration(metadata, context='checkpoint')
+    if not (law_warm_start and saved_law == (None, None)):
+        require_equal_declaration(saved_law, run_declaration(set_posterior_law), context='checkpoint resume')
+    saved_v5 = metadata.get('v5_calc')
+    if saved_v5 is not None:
+        from . import v5_calc_model as v5_layer
+        v5_layer.check_declaration(saved_v5, v5_layer.tables_from_payload(payload))
+        if v5_calc is None or v5_calc[1] != saved_v5:
+            raise ValueError('checkpoint v5 calculator declaration differs from the run')
+    elif v5_calc is not None and not calc_warm_start:
+        raise ValueError('run declares the v5 calculator but the checkpoint has none (not a warm-start branch)')
     runtime = _create_runtime(model, loss, training, v2_config, enable_v5=True, device=device,
-        process_group=process_group, self_moves=self_moves)
-    runtime.model.load_state_dict(payload['state_dict'], strict=True)
-    _load_optimizer_state(runtime.optimizer, payload['optimizer_state'])
+        process_group=process_group, self_moves=self_moves, damage_calc=damage_calc, set_posterior_law=set_posterior_law,
+        v5_calc=v5_calc)
+    if v5_calc is not None and saved_v5 is None:
+        from . import v5_calc_model as v5_layer
+        missing, unexpected = runtime.model.load_state_dict(payload['state_dict'], strict=False)
+        added = {'v5_calc.blocks.' + k[len(v5_layer.PARAM_PREFIX):] for k in v5_layer.layer_keys(runtime.model_config.width)}
+        if set(missing) != added or unexpected:
+            raise ValueError('v5 calculator warm start must add exactly the layer')
+        saved_optimizer = payload['optimizer_state']
+        group = saved_optimizer['param_groups'][0]
+        extra = len(runtime.optimizer.param_groups[0]['params']) - len(group['params'])
+        if len(saved_optimizer['param_groups']) != 1 or extra != len(added):
+            raise ValueError('v5 calculator warm start expects one AdamW group plus the layer parameters')
+        # The layer's parameters are last in model.parameters(); they start with no AdamW state.
+        start = len(group['params'])
+        saved_optimizer = dict(saved_optimizer, param_groups=[dict(group, params=list(group['params'])
+                                                                   + list(range(start, start + extra)))])
+        _load_optimizer_state(runtime.optimizer, saved_optimizer)
+    elif damage_calc is not None and saved_calc is None:
+        from . import damage_calc_model as calc_model
+        missing, unexpected = runtime.model.load_state_dict(payload['state_dict'], strict=False)
+        if set(missing) != set(calc_model.PARAM_KEYS) or unexpected:
+            raise ValueError('damage-calc warm start must add exactly the calc projection')
+        saved_optimizer = payload['optimizer_state']
+        group = saved_optimizer['param_groups'][0]
+        if len(saved_optimizer['param_groups']) != 1 or len(group['params']) + 2 != len(runtime.optimizer.param_groups[0]['params']):
+            raise ValueError('damage-calc warm start expects one AdamW group plus the two new parameters')
+        # The new projection parameters are last in model.parameters(); they start with no AdamW state.
+        start = len(group['params'])
+        saved_optimizer = dict(saved_optimizer, param_groups=[dict(group, params=list(group['params']) + [start, start + 1])])
+        _load_optimizer_state(runtime.optimizer, saved_optimizer)
+    else:
+        runtime.model.load_state_dict(payload['state_dict'], strict=True)
+        _load_optimizer_state(runtime.optimizer, payload['optimizer_state'])
     if any(not torch.isfinite(parameter).all() for parameter in runtime.model.parameters()):
         raise ValueError('finite V2 checkpoint parameters required')
     runtime.steps = section['steps']; runtime.rows = section['rows']
     runtime.cursor = section['cursor']; runtime.order = section['order']
     runtime.window = None if section['window'] is None else v5.DeclaredGameWindow(**section['window'])
     runtime.lr_start_origin = lr_start_origin
-    runtime.rng = section['rng_by_rank'][runtime.rank]
+    if runtime.rank < len(section['rng_by_rank']):
+        runtime.rng = section['rng_by_rank'][runtime.rank]
     with v5._rng_scope(torch, runtime.device, state=runtime.rng):
         pass
     runtime.model.train(metadata['model_training'])
@@ -1444,8 +1577,29 @@ def advance_campaign_step(runtime, committed_game):
     return updated
 
 
-def load_campaign_cooldown(path, *, parent_checkpoint_sha256, start_game, end_game, **resume_options):
-    """Copy verified trainer state into a separate finite cooldown lineage."""
+def set_learner_dropout(model, probability):
+    """Learner-only dropout override; actors never apply dropout. Returns the modules changed.
+
+    Covers every ``nn.Dropout`` and the attention-weight dropout of ``nn.MultiheadAttention``.
+    Apply before the Trainer compiles its step. Model config, weights and exports are unchanged.
+    """
+    torch = _torch()
+    if type(probability) is not float or not 0 <= probability < 1:
+        raise ValueError('learner dropout must be a float in [0, 1)')
+    changed = 0
+    for module in model.modules():
+        if isinstance(module, torch.nn.Dropout):
+            module.p = probability; changed += 1
+        elif isinstance(module, torch.nn.MultiheadAttention):
+            module.dropout = probability; changed += 1
+    return changed
+
+
+def load_campaign_cooldown(path, *, parent_checkpoint_sha256, start_game, end_game, rewarm=None, **resume_options):
+    """Copy verified trainer state into a separate finite cooldown lineage.
+
+    ``rewarm`` (hold_rate, hold_end_game, final_rate) selects the declared re-warmed fork schedule.
+    """
     contract._binding(parent_checkpoint_sha256)
     runtime = load_checkpoint(path, expected_checkpoint_sha256=parent_checkpoint_sha256, **resume_options)
     campaign = runtime.v2_config.campaign
@@ -1455,7 +1609,10 @@ def load_campaign_cooldown(path, *, parent_checkpoint_sha256, start_game, end_ga
     start = CampaignStart(runtime.v2_config.lr_start, runtime.train_config.learning_rate)
     anchor = CheckpointAnchor(parent_checkpoint_sha256, start_game, runtime.steps,
                               runtime.optimizer.param_groups[0]['lr'])
-    child = campaign.fork_cooldown(start, anchor, end_game=end_game)
+    if rewarm is None:
+        child = campaign.fork_cooldown(start, anchor, end_game=end_game)
+    else:
+        child = campaign.fork_rewarm(start, anchor, end_game=end_game, **rewarm)
     runtime.v2_config = replace(runtime.v2_config, campaign=child)
     return runtime
 

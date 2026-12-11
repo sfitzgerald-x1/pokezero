@@ -66,21 +66,43 @@ def _freeze(value):
 
 
 @dataclass(frozen=True)
+class LawSource:
+    """The shared set-posterior law the device worlds draw revealed variants from (set_posterior_law 2 or 3): per
+    canonical species key, the source-order validity (P1 > 0) and LOGP rows of the frozen K1 prior."""
+    version: int
+    prior_sha256: str
+    rows: object   # species key -> (valid tuple[bool], logp tuple[int | None])
+
+
+@dataclass(frozen=True)
 class Source:
     source_hash: str
     source_rows_sha256: str
     binding_sha256: str
     vocabulary: object
     original: Gen3RandbatSource
+    # The declared law (LawSource), None when off: revealed variants are then drawn uniformly as before.
+    law: object = None
+
+
+def law_of_tables(observation_tables):
+    """The set_posterior_law (2, 3 or None) compiled into a device runtime's observation tables (belief tables' law)."""
+    belief = getattr(observation_tables, 'belief', None)
+    law = None if belief is None else getattr(belief, 'law', None)
+    return None if law is None else int(np.asarray(law))
 
 
 def compile_source(source, metadata, *, expected_source_hash,
-                   expected_source_rows_sha256):
+                   expected_source_rows_sha256, set_posterior_law=None, law_prior=None):
     """Freeze the genuine original source once, independently of any game pool.
 
     The existing source census binds the ordered variant axis; a copied source
     preserves the original species order used by the hidden-backline sampler.
     No pool argument exists and no sampled constructor rows can become a prior.
+
+    set_posterior_law (2 or 3; None off): revealed variants are drawn from the law's weights over its support, with
+    the frozen K1 prior (set_posterior_tables.k1_prior; `law_prior` replaces it only for a literal test source). The
+    law joins the binding when declared, so an off binding is unchanged.
     """
     census = contract.source_variant_census(source)
     if (source.metadata.source_hash != expected_source_hash or
@@ -102,11 +124,25 @@ def compile_source(source, metadata, *, expected_source_hash,
         species_metadata=_freeze(dict(copied.species_metadata)))
     namespaces = {name: list(vocabulary[name]) for name in
         ('species', 'moves', 'abilities', 'items', 'types')}
-    binding = hashlib.sha256(json.dumps((SCHEMA, expected_source_hash,
-        expected_source_rows_sha256, namespaces), sort_keys=True,
+    law = None
+    if set_posterior_law is not None:
+        from pokezero import posterior_law_flag, set_posterior_law as LAW, set_posterior_tables as T
+        version = posterior_law_flag.check(set_posterior_law, context='device public worlds')
+        prior = T.k1_prior(copied) if law_prior is None else {k: tuple(v) for k, v in law_prior.items()}
+        rows = {}
+        for key, universe in copied.universes.items():
+            row = prior.get(key)
+            if row is None or len(row) != len(universe.variants):
+                raise ValueError('law prior row missing or misaligned for ' + key)
+            rows[key] = (tuple(p > 0 for p in row), LAW.logp_row(row))
+        law = LawSource(version, LAW.prior_sha256(prior), MappingProxyType(rows))
+    document = (SCHEMA, expected_source_hash, expected_source_rows_sha256, namespaces)
+    if law is not None:
+        document += (('set_posterior_law', law.version, law.prior_sha256),)
+    binding = hashlib.sha256(json.dumps(document, sort_keys=True,
         separators=(',', ':')).encode()).hexdigest()
     return Source(expected_source_hash, expected_source_rows_sha256, binding,
-        _freeze(namespaces), copied)
+        _freeze(namespaces), copied, law)
 
 
 @dataclass(frozen=True)
@@ -118,6 +154,30 @@ class Root:
     source_binding_sha256: str
     reply_private_history_available: bool = False
     owning_wire: tuple[str, str] | None = None  # Battle ID and literal prefix digest from a joint-enabled B2 capture.
+
+
+def _redact_law(fold, owner):
+    """The law-3 fold (engine_device_law.Fold) a root detached for `owner` may carry.
+
+    Fold[:, owner] is the peer's belief about the owner's mons. Its damage evidence is the peer's private knowledge:
+    D7 (owner's hit on the peer's active) is judged from the peer's exact HP and defending stats, and D8 (the peer's
+    hit from a shown 100%) from the peer attacker's exact stats. It restarts at the fold's empty state: evid and
+    previous all ones, loglik 0, conflict False (sticky, it mixes public and private causes). Only the law's public
+    hard facts stay: hard (H3b, H5), original (H3b) and stay_move (H5). fresh_sub[:, foe] marks the peer's active's own
+    fresh Substitute, which only feeds the peer's D7 interval fit into Fold[:, owner]; it is cleared with that evidence
+    (a later strike on it is then refused as hit-substitute, never fitted). Fold[:, foe], the owner's own belief, is
+    kept whole. The measurement-only truth table and counters (None outside a measurement harness) are dropped."""
+    if fold is None:
+        return None
+    from .engine_device_law import ALL
+    foe = 1-owner
+    return fold._replace(
+        evid=fold.evid.at[:, owner].set(j.uint32(ALL)),
+        loglik=fold.loglik.at[:, owner].set(0),
+        conflict=fold.conflict.at[:, owner].set(False),
+        previous=fold.previous.at[:, owner].set(j.uint32(ALL)),
+        fresh_sub=fold.fresh_sub.at[:, foe].set(False),
+        truth=None, stats=None)
 
 
 def _redact_peer_private(cloned, owner):
@@ -145,6 +205,7 @@ def _redact_peer_private(cloned, owner):
         order = j.broadcast_to(j.arange(6, dtype=j.int32), (cloned.error.shape[0], 2, 6))
     return cloned._replace(
         public_order=order,
+        law=_redact_law(getattr(cloned, 'law', None), owner),
         damage_history=history,
         public_port=public_port.redact_for_owner(cloned.public_port,owner),
         physical_to_public=cloned.physical_to_public.at[:, foe].set(-1),
@@ -336,8 +397,12 @@ def _name(source, kind, value, *, absent=False):
     return None if int(value) == 0 else names[int(value)]
 
 
-def _revealed(root, source):
-    """Join hard source bits to current public facts, never private set labels."""
+def _revealed(root, source, *, law=False):
+    """Join hard source bits to current public facts, never private set labels.
+
+    law: the declared set-posterior law decides each revealed slot's support (_law_rows, the encoder's ladder), whose
+    pool rung covers an empty hard support. A zero public mask or no source-consistent variant is then that fallback,
+    not a refusal; the remaining malformed-view checks still refuse."""
     view = root.view
     if np.any(_array(view, 'error', (1,), np.dtype('int32'))):
         raise ValueError('public tracker input error')
@@ -379,7 +444,7 @@ def _revealed(root, source):
         raw = int(masks[slot, 0]) | int(masks[slot, 1]) << 32
         if count > 64 or raw >> count:
             raise ValueError('public variant bits outside original source axis')
-        if not raw:
+        if not raw and not law:
             raise ValueError('zero current public variant mass; no retry/fallback prior')
         shown_moves = tuple(_name(source, 'moves', value) for value in moves[slot] if value)
         # The tracker stores one opaque HP representative in the engine
@@ -397,13 +462,70 @@ def _revealed(root, source):
             if raw & (1 << index) and variant.matches(revealed_moves=revealed_moves,
                 revealed_ability=known_ability, revealed_item=known_item)
             and variant.level == int(level[slot]))
-        if not eligible:
+        if not eligible and not law:
             raise ValueError('current public facts have no source-consistent variant mass')
         if gender[slot] not in (-1, 0, 1, 2):
             raise ValueError('public gender namespace malformed')
         shown_gender = {-1: None, 0: 'N', 1: 'M', 2: 'F'}[int(gender[slot])]
         result.append((slot, universe, eligible, shown_gender, name))
     return tuple(result)
+
+
+def _law_rows(root, source, revealed):
+    """slot -> (support tuple[bool], weights tuple[float]) under the declared law, from the root view: the support
+    ladder of engine_device_belief.project (hard [and law 3's law_hard] restricted to valid, then law 3's evidence bits;
+    a contradiction falls back to hard and valid; never-generated is the hard support and pool the empty one, both
+    uniform) and set_posterior_law.weights with the K1 LOGP and law 3's loglik."""
+    from pokezero import set_posterior_law as LAW
+    from pokezero.randbat import canonical_gen3_randbat_species_id
+    law, view = source.law, root.view
+    masks = _array(view, 'belief_mask', (1, 6, 2), np.dtype('uint32'))[0]
+    fold = None
+    if law.version == 3:
+        if view.get('law_evid') is None:
+            raise ValueError('a law-3 root view needs the device fold (law_hard, law_evid, law_loglik)')
+        fold = (_array(view, 'law_hard', (1, 6, 2), np.dtype('uint32'))[0],
+                _array(view, 'law_evid', (1, 6, 2), np.dtype('uint32'))[0],
+                _array(view, 'law_loglik', (1, 6, 64), np.dtype('int32'))[0])
+    words = lambda w:int(w[0]) | int(w[1]) << 32
+    rows = {}
+    for slot, universe, _, _, name in revealed:
+        n = len(universe.variants)
+        valid, logp = law.rows[canonical_gen3_randbat_species_id(universe.species)]
+        bits = lambda raw:tuple(bool(raw >> v & 1) for v in range(n))
+        hard = bits(words(masks[slot]))
+        if fold is not None:
+            hard = tuple(h and x for h, x in zip(hard, bits(words(fold[0][slot]))))
+        hv = tuple(h and v for h, v in zip(hard, valid))
+        loglik = (0,) * n
+        if fold is not None:
+            supported = tuple(a and e for a, e in zip(hv, bits(words(fold[1][slot]))))
+            hv = supported if any(supported) else hv
+            loglik = tuple(int(x) for x in fold[2][slot][:n])
+        if any(hv):
+            support = hv
+            weights = LAW.weights(support, tuple(l if s else 0 for l, s in zip(loglik, support)), logp)
+        else:
+            support = hard if any(hard) else (True,) * n
+            weights = LAW.uniform(support)
+        rows[slot] = (support, weights)
+    return rows
+
+
+def _law_draw(candidates, support, weights, rng):
+    """One weighted draw over the (index, variant) candidates in the law's support (source order, one rng.random()
+    call); None when the two are disjoint. plan_starts passes every source variant of the species, so the draw's support
+    is the law's, the one the encoder shows the actor (engine_device_belief.project), on every rung of the ladder."""
+    pool = [(index, variant, weights[index]) for index, variant in candidates if support[index] and weights[index] > 0]
+    if not pool:
+        return None
+    total = sum(w for _, _, w in pool)
+    point = rng.random() * total
+    for index, variant, w in pool:
+        point -= w
+        if point < 0:
+            return index, variant
+    return pool[-1][0], pool[-1][1]
 
 
 def plan_starts(root, source, recipe, *, joint_plan=None, public_root=None,
@@ -444,10 +566,16 @@ def plan_starts(root, source, recipe, *, joint_plan=None, public_root=None,
         validate_plan(joint_plan, public_root, root, lines, source_hash=source.source_hash)
     diagnostic = dict(joint_plan.diagnostic) if joint_plan is not None else None
     try:
-        revealed = _revealed(root, source)
+        revealed = _revealed(root, source, law=source.law is not None and joint_plan is None)
         pre_error = None
     except ValueError as error:
         revealed, pre_error = (), str(error)
+    law_rows = None
+    if source.law is not None and pre_error is None and joint_plan is None:
+        try:
+            law_rows = _law_rows(root, source, revealed)
+        except ValueError as error:
+            pre_error = str(error)
     starts = []
     for world in (0, 1):
         seed = recipe.world_seed(root.address, world)
@@ -470,6 +598,14 @@ def plan_starts(root, source, recipe, *, joint_plan=None, public_root=None,
                     post=joint_plan.posts[set_posterior.species_key(shown_species)]
                     index=set_posterior.draw(set_posterior.restrict(post,[i for i,_ in candidates]),rng)
                     variant=next(v for i,v in candidates if i==index)
+                elif law_rows is not None:
+                    # The shared set-posterior law: the law's weights over its support (PREREG P6, device route),
+                    # drawn from the species' source variants (the encoder's support, never the legacy candidates).
+                    drawn = _law_draw(tuple(enumerate(universe.variants)), *law_rows[slot], rng)
+                    if drawn is None:
+                        failure = 'law support has no source-consistent revealed variant'
+                        break
+                    index, variant = drawn
                 else:index, variant = candidates[rng.randrange(len(candidates))]
                 fixture = _fixture_from_variant_payload(variant.to_summary(),
                     fallback_species=shown_species, set_source=source.original, gender=gender)

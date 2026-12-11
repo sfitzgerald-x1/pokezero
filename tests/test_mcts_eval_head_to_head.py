@@ -1138,6 +1138,28 @@ class OpponentPriorStrengthPilotReadoutTest(unittest.TestCase):
 
 
 class WorldParallelismPilotContractTest(unittest.TestCase):
+    def test_deadline_qualification_roots_default_to_the_configured_experiment_root(self) -> None:
+        module = _runner_module()
+        with tempfile.TemporaryDirectory() as directory:
+            parent = Path(directory) / "experiment"
+            inside = {"root": str(parent / "candidate"), "manifest_sha256": "0" * 64, "pass_sha256": "1" * 64}
+            outside = {**inside, "root": str(Path(directory) / "elsewhere" / "candidate")}
+
+            def validate(payload):
+                return module._validated_deadline_qualification(
+                    payload, role="candidate", expected_workers=2, expected_provenance={}
+                )
+
+            with patch.dict(os.environ, {"POKEZERO_EXPERIMENT_OUT": ""}):
+                with self.assertRaisesRegex(RuntimeError, "POKEZERO_EXPERIMENT_OUT"):
+                    validate(inside)
+            with patch.dict(os.environ, {"POKEZERO_EXPERIMENT_OUT": str(parent)}):
+                with self.assertRaisesRegex(HeadToHeadError, "must be below"):
+                    validate(outside)
+                # Inside the configured root, validation moves on to the evidence files.
+                with self.assertRaisesRegex(HeadToHeadError, "cannot read candidate deadline qualification evidence"):
+                    validate(inside)
+
     @staticmethod
     def _runtime_context():
         observation = {
@@ -1173,12 +1195,12 @@ class WorldParallelismPilotContractTest(unittest.TestCase):
                 "terminal_decisions": list(module.MODEL_WORLD_PARALLELISM_PILOT_DECISIONS),
                 "deadline_qualifications": {
                     "candidate": {
-                        "root": "/shared/scott-experiment/r16",
+                        "root": "/fixture/experiment/r16",
                         "manifest_sha256": "a" * 64,
                         "pass_sha256": "b" * 64,
                     },
                     "incumbent": {
-                        "root": "/shared/scott-experiment/r17",
+                        "root": "/fixture/experiment/r17",
                         "manifest_sha256": "c" * 64,
                         "pass_sha256": "d" * 64,
                     },
@@ -1199,7 +1221,7 @@ class WorldParallelismPilotContractTest(unittest.TestCase):
     @staticmethod
     def _qualification(role: str, workers: int):
         return {
-            "root": f"/shared/scott-experiment/{role}",
+            "root": f"/fixture/experiment/{role}",
             "manifest_sha256": role[0] * 64,
             "pass_sha256": role[-1] * 64,
             "requirements": {
@@ -1396,7 +1418,7 @@ class WorldParallelismPilotContractTest(unittest.TestCase):
             "model_world_workers": 2,
         }
         with tempfile.TemporaryDirectory() as directory:
-            evidence_parent = Path(directory) / "shared" / "scott-experiment"
+            evidence_parent = Path(directory) / "experiment"
             root = evidence_parent / "candidate"
             root.mkdir(parents=True)
             qualification_checkpoint = dict(runtime["checkpoint_contract"])
