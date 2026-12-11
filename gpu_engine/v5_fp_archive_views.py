@@ -14,18 +14,23 @@ from .g3rb_views import CENSORS, KINDS
 from .v5_reply_views import decode_choice
 
 
-def make_env(config):
+def make_env(config, **observation_options):
     from pokezero import v5_contract
     from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
 
     class WireEnv(LocalShowdownEnv):
         def begin(self, seed, players, format_id):
-            self.players, self.last_request = players, {}
+            self.players = players
             self.reset(seed=seed, format_id=format_id)
+
+        def reset(self, *args, **kwargs):
+            self.last_request = {}
+            self.player_lines = {'p1': [], 'p2': []}
+            return super().reset(*args, **kwargs)
 
         def _send_command(self, payload):
             if payload.get('type') == 'start':
-                payload = dict(payload, players=self.players)
+                payload = dict(payload, players=getattr(self, 'players', payload.get('players')))
             return super()._send_command(payload)
 
         def _apply_event(self, event):
@@ -33,13 +38,18 @@ def make_env(config):
             if event.get('type') == 'stream' and event.get('battleId') == self._battle_token:
                 seat = event.get('stream')
                 if seat in ('p1', 'p2'):
+                    self.player_lines[seat].extend(event['lines'])
                     for line in event['lines']:
                         if line.startswith('|request|'):
                             self.last_request[seat] = line
             return accepted
 
-    return WireEnv(LocalShowdownConfig(showdown_root=config['showdown_root'], node_binary=config['node_binary'],
-        bridge_path=config['bridge'], observation_spec=v5_contract.V4_SPEC, set_belief_source=True))
+    options = dict(showdown_root=config['showdown_root'], node_binary=config['node_binary'],
+                   observation_spec=v5_contract.V4_SPEC, set_belief_source=True)
+    if config.get('bridge'):
+        options['bridge_path'] = config['bridge']
+    options.update(observation_options)
+    return WireEnv(LocalShowdownConfig(**options))
 
 
 def require(condition, detail):
@@ -55,7 +65,9 @@ def replay_bundle(env, bundle, factory):
     own, foe = row['own_seat'], row['fp_seat']
     require({own, foe} == {'p1', 'p2'}, 'two distinct recorded seats required')
     witness = game['terminal_witness']
-    players = witness['players']
+    players = {own: config.get('pokezero_username', 'PokeZeroBot'), foe: config.get('foulplay_username', 'FoulPlayBot')}
+    require(witness['players'] == players, 'recorded player names differ from pinned config')
+    require(row['status'] in ('COMPLETE', 'CAPPED'), 'unsupported manifest status')
     require(witness['decision_rounds'] == game['decision_rounds'], 'terminal round witness differs')
     env.begin(row['battle_seed'], players, config.get('format_id', 'gen3randombattle'))
     journal = {entry['round']: entry for entry in bundle['opponent_moves']}
@@ -88,7 +100,7 @@ def replay_bundle(env, bundle, factory):
                         and legal == tuple(state.legal_action_mask), 'recorded choice or legal mask differs')
                 observation = session.encode(env.protocol_lines, request)
                 require(tuple(observation['legal_action_mask']) == legal
-                        and decode_choice(entry['choice'], observation) == action, 'v5 mask or route differs')
+                        and decode_choice(showdown_choice_for_action(state, action), observation) == action, 'v5 mask or route differs')
                 forced = any(request.get('forceSwitch', ()))
                 records.append(dict(obs=observation, label=action, forced=forced, locked=False,
                     turn=env._latest_turn, kind=KINDS.index('switch' if forced else 'move'), seat=int(foe[1])-1,
@@ -111,10 +123,16 @@ def replay_bundle(env, bundle, factory):
     terminal = env.terminal()
     if row['status'] == 'CAPPED':
         require(terminal is None and game['capped'] and witness['capped'] and witness['status'] == 'ROUND_CAP'
+                and witness['winner_player'] is None and game.get('winner') is None
                 and game['decision_rounds'] == config['max_decision_rounds'], 'cap boundary differs')
     else:
         require(terminal is not None and terminal.winner == witness['winner_player'] and not game['capped']
                 and not witness['capped'], 'terminal winner differs')
-        endings = {line for line in env.protocol_lines if line.startswith(('|win|', '|tie|')) or line == '|tie'}
-        require(endings == {witness['public_terminal_line']}, 'public terminal witness differs')
+        winner = witness['winner_player']
+        require((winner is None and witness['status'] == 'PUBLIC_TIE' and game['tied'] and game['winner'] is None)
+                or (winner in ('p1', 'p2') and witness['status'] == 'PUBLIC_WIN' and not game['tied']
+                    and game['winner'] == players[winner]), 'terminal status/winner/tie differs')
+        for lines in (env.protocol_lines, env.player_lines[own]):
+            endings = {line for line in lines if line.startswith(('|win|', '|tie|')) or line == '|tie'}
+            require(endings == {witness['public_terminal_line']}, 'public/owner terminal witness differs')
     return records

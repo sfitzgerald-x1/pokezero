@@ -23,7 +23,9 @@ def replay(env, collection_policy, game, factory, *, rng=None):
         # Newer journals carry the exact request digest; never ignore it when
         # present. Legacy owning-wire equality remains in the replay driver.
         expected = entry.get('request_sha256')
-        if expected:
+        if 'request_sha256' in entry:
+            if not isinstance(expected, str) or len(expected) != 12 or any(c not in '0123456789abcdef' for c in expected):
+                raise legacy.Mismatch('invalid request digest representation')
             wire = getattr(env, 'last_request', {}).get(player)
             if wire is None or not wire.startswith('|request|') or json.loads(wire[9:]) != request:
                 raise legacy.Mismatch('exact raw request wire required for digest validation')
@@ -31,7 +33,9 @@ def replay(env, collection_policy, game, factory, *, rng=None):
             if actual[:len(expected)] != expected:
                 raise legacy.Mismatch('Foul Play request digest differs')
         view = session.encode(env.protocol_lines, request)
-        label = decode_choice(entry.get('choice'), view)
+        from pokezero.showdown import showdown_choice_for_action
+        canonical = showdown_choice_for_action(env._state_for_player(player), int(entry['action']))
+        label = decode_choice(canonical, view)
         if label != int(entry['action']):
             raise legacy.Mismatch('v5 choice route differs from the captured action')
         if not np.array_equal(view['legal_action_mask'], np.asarray(env.observe(player).legal_action_mask)):

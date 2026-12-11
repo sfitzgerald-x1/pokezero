@@ -25,6 +25,7 @@ class Env:
         self._latest_requests = {p: dict(side=dict(id=p, name=players[p]), active=[{}]) for p in players}
         self.last_request = {p: '|request|' + json.dumps(r) for p, r in self._latest_requests.items()}
         self.protocol_lines = []
+        self.player_lines = {p: [] for p in players}
         self.done = False
     def requested_players(self): return ('p1', 'p2')
     def terminal(self): return SimpleNamespace(winner='p1') if self.done else None
@@ -32,6 +33,7 @@ class Env:
     def _submit_step_choices(self, *, choices, payload, observation_players):
         self.done = True
         self.protocol_lines.append('|win|one')
+        self.player_lines['p1'].append('|win|one')
 
 
 class ReplayTests(unittest.TestCase):
@@ -40,9 +42,9 @@ class ReplayTests(unittest.TestCase):
         env = Env(); env.begin(10, players, 'gen3randombattle')
         self.bundle = dict(fidelity='unverified_requires_full_replay', manifest=dict(
             own_seat='p1', fp_seat='p2', battle_seed=10, decision_count=1, game_id='fixture',
-            cluster_index=1, status='COMPLETE'), base_config={}, game=dict(decision_rounds=1,
-            pokezero_decisions=1, capped=False, terminal_witness=dict(players=players, decision_rounds=1,
-            capped=False, winner_player='p1', public_terminal_line='|win|one')),
+            cluster_index=1, status='COMPLETE'), base_config=dict(pokezero_username='one', foulplay_username='two'), game=dict(decision_rounds=1,
+            pokezero_decisions=1, capped=False, tied=False, winner='one', terminal_witness=dict(players=players, decision_rounds=1,
+            status='PUBLIC_WIN', capped=False, winner_player='p1', public_terminal_line='|win|one')),
             opponent_moves=[dict(round=0, seat='p2', action=0, choice='move 1',
                 request_sha256=hashlib.sha256(env.last_request['p2'].encode()).hexdigest()[:12])],
             own_actions=[dict(action=0, turn=1)])
@@ -60,6 +62,27 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]['label'], 0)
         self.assertEqual(rows[0]['seat'], 1)
+
+    def test_named_choice_is_canonicalized_after_authoritative_decode(self):
+        named = copy.deepcopy(self.bundle)
+        named['opponent_moves'][0]['choice'] = '/choose move Surf'
+        self.assertEqual(len(self.run_replay(named)), 1)
+
+    def test_unknown_terminal_status_and_player_names_are_refused(self):
+        bad = copy.deepcopy(self.bundle); bad['manifest']['status'] = 'ERROR'
+        with self.assertRaisesRegex(Mismatch, 'unsupported manifest'):
+            self.run_replay(bad)
+        bad = copy.deepcopy(self.bundle); bad['base_config']['pokezero_username'] = 'different'
+        with self.assertRaisesRegex(Mismatch, 'player names'):
+            self.run_replay(bad)
+
+    def test_owner_channel_terminal_is_checked_independently(self):
+        class MissingOwnerTerminal(Env):
+            def _submit_step_choices(self, **kwargs):
+                super()._submit_step_choices(**kwargs)
+                self.player_lines['p1'].clear()
+        with self.assertRaisesRegex(Mismatch, 'owner terminal'):
+            self.run_replay(env=MissingOwnerTerminal())
 
     def test_raw_wire_digest_not_reserialized_request_is_required(self):
         bad = copy.deepcopy(self.bundle)
