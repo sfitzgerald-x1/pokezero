@@ -280,6 +280,7 @@ class ManagerTest(unittest.TestCase):
         self.submit(run_spec())
         manager = self.manager()
         manager.run_once(T0)
+        (self.data / 'runs/alpha').mkdir(parents=True)
         (self.data / 'runs/alpha/DONE').write_text('done')
         manager.run_once(T0 + 30)
         self.assertIn('mgr-w00', self.api.jobs, 'a running Job is left to finish by itself')
