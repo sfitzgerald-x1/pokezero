@@ -25,12 +25,38 @@ MAX_MANIFEST_BYTES = 8 * 1024 * 1024 * 1024
 MAX_MANIFEST_ROWS = 1_000_000
 MAX_ACTIONS = 100_000
 
+# Stable machine-readable rejection taxonomy. Inventory code counts these codes;
+# human-readable exception text is not a field or path parsing interface.
+ERROR_CODES = frozenset({
+    "io_error", "digest_mismatch", "invalid_json", "expected_object",
+    "document_size_limit_exceeded", "missing_game_address", "unsupported_game_pointer",
+    "missing_source_game", "unknown_label_provenance", "conflicting_label_provenance",
+    "invalid_rebuild_declaration", "invalid_journal_seat", "missing_journal",
+    "action_count_limit_exceeded", "journal_recording_failures", "journal_count_mismatch",
+    "expected_journal_object", "journal_rounds_are_not_strictly_increasing",
+    "journal_seat_mismatch", "invalid_journal_action", "missing_journal_choice",
+    "unsupported_journal_choice", "invalid_validation_rule", "unsupported_manifest_schema",
+    "invalid_split", "missing_manifest_identity", "invalid_decision_count",
+    "missing_seed_or_decision_count", "invalid_own_decision_count", "seats_are_not_complementary",
+    "manifest_size_limit_exceeded", "manifest_row_limit_exceeded", "duplicate_game_identity",
+    "seed_crosses_splits", "invalid_trajectory_digest", "duplicate_eligible_content",
+    "missing_own_actions", "telemetry_line_limit_exceeded", "invalid_trapped_correction_join",
+    "invalid_own_action", "own_action_sequence_is_incomplete_or_unordered",
+    "manifest_game_mismatch", "source_own_decision_count_mismatch",
+    "source_own_decision_seat_mismatch", "unfinished_or_capped_game",
+    "source_completion_status_mismatch", "missing_completion_evidence", "invalid_terminal_witness",
+    "source_terminal_witness_mismatch", "missing_or_changed_replay_configuration",
+    "malformed_replay_reference",
+})
+
 
 class ArchiveError(ValueError):
     """A rejected whole input. ``code`` is stable; producers count it, not paths."""
 
     def __init__(self, message: str, *, code: str | None = None):
         self.code = code or re.sub(r"[^a-z0-9]+", "_", message.lower()).strip("_")
+        if self.code not in ERROR_CODES:
+            raise ValueError("unregistered archive error code")
         super().__init__(message)
 
 
@@ -105,12 +131,39 @@ def _provenance(entry: dict) -> dict:
         digest = entry.get("request_sha256")
         if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{12}|[0-9a-f]{64}", digest):
             raise ArchiveError("unknown label provenance")
-        return {"tag": "captured", "reason": None,
-                "label_provenance": "captured_submission", "eligible": True}
-    if not isinstance(tag, str) or tag not in {"chosen", "fill"} or not isinstance(entry.get("reason"), str) or not entry["reason"]:
-        raise ArchiveError("unknown label provenance")
-    return {"tag": tag, "reason": entry["reason"], "eligible": tag == "chosen",
-            "label_provenance": "reconstructed_public_choice" if tag == "chosen" else "replay_filler"}
+        provenance = {"tag": "captured", "reason": None,
+                      "label_provenance": "captured_submission", "eligible": True}
+    else:
+        if not isinstance(tag, str) or tag not in {"chosen", "fill"} or not isinstance(entry.get("reason"), str) or not entry["reason"]:
+            raise ArchiveError("unknown label provenance")
+        provenance = {"tag": tag, "reason": entry["reason"], "eligible": tag == "chosen",
+                      "label_provenance": "reconstructed_public_choice" if tag == "chosen" else "replay_filler"}
+    for field in ("label_provenance", "eligible", "reason"):
+        if field in entry and (type(entry[field]) is not type(provenance[field])
+                               or entry[field] != provenance[field]):
+            raise ArchiveError("conflicting label provenance")
+    return provenance
+
+
+def _validate_rebuild(game: dict, outer: dict) -> None:
+    """Presence is a declaration, never a truthiness-based opt-out."""
+    for source in (outer, game) if outer is not game else (outer,):
+        if "journal_rebuild" not in source:
+            continue
+        declaration = source["journal_rebuild"]
+        entries = game.get("opponent_moves")
+        if (not isinstance(declaration, dict)
+                or declaration.get("schema") != "v2s-fp-journal-rebuild.v1"
+                or not isinstance(declaration.get("source_run"), str)
+                or not declaration["source_run"] or not isinstance(entries, list)
+                or any(not isinstance(entry, dict) or entry.get("tag") not in ["chosen", "fill"]
+                       for entry in entries)):
+            raise ArchiveError("invalid rebuild declaration")
+        for field, count in (("entries", len(entries)),
+                             ("chosen", sum(entry["tag"] == "chosen" for entry in entries)),
+                             ("fill", sum(entry["tag"] == "fill" for entry in entries))):
+            if type(declaration.get(field)) is not int or declaration[field] != count:
+                raise ArchiveError("invalid rebuild declaration")
 
 
 def validate_journal(game: dict, fp_seat: str) -> list[dict]:
@@ -302,8 +355,7 @@ def _game_contract(row: dict, game: dict, outer: dict) -> dict:
         raise ArchiveError("seats are not complementary")
     if type(row.get("own_decision_count")) is not int or not 0 <= row["own_decision_count"] <= MAX_ACTIONS:
         raise ArchiveError("invalid own decision count")
-    if outer.get("journal_rebuild") and any(not isinstance(entry, dict) or entry.get("tag") not in ["chosen", "fill"] for entry in (game.get("opponent_moves") or [])):
-        raise ArchiveError("unknown label provenance")
+    _validate_rebuild(game, outer)
     if game.get("seed") != row.get("battle_seed"):
         raise ArchiveError("manifest/game mismatch")
     if type(game.get("pokezero_decisions")) is not int or game["pokezero_decisions"] != row.get("own_decision_count"):

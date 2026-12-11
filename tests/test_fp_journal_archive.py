@@ -1,4 +1,6 @@
 """Small synthetic archive-contract tests; no runtime or model dependency."""
+import ast
+import inspect
 import io
 import json
 from unittest import mock
@@ -87,6 +89,65 @@ class JournalArchiveTests(unittest.TestCase):
         row = dict(self.row, split='excluded')
         self.assertEqual(list(archive.iter_decisions(row)), [])
         self.assertFalse(any(entry['eligible'] for entry in archive.load_replay_bundle(row)['opponent_moves']))
+
+    def test_declared_provenance_cannot_be_promoted(self):
+        for change in [{'eligible': False, 'label_provenance': 'replay_filler'},
+                       {'label_provenance': 'unknown'}, {'eligible': False},
+                       {'eligible': 1}, {'reason': 'guessed'},
+                       {'tag': 'fill', 'reason': 'slp', 'eligible': True},
+                       {'tag': 'chosen', 'reason': 'move', 'label_provenance': 'captured_submission'}]:
+            original = json.loads(json.dumps(self.game))
+            self.game['opponent_moves'][0].update(change); self._save_game()
+            for consume in [archive.load_replay_bundle, lambda row: list(archive.iter_decisions(row))]:
+                with self.subTest(change=change, consume=consume):
+                    with self.assertRaises(archive.ArchiveError) as caught:consume(self.row)
+                    self.assertEqual(caught.exception.code, 'conflicting_label_provenance')
+            self.game = original
+        self._save_game()
+
+    def test_matching_declared_provenance_is_preserved(self):
+        self.game['opponent_moves'][0].update(eligible=True, label_provenance='captured_submission')
+        self.game['opponent_moves'][1].update(tag='fill', reason='slp', eligible=False,
+                                             label_provenance='replay_filler')
+        self._save_game()
+        bundle = archive.load_replay_bundle(self.row)
+        self.assertFalse(bundle['opponent_moves'][1]['eligible'])
+        self.assertEqual(len(list(archive.iter_decisions(self.row))), 1)
+
+    def test_rebuild_presence_must_validate_through_both_apis(self):
+        path = Path(self.row['journal_path'])
+        for declaration in [{}, False, None, [], {'schema': 'unknown'},
+                            {'schema': 'v2s-fp-journal-rebuild.v1', 'source_run': 'fixture',
+                             'entries': 2, 'chosen': 2, 'fill': 0}]:
+            path.write_text(json.dumps({'source_game': self.game, 'journal_rebuild': declaration}))
+            row = dict(self.row, game_pointer='/source_game', journal_file_sha256=archive.file_sha256(path))
+            for consume in [archive.load_replay_bundle, lambda r: list(archive.iter_decisions(r))]:
+                with self.subTest(declaration=declaration, consume=consume):
+                    with self.assertRaises(archive.ArchiveError) as caught:consume(row)
+                    self.assertEqual(caught.exception.code, 'invalid_rebuild_declaration')
+
+    def test_valid_rebuild_declaration_retains_only_chosen_labels(self):
+        self.game['opponent_moves'][0].update(tag='chosen', reason='move')
+        self.game['opponent_moves'][1].update(tag='fill', reason='slp')
+        declaration = {'schema': 'v2s-fp-journal-rebuild.v1', 'source_run': 'fixture',
+                       'entries': 2, 'chosen': 1, 'fill': 1}
+        path = Path(self.row['journal_path'])
+        path.write_text(json.dumps({'source_game': self.game, 'journal_rebuild': declaration}))
+        self.row.update(game_pointer='/source_game', journal_file_sha256=archive.file_sha256(path))
+        self.assertEqual([e['eligible'] for e in archive.load_replay_bundle(self.row)['opponent_moves']], [True, False])
+        self.assertEqual(len(list(archive.iter_decisions(self.row))), 1)
+
+    def test_error_taxonomy_covers_literal_raises(self):
+        for node in ast.walk(ast.parse(inspect.getsource(archive))):
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name) or node.func.id != 'ArchiveError':continue
+            code = next((k.value.value for k in node.keywords if k.arg == 'code'), None)
+            if code is None and node.args and isinstance(node.args[0], ast.Constant):
+                code = archive.re.sub(r'[^a-z0-9]+', '_', node.args[0].value.lower()).strip('_')
+            if code:self.assertIn(code, archive.ERROR_CODES)
+        with self.assertRaises(archive.ArchiveError) as caught:archive.read_json(Path(self.tmp.name)/'absent')
+        self.assertEqual(caught.exception.code, 'io_error')
+        with self.assertRaises(archive.ArchiveError) as caught:archive._object(b'{')
+        self.assertEqual(caught.exception.code, 'invalid_json')
 
     def test_unknown_provenance_refused(self):
         for change in [{'tag': 'guess'}, {'tag': None}, {'tag': 'chosen'},
