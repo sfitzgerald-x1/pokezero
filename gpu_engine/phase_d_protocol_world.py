@@ -95,6 +95,7 @@ class ProtocolInputs:
     law_state:bytes|None=None
     truth:TrueRoster|None=None
     condition:oracle.DrawCondition|None=None
+    world_prior:str='archived'
 
 
 def _once(inputs,root,name,compute,*,shared=False):
@@ -675,9 +676,49 @@ def _set_posteriors(inputs,root):
     return _once(inputs,root,'set_posterior',compute,shared=True)
 
 
+# The world prior: which belief the opponent's hidden team is drawn from. It changes the worlds only, never the root's
+# encoding (the belief tokens stay as the model was trained, from the catalog's declared law).
+# - archived: today's sampler, exactly: the catalog's declared law on revealed foes (the stage-1 uniform draw over the
+#   hard-fact survivors times damage narrowing when it declares none) and a uniform random backline.
+# - legacy: the stage-1 uniform draw times damage narrowing (law-off catalogs; under a law catalog use archived).
+# - law3: the shared set-posterior law 3 (generator prior x hard facts x damage evidence, set_posterior_law_fold.HostFold)
+#   on revealed foes, and a generator-weighted backline (no species or variant of zero generator weight), on any catalog.
+# - model: follow the archive: law3 when the catalog declares law 3, else the catalog's law as archived.
+# - joint: the stage-2 joint team posterior (the constructor's joint generator), the catalog's law on revealed foes.
+WORLD_PRIORS=('model','legacy','law3','joint','archived')
+
+
+def check_world_prior(prior,catalog):
+    """`prior` if the catalog can serve it (module comment above)."""
+    if prior not in WORLD_PRIORS:raise ValueError(f'world prior must be one of {WORLD_PRIORS}, not {prior!r}')
+    if prior=='legacy' and getattr(getattr(catalog,'masks',None),'set_posterior_law',None) is not None:
+        raise ValueError('the legacy world prior serves law-off catalogs; archived reproduces a law catalog\'s worlds')
+    return prior
+
+
 def _law(inputs):
-    """The shared set-posterior law the root's B2 catalog declares (2 or 3), None when off."""
-    return getattr(getattr(inputs.catalog,'masks',None),'set_posterior_law',None)
+    """The set-posterior law the worlds are drawn under (2 or 3), None for the stage-1 draw: the law the root's B2 catalog
+    declares, but 3 under the law3 world prior and for a law-3 catalog under model (WORLD_PRIORS)."""
+    declared=getattr(getattr(inputs.catalog,'masks',None),'set_posterior_law',None)
+    if inputs.world_prior=='law3':return 3
+    if inputs.world_prior=='legacy':return None
+    return declared
+
+
+def _generator_backline(inputs):
+    """Whether this root's random backline follows the generator prior: under law 3 drawn by the law3 or model prior."""
+    return inputs.world_prior in ('law3','model') and _law(inputs)==3
+
+
+_GENERATOR_WEIGHTS={}
+
+
+def _generator_weights(source):
+    """The generator weights of every source species in source order (the K1 prior as floats), once per process."""
+    key=source.metadata.source_hash
+    if key not in _GENERATOR_WEIGHTS:
+        _GENERATOR_WEIGHTS[key]={species:tuple(float(w) for w in row) for species,row in _k1_prior(source).items()}
+    return _GENERATOR_WEIGHTS[key]
 
 
 _K1_PRIORS={}
@@ -1208,7 +1249,7 @@ def validate_world_range_header(part, *, start, stop, count):
 
 
 def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,battle_id,seed,count,joint_plan=None,law_state=None,
-                truth=None,condition=None):
+                truth=None,condition=None,world_prior='archived'):
     """Sample [start, stop) of an already carried root, without capture or B2 work.
 
     Use ProtocolConstructor.prepare_root to obtain the carried root. Each range
@@ -1230,7 +1271,8 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
         joint_plan = replace(joint_plan, diagnostic=dict(joint_plan.diagnostic))
         joint_baseline = joint_plan.diagnostic.get('unarrangeable', 0)
     inputs=ProtocolInputs(detached,tuple(lines),catalog,metadata,source,joint_plan=joint_plan,law_state=law_state,
-                        truth=truth,condition=condition)
+                        truth=truth,condition=condition,world_prior=check_world_prior(world_prior,catalog))
+    backline=dict(hidden_weights=_generator_weights(source.original)) if _generator_backline(inputs) else {}
     result=[];seeds=[];diagnostics=[];game=game_lines_sha256(lines)
     binding=world_range_binding(root,detached,seed,game,joint_plan,truth=truth,condition=condition)
     pairs=[world_seeds(root,detached,game,seed,index) for index in range(start,stop)]
@@ -1250,7 +1292,8 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
                     rng=rng,team_size=6,canonicalize_revealed_variants=True,
                     **({} if required_species is None else dict(required_hidden_species=required_species)),
                     **(dict(set_posteriors=lambda:_law_posteriors(inputs,root)['posts']) if _law(inputs) is not None else
-                       dict(set_posteriors=lambda:_set_posteriors(inputs,root)) if SET_POSTERIOR_DRAW else {}),**joint)
+                       dict(set_posteriors=lambda:_set_posteriors(inputs,root)) if SET_POSTERIOR_DRAW else {}),**joint,
+                    **({} if joint else backline))
             def materialize(sampled):
                 return v5_public_world.materialize(root,sampled,prepared=inputs,history=None,own_static=None,seed=kernel_seed,host_key=keys[offset])
             conditioning=[]

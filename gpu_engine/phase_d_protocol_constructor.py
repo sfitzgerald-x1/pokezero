@@ -50,7 +50,7 @@ class PreparedRoot:
 class ProtocolConstructor:
     def __init__(self,*,catalog,source,metadata,owning_config,count,seed=20261103,
                  rung='R1',saved_root_admission=True,functions=None,seen=None,sessions=None,incremental_roots=False,eager_peer_fold=False,
-                 team_producer='shared-battle',joint_generator=False,allow_oracle=False):
+                 team_producer='shared-battle',joint_generator=False,allow_oracle=False,world_prior='archived'):
         if count not in (2,8,16,32,64)or type(seed)is not int or type(saved_root_admission)is not bool:
             raise ValueError('original fixed world budget, seed and saved-root mode required')
         if type(incremental_roots)is not bool or(incremental_roots and saved_root_admission):
@@ -73,6 +73,9 @@ class ProtocolConstructor:
         self.team_producer,self.joint_session=team_producer,None
         if type(joint_generator)is not bool:raise ValueError('joint_generator must be bool')
         if type(allow_oracle)is not bool:raise ValueError('allow_oracle must be bool')
+        # The world prior (phase_d_protocol_world.WORLD_PRIORS) changes the worlds only; 'joint' is the joint generator.
+        self.world_prior=protocol.check_world_prior(world_prior,catalog)
+        if world_prior=='joint':joint_generator=True
         self.joint_generator=joint_generator
         self.allow_oracle=allow_oracle
         from pokezero.live_protocol_actor import _mask_values
@@ -163,8 +166,10 @@ class ProtocolConstructor:
                 # The normal sampler uses the same bound source, default K1 prior and format as this owning encoder.
                 # Keep its snapshot independent of later decisions and safe to pass to a helper sampling this root.
                 law_state=None
-                if (getattr(getattr(self.catalog,'masks',None),'set_posterior_law',None) is not None and adapter.law_prior is None
-                        and public.context.format_id=='gen3randombattle'):
+                declared=getattr(getattr(self.catalog,'masks',None),'set_posterior_law',None)
+                # The owner's fold snapshot serves worlds drawn under the catalog's own law; another world law folds the lines.
+                if (declared is not None and adapter.law_prior is None and public.context.format_id=='gen3randombattle'
+                        and (self.world_prior!='law3' or declared==3)):
                     law_state=json.dumps(adapter.last_law_state,separators=(',',':'),allow_nan=False).encode()
                 truth=condition=None
                 team=request.get('oracle',{}).get('team')
@@ -192,7 +197,8 @@ class ProtocolConstructor:
             **({} if prepared.joint_plan is None else dict(joint_plan=prepared.joint_plan)),
             **({} if prepared.law_state is None else dict(law_state=prepared.law_state)),
             **({} if prepared.truth is None else dict(truth=prepared.truth)),
-            **({} if prepared.condition is None else dict(condition=prepared.condition)))
+            **({} if prepared.condition is None else dict(condition=prepared.condition)),
+            **({} if self.world_prior=='archived' else dict(world_prior=self.world_prior)))
         if complete is not None:
             part=replace(part,worlds=tuple(w if w.state is None else complete(w)for w in part.worlds))
         return part

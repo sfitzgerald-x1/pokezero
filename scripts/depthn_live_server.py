@@ -393,6 +393,11 @@ def parser():
     p.add_argument('--eager-peer-fold',action='store_true',help='advance each battle\'s peer wire fold on every root (with the redaction '
         'on), so the first private reveal folds only the new lines instead of the whole battle (constructor_worlds.advance_peer_fold): the '
         'same fold and beliefs, without the 1-2 s first-reveal spike; the header records eager_peer_fold')
+    p.add_argument('--world-prior',choices=('model','legacy','law3','joint','archived'),default='model',help='the belief the opponent\'s '
+        'hidden team is drawn from (phase_d_protocol_world.WORLD_PRIORS); worlds only, the encoding is unchanged. model (default): the '
+        'archive\'s declared law, law 3 with a generator-weighted backline; legacy: the stage-1 uniform draw (law-off archives); law3: '
+        'law 3 for any archive; joint: the stage-2 joint team posterior; archived: the sampler before this flag, exactly. The header '
+        'records world_prior')
     p.add_argument('--ability-guard',action='store_true',help='the effect guard also guards lanes whose outcome depends on an ability the '
         'engine does not model (Wonder Guard, Blaze/Torrent/Overgrow/Swarm, Poison Point/Flame Body/Effect Spore: '
         'pokezero.depthn_effect_guard.ability_evaluate under its ABILITY_ARMS and PINCH_ROOT); the header records ability_guard')
@@ -687,11 +692,11 @@ def build_constructor(args):
     catalog,source,metadata,config=load_inputs(args)
     return ProtocolConstructor(catalog=catalog,source=source,metadata=metadata,owning_config=config,count=live.RUNGS[args.rung],seed=args.seed,rung=args.rung,
         saved_root_admission=args.saved_root_admission,incremental_roots=bool(getattr(args,'incremental_roots',False)),
-        eager_peer_fold=bool(getattr(args,'eager_peer_fold',False)),allow_oracle=True)
+        eager_peer_fold=bool(getattr(args,'eager_peer_fold',False)),allow_oracle=True,world_prior=getattr(args,'world_prior','archived'))
 
 
 CONSTRUCTOR_ARGUMENTS=('showdown_root','node_binary','metadata','expected_metadata_sha256','vocabulary','expected_vocabulary_sha256','rung','seed',
-    'saved_root_admission','incremental_roots','eager_peer_fold','set_posterior_law','self_moves')   # the served law and self_moves (load_inputs' catalog masks)
+    'saved_root_admission','incremental_roots','eager_peer_fold','set_posterior_law','self_moves','world_prior')   # the served law and self_moves (load_inputs' catalog masks)
 
 
 def worker_constructor(payload):
@@ -720,7 +725,7 @@ def make_pool(args):
     build their constructors while this process loads the champion; run() waits for them."""
     if not args.prepare_workers:return None
     from gpu_engine.prepare_pool import PreparePool
-    payload={k:getattr(args,k)for k in CONSTRUCTOR_ARGUMENTS}
+    payload={k:getattr(args,k)if k!='world_prior'else getattr(args,k,'archived')for k in CONSTRUCTOR_ARGUMENTS}
     redaction={**({'redact_private_reveals':True}if args.redact_private_reveals or args.peer_view_b else{}),**({'peer_view_b':True}if args.peer_view_b else{})}
     cache={}if not args.compilation_cache else dict(jax_enable_compilation_cache=True,jax_compilation_cache_dir=str(Path(args.compilation_cache).resolve()),
         jax_persistent_cache_min_compile_time_secs=0.)   # the workers' prepare uses the server's persistent cache (written whole, as the server)
@@ -748,7 +753,7 @@ def header(args,search):
         redact_private_reveals=bool(getattr(search,'redact_private_reveals',False)),**({'peer_view_b':True}if getattr(search,'peer_view_b',False)is True else{}),
         batch_wait_seconds=args.batch_wait_seconds,queue_limit=args.queue_limit,constructor_seed=args.seed,
         recipe_seed=args.recipe_seed,saved_root_admission=args.saved_root_admission,**({'incremental_roots':True}if getattr(args,'incremental_roots',False)else{}),
-        **({'eager_peer_fold':True}if getattr(args,'eager_peer_fold',False)else{}),
+        **({'eager_peer_fold':True}if getattr(args,'eager_peer_fold',False)else{}),world_prior=getattr(args,'world_prior','archived'),
         **({}if not getattr(search,'ability_guard',False)else dict(ability_guard=dict(arms={f:list(a)for f,a in effect_guard.ABILITY_ARMS.items()},
             pinch_root=effect_guard.PINCH_ROOT,families=dict(effect_guard.ABILITY_FAMILIES)))),
         metadata_sha256=args.expected_metadata_sha256,

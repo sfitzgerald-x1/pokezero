@@ -1,0 +1,185 @@
+"""The world prior (phase_d_protocol_world.WORLD_PRIORS): which belief the opponent's hidden team is drawn from, separate
+from the law the root's encoding declares. The archived prior is the sampler before the axis, exactly; law 3 (by the law3
+prior, or by model under a law-3 catalog) also draws the random backline from the generator prior, so no variant or species
+of zero generator weight is drawn. The plumbing tests use the world-range fixture's sampler double; the backline tests use
+the real source and its generator weights (no engine compilation)."""
+from contextlib import ExitStack
+from types import SimpleNamespace as NS
+import random
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+
+from gpu_engine import phase_d_protocol_world as pw, phase_d_protocol_constructor as pc
+from gpu_engine import v5_public_world
+from pokezero import determinization
+from pokezero.v5_contract import DecisionAddress
+
+
+def catalog(law):
+    return NS(masks=NS(set_posterior_law=law))
+
+
+class Resolution(unittest.TestCase):
+    def test_priors_and_refusals(self):
+        self.assertEqual(pw.WORLD_PRIORS, ('model', 'legacy', 'law3', 'joint', 'archived'))
+        for law in (None, 2, 3):
+            for prior in ('model', 'law3', 'joint', 'archived'):
+                self.assertEqual(pw.check_world_prior(prior, catalog(law)), prior)
+        self.assertEqual(pw.check_world_prior('legacy', catalog(None)), 'legacy')
+        self.assertEqual(pw.check_world_prior('legacy', 'a catalog without masks'), 'legacy')
+        for law in (2, 3):
+            with self.assertRaisesRegex(ValueError, 'archived reproduces'):
+                pw.check_world_prior('legacy', catalog(law))
+        for bad in ('uniform', None, 3):
+            with self.assertRaises(ValueError):
+                pw.check_world_prior(bad, catalog(None))
+
+    def test_the_world_law_and_the_generator_backline(self):
+        expected = {  # (declared law, prior): (world law, generator backline)
+            (None, 'archived'): (None, False), (None, 'model'): (None, False), (None, 'legacy'): (None, False),
+            (None, 'joint'): (None, False), (None, 'law3'): (3, True),
+            (2, 'archived'): (2, False), (2, 'model'): (2, False), (2, 'joint'): (2, False), (2, 'law3'): (3, True),
+            (3, 'archived'): (3, False), (3, 'model'): (3, True), (3, 'joint'): (3, False), (3, 'law3'): (3, True),
+        }
+        for (law, prior), (world, backline) in expected.items():
+            inputs = pw.ProtocolInputs(None, (), catalog(law), {}, None, world_prior=prior)
+            with self.subTest(law=law, prior=prior):
+                self.assertEqual(pw._law(inputs), world)
+                self.assertEqual(pw._generator_backline(inputs), backline)
+        self.assertEqual(pw.ProtocolInputs(None, (), catalog(3), {}, None).world_prior, 'archived')
+
+
+class Plumbing(unittest.TestCase):
+    WEIGHTS = {'species': (1.0, 0.0)}
+
+    def fixture(self, law=None, prior='archived', count=8):
+        address = DecisionAddress(5, 7, 0)
+        public = NS(context=NS(battle_id='prior-test'), owner_lines_sha256='wire', address=address)
+        root = NS(address=address, source_binding_sha256='bound')
+        cat = catalog(law)
+        con = pc.ProtocolConstructor(catalog=cat, source=NS(binding_sha256='bound', original='source'), metadata={},
+            owning_config=None, count=count, functions=NS(catalog=cat), seed=17, world_prior=prior)
+        return con, pc.PreparedRoot(public, root, ('|turn|3',), (True, False), count, 17)
+
+    def run_range(self, con, prepared, **options):
+        calls = []
+        def sampler(**kw):
+            calls.append(kw)
+            return kw['rng'].randrange(2**31), None
+        def materialize(root, start, *, seed, host_key, **kw):
+            return pw.ProtocolWorld((np.asarray([start, seed], np.uint64),), np.asarray([seed], np.uint32), (),
+                                    mapper_diagnostics=({'kind': 'test'},))
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(pw, '_gen3_randbat_belief_start_override_result', side_effect=sampler))
+            stack.enter_context(patch.object(v5_public_world, 'materialize', side_effect=materialize))
+            stack.enter_context(patch.object(pw, '_generator_weights', return_value=self.WEIGHTS))
+            made = pw.world_range(prepared.public, prepared.root, start=0, stop=prepared.count, lines=prepared.lines,
+                catalog=con.catalog, source=con.source, metadata={}, config=None, battle_id='prior-test', seed=17,
+                count=prepared.count, **options)
+        return made, calls
+
+    def test_only_law_three_worlds_draw_a_generator_backline(self):
+        for law, prior, weighted in ((None, 'archived', False), (None, 'model', False), (None, 'legacy', False),
+                                     (None, 'law3', True), (3, 'archived', False), (3, 'model', True), (3, 'law3', True),
+                                     (3, 'joint', False)):
+            con, prepared = self.fixture(law, prior)
+            made, calls = self.run_range(con, prepared, **({} if prior == 'archived' else dict(world_prior=prior)))
+            with self.subTest(law=law, prior=prior):
+                self.assertEqual(len(calls), prepared.count)
+                for kw in calls:
+                    self.assertEqual(kw.get('hidden_weights'), self.WEIGHTS if weighted else None)
+                    self.assertEqual('hidden_weights' in kw, weighted)
+
+    def test_a_prior_that_draws_as_archived_gives_the_archived_worlds(self):
+        con, prepared = self.fixture(None)
+        archived, _ = self.run_range(con, prepared)
+        for prior in ('model', 'legacy'):
+            made, _ = self.run_range(con, prepared, world_prior=prior)
+            self.assertEqual(made.seeds, archived.seeds)
+            self.assertEqual([w.state[0].tobytes() for w in made.worlds], [w.state[0].tobytes() for w in archived.worlds])
+
+    def test_the_constructor_passes_its_prior_and_refuses_legacy_under_a_law(self):
+        for prior in pw.WORLD_PRIORS:
+            if prior == 'legacy':
+                continue
+            con, prepared = self.fixture(3, prior)
+            with patch.object(pw, 'world_range', return_value='range') as world_range:
+                self.assertEqual(con.sample_range(prepared, 0, prepared.count), 'range')
+            with self.subTest(prior=prior):
+                self.assertEqual(world_range.call_args.kwargs.get('world_prior'), None if prior == 'archived' else prior)
+                self.assertEqual(con.joint_generator, prior == 'joint')
+        with self.assertRaisesRegex(ValueError, 'archived reproduces'):
+            self.fixture(3, 'legacy')
+        self.assertEqual(self.fixture(None, 'legacy')[0].world_prior, 'legacy')
+        with self.assertRaises(ValueError):
+            self.fixture(None, 'uniform')
+
+
+class GeneratorBackline(unittest.TestCase):
+    """The real source: the generator-weighted backline never draws a variant or species of zero generator weight, while
+    the archived uniform backline does."""
+
+    @classmethod
+    def setUpClass(cls):
+        from pokezero.randbat import load_gen3_randbat_source_cached
+        from tests._showdown_root import showdown_root
+        cls.source = load_gen3_randbat_source_cached(showdown_root())
+        cls.weights = pw._generator_weights(cls.source)
+        cls.weight = {id(v): row[i] for key, universe in cls.source.universes.items()
+                      for row in (cls.weights[key],) for i, v in enumerate(universe.variants)}
+
+    def draws(self, seeds, **options):
+        seen = []
+        original = determinization._fixture_from_variant
+        def record(variant, **kw):
+            seen.append(self.weight[id(variant)])
+            return original(variant, **kw)
+        with patch.object(determinization, '_fixture_from_variant', side_effect=record):
+            for seed in seeds:
+                team = determinization._sample_hidden_backline(self.source, used_species=set(), count=6,
+                                                               rng=random.Random(seed), **options)
+                self.assertIsNotNone(team)
+        return seen
+
+    def test_zero_weight_variants_exist_in_the_source(self):
+        zero = sum(1 for w in self.weight.values() if w == 0)
+        self.assertGreater(zero, 0)
+        self.assertLess(zero, len(self.weight))
+
+    def test_the_generator_backline_never_draws_zero_weight(self):
+        seeds = range(400)
+        weighted = self.draws(seeds, weights=self.weights)
+        self.assertEqual(len(weighted), 6 * len(seeds))
+        self.assertTrue(all(w > 0 for w in weighted))
+        archived = self.draws(seeds)
+        self.assertGreater(sum(1 for w in archived if w == 0), 0)
+
+    def test_a_required_species_is_drawn_from_its_weights(self):
+        key = next(k for k, row in self.weights.items() if 0 < sum(1 for w in row if w > 0) < len(row))
+        species = self.source.universes[key].species
+        seen = []
+        original = determinization._fixture_from_variant
+        def record(variant, **kw):
+            seen.append(variant)
+            return original(variant, **kw)
+        with patch.object(determinization, '_fixture_from_variant', side_effect=record):
+            for seed in range(50):
+                team = determinization._sample_hidden_backline(self.source, used_species=set(), count=6, rng=random.Random(seed),
+                                                               required_species=species, weights=self.weights)
+                self.assertIn(determinization._normalize_species_id(species),
+                              {determinization._normalize_species_id(m.species) for m in team})
+        self.assertTrue(all(self.weight[id(v)] > 0 for v in seen))
+
+    def test_bad_weights_are_refused(self):
+        key = next(iter(self.source.universes))
+        for row in ((1.0,), tuple([-1.0] * len(self.source.universes[key].variants)),
+                    tuple([float('nan')] * len(self.source.universes[key].variants))):
+            with self.assertRaises(ValueError):
+                determinization._sample_hidden_backline(self.source, used_species=set(), count=6, rng=random.Random(0),
+                                                        weights={**self.weights, key: row})
+
+
+if __name__ == '__main__':
+    unittest.main()
