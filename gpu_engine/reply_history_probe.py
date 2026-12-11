@@ -35,6 +35,9 @@ def validate(logits, legal, classes, labels):
 
 
 def features(logits, legal, classes):
+    logits = np.asarray(logits, np.float64)
+    legal = np.asarray(legal, bool)
+    classes = np.asarray(classes)
     # Centering does not change probabilities and improves numerical stability.
     centered = np.where(legal, logits, -np.inf)
     centered = np.where(legal, centered - logsumexp(centered, axis=1)[:, None], 0.)
