@@ -71,6 +71,35 @@ class JournalArchiveTests(unittest.TestCase):
         with self.assertRaisesRegex(archive.ArchiveError, 'incomplete'):
             archive.load_replay_bundle(self.row)
 
+    def test_trapped_switch_uses_recorded_successful_move(self):
+        path = Path(self.row['telemetry_path'])
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        rows[0]['played_action_index'] = 5
+        retry = {'schema': 'v2f.trapped-switch.v1', 'decision_index': 0,
+                 'played_action_index': 2, 'attempted_action_index': 5}
+        path.write_text('\n'.join(json.dumps(x) for x in [rows[0], retry, rows[1]])+'\n')
+        self.row['telemetry_sha256'] = archive.file_sha256(path)
+        actions = archive.load_own_actions(self.row)
+        self.assertEqual([x['action'] for x in actions], [2, 2])
+        self.assertEqual(actions[0]['attempted_action_index'], 5)
+        self.assertTrue(actions[0]['trapped_retry'])
+        self.assertEqual(actions[0]['correction_line'], 2)
+
+    def test_invalid_trapped_corrections_refused(self):
+        path = Path(self.row['telemetry_path'])
+        first = {'owner': 'p1', 'decision_index': 0, 'played_action_index': 5}
+        retry = {'schema': 'v2f.trapped-switch.v1', 'decision_index': 0,
+                 'played_action_index': 2, 'attempted_action_index': 5}
+        for entries in [[retry], [first, dict(retry, attempted_action_index=4)],
+                        [first, dict(retry, played_action_index=4)],
+                        [first, dict(retry, decision_index=1)], [first, retry, retry],
+                        [dict(first, played_action_index=0), retry]]:
+            with self.subTest(entries=entries):
+                path.write_text('\n'.join(json.dumps(x) for x in entries)+'\n')
+                self.row['telemetry_sha256'] = archive.file_sha256(path)
+                with self.assertRaisesRegex(archive.ArchiveError, 'trapped correction'):
+                    archive.load_own_actions(self.row)
+
     def test_changed_replay_reference_refused(self):
         self.row['replay_refs'] = [{'path': self.row['telemetry_path'], 'sha256': '0'*64, 'role': 'fixture'}]
         with self.assertRaisesRegex(archive.ArchiveError, 'input changed'):

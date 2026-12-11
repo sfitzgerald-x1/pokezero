@@ -142,6 +142,21 @@ def load_own_actions(row: dict, *, verify: bool = True) -> list[dict]:
                 continue
             if type(entry.get("played_action_index")) is not int:
                 continue
+            if entry.get("schema") == "v2f.trapped-switch.v1":
+                index = entry.get("decision_index")
+                if (type(index) is not int or not records or index != len(records) - 1
+                        or records[-1]["decision_index"] != index
+                        or records[-1].get("trapped_retry")
+                        or not 4 <= records[-1]["action"] < 9
+                        or not 0 <= entry["played_action_index"] < 4
+                        or entry.get("attempted_action_index", records[-1]["action"])
+                        not in (None, records[-1]["action"])):
+                    raise ArchiveError("invalid trapped correction join")
+                record = records[-1]
+                record.update(attempted_action_index=record["action"],
+                              action=entry["played_action_index"], trapped_retry=True,
+                              correction_line=line_number)
+                continue
             records.append({"decision_index": entry.get("decision_index"),
                             "action": entry["played_action_index"], "turn": entry.get("turn"),
                             "line": line_number})
