@@ -87,7 +87,7 @@ class PublicFacts(unittest.TestCase):
                                'd'*64,_mask_values(self.catalog.masks),'e'*40,
                                categorical_vocab_size=self.catalog.vocabulary.size)
         for owner in (0,1):
-            for terminal in ('|win|A','|tie|'):
+            for terminal in ('|win|A','|tie'):
                 with self.subTest(owner=owner,terminal=terminal),jax.default_matmul_precision('highest'),jax.enable_x64(False):
                     backends=[]
                     def backend(c,**identity):
