@@ -38,7 +38,8 @@ def build(args):
                    label_vocabulary_sha256=base.config.label_vocabulary.sha256,
                    self_moves=payload['metadata']['self_moves'], set_posterior_law=payload['metadata']['set_posterior_law'],
                    view='b', law_evidence='protocol-root-peer', gender_blind=True, human_bench_shuffled=True,
-                   calculator=payload['metadata'].get(v5_calc_model.METADATA_KEY))
+                   calculator=payload['metadata'].get(v5_calc_model.METADATA_KEY),
+                   fit_only=bool(getattr(args, 'fit_only', False)))
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     records, counts, groups = [], collections.Counter(), {}
     input_sha256 = packing.file_digest(args.input)
@@ -60,6 +61,8 @@ def build(args):
         group, split = str(row['group']), row['split']
         if split not in ('train', 'validation', 'holdout') or groups.setdefault(group, split) != split:
             raise ValueError('input split overlap or invalid split')
+        if binding['fit_only'] and split == 'holdout':
+            raise ValueError('hold-out rows cannot use fitting-only preparation')
         name = f'replay-{index:08d}.npz'
         if name in completed:
             records.append(completed[name]); counts['resumed'] += 1
@@ -68,10 +71,16 @@ def build(args):
         try:
             rows = v5_reply_views.human_rows(tables, factory, row, imputations=args.imputations)
             arrays = packing.columns(rows)
+            counts['raw_decisions'] += len(rows)
+            if binding['fit_only']:
+                arrays = packing.select_fitting_rows(arrays)
+            if not len(arrays['label']):
+                counts['no_fitting_decisions'] += 1
+                continue
             if calc_tables is not None:
                 arrays = packing.prepare_calculator(arrays, calc_tables, chunk=args.calc_chunk)
             record = packing.save_shard(out / name, arrays, split=split,
-                                        groups=[group] * len(rows), binding=binding)
+                                        groups=[group] * len(arrays['label']), binding=binding)
         except (ValueError, KeyError, IndexError, TypeError) as error:
             counts['rejected'] += 1
             with (out / 'rejections.jsonl').open('a') as f:
@@ -79,7 +88,7 @@ def build(args):
             if counts['rejected'] >= args.max_errors:
                 raise RuntimeError('replay failure budget exhausted; diagnose before continuing') from error
             continue
-        records.append(record); counts['accepted'] += 1; counts['decisions'] += len(rows)
+        records.append(record); counts['accepted'] += 1; counts['decisions'] += len(arrays['label'])
         counts.update('censor:' + legacy.CENSORS[r['censor']] for r in rows)
         with (out / 'manifest.jsonl').open('a') as f:
             f.write(json.dumps(record, sort_keys=True) + '\n')
@@ -99,6 +108,7 @@ def main():
     p.add_argument('--shards', type=int, default=1)
     p.add_argument('--calc-chunk', type=int, default=16)
     p.add_argument('--max-errors', type=int, default=10)
+    p.add_argument('--fit-only', action='store_true', help='store only exact fitting-population rows; forbidden for hold-outs')
     build(p.parse_args())
 
 

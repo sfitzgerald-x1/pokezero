@@ -15,10 +15,7 @@ from .g3rb_views import CENSORS
 
 
 def fit_mask(data):
-    full = metric.decision_mask(data)
-    partial = np.isin(data['censor'], [CENSORS.index('cant'), CENSORS.index('fainted_before_acting')])
-    partial &= ~data['forced'].astype(bool) & ~data['locked'].astype(bool) & data['legal_action_mask'][:, :4].any(-1)
-    return full | partial, partial
+    return data_io.fitting_masks(data)
 
 
 def loss(logits, legal, labels, partial):

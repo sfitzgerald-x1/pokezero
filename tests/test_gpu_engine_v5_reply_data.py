@@ -101,6 +101,22 @@ class DataTests(unittest.TestCase):
         self.assertEqual([c['labels'] for c in support['cells']], [['early'], ['middle', 'late']])
         self.assertTrue(all(c['sufficient'] for c in support['cells']))
 
+    def test_preparation_omits_exactly_unused_fitting_rows(self):
+        from gpu_engine.v5_reply_data import fitting_masks, select_fitting_rows
+        from gpu_engine.v5_reply_train import fit_mask
+        from gpu_engine.g3rb_views import CENSORS
+        data = dict(label=np.array([0, -1, 4, 0, -1]), forced=np.array([0, 0, 1, 0, 0], bool),
+                    locked=np.array([0, 0, 0, 1, 0], bool),
+                    censor=np.array([0, CENSORS.index('cant'), 0, 0, CENSORS.index('no_action')]),
+                    legal_action_mask=np.ones((5, 9), bool), identity=np.arange(5))
+        take, partial = fitting_masks(data)
+        np.testing.assert_array_equal(take, [True, True, False, False, False])
+        np.testing.assert_array_equal(fit_mask(data)[0], take)
+        chosen = select_fitting_rows(data)
+        np.testing.assert_array_equal(chosen['identity'], [0, 1])
+        np.testing.assert_array_equal(fit_mask(chosen)[1], partial[take])
+        self.assertTrue(fit_mask(chosen)[0].all())
+
     def test_illegal_logits_never_change_predictions(self):
         legal = np.zeros((2, 9), bool); legal[:, [0, 4]] = True
         logits = np.zeros((2, 9)); logits[:, 1] = 1e6

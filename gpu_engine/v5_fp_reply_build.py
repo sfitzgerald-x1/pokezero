@@ -34,7 +34,8 @@ def build(args):
         label_vocabulary_sha256=base.config.label_vocabulary.sha256,
         self_moves=payload['metadata']['self_moves'], set_posterior_law=payload['metadata']['set_posterior_law'],
         view='b', law_evidence='protocol-root-peer', gender_blind=True, human_bench_shuffled=True,
-        calculator=payload['metadata'].get(v5_calc_model.METADATA_KEY))
+        calculator=payload['metadata'].get(v5_calc_model.METADATA_KEY),
+                   fit_only=bool(getattr(args, 'fit_only', False)))
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     identity = dict(manifest_sha256=digest, binding=binding, shard=args.shard, shards=args.shards,
                     bridge_sha256=packing.file_digest(args.bridge))
@@ -86,15 +87,21 @@ def build(args):
             counts['no_supervised_decisions'] = counts.get('no_supervised_decisions', 0) + 1
             continue
         arrays = packing.columns(rows, foulplay=True)
+        counts['raw_decisions'] = counts.get('raw_decisions', 0) + len(rows)
+        if binding['fit_only']:
+            arrays = packing.select_fitting_rows(arrays)
+        if not len(arrays['label']):
+            counts['no_fitting_decisions'] = counts.get('no_fitting_decisions', 0) + 1
+            continue
         if tables is not None:
             arrays = packing.prepare_calculator(arrays, tables, chunk=args.calc_chunk)
         # Cluster identity, not path/arm/seat, is the unit that prevents leakage.
-        groups = ['foulplay:' + str(row['cluster_index'])] * len(rows)
+        groups = ['foulplay:' + str(row['cluster_index'])] * len(arrays['label'])
         record = packing.save_shard(out / name, arrays, split=row['split'], groups=groups, binding=binding)
         record['archive_game_id'] = row['game_id']
         with (out / 'manifest.jsonl').open('a') as f:
             f.write(json.dumps(record, sort_keys=True) + '\n')
-        counts['accepted'] += 1; counts['decisions'] += len(rows)
+        counts['accepted'] += 1; counts['decisions'] += len(arrays['label'])
         (out / 'progress.json').write_text(json.dumps(dict(counts=counts), sort_keys=True))
     if not counts['decisions']:
         raise ValueError('no exact archive decisions admitted')
@@ -111,6 +118,7 @@ def main():
     p.add_argument('--shards', type=int, default=1)
     p.add_argument('--calc-chunk', type=int, default=16)
     p.add_argument('--max-errors', type=int, default=3)
+    p.add_argument('--fit-only', action='store_true', help='store only exact fitting-population rows')
     args = p.parse_args()
     if not 0 <= args.shard < args.shards:
         p.error('valid shard index and positive shard count required')

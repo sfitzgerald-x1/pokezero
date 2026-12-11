@@ -43,6 +43,22 @@ def columns(rows, *, foulplay=False):
     return result
 
 
+def fitting_masks(data):
+    """Exact fitting population, shared by CPU preparation and the learner."""
+    from .v5_reply_metrics import decision_mask
+    from .g3rb_views import CENSORS
+    full = decision_mask(data)
+    partial = np.isin(data['censor'], [CENSORS.index('cant'), CENSORS.index('fainted_before_acting')])
+    partial &= ~data['forced'].astype(bool) & ~data['locked'].astype(bool) & data['legal_action_mask'][:, :4].any(-1)
+    return full | partial, partial
+
+
+def select_fitting_rows(data):
+    """Omit only rows that the learner never consumes, before costly packing."""
+    take, _ = fitting_masks(data)
+    return {key: value[take] for key, value in data.items()}
+
+
 def prepare_calculator(data, tables, *, chunk=16):
     from pokezero import v5_calc_model as calc
     from pokezero.damage_calc import NumpyOps
