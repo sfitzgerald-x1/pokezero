@@ -42,7 +42,20 @@ checks identity, key, completion state, runtime, actual attached target and the
 exact executable bytes **before unpickling**. It deserializes those verified
 bytes without reopening the artifact path.
 
-Count actual compilation-cache misses and compare every output bitwise with an
+Identity matching is exact. Every identity field, including the input signature
+and compiler configuration, must have its expected structure and JSON type, with
+no extra or missing fields. The recorded and expected identities are compared as
+canonical JSON bytes, so values that merely compare equal in Python, such as
+`true` and `1`, do not match. Manifests are parsed as strict JSON: duplicate
+fields and non-finite numbers are rejected.
+
+Every refusal, including unsupported runtimes, device-policy failures, malformed
+or missing target and executable files, empty executable payloads and native
+load failures, raises `OfflineTargetError`. A failure to enumerate device files
+is treated as a refusal, never as evidence that no GPU is present. No refusal
+falls back to compilation.
+
+Count actual compiler calls and cache requests and hits, and compare every output bitwise with an
 ordinary target-compiled reference. No successful offline compile alone proves
 numerical equivalence. Qualification permission does not promote the artifact:
 the producer always publishes `compiled_unqualified`.

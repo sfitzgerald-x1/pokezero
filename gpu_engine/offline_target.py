@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import fcntl
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import pickle
@@ -26,6 +27,19 @@ from gpu_engine import depthn_aot
 SUPPORTED_JAX = ('0.12.0',)
 SCHEMA = 2
 COMPLETE_STATES = ('compiled_unqualified', 'qualified')
+IDENTITY_FIELDS = frozenset({'schema', 'source', 'program', 'target_sha256', 'runtime', 'signature', 'config'})
+MANIFEST_REQUIRED = frozenset({'identity', 'key', 'state', 'executable_sha256'})
+MANIFEST_OPTIONAL = frozenset({'lower_seconds', 'compile_seconds'})
+TARGET_FIELDS = frozenset({'schema', 'runtime', 'topology_sha256'})
+_HEX = frozenset('0123456789abcdef')
+
+
+class OfflineTargetError(ValueError):
+    """Refusal: unsupported runtime, unsafe device policy, or a malformed artifact.
+
+    Every refusal is raised as this type. Nothing in this module falls back to
+    compilation after a refusal.
+    """
 
 
 def _runtime():
@@ -36,21 +50,38 @@ def _runtime():
 
 def _validate_runtime():
     if jax.__version__ not in SUPPORTED_JAX or jaxlib.__version__ != jax.__version__:
-        raise RuntimeError('offline compilation requires a validated JAX runtime')
+        raise OfflineTargetError('offline compilation requires a validated JAX runtime')
+
+
+def _gpu_device_nodes():
+    """List GPU device nodes; any enumeration failure is a refusal, never absence."""
+    try:
+        names = os.listdir('/dev')
+    except OSError as error:
+        raise OfflineTargetError('device enumeration failed, so GPU invisibility cannot be established') from error
+    return [name for name in names if name.startswith('nvidia')]
 
 
 def _require_cpu_only():
     """Check policy before any device initialization; never hide an existing GPU."""
-    from jax._src import xla_bridge
     if (os.environ.get('JAX_PLATFORMS') != 'cpu' or jax.config.jax_platforms != 'cpu'
             or os.environ.get('CUDA_VISIBLE_DEVICES') not in ('', '-1')
             or os.environ.get('NVIDIA_VISIBLE_DEVICES') not in ('void', 'none')
-            or list(Path('/dev').glob('nvidia*'))):
-        raise ValueError('CPU-only initialization and GPU invisibility are required')
-    if any(backend.platform != 'cpu' for backend in xla_bridge._backends.values()):
-        raise ValueError('a non-CPU backend is already initialized')
-    if any(device.platform != 'cpu' for device in jax.devices()):
-        raise ValueError('offline compilation requires a CPU-only JAX backend')
+            or _gpu_device_nodes()):
+        raise OfflineTargetError('CPU-only initialization and GPU invisibility are required')
+    try:
+        from jax._src import xla_bridge
+        initialized = [backend.platform for backend in xla_bridge._backends.values()]
+    except Exception as error:
+        raise OfflineTargetError('the backend registry could not be inspected') from error
+    if any(platform != 'cpu' for platform in initialized):
+        raise OfflineTargetError('a non-CPU backend is already initialized')
+    try:
+        platforms = [device.platform for device in jax.devices()]
+    except Exception as error:
+        raise OfflineTargetError('CPU devices could not be enumerated') from error
+    if not platforms or any(platform != 'cpu' for platform in platforms):
+        raise OfflineTargetError('offline compilation requires a CPU-only JAX backend')
 
 
 def _digest(data):
@@ -58,7 +89,108 @@ def _digest(data):
 
 
 def _json(value):
-    return json.dumps(value, sort_keys=True, separators=(',', ':')).encode()
+    return json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()
+
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('duplicate field')
+        result[key] = value
+    return result
+
+
+def _reject_constant(name):
+    raise ValueError(f'non-finite number {name}')
+
+
+def _loads(data, what):
+    """Parse strict JSON: no duplicate fields and no non-finite numbers."""
+    try:
+        return json.loads(data, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
+    except (ValueError, RecursionError) as error:
+        raise OfflineTargetError(f'{what} is not strict JSON') from error
+
+
+def _plain(value, depth=0):
+    """True for JSON-representable values of exact types (no bool/int conflation)."""
+    kind = type(value)
+    if value is None or kind in (str, bool, int):
+        return True
+    if kind is float:
+        return math.isfinite(value)
+    if depth > 64:
+        return False
+    if kind in (list, tuple):
+        return all(_plain(item, depth + 1) for item in value)
+    if kind is dict:
+        return all(type(key) is str and _plain(item, depth + 1) for key, item in value.items())
+    return False
+
+
+def _is_sha(value):
+    return type(value) is str and len(value) == 64 and set(value) <= _HEX
+
+
+def _is_text(value, empty=False):
+    return type(value) is str and (empty or bool(value))
+
+
+def _is_optional_text(value):
+    return value is None or type(value) is str
+
+
+def _is_runtime(value):
+    return (type(value) is dict and set(value) == {'python', 'jax', 'jaxlib', 'plugins'}
+            and all(_is_text(value[name]) for name in ('python', 'jax', 'jaxlib'))
+            and type(value['plugins']) is list and len(value['plugins']) == 4
+            and all(_is_optional_text(item) for item in value['plugins']))
+
+
+def _is_tree(value, depth=0):
+    if value is None:
+        return True
+    return (depth <= 64 and type(value) is list and len(value) == 4 and _is_text(value[0]) and _is_text(value[1])
+            and _plain(value[2]) and type(value[3]) is list
+            and all(_is_tree(child, depth + 1) for child in value[3]))
+
+
+def _is_aval(value):
+    return (type(value) is list and len(value) == 4 and type(value[0]) is list
+            and all(type(size) is int and size >= 0 for size in value[0])
+            and _is_text(value[1]) and type(value[2]) is bool and _is_optional_text(value[3]))
+
+
+def _is_signature(value):
+    return (type(value) is list and len(value) == 2 and _is_tree(value[0])
+            and type(value[1]) is list and all(_is_aval(item) for item in value[1]))
+
+
+def _is_config(value):
+    return (type(value) is list and len(value) == 10
+            and all(_is_text(value[index]) for index in (0, 1, 2, 4, 5)) and _is_text(value[6], empty=True)
+            and type(value[3]) is list and len(value[3]) == 4 and all(_is_optional_text(item) for item in value[3])
+            and type(value[7]) is int and value[7] >= 0
+            and type(value[8]) is list and all(type(pair) is list and len(pair) == 2 and _is_text(pair[0])
+                                               and _is_text(pair[1], empty=True) for pair in value[8])
+            and type(value[9]) is list and len(value[9]) == 3 and all(_is_optional_text(item) for item in value[9]))
+
+
+def _canonical_identity(value, what='expected identity'):
+    """Validate every identity field's structure and type; return canonical JSON form."""
+    if not _plain(value):
+        raise OfflineTargetError(f'invalid {what}')
+    identity = _loads(_json(value), what)
+    program = identity.get('program') if type(identity) is dict else None
+    if (type(identity) is not dict or set(identity) != IDENTITY_FIELDS
+            or type(identity['schema']) is not int or identity['schema'] != SCHEMA
+            or not _is_text(identity['source']) or not _is_sha(identity['target_sha256'])
+            or program is None or program in ('', [], {})
+            or not _is_runtime(identity['runtime']) or not _is_signature(identity['signature'])
+            or not _is_config(identity['config'])):
+        raise OfflineTargetError(f'invalid {what}')
+    return identity
 
 
 def _atomic(path, data):
@@ -91,11 +223,18 @@ def _producer(artifact):
 
 
 def _attached_target_digest(device):
-    devices = jax.devices('cuda')
-    if len(devices) != 1 or devices[0] != device or device.platform != 'gpu':
-        raise ValueError('exactly one selected GPU is required')
-    from jax.experimental import topologies
-    return _digest(topologies.get_attached_topology('cuda').serialize())
+    try:
+        devices = jax.devices('cuda')
+        selected = len(devices) == 1 and devices[0] == device and device.platform == 'gpu'
+    except Exception as error:
+        raise OfflineTargetError('the execution GPU could not be enumerated') from error
+    if not selected:
+        raise OfflineTargetError('exactly one selected GPU is required')
+    try:
+        from jax.experimental import topologies
+        return _digest(topologies.get_attached_topology('cuda').serialize())
+    except Exception as error:
+        raise OfflineTargetError('the execution target could not be described') from error
 
 
 def capture(directory):
@@ -103,7 +242,7 @@ def capture(directory):
     _validate_runtime()
     devices = jax.devices('cuda')
     if len(devices) != 1 or devices[0].platform != 'gpu':
-        raise ValueError('capture requires exactly one visible GPU')
+        raise OfflineTargetError('capture requires exactly one visible GPU')
     from jax.experimental import topologies
     binary = topologies.get_attached_topology('cuda').serialize()
     directory = Path(directory)
@@ -125,50 +264,84 @@ def load(directory):
     _validate_runtime()
     _require_cpu_only()
     directory = Path(directory)
-    manifest = json.loads((directory / 'target.json').read_text())
-    binary = (directory / 'topology.bin').read_bytes()
-    if not isinstance(manifest, dict) or manifest.get('schema') != SCHEMA or manifest.get('runtime') != _runtime():
-        raise ValueError('target runtime differs')
-    if manifest.get('topology_sha256') != _digest(binary):
-        raise ValueError('target checksum differs')
-    from jax._src import xla_bridge
-    from jax.experimental import topologies
-    xla_bridge._discover_and_register_pjrt_plugins()
-    topology = topologies.TopologyDescription.deserialize(binary)
-    if len(topology.devices) != 1 or topology.devices[0].platform not in ('gpu', 'cuda'):
-        raise ValueError('target must describe one GPU')
-    mesh = jax.sharding.Mesh(np.asarray(topology.devices), ('target',))
-    sharding = jax.sharding.NamedSharding(mesh, jax.sharding.PartitionSpec())
+    try:
+        manifest_bytes = (directory / 'target.json').read_bytes()
+        binary = (directory / 'topology.bin').read_bytes()
+    except OSError as error:
+        raise OfflineTargetError('target files are unavailable') from error
+    manifest = _loads(manifest_bytes, 'target manifest')
+    if (type(manifest) is not dict or set(manifest) != TARGET_FIELDS
+            or type(manifest['schema']) is not int or manifest['schema'] != SCHEMA or not binary):
+        raise OfflineTargetError('target manifest is malformed')
+    if not _is_runtime(manifest['runtime']) or _json(manifest['runtime']) != _json(_runtime()):
+        raise OfflineTargetError('target runtime differs')
+    if manifest['topology_sha256'] != _digest(binary):
+        raise OfflineTargetError('target checksum differs')
+    try:
+        from jax._src import xla_bridge
+        from jax.experimental import topologies
+        xla_bridge._discover_and_register_pjrt_plugins()
+        topology = topologies.TopologyDescription.deserialize(binary)
+        devices = list(topology.devices)
+        platforms = [device.platform for device in devices]
+    except Exception as error:
+        raise OfflineTargetError('target topology is malformed') from error
+    if len(devices) != 1 or platforms[0] not in ('gpu', 'cuda'):
+        raise OfflineTargetError('target must describe one GPU')
+    try:
+        mesh = jax.sharding.Mesh(np.asarray(devices), ('target',))
+        sharding = jax.sharding.NamedSharding(mesh, jax.sharding.PartitionSpec())
+    except Exception as error:
+        raise OfflineTargetError('target topology is malformed') from error
     return Target(topology, sharding, _digest(binary))
 
 
 def _identity(target, args, source, program):
     if not source or not program:
-        raise ValueError('exact source and program identity are required')
+        raise OfflineTargetError('exact source and program identity are required')
     tree, avals = depthn_aot.input_signature(args)
-    return dict(schema=SCHEMA, source=source, program=program,
-                target_sha256=target.digest, runtime=_runtime(),
-                signature=[depthn_aot._tree_key(tree), avals],
-                config=depthn_aot._stack(jax.devices()[0]))
+    return _canonical_identity(dict(schema=SCHEMA, source=source, program=program,
+                                    target_sha256=target.digest, runtime=_runtime(),
+                                    signature=[depthn_aot._tree_key(tree), avals],
+                                    config=depthn_aot._stack(jax.devices()[0])), 'producer identity')
+
+
+def _is_manifest(manifest, key):
+    if type(manifest) is not dict or not MANIFEST_REQUIRED <= set(manifest) <= MANIFEST_REQUIRED | MANIFEST_OPTIONAL:
+        return False
+    timings = [manifest[name] for name in MANIFEST_OPTIONAL & set(manifest)]
+    return (type(manifest['key']) is str and manifest['key'] == key
+            and type(manifest['state']) is str and manifest['state'] in COMPLETE_STATES
+            and _is_sha(manifest['executable_sha256'])
+            and all(type(value) in (int, float) and math.isfinite(value) and value >= 0 for value in timings))
 
 
 def _checked(directory, expected_identity):
     """Read and validate exact bytes; callers must not reopen them after checking."""
-    identity = json.loads(_json(expected_identity))
-    fields = {'schema', 'source', 'program', 'target_sha256', 'runtime', 'signature', 'config'}
-    if (not isinstance(identity, dict) or set(identity) != fields or identity.get('schema') != SCHEMA
-            or not identity.get('source') or not identity.get('program')):
-        raise ValueError('invalid expected identity')
-    key = _digest(_json(identity))
+    identity = _canonical_identity(expected_identity)
+    canonical = _json(identity)
+    key = _digest(canonical)
     artifact = Path(directory) / key
-    manifest = json.loads((artifact / 'manifest.json').read_text())
-    if (not isinstance(manifest, dict) or manifest.get('identity') != identity
-            or manifest.get('key') != key or manifest.get('state') not in COMPLETE_STATES):
-        raise ValueError('incomplete or mismatched executable manifest')
-    data = (artifact / 'executable.jax').read_bytes()
-    if manifest.get('executable_sha256') != _digest(data):
-        raise ValueError('executable differs from its manifest')
-    return manifest, data
+    try:
+        manifest_bytes = (artifact / 'manifest.json').read_bytes()
+    except OSError as error:
+        raise OfflineTargetError('executable manifest is unavailable') from error
+    manifest = _loads(manifest_bytes, 'executable manifest')
+    if not _is_manifest(manifest, key):
+        raise OfflineTargetError('incomplete or mismatched executable manifest')
+    try:
+        recorded = _canonical_identity(manifest['identity'], 'recorded identity')
+    except OfflineTargetError:
+        raise OfflineTargetError('incomplete or mismatched executable manifest') from None
+    if _json(recorded) != canonical:
+        raise OfflineTargetError('incomplete or mismatched executable manifest')
+    try:
+        data = (artifact / 'executable.jax').read_bytes()
+    except OSError as error:
+        raise OfflineTargetError('executable is unavailable') from error
+    if manifest['executable_sha256'] != _digest(data):
+        raise OfflineTargetError('executable differs from its manifest')
+    return dict(manifest, identity=recorded), data
 
 
 def read_executable(directory, *, expected_identity, device, qualification_only=False):
@@ -183,23 +356,34 @@ def read_executable(directory, *, expected_identity, device, qualification_only=
     _validate_runtime()
     manifest, data = _checked(directory, expected_identity)
     identity = manifest['identity']
-    if identity.get('runtime') != _runtime():
-        raise ValueError('executable runtime differs')
-    if identity.get('target_sha256') != _attached_target_digest(device):
-        raise ValueError('execution target differs')
+    if _json(identity['runtime']) != _json(_runtime()):
+        raise OfflineTargetError('executable runtime differs')
+    if identity['target_sha256'] != _attached_target_digest(device):
+        raise OfflineTargetError('execution target differs')
     if manifest['state'] != 'qualified' and qualification_only is not True:
-        raise ValueError('executable has not been qualified for serving')
+        raise OfflineTargetError('executable has not been qualified for serving')
     # Parse the bytes already checked against the manifest, never a second read.
-    if len(data) < 40 or _digest(data[32:]) != data[:32].hex():
-        raise ValueError('executable internal checksum differs')
+    if len(data) < 41 or _digest(data[32:]) != data[:32].hex():
+        raise OfflineTargetError('executable internal checksum differs')
     body = memoryview(data)[32:]
-    end = 8 + int.from_bytes(body[:8], 'big')
-    if end > len(body) or end == 8:
-        raise ValueError('invalid executable tree envelope')
-    in_tree, out_tree = pickle.loads(body[8:end])
+    size = int.from_bytes(body[:8], 'big')
+    end = 8 + size
+    if size == 0 or end >= len(body):
+        raise OfflineTargetError('invalid executable envelope: empty tree or empty executable payload')
+    try:
+        trees = pickle.loads(body[8:end])
+    except Exception as error:
+        raise OfflineTargetError('executable tree metadata is malformed') from error
+    if (type(trees) is not tuple or len(trees) != 2
+            or not all(isinstance(tree, jax.tree_util.PyTreeDef) for tree in trees)):
+        raise OfflineTargetError('executable tree metadata is malformed')
     from jax.experimental import serialize_executable
-    return serialize_executable.deserialize_and_load(body[end:], in_tree, out_tree,
-                                                      backend=device.client, execution_devices=[device])
+    try:
+        return serialize_executable.deserialize_and_load(body[end:], *trees,
+                                                          backend=device.client, execution_devices=[device])
+    except Exception as error:
+        # No compilation fallback: a native rejection is reported, never retried.
+        raise OfflineTargetError('executable could not be loaded') from error
 
 
 def compile(target, function, args, directory, *, source, program):
@@ -219,7 +403,7 @@ def compile(target, function, args, directory, *, source, program):
         try:
             previous, _ = _checked(directory, identity)
             return previous
-        except (OSError, ValueError, TypeError):
+        except OfflineTargetError:
             pass
         manifest_path = artifact / 'manifest.json'
         executable_path = artifact / 'executable.jax'

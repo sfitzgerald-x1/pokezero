@@ -17,6 +17,14 @@ import numpy as np
 from gpu_engine import offline_target as target
 
 
+TARGET = '0' * 64
+ERROR = target.OfflineTargetError
+
+
+def trees():
+    return jax.tree.structure((0,)), jax.tree.structure(0)
+
+
 class TargetTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(mock.patch.dict(os.environ, JAX_PLATFORMS='cpu', CUDA_VISIBLE_DEVICES='', NVIDIA_VISIBLE_DEVICES='void'))
@@ -26,43 +34,57 @@ class TargetTests(unittest.TestCase):
 
     def test_capture_requires_one_attached_gpu(self):
         with mock.patch.object(target.jax, 'devices', return_value=[]):
-            with self.assertRaisesRegex(ValueError, 'one visible GPU'):
+            with self.assertRaisesRegex(ERROR, 'one visible GPU'):
                 target.capture('unused')
 
     def test_unsupported_runtime_rejected(self):
         with mock.patch.object(target.jax, '__version__', 'unvalidated'):
-            with self.assertRaisesRegex(RuntimeError, 'validated JAX'):
+            with self.assertRaisesRegex(ERROR, 'validated JAX'):
                 target.load('unused')
 
     def test_cpu_only_backend_required(self):
         with mock.patch.object(target.jax, 'devices', return_value=[mock.Mock(platform='gpu')]):
-            with self.assertRaisesRegex(ValueError, 'CPU-only'):
+            with self.assertRaisesRegex(ERROR, 'CPU-only'):
                 target.load('unused')
 
     def test_mixed_backend_rejected_before_device_query(self):
         from jax._src import xla_bridge
         backends = {'cpu': mock.Mock(platform='cpu'), 'cuda': mock.Mock(platform='gpu')}
         with mock.patch.dict(xla_bridge._backends, backends, clear=True), mock.patch.object(jax, 'devices') as devices:
-            with self.assertRaisesRegex(ValueError, 'already initialized'):
+            with self.assertRaisesRegex(ERROR, 'already initialized'):
                 target.load('unused')
             devices.assert_not_called()
 
     def test_visibility_and_platform_policy_precede_device_initialization(self):
         for environment in ({'CUDA_VISIBLE_DEVICES': '0'}, {'NVIDIA_VISIBLE_DEVICES': 'all'}, {'JAX_PLATFORMS': 'cpu,cuda'}):
             with self.subTest(environment=environment), mock.patch.dict(os.environ, environment), mock.patch.object(jax, 'devices') as devices:
-                with self.assertRaisesRegex(ValueError, 'invisibility'):
+                with self.assertRaisesRegex(ERROR, 'invisibility'):
                     target.load('unused')
                 devices.assert_not_called()
 
     def test_visible_device_files_reject_before_device_query(self):
-        with mock.patch.object(Path, 'glob', return_value=[Path('/dev/nvidia0')]), mock.patch.object(jax, 'devices') as devices:
-            with self.assertRaisesRegex(ValueError, 'invisibility'):
+        with mock.patch.object(target.os, 'listdir', return_value=['null', 'nvidia0']), mock.patch.object(jax, 'devices') as devices:
+            with self.assertRaisesRegex(ERROR, 'invisibility'):
                 target.load('unused')
             devices.assert_not_called()
 
+    def test_device_enumeration_failure_refuses_before_jax_initialization(self):
+        from jax._src import xla_bridge
+        for failure in (PermissionError(13, 'denied'), NotADirectoryError(20, 'not a directory'), OSError(5, 'io')):
+            with self.subTest(failure=type(failure).__name__), mock.patch.object(target.os, 'listdir', side_effect=failure), \
+                    mock.patch.object(jax, 'devices') as devices, mock.patch.object(xla_bridge, '_discover_and_register_pjrt_plugins') as discover:
+                with self.assertRaisesRegex(ERROR, 'enumeration failed') as caught:
+                    target.load('unused')
+                self.assertIs(caught.exception.__cause__, failure)
+                devices.assert_not_called();discover.assert_not_called()
+            with self.subTest(compile=type(failure).__name__), mock.patch.object(target.os, 'listdir', side_effect=failure), mock.patch.object(jax, 'jit') as jit:
+                with self.assertRaisesRegex(ERROR, 'enumeration failed'):
+                    target.compile(target.Target(None, None, TARGET), lambda x:x, (np.zeros(1),), 'unused', source='revision', program='program')
+                jit.assert_not_called()
+
     def test_cpu_policy_is_rechecked_after_lowering_before_compile(self):
         from jax._src import xla_bridge
-        fake_target = target.Target(None, jax.sharding.SingleDeviceSharding(jax.devices()[0]), 'target')
+        fake_target = target.Target(None, jax.sharding.SingleDeviceSharding(jax.devices()[0]), TARGET)
         lowered = mock.Mock()
         jitted = mock.Mock()
         def lower(*args):
@@ -70,7 +92,7 @@ class TargetTests(unittest.TestCase):
             return lowered
         jitted.lower.side_effect = lower
         with tempfile.TemporaryDirectory() as root, mock.patch.dict(xla_bridge._backends, clear=False), mock.patch.object(jax, 'jit', return_value=jitted):
-            with self.assertRaisesRegex(ValueError, 'already initialized'):
+            with self.assertRaisesRegex(ERROR, 'already initialized'):
                 target.compile(fake_target, lambda x:x, (np.zeros(3, dtype=np.float32),), root, source='revision', program='program')
             lowered.compile.assert_not_called()
 
@@ -80,19 +102,63 @@ class TargetTests(unittest.TestCase):
             (root/'topology.bin').write_bytes(b'trusted target')
             manifest = dict(schema=target.SCHEMA, runtime={}, topology_sha256='wrong')
             (root/'target.json').write_text(json.dumps(manifest))
-            with self.assertRaisesRegex(ValueError, 'runtime differs'):
+            with self.assertRaisesRegex(ERROR, 'runtime differs'):
                 target.load(root)
             manifest['runtime'] = target._runtime()
             (root/'target.json').write_text(json.dumps(manifest))
-            with self.assertRaisesRegex(ValueError, 'checksum differs'):
+            with self.assertRaisesRegex(ERROR, 'checksum differs'):
                 target.load(root)
 
+    def target_files(self, root, binary=b'trusted target', **extra):
+        root = Path(root)
+        (root/'topology.bin').write_bytes(binary)
+        manifest = dict(schema=target.SCHEMA, runtime=target._runtime(), topology_sha256=target._digest(binary), **extra)
+        (root/'target.json').write_bytes(target._json(manifest))
+        return root, manifest
+
+    def test_target_manifest_fields_and_types_are_exact_before_deserialization(self):
+        from jax._src import xla_bridge
+        import jax.experimental.topologies as topologies
+        cases = {'extra': dict(extra=1), 'bool-schema': None, 'float-schema': None, 'duplicate': None, 'nan': None, 'empty-binary': None, 'missing-file': None}
+        for case in cases:
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as root, mock.patch.object(xla_bridge, '_discover_and_register_pjrt_plugins'), \
+                    mock.patch.object(topologies, 'TopologyDescription') as description:
+                root, manifest = self.target_files(root, b'' if case == 'empty-binary' else b'trusted target', **(cases[case] or {}))
+                text = target._json(manifest).decode()
+                if case == 'bool-schema': text = text.replace('"schema":2', '"schema":true')
+                if case == 'float-schema': text = text.replace('"schema":2', '"schema":2.0')
+                if case == 'duplicate': text = text[:-1] + ',"schema":2}'
+                if case == 'nan': text = text[:-1] + ',"x":NaN}'
+                (root/'target.json').write_text(text)
+                if case == 'missing-file': (root/'topology.bin').unlink()
+                with self.assertRaises(ERROR):
+                    target.load(root)
+                description.deserialize.assert_not_called()
+
+    def test_malformed_topology_with_matching_checksum_raises_module_error(self):
+        from jax._src import xla_bridge
+        import jax.experimental.topologies as topologies
+        native = RuntimeError('INVALID_ARGUMENT: malformed topology')
+        outcomes = {'native': dict(side_effect=native), 'no-devices': dict(return_value=mock.Mock(devices=[])),
+                    'two-devices': dict(return_value=mock.Mock(devices=[mock.Mock(platform='gpu')]*2)),
+                    'cpu-device': dict(return_value=mock.Mock(devices=[mock.Mock(platform='cpu')])),
+                    'no-attribute': dict(return_value=object())}
+        for case, behavior in outcomes.items():
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as root, mock.patch.object(xla_bridge, '_discover_and_register_pjrt_plugins'), \
+                    mock.patch.object(topologies, 'TopologyDescription') as description:
+                description.deserialize.configure_mock(**behavior)
+                root, _ = self.target_files(root, b'not a topology')
+                with self.assertRaises(ERROR) as caught:
+                    target.load(root)
+                description.deserialize.assert_called_once_with(b'not a topology')
+                if case == 'native': self.assertIs(caught.exception.__cause__, native)
+
     def test_exact_identity_required(self):
-        with self.assertRaisesRegex(ValueError, 'exact source'):
+        with self.assertRaisesRegex(ERROR, 'exact source'):
             target.compile(None, None, (), 'unused', source='', program='p')
 
     def test_artifact_resume_and_corruption(self):
-        fake_target = target.Target(None, jax.sharding.SingleDeviceSharding(jax.devices()[0]), 'target')
+        fake_target = target.Target(None, jax.sharding.SingleDeviceSharding(jax.devices()[0]), TARGET)
         lowered = mock.Mock()
         jitted = mock.Mock()
         jitted.lower.return_value = lowered
@@ -119,14 +185,14 @@ class TargetTests(unittest.TestCase):
             self.assertEqual(jitted.lower.call_count, 4)
 
     def fixture(self, root, state='compiled_unqualified'):
-        fake_target = target.Target(None, jax.sharding.SingleDeviceSharding(jax.devices()[0]), 'target')
+        fake_target = target.Target(None, jax.sharding.SingleDeviceSharding(jax.devices()[0]), TARGET)
         args = (np.zeros(3, dtype=np.float32),)
         identity = target._identity(fake_target, args, 'revision', ('family', 3))
         key = target._digest(target._json(identity))
         folder = Path(root)/key
         folder.mkdir(exist_ok=True)
-        trees = pickle.dumps(('input-tree', 'output-tree'), protocol=4)
-        body = len(trees).to_bytes(8, 'big') + trees + b'executable-original'
+        encoded = pickle.dumps(trees(), protocol=4)
+        body = len(encoded).to_bytes(8, 'big') + encoded + b'executable-original'
         data = hashlib.sha256(body).digest() + body
         (folder/'executable.jax').write_bytes(data)
         manifest = dict(identity=identity, key=key, state=state, executable_sha256=target._digest(data))
@@ -151,8 +217,8 @@ class TargetTests(unittest.TestCase):
                     folder.rename(new_folder);folder=new_folder;manifest['key']=new_key
                 if case == 'state':manifest['state'] = 'writing'
                 (folder/'manifest.json').write_bytes(target._json([] if case == 'non-object' else manifest))
-                with mock.patch.object(target, '_attached_target_digest', return_value='wrong' if case=='target' else 'target'), mock.patch.object(target.pickle, 'loads') as unpickle:
-                    with self.assertRaises((ValueError, FileNotFoundError)):
+                with mock.patch.object(target, '_attached_target_digest', return_value='1'*64 if case=='target' else TARGET), mock.patch.object(target.pickle, 'loads') as unpickle:
+                    with self.assertRaises(ERROR):
                         target.read_executable(root, expected_identity=expected, device=mock.Mock(), qualification_only=True)
                     unpickle.assert_not_called()
 
@@ -160,10 +226,17 @@ class TargetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             _, _, identity, _, _, _ = self.fixture(root)
             invalid = [{k:v for k,v in identity.items() if k != missing} for missing in identity]
-            invalid += [dict(identity, schema=1), dict(identity, legacy=True)]
+            invalid += [dict(identity, schema=1), dict(identity, legacy=True), dict(identity, schema=2.0), dict(identity, schema=True),
+                        dict(identity, signature=None), dict(identity, config=None), dict(identity, program=None), dict(identity, program=[]),
+                        dict(identity, source=1), dict(identity, target_sha256='target'), dict(identity, runtime=dict(identity['runtime'], extra='x')),
+                        dict(identity, signature=[identity['signature'][0], [list(identity['signature'][1][0]) + ['extra']]]),
+                        dict(identity, signature=[identity['signature'][0], [[[True], 'float32', False, None]]]),
+                        dict(identity, signature=[identity['signature'][0], [[[3], 'float32', 0, None]]]),
+                        dict(identity, config=identity['config'][:-1]), dict(identity, config=list(identity['config'][:7]) + [True] + list(identity['config'][8:])),
+                        dict(identity, program=float('nan')), dict(identity, program={1: 'non-string key'}), dict(identity, program=object())]
             for expected in invalid:
-                with self.subTest(expected=expected), mock.patch.object(Path, 'read_text') as read:
-                    with self.assertRaisesRegex(ValueError, 'expected identity'):
+                with self.subTest(expected=repr(expected)[:120]), mock.patch.object(Path, 'read_bytes') as read:
+                    with self.assertRaisesRegex(ERROR, 'expected identity'):
                         target.read_executable(root, expected_identity=expected, device=mock.Mock())
                     read.assert_not_called()
 
@@ -174,12 +247,55 @@ class TargetTests(unittest.TestCase):
                 del manifest[missing]
                 (folder/'manifest.json').write_bytes(target._json(manifest))
                 with mock.patch.object(target.pickle, 'loads') as unpickle:
-                    with self.assertRaises(ValueError):
+                    with self.assertRaises(ERROR):
+                        target.read_executable(root, expected_identity=identity, device=mock.Mock(), qualification_only=True)
+                    unpickle.assert_not_called()
+
+    def write_manifest(self, folder, text):
+        (folder/'manifest.json').write_text(text)
+
+    def test_recorded_identity_compared_by_canonical_bytes_and_strict_types(self):
+        with tempfile.TemporaryDirectory() as root:
+            _, _, identity, manifest, folder, data = self.fixture(root)
+            expected = dict(identity, program=['family', 1])
+            key = target._digest(target._json(expected))
+            other = Path(root)/key
+            other.mkdir()
+            (other/'executable.jax').write_bytes(data)
+            recorded_cases = {'bool-for-int': dict(expected, program=['family', True]), 'float-for-int': dict(expected, program=['family', 1.0]),
+                              'extra-field': dict(expected, extra='x'), 'null-signature': dict(expected, signature=None),
+                              'int-for-bool': dict(expected, signature=[expected['signature'][0], [[[3], 'float32', 0, None]]])}
+            for case, recorded in recorded_cases.items():
+                with self.subTest(case=case), mock.patch.object(target, '_attached_target_digest', return_value=TARGET), mock.patch.object(target.pickle, 'loads') as unpickle:
+                    self.write_manifest(other, target._json(dict(manifest, identity=recorded, key=key)).decode())
+                    self.assertEqual(recorded == expected, case in ('bool-for-int', 'float-for-int', 'int-for-bool'))
+                    with self.assertRaisesRegex(ERROR, 'mismatched executable manifest'):
+                        target.read_executable(root, expected_identity=expected, device=mock.Mock(), qualification_only=True)
+                    unpickle.assert_not_called()
+
+    def test_manifest_fields_types_and_json_are_strict(self):
+        cases = ('extra', 'bool-state', 'short-hash', 'string-timing', 'negative-timing', 'duplicate', 'nan', 'missing-file', 'missing-executable')
+        for case in cases:
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as root:
+                _, _, identity, manifest, folder, _ = self.fixture(root)
+                if case == 'extra': manifest['extra'] = 1
+                if case == 'bool-state': manifest['state'] = True
+                if case == 'short-hash': manifest['executable_sha256'] = manifest['executable_sha256'][:10]
+                if case == 'string-timing': manifest['compile_seconds'] = '1'
+                if case == 'negative-timing': manifest['compile_seconds'] = -1
+                text = target._json(manifest).decode()
+                if case == 'duplicate': text = text[:-1] + ',"state":"qualified"}'
+                if case == 'nan': text = text[:-1] + ',"compile_seconds":NaN}'
+                self.write_manifest(folder, text)
+                if case == 'missing-file': (folder/'manifest.json').unlink()
+                if case == 'missing-executable': (folder/'executable.jax').unlink()
+                with mock.patch.object(target, '_attached_target_digest', return_value=TARGET), mock.patch.object(target.pickle, 'loads') as unpickle:
+                    with self.assertRaises(ERROR):
                         target.read_executable(root, expected_identity=identity, device=mock.Mock(), qualification_only=True)
                     unpickle.assert_not_called()
 
     def test_malformed_envelopes_reject_before_unpickle(self):
-        for case in ('short', 'checksum', 'empty-tree', 'oversized-tree'):
+        for case in ('short', 'checksum', 'empty-tree', 'oversized-tree', 'empty-executable', 'tree-at-boundary'):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as root:
                 _, _, identity, manifest, folder, data = self.fixture(root, state='qualified')
                 if case == 'short':data = b'short'
@@ -187,22 +303,42 @@ class TargetTests(unittest.TestCase):
                 if case in ('empty-tree', 'oversized-tree'):
                     body = (0 if case == 'empty-tree' else 4096).to_bytes(8, 'big') + b'executable'
                     data = hashlib.sha256(body).digest() + body
+                if case in ('empty-executable', 'tree-at-boundary'):
+                    encoded = pickle.dumps(trees(), protocol=4) if case == 'empty-executable' else b'x'
+                    body = len(encoded).to_bytes(8, 'big') + encoded
+                    data = hashlib.sha256(body).digest() + body
                 manifest['executable_sha256'] = target._digest(data)
                 (folder/'manifest.json').write_bytes(target._json(manifest))
                 (folder/'executable.jax').write_bytes(data)
-                with mock.patch.object(target, '_attached_target_digest', return_value='target'), mock.patch.object(target.pickle, 'loads') as unpickle:
-                    with self.assertRaises(ValueError):
+                with mock.patch.object(target, '_attached_target_digest', return_value=TARGET), mock.patch.object(target.pickle, 'loads') as unpickle:
+                    with self.assertRaises(ERROR):
                         target.read_executable(root, expected_identity=identity, device=mock.Mock())
                     unpickle.assert_not_called()
+
+    def test_malformed_tree_metadata_raises_module_error_before_native_load(self):
+        for case, encoded in (('garbage', b'\x80not-a-pickle'), ('not-trees', pickle.dumps(('in', 'out'), protocol=4)),
+                              ('one-tree', pickle.dumps((jax.tree.structure(0),), protocol=4)), ('list', pickle.dumps(list(trees()), protocol=4))):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as root:
+                _, _, identity, manifest, folder, _ = self.fixture(root, state='qualified')
+                body = len(encoded).to_bytes(8, 'big') + encoded + b'executable'
+                data = hashlib.sha256(body).digest() + body
+                manifest['executable_sha256'] = target._digest(data)
+                (folder/'manifest.json').write_bytes(target._json(manifest))
+                (folder/'executable.jax').write_bytes(data)
+                with mock.patch.object(target, '_attached_target_digest', return_value=TARGET), \
+                        mock.patch.object(target.depthn_aot.serialize_executable, 'deserialize_and_load') as deserialize, mock.patch.object(jax, 'jit') as jit:
+                    with self.assertRaisesRegex(ERROR, 'tree metadata'):
+                        target.read_executable(root, expected_identity=identity, device=mock.Mock())
+                    deserialize.assert_not_called();jit.assert_not_called()
 
     def test_native_load_failure_never_falls_back_to_compilation(self):
         with tempfile.TemporaryDirectory() as root:
             _, _, identity, _, _, _ = self.fixture(root, state='qualified')
             failure = RuntimeError('INVALID_ARGUMENT: native executable rejected')
-            with mock.patch.object(target, '_attached_target_digest', return_value='target'), mock.patch.object(target.depthn_aot.serialize_executable, 'deserialize_and_load', side_effect=failure) as deserialize, mock.patch.object(jax, 'jit') as jit:
-                with self.assertRaises(RuntimeError) as caught:
+            with mock.patch.object(target, '_attached_target_digest', return_value=TARGET), mock.patch.object(target.depthn_aot.serialize_executable, 'deserialize_and_load', side_effect=failure) as deserialize, mock.patch.object(jax, 'jit') as jit:
+                with self.assertRaisesRegex(ERROR, 'could not be loaded') as caught:
                     target.read_executable(root, expected_identity=identity, device=mock.Mock())
-                self.assertIs(caught.exception, failure)
+                self.assertIs(caught.exception.__cause__, failure)
                 deserialize.assert_called_once()
                 jit.assert_not_called()
 
@@ -213,24 +349,25 @@ class TargetTests(unittest.TestCase):
             return 'must not accept a changed calling convention'
         with tempfile.TemporaryDirectory() as root:
             _, _, identity, _, _, _ = self.fixture(root, state='qualified')
-            with mock.patch.object(target, '_attached_target_digest', return_value='target'), mock.patch.object(target.depthn_aot.serialize_executable, 'deserialize_and_load', changed), mock.patch.object(jax, 'jit') as jit:
-                with self.assertRaises(TypeError):
+            with mock.patch.object(target, '_attached_target_digest', return_value=TARGET), mock.patch.object(target.depthn_aot.serialize_executable, 'deserialize_and_load', changed), mock.patch.object(jax, 'jit') as jit:
+                with self.assertRaisesRegex(ERROR, 'could not be loaded') as caught:
                     target.read_executable(root, expected_identity=identity, device=mock.Mock())
+                self.assertIsInstance(caught.exception.__cause__, TypeError)
                 self.assertEqual(calls, [])
                 jit.assert_not_called()
 
     def test_invalid_private_backend_registry_fails_before_device_query(self):
         from jax._src import xla_bridge
         with mock.patch.object(xla_bridge, '_backends', None), mock.patch.object(jax, 'devices') as devices:
-            with self.assertRaises(AttributeError):
+            with self.assertRaisesRegex(ERROR, 'registry'):
                 target.load('unused')
             devices.assert_not_called()
 
     def test_unqualified_is_denied_by_default_and_testing_does_not_promote(self):
         with tempfile.TemporaryDirectory() as root:
             _, _, identity, _, folder, _ = self.fixture(root)
-            with mock.patch.object(target, '_attached_target_digest', return_value='target'), mock.patch.object(target.pickle, 'loads', return_value=('in', 'out')) as unpickle, mock.patch.object(target.depthn_aot.serialize_executable, 'deserialize_and_load', return_value='loaded') as deserialize:
-                with self.assertRaisesRegex(ValueError, 'not been qualified'):
+            with mock.patch.object(target, '_attached_target_digest', return_value=TARGET), mock.patch.object(target.pickle, 'loads', return_value=trees()) as unpickle, mock.patch.object(target.depthn_aot.serialize_executable, 'deserialize_and_load', return_value='loaded') as deserialize:
+                with self.assertRaisesRegex(ERROR, 'not been qualified'):
                     target.read_executable(root, expected_identity=identity, device=mock.Mock())
                 unpickle.assert_not_called()
                 loaded = target.read_executable(root, expected_identity=identity, device=mock.Mock(), qualification_only=True)
@@ -246,7 +383,7 @@ class TargetTests(unittest.TestCase):
                 result = checked(*args)
                 (folder/'executable.jax').write_bytes(b'replaced-after-verification')
                 return result
-            with mock.patch.object(target, '_checked', side_effect=checked_then_replace), mock.patch.object(target, '_attached_target_digest', return_value='target'), mock.patch.object(target.pickle, 'loads', return_value=('in', 'out')), mock.patch.object(target.depthn_aot.serialize_executable, 'deserialize_and_load') as deserialize:
+            with mock.patch.object(target, '_checked', side_effect=checked_then_replace), mock.patch.object(target, '_attached_target_digest', return_value=TARGET), mock.patch.object(target.depthn_aot.serialize_executable, 'deserialize_and_load') as deserialize:
                 target.read_executable(root, expected_identity=identity, device=mock.Mock())
                 self.assertEqual(bytes(deserialize.call_args.args[0]), b'executable-original')
 
@@ -271,7 +408,7 @@ class TargetTests(unittest.TestCase):
                 child.stdin.close();child.stdout.close()
 
     def test_interruption_between_executable_and_manifest_rebuilds(self):
-        fake_target = target.Target(None, jax.sharding.SingleDeviceSharding(jax.devices()[0]), 'target')
+        fake_target = target.Target(None, jax.sharding.SingleDeviceSharding(jax.devices()[0]), TARGET)
         jitted=mock.Mock();atomic=target._atomic
         def interrupt(path, data):
             if json.loads(data).get('state')=='compiled_unqualified':raise OSError('interrupted publication')
