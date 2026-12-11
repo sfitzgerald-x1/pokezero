@@ -47,9 +47,9 @@ class TimerState:
 
     def feed(self, lines, *, now=None):
         now = time.monotonic() if now is None else now
-        if any(line.startswith('|request|') for line in lines):
-            self.notice = None
         for line in lines:
+            if line.startswith('|request|'):
+                self.notice = None
             if line.startswith('|inactive|Battle timer is ON'):
                 self.seen = True
             if line.startswith('|inactive|Time left:'):

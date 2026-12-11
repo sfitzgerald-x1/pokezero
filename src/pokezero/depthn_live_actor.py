@@ -104,7 +104,7 @@ OWN_RECHARGE='OWN_RECHARGE_UNREPRESENTED'
 TRAPPED_SWITCH='trapped_switch'
 CAUSES=SERVER_CAUSES+('timeout','connection_error','illegal_action','bad_q',OWN_RECHARGE,'UNREPRESENTED_EFFECT',TRAPPED_SWITCH,
                       foulplay_oracle.CaptureFailure.cause, foulplay_oracle.ProjectionFailure.cause,
-                      'hard_deadline','timer_unavailable','timer_exhausted','search_busy')
+                      'hard_deadline','timer_unavailable','timer_exhausted','timer_bank_reserve','search_busy')
 SOURCES=('search','greedy_fallback','single_legal','raw_arm')
 REQUEST_KINDS=('move','switch','forced')
 Q_BOUND=1.+1e-9

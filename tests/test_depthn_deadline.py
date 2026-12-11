@@ -38,6 +38,14 @@ class TimerTests(unittest.TestCase):
         timer.feed([notice(1, 1)], now=104.)
         self.assertEqual(timer.budget(now=104., turn=1).allowance, 0.)
 
+    def test_coalesced_chunks_preserve_request_notice_order(self):
+        for lines in ([notice(), '|request|{}'],
+                      ['|request|{}', notice(), '|request|{}']):
+            timer=TimerState(True);timer.feed(lines,now=1.)
+            self.assertEqual(timer.budget(now=1.,turn=1).cause,'timer_unavailable')
+        timer=TimerState(True);timer.feed(['|request|{}',notice()],now=1.)
+        self.assertIsNone(timer.budget(now=1.,turn=1).cause)
+
     def test_missing_malformed_opponent_and_off_notices_fail_closed(self):
         timer = TimerState(True)
         for line in ('|inactive|Other has 150 seconds left.',
@@ -156,6 +164,9 @@ class ActorTests(unittest.TestCase):
         decision,row,calls,_ = self.play(lambda r:self.fail('search called'),missing=True)
         self.assertEqual(calls,['greedy'])
         self.assertEqual(row['cause'],'timer_unavailable')
+        from pokezero.depthn_live_panel import decisions
+        summary=decisions([row],deadline=150.,worlds=8)
+        self.assertEqual(summary['fallback_by_cause']['timer_unavailable']['count'],1)
 
     def test_refusal_and_transport_error_keep_counted_raw(self):
         for answer,cause in ((lambda r:fixtures.refused(r,'constructor_refused'),'constructor_refused'),
