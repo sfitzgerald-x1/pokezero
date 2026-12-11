@@ -10,7 +10,7 @@ class SummaryTests(unittest.TestCase):
         n = 8
         return dict(source=np.zeros(n, int), replay=np.ones(n, int), seat=np.zeros(n, int),
                     turn=np.array([1, 2, 2, 3, 4, 5, 6, 7]), kind=np.zeros(n, int),
-                    label=np.array([0, 0, 0, 4, -1, 1, 1, 0]), legal=np.ones((n, 9), bool),
+                    label=np.array([0, 0, 0, 4, -1, 1, 1, 0]), opportunity=np.ones(n, bool),
                     move=np.array([10, 10, 10, 0, 0, 20, 20, 30]),
                     species=np.ones(n, int), threatened=np.ones(n, bool))
 
@@ -59,8 +59,8 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(y[3, 4], 0)
 
     def test_forced_and_partial_do_not_estimate_switch_preference(self):
-        a = self.fixture(); a['legal'][0, 4:] = False
-        a['legal'][3, :4] = False
+        a = self.fixture(); a['opportunity'][0] = False
+        a['opportunity'][3] = False
         x, _ = summary.counters(**a)
         self.assertEqual(x[1, 1], 0)
         self.assertEqual(x[4, 0], 0)
@@ -72,6 +72,61 @@ class SummaryTests(unittest.TestCase):
         own = np.array([[2, 0], [2, 3], [0, 0], [2, 0]])
         other = np.array([[1, 0], [1, 0], [1, 0], [0, 0]])
         np.testing.assert_array_equal(summary.adverse_matchup(own, other, chart), [True, False, False, False])
+
+    def public_fixture(self):
+        from types import SimpleNamespace
+        dex = SimpleNamespace(species_info=lambda s: SimpleNamespace(types=('Fire',) if s == 'b' else ('Grass',)),
+                              effectiveness=lambda a, b: 2 if a == 'Fire' and 'Grass' in b else 1)
+        lines = ['|switch|p1a: A|A|100/100', '|switch|p2a: B|B|100/100',
+                 '|turn|1', '|switch|p1a: C|C|100/100', '|move|p2a: B|Ember|p1a: C',
+                 '|turn|2', '|move|p1a: C|Tackle|p2a: B', '|move|p2a: B|Ember|p1a: C',
+                 '|turn|3', '|move|p1a: C|Tackle|p2a: B', '|move|p2a: B|Ember|p1a: C',
+                 '|turn|4', '|switch|p1a: A|A|100/100', '|move|p2a: B|Ember|p1a: A', '|turn|5']
+        return lines, dex
+
+    def test_public_prefix_all_suffixes(self):
+        lines, dex = self.public_fixture(); expected = summary.public_features(lines, dex)
+        for i, line in enumerate(lines):
+            if not line.startswith('|turn|'):
+                continue
+            cutoff = int(line.split('|')[2]); prefix = lines[:i+1]
+            for suffix in ([], ['|move|p1a: C|Secret Future Move|p2a: B', '|-item|p1a: C|Choice Band', '|turn|99']):
+                actual = summary.public_features(prefix+suffix, dex)
+                for key in expected:
+                    if key[0] <= cutoff:
+                        np.testing.assert_array_equal(actual[key], expected[key])
+        self.assertEqual(expected[(2, 0)][1], 0)  # unseen bench cannot imply opportunity
+        self.assertEqual(expected[(3, 0)][1], 1/64)
+        self.assertEqual(expected[(4, 0)][4], 1)
+        self.assertEqual(expected[(5, 0)][0], np.float32(1/3))
+        self.assertEqual(expected[(4, 1)][1], 0)  # separate seat, no known bench
+        np.testing.assert_array_equal(summary.project_public(expected, [3, 3], [0, 0])[0], expected[(3, 0)])
+
+    def test_public_known_lock_and_faint_excluded(self):
+        lines, dex = self.public_fixture()
+        at = lines.index('|turn|2'); lines[at:at] = ['|-item|p1a: C|Choice Band', '|-start|p1a: C|Encore']
+        x = summary.public_features(lines, dex)
+        self.assertEqual(x[(3, 0)][1], 0)
+        lines, dex = self.public_fixture(); at = lines.index('|turn|3')
+        lines[at:at] = ['|faint|p1a: A']
+        self.assertEqual(summary.public_features(lines, dex)[(4, 0)][1], 1/64)
+
+    def test_validation_boundary_resume_has_no_skipped_phase(self):
+        for paused in (3, 8):
+            def run(pause):
+                state = dict(step=0, history=[], best=None)
+                while True:
+                    if summary.validation_due(state['step'], state['history'], 3, 8):
+                        state['history'].append(dict(step=state['step'], score=8-state['step']))
+                        state['best'] = state['history'][-1]
+                    if state['step'] == 8:
+                        return state
+                    state['step'] += 1
+                    if state['step'] == pause:
+                        import json
+                        state = json.loads(json.dumps(state))  # interruption before due validation
+            self.assertEqual(run(paused), run(-1))
+            self.assertEqual([x['step'] for x in run(paused)['history']], [0, 3, 6, 8])
 
     @unittest.skipUnless(importlib.util.find_spec('torch'), 'optional torch runtime')
     def test_initial_adapter_is_zero_and_trainable(self):

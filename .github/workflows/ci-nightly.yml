@@ -128,6 +128,7 @@ jobs:
           tests.test_foulplay_bridge
           tests.test_local_showdown
           tests.test_reply_history_probe
+          tests.test_reply_fixed_summary
           tests.test_v2_distributed
           tests.test_v2_distributed_launch
           tests.test_v2_foulplay_client
