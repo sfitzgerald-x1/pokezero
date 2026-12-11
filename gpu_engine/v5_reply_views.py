@@ -110,7 +110,10 @@ class Session:
         import jax.numpy as j
         from pokezero.policy_opponent_view import public_policy_lines
         from . import v4_encoder, fp_reply_data, fp_reply_train
-        exact = [line for line in lines if line.startswith('|') and not line.startswith('|request|')]
+        # Ladder-only setup is absent from sampled search worlds and carries no
+        # battle evidence. Rating belongs solely to the explicit opponent type.
+        exact = [line for line in lines if line.startswith('|') and not line.startswith('|request|')
+                 and line not in ('|rated', '|rated|')]
         public = tuple(public_policy_lines(human.seat_lines(exact, self.seat),
                                            hp_visibility={'p1': 'exact', 'p2': 'exact'}))
         if public[:len(self.prefix)] != self.prefix:

@@ -45,7 +45,8 @@ class ReplayTests(unittest.TestCase):
             cluster_index=1, status='COMPLETE'), base_config=dict(pokezero_username='one', foulplay_username='two'), game=dict(decision_rounds=1,
             pokezero_decisions=1, capped=False, tied=False, winner='one', terminal_witness=dict(players=players, decision_rounds=1,
             status='PUBLIC_WIN', capped=False, winner_player='p1', public_terminal_line='|win|one')),
-            opponent_moves=[dict(round=0, seat='p2', action=0, choice='move 1',
+            opponent_moves=[dict(round=0, seat='p2', action=0, choice='move 1', eligible=True,
+                label_provenance='captured_submission', tag='captured', reason=None,
                 request_sha256=hashlib.sha256(env.last_request['p2'].encode()).hexdigest()[:12])],
             own_actions=[dict(action=0, turn=1)])
         self.observation = dict(legal_action_mask=np.ones(9, bool), switch_targets=np.arange(1, 6))
@@ -61,6 +62,16 @@ class ReplayTests(unittest.TestCase):
         from gpu_engine import v5_fp_reply_data as legacy_v5
         with self.assertRaisesRegex(Mismatch, 'fillers'):
             legacy_v5.replay(None, None, {'journal': {0: {'tag': 'fill'}}}, None)
+
+    def test_filler_is_replayed_but_never_supervises(self):
+        entry = self.bundle['opponent_moves'][0]
+        entry.update(eligible=False, label_provenance='replay_filler', tag='fill', reason='unobserved')
+        self.assertEqual(self.run_replay(), [])
+
+    def test_evidence_eligibility_is_explicit(self):
+        self.bundle['opponent_moves'][0].pop('eligible')
+        with self.assertRaisesRegex(Mismatch, 'evidence eligibility'):
+            self.run_replay()
 
     def test_complete_game_returns_decisions_only_after_terminal_check(self):
         rows = self.run_replay()

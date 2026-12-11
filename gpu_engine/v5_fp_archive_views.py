@@ -70,6 +70,13 @@ def replay_bundle(env, bundle, factory):
     require(row['status'] in ('COMPLETE', 'CAPPED'), 'unsupported manifest status')
     require(witness['decision_rounds'] == game['decision_rounds'], 'terminal round witness differs')
     env.begin(row['battle_seed'], players, config.get('format_id', 'gen3randombattle'))
+    for entry in bundle['opponent_moves']:
+        provenance = entry.get('label_provenance')
+        eligible = entry.get('eligible')
+        require(type(eligible) is bool and provenance in (
+            'captured_submission', 'reconstructed_public_choice', 'replay_filler'),
+            'decision lacks explicit evidence eligibility/provenance')
+        require(eligible == (provenance != 'replay_filler'), 'inconsistent decision evidence eligibility')
     journal = {entry['round']: entry for entry in bundle['opponent_moves']}
     require(len(journal) == len(bundle['opponent_moves']) == row['decision_count'], 'journal count differs')
     own_actions = bundle['own_actions']
@@ -93,7 +100,14 @@ def replay_bundle(env, bundle, factory):
             if seat == foe:
                 entry = journal.pop(round_index)
                 require(entry['seat'] == foe, 'journal seat differs')
-                require(hashlib.sha256(wire.encode()).hexdigest()[:12] == entry['request_sha256'], 'exact request digest differs')
+                digest = entry.get('request_sha256')
+                if digest is not None:
+                    require(isinstance(digest, str) and len(digest) in (12, 64)
+                        and all(c in '0123456789abcdef' for c in digest)
+                        and hashlib.sha256(wire.encode()).hexdigest()[:len(digest)] == digest,
+                        'exact request digest differs')
+                else:
+                    require(entry['label_provenance'] != 'captured_submission', 'captured submission has no request digest')
                 action = action_index_from_choice_string(state, entry['choice'])
                 legal = tuple(_legal_action_mask(request))
                 require(action == entry['action'] and 0 <= action < 9 and legal[action]
@@ -102,9 +116,10 @@ def replay_bundle(env, bundle, factory):
                 require(tuple(observation['legal_action_mask']) == legal
                         and decode_choice(showdown_choice_for_action(state, action), observation) == action, 'v5 mask or route differs')
                 forced = any(request.get('forceSwitch', ()))
-                records.append(dict(obs=observation, label=action, forced=forced, locked=False,
-                    turn=env._latest_turn, kind=KINDS.index('switch' if forced else 'move'), seat=int(foe[1])-1,
-                    replay=int(row['cluster_index']), vintage=1, rating=0., imputation=0, censor=CENSORS.index('none')))
+                if entry['eligible']:
+                    records.append(dict(obs=observation, label=action, forced=forced, locked=False,
+                        turn=env._latest_turn, kind=KINDS.index('switch' if forced else 'move'), seat=int(foe[1])-1,
+                        replay=int(row['cluster_index']), vintage=1, rating=0., imputation=0, censor=CENSORS.index('none')))
             else:
                 require(own_index < len(own_actions), 'extra owner decision')
                 saved = own_actions[own_index]

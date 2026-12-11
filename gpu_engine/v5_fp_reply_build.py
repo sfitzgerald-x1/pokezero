@@ -81,6 +81,9 @@ def build(args):
             continue
         finally:
             env.close()
+        if not rows:
+            counts['no_supervised_decisions'] = counts.get('no_supervised_decisions', 0) + 1
+            continue
         arrays = packing.columns(rows, foulplay=True)
         if tables is not None:
             arrays = packing.prepare_calculator(arrays, tables, chunk=args.calc_chunk)
