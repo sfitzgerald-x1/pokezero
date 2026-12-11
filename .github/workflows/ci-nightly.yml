@@ -141,6 +141,7 @@ jobs:
           tests.test_v5_data
           tests.test_v5_deferred_evaluation
           tests.test_v5_deferred_training
+          tests.test_v5_endpoint
           tests.test_v5_evaluation
           tests.test_v5_evaluation_capture
           tests.test_v5_foulplay

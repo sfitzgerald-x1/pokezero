@@ -57,6 +57,16 @@ def _score(config,game):
     raise ValueError('uncorroborated original terminal remains unknown')
 
 
+def recipe_config(document):
+    """The `config` a recipe records for one resolved ControlledFoulPlayConfig document (its JSON fields): an unset fp_first_arm
+    is left out, so recipes and namespaces of panels declared before the field stay byte-identical. _recipe builds the recipe's
+    config here and v5_endpoint._checked_result its expected config, so the two always agree."""
+    resolved=dict(document)
+    if resolved.get('fp_first_arm') is None:
+        resolved.pop('fp_first_arm', None)  # Preserve previously declared panel namespaces.
+    return resolved
+
+
 def _recipe(config,factory):
     from . import foulplay_bridge as old
     from .live_protocol_bridge import require_actor_factory
@@ -66,9 +76,7 @@ def _recipe(config,factory):
     old._validate_external_paths(config);_require_source(config,factory.contract)
     if _checkpoint_sha(config.checkpoint)!=factory.contract.checkpoint_sha256:
         raise ValueError('original explicit v5 checkpoint path differs from archived source')
-    resolved=json.loads(json.dumps(asdict(config),default=_json_default,allow_nan=False))
-    if resolved.get('fp_first_arm') is None:
-        resolved.pop('fp_first_arm', None)  # Preserve previously declared panel namespaces.
+    resolved=recipe_config(json.loads(json.dumps(asdict(config),default=_json_default,allow_nan=False)))
     # V2 self_moves: an on factory (an archive declaring it) records it; off recipes are byte-identical.
     declared=dict(self_moves=True) if getattr(factory.contract,'self_moves',False) else {}
     # The set-posterior law: a law factory records its version (off recipes are byte-identical); the namespace binds it.

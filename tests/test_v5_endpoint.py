@@ -66,7 +66,7 @@ def fixture(root):
 
 
 def source_result(row,protocol,configs,score=1.,*,status='COMPLETE',reason=None):
-    config=endpoint._config_for(row,configs);document=json.loads(json.dumps(asdict(config),default=fp._json_default))
+    config=endpoint._config_for(row,configs);document=fp.recipe_config(json.loads(json.dumps(asdict(config),default=fp._json_default)))
     arm=next(a for a in protocol['arms'] if a['name']==row['arm']);snapshot=arm['snapshot']
     model=configs.models[row['arm']]
     contract=replace(ActorContract.champion(),checkpoint_sha256=snapshot['checkpoint_sha256'],model_config_sha256=snapshot['model_sha256'])
@@ -179,6 +179,41 @@ class EndpointTests(unittest.TestCase):
                 if mutation=='seed':result['row']['seed']+=1
                 result['namespace']=fp._sha(result['recipe'])
                 with self.subTest(mutation=mutation),self.assertRaises(ValueError):endpoint._checked_result(row,result,configs,protocol)
+
+    def test_a_result_recorded_by_the_real_recipe_path_scores(self):
+        # The recipe comes from v5_foulplay._recipe itself (its file and checkpoint guards stubbed; no model or game), with the
+        # offsets run_panel adds. _recipe leaves an unset fp_first_arm out; the endpoint's expected config must agree, for typed
+        # configs and for the SimpleNamespace view of the protocol (parse_configs off), including a protocol written before the field.
+        def recorded(row,protocol,configs,score):
+            arm=next(a for a in protocol['arms'] if a['name']==row['arm']);snapshot=arm['snapshot'];model=configs.models[row['arm']]
+            contract=replace(ActorContract.champion(),checkpoint_sha256=snapshot['checkpoint_sha256'],model_config_sha256=snapshot['model_sha256'])
+            factory=NS(contract=contract,metadata=json.dumps(dict(weights_archive_sha256=snapshot['archive_sha256'])),
+                config=NS(category_vocabulary_sha256=model.category_vocabulary_sha256,label_vocabulary=model.label_vocabulary),
+                deterministic=True,compute_dtype='bfloat16',learner_seconds=60.)
+            with patch('pokezero.live_protocol_bridge.require_actor_factory'),patch.object(old,'_validate_external_paths'), \
+                    patch('pokezero.live_protocol_runtime._require_source'), \
+                    patch('pokezero.live_protocol_runtime._checkpoint_sha',return_value=snapshot['checkpoint_sha256']):
+                recipe=fp._recipe(endpoint._config_for(row,configs),factory)
+            recipe['game_offsets']=[row['offset']]
+            self.assertNotIn('fp_first_arm',recipe['config'])
+            result=source_result(row,protocol,configs,score)
+            return dict(result,recipe=recipe,namespace=fp._sha(recipe))
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);ref,protocol,configs=fixture(root)
+            before=json.loads(Path(ref.path).read_text())
+            for arm in before['arms']:arm['configs']=[{k:v for k,v in c.items() if k!='fp_first_arm'} for c in arm['configs']]
+            old_ref=evaluation.Artifact(**artifact(root/'recipe-before-fp-first-arm.json',before))
+            for name,reference in (('current',ref),('before the field',old_ref)):
+                value,typed=endpoint._protocol(reference,parse_configs=True);plain=endpoint._protocol(reference)[1]
+                self.assertTrue(all(c.fp_first_arm is None for pair in typed.by_arm.values() for c in pair))
+                row=endpoint._rows(value,typed)[0]
+                for view,configs_ in (('typed',typed),('plain',plain)):
+                    with self.subTest(protocol=name,configs=view):
+                        for score in (0.,1.):
+                            self.assertEqual(endpoint._checked_result(row,recorded(row,value,typed,score),configs_,value)['score'],score)
+        self.assertEqual(fp.recipe_config(dict(a=1,fp_first_arm=None)),dict(a=1))
+        self.assertEqual(fp.recipe_config(dict(a=1,fp_first_arm='R')),dict(a=1,fp_first_arm='R'))
+        self.assertEqual(fp.recipe_config(dict(a=1)),dict(a=1))
 
     def test_fake_original_runner_fixed_first_cells_cores_and_timeout_stops_without_refill(self):
         with tempfile.TemporaryDirectory() as temp:
