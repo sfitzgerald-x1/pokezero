@@ -3,9 +3,9 @@
 `scenarios()` runs the live search's reply-model paths (LiveSearchTests' harness: the plain search, a reply archive playing
 br_fp with the champion's and with a negated model, the noise gate under jit views, a mixed batch of per-request modes) and
 the oracle root decisions M, MT and T (test_depthn_oracle_server's synthetic reducer), all under reply_scope 'root', and
-returns them canonicalized (every key ending in 'seconds' and every 'timings' dropped; sorted keys). It runs unchanged on the
-commit before reply_scope existed (it passes reply_scope only where DepthNLiveSearch takes it), so the fixture is this
-function's output there, and the test holds this commit's root scope to it.
+returns them canonicalized (every key ending in 'seconds' and every 'timings' dropped; sorted keys), all under matmul
+precision 'highest'. It runs unchanged on the commit before reply_scope existed (it passes reply_scope only where
+DepthNLiveSearch takes it), so the fixture is this function's output there, and the test holds this commit's root scope to it.
 
 Generate (on a CPU host with JAX; CUDA_VISIBLE_DEVICES='' JAX_PLATFORMS=cpu): python -m tests.depthn_reply_scope_golden OUT.json
 """
@@ -129,7 +129,15 @@ def _oracle():
 
 
 def scenarios():
-    return canonical(dict(searches=_searches(), oracle=_oracle()))
+    """Under JAX matmul precision 'highest' (production serving's; every response's pricer identity records it), whatever
+    this process's environment says."""
+    import jax
+    previous = jax.config.jax_default_matmul_precision
+    jax.config.update('jax_default_matmul_precision', 'highest')
+    try:
+        return canonical(dict(searches=_searches(), oracle=_oracle()))
+    finally:
+        jax.config.update('jax_default_matmul_precision', previous)
 
 
 def main(argv=None):
