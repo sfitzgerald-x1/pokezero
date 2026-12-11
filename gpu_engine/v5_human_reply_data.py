@@ -66,21 +66,18 @@ def build(args):
         name = f'replay-{index:08d}.npz'
         if name in completed:
             records.append(completed[name]); counts['resumed'] += 1
-            counts['decisions'] += completed[name]['rows']
+            counts.update(completed[name].get('census', dict(decisions=completed[name]['rows'])))
             continue
         try:
             rows = v5_reply_views.human_rows(tables, factory, row, imputations=args.imputations)
-            arrays = packing.columns(rows)
-            counts['raw_decisions'] += len(rows)
-            if binding['fit_only']:
-                arrays = packing.select_fitting_rows(arrays)
-            if not len(arrays['label']):
-                counts['no_fitting_decisions'] += 1
-                continue
-            if calc_tables is not None:
+            raw = packing.columns(rows)
+            arrays = packing.select_fitting_rows(raw) if binding['fit_only'] else raw
+            census = packing.replay_census(raw, len(arrays['label']))
+            if calc_tables is not None and len(arrays['label']):
                 arrays = packing.prepare_calculator(arrays, calc_tables, chunk=args.calc_chunk)
             record = packing.save_shard(out / name, arrays, split=split,
-                                        groups=[group] * len(arrays['label']), binding=binding)
+                                        groups=[group] * len(arrays['label']), binding=binding,
+                                        census=census, source_groups=[group])
         except (ValueError, KeyError, IndexError, TypeError) as error:
             counts['rejected'] += 1
             with (out / 'rejections.jsonl').open('a') as f:
@@ -88,8 +85,7 @@ def build(args):
             if counts['rejected'] >= args.max_errors:
                 raise RuntimeError('replay failure budget exhausted; diagnose before continuing') from error
             continue
-        records.append(record); counts['accepted'] += 1; counts['decisions'] += len(arrays['label'])
-        counts.update('censor:' + legacy.CENSORS[r['censor']] for r in rows)
+        records.append(record); counts.update(record['census'])
         with (out / 'manifest.jsonl').open('a') as f:
             f.write(json.dumps(record, sort_keys=True) + '\n')
     if not records:

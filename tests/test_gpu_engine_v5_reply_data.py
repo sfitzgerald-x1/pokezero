@@ -49,6 +49,34 @@ class DataTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'differs'):
                 data.save_shard(root/'game.npz', arrays, split='validation', groups=['g'], binding={'a':1})
 
+    def test_zero_fitting_replay_census_survives_resume_and_split_checks(self):
+        from collections import Counter
+        from gpu_engine.g3rb_views import CENSORS
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            raw = dict(label=np.array([-1, -1]), censor=np.full(2, CENSORS.index('no_action')))
+            census = data.replay_census(raw, 0)
+            empty = data.save_shard(directory/'empty.npz', {k:v[:0] for k,v in raw.items()},
+                                   split='train', groups=[], source_groups=['empty'], binding={}, census=census)
+            live = data.save_shard(directory/'live.npz', dict(label=np.array([0]), censor=np.array([0])),
+                                  split='train', groups=['live'], binding={},
+                                  census=data.replay_census(dict(label=np.array([0]), censor=np.array([0])), 1))
+            cold = Counter()
+            for record in (empty, live):cold.update(record['census'])
+            recovered = data.recover_manifest(directory)
+            resumed = Counter()
+            for record in recovered.values():resumed.update(record['census'])
+            self.assertEqual(cold, resumed)
+            self.assertEqual(resumed['raw_decisions'], 3)
+            self.assertEqual(resumed['censor:no_action'], 2)
+            self.assertEqual(resumed['no_fitting_decisions'], 1)
+            loaded, _ = data.load_manifest(directory/'manifest.jsonl', splits=('train',))
+            np.testing.assert_array_equal(loaded['train']['label'], [0])
+            data.save_shard(directory/'overlap.npz', raw, split='holdout', groups=['empty']*2, binding={})
+            data.recover_manifest(directory)
+            with self.assertRaisesRegex(ValueError, 'crosses split'):
+                data.load_manifest(directory/'manifest.jsonl', splits=('train',))
+
     def test_manifest_rejects_group_crossing_even_unrequested_holdout(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)

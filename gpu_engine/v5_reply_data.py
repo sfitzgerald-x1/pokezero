@@ -83,13 +83,27 @@ def prepare_calculator(data, tables, *, chunk=16):
     return dict(data, **{k: np.concatenate(v) for k, v in out.items()})
 
 
-def save_shard(path, data, *, split, groups, binding):
+def replay_census(raw, stored_rows):
+    from .g3rb_views import CENSORS
+    result = dict(raw_decisions=len(raw['label']), decisions=stored_rows, verified_replays=1,
+                  accepted=int(stored_rows > 0), no_fitting_decisions=int(stored_rows == 0))
+    for index, count in zip(*np.unique(raw['censor'], return_counts=True)):
+        result['censor:' + CENSORS[int(index)]] = int(count)
+    return result
+
+
+def save_shard(path, data, *, split, groups, binding, census=None, source_groups=None):
     """Publish a shard and its record together; retries cannot orphan the data."""
     path = Path(path)
     if split not in ('train', 'validation', 'holdout') or len(groups) != len(data['label']):
         raise ValueError('explicit split and row-aligned game/replay groups required')
     arrays = dict(data, group=np.asarray(groups, dtype='U'))
-    fingerprint = hashlib.sha256(json.dumps(dict(split=split, binding=binding), sort_keys=True).encode())
+    source_groups = sorted(set(groups if source_groups is None else source_groups))
+    if not set(groups).issubset(source_groups):
+        raise ValueError('stored groups differ from replay source groups')
+    census = {} if census is None else census
+    fingerprint = hashlib.sha256(json.dumps(dict(split=split, binding=binding, census=census,
+                                                source_groups=source_groups), sort_keys=True).encode())
     for key, value in sorted(arrays.items()):
         value = np.ascontiguousarray(value)
         fingerprint.update(json.dumps([key, str(value.dtype), value.shape]).encode())
@@ -111,7 +125,7 @@ def save_shard(path, data, *, split, groups, binding):
             np.savez_compressed(f, **arrays)
         record = dict(schema=SCHEMA, path=str((bundle / 'rows.npz').resolve()),
             sha256=file_digest(staged / 'rows.npz'), split=split, rows=len(groups), binding=binding,
-            content_sha256=digest, shard_key=path.name)
+            content_sha256=digest, shard_key=path.name, census=census, source_groups=source_groups)
         (staged / 'record.json').write_text(json.dumps(record, sort_keys=True))
         staged.rename(bundle)
     return record
@@ -156,11 +170,11 @@ def load_manifest(path, *, splits=('train', 'validation'), materialize=None):
             groups = z['group']
             if len(groups) != record['rows']:
                 raise ValueError('reply shard row count differs')
-            for group in set(groups.tolist()):
+            for group in set(groups.tolist()) | set(record.get('source_groups', [])):
                 previous = seen.setdefault(group, record['split'])
                 if previous != record['split']:
                     raise ValueError('replay/seed group crosses split: ' + group)
-            if record['split'] in splits:
+            if record['rows'] > 0 and record['split'] in splits:
                 buckets.setdefault(record['split'], []).append(record if target is not None else {k: z[k] for k in z.files})
     output = {}
     for split in splits:

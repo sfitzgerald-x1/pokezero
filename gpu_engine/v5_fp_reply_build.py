@@ -56,7 +56,9 @@ def build(args):
             continue
         name = 'game-' + hashlib.sha256(row['game_id'].encode()).hexdigest() + '.npz'
         if name in completed:
-            counts['resumed'] += 1; counts['decisions'] += completed[name]['rows']
+            counts['resumed'] += 1
+            for key, value in completed[name].get('census', dict(decisions=completed[name]['rows'])).items():
+                counts[key] = counts.get(key, 0) + value
             continue
         bundle = archive.load_replay_bundle(row)
         config = dict(bundle['base_config'], bridge=args.bridge)
@@ -86,22 +88,21 @@ def build(args):
         if not rows:
             counts['no_supervised_decisions'] = counts.get('no_supervised_decisions', 0) + 1
             continue
-        arrays = packing.columns(rows, foulplay=True)
-        counts['raw_decisions'] = counts.get('raw_decisions', 0) + len(rows)
-        if binding['fit_only']:
-            arrays = packing.select_fitting_rows(arrays)
-        if not len(arrays['label']):
-            counts['no_fitting_decisions'] = counts.get('no_fitting_decisions', 0) + 1
-            continue
-        if tables is not None:
+        raw = packing.columns(rows, foulplay=True)
+        arrays = packing.select_fitting_rows(raw) if binding['fit_only'] else raw
+        census = packing.replay_census(raw, len(arrays['label']))
+        if tables is not None and len(arrays['label']):
             arrays = packing.prepare_calculator(arrays, tables, chunk=args.calc_chunk)
         # Cluster identity, not path/arm/seat, is the unit that prevents leakage.
-        groups = ['foulplay:' + str(row['cluster_index'])] * len(arrays['label'])
-        record = packing.save_shard(out / name, arrays, split=row['split'], groups=groups, binding=binding)
+        group = 'foulplay:' + str(row['cluster_index'])
+        groups = [group] * len(arrays['label'])
+        record = packing.save_shard(out / name, arrays, split=row['split'], groups=groups, binding=binding,
+                                    census=census, source_groups=[group])
         record['archive_game_id'] = row['game_id']
         with (out / 'manifest.jsonl').open('a') as f:
             f.write(json.dumps(record, sort_keys=True) + '\n')
-        counts['accepted'] += 1; counts['decisions'] += len(arrays['label'])
+        for key, value in record['census'].items():
+            counts[key] = counts.get(key, 0) + value
         (out / 'progress.json').write_text(json.dumps(dict(counts=counts), sort_keys=True))
     if not counts['decisions']:
         raise ValueError('no exact archive decisions admitted')
