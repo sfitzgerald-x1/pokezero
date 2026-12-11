@@ -500,4 +500,26 @@ class EvaluationTests(unittest.TestCase):
             self.assertFalse(report['scientific_qualification'])
 
 
+
+class PreFieldDocuments(unittest.TestCase):
+    """An evaluation document written before ControlledFoulPlayConfig.fp_first_arm omits it: v5_evaluation._config and the
+    endpoint's exact-key check parse it as None (the behaviour before the field), as v5_foulplay._recipe leaves an unset one out.
+    Every other field is still required exactly."""
+    def document(self, **changes):
+        config = old.ControlledFoulPlayConfig(checkpoint=Path('/ckpt'), showdown_root=Path('/showdown'), **changes)
+        return json.loads(json.dumps(asdict(config), default=fp._json_default, allow_nan=False))
+
+    def test_a_document_from_before_fp_first_arm_parses_as_none(self):
+        current = self.document();before = {k: v for k, v in current.items() if k != 'fp_first_arm'}
+        self.assertNotIn('fp_first_arm', before)
+        self.assertEqual(e._config(before), e._config(current))
+        self.assertIsNone(e._config(before).fp_first_arm)
+        e._config_keys(before);e._config_keys(current)
+        armed = self.document(fp_first_arm='R')
+        self.assertEqual(e._config(armed).fp_first_arm, 'R')
+        for bad in ({k: v for k, v in before.items() if k != 'games'}, dict(current, unknown=1), dict(before, unknown=1)):
+            with self.subTest(keys=sorted(set(bad) ^ set(current))), self.assertRaisesRegex(ValueError, 'complete explicit evaluation fields'):
+                e._config(bad)
+
+
 if __name__=='__main__':unittest.main()

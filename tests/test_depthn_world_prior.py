@@ -152,6 +152,18 @@ class Plumbing(unittest.TestCase):
         self.assertEqual(S.world_prior_record(NS(), NS()), {})
         self.assertEqual(S.world_prior_record(NS(world_prior='model'), NS()), {})
 
+    def test_a_response_names_the_prior_only_when_it_draws_other_worlds(self):
+        # The proxy's backend identity reads this field (scripts/depthn_live_proxy.identity).
+        from gpu_engine import depthn_live_search as live
+        for law, prior, record in ((None, 'model', {}), (None, 'archived', {}), (None, 'law3', {'world_prior': 'law3'}),
+                                   (3, 'model', {'world_prior': 'model'}), (3, 'archived', {}), (3, 'joint', {'world_prior': 'joint'})):
+            search = live.DepthNLiveSearch.__new__(live.DepthNLiveSearch)
+            search.constructor = NS(catalog=catalog(law), world_prior=prior)
+            with self.subTest(law=law, prior=prior):
+                self.assertEqual(search._world_prior_field(), record)
+        search.constructor = NS(catalog=catalog(3))   # a stand-in without a prior: the archived sampler
+        self.assertEqual(search._world_prior_field(), {})
+
     def test_a_prior_that_draws_as_archived_gives_the_archived_worlds(self):
         con, prepared = self.fixture(None)
         archived, _ = self.run_range(con, prepared)
@@ -263,6 +275,42 @@ class GeneratorBackline(unittest.TestCase):
                     self.assertEqual(counts[i], 0)
                 else:
                     self.assertLess(abs(counts[i] / n - p), 5 * (p * (1 - p) / n) ** 0.5 + 1e-9)
+
+    def test_publicly_constrained_hidden_species_follow_their_generator_weights(self):
+        # A hidden species the public team-index constraints name (_sample_constrained_hidden_backline): its variant is drawn in
+        # proportion to its generator weights, never one of zero weight; without weights the draw stays uniform.
+        def spread(row):
+            positive = [w for w in row if w > 0]
+            return len(positive) >= 2 and max(positive) > min(positive) and len(positive) < len(row)
+        key = max((k for k, row in self.weights.items() if spread(row)), key=lambda k: sum(1 for w in self.weights[k] if w > 0))
+        universe = self.source.universes[key];row = self.weights[key]
+        index = {v.variant_id: i for i, v in enumerate(universe.variants)}
+        def counts(n, **options):
+            seen = [0] * len(row)
+            original = determinization._fixture_from_variant_payload
+            def record(variant, **kw):
+                seen[index[variant['variant_id']]] += 1
+                return original(variant, **kw)
+            with patch.object(determinization, '_fixture_from_variant_payload', side_effect=record):
+                for seed in range(n):
+                    team = determinization._sample_constrained_hidden_backline(
+                        self.source, format_id='gen3randombattle', used_species=set(), team_index_constraints={universe.species: 3},
+                        move_slot_constraints={}, count_limit=1, rng=random.Random(seed), **options)
+                    self.assertEqual(len(team), 1)
+            return seen
+        n = 3000;weighted = counts(n, weights=self.weights);total = sum(row)
+        for i, w in enumerate(row):
+            p = w / total
+            with self.subTest(variant=i, share=p):
+                if p == 0:
+                    self.assertEqual(weighted[i], 0)
+                else:
+                    self.assertLess(abs(weighted[i] / n - p), 5 * (p * (1 - p) / n) ** 0.5 + 1e-9)
+        uniform = counts(n)
+        self.assertTrue(all(c > 0 for c in uniform))   # zero-weight variants included, as before the weights
+        self.assertIsNone(determinization._sample_constrained_hidden_backline(
+            self.source, format_id='gen3randombattle', used_species=set(), team_index_constraints={universe.species: 3},
+            move_slot_constraints={}, count_limit=1, rng=random.Random(0), weights={**self.weights, key: (0.0,) * len(row)}))
 
     def test_bad_weights_are_refused(self):
         key = next(iter(self.source.universes))

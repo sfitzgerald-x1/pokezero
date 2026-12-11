@@ -164,10 +164,9 @@ def _protocol(reference,*,parse_configs=False):
         if len(arm['configs'])!=2:raise ValueError('literal both-seat endpoint configurations required')
         actual=[]
         for seat,document in zip(('p1','p2'),arm['configs'],strict=True):
-            from .foulplay_bridge import ControlledFoulPlayConfig,_per_seed_foulplay_random_seed_schedule_for_offsets
-            from dataclasses import fields
-            _keys(document,(f.name for f in fields(ControlledFoulPlayConfig)))
-            config=SimpleNamespace(**document)
+            from .foulplay_bridge import _per_seed_foulplay_random_seed_schedule_for_offsets
+            evaluation._config_keys(document)   # a document from before a later field (fp_first_arm) omits it
+            config=SimpleNamespace(**{**{name:None for name in evaluation.LATER_CONFIG_FIELDS},**document})
             common={k:v for k,v in document.items() if k not in ('checkpoint','pokezero_player')}
             if shared_config is None:shared_config=common
             elif common!=shared_config:raise ValueError('same prespecified FP configuration across arms/seats required')

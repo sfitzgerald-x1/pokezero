@@ -51,10 +51,23 @@ class Artifact:
         return json.loads(blob)
 
 
+# ControlledFoulPlayConfig fields added after evaluation documents were written: a document from before one omits it, and it
+# parses as None (its default, the behaviour before the field), as v5_foulplay._recipe leaves an unset one out.
+LATER_CONFIG_FIELDS=('fp_first_arm',)
+
+
+def _config_keys(document):
+    """Require exactly ControlledFoulPlayConfig's fields, except that a LATER_CONFIG_FIELDS field may be absent."""
+    from .foulplay_bridge import ControlledFoulPlayConfig
+    names={f.name for f in fields(ControlledFoulPlayConfig)}
+    if type(document) is dict:names-={name for name in LATER_CONFIG_FIELDS if name not in document}
+    _keys(document,names)
+
+
 def _config(document):
     from .foulplay_bridge import ControlledFoulPlayConfig
-    _keys(document,(f.name for f in fields(ControlledFoulPlayConfig)))
-    values=dict(document)
+    _config_keys(document)
+    values={**{name:None for name in LATER_CONFIG_FIELDS},**document}
     for field in fields(ControlledFoulPlayConfig):
         value=values[field.name]
         if value is not None and 'Path' in str(field.type):values[field.name]=Path(value)

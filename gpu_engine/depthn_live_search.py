@@ -111,6 +111,8 @@ hosted one compiles its own reply programs (both owner seats) at warmup. Every r
 own call. A mode not served is refused bad_request (MODE_NOT_SERVED); so is a request whose battle stream (battle, owner,
 stream_id: the constructor's session key) was already searched in another mode (MODE_SESSION_CONFLICT: a client gives each mode its
 own stream_id); modes are served by the serial search only (no prepare workers). Warmup runs every non-default mode end to end and refuses READY unless each completes a root.
+Oracle requests (an optional `oracle` field, phase_d_oracle) are served only when the constructor allows them (allow_oracle: the
+server's --allow-oracle); otherwise they are refused bad_request ORACLE_NOT_SERVED before any work.
 Reply scope (`reply_scope`: the search's default, and an optional per-request field naming one of REPLY_SCOPES): which opponent
 decisions the root's reply model prices. 'tree' (DEFAULT_REPLY_SCOPE, the default for new configurations): ONE opponent model at
 every opponent decision of the tree, the configured reply model (br_fp's at the root, and below it the turn-1 children's and every
@@ -587,7 +589,15 @@ class DepthNLiveSearch:
             tree_commit=self.tree_commit,pricer=dict(self.pricer_identity),**({'peer_view_b':None}if self._view_b()else{}),
             **({}if getattr(self,'child_opponent_actor',None)is None else dict(reply_below_root=True)),
             **({}if not self._hosts_reply()else dict(reply_prior=None)),**({'noise_gate':None}if self._gated()else{}),
-            **({}if getattr(self,'modes',None)is None else dict(search_depth=None,reply_model=None)))
+            **({}if getattr(self,'modes',None)is None else dict(search_depth=None,reply_model=None)),**self._world_prior_field())
+
+    def _world_prior_field(self):
+        """A response's world_prior: the constructor's, recorded only when it draws other worlds than the archived sampler for
+        the served catalog (as the server header), so a proxy can refuse backends drawing from different beliefs."""
+        constructor=getattr(self,'constructor',None);prior=getattr(constructor,'world_prior','archived')
+        if prior=='archived':return{}
+        from .phase_d_protocol_world import draws_as_archived
+        return{}if draws_as_archived(prior,constructor.catalog)else dict(world_prior=prior)
 
     @staticmethod
     def _problem(request):
@@ -618,7 +628,9 @@ class DepthNLiveSearch:
         """(response row, refusal): the request's response skeleton (a batch of n) and its bad_request refusal, or None."""
         rid=request.get('request_id')if isinstance(request,dict)else None
         row=self._response(rid if type(rid)is str else None,n);problem=self._problem(request)
-        if isinstance(request,dict) and 'oracle' in request:
+        if isinstance(request,dict) and 'oracle' in request and not getattr(getattr(self,'constructor',None),'allow_oracle',False):
+            problem=problem or'ORACLE_NOT_SERVED: this server does not accept oracle requests (start it with --allow-oracle)'
+        elif isinstance(request,dict) and 'oracle' in request:
             try:
                 oracle_rules.validate(request['oracle'],request.get('owner'))
                 encode(request['oracle'])  # unknown optional Showdown fields must also be safe to echo
