@@ -208,6 +208,36 @@ class ModePlumbing(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'another experimental'):
             pool.attach_local(con)
 
+    def test_remote_only_pool_requires_consumer_level_mode(self):
+        import jax
+        from gpu_engine.depthn_live_search import DepthNLiveSearch
+        for consumer in (False, True):
+            for reported in (False, True):
+                with self.subTest(consumer=consumer, reported=reported):
+                    search = NS(constructor=self.constructor(experimental_public_level_worlds=consumer),
+                                device='cpu', binding='original-binding', W=2,
+                                _redaction=lambda: {}, pricer_identity={'matmul_precision': 'highest'}, pool=None)
+                    ident = dict(binding='original-binding', count=2, matmul_precision='highest',
+                                 x64=bool(jax.config.jax_enable_x64), experimental_public_level_worlds=reported)
+                    # No local slot: check every remote identity, not merely the first.
+                    first = NS(index=0, state='ready', ident={**ident, 'experimental_public_level_worlds': consumer})
+                    second = NS(index=1, state='ready', ident=ident)
+                    pool = NS(workers=[first, second], local=None, options={'device': 'cpu', 'redaction': {}})
+                    if consumer == reported:
+                        DepthNLiveSearch.attach_pool(search, pool)
+                        self.assertIs(search.pool, pool)
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'worker 1 uses another experimental'):
+                            DepthNLiveSearch.attach_pool(search, pool)
+                        self.assertIsNone(search.pool)
+                    self.assertEqual(search.binding, 'original-binding')
+                    # Legacy off identities preserve the existing default-off binding contract.
+                    if not consumer and not reported:
+                        for worker in pool.workers:
+                            worker.ident.pop('experimental_public_level_worlds')
+                        DepthNLiveSearch.attach_pool(search, pool)
+                        self.assertIs(search.pool, pool)
+
     def test_off_and_on_inputs_cannot_reuse_each_others_memo(self):
         off = pw.ProtocolInputs(None, (), None, {}, None, reuse_materialization_facts=True)
         on = replace(off, experimental_public_level_worlds=True)
