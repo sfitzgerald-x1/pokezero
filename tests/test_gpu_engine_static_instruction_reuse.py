@@ -30,11 +30,15 @@ SELF_MOVES_DELTAS = {
         ("masks={k: v for k, v in feature_masks.items() if k not in ENCODE_ONLY}", "masks=feature_masks"),
         (", checkpoint_sha256, self_moves=self_moves)", ", checkpoint_sha256)")),
     'parse_own_requests': (
-        ("owner_sides, own_lines=None):", "owner_sides):"),
+        ("owner_sides, own_lines=None, move_histories=None):", "owner_sides):"),
         ("    if own_lines is not None and len(own_lines) != len(requests):\n"
-         "        raise ValueError('one own line history per request required')\n", ""),
+         "        raise ValueError('one own line history per request required')\n"
+         "    if move_histories is not None and len(move_histories) != len(requests):\n"
+         "        raise ValueError('one move history per request required')\n", ""),
+        ("for i, (request, owner) in enumerate(zip(requests, owner_sides)):", "for request, owner in zip(requests, owner_sides):"),
         (", catalog.binding, None if catalog.self_moves is None or own_lines is None else private_self_moves.parse_own_moves("
-         "request, owner_side=owner, catalog=catalog.self_moves, lines=own_lines[len(rows)])))", ", catalog.binding))")),
+         "request, owner_side=owner, catalog=catalog.self_moves, lines=own_lines[i], "
+         "history=None if move_histories is None else move_histories[i])))", ", catalog.binding))")),
     'encode': (
         ("    if catalog.masks.self_moves:\n"
          "        if catalog.self_moves is None or own.self_moves is None:\n"
