@@ -68,6 +68,21 @@ class TimerTests(unittest.TestCase):
         timer.feed([request(2),notice(21,21)], now=0.)
         self.assertEqual(timer.budget(now=0., turn=30).allowance,1.)
 
+    def test_timer_display_is_passive_but_only_exact_notices_grant_budget(self):
+        from gpu_engine.public_annotations import classify
+        from gpu_engine.public_refresh_stream import family,NOOP
+        lines=(notice(), "|inactive|Battle timer is ON: inactive players will automatically lose when time's up.",
+               '|inactiveoff|Battle timer is now OFF.',
+               '|inactive|Time left: NaN sec this turn | 25 sec total')
+        for line in lines:
+            self.assertEqual(classify(line),'text')
+            self.assertEqual(family(line),NOOP)
+        timer=TimerState(required=True)
+        timer.feed([request(),lines[-1]],now=0.)
+        self.assertEqual(timer.budget(now=1.,turn=1).cause,'timer_unavailable')
+        self.assertIsNone(classify('|unrecognized|Time left: 25 sec this turn | 25 sec total'))
+        self.assertIsNone(classify('|inactive|text\n|-damage|p1a: A|0 fnt'))
+
     def test_duplicate_old_and_updated_requests_cannot_grant_time(self):
         timer=TimerState(True);timer.feed([request(4),notice()],now=1.)
         anchor=timer.notice

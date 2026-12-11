@@ -44,6 +44,11 @@ def classify(line):
     parts=line.split('|')
     if len(parts)<2 or parts[0]:return None
     kind=parts[1]
+    # Timer announcements are host display text, not battle evidence. Preserve
+    # their raw bytes for the owning timer consumer; that consumer alone admits
+    # an exact, fresh time-left notice. Unknown text grants no timer budget and
+    # must not poison an otherwise legal raw-policy decision.
+    if kind in ('inactive','inactiveoff') and len(parts)>=3:return 'text'
     if line==TURN_500_WARNING:return 'text'
     # Showdown f76228a1 emits these exact diagnostics in battle-actions.ts:1331
     # and abilities.ts:4185. Keep the raw line and its shared consumers, with
