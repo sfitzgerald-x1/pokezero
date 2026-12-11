@@ -29,10 +29,16 @@ def _install(compiler, version):
     original = getattr(compiler, 'backend_compile_and_load', None)
     if getattr(original, '_warm_only', False):
         return
-    if not callable(original) or tuple(inspect.signature(original).parameters) != PARAMETERS:
+    if not callable(original):
+        raise RuntimeError('warm-only cannot validate the JAX compile entrypoint')
+    parameters = inspect.signature(original).parameters.values()
+    actual = tuple((p.name, p.kind, p.default) for p in parameters)
+    expected = tuple((name, inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                      inspect.Parameter.empty) for name in PARAMETERS)
+    if actual != expected:
         raise RuntimeError('warm-only cannot validate the JAX compile entrypoint')
 
-    def deny(backend, module, executable_devices, options, host_callbacks):
+    def deny(*args, **kwargs):
         refuse('backend compilation refused')
 
     deny._warm_only = True
@@ -41,9 +47,11 @@ def _install(compiler, version):
 
 def install():
     """Install before initialization; unknown runtimes use the same fatal exit."""
-    import jax
-    from jax._src import compiler
     try:
+        import jax
+        if jax.__version__ not in SUPPORTED_JAX:
+            raise RuntimeError('warm-only requires a validated JAX runtime')
+        from jax._src import compiler
         _install(compiler, jax.__version__)
-    except (RuntimeError, TypeError, ValueError):
+    except (ImportError, AttributeError, RuntimeError, TypeError, ValueError):
         refuse('unvalidated compiler runtime')
