@@ -4,8 +4,9 @@ the full enumeration over every cell.
 Every output of compute() and features() (raw columns, masks, indices, canonical float16 features) is compared bit for
 bit between A3 on (the declared budgets), A3 off (every KO-in-3 and two-hit enumeration over every cell), a budget so
 small that every call overflows (the full-enumeration fallback) and a budget that never overflows, under point (M2)
-and mixture (M3) semantics, in the numpy, Torch (CPU) and JAX (eager and jitted) backends. The census shows the corpus
-exercises all three KO-in-3 decisions (decided 0, decided certain, enumerated). The GPU backends run the same
+and mixture (M3) semantics, in the numpy, Torch (CPU) and JAX (eager, and jitted on the GPU) backends. Jitted on XLA:CPU
+the A3 and A3-off programs fuse differently, so there they agree to rounding (test_jax_jit_cpu_rounding). The census shows
+the corpus exercises all three KO-in-3 decisions (decided 0, decided certain, enumerated). The GPU backends run the same
 comparison in the GPU gate (``bitwise_report`` is shared).
 """
 import unittest
@@ -168,10 +169,46 @@ class A3BitwiseTests(unittest.TestCase):
         outputs(ops, c, x, T, C, TINY)
         self.assertTrue(any(bool(f) for f in ops.a3_flags))
 
-    @unittest.skipIf(jax is None, 'requires jax')
+    @unittest.skipIf(jax is None or jax.default_backend() != 'gpu', 'GPU only: XLA:CPU fuses the jitted A3 and A3-off '
+                     'programs differently (rounding-level differences; test_jax_jit_cpu_rounding bounds them)')
     def test_jax_jit(self):
         self.run_ops(dc.JaxOps(), classes=True, jit=True)
         self.run_ops(dc.JaxOps(), classes=False, jit=True, variants=(None, TINY))
+
+    @unittest.skipIf(jax is None or jax.default_backend() == 'gpu', 'CPU only (on the GPU test_jax_jit is bitwise)')
+    def test_jax_jit_cpu_rounding(self):
+        """Under jit on XLA:CPU, A3 (declared, without candidate compaction, TINY: the R2 multi-chunk loop, ROOMY) agrees
+        with A3 off to rounding: the fused programs differ, as jit and eager already do with A3 off (the law-lanes
+        precedent: fused XLA is not bitwise across programs). Integer and boolean outputs stay bitwise; floats agree within
+        1e-6 with NaN in the same places. A near-zero standard deviation can be 0 in one program and ~2e-7 in the other
+        (the square root of a variance one rounding step from 0), so the zero/nonzero support is not required."""
+        cats, nums, ext, CT = self.data
+        ops = dc.JaxOps()
+        T, C = dc.device_tables(ext, ops), dc.device_tables(CT, ops)
+        c, x = ops.asarray(cats), ops.asarray(nums)
+
+        def run(a3, classes):
+            return to_numpy(jax.jit(lambda c_, x_: outputs(ops, c_, x_, T, C if classes else None, a3))(c, x))
+        for classes, variants in ((True, (v5.A3, NO_JM, TINY, ROOMY)), (False, (v5.A3, TINY))):
+            base = run(None, classes)
+            for a3 in variants:
+                got = run(a3, classes)
+                self.assertEqual(set(got), set(base))
+                worst = 0.0
+                for key in sorted(base):
+                    a, b = np.asarray(base[key]), np.asarray(got[key])
+                    with self.subTest(classes=classes, a3=a3, key=key):
+                        self.assertEqual((a.shape, a.dtype), (b.shape, b.dtype))
+                        if a.dtype.kind != 'f':
+                            self.assertTrue(np.array_equal(a, b))
+                            continue
+                        self.assertTrue(np.array_equal(np.isnan(a), np.isnan(b)))
+                        # No zero/nonzero support check: a standard deviation is sqrt(E[x^2] - E[x]^2), so a variance
+                        # one rounding step from 0 is 0 in one program and ~2e-7 in the other. Do not tighten this.
+                        diff = np.abs(np.where(np.isnan(a), 0, a).astype(np.float64) - np.where(np.isnan(b), 0, b))
+                        worst = max(worst, float(diff.max(initial=0.0)))
+                        self.assertLessEqual(float(diff.max(initial=0.0)), 1e-6)
+                print(f'jax classes={classes} jit=True a3={a3}: {len(base)} arrays, largest difference {worst:.3g}')
 
     @unittest.skipIf(jax is None or jax.default_backend() != 'gpu', 'GPU only (CPU compiles of the jitted mixtures '
                      'exceed 3 h)')

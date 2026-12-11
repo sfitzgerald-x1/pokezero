@@ -29,8 +29,26 @@ jobs:
           - group: law-worlds
             tests: >-
               tests.test_phase_d_live_worlds_law
+          # The R2 chunk loop (v5_calc._chunks) against A3 off: bitwise in numpy and JAX eager, to rounding under jit on
+          # XLA:CPU (the jitted bitwise test is GPU-only); a tiny budget forces the multi-chunk loop.
+          - group: calc-a3
+            tests: >-
+              tests.test_v5_calc_a3.A3BitwiseTests.test_census
+              tests.test_v5_calc_a3.A3BitwiseTests.test_numpy
+              tests.test_v5_calc_a3.A3BitwiseTests.test_jax_eager
+              tests.test_v5_calc_a3.A3BitwiseTests.test_jax_jit_cpu_rounding
           - group: serving
             tests: >-
+              tests.test_damage_calc.FloorDivisionTests
+              tests.test_determinization.Gen3RandbatBeliefStartOverrideTest.test_reusing_one_roots_start_facts_preserves_seeded_worlds
+              tests.test_live_protocol_runtime.CatalogGuardTests
+              tests.test_pending_chance_startup
+              tests.test_phase_d_host_extract
+              tests.test_search_readout
+              tests.test_search_state_placement
+              tests.test_search_warmup_retry
+              tests.test_v5_search_calc13.SearchCalc13Tests.test_archive_flag_and_program_key
+              tests.test_v5_search_calc13.SearchCalc13Tests.test_candidate_computes_features_for_the_routed_actor_and_rows
               tests.test_own_moves
               tests.test_posterior_law_flag
               tests.test_self_moves_run
@@ -78,9 +96,10 @@ jobs:
           python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.13.0+cpu'
           npm ci --prefix "$POKEZERO_SHOWDOWN_ROOT"
           npm run build --prefix "$POKEZERO_SHOWDOWN_ROOT"
-      # V5 archive serving, set-posterior law worlds, owning move history and
-      # serving heap hygiene. DepthN and GPU component modules run in their own
-      # nightly suites.
+      # V5 archive serving, set-posterior law worlds, owning move history,
+      # serving heap hygiene, optional search host preparation and the search
+      # calculator route. DepthN and GPU component modules run in their own
+      # nightly suites. The calc13 GPU differential runs only on a GPU.
       # One process per selector: several modules pin JAX configuration for their fixtures.
       # The GPU-only single-row calculator check runs with the GPU smoke, not here.
       - name: Run search serving coverage without skips

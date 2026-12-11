@@ -6,11 +6,15 @@ roots is untouched; its explicit protocol route calls the same typed
 battle_spec_from_payload -> map_spec construction and rebases B2 public carry only.
 """
 from collections import Counter
+from contextlib import contextmanager
 import copy
 from dataclasses import dataclass,field,replace
+from functools import partial
 import hashlib
+import os
 import json
 import random
+from threading import local
 
 import jax
 import jax.numpy as j
@@ -29,7 +33,7 @@ from . import device_public_worlds as public_worlds,device_public_world_state as
 from . import phase_d_live_worlds as live,phase_d_tail as tail,phase_d_transform as transform_facts
 from .v5_hypothetical_state import map_spec
 from .phase_d_constructor_rules import public_hp_bin,request_ordered_packed,own_pp_carry,sleep_support
-from .state import partially_trapped
+from .state import BattleState,partially_trapped
 
 SCHEMA='pokezero.phase-d.protocol-materialization.v1'
 
@@ -53,6 +57,24 @@ SET_POSTERIOR_DRAW=True
 SET_POSTERIOR_CHECK=True
 SET_POSTERIOR_CHECK_FATAL=True
 JOINT_POSTERIOR_DRAW=True
+
+
+class _StockWorld(local):
+    receive = None
+
+
+_stock_world = _StockWorld()
+
+
+@contextmanager
+def capture_first_world(receive):
+    """Observe one mapper input on this thread after its stock restore succeeds."""
+    previous = _stock_world.receive
+    _stock_world.receive = receive
+    try:
+        yield
+    finally:
+        _stock_world.receive = previous
 
 
 def _device(state):
@@ -83,6 +105,8 @@ class ProtocolInputs:
     joint_plan:object=None
     law_notes:dict=field(default_factory=dict,compare=False,repr=False)
     law_state:bytes|None=None
+    batch_host_states:bool=field(default=False,compare=False,repr=False)
+    reuse_materialization_facts:bool=field(default=False,compare=False,repr=False)
 
 
 def _once(inputs,root,name,compute,*,shared=False):
@@ -105,6 +129,44 @@ class ProtocolWorld:
     source_world:object|None=None
     origin_sha256:str|None=None
     mapper_diagnostics:tuple=()
+
+
+class _UnplacedWorld(ProtocolWorld):
+    """A successful host mapping whose final state and carry transfers belong to this range."""
+
+
+_STATE_DTYPES = frozenset(np.dtype(t) for t in (np.int32, np.uint32, np.bool_))
+
+
+def _place_range_states(worlds, slots, *, reuse_state_buffers=False):
+    """Place strong, native NumPy state leaves with one device_put under prepare_roots' default device.
+
+    device_put preserves each namedtuple and its per-world shapes. A batch-specific failure
+    falls back to the original per-world conversions, in their original order, without sampling again.
+    """
+    try:
+        states = tuple(worlds[slot].state for slot in slots)
+        placed_states = None
+        if reuse_state_buffers:
+            from .search_state_placement import place_distinct
+            try:
+                placed_states = place_distinct(states, BattleState, _STATE_DTYPES, jax.device_put)
+            except (ValueError, KeyError, TypeError, IndexError, RuntimeError):
+                pass
+        if placed_states is None:
+            placed_states = jax.device_put(states)
+    except (ValueError, KeyError, TypeError, IndexError, RuntimeError):
+        placed_states = (None,) * len(slots)
+    for slot, state in zip(slots, placed_states):
+        world = worlds[slot]
+        try:
+            if state is None:
+                state = _device(world.state)
+            worlds[slot] = replace(world, state=state, public=_device_carry(world.public))
+        except (ValueError, KeyError, TypeError, IndexError) as error:
+            # All four _downstream_unknowns checks are present by FINAL_PUBLIC_CARRY.
+            # A transfer refusal keeps those diagnostics (including a later joint-law row).
+            worlds[slot] = replace(world, state=None, public=None, refusals=(str(error),))
 
 
 def _chronology(lines):
@@ -781,6 +843,28 @@ def _set_posterior_row(inputs,root,rows,foes,diagnostics):
         if not record['b2_agrees'] and SET_POSTERIOR_CHECK_FATAL:raise ValueError(set_posterior.B2_DISAGREEMENT)
 
 
+def _range_fact(inputs, root, compute, *args):
+    """Each producer here reads only this capture and has one argument set per range."""
+    if not inputs.reuse_materialization_facts:
+        return compute(*args)
+    key = (compute, id(root))
+    if key not in inputs.memo:
+        # Publish only a successful result. A refused slot leaves later slots free to retry.
+        inputs.memo[key] = compute(*args)
+    return inputs.memo[key]
+
+
+def _project_effects(payload, tail_facts, lines, detached, owner):
+    """Build the public mapper's read-only input and the facts restored after mapping."""
+    projected, sleepers = _defer_sleep(payload)
+    projected = tail.defer_substitutes(projected, tail_facts['fresh_substitutes'])
+    projected, yawns = _defer_yawn(projected, lines)
+    own_rooted = _rooted_agreement(projected, detached, owner)
+    projected, own_meanlook, wrapped = _defer_traps(projected, owner)
+    projected, foe_meanlook = _defer_foe_meanlook(projected, owner)
+    return projected, sleepers, yawns, own_rooted, own_meanlook, wrapped, foe_meanlook
+
+
 def materialize_protocol(root,start,*,inputs,seed,key=None):
     """Pure typed mapping with exact own request and no true-opponent donor."""
     if type(root)is not PublicRoot or type(start)is not BattleStartOverride or type(inputs)is not ProtocolInputs:
@@ -797,12 +881,8 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         removed=_once(inputs,root,'removed',lambda:_removed_items(root.materialization_payload,detached,metadata,inputs.lines))
         diagnostics.extend(preflight_checks(root.materialization_payload,removed))
         _preflight(root.materialization_payload,removed)
-        projected,sleepers=_defer_sleep(root.materialization_payload)
-        projected=tail.defer_substitutes(projected,tail_facts['fresh_substitutes'])
-        projected,yawns=_defer_yawn(projected,inputs.lines)
-        own_rooted=_rooted_agreement(projected,detached,owner)
-        projected,own_meanlook,wrapped=_defer_traps(projected,owner)
-        projected,foe_meanlook=_defer_foe_meanlook(projected,owner)
+        projected,sleepers,yawns,own_rooted,own_meanlook,wrapped,foe_meanlook = _range_fact(
+            inputs,root,_project_effects,root.materialization_payload,tail_facts,inputs.lines,detached,owner)
         origins=_once(inputs,root,'origins',lambda:_sleep_origins(inputs.lines))
         law=_law(inputs)
         # Under the law the root's public posterior is the law's (its ladder can fall back to the pool, past a zero or
@@ -838,7 +918,7 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         start=replace(start,player_teams=teams)
         world=battle_spec_from_payload(projected,start,dex=catalog.dex,approximate_sleep_turns=False,
             approximate_substitute_health=False,approximate_partial_trap_turns=False,approximate_hidden_duration_volatiles=False,removed_item_species=removed,
-            transformed_slots=transform_facts.public_slots(detached.public,metadata['vocabulary']))
+            transformed_slots=_range_fact(inputs,root,transform_facts.public_slots,detached.public,metadata['vocabulary']))
         if any(len(x.pokemon)!=6 for x in (world.spec.side_one,world.spec.side_two)):raise ValueError('full-source-six-world-required')
         mood=[]
         for seat in ('p1','p2'):
@@ -858,7 +938,10 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
             _downstream_unknowns(diagnostics,'Typed mapper refused: '+repr(mapped.refusals))
             return ProtocolWorld(None,None,mapped.refusals,mapper_diagnostics=tuple(diagnostics))
         physical=tail.restore(mapped.state,world.spec,cursors,tail_facts,metadata=metadata,checks=diagnostics)
-        physical=_write_held_counts(physical,yawns,_perish_counts(inputs.lines))
+        if (receive := _stock_world.receive) is not None:
+            _stock_world.receive = None
+            receive(mapped.state)
+        physical=_write_held_counts(physical,yawns,_range_fact(inputs,root,_perish_counts,inputs.lines))
         encored=_mapped_encores(physical)   # read before the own update, which writes our own (zero) clock
         maximum_pp={live._source_move(metadata['vocabulary']['moves'][int(mid)]):int(metadata['moves'][int(mid)]['pp'])*8//5 for row in detached.own['moves'] for mid in row if mid}
         own=dict(detached.own);own['pp']=np.asarray(_once(inputs,root,'own_pp',lambda:own_pp_carry(inputs.lines,state.self_request,maximum_pp,transform_base=True)[0]),np.int32)
@@ -904,7 +987,8 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         # unknown peer-private ledger or exact HP history is synthesized.
         hp_rng=random.Random(seed)
         physical,assignment,active,foe_failures=_carry_public_foe(physical,detached,metadata,world,foe,hp_rng,diagnostics,
-            pressure=_own_pressure(detached,metadata),leppa=_leppa_side(inputs.lines,foe))
+            pressure=_range_fact(inputs,root,_own_pressure,detached,metadata),
+            leppa=_range_fact(inputs,root,_leppa_side,inputs.lines,foe))
         failures.extend(foe_failures)
         diagnostics.append(dict(kind='PUBLIC_FOE_SLOT_CARRIES',status='TRIGGERED' if foe_failures else 'CLEAR',fatal=True))
         base_abilities={(side,normalize_id(mon.species)):normalize_id(mon.ability or '') for side in (0,1) for mon in unpack_team(start.player_teams['p'+str(side+1)])}
@@ -961,6 +1045,9 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         body=dict(schema=SCHEMA,prefix=root.owner_lines_sha256,address=vars(root.address),seed=seed,
             public_source=catalog.source.source_hash,sampled_teams=dict(start.player_teams))
         digest=hashlib.sha256(json.dumps(body,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        if inputs.batch_host_states and host and type(physical) is BattleState and all(
+                type(leaf) is np.ndarray and leaf.dtype in _STATE_DTYPES for leaf in physical):
+            return _UnplacedWorld(physical,carry,(),world,digest,tuple(diagnostics))
         return ProtocolWorld(_device(physical) if host else physical,_device_carry(carry) if host else carry,(),world,digest,tuple(diagnostics))
     except EngineWorldUnsupported as error:
         _downstream_unknowns(diagnostics,'Original public mapper refused: '+error.reason)
@@ -1092,7 +1179,8 @@ def validate_world_range_header(part, *, start, stop, count):
         raise ValueError('world range seeds and diagnostic indices must align')
 
 
-def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,battle_id,seed,count,joint_plan=None,law_state=None):
+def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,battle_id,seed,count,joint_plan=None,law_state=None,
+                batch_host_states=False,reuse_materialization_facts=False,reuse_state_buffers=False):
     """Sample [start, stop) of an already carried root, without capture or B2 work.
 
     Use ProtocolConstructor.prepare_root to obtain the carried root. Each range
@@ -1113,11 +1201,18 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
         # the offsets from earlier ranges in global world order.
         joint_plan = replace(joint_plan, diagnostic=dict(joint_plan.diagnostic))
         joint_baseline = joint_plan.diagnostic.get('unarrangeable', 0)
-    inputs=ProtocolInputs(detached,tuple(lines),catalog,metadata,source,joint_plan=joint_plan,law_state=law_state)
+    inputs=ProtocolInputs(detached,tuple(lines),catalog,metadata,source,joint_plan=joint_plan,law_state=law_state,
+                          batch_host_states=batch_host_states,reuse_materialization_facts=reuse_materialization_facts)
+    pending=[]
     result=[];seeds=[];diagnostics=[];game=game_lines_sha256(lines)
     binding=world_range_binding(root,detached,seed,game,joint_plan)
     pairs=[world_seeds(root,detached,game,seed,index) for index in range(start,stop)]
     keys=states.world_keys([kernel for _,kernel in pairs]) if HOST_WORLDS else [None]*len(pairs)
+    sampler_options = {}
+    if reuse_materialization_facts and os.getenv('POKEZERO_SEARCH_REUSE_START_FACTS') == '1':
+        # Each producer has one input set on this captured root. Keep draws and
+        # posterior callbacks at their original per-world call sites.
+        sampler_options['_start_fact'] = partial(_range_fact, inputs, root)
     for offset,(world_seed,kernel_seed) in enumerate(pairs):
         index=start+offset
         seeds.append(world_seed)
@@ -1130,7 +1225,7 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
             sampled_start,reason=_gen3_randbat_belief_start_override_result(context=root.context,set_source=source.original,
                 rng=random.Random(world_seed),team_size=6,canonicalize_revealed_variants=True,
                 **(dict(set_posteriors=lambda:_law_posteriors(inputs,root)['posts']) if _law(inputs) is not None else
-                   dict(set_posteriors=lambda:_set_posteriors(inputs,root)) if SET_POSTERIOR_DRAW else {}),**joint)
+                   dict(set_posteriors=lambda:_set_posteriors(inputs,root)) if SET_POSTERIOR_DRAW else {}),**joint,**sampler_options)
             if sampled_start is None:
                 unknown=[];_downstream_unknowns(unknown,'Original public sampler unavailable: '+str(reason))
                 made=ProtocolWorld(None,None,(reason or 'public-sampler-unavailable',),mapper_diagnostics=tuple(unknown))
@@ -1139,10 +1234,16 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
             if joint_plan is not None:checks.append(dict(joint_plan.diagnostic))
             diagnostics.append(dict(world=index,checks=checks))
             result.append(states.World(index,made.state,made.public,made.refusals,kernel_seed,False))
+            if isinstance(made,_UnplacedWorld):pending.append(offset)
         except (ValueError,KeyError,TypeError,IndexError)as error:
             unknown=[];_downstream_unknowns(unknown,'Production sample prerequisite refused: '+str(error))
             diagnostics.append(dict(world=index,checks=unknown))
             result.append(states.World(index,None,None,(str(error),),kernel_seed,False))
+    if pending:
+        if reuse_state_buffers and len(pending) == count == 32:
+            _place_range_states(result,pending,reuse_state_buffers=True)
+        else:
+            _place_range_states(result,pending)
     joint_delta = 0 if joint_plan is None else joint_plan.diagnostic.get('unarrangeable', 0) - joint_baseline
     return WorldRange(start,stop,binding,detached,tuple(result),tuple(seeds),count,tuple(diagnostics),
                       law_notes=dict(inputs.law_notes), joint_unarrangeable=joint_delta)

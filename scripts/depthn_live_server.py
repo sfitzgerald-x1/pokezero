@@ -303,6 +303,49 @@ def matmul_precision():
     return str(jax.config.jax_default_matmul_precision)
 
 
+def _warm_search(search, server, requests, pool, warm_in, warm_saved):
+    options = {}
+    if warm_in:
+        options["warm_in"] = warm_in
+    if warm_saved:
+        options["warm_in_saved"] = True
+
+    mode = os.environ.get("POKEZERO_SEARCH_PENDING_CHANCE")
+    pending = mode in ("warm", "jit")
+    readout = os.environ.get("POKEZERO_SEARCH_READOUT") == "jit"
+    if not pending and not readout:
+        return search.warmup(requests, **options)
+
+    serial = (pool is None and server.max_requests == 1 and getattr(search, "pool", None) is None
+              and getattr(search, "rung", None) == "DN2W32")
+    captured, snapshots = [], []
+    if pending:
+        from gpu_engine import pending_chance
+        if serial and pending_chance.supported(getattr(search, "constructor", None), getattr(search, "device", None)):
+            options["on_first_world"] = captured.append
+    if readout:
+        from gpu_engine import search_readout
+        if serial and search.device == "cpu" and search._view_b() and search_readout.eligible(search.constructor):
+            options["on_first_readout"] = snapshots.append
+
+    report = search.warmup(requests, **options)
+    if pending:
+        ready = "off"
+        if captured:
+            state, = captured
+            ready = server.executor.submit(pending_chance.warm, search.constructor, search.device, mode, state).result()
+        report = dict(report, pending_chance=dict(requested=mode, ready=ready))
+    if readout:
+        if len(snapshots) == 1:
+            result = server.executor.submit(search_readout.warm, search.constructor, snapshots[0]).result()
+        else:
+            reason = ("requires serial CPU law-3 self-moves owner with peer view B"
+                      if "on_first_readout" not in options else f"stock owner snapshots: {len(snapshots)}")
+            result = dict(requested="jit", ready="off", reason=reason)
+        report = dict(report, readout=result)
+    return report
+
+
 def run(search,*,host,port,warmup_requests,max_requests,batch_wait_seconds=.005,queue_limit=256,telemetry=None,header=None,log=_print,on_server=None,
         server_id=None,pool=None,pipeline_options=None,warm_in=()):
     """Build the Server (Codex's queue checks), warm `search` up, then serve until stopped; READY is logged (and recorded)
@@ -328,7 +371,8 @@ def run(search,*,host,port,warmup_requests,max_requests,batch_wait_seconds=.005,
                 atomic_cache={w.index:(w.ident or{}).get('atomic_cache')for w in pool.workers})
             if(pipeline_options or{}).get('reply_forward')=='device'and getattr(search,'reply',None)is not None:
                 search.reply_batches=tuple(search.buckets)   # warmup compiles each bucket's batched reply forward, both seats
-        warm=search.warmup(warmup_requests,**({'warm_in':warm_in}if warm_in else{}),**({'warm_in_saved':True}if warm_saved else{}));buckets=warm.get('buckets',{})
+        warm = _warm_search(search, server, warmup_requests, pool, warm_in, warm_saved)
+        buckets=warm.get('buckets',{})
         if (cache:=getattr(search,'program_cache',None)) is not None:
             from gpu_engine.depthn_aot import heap_stats
             warm=dict(warm,aot=dict(cache.stats(),heap=heap_stats()))
@@ -534,6 +578,14 @@ def options(argv=None):
     if not args.champion_archive and not getattr(args,'v2_archive',None):
         p.error('--champion-archive (or --v2-archive) with its sha256 flags is required: the evaluator prices every root and leaf')
     check_reply_arguments(p,args);check_mode_arguments(p,args)
+    if args.v2_search_calc13:
+        if args.leaf_layout != 'wide' or max(args.search_depths) > 2:
+            p.error('--v2-search-calc13 requires --leaf-layout wide and search depths at most 2 (try --search-depths 2)')
+        default_depth = live.DEPTH if args.default_search_depth is None else args.default_search_depth
+        if default_depth != 2:
+            p.error('--v2-search-calc13 requires --default-search-depth 2 for bucket warmup')
+        if args.reply_model or args.reply_archive:
+            p.error('--v2-search-calc13 serves only reply O. Omit it to use --reply-model or --reply-archive')
     if getattr(args,'eager_peer_fold',False)and not(args.redact_private_reveals or args.peer_view_b):
         p.error('--eager-peer-fold folds the peer wire for the redaction: it needs --redact-private-reveals or --peer-view-b')
     if args.prepare_workers<0:p.error('--prepare-workers must be >= 0')

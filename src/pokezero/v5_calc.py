@@ -484,9 +484,10 @@ def a3_eval(o, mask, inputs, fn, share, full, fill=None, sentinels=None, site=''
     ``inputs``: [(array broadcasting to the cells' shape + its ``tail`` trailing axes, tail)], passed to ``fn``
     gathered to [cap + sentinels] (+ tail); ``sentinels``: extra numpy rows (one list per input) evaluated in the same
     call; ``fill(sentinel values)`` (default 0) gives every cell outside the mask. cap = ``share`` of the cells per row
-    times the rows. Past the cap the call returns ``full()``: in Torch eagerly (a host sync), under JAX through
-    ``lax.cond``; while ``ops.a3_flags`` is a list (CUDA-graph capture) no sync is made, the overflow flag is appended
-    there and the caller re-runs the chunk with A3 off when one is set."""
+    times the rows. Past the cap (_chunks): numpy and JAX evaluate the masked cells in successive compacted chunks of
+    ``cap`` (under JAX tracing one while loop, so ``fn`` is in the program once); Torch returns ``full()`` (eagerly a
+    host sync; while ``ops.a3_flags`` is a list (CUDA-graph capture) no sync is made, the overflow flag is appended
+    there and the caller re-runs the chunk with A3 off when one is set)."""
     shape = tuple(mask.shape)
     n = int(np.prod(shape))
     cap = _a3_cap(shape, share)
@@ -499,54 +500,95 @@ def a3_eval(o, mask, inputs, fn, share, full, fill=None, sentinels=None, site=''
     if census is not None:   # diagnostics: per-row counts, keyed by site and the call's cells per row
         census.setdefault(f'{site}/{n // max(int(shape[0]), 1)}', []).append(
             np.asarray(_numpy(o, o.reshape(mask, (shape[0], -1)))).sum(1))
+    pos = o.cumsum(m, 0) - 1
+    k = len(sentinels[0]) if sentinels is not None else 0
 
-    def compact(_=None):
-        idx = _first_true(o, m, cap)
+    def chunk(start, carry):
+        """fn on the masked cells ranked start .. start + cap - 1, scattered into ``carry`` (cells, sentinel values)."""
+        select = getattr(o, 'a3_chunk_indices', _chunk_indices)
+        idx = select(o, m, pos, start, cap)
         args = [_take0(o, x, idx) for x in flat]
         if sentinels is not None:
             args = [o.concat([a, _cast_like(o, s, a, (site, i))], 0) for i, (a, s) in enumerate(zip(args, sentinels))]
         values = fn(*args)
         main, sent = values[:cap], values[cap:]
-        pos = o.cumsum(m, 0) - 1
-        back = _take0(o, main, o.clip(pos, 0, cap - 1))
+        at = pos if _is_zero(start) else pos - start
+        back = _take0(o, main, o.clip(at, 0, cap - 1))
+        sel = m & (at < cap) if _is_zero(start) else m & (at >= 0) & (at < cap)
+        prev = 0.0 if carry is None else carry[0]
+        return o.where(sel, back, prev), sent
+
+    def finish(carry):
+        cells, sent = carry
         if fill is None:
-            return o.reshape(o.where(m & (pos < cap), back, 0.0), shape)
+            return o.reshape(o.where(m, cells, 0.0), shape)
         base = o.reshape(o.broadcast_to(fill(sent), shape), (n,))
-        return o.reshape(o.where(m & (pos < cap), back, base), shape)
+        return o.reshape(o.where(m, cells, base), shape)
 
-    return _past_cap(o, o.xp.sum(m.astype(o.xp.int32)) if o.name == 'jax' else m.sum(), cap, full, compact)
+    init = lambda: (o.zeros((n,), 'f'), o.zeros((k,), 'f'))
+    count = o.xp.sum(m.astype(o.xp.int32)) if o.name == 'jax' else m.sum()
+    return _chunks(o, count, cap, full, chunk, finish, init, site)
 
 
-def _past_cap(o, count, cap, full, compact):
-    """full() past the cap, else compact(): JAX under tracing through lax.cond (both compiled, one run), eagerly on a
-    concrete count; Torch with a host sync, or under CUDA-graph capture (``ops.a3_flags``) compact() with the flag
-    recorded; numpy directly.
+def _chunk_indices(o, mask, pos, start, cap):
+    return _first_true(o, mask if _is_zero(start) else mask & (pos >= start), cap)
 
-    Overflow counter (JAX, traced): while ``ops.a3_overflow`` is an int32 scalar, every capped call adds 1 when it
-    falls back to full(); calls nested inside a branch are counted through the branch's outputs."""
+
+def _is_zero(start):
+    return type(start) is int and start == 0
+
+
+def _chunks(o, count, cap, full, chunk, finish, init, site=''):
+    """A capped call over its ``count`` masked entries: ``finish(carry)`` after ``carry = chunk(start, carry)`` for
+    start = 0, cap, 2 cap, ... below count (at least once; the first call's carry is None). Every value equals
+    ``full()``'s (A3's contract), so the chunks change the cost past the cap, never the values.
+
+    numpy and JAX eagerly: a Python loop over the chunks (one chunk within the cap). JAX under tracing: one
+    ``lax.while_loop`` from ``init()`` (zeros shaped like the carry), so ``chunk`` is in the program once (a
+    ``lax.cond`` with ``full()`` would trace both). Torch: ``full()`` past the cap with a host sync, or under
+    CUDA-graph capture (``ops.a3_flags``) the first chunk with the flag recorded.
+
+    Overflow counter (JAX, traced): while ``ops.a3_overflow`` is an int32 scalar, every capped call adds 1 when it needs
+    more than one chunk (past its cap); calls nested inside a chunk are counted through the loop's carry, once per
+    chunk that runs them. Diagnostics: while ``ops.a3_trace`` is a list, each concrete call appends (site, count, cap)."""
     if o.name == 'jax':
         import jax
         if isinstance(count, jax.core.Tracer):
+            xp = o.xp
             total = getattr(o, 'a3_overflow', None)
-            if total is None:
-                return jax.lax.cond(count > cap, lambda _: full(), compact, None)
 
-            def counted(branch):
-                def run(_):
-                    o.a3_overflow = o.xp.zeros((), o.xp.int32)      # this branch's own nested count
-                    value = branch()
-                    return value, o.a3_overflow
-                return run
-            value, nested = jax.lax.cond(count > cap, counted(lambda: full()), counted(lambda: compact()), None)
-            o.a3_overflow = total + nested + (count > cap).astype(o.xp.int32)
-            return value
-        return full() if int(count) > cap else compact()
+            def cond(state):
+                return (state[0] == 0) | (state[0] * cap < count)
+
+            def body(state):
+                k, carry, nested = state
+                if total is not None:
+                    o.a3_overflow = xp.zeros((), xp.int32)      # this chunk's own nested count
+                carry = chunk(k * cap, carry)
+                if total is not None:
+                    nested = nested + o.a3_overflow
+                return k + 1, carry, nested
+
+            zero = xp.zeros((), xp.int32)
+            _, carry, nested = jax.lax.while_loop(cond, body, (zero, init(), zero))
+            if total is not None:
+                o.a3_overflow = total + nested + (count > cap).astype(xp.int32)
+            return finish(carry)
     if o.name == 'torch':
         flags = getattr(o, 'a3_flags', None)
-        if flags is not None:
+        if flags is not None:          # no host sync under capture: the flag stays on the device
             flags.append(count > cap)
-            return compact()
-    return full() if int(count) > cap else compact()
+            return finish(chunk(0, None))
+    count = int(count)
+    trace = getattr(o, 'a3_trace', None)
+    if trace is not None:
+        trace.append((site, count, cap))
+    if o.name == 'torch':
+        return full() if count > cap else finish(chunk(0, None))
+    carry = chunk(0, None)
+    for start in range(cap, count, cap):
+        carry = chunk(start, carry)
+    return finish(carry)
 
 
 def _numpy(o, x):
@@ -1336,17 +1378,18 @@ def _mine_mixture(o, T, CT, CW, species, known, opp, own_e, spikes, held, att_m,
     cval = kept
     valid_c = valid_m[..., None] & cval[:, None, None, :, :]
     cols = cell_block(o, T, att_c, mv_c, dfn_c, wx_c, valid_c, a3=a3)
+    apply_setup = getattr(o, 'a3_setup_block', setup_block)
     off, dfs = ('atk', 'spa'), ('def', 'spd')
     A5 = lambda d: {k: v[:, :, None, None, None] for k, v in d.items()}
     D5 = lambda d: {k: v[:, None, None, :, :] for k, v in d.items()}
     ex_a, b_a, bd_a = boost_choice(o, view_own, has_own, own_e, True)
-    cols.update(setup_block(o, T, att_c, mv_c, dfn_c, wx_c, valid_c, ex_a[:, :, None, None, None],
+    cols.update(apply_setup(o, T, att_c, mv_c, dfn_c, wx_c, valid_c, ex_a[:, :, None, None, None],
                             lambda u: ({k: v for k, v in A5(boosted(o, own_e, b_a, bd_a, u, off)).items() if k in att_c},
                                        dfn_c), 'atk_boost_', a3=a3))
     ex_d, b_d, _, p_d = pool_boost_choice(o, T, CT, CW, species, opp, False)   # their likeliest defensive boost
     b_dc = {k: v[..., None] for k, v in b_d.items()}
     no = (ex_d & ~ex_d)[..., None]
-    cols.update(setup_block(o, T, att_c, mv_c, dfn_c, wx_c, valid_c, ex_d[:, None, None, :, None],
+    cols.update(apply_setup(o, T, att_c, mv_c, dfn_c, wx_c, valid_c, ex_d[:, None, None, :, None],
                             lambda u: (att_c, {k: v for k, v in D5(boosted(o, opp_ce, b_dc, no, u, dfs)).items()
                                                if k in dfn_c}), 'def_boost_', p_move=p_d[:, None, None, :, None], a3=a3))
     q = p_kept[:, None, None, :, :]
@@ -1534,17 +1577,18 @@ def _theirs_core(o, T, att, mvc, p_atk, cval, cand_ok, opp, own_ok, own_e, weath
     mv_c = {k: I(v) for k, v in mvc.items()}
     valid_c = base & mv_c['computed'] & I(cval)
     cols = cell_block(o, T, att_c, mv_c, dfn_c, wx_c, valid_c, a3=a3)
+    apply_setup = getattr(o, 'a3_setup_block', setup_block)
     off, dfs = ('atk', 'spa'), ('def', 'spd')
     exists_c, b_c, bd_c, p_c = boost_c
     E4 = lambda v: v[:, :, None, None, None]
     E = lambda v: v[..., None, None]
-    cols.update(setup_block(o, T, att_c, mv_c, dfn_c, wx_c, valid_c, E4(exists_c),
+    cols.update(apply_setup(o, T, att_c, mv_c, dfn_c, wx_c, valid_c, E4(exists_c),
                             lambda u: ({k: I(v) for k, v in boosted(o, att, {s_: E(v) for s_, v in b_c.items()},
                                                                        E(bd_c), u, off).items() if k in att_c}, dfn_c),
                             'atk_boost_', p_move=E4(p_c), a3=a3))
     ex_b, b_b = boost_b
     D5 = lambda d: {k: v[:, None, None, :, None] for k, v in d.items()}
-    cols.update(setup_block(o, T, att_c, mv_c, dfn_c, wx_c, valid_c, ex_b[:, None, None, :, None],
+    cols.update(apply_setup(o, T, att_c, mv_c, dfn_c, wx_c, valid_c, ex_b[:, None, None, :, None],
                             lambda u: (att_c, {k: v for k, v in D5(boosted(o, own_e, b_b, ex_b & ~ex_b, u, dfs)).items()
                                                if k in dfn_c}), 'def_boost_', a3=a3))
     q = I(p_atk)
@@ -1575,7 +1619,8 @@ def _theirs_core(o, T, att, mvc, p_atk, cval, cand_ok, opp, own_ok, own_e, weath
 def _theirs_packed(o, T, live, args, def_keys, a3, full):
     """_theirs_core on the live (their slot, candidate) units only: every input gathered to [cap, 1, 1, ...] (the
     units pooled over the call's rows; cap = A3's ``jm`` share of the 6 x M units per row), the outputs scattered back
-    over zeros (a unit with no live unit's cells is all-zero, not valid, no status). Past the cap: ``full()``."""
+    over zeros (a unit with no live unit's cells is all-zero, not valid, no status). Past the cap: successive chunks of
+    cap units (_chunks; Torch: ``full()``)."""
     att, mvc, p_atk, cval, cand_ok, opp_k, own_ok, own_e, weather, sleep_opp, unrevealed_item, boost_c, boost_b = args
     B, J, M = (int(d) for d in live.shape)
     n = B * J * M
@@ -1584,10 +1629,14 @@ def _theirs_packed(o, T, live, args, def_keys, a3, full):
     census = getattr(o, 'a3_census', None)
     if census is not None:
         census.setdefault('jm', []).append(_numpy(o, o.reshape(live, (B, -1))).sum(1))
+    pos = o.cumsum(flat, 0) - 1
 
-    def packed(_=None):
-        idx = _first_true(o, flat, cap)
-        b_idx, bj_idx = idx // (J * M), idx // M
+    def chunk(start, carry):
+        """_theirs_core on the live units ranked start .. start + cap - 1, scattered into ``carry`` ([n, 6] each)."""
+        first = _is_zero(start)
+        select = getattr(o, 'a3_chunk_indices', _chunk_indices)
+        idx = select(o, flat, pos, start, cap)
+        b_idx, bj_idx = dc._fdiv(idx, J * M), dc._fdiv(idx, M)
 
         def bjm(x):                                       # [B, J|1, M|1, *rest] -> [cap, 1, 1, *rest]
             rest = tuple(x.shape[3:])
@@ -1612,14 +1661,31 @@ def _theirs_packed(o, T, live, args, def_keys, a3, full):
             {k: bm(v) for k, v in own_e.items()}, {k: bm(v) for k, v in weather.items()}, bm(sleep_opp),
             bj(unrevealed_item), (bj(exists_c), {k: bj(v) for k, v in b_c.items()}, bj(bd_c), bj(p_c)),
             (bm(ex_b), {k: bm(v) for k, v in b_b.items()}), def_keys=def_keys, a3=a3)
-        pos = o.cumsum(flat, 0) - 1
-        sel = (flat & (pos < cap))[:, None]
-        at = o.clip(pos, 0, cap - 1)
-        back = lambda v, zero: o.reshape(o.where(sel, _take0(o, o.reshape(v, (cap, -1)), at), zero), (B, J, M, -1))
-        no = sel & ~sel
-        return {k: back(v, 0.0) for k, v in cols.items()}, back(ok, no), back(ok_s, no)
+        at = pos if first else pos - start
+        sel = (flat & (at < cap) if first else flat & (at >= 0) & (at < cap))[:, None]
+        at = o.clip(at, 0, cap - 1)
+        back = lambda v, prev: o.where(sel, _take0(o, o.reshape(v, (cap, -1)), at), prev)
+        if carry is None:
+            no = sel & ~sel
+            return {k: back(v, 0.0) for k, v in cols.items()}, back(ok, no), back(ok_s, no)
+        return {k: back(v, carry[0][k]) for k, v in cols.items()}, back(ok, carry[1]), back(ok_s, carry[2])
 
-    return _past_cap(o, o.xp.sum(flat.astype(o.xp.int32)) if o.name == 'jax' else flat.sum(), cap, full, packed)
+    def finish(carry):
+        shape = lambda v: o.reshape(v, (B, J, M, -1))
+        return {k: shape(v) for k, v in carry[0].items()}, shape(carry[1]), shape(carry[2])
+
+    def init():                       # zeros shaped like the scattered outputs (traced once more, shapes only)
+        import jax
+        saved = getattr(o, 'a3_overflow', None)
+        o.a3_overflow = None
+        try:
+            shapes = jax.eval_shape(lambda: chunk(0, None))
+        finally:
+            o.a3_overflow = saved
+        return jax.tree.map(lambda v: o.xp.zeros(v.shape, v.dtype), shapes)
+
+    count = o.xp.sum(flat.astype(o.xp.int32)) if o.name == 'jax' else flat.sum()
+    return _chunks(o, count, cap, full, chunk, finish, init, 'jm')
 
 
 def speed_classes(o, CT, opp_e, species):

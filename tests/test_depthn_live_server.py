@@ -566,6 +566,48 @@ class V2ArchiveAndModeArguments(unittest.TestCase):
     def refused(self,argv):
         with self.assertRaises(SystemExit),redirect_stderr(io.StringIO()):self.options(argv)
 
+    def test_calc13_serves_wide_leaves_with_own_reply(self):
+        switch = ['--v2-search-calc13']
+        wide = ['--leaf-layout', 'wide']
+        defaults = self.options(self.V2)
+        self.assertEqual((defaults.v2_search_calc13, defaults.leaf_layout, defaults.search_depths), (False, 'blocks', (2,)))
+        self.assertTrue(self.options(self.V2 + wide + switch).v2_search_calc13)
+        explicit = self.options(self.V2 + wide + switch + ['--search-depths', '2', '--default-search-depth', '2',
+                                                          '--default-reply-model', 'O', '--root-operator', 'NOISE_GATED_K2'])
+        self.assertEqual((explicit.default_search_depth, explicit.default_reply_model), (2, 'O'))
+        self.refused(self.V2 + wide + switch + ['--search-depths', '2,3'])
+
+    def test_calc13_requires_depth_two_default(self):
+        modes = self.V2 + ['--leaf-layout', 'wide', '--search-depths', '1,2']
+        for default in ([], ['--default-search-depth', '2']):
+            with self.subTest(default=default):
+                args = self.options(modes + ['--v2-search-calc13'] + default)
+                self.assertEqual((args.search_depths, args.default_search_depth, args.default_reply_model), ((1, 2), 2, 'O'))
+
+        shallow = modes + ['--default-search-depth', '1']
+        self.assertEqual(self.options(shallow).default_search_depth, 1)
+        stderr = io.StringIO()
+        with redirect_stderr(stderr), self.assertRaises(SystemExit) as error:
+            self.options(shallow + ['--v2-search-calc13'])
+        self.assertEqual(error.exception.code, 2)
+        self.assertIn('--v2-search-calc13 requires --default-search-depth 2', stderr.getvalue().splitlines()[-1])
+
+    def test_calc13_refuses_blocks_and_alternate_replies_at_startup(self):
+        switch = ['--v2-search-calc13']
+        wide = ['--leaf-layout', 'wide']
+        reply = ['--reply-archive', 'r.npz', '--reply-archive-sha256', 'e'*64, '--reply-checkpoint-sha256', 'f'*64]
+        for extra, hint in (([], '--leaf-layout wide'), (['--leaf-layout', 'blocks'], '--leaf-layout wide'),
+                            (wide + self.H, 'reply O'), (wide + reply, 'reply O'),
+                            (wide + reply + ['--reply-below-root'], 'reply O')):
+            with self.subTest(extra=extra):
+                self.options(self.V2 + extra)
+                stderr = io.StringIO()
+                with redirect_stderr(stderr), self.assertRaises(SystemExit) as error:
+                    self.options(self.V2 + extra + switch)
+                self.assertEqual(error.exception.code, 2)
+                self.assertIn('--v2-search-calc13', stderr.getvalue().splitlines()[-1])
+                self.assertIn(hint, stderr.getvalue().splitlines()[-1])
+
     def test_command_line(self):
         args=self.options(self.V2+['--set-posterior-law','3','--v5-calc-k1','k.json','--v5-calc-k1-sha256','e'*64])
         self.assertEqual((args.v2_precision,args.set_posterior_law,args.v5_calc_k1,args.champion_archive),('bf16',3,'k.json',None))

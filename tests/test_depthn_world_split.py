@@ -1,7 +1,9 @@
 """The measurement adapter dispatches the seam and cannot silently run serially."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import replace
 import hashlib
+import os
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -29,6 +31,42 @@ class WorldSplit(unittest.TestCase):
         # Helpers have a separate thread-local context, just as remote workers do.
         with ThreadPoolExecutor(max_workers=2) as pool:
             return list(pool.map(lambda blob: ws.worker_range(self.con, blob), blobs))
+
+    def test_owner_options_reach_only_full_ranges(self):
+        con, prepared = self.fixture.fixture(count=32)
+        con.rung = 'DN2W32'
+        switches = {'POKEZERO_SEARCH_BATCH_HOST_STATES': '1', 'POKEZERO_SEARCH_REUSE_MATERIALIZATION_FACTS': '1'}
+
+        def helpers(blobs):
+            with patch.dict(os.environ, dict.fromkeys(switches, '0')):
+                return [ws.worker_range(con, blob) for blob in blobs]
+
+        with self.fixture.patches(), patch.dict(os.environ, switches), \
+                patch.object(pw, 'world_range', wraps=self.original) as build:
+            ws.install()
+            for k in (0, 1, 2):
+                with self.subTest(k=k):
+                    build.reset_mock()
+                    context = ws.split(ws.Backend(k, helpers)) if k else nullcontext()
+                    with context:
+                        con.sample_range(prepared, 0, 32, reuse_state_buffers=True)
+                    self.assertEqual(build.call_count, max(1, k))
+                    for call in build.call_args_list:
+                        for name in ('batch_host_states', 'reuse_state_buffers', 'reuse_materialization_facts'):
+                            self.assertEqual(call.kwargs.get(name, False), k <= 1, name)
+
+    def test_joint_plan_is_forwarded_serially_and_unknown_options_are_refused_before_dispatch(self):
+        # Split transport of a joint plan is covered by test_joint_plan_survives_transport_...
+        plan = {}
+        prepared = replace(self.prepared, joint_plan=plan)
+        with patch.object(pw, 'world_range') as build:
+            ws.install()
+            self.con.sample_range(prepared, 0, prepared.count)
+            self.assertIs(build.call_args.kwargs['joint_plan'], plan)
+            build.assert_called_once()
+        backend = ws.Backend(2, lambda blobs: self.fail('unknown range option dispatched'))
+        with self.assertRaisesRegex(RuntimeError, 'unsupported world split range options'):
+            backend.worlds(None, None, (), 0, 16, unknown_option=True)
 
     def test_multiple_ranges_and_timing_through_real_prepare_and_transport(self):
         self.ranges = []

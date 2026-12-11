@@ -10,6 +10,8 @@ It cannot encode a production observation yet. In particular a move declaration
 is not automatically a set reveal: called/copied moves require the Python
 belief engine's attribution rules before emitting SET_REVEAL.
 """
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import IntEnum
 from typing import NamedTuple
@@ -272,6 +274,24 @@ class EventChunk(NamedTuple):
     tendency_binding: jax.Array | None = None
 
 
+class _PackedSearchChunk(EventChunk):
+    """Same array leaves, one distinct JIT signature for trusted B=1 search packing."""
+    __slots__ = ()
+
+
+_search_packing = ContextVar("public_inputs_search_packing", default=False)
+
+
+@contextmanager
+def single_search_packing():
+    """Host packer selection for one serial search prepare, including its peer feed."""
+    token = _search_packing.set(True)
+    try:
+        yield
+    finally:
+        _search_packing.reset(token)
+
+
 class StreamCursor(NamedTuple):
     stream_id: jax.Array
     source_binding: jax.Array       # [B,8], immutable across stream continuation
@@ -327,6 +347,7 @@ def pack_chunks(stream_ids, events, *, source_binding, species_binding=None, abi
             raise ValueError('public context namespace requires eight uint32 words')
     rows = [[event.words() for event in stream] for stream in events]
     count = max((len(stream) for stream in rows), default=0)
+    chunk_type = _PackedSearchChunk if len(ids) == 1 and _search_packing.get() else EventChunk
     for start in range(0, max(count, 1), CHUNK_SIZE):
         words = np.zeros((len(ids), CHUNK_SIZE, EVENT_WORDS), np.int32)
         valid = np.zeros((len(ids), CHUNK_SIZE), bool)
@@ -337,7 +358,7 @@ def pack_chunks(stream_ids, events, *, source_binding, species_binding=None, abi
                 words[battle, :len(part)] = part
                 valid[battle, :len(part)] = True
             more[battle] = len(stream) > start + CHUNK_SIZE
-        yield EventChunk(jnp.asarray(ids), jnp.asarray(words), jnp.asarray(valid), jnp.asarray(more), jnp.asarray(binding),
+        yield chunk_type(jnp.asarray(ids), jnp.asarray(words), jnp.asarray(valid), jnp.asarray(more), jnp.asarray(binding),
                          jnp.asarray(species_binding) if species_binding is not None else None,
                          jnp.asarray(ability_binding) if ability_binding is not None else None,
                          jnp.asarray(move_binding) if move_binding is not None else None,
@@ -898,7 +919,20 @@ def fold_chunk(cursor: StreamCursor, beliefs: public_belief.BeliefState,
             ctx=ctx._replace(types=ctx.types._replace(type_changed=ctx.types.type_changed|marked))
         return (current, state, error, mons, ctx, basis), None
 
-    (candidate, state, error, mons, ctx, basis), _ = jax.lax.scan(step, (cursor, beliefs, error, mon_state, context, base),
+    scan_step = step
+    if type(chunk) is _PackedSearchChunk and batch == 1:
+        # 'prefix' includes the empty/continuation rule. Genuine pack_chunks emits
+        # zero words past the prefix and sets 'more' only for completely full chunks.
+        canonical = (prefix[0] & jnp.all(chunk.valid[0, :, None] | (chunk.words[0] == 0))
+                     & (~chunk.more[0] | jnp.all(chunk.valid[0])))
+
+        def scan_step(carry, event_and_valid):
+            valid = event_and_valid[1][0]
+            run = valid | ~canonical | (carry[2][0] != Error.NONE)
+            return jax.lax.cond(run, step, lambda previous, unused: (previous, None),
+                                carry, event_and_valid)
+
+    (candidate, state, error, mons, ctx, basis), _ = jax.lax.scan(scan_step, (cursor, beliefs, error, mon_state, context, base),
                                               (jnp.swapaxes(chunk.words, 0, 1), chunk.valid.T))
     if toxic_enabled:
         error=jnp.where((error==0)&~chunk.more&ctx.toxic_raw_pending,Error.PAYLOAD,error)
