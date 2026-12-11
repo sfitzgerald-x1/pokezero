@@ -1251,6 +1251,41 @@ class DecisionSummaryTests(unittest.TestCase):
                     dict(rows[0], request_kind='forced'), dict(rows[4], request_kind='forced'), dict(rows[3], search=rows[0]['search'])):
             with self.assertRaises(ValueError): panel.decisions([bad], deadline=3.)
 
+    def test_local_oracle_fallbacks_require_the_matching_failure_marker(self):
+        causes = ('oracle_capture_failed', 'oracle_projection_failed')
+        for cause in causes:
+            for timed in (False, True):
+                row = decision_row(dict(arm='DN2W32', ordinal=1), 0, source='greedy_fallback', cause=cause)
+                row.update(search=None, oracle_capture_failure=cause)
+                if timed:
+                    row['timer'] = {}
+                with self.subTest(cause=cause, timed=timed):
+                    self.assertEqual(panel.decisions([row], deadline=6.)['fallback_by_cause'],
+                                     {cause: dict(count=1, share=1.)})
+                    missing = dict(row); missing.pop('oracle_capture_failure')
+                    bad = [missing] + [dict(row, oracle_capture_failure=marker)
+                        for marker in (None, False, {}, '', 'unknown', causes[1-causes.index(cause)])]
+                    bad += [dict(row, cause=other, oracle_capture_failure=other)
+                            for other in ('timeout', 'constructor_refused', 'unknown')]
+                    bad += [dict(row, source='search', cause=None)]
+                    for changed in bad:
+                        with self.subTest(changed=changed), self.assertRaises(ValueError):
+                            panel.decisions([changed], deadline=6.)
+
+    def test_timed_oracle_reselection_requires_matching_prior_failure_marker(self):
+        for cause in ('oracle_capture_failed', 'oracle_projection_failed'):
+            row = decision_row(dict(arm='DN2W32', ordinal=1), 0, source='greedy_fallback', cause='trapped_switch')
+            row.update(search=None, timer={}, pre_reselection_cause=cause, oracle_capture_failure=cause)
+            summary = panel.decisions([row], deadline=6.)
+            self.assertEqual(summary['fallback_by_cause'], {'trapped_switch': dict(count=1, share=1.)})
+            self.assertEqual(summary['pre_reselection_by_cause'], {cause: 1})
+            for field in ('timer', 'pre_reselection_cause', 'oracle_capture_failure'):
+                changed = dict(row); changed.pop(field)
+                with self.subTest(cause=cause, field=field), self.assertRaises(ValueError):
+                    panel.decisions([changed], deadline=6.)
+            with self.assertRaises(ValueError):
+                panel.decisions([dict(row, oracle_capture_failure='trapped_switch')], deadline=6.)
+
     def test_non_home_decisions_are_tagged_counted_and_bounded(self):
         cell = dict(arm='DN2W16', ordinal=1); rows = []
         for i, (sid, source, cause, differs) in enumerate([('a', 'search', None, True), (None, 'greedy_fallback', 'timeout', None),

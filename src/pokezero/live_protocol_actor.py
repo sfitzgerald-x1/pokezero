@@ -604,7 +604,7 @@ class LiveProtocolActor:
     def prefix_sha256(self):
         return self._prefix.hexdigest()
 
-    def accept_owner_stream(self, *, battle_id, owner, generation, prefix_sha256, lines):
+    def accept_owner_stream(self, *, battle_id, owner, generation, prefix_sha256, lines, received_at=None):
         self._active()
         try:
             _require(type(battle_id) is str and type(owner) is str
@@ -615,6 +615,9 @@ class LiveProtocolActor:
             _require(not self._terminal, 'postterminal owner stream')
             _require(type(lines) is tuple and bool(lines) and all(type(s) is str and s.startswith('|')
                 and '\n' not in s and '\r' not in s for s in lines), 'literal owning line tuple required')
+            timer_receiver = getattr(self._backend, 'observe_timer_receipt', None)
+            if timer_receiver is not None:
+                timer_receiver(lines, received_at=received_at)
             terminal_seen = False
             terminal_line = None
             for line in lines:
@@ -796,7 +799,12 @@ class LiveProtocolActor:
                     self.close_error = type(error).__name__; was_poisoned = True
         self.status, self._snapshot, self._choice = 'CLOSED', None, None
         self._decision_observation, self._decision_snapshot = None, None
-        return dict(status='FAILED_CLOSED' if was_poisoned else 'TERMINAL_UNQUALIFIED' if self._terminal else 'ABORTED_UNQUALIFIED',
+        telemetry = [provider.telemetry_complete for provider in (self._backend,self._policy)
+                     if hasattr(provider,'telemetry_complete')]
+        telemetry_status = [provider.telemetry_status for provider in (self._backend,self._policy)
+                            if hasattr(provider,'telemetry_status')]
+        return dict(**({'telemetry_complete': all(telemetry),'telemetry_status':telemetry_status} if telemetry else {}),
+            status='FAILED_CLOSED' if was_poisoned else 'TERMINAL_UNQUALIFIED' if self._terminal else 'ABORTED_UNQUALIFIED',
             battle_id=self.battle_id,owner=self.owner,generation=self.generation,
             terminal_seen=self._terminal,
             terminal_lifecycle=(dict(consumed=True,kind=self._terminal_lifecycle_line.split('|')[1],

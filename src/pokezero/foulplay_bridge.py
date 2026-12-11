@@ -5294,6 +5294,7 @@ class _BattleBridge:
         assert self.process is not None and self.process.stdout is not None
         try:
             async for raw in self.process.stdout:
+                received_at = time.monotonic()
                 line = raw.decode("utf-8").strip()
                 if not line:
                     continue
@@ -5305,6 +5306,8 @@ class _BattleBridge:
                 if not isinstance(event, Mapping):
                     self._record_failure("BattleStream bridge emitted a non-object JSON event.")
                     return
+                if event.get('type') == 'stream':
+                    event = dict(event, _received_at=received_at)
                 self.events.put_nowait(event)
         except asyncio.CancelledError:
             raise

@@ -1,13 +1,13 @@
 """DepthN live actor over the unchanged controlled B2 Foul Play owning path.
 
-Per decision: at most one bounded search request, sent as soon as the snapshot
-is encoded (on a helper thread, whose socket wait uses no CPU), while the
-champion's greedy action is computed on the actor's own core; the decision waits
-for both, so a legal base action always exists. Search's critical path therefore
-carries the encode but not the greedy forward (the lead's actor-time check: the
-greedy forward is about 0.5 s on one pinned core). Any refusal, client deadline,
-transport failure, illegal action or bad Q plays that greedy action with one
-counted cause. A single-legal decision is never searched. The r5b W32
+Untimed evaluation overlaps search and raw-policy computation. Timed decisions
+instead prepare raw first, then admit one search worker and independently bound
+its wait by the owning timer notice stamped at transport receipt. Missing or
+stale timer evidence in required mode plays raw without waiting for search.
+This bounds waiting for remote work, not local process suspension, raw-policy
+runtime, or delivery over a broken battle connection; these remain admission
+gates. Any refusal, client deadline, transport failure, illegal action or bad Q
+plays the prepared greedy action with one counted cause. A single-legal decision is never searched. The r5b W32
 policy (retry_on_timeout: 6 s attempts over a 3 s wire budget) may make one
 fresh exchange after a client timeout; otherwise there are no retries.
 Arm RAW is the same actor with search disabled: greedy only, no client.
@@ -30,7 +30,8 @@ explicit per-request mode (any served depth and reply model); X carries the
 client's oracle_lambda. Every COMPLETE response must name the root operator the
 mode implies (foulplay_oracle.root_operator), and only an action oracle may carry
 oracle_coverage.
-The budget clock starts when the owning snapshot reaches encode. Import loads no
+The untimed client budget starts at encode; timed mode anchors the turn budget
+at transport receipt and charges raw computation and ingestion against it. Import loads no
 model, JAX program or GPU stack; this module never imports gpu_engine.
 
 Played Q: the server's q is an equal-weight mean of world values in [-1, 1], so
@@ -63,9 +64,10 @@ neither the observation nor the encode path carries them. Each row keeps what an
 offline recompute needs: battle_id, the battle turn (null before the first
 |turn| line), decision_index and the champion archive_sha256 (the server's on
 server responses, else the pinned champion archive), plus the greedy action,
-behavior probability, value estimate and timings, and the client's deadline and reserve (None on arm RAW). A row that cannot be written
-because of server content is replaced by a minimal server_error row and the
-greedy decision is played: select() never raises on anything the server sends.
+behavior probability, value estimate and timings, and the client's deadline and
+reserve (None on arm RAW). Untimed rows retain synchronous recovery. Timed rows
+queue serialization and writing off the action path; the game receipt carries
+writer completeness, overflow and errors rather than blocking action delivery.
 """
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -82,6 +84,7 @@ import uuid
 
 from . import phase_d_search_server as wire
 from . import foulplay_oracle
+from .depthn_deadline import TimerState, DeadlineSearch, TelemetryWriter
 from .live_protocol_actor import ActorContract,RawPolicy
 from .live_protocol_bridge import OwningActorFactory,require_actor_factory
 from .phase_d_ladder_panel import encoded
@@ -104,7 +107,8 @@ CHAMPION_ARCHIVE_SHA256='e450515351bce1497ab50a712955fe17b761bbb5f424b23ec299e96
 OWN_RECHARGE='OWN_RECHARGE_UNREPRESENTED'
 TRAPPED_SWITCH='trapped_switch'
 CAUSES=SERVER_CAUSES+P_ONLY_SERVER_CAUSES+('timeout','connection_error','illegal_action','bad_q',OWN_RECHARGE,'UNREPRESENTED_EFFECT',TRAPPED_SWITCH,
-                      foulplay_oracle.CaptureFailure.cause, foulplay_oracle.ProjectionFailure.cause)
+                      foulplay_oracle.CaptureFailure.cause, foulplay_oracle.ProjectionFailure.cause,
+                      'hard_deadline','timer_unavailable','timer_exhausted','timer_bank_reserve','search_busy','search_local_error','raw_deadline_miss')
 SOURCES=('search','greedy_fallback','single_legal','raw_arm')
 REQUEST_KINDS=('move','switch','forced')
 Q_BOUND=1.+1e-9
@@ -227,6 +231,8 @@ class Client:
     on server content.
     """
     retry_on_timeout=False
+    ladder_timer=False
+    retry_wire_budget_seconds=3.
     search_depth=None
     reply_model=None
     battle_tag=None
@@ -235,15 +241,27 @@ class Client:
     reply_scope=None
 
     def __init__(self,host,port,*,rung,deadline_seconds=3.,reserve_seconds=.15,retry_on_timeout=False,search_depth=None,
-                 reply_model=None,battle_tag=None,oracle_mode=None,oracle_lambda=None,reply_scope=None):
+                 reply_model=None,battle_tag=None,oracle_mode=None,oracle_lambda=None,reply_scope=None,retry_wire_budget_seconds=None,ladder_timer=False):
         if (rung not in CLIENT_RUNGS or type(host)is not str or not host or type(port)is not int or not 0<port<65536
                 or any(type(x)not in (int,float)or not math.isfinite(x)for x in (deadline_seconds,reserve_seconds))
                 or not 0<deadline_seconds<=60 or not 0<=reserve_seconds<deadline_seconds):
             raise ValueError('declared DepthN rung and bounded client deadline required')
         # r5b's W32 policy: a 3 s wire budget, a 6 s attempt deadline that only absorbs queueing, and one fresh
         # exchange (new request id) after a client timeout, within 12 s of encode.
-        if type(retry_on_timeout)is not bool or retry_on_timeout and (rung,float(deadline_seconds),float(reserve_seconds))!=('DN2W32',6.,.15):
-            raise ValueError('the r5b W32 retry requires its six-second deadline and 150 ms reserve')
+        if type(retry_on_timeout)is not bool:
+            raise ValueError('retry_on_timeout must be a boolean')
+        if retry_wire_budget_seconds is None:
+            if retry_on_timeout and (rung,float(deadline_seconds),float(reserve_seconds))!=('DN2W32',6.,.15):
+                raise ValueError('the r5b W32 retry requires its six-second deadline and 150 ms reserve')
+            self.retry_wire_budget_seconds=3.
+        else:
+            # Explicit offline budgets retain the same one-retry algorithm and reserve. The
+            # two attempts must fit within the owning actor's upper bound, including encoding.
+            if (not retry_on_timeout or rung!='DN2W32' or type(retry_wire_budget_seconds)not in (int,float)
+                    or not math.isfinite(retry_wire_budget_seconds)
+                    or not reserve_seconds<retry_wire_budget_seconds<=deadline_seconds or 2*deadline_seconds>60):
+                raise ValueError('explicit W32 retry budget requires reserve < wire <= attempt and two attempts <= 60 seconds')
+            self.retry_wire_budget_seconds=float(retry_wire_budget_seconds)
         # Per-request mode: both fields or neither (a modes server then applies its defaults); never one silently.
         if (search_depth is None)!=(reply_model is None):raise ValueError('search_depth and reply_model are sent together')
         if search_depth is not None and (type(search_depth)is not int or search_depth not in SEARCH_DEPTHS
@@ -271,11 +289,29 @@ class Client:
         self.family,_,_,_,self.address=next((x for x in found if x[0]==socket.AF_INET),found[0])
         self.host=host;self.rung=rung;self.deadline=float(deadline_seconds);self.reserve=float(reserve_seconds)
         self.battles=[]   # (battle_id, owner) of every battle this client searched, in order: end() closes them at the proxy
+        if type(ladder_timer) is not bool:
+            raise ValueError('ladder_timer must be a boolean')
+        self.ladder_timer=ladder_timer
+        self.deadline_search=DeadlineSearch()
+
+    @classmethod
+    def for_ladder(cls,host,port,*,rung,**options):
+        """Required-timer wiring for either owning actor integration.
+
+        A missing first private notice plays raw; it cannot select the legacy
+        untimed wait. The local bank policy, not the screen's three-second
+        budget, limits search. Caller-owned battle transport must stamp receipt.
+        """
+        if options.get('ladder_timer',True) is not True:
+            raise ValueError('ladder clients require owning timer evidence')
+        options['ladder_timer']=True
+        options.setdefault('deadline_seconds',60.)
+        return cls(host,port,rung=rung,**options)
 
     def budget(self,started):
-        """The server's budget from the decision's start (encode), less elapsed and the reserve (the r5b policy: the 3 s wire
-        budget, whatever the attempt deadline)."""
-        wire_deadline=3. if self.retry_on_timeout else self.deadline
+        """Server budget from encode start, less elapsed and reserve. Retry defaults
+        retain the r5b 3 s wire budget; offline callers may explicitly opt into another."""
+        wire_deadline=self.retry_wire_budget_seconds if self.retry_on_timeout else self.deadline
         return wire_deadline-(clock()-started)-self.reserve
 
     def battle_id(self,snapshot):
@@ -332,21 +368,26 @@ class Client:
             raise ValueError("missing FP oracle scope for this owning snapshot")
         return {"oracle": bound[1]()}
 
-    def request(self,snapshot,*,decision_index,started):
+    def request(self,snapshot,*,decision_index,started,hard_deadline=None):
+        if hard_deadline is not None and (type(hard_deadline) not in (int,float) or not math.isfinite(hard_deadline)):
+            raise ValueError('finite monotonic deadline required')
         extra = self.oracle_fields(snapshot)
-        budget=self.budget(started);battle=self.battle_id(snapshot)
+        budget=self.budget(started) if hard_deadline is None else hard_deadline-clock()
+        battle=self.battle_id(snapshot)
         if (battle,snapshot.owner)not in self.battles:self.battles.append((battle,snapshot.owner))
         owning_root=dict(schema=wire.SCHEMA,battle_id=battle,owner=snapshot.owner,
             stream_id=snapshot.stream_id,decision_index=decision_index,generation=snapshot.generation,
             prefix_sha256=snapshot.prefix_sha256,lines=list(snapshot.lines),own_request_line=snapshot.own_request_line,
             rung=self.rung,budget_seconds=budget,**self.mode(),**extra)
         if not self.retry_on_timeout:return self._attempt(owning_root,budget)
-        cap=started+2*self.deadline-self.reserve
-        first=self._attempt(owning_root,0.,deadline=started+self.deadline-self.reserve)
+        cap=started+2*self.deadline-self.reserve if hard_deadline is None else hard_deadline
+        first=self._attempt(owning_root,0.,deadline=min(started+self.deadline-self.reserve,cap))
         attempts=[self._attempt_record(first)];response=first
         if budget>0 and first.get('cause')=='timeout'and first.get('client_refused')is True:
             now=clock();retry_deadline=min(now+self.deadline,cap)
             if now<retry_deadline:
+                if hard_deadline is not None:
+                    owning_root=dict(owning_root,budget_seconds=hard_deadline-now)
                 response=self._attempt(owning_root,0.,deadline=retry_deadline);attempts.append(self._attempt_record(response))
         return dict(response,attempts=attempts)
 
@@ -510,14 +551,25 @@ def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha
     with path.open('xb'):pass  # One fresh decision log per game; never appended across cells.
     cell=None if cell is None else json.loads(encoded(cell))
     policy_id=POLICY_IDS[arm];pending={}
-    def emit(blob):
+    def write(blob):
+        if type(blob)is dict:blob=encoded(blob)
         with path.open('ab')as stream:stream.write(blob+b'\n');stream.flush();os.fsync(stream.fileno())
+    writer=None if client is None else TelemetryWriter(write)
+    def emit(blob):
+        if writer is not None and pending['timer'].enabled:writer.submit(blob)
+        else:write(blob)
     def backend(contract,*,env_config,**identity):
         pending.clear();pending['index']=0
         provider=raw_factory.backend_factory(contract,env_config=env_config,**identity)
+        timer=pending['timer']=TimerState(required=client is not None and client.ladder_timer)
+        def receive(lines,*,received_at):
+            timer.feed(lines,now=received_at)
+        provider.observe_timer_receipt=receive
         encode=provider.encode
         def capture(snapshot):
-            started=clock();output=encode(snapshot);pending.update(snapshot=snapshot,started=started);return output
+            started=clock()
+            budget=timer.budget(now=started,turn=battle_turn(snapshot.lines)) if timer.enabled else None
+            output=encode(snapshot);pending.update(snapshot=snapshot,started=started,budget=budget);return output
         provider.encode=capture
         return provider
     def policy(contract,*,model,result):
@@ -532,6 +584,8 @@ def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha
                 row['attempted_action_index'] = row['played_action_index']
                 row['played_action_index'] = decision.action_index
                 if client is not None:
+                    if isinstance(row.get('timer'), dict) and row['cause'] is not None:
+                        row.setdefault('pre_reselection_cause', row['cause'])
                     row.update(source='greedy_fallback', cause=TRAPPED_SWITCH, search_differs=None)
                 return replace(decision, metadata={**dict(decision.metadata), 'depthn_live': dict(
                     arm=arm, source=row['source'], cause=row['cause'],
@@ -540,26 +594,40 @@ def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha
             def confirm_choice(self, choice):
                 row = pending.pop('choice_row', None)
                 if row is not None:
-                    emit(encoded(row))
+                    emit(row if pending['timer'].enabled else encoded(row))
 
             def close(self):
                 try:fallback.close()
                 finally:
                     if searcher is not None:searcher.shutdown(wait=False)
+                    if writer is not None:
+                        self.telemetry_complete=writer.close()
+                        self.telemetry_status=writer.status()
         def select(observation,*,rng):
             entered=clock();snapshot=pending.pop('snapshot',None);started=pending.pop('started',None)
             if snapshot is None or started is None or observation.metadata.get('owner_prefix_sha256')!=snapshot.prefix_sha256:
                 raise ValueError('same current B2 owning root required')
             index=pending['index'];pending['index']+=1;kind=request_kind(observation.legal_action_mask)
-            # The search request leaves now (its budget counts from encode), the greedy forward runs meanwhile.
-            searching=None if client is None or kind=='forced'else searcher.submit(client.request,snapshot,decision_index=index,started=started)
+            budget=pending.pop('budget',None)
+            # Untimed screens retain overlap. Timed play prepares raw before any search.
+            searching=None if client is None or kind=='forced' or budget is not None else searcher.submit(client.request,snapshot,decision_index=index,started=started)
             greedy=fallback.select_action(observation,rng=rng);greedy_seconds=clock()-entered
+            raw_late=budget is not None and budget.hard_deadline is not None and clock()>=budget.hard_deadline
             response=action=cause=guard=None;guards=[]
             if client is None:source='raw_arm'
             elif kind=='forced':source='single_legal'
             else:
-                response=searching.result()
-                action,cause=searched_action(response,observation)
+                if budget is None:
+                    response=searching.result()
+                elif raw_late:
+                    cause='raw_deadline_miss'
+                elif budget.cause:
+                    cause=budget.cause
+                else:
+                    response,cause=client.deadline_search.run(
+                        lambda:client.request(snapshot,decision_index=index,started=started,hard_deadline=budget.deadline),
+                        budget.deadline)
+                if response is not None:action,cause=searched_action(response,observation)
                 if action is not None:
                     moves=own_moves(snapshot.own_request_line);base=int(greedy.action_index)
                     if recharge_guarded(moves,action,base):
@@ -567,6 +635,8 @@ def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha
                         guards.append(OWN_RECHARGE)
                     if (response.get('effect_guard')or {}).get('tripped')is True:guards.append(EFFECT_GUARD)
                     if guards:action,cause=None,guards[0]   # the first cause stands; guard_causes keeps them all
+                if budget is not None and clock()>=budget.deadline and action is not None:
+                    action,cause=None,'hard_deadline'
                 source='search'if action is not None else'greedy_fallback'
             if action is not None:
                 decision=PolicyDecision(action,policy_id,action_probability=1.,value_estimate=float(response['q_values'][action]),
@@ -586,7 +656,9 @@ def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha
                 search=response,played_action_index=decision.action_index,source=source,cause=cause,
                 search_differs=None if action is None else action!=greedy.action_index,recharge_guard=guard,guard_causes=guards,
                 select_seconds=clock()-started)
-            try:blob=encoded(row)
+            if budget is not None:
+                row['timer']=dict(budget.record(),raw_ready_after_cutoff=raw_late,telemetry_dropped=writer.dropped if writer else 0)
+            try:blob=row if budget is not None else encoded(row)
             except Exception as error:
                 if response is None:raise
                 # Server content the row cannot hold: a minimal server_error row, and greedy is played.

@@ -7,6 +7,8 @@ import socket
 import struct
 import tempfile
 import threading
+import time
+from unittest.mock import patch
 import unittest
 from pathlib import Path
 
@@ -60,7 +62,7 @@ class V5LiveSearchTests(unittest.TestCase):
         request = self.base.f.fixture.request(0)
         lines = tuple(self.base.f.fixture.public.prefix) + ('|turn|1', '|request|' + json.dumps(request))
         actor.accept_owner_stream(battle_id=actor.battle_id, owner=actor.owner, generation=actor.generation,
-                                  prefix_sha256=actor.prefix_sha256, lines=lines)
+                                  prefix_sha256=actor.prefix_sha256, lines=lines, received_at=time.monotonic())
         return actor
 
     def test_with_backend_plays_the_raw_decision_on_the_same_compiled_functions(self):
@@ -88,6 +90,36 @@ class V5LiveSearchTests(unittest.TestCase):
         self.assertEqual(seen, [out[1][0]])
         with self.assertRaises(ValueError):
             p.with_backend(self.base.factory, object)
+
+    def test_timed_backend_cuts_over_to_prepared_raw_and_records_cause(self):
+        from pokezero.depthn_deadline import Budget, TimerState
+        release=threading.Event();entered=threading.Event()
+        with jax.default_matmul_precision('highest'):
+            raw=self.actor(self.base.factory,battle='warm-timed',stream=61)
+            expected=raw.decide(raw.snapshot_boundary(),rng=random.Random(13)).action_index
+            raw.close_game()
+            client=live_actor.Client.for_ladder('127.0.0.1',1,rung='DN2W32')
+            def blocked(*args,**kwargs):
+                entered.set();release.wait(5.)
+                raise ConnectionResetError()
+            client.request=blocked
+            with tempfile.TemporaryDirectory() as directory:
+                telemetry=Path(directory)/'timed.jsonl'
+                factory=search.search_factory(self.base.factory,client=client,telemetry_path=telemetry,cell=None)
+                actor=self.actor(factory,battle='timed',stream=62)
+                budget=lambda *a,**kw:Budget(time.monotonic()+.2,None,1.,.2,1.)
+                try:
+                    begin=time.monotonic()
+                    with patch.object(TimerState,'budget',budget):
+                        decision=actor.decide(actor.snapshot_boundary(),rng=random.Random(13))
+                    self.assertLess(time.monotonic()-begin,2.)
+                    self.assertTrue(entered.is_set())
+                    self.assertEqual(decision.action_index,expected)
+                    self.assertEqual(decision.metadata['depthn_live']['cause'],'hard_deadline')
+                    actor.close_game()
+                    row=json.loads(telemetry.read_text().splitlines()[0])
+                    self.assertEqual(row['cause'],'hard_deadline')
+                finally:release.set()
 
     def test_search_backend_sends_the_mode_and_battle_tag_and_records_them(self):
         def answer(request):
