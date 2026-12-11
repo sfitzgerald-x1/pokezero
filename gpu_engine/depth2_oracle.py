@@ -47,6 +47,7 @@ import jax.numpy as j
 import numpy as np
 
 from . import champion_evaluator as evaluators, depth2_digest, v5_model
+from .device_public_teacher_batch import inputs_match
 
 STATUS_NONE, STATUS_TERMINAL, STATUS_EXPANDED, STATUS_ERROR, STATUS_HEAD = 0, 1, 2, 3, 4
 ERROR_INVALID, ERROR_WINNER, ERROR_ENCODER, ERROR_ACTOR = 1, 2, 3, 4
@@ -237,13 +238,18 @@ def child_codes(status, error, peer_error, peer_requested, peer_usable):
 
 
 def pre_code(request, root):
-    """D's per-world pre-refusal code (make_kernel's pre), from the oracle's own root views."""
+    """D's per-world pre-refusal code (make_kernel's pre), from the oracle's own root views; inputs compare with the
+    kernel's inputs_match (bitwise, except the law lanes under the S-A1b tolerance)."""
     expected = request.root_inputs;inputs = root['own_inputs']
     if root['own_error'] != 0:return 1
     if tuple(map(bool, root['own_legal'])) != tuple(map(bool, request.root_legal)):return 2
     if set(inputs) != set(expected):return 10
+    # The kernel's own check, law-lane tolerance included (pre-ladder item 18): the oracle encodes in fixed chunks, a
+    # program shape that can round the law lanes 1 ulp apart exactly as a paired batch does.
     for index, key in enumerate(k for k in INPUT_ORDER if k in expected):
-        if key in inputs and not np.array_equal(np.asarray(inputs[key]), np.asarray(expected[key])):return 3 + index
+        if key not in inputs:continue
+        value, want = np.asarray(inputs[key]), np.asarray(expected[key])
+        if value.shape != want.shape or not bool(inputs_match(key, value[None], want[None], np)[0]):return 3 + index
     if root['peer_error'] != 0:return 8
     if root['peer_requested'] and not root['peer_usable']:return 9
     return 0
