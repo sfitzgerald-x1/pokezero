@@ -54,6 +54,26 @@ class TargetTests(unittest.TestCase):
                     target.load('unused')
                 devices.assert_not_called()
 
+    def test_visible_device_files_reject_before_device_query(self):
+        with mock.patch.object(Path, 'glob', return_value=[Path('/dev/nvidia0')]), mock.patch.object(jax, 'devices') as devices:
+            with self.assertRaisesRegex(ValueError, 'invisibility'):
+                target.load('unused')
+            devices.assert_not_called()
+
+    def test_cpu_policy_is_rechecked_after_lowering_before_compile(self):
+        from jax._src import xla_bridge
+        fake_target = target.Target(None, jax.sharding.SingleDeviceSharding(jax.devices()[0]), 'target')
+        lowered = mock.Mock()
+        jitted = mock.Mock()
+        def lower(*args):
+            xla_bridge._backends['unexpected'] = mock.Mock(platform='gpu')
+            return lowered
+        jitted.lower.side_effect = lower
+        with tempfile.TemporaryDirectory() as root, mock.patch.dict(xla_bridge._backends, clear=False), mock.patch.object(jax, 'jit', return_value=jitted):
+            with self.assertRaisesRegex(ValueError, 'already initialized'):
+                target.compile(fake_target, lambda x:x, (np.zeros(3, dtype=np.float32),), root, source='revision', program='program')
+            lowered.compile.assert_not_called()
+
     def test_runtime_and_target_checksum_checked_before_deserialization(self):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)
