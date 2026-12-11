@@ -117,6 +117,13 @@ class Session:
         side = j.asarray([self.owner], j.int32)
         post = peer_law_inputs(self.adapter, self.factory.tail, self.owner)
         encoded = self.factory.functions.law_encode_step(self.adapter.state, own, side, post)
+        if np.asarray(encoded.pending_numeric_columns).size:
+            raise ValueError('incomplete reply prefix writers')
+        for name, coverage in (('numeric_features', 'numeric_written'), ('categorical_ids', 'categorical_written')):
+            values = np.asarray(getattr(encoded.observation, name))
+            written = np.asarray(getattr(encoded.observation, coverage))
+            if not written.any(axis=(0, 1)).all() or np.any(values[~written] != 0):
+                raise ValueError('unwritten reply prefix cells')
         appended = self.factory.append(encoded, self.adapter.state, side, post)
         obs = appended
         if not np.asarray(obs.admitted).all() or np.asarray(obs.error).any():

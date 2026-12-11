@@ -82,7 +82,8 @@ def train(args):
     torch.manual_seed(args.seed)
     torch.use_deterministic_algorithms(True)
     digest = hashlib.sha256(Path(args.manifest).read_bytes()).hexdigest()
-    sets, binding = data_io.load_manifest(args.manifest)
+    sets, binding = (data_io.load_store(args.store, manifest_sha256=digest) if getattr(args, 'store', None)
+                     else data_io.load_manifest(args.manifest))
     if binding.get('checkpoint_sha256') != args.checkpoint_sha256:
         raise ValueError('prepared views name a different base checkpoint')
     base, payload = model_io.load_base(args.checkpoint, expected_sha256=args.checkpoint_sha256,
@@ -184,6 +185,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     for name in ('manifest', 'checkpoint', 'checkpoint-sha256', 'out'):
         p.add_argument('--' + name, required=True)
+    p.add_argument('--store', help='CPU-materialized mmap store; required for accelerator training')
     p.add_argument('--device', default='cuda:0')
     p.add_argument('--epochs', type=int, default=8)
     p.add_argument('--batch-size', type=int, default=512)
@@ -197,7 +199,10 @@ def main():
     p.add_argument('--validate-every', type=int, default=300)
     p.add_argument('--checkpoint-every', type=int, default=100)
     p.add_argument('--resume', action='store_true')
-    train(p.parse_args())
+    args = p.parse_args()
+    if args.device.startswith('cuda') and not args.store:
+        p.error('accelerator fitting requires a CPU-materialized --store')
+    train(args)
 
 
 if __name__ == '__main__':

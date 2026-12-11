@@ -16,6 +16,14 @@ from .v5_reply_views import SCHEMA
 OBSERVATIONS = ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask', 'legal_action_mask', 'switch_targets')
 
 
+def file_digest(path):
+    digest = hashlib.sha256()
+    with Path(path).open('rb') as stream:
+        for block in iter(lambda: stream.read(8 * 1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def opponent_type(rating, *, foulplay=False):
     if foulplay:
         return 5
@@ -68,11 +76,11 @@ def save_shard(path, data, *, split, groups, binding):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open('xb') as f:
         np.savez(f, **data, group=np.asarray(groups, dtype='U'))
-    return dict(schema=SCHEMA, path=str(path.resolve()), sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+    return dict(schema=SCHEMA, path=str(path.resolve()), sha256=file_digest(path),
                 split=split, rows=len(groups), binding=binding)
 
 
-def load_manifest(path, *, splits=('train', 'validation')):
+def load_manifest(path, *, splits=('train', 'validation'), materialize=None):
     records = [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
     if not records or any(r.get('schema') != SCHEMA for r in records):
         raise ValueError('versioned v5 reply shard manifest required')
@@ -80,12 +88,15 @@ def load_manifest(path, *, splits=('train', 'validation')):
     if len(bindings) != 1:
         raise ValueError('view/calculator bindings differ across shards')
     buckets, seen = {}, {}
+    target = Path(materialize) if materialize is not None else None
+    if target is not None:
+        target.mkdir(parents=True, exist_ok=False)
     # Check separation across ALL manifest splits, even a held-out split that is
     # deliberately not materialized for training. Groups are namespaced by data
     # origin; FP callers must use seed cluster, never file name or run name.
     for record in records:
         shard = Path(record['path'])
-        if hashlib.sha256(shard.read_bytes()).hexdigest() != record['sha256']:
+        if file_digest(shard) != record['sha256']:
             raise ValueError('reply shard digest differs')
         with np.load(shard, allow_pickle=False) as z:
             groups = z['group']
@@ -96,14 +107,75 @@ def load_manifest(path, *, splits=('train', 'validation')):
                 if previous != record['split']:
                     raise ValueError('replay/seed group crosses split: ' + group)
             if record['split'] in splits:
-                buckets.setdefault(record['split'], []).append({k: z[k] for k in z.files})
+                buckets.setdefault(record['split'], []).append(record if target is not None else {k: z[k] for k in z.files})
     output = {}
     for split in splits:
         shards = buckets.get(split, [])
         if not shards:
             raise ValueError('empty requested split: ' + split)
-        keys = set(shards[0])
-        if any(set(shard) != keys for shard in shards):
-            raise ValueError('reply shard columns differ')
-        output[split] = {k: np.concatenate([shard[k] for shard in shards]) for k in keys}
-    return output, json.loads(next(iter(bindings)))
+        if target is None:
+            keys = set(shards[0])
+            if any(set(shard) != keys for shard in shards):
+                raise ValueError('reply shard columns differ')
+            output[split] = {k: np.concatenate([shard[k] for shard in shards]) for k in keys}
+        else:
+            directory = target / split; directory.mkdir()
+            total = sum(record['rows'] for record in shards)
+            with np.load(shards[0]['path'], allow_pickle=False) as first:
+                # Groups are already audited; variable-length strings need not
+                # occupy the learner store or truncate another shard's names.
+                keys = set(first.files) - {'group'}
+                arrays = {k: np.lib.format.open_memmap(directory / (k + '.npy'), mode='w+',
+                    dtype=first[k].dtype, shape=(total,) + first[k].shape[1:]) for k in keys}
+            offset = 0
+            for record in shards:
+                with np.load(record['path'], allow_pickle=False) as shard:
+                    if set(shard.files) - {'group'} != keys:
+                        raise ValueError('reply shard columns differ')
+                    for key in keys:
+                        value = shard[key]
+                        if value.dtype != arrays[key].dtype or value.shape[1:] != arrays[key].shape[1:]:
+                            raise ValueError('reply shard column layout differs')
+                        arrays[key][offset:offset+record['rows']] = value
+                offset += record['rows']
+            for value in arrays.values():
+                value.flush()
+            output[split] = arrays
+    binding = json.loads(next(iter(bindings)))
+    if target is not None:
+        record = dict(schema=SCHEMA, binding=binding,
+            manifest_sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest(), splits={})
+        for split, arrays in output.items():
+            record['splits'][split] = {key: dict(shape=list(value.shape), dtype=str(value.dtype),
+                bytes=(target / split / (key + '.npy')).stat().st_size,
+                mtime_ns=(target / split / (key + '.npy')).stat().st_mtime_ns,
+                sha256=file_digest(target / split / (key + '.npy'))) for key, value in arrays.items()}
+        (target / 'store.json').write_text(json.dumps(record, sort_keys=True, indent=2))
+    return output, binding
+
+
+def load_store(directory, *, manifest_sha256):
+    """Memory-map an already CPU-prepared store; never concatenate on a GPU job."""
+    directory = Path(directory)
+    record = json.loads((directory / 'store.json').read_text())
+    if record['schema'] != SCHEMA or record['manifest_sha256'] != manifest_sha256:
+        raise ValueError('prepared store manifest differs')
+    sets = {}
+    for split, columns in record['splits'].items():
+        sets[split] = {}
+        for key, layout in columns.items():
+            path = directory / split / (key + '.npy')
+            value = np.load(path, mmap_mode='r', allow_pickle=False)
+            if (list(value.shape) != layout['shape'] or str(value.dtype) != layout['dtype']
+                    or path.stat().st_size != layout['bytes'] or path.stat().st_mtime_ns != layout['mtime_ns']):
+                raise ValueError('prepared store layout differs')
+            sets[split][key] = value
+    return sets, record['binding']
+
+
+if __name__ == '__main__':
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('manifest'); parser.add_argument('out')
+    args = parser.parse_args()
+    load_manifest(args.manifest, materialize=args.out)

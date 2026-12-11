@@ -47,6 +47,22 @@ class DataTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'crosses split'):
                 data.load_manifest(path, splits=('train',))
 
+    def test_cpu_materialized_store_is_mapped_and_manifest_bound(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            array = dict(label=np.array([2]), numeric_features=np.zeros((1, 29, 132), np.float32))
+            records = [data.save_shard(directory / (split + '.npz'), array, split=split,
+                       groups=[split], binding={'a': 1}) for split in ('train', 'validation')]
+            manifest = directory / 'manifest'; manifest.write_text('\n'.join(json.dumps(r) for r in records))
+            data.load_manifest(manifest, materialize=directory / 'store')
+            sets, binding = data.load_store(directory / 'store', manifest_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest())
+            self.assertIsInstance(sets['train']['numeric_features'], np.memmap)
+            np.testing.assert_array_equal(sets['validation']['label'], array['label'])
+            self.assertEqual(binding, {'a': 1})
+            with self.assertRaisesRegex(ValueError, 'manifest differs'):
+                data.load_store(directory / 'store', manifest_sha256='f' * 64)
+
     def test_calibrated_switch_frequency_fixture(self):
         # Confidence .75 and top-1 frequency .75; switch share .25 exactly.
         probabilities = np.zeros((400, 9)); probabilities[:, 0] = .75; probabilities[:, 4] = .25
