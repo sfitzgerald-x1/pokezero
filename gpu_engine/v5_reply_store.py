@@ -19,7 +19,9 @@ def narrow(key, value):
     value = np.asarray(value)
     if key.startswith('v5_calc.') and value.dtype.kind == 'f':
         small = value.astype(np.float16)
-        if not np.array_equal(small.astype(value.dtype).view('u4'), value.astype(np.float32).view('u4')):
+        restored = small.astype(value.dtype)
+        if (not np.isfinite(value).all() or not np.array_equal(restored, value)
+                or not np.array_equal(np.signbit(restored), np.signbit(value))):
             raise ValueError('calculator input is not exactly representable: ' + key)
         return small
     if value.dtype.kind in 'iu' and value.size:
