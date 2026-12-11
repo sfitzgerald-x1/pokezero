@@ -2,8 +2,10 @@
 
 The receipt covers an immutable, read-only inventory. Accelerator consumers
 check its externally pinned digest and file identities, without rehashing the
-bulk arrays. This assumes the trusted local filesystem, not adversarial writers
-who can replace both a receipt and the caller's expected digest.
+bulk arrays. This assumes trusted, non-adversarial writers, a single monotonic
+filesystem metadata clock without backward steps, and the same canonical mount
+path on both hosts. It is not protection against privileged writers or a
+filesystem that assigns ctime from unsynchronized client clocks.
 """
 from __future__ import annotations
 
@@ -13,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import tempfile
 import time
 
 from .v5_reply_data import file_digest
@@ -25,7 +28,8 @@ def _stat(path):
     value = path.lstat()
     if not stat.S_ISREG(value.st_mode) or path.resolve() != path:
         raise ValueError('prepared store file must be regular and not symlinked')
-    return dict(bytes=value.st_size, inode=value.st_ino, device=value.st_dev,
+    # Do not bind the consumer to a host-local mount device number.
+    return dict(bytes=value.st_size, inode=value.st_ino,
                 mtime_ns=value.st_mtime_ns, ctime_ns=value.st_ctime_ns,
                 mode=stat.S_IMODE(value.st_mode))
 
@@ -35,6 +39,26 @@ def _readonly(path):
     if before['mode'] & 0o222:
         path.chmod(before['mode'] & ~0o222)
     return _stat(path)
+
+
+def _advance_stat_clock(directory, after_ns, *, timeout=3.):
+    """Cross the filesystem's ctime tick before hashing the sealed inventory.
+
+    A write/chmod/restore in the same coarse timestamp tick can otherwise keep
+    every stat field unchanged. The probe uses the store's filesystem clock,
+    not the consumer host's wall clock. Trusted, monotonic filesystem metadata
+    is still required; this is not protection against privileged writers.
+    """
+    deadline = time.monotonic() + timeout
+    with tempfile.NamedTemporaryFile(prefix='.verification-clock-', dir=directory) as probe:
+        while True:
+            os.utime(probe.name, None)
+            clock_ns = Path(probe.name).stat().st_ctime_ns
+            if clock_ns > after_ns:
+                return clock_ns
+            if time.monotonic() >= deadline:
+                raise ValueError('prepared store filesystem clock did not advance')
+            time.sleep(.01)
 
 
 def _inventory(record):
@@ -57,7 +81,7 @@ def _inventory(record):
 
 
 def verify(directory, *, manifest_sha256, output):
-    """Hash every column/blob on CPU, seal it read-only, publish once."""
+    """Seal read-only, cross the metadata tick, hash every file, publish once."""
     started = time.monotonic()
     directory = Path(directory).resolve(strict=True)
     output = Path(output)
@@ -76,10 +100,16 @@ def verify(directory, *, manifest_sha256, output):
         before = _readonly(path)
         if before['bytes'] != layout['bytes'] or before['mtime_ns'] != layout['mtime_ns']:
             raise ValueError('prepared store layout changed before verification')
-        digest = file_digest(path)
-        if digest != layout['sha256'] or _stat(path) != before:
+        files[relative] = dict(before, sha256=layout['sha256'])
+    # Cross the seal tick BEFORE reading any bulk bytes. This also makes a
+    # same-tick change after an early hash visible at the final stat check.
+    clock_ns = _advance_stat_clock(directory, max(
+        declaration_stat['ctime_ns'], *(info['ctime_ns'] for info in files.values())))
+    for relative, info in files.items():
+        before = {k: v for k, v in info.items() if k != 'sha256'}
+        path = directory / relative
+        if file_digest(path) != info['sha256'] or _stat(path) != before:
             raise ValueError('prepared store bytes changed during verification')
-        files[relative] = dict(before, sha256=digest)
     if _stat(declaration) != declaration_stat or declaration.read_bytes() != declaration_bytes:
         raise ValueError('prepared store declaration changed during verification')
     # A change in an early column while a later one was hashed also refuses.
@@ -89,6 +119,7 @@ def verify(directory, *, manifest_sha256, output):
     receipt = dict(schema=VERIFICATION_SCHEMA, directory=str(directory),
                    manifest_sha256=manifest_sha256, store_sha256=hashlib.sha256(declaration_bytes).hexdigest(),
                    declaration=declaration_stat, files=files, full_byte_verification=True,
+                   seal_clock_ns=clock_ns,
                    seconds=time.monotonic()-started)
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_name(output.name + '.tmp')
@@ -111,6 +142,9 @@ def check(directory, *, manifest_sha256, verification, expected_sha256):
     if (receipt.get('schema') != VERIFICATION_SCHEMA or receipt.get('full_byte_verification') is not True
             or receipt.get('directory') != str(directory) or receipt.get('manifest_sha256') != manifest_sha256):
         raise ValueError('prepared store verification binding differs')
+    if receipt.get('seal_clock_ns', -1) <= max(
+            receipt['declaration']['ctime_ns'], *(info['ctime_ns'] for info in receipt['files'].values())):
+        raise ValueError('prepared store verification timestamp barrier absent')
     declaration = directory / 'store.json'
     raw = declaration.read_bytes()
     if hashlib.sha256(raw).hexdigest() != receipt['store_sha256'] or _stat(declaration) != receipt['declaration']:

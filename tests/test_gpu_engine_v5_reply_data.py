@@ -406,6 +406,10 @@ class StoreVerificationTests(unittest.TestCase):
             result = proof.verify(store, manifest_sha256=manifest_sha, output=receipt)
             self.assertIn('train/blobs/v5_calc.fixture.npy', result['files'])
             self.assertTrue(result['full_byte_verification'])
+            self.assertGreater(result['seal_clock_ns'], max(
+                result['declaration']['ctime_ns'], *(x['ctime_ns'] for x in result['files'].values())))
+            self.assertNotIn('device', result['declaration'])
+            self.assertFalse(list(store.glob('.verification-clock-*')))
             for path in store.rglob('*.npy'):
                 self.assertFalse(path.stat().st_mode & 0o222)
             kwargs = dict(manifest_sha256=manifest_sha, verification=receipt, expected_sha256=data.file_digest(receipt))
@@ -419,6 +423,31 @@ class StoreVerificationTests(unittest.TestCase):
             other = proof.verify(store, manifest_sha256=manifest_sha, output=second)
             self.assertEqual(other['store_sha256'], result['store_sha256'])
             proof.check(store, **kwargs)  # a recheck did not mutate file identities
+
+    def test_clock_barrier_precedes_the_first_bulk_hash(self):
+        from gpu_engine import v5_reply_store_verify as proof
+        with tempfile.TemporaryDirectory() as tmp:
+            store, manifest_sha, _ = self.fixture(tmp); events = []
+            advance, digest = proof._advance_stat_clock, proof.file_digest
+            def barrier(*args, **kwargs):
+                events.append('barrier')
+                return advance(*args, **kwargs)
+            def hashed(path):
+                self.assertTrue(events)
+                self.assertEqual(events[0], 'barrier')
+                events.append('hash')
+                return digest(path)
+            with patch.object(proof, '_advance_stat_clock', side_effect=barrier), \
+                    patch.object(proof, 'file_digest', side_effect=hashed):
+                proof.verify(store, manifest_sha256=manifest_sha, output=Path(tmp) / 'verified.json')
+            self.assertGreater(len(events), 1)
+
+    def test_filesystem_clock_must_advance_before_receipt_release(self):
+        from gpu_engine import v5_reply_store_verify as proof
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ValueError, 'clock did not advance'):
+                proof._advance_stat_clock(Path(tmp), 2**63 - 1, timeout=0.)
+            self.assertFalse(list(Path(tmp).iterdir()))
 
     def test_changed_blob_with_restored_size_mtime_and_permissions_is_refused(self):
         import os
