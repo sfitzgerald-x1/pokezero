@@ -35,6 +35,68 @@ class WarmOnlyTests(unittest.TestCase):
                 warm_only._install(compiler, version)
             self.assertIs(compiler.backend_compile_and_load, entry)
 
+    def test_same_name_calling_convention_drift_is_rejected(self):
+        def optional(backend, module, executable_devices, options, host_callbacks=None):
+            pass
+        def keyword_only(backend, module, executable_devices, options, *, host_callbacks):
+            pass
+        def positional_only(backend, module, executable_devices, options, host_callbacks, /):
+            pass
+        for entry in (optional, keyword_only, positional_only):
+            with self.subTest(entry=entry.__name__):
+                compiler = SimpleNamespace(backend_compile_and_load=entry)
+                with self.assertRaises(RuntimeError):
+                    warm_only._install(compiler, '0.12.0')
+                self.assertIs(compiler.backend_compile_and_load, entry)
+
+    def test_refusal_wrapper_accepts_any_call_shape(self):
+        compiler = SimpleNamespace(backend_compile_and_load=compile_entry)
+        warm_only._install(compiler, '0.12.0')
+        for args, kwargs in [((), {}), ((None,) * 4, {}), ((), {'unexpected': None})]:
+            with mock.patch.object(warm_only, 'refuse', side_effect=SystemExit(78)):
+                with self.assertRaises(SystemExit) as exit:
+                    compiler.backend_compile_and_load(*args, **kwargs)
+                self.assertEqual(exit.exception.code, 78)
+
+    def test_signature_drift_and_missing_private_module_exit_process(self):
+        scripts = [
+            '''from jax._src import compiler
+from gpu_engine.warm_only import install
+def changed(backend, module, executable_devices, options, host_callbacks=None):
+    pass
+compiler.backend_compile_and_load = changed
+install()
+''',
+            '''import builtins
+import jax
+from gpu_engine.warm_only import install
+original = builtins.__import__
+def missing(name, globals=None, locals=None, fromlist=(), level=0):
+    if name == 'jax._src' and 'compiler' in fromlist:
+        raise ImportError('private compiler removed')
+    return original(name, globals, locals, fromlist, level)
+builtins.__import__ = missing
+install()
+''',
+            '''import builtins
+import jax
+from gpu_engine.warm_only import install
+jax.__version__ = 'unknown'
+original = builtins.__import__
+def forbidden(name, globals=None, locals=None, fromlist=(), level=0):
+    if name == 'jax._src' and 'compiler' in fromlist:
+        raise AssertionError('version check did not precede private import')
+    return original(name, globals, locals, fromlist, level)
+builtins.__import__ = forbidden
+install()
+''',
+        ]
+        for code in scripts:
+            with self.subTest(code=code):
+                result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 78, result.stderr)
+                self.assertEqual(result.stderr, '')
+
     def test_miss_exits_even_inside_exception_handler(self):
         code = '''from gpu_engine.warm_only import refuse
 try:
