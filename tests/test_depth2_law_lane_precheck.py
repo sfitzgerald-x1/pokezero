@@ -106,6 +106,39 @@ class LawLanePrecheckTests(unittest.TestCase):
         expected = rows();value = expected.copy();value[0, ..., 25, 1] = np.nan
         self.assertFalse(self.match('numeric_features', value, expected)[0])
 
+    def test_the_oracle_pre_code_applies_the_same_tolerance(self):
+        # depth2_oracle.pre_code reproduces the kernel's pre code (d3_depth2_gate compares the two exactly); the oracle
+        # encodes in fixed chunks, another program shape, so its law lanes can be 1 ulp off in the same way.
+        from types import SimpleNamespace
+        from gpu_engine import depth2_oracle as oracle
+        self.assertIs(oracle.inputs_match, teacher.inputs_match)
+        base = rows(1)[0]
+        cats = np.random.default_rng(7).integers(0, 50, (1, 1, 29, 41)).astype(np.int32)
+        request = SimpleNamespace(root_inputs=dict(numeric_features=base, categorical_ids=cats), root_legal=(1, 0, 1))
+
+        def code(numeric, categorical=cats):
+            root = dict(own_error=0, own_legal=(True, False, True), own_inputs=dict(numeric_features=numeric, categorical_ids=categorical),
+                        peer_error=0, peer_requested=False, peer_usable=True)
+            return oracle.pre_code(request, root)
+        self.assertEqual(code(base.copy()), 0)
+        value = base.copy()
+        for token, column, want, own in FIXTURE_CELLS:   # the measured 1-ulp law cells, on both sides
+            base_cell = np.float32(want);value[..., token, column] = np.float32(own)
+            request.root_inputs['numeric_features'][..., token, column] = base_cell
+        self.assertFalse(np.array_equal(value, request.root_inputs['numeric_features']))
+        self.assertEqual(code(value), 0)
+        far = value.copy();far[..., 25, 2] += np.float32(1e-4)
+        self.assertEqual(code(far), 3)
+        outside = request.root_inputs['numeric_features'].copy();outside[..., 7, 120] = ulp_step(outside[0, 0, 7, 120])
+        self.assertEqual(code(outside), 3)
+        support = request.root_inputs['numeric_features'].copy();support[..., 26, 7] = 0 if support[0, 0, 26, 7] else np.float32(5e-7)
+        self.assertEqual(code(support), 3)
+        nan = request.root_inputs['numeric_features'].copy();nan[..., 25, 1] = np.nan
+        self.assertEqual(code(nan), 3)
+        other = cats.copy();other[..., 25, 3] += 1
+        self.assertEqual(code(request.root_inputs['numeric_features'].copy(), other), 4)
+        self.assertEqual(code(request.root_inputs['numeric_features'][..., :64]), 3)   # a shape change never matches
+
     def test_both_pre_checks_use_the_tolerant_check(self):
         # device_depth2_pricer's turn 1 and the teacher/D3 batch kernel share one helper
         self.assertIs(depth2.inputs_match, teacher.inputs_match)
