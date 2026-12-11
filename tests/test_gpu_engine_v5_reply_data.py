@@ -381,6 +381,93 @@ class DataTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(logits.grad).all())
 
 
+class StoreVerificationTests(unittest.TestCase):
+    def fixture(self, root):
+        root = Path(root).resolve(); store = root / 'store'; manifest = root / 'manifest'
+        array = dict(label=np.array([1]), numeric_features=np.zeros((1, 29, 132), np.float32))
+        records = [data.save_shard(root / (split + '.npz'), array, split=split,
+            groups=[split], binding={}) for split in ('train', 'validation')]
+        manifest.write_text('\n'.join(json.dumps(record) for record in records))
+        data.load_manifest(manifest, materialize=store)
+        # A small authored calculator blob exercises the second inventory too.
+        blob = store / 'train/blobs/v5_calc.fixture.npy'
+        np.save(blob, np.arange(4, dtype=np.float32))
+        declaration = json.loads((store / 'store.json').read_text())
+        declaration['blobs']['train']['v5_calc.fixture'] = dict(shape=[4], dtype='float32',
+            bytes=blob.stat().st_size, mtime_ns=blob.stat().st_mtime_ns, sha256=data.file_digest(blob))
+        (store / 'store.json').write_text(json.dumps(declaration, sort_keys=True))
+        return store, data.file_digest(manifest), blob
+
+    def test_cpu_verification_covers_all_files_and_fast_handoff_never_rehashes_arrays(self):
+        from gpu_engine import v5_reply_store_verify as proof
+        with tempfile.TemporaryDirectory() as tmp:
+            store, manifest_sha, blob = self.fixture(tmp)
+            receipt = Path(tmp) / 'verified.json'
+            result = proof.verify(store, manifest_sha256=manifest_sha, output=receipt)
+            self.assertIn('train/blobs/v5_calc.fixture.npy', result['files'])
+            self.assertTrue(result['full_byte_verification'])
+            for path in store.rglob('*.npy'):
+                self.assertFalse(path.stat().st_mode & 0o222)
+            kwargs = dict(manifest_sha256=manifest_sha, verification=receipt, expected_sha256=data.file_digest(receipt))
+            with patch.object(proof, 'file_digest', side_effect=AssertionError('bulk read on consumer')):
+                self.assertEqual(proof.check(store, **kwargs), data.file_digest(store / 'store.json'))
+            with self.assertRaisesRegex(ValueError, 'digest differs'):
+                proof.check(store, **dict(kwargs, expected_sha256='0'*64))
+            with self.assertRaisesRegex(ValueError, 'already exists'):
+                proof.verify(store, manifest_sha256=manifest_sha, output=receipt)
+            second = Path(tmp) / 'verified2.json'
+            other = proof.verify(store, manifest_sha256=manifest_sha, output=second)
+            self.assertEqual(other['store_sha256'], result['store_sha256'])
+            proof.check(store, **kwargs)  # a recheck did not mutate file identities
+
+    def test_changed_blob_with_restored_size_mtime_and_permissions_is_refused(self):
+        import os
+        from gpu_engine import v5_reply_store_verify as proof
+        with tempfile.TemporaryDirectory() as tmp:
+            store, manifest_sha, blob = self.fixture(tmp); receipt = Path(tmp) / 'verified.json'
+            proof.verify(store, manifest_sha256=manifest_sha, output=receipt)
+            before = blob.stat(); blob.chmod(0o644)
+            with blob.open('r+b') as stream:
+                stream.seek(-1, 2); last = stream.read(1); stream.seek(-1, 2); stream.write(bytes([last[0] ^ 1]))
+            os.utime(blob, ns=(before.st_atime_ns, before.st_mtime_ns)); blob.chmod(0o444)
+            with self.assertRaisesRegex(ValueError, 'file changed'):
+                proof.check(store, manifest_sha256=manifest_sha, verification=receipt, expected_sha256=data.file_digest(receipt))
+            with self.assertRaisesRegex(ValueError, 'bytes changed'):
+                proof.verify(store, manifest_sha256=manifest_sha, output=Path(tmp) / 'refused.json')
+            self.assertFalse((Path(tmp) / 'refused.json').exists())
+
+    def test_changed_declaration_symlink_and_manifest_refuse(self):
+        from gpu_engine import v5_reply_store_verify as proof
+        with tempfile.TemporaryDirectory() as tmp:
+            store, manifest_sha, blob = self.fixture(tmp); receipt = Path(tmp) / 'verified.json'
+            with self.assertRaisesRegex(ValueError, 'manifest differs'):
+                proof.verify(store, manifest_sha256='0'*64, output=receipt)
+            proof.verify(store, manifest_sha256=manifest_sha, output=receipt)
+            kwargs = dict(manifest_sha256=manifest_sha, verification=receipt, expected_sha256=data.file_digest(receipt))
+            original = blob.with_suffix('.original'); blob.rename(original); blob.symlink_to(original)
+            with self.assertRaisesRegex(ValueError, 'regular and not symlinked'):
+                proof.check(store, **kwargs)
+            blob.unlink(); original.rename(blob)
+            declaration = store / 'store.json'; declaration.chmod(0o644)
+            declaration.write_text(declaration.read_text() + ' ')
+            with self.assertRaisesRegex(ValueError, 'declaration changed'):
+                proof.check(store, **kwargs)
+
+    def test_change_to_already_hashed_column_is_caught_at_end(self):
+        from gpu_engine import v5_reply_store_verify as proof
+        with tempfile.TemporaryDirectory() as tmp:
+            store, manifest_sha, blob = self.fixture(tmp); receipt = Path(tmp) / 'verified.json'
+            first = store / 'train/label.npy'; original = proof.file_digest
+            def tampering_digest(path):
+                result = original(path)
+                if Path(path).parent.name == 'validation':
+                    first.chmod(0o644)  # after its own byte hash, before the final inventory check
+                return result
+            with patch.object(proof, 'file_digest', side_effect=tampering_digest), self.assertRaisesRegex(ValueError, 'inventory changed'):
+                proof.verify(store, manifest_sha256=manifest_sha, output=receipt)
+            self.assertFalse(receipt.exists())
+
+
 class PackedStoreTests(unittest.TestCase):
     def test_sparse_calculator_store_reconstructs_exact_inputs(self):
         from gpu_engine import v5_reply_store as store

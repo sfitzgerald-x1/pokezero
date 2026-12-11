@@ -233,6 +233,42 @@ class ReplyTests(unittest.TestCase):
                 torch.testing.assert_close(uninterrupted['model'][key], resumed['model'][key], rtol=0, atol=0)
             torch.testing.assert_close(uninterrupted['rng'], resumed['rng'], rtol=0, atol=0)
 
+    def test_training_requires_cpu_store_proof_and_resume_binds_declaration(self):
+        import copy
+        from unittest.mock import patch
+        from gpu_engine import v5_reply_train as training, v5_reply_data as data
+        from gpu_engine.v5_reply_store_verify import verify
+        arrays = {k: value[:, 0].numpy() for k, value in self.inputs.items() if k != 'history_mask'}
+        arrays.update(label=np.arange(4), opponent_type=np.arange(4), forced=np.zeros(4, bool),
+                      locked=np.zeros(4, bool), censor=np.zeros(4, int), legal_action_mask=np.ones((4, 9), bool))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); store = root / 'store'; manifest = root / 'manifest'
+            records = [data.save_shard(root / (split + '.npz'), arrays, split=split,
+                groups=[split]*4, binding=dict(checkpoint_sha256='c'*64)) for split in ('train', 'validation')]
+            manifest.write_text('\n'.join(json.dumps(record) for record in records))
+            data.load_manifest(manifest, materialize=store)
+            args = dict(cpu_threads=1, seed=0, manifest=str(manifest), store=str(store), checkpoint='fixture',
+                checkpoint_sha256='c'*64, layers=None, expert_width=None, device='cpu', lr=1e-3, type_lr=1e-3,
+                batch_size=2, epochs=1, type_dropout=.5, validate_every=2, checkpoint_every=1, resume=False,
+                domain='human', defer_export=True, out=str(root / 'fit'))
+            with self.assertRaisesRegex(ValueError, 'CPU store verification'):
+                training.train(SimpleNamespace(**args))
+            verified = root / 'verified.json'
+            proof = verify(store, manifest_sha256=data.file_digest(manifest), output=verified)
+            args.update(store_verification=str(verified), store_verification_sha256=data.file_digest(verified))
+            with patch.object(training.model_io, 'load_base', side_effect=lambda *a, **kw: (copy.deepcopy(self.base), self.payload)):
+                training.train(SimpleNamespace(**args))
+                saved = self.torch.load(root / 'fit/resume.pt', weights_only=False)
+                self.assertEqual(saved['signature']['store_sha256'], proof['store_sha256'])
+                declaration = store / 'store.json'; declaration.chmod(0o644)
+                record = json.loads(declaration.read_text()); record['fixture_revision'] = 2
+                declaration.write_text(json.dumps(record, sort_keys=True))
+                verified2 = root / 'verified2.json'
+                verify(store, manifest_sha256=data.file_digest(manifest), output=verified2)
+                args.update(resume=True, store_verification=str(verified2), store_verification_sha256=data.file_digest(verified2))
+                with self.assertRaisesRegex(ValueError, 'resume recipe/data differs'):
+                    training.train(SimpleNamespace(**args))
+
     def test_bench_permutation_matches_independent_legacy_inputs_and_labels(self):
         from gpu_engine.v5_reply_augmentation import permute_bench, CALC_TOKEN_ORDER
         from gpu_engine.human_reply_train import shuffle_bench

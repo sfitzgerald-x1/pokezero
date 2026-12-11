@@ -132,8 +132,21 @@ def train(args):
     torch.manual_seed(args.seed)
     torch.use_deterministic_algorithms(True)
     digest = hashlib.sha256(Path(args.manifest).read_bytes()).hexdigest()
-    sets, binding = (data_io.load_store(args.store, manifest_sha256=digest) if getattr(args, 'store', None)
-                     else data_io.load_manifest(args.manifest))
+    store_sha256 = None
+    if getattr(args, 'store', None):
+        from .v5_reply_store_verify import check as check_store
+        verification = getattr(args, 'store_verification', None)
+        verification_sha = getattr(args, 'store_verification_sha256', None)
+        if not verification or not verification_sha:
+            raise ValueError('CPU store verification receipt and expected digest required')
+        store_sha256 = check_store(args.store, manifest_sha256=digest,
+            verification=verification, expected_sha256=verification_sha)
+        sets, binding = data_io.load_store(args.store, manifest_sha256=digest)
+        if check_store(args.store, manifest_sha256=digest,
+                verification=verification, expected_sha256=verification_sha) != store_sha256:
+            raise ValueError('prepared store changed during loading')
+    else:
+        sets, binding = data_io.load_manifest(args.manifest)
     if binding.get('checkpoint_sha256') != args.checkpoint_sha256:
         raise ValueError('prepared views name a different base checkpoint')
     if binding.get('fit_only') and binding.get('fitting_population') != data_io.FITTING_POPULATION:
@@ -157,7 +170,8 @@ def train(args):
         raise ValueError('empty admitted training data')
     per_epoch = math.ceil(len(eligible) / args.batch_size)
     total_steps = per_epoch * args.epochs
-    signature = dict(manifest_sha256=digest, binding=binding, checkpoint_sha256=args.checkpoint_sha256,
+    signature = dict(manifest_sha256=digest, store_sha256=store_sha256,
+                     binding=binding, checkpoint_sha256=args.checkpoint_sha256,
                      seed=args.seed, epochs=args.epochs, batch_size=args.batch_size, lr=args.lr,
                      type_lr=args.type_lr, type_dropout=args.type_dropout, width=base.config.width, layers=base.config.layers,
                      expert_width=base.config.expert_width, domain=domain, validate_every=args.validate_every,
@@ -305,6 +319,8 @@ def main():
     for name in ('manifest', 'checkpoint', 'checkpoint-sha256', 'out'):
         p.add_argument('--' + name, required=True)
     p.add_argument('--store', help='CPU-materialized mmap store; required for accelerator training')
+    p.add_argument('--store-verification', help='fresh CPU byte-verification receipt for the store')
+    p.add_argument('--store-verification-sha256', help='caller-selected digest of that receipt')
     p.add_argument('--device', default='cuda:0')
     p.add_argument('--domain', choices=('human', 'foulplay', 'unified'), default='unified')
     p.add_argument('--epochs', type=int, default=8)
