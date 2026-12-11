@@ -119,12 +119,62 @@ class SummaryTests(unittest.TestCase):
         np.testing.assert_array_equal(x[(4, 0)], np.zeros(6))
 
     def test_each_public_turn_start_lock_resets_repetition(self):
-        for lock in ('|-start|p1a: C|Encore', '|-mustrecharge|p1a: C', '|-item|p1a: C|Choice Band'):
-            lines, dex = self.public_fixture(); at = lines.index('|turn|3'); lines.insert(at, lock)
+        # Choice Band locks only after a move made while holding it, so it is revealed a turn earlier.
+        for lock, before in (('|-start|p1a: C|Encore', '|turn|3'), ('|-mustrecharge|p1a: C', '|turn|3'),
+                             ('|-item|p1a: C|Choice Band|[from] move: Trick', '|turn|2')):
+            lines, dex = self.public_fixture(); at = lines.index(before); lines.insert(at, lock)
             x = summary.public_features(lines, dex)
             self.assertEqual(x[(4, 0)][4], 0, lock)
             self.assertEqual(x[(4, 0)][5], 0, lock)
             self.assertEqual(x[(4, 0)][1], 1/64, lock)
+
+    def test_item_acquired_after_moving_does_not_lock_yet(self):
+        lines, dex = self.public_fixture(); base = summary.public_features(lines, dex)
+        lines.insert(lines.index('|turn|3'), '|-item|p1a: C|Choice Band|[from] move: Trick')
+        x = summary.public_features(lines, dex)
+        np.testing.assert_array_equal(x[(4, 0)], base[(4, 0)])
+
+    def test_traced_trapping_ability_belongs_to_source_and_tracer_temporarily(self):
+        lines, dex = self.public_fixture()
+        lines.insert(lines.index('|turn|2'), '|-ability|p1a: C|Arena Trap|Trace|[from] ability: Trace|[of] p2a: B')
+        x = summary.public_features(lines, dex)
+        self.assertEqual(x[(3, 0)][1], 0)       # B's own revealed Arena Trap traps C
+        lines, dex = self.public_fixture()
+        lines.insert(lines.index('|turn|2'), '|-ability|p2a: B|Arena Trap|Trace|[from] ability: Trace|[of] p1a: C')
+        lines.insert(lines.index('|turn|3'), '|switch|p2a: B|B|100/100')
+        x = summary.public_features(lines, dex)
+        self.assertEqual(x[(3, 0)][1], 0)       # the tracer traps while it stays in
+        self.assertEqual(x[(4, 0)][1], 1/64)    # the traced copy ends when it re-enters
+
+    def test_pursuit_intercept_is_the_seats_move(self):
+        lines, dex = self.public_fixture()
+        at = lines.index('|turn|3') + 1
+        lines[at] = '|move|p1a: C|Pursuit|p2a: B|[from] Pursuit'
+        x = summary.public_features(lines, dex)
+        self.assertEqual(x[(4, 0)][1], 2/64)
+        self.assertEqual(x[(4, 0)][4], 0)
+        self.assertEqual(x[(4, 0)][5], 1/64)
+
+    def test_drag_consumes_the_choice_and_forced_replacement_is_not_voluntary(self):
+        lines, dex = self.public_fixture()
+        at = lines.index('|turn|3') + 1
+        lines[at:at+1] = ['|drag|p1a: A|A|100/100', '|-damage|p1a: A|0 fnt|[from] Spikes', '|faint|p1a: A',
+                          '|switch|p1a: C|C|100/100']
+        x = summary.public_features(lines, dex)
+        self.assertEqual(x[(4, 0)][1], 1/64)
+        self.assertEqual(x[(4, 0)][0], 0)
+
+    def test_forme_change_updates_public_typing(self):
+        lines, dex = self.public_fixture()
+        lines.insert(lines.index('|turn|2'), '|-formechange|p2a: B|Castform-Sunny|[msg]|[from] ability: Forecast')
+        x = summary.public_features(lines, dex)
+        self.assertEqual(x[(3, 0)][3], 0)
+
+    def test_non_increasing_turn_marker_is_rejected(self):
+        lines, dex = self.public_fixture()
+        for bad in ('|turn|5', '|turn|2'):
+            with self.assertRaises(ValueError):
+                summary.public_features(lines + [bad], dex)
 
     def test_validation_boundary_resume_has_no_skipped_phase(self):
         for paused in (3, 8):

@@ -98,9 +98,12 @@ def public_features(lines, dex):
     public action of each side only when the NEXT turn begins. The opportunity
     is deliberately conservative: alive active, publicly known alive bench, and
     no publicly shown trap/lock/recharge at that earlier turn's start.
+    Turn markers must strictly increase; anything else is rejected, because a
+    repeated marker would overwrite an earlier snapshot with later evidence.
     """
     import re
     ident = lambda x: re.sub(r'[^a-z0-9]', '', str(x).lower())
+    trappers = ('shadowtag', 'arenatrap', 'magnetpull')
     teams = [{}, {}]; active = [None, None]
     counts = np.zeros((2, 3), np.int64); successes = counts.copy()
     last = [None, None]; pending = [None, None]; output = {}
@@ -128,43 +131,68 @@ def public_features(lines, dex):
         else:
             last[seat] = None
 
+    def owner(text):
+        """(seat, nick) of a 'p1a: Nick' reference, or None."""
+        m = re.match(r'(p[12])[a-z]?: (.+)', text.strip())
+        return (int(m.group(1)[1]) - 1, m.group(2).strip()) if m else None
+
+    def types_of(details):
+        info = dex.species_info(ident(details.split(',')[0]))
+        return tuple(info.types) if info else ()
+
     output[(0, 0)] = values(0); output[(0, 1)] = values(1)
     for line in lines:
-        p = str(line).split('|')
+        line = str(line); p = line.split('|')
         if len(p) < 2:
             continue
         kind = p[1]
         if kind == 'turn':
+            new_turn = int(p[2])
+            if new_turn <= turn:
+                raise ValueError(f'non-increasing turn marker {new_turn} after {turn}')
             for s in (0, 1):
                 finish(s)
-            turn = int(p[2])
+            turn = new_turn
             for s in (0, 1):
                 output[(turn, s)] = values(s)
                 mon = teams[s].get(active[s]); foe = teams[1-s].get(active[1-s])
                 alive_bench = any(n != active[s] and m['alive'] for n, m in teams[s].items())
-                trapped = bool(mon and mon['trap']) or bool(foe and foe['ability'] in ('shadowtag', 'arenatrap', 'magnetpull'))
+                trapped = bool(mon and mon['trap']) or bool(foe and (foe['ability'] in trappers or foe['temp_ability'] in trappers))
                 locked = bool(mon and (mon['lock'] or mon['recharge'] or (mon['item'] == 'choiceband' and mon['moved'])))
                 opportunity = bool(mon and mon['alive'] and alive_bench and not trapped and not locked)
                 threat = bool(mon and foe and mon['types'] and foe['types'] and any(dex.effectiveness(t, mon['types']) > 1 for t in foe['types']))
                 pending[s] = dict(active=active[s], opportunity=opportunity, threat=threat, action=None, move=None, locked_action=False, locked_start=locked)
             continue
-        if len(p) < 3 or not p[2].startswith(('p1', 'p2')) or ':' not in p[2]:
+        if len(p) < 3:
             continue
-        s = int(p[2][1])-1; nick = p[2].split(':', 1)[1].strip(); event = pending[s]
+        who = owner(p[2])
+        if who is None:
+            continue
+        s, nick = who; event = pending[s]
         mon = teams[s].get(nick)
         if kind in ('switch', 'drag', 'replace') and len(p) > 3:
-            if kind == 'switch' and event and event['action'] is None:
-                event['action'] = 'switch'
-            species = ident(p[3].split(',')[0]); info = dex.species_info(species)
+            if event and event['action'] is None:
+                # A drag before the seat acted consumes its choice: what follows is forced.
+                event['action'] = 'switch' if kind == 'switch' else 'dragged'
             old = mon or {}
-            mon = dict(alive=len(p) <= 4 or 'fnt' not in p[4], types=info.types if info else (),
-                       item=old.get('item', ''), ability=old.get('ability', ''), trap=False, lock=False, recharge=False, moved=False)
+            mon = dict(alive=len(p) <= 4 or 'fnt' not in p[4], types=types_of(p[3]),
+                       item=old.get('item', ''), ability=old.get('ability', ''), temp_ability='',
+                       trap=False, lock=False, recharge=False, moved=False)
             teams[s][nick] = mon; active[s] = nick
             continue
         if mon is None:
             continue
+        # Abilities revealed through another effect belong to the [of] Pokemon when given.
+        if kind != '-ability' and '[from] ability:' in line:
+            revealed = re.search(r'\[from\] ability: ([^|]+)', line).group(1)
+            of = re.search(r'\[of\] ([^|]+)', line)
+            target = owner(of.group(1)) if of else (s, nick)
+            holder = teams[target[0]].get(target[1]) if target else None
+            if holder is not None and not holder['ability']:
+                holder['ability'] = ident(revealed)
         if kind == 'move' and len(p) > 3:
-            if event and event['action'] is None and ('[from]' not in line or '[from]lockedmove' in line):
+            genuine = '[from]' not in line or '[from]lockedmove' in line or re.search(r'\[from\]\s*pursuit', line, re.I)
+            if event and event['action'] is None and genuine:
                 event.update(action='move', move=ident(p[3]), locked_action='[from]lockedmove' in line)
             mon['moved'] = True; mon['recharge'] = False
         elif kind == 'cant':
@@ -173,18 +201,31 @@ def public_features(lines, dex):
             mon['recharge'] = False
         elif kind == 'faint':
             mon['alive'] = False
-            if event and event['active'] == nick and event['action'] is None:
+            if event and event['action'] is None:
                 event['action'] = 'faint'
         elif kind in ('-damage', '-heal', '-sethp') and len(p) > 3:
             mon['alive'] = 'fnt' not in p[3] and p[3].split()[0] not in ('0', '0/100')
         elif kind == '-ability' and len(p) > 3 and '[silent]' not in line:
-            mon['ability'] = ident(p[3])
+            value = ident(p[3])
+            if '[from] ability: Trace' in line:
+                mon['temp_ability'] = value
+                of = re.search(r'\[of\] ([^|]+)', line)
+                target = owner(of.group(1)) if of else None
+                holder = teams[target[0]].get(target[1]) if target else None
+                if holder is not None:
+                    holder['ability'] = value
+            elif '[from] move:' in line:
+                mon['temp_ability'] = value
+            else:
+                mon['ability'] = value
         elif kind == '-item' and len(p) > 3:
-            mon['item'] = ident(p[3])
+            mon['item'] = ident(p[3]); mon['moved'] = False  # a newly acquired item has not locked anything yet
         elif kind == '-enditem':
             mon['item'] = ''
         elif kind == '-mustrecharge':
             mon['recharge'] = True
+        elif kind in ('-formechange', 'detailschange') and len(p) > 3:
+            mon['types'] = types_of(p[3]) or mon['types']
         elif kind in ('-start', '-end', '-activate') and len(p) > 3:
             what = ident(p[3]).removeprefix('move')
             on = kind != '-end'
@@ -195,10 +236,9 @@ def public_features(lines, dex):
             elif what == 'typechange' and len(p) > 4 and on:
                 mon['types'] = tuple(p[4].split('/'))
         elif kind == '-transform' and len(p) > 3:
-            target = p[3].split(':', 1)
-            if len(target) == 2 and target[0].startswith(('p1', 'p2')):
-                other = teams[int(target[0][1])-1].get(target[1].strip())
-                mon['types'] = other['types'] if other else ()
+            target = owner(p[3])
+            other = teams[target[0]].get(target[1]) if target else None
+            mon['types'] = other['types'] if other else ()
     return output
 
 
