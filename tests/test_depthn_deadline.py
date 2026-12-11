@@ -70,9 +70,10 @@ class TimerTests(unittest.TestCase):
 
     def test_duplicate_old_and_updated_requests_cannot_grant_time(self):
         timer=TimerState(True);timer.feed([request(4),notice()],now=1.)
-        deadline=timer.budget(now=1.,turn=1).deadline
+        anchor=timer.notice
         timer.feed([notice()],now=10.)
-        self.assertLessEqual(timer.budget(now=10.,turn=1).deadline,deadline+10.)
+        self.assertEqual(timer.notice,anchor)
+        self.assertEqual(timer.budget(now=10.,turn=1).remaining,141.)
         for value in (request(4),request(3),request(5,update=True)):
             timer.feed([value,notice()],now=11.)
             self.assertEqual(timer.budget(now=11.,turn=1).cause,'timer_unavailable')
