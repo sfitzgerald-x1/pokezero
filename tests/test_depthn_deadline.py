@@ -1,0 +1,162 @@
+"""Timer admission and actor cut-over with event-controlled client faults."""
+import json
+from pathlib import Path
+import random
+import tempfile
+import threading
+import time
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from pokezero.depthn_deadline import Budget, DeadlineSearch, TimerState, TelemetryWriter
+from pokezero import depthn_live_actor as live
+from tests import test_depthn_live_actor as fixtures
+
+
+def notice(turn=150, bank=150):
+    return f'|inactive|Time left: {turn} sec this turn | {bank} sec total'
+
+
+class TimerTests(unittest.TestCase):
+    def test_receipt_clock_bank_and_delivery_reserve(self):
+        timer = TimerState(True)
+        timer.feed(['|request|{}', notice(9, 40)], now=100.)
+        budget = timer.budget(now=103., turn=150)
+        self.assertEqual(budget.remaining, 6.)
+        self.assertEqual(budget.allowance, 5.)
+        self.assertEqual(budget.deadline, 108.)
+        self.assertIsNone(budget.cause)
+
+    def test_forced_switch_cannot_reset_or_reuse_bank(self):
+        timer = TimerState()
+        timer.feed([notice(2, 2)], now=100.)
+        self.assertTrue(timer.enabled)
+        self.assertEqual(timer.budget(now=102., turn=1).cause, 'timer_exhausted')
+        timer.feed(['|request|{"forceSwitch":[true]}'], now=103.)
+        self.assertEqual(timer.budget(now=103., turn=1).cause, 'timer_unavailable')
+        timer.feed([notice(1, 1)], now=104.)
+        self.assertEqual(timer.budget(now=104., turn=1).allowance, 0.)
+
+    def test_missing_malformed_opponent_and_off_notices_fail_closed(self):
+        timer = TimerState(True)
+        for line in ('|inactive|Other has 150 seconds left.',
+                     '|inactive|Time left: NaN sec this turn | 150 sec total',
+                     '|inactiveoff|Battle timer is now OFF.'):
+            timer.feed([line], now=1.)
+            self.assertEqual(timer.budget(now=1., turn=1).cause, 'timer_unavailable')
+        timer.feed([notice(150, 150)], now=1.)
+        timer.feed(['|request|{}'], now=2.)
+        self.assertEqual(timer.budget(now=2., turn=1).cause, 'timer_unavailable')
+
+    def test_bank_policy_and_grace(self):
+        timer = TimerState(True)
+        timer.feed([notice()], now=0.)
+        self.assertEqual([timer.budget(now=0., turn=t).allowance for t in (1, 101, 201)], [23., 18., 15.5])
+        timer.feed(['|request|{}', '|inactive|Time left: 5 sec this turn | 2 sec total | 3 sec grace'], now=1.)
+        self.assertEqual(timer.budget(now=1., turn=1).remaining, 5.)
+
+
+class CutoverTests(unittest.TestCase):
+    def test_stuck_client_cannot_block_deadline_or_grow_workers(self):
+        release = threading.Event()
+        started = threading.Event()
+        runner = DeadlineSearch()
+        def blocked():
+            started.set()
+            release.wait(5.)
+            return 'late'
+        try:
+            begin = time.monotonic()
+            self.assertEqual(runner.run(blocked, begin + .05), (None, 'hard_deadline'))
+            self.assertTrue(started.is_set())
+            self.assertLess(time.monotonic() - begin, .5)
+            task = runner.task
+            for _ in range(100):
+                self.assertEqual(runner.run(lambda: 'wrong', time.monotonic() + 1.), (None, 'search_busy'))
+                self.assertIs(runner.task, task)
+        finally:
+            release.set()
+
+    def test_success_error_and_expired_admission(self):
+        runner = DeadlineSearch()
+        self.assertEqual(runner.run(lambda: 'search', time.monotonic() + 1.), ('search', None))
+        self.assertEqual(DeadlineSearch().run(lambda: 1/0, time.monotonic() + 1.), (None, 'server_error'))
+        self.assertEqual(runner.run(lambda: self.fail('must not run'), time.monotonic() - 1.), (None, 'hard_deadline'))
+
+    def test_filesystem_stall_never_blocks_publication(self):
+        release = threading.Event()
+        writer = TelemetryWriter(lambda blob: release.wait(5.))
+        try:
+            begin = time.monotonic()
+            for _ in range(50): writer.submit(b'fallback')
+            self.assertLess(time.monotonic() - begin, .5)
+        finally:
+            release.set()
+            self.assertTrue(writer.close())
+
+
+class ActorTests(unittest.TestCase):
+    def play(self, request, *, missing=False, block_write=False):
+        calls = []
+        client = live.Client('127.0.0.1', 1, rung='DN2W8', ladder_timer=True)
+        def invoke(snapshot, **kwargs):
+            calls.append('search')
+            self.assertIn('greedy', calls)
+            return request(dict(request_id='f'*32, rung='DN2W8'))
+        client.request = invoke
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = Path(directory.name)/'rows.jsonl'
+        with patch.object(live, 'require_actor_factory', side_effect=lambda c,f:f):
+            factory = live.factory(SimpleNamespace(), raw_factory=fixtures.raw_factory(calls), client=client,
+                                   telemetry_path=path, arm='DN2W8')
+        actor = factory.actor((None,None,None))
+        actor.begin_game(battle_id='literal', owner='p1', seed=9, stream_id=1)
+        rows = ['|turn|1', fixtures.fixture.request()]
+        if not missing: rows.append(notice(2,2))
+        fixtures.fixture.feed(actor, tuple(rows))
+        # Exercise the real actor path with a short, injected available budget.
+        budget = lambda *a,**kw: Budget(time.monotonic()+.05, None, 1., .05, 1.)
+        context = patch.object(TimerState, 'budget', budget) if not missing else patch.object(time, 'monotonic', time.monotonic)
+        begin = time.monotonic()
+        with context:
+            decision = actor.decide(actor.snapshot_boundary(), rng=random.Random(4))
+        elapsed = time.monotonic()-begin
+        actor.close_game()
+        return decision, json.loads(path.read_text().splitlines()[0]), calls, elapsed
+
+    def test_raw_is_ready_before_search_and_healthy_result_is_used(self):
+        decision, row, calls, _ = self.play(fixtures.complete)
+        self.assertEqual(calls, ['greedy','search'])
+        self.assertEqual(row['source'], 'search')
+        self.assertEqual(decision.action_index, 4)
+        self.assertIn('timer', row)
+
+    def test_client_ignoring_socket_deadline_plays_raw_without_join(self):
+        release = threading.Event()
+        def blocked(request):
+            release.wait(5.)
+            return fixtures.complete(request)
+        try:
+            decision,row,calls,elapsed = self.play(blocked)
+            self.assertEqual((decision.action_index,row['source'],row['cause']), (0,'greedy_fallback','hard_deadline'))
+            self.assertLess(elapsed,.5)
+        finally:
+            release.set()
+
+    def test_unknown_timer_never_calls_search(self):
+        decision,row,calls,_ = self.play(lambda r:self.fail('search called'),missing=True)
+        self.assertEqual(calls,['greedy'])
+        self.assertEqual(row['cause'],'timer_unavailable')
+
+    def test_refusal_and_transport_error_keep_counted_raw(self):
+        for answer,cause in ((lambda r:fixtures.refused(r,'constructor_refused'),'constructor_refused'),
+                             (lambda r:(_ for _ in ()).throw(ConnectionError()),'server_error')):
+            decision,row,_,_ = self.play(answer)
+            self.assertEqual(row['cause'],cause)
+            self.assertEqual(decision.action_index,0)
+
+
+if __name__ == '__main__':
+    unittest.main()

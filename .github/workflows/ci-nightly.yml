@@ -147,6 +147,7 @@ jobs:
           tests.test_v5_foulplay
           tests.test_v5_foulplay_source
           tests.test_v5_live_search
+          tests.test_depthn_deadline
           tests.test_v5_model_loss
           tests.test_v5_model_types
           tests.test_v5_training

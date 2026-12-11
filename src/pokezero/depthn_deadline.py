@@ -1,0 +1,180 @@
+"""Local timer admission and an independent search cut-over; no model imports.
+
+Only the private owning-room timer notice supplies time. Never infer a fresh
+bank from a turn number. The reserve covers delivery/scheduling, not process
+suspension or a broken battle connection. Untimed screens use their own policy.
+"""
+from dataclasses import dataclass
+import math
+import os
+import queue
+import re
+import select
+import threading
+import time
+
+_TIMER = re.compile(r'^\|inactive\|Time left: (\d+) sec this turn \| (\d+) sec total(?: \| (\d+) sec grace)?$')
+
+
+@dataclass(frozen=True)
+class Budget:
+    deadline: float
+    cause: str | None
+    remaining: float | None
+    allowance: float
+    reserve: float
+
+    def record(self):
+        return dict(remaining_seconds=self.remaining, search_seconds=self.allowance,
+                    reserve_seconds=self.reserve, admission_cause=self.cause)
+
+
+class TimerState:
+    """Receipt-clock state from one owning stream, before expensive ingestion.
+
+    A fresh request invalidates the previous notice, including forced switches.
+    A notice in the same chunk belongs to that request. Public opponent warnings
+    never grant time. Once a timer is seen, missing notices fail closed.
+    """
+    def __init__(self, required=False):
+        self.required = required
+        self.seen = False
+        self.notice = None
+
+    @property
+    def enabled(self):
+        return self.required or self.seen
+
+    def feed(self, lines, *, now=None):
+        now = time.monotonic() if now is None else now
+        if any(line.startswith('|request|') for line in lines):
+            self.notice = None
+        for line in lines:
+            if line.startswith('|inactive|Battle timer is ON'):
+                self.seen = True
+            if line.startswith('|inactive|Time left:'):
+                self.seen = True
+                match = _TIMER.fullmatch(line)
+                if match is None:
+                    self.notice = None
+                    continue
+                turn, bank, grace = (int(x or 0) for x in match.groups())
+                self.notice = (now, float(min(turn, bank + grace)), float(bank + grace))
+            elif line.startswith('|inactiveoff|Battle timer is now OFF'):
+                # Do not silently switch a ladder actor to an untimed screen.
+                self.notice = None
+
+    def budget(self, *, now=None, turn=None, reserve=1.0):
+        now = time.monotonic() if now is None else now
+        if self.notice is None:
+            return Budget(now, 'timer_unavailable', None, 0., reserve)
+        received, limit, bank = self.notice
+        elapsed = max(0., now - received)
+        remaining = max(0., limit - elapsed)
+        available = max(0., remaining - reserve)
+        # Spend sustainable credit plus a small part of the bank above a buffer.
+        # Actual server notices, not this credit estimate, cap every decision.
+        credit = 10. if turn is not None and turn <= 100 else 5. if turn is not None and turn <= 200 else 2.5
+        allowance = min(available, credit + max(0., bank - elapsed - 20.) / 10.)
+        return Budget(now + allowance, None if allowance > 0 else 'timer_exhausted',
+                      remaining, allowance, reserve)
+
+
+class _Task:
+    def __init__(self, operation):
+        self.reader, writer = os.pipe()
+        self.done = False
+        self.value = None
+        self.error = None
+        def work():
+            try:
+                self.value = operation()
+            except BaseException as error:
+                self.error = error
+            finally:
+                try:
+                    os.write(writer, b'1')
+                except OSError:
+                    pass  # The caller already cut over; never publish a late result.
+                finally:
+                    os.close(writer)
+                    self.done = True
+        threading.Thread(target=work, name='deadline-search', daemon=True).start()
+
+    def close(self):
+        if self.reader is not None:
+            os.close(self.reader)
+            self.reader = None
+
+
+class DeadlineSearch:
+    """One outstanding daemon per client, with no client lock or join on cut-over.
+
+    The decision thread waits only on its own pipe and absolute deadline. A
+    wedged client makes subsequent decisions raw instead of queuing more work.
+    The late response is discarded, even if the next request has the same ID.
+    """
+    def __init__(self):
+        self.task = None
+
+    def run(self, operation, deadline):
+        if not math.isfinite(deadline) or time.monotonic() >= deadline:
+            return None, 'hard_deadline'
+        if self.task is not None:
+            if not self.task.done:
+                return None, 'search_busy'
+            self.task.close()
+        task = self.task = _Task(operation)
+        try:
+            left = max(0., deadline - time.monotonic())
+            ready, _, _ = select.select([task.reader], [], [], left)
+            if not ready or time.monotonic() >= deadline:
+                return None, 'hard_deadline'
+            if task.error is not None:
+                return None, 'server_error'
+            return task.value, None
+        finally:
+            task.close()
+
+
+class TelemetryWriter:
+    """Nonblocking publication on the action path; flush only outside decisions.
+
+    Rows are immutable bytes prepared by the actor. The writer owns all file
+    operations. Errors remain observable through error and close(), never by
+    holding a move behind disk I/O. A bounded queue refuses overflow explicitly.
+    """
+    def __init__(self, write, capacity=1024):
+        self.pending = queue.Queue(capacity)
+        self.error = None
+        self.dropped = 0
+        self.closed = False
+        def work():
+            while True:
+                blob = self.pending.get()
+                try:
+                    if blob is None:
+                        return
+                    write(blob)
+                except BaseException as error:
+                    self.error = error
+                finally:
+                    self.pending.task_done()
+        self.thread = threading.Thread(target=work, name='deadline-telemetry', daemon=True)
+        self.thread.start()
+
+    def submit(self, blob):
+        try:
+            self.pending.put_nowait(blob)
+        except queue.Full:
+            self.dropped += 1
+
+    def close(self, timeout=1.):
+        if not self.closed:
+            self.closed = True
+            try:
+                self.pending.put_nowait(None)
+            except queue.Full:
+                return False
+        self.thread.join(timeout)
+        return not self.thread.is_alive() and self.error is None and not self.dropped

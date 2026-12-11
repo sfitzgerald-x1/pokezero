@@ -70,10 +70,21 @@ class SearchBackend(v5._Backend):
         self._index = 0
         self._search = None
         self._row = None
+        self._timer = live_actor.TimerState(required=self.client.ladder_timer)
+        self._telemetry_writer = live_actor.TelemetryWriter(self._write_sync)
+
+    def ingest(self, lines):
+        self._timer.feed(lines, now=clock())
+        return super().ingest(lines)
+
+    def close(self):
+        self.telemetry_complete = self._telemetry_writer.close()
+        super().close()
 
     def encode(self, snapshot):
         started = clock()
         self._search = None
+        budget = self._timer.budget(now=started, turn=live_actor.battle_turn(snapshot.lines)) if self._timer.enabled else None
         arrays, targets = super().encode(snapshot)
         index = self._index
         self._index += 1
@@ -85,9 +96,10 @@ class SearchBackend(v5._Backend):
             except (foulplay_oracle.CaptureFailure, foulplay_oracle.ProjectionFailure) as error:
                 capture_failure = error.cause
             else:
-                future = _searcher().submit(self.client.request, snapshot, decision_index=index, started=started)
+                if budget is None:
+                    future = _searcher().submit(self.client.request, snapshot, decision_index=index, started=started)
         self._search = dict(snapshot=snapshot, started=started, encoded=clock(), index=index, kind=kind, future=future,
-                            oracle_fields=oracle_fields, capture_failure=capture_failure)
+                            oracle_fields=oracle_fields, capture_failure=capture_failure, budget=budget)
         return arrays, targets
 
     def select_action(self, routing, *, rng):
@@ -98,6 +110,7 @@ class SearchBackend(v5._Backend):
         greedy = super().select_action(routing, rng=rng)
         greedy_seconds = clock() - entered
         snapshot, kind = pending['snapshot'], pending['kind']
+        budget = pending['budget']
         response = action = cause = guard = None
         guards = []
         if kind == 'forced':
@@ -105,8 +118,18 @@ class SearchBackend(v5._Backend):
         elif pending['capture_failure']:
             source, cause = 'greedy_fallback', pending['capture_failure']
         else:
-            response = pending['future'].result()
-            action, cause = live_actor.searched_action(response, routing)
+            if budget is None:
+                response = pending['future'].result()
+            elif budget.cause:
+                cause = budget.cause
+            else:
+                # Raw is ready; neither client completion nor cleanup can hold this cutoff.
+                response, cause = self.client.deadline_search.run(
+                    lambda: self.client.request(snapshot, decision_index=pending['index'],
+                                                started=pending['started'], hard_deadline=budget.deadline),
+                    budget.deadline)
+            if response is not None:
+                action, cause = live_actor.searched_action(response, routing)
             if action is not None:
                 moves = live_actor.own_moves(snapshot.own_request_line)
                 base = int(greedy.action_index)
@@ -117,6 +140,8 @@ class SearchBackend(v5._Backend):
                     guards.append(live_actor.EFFECT_GUARD)
                 if guards:
                     action, cause = None, guards[0]
+            if budget is not None and clock() >= budget.deadline and action is not None:
+                action, cause = None, 'hard_deadline'
             source = 'search' if action is not None else 'greedy_fallback'
         info = dict(arm=self.arm, source=source, cause=cause, request_id=None if response is None else response.get('request_id'))
         if action is not None:
@@ -140,6 +165,8 @@ class SearchBackend(v5._Backend):
             search_depth=self.client.search_depth, reply_model=self.client.reply_model, sent_battle_id=self.client.battle_id(snapshot),
             search_differs=None if action is None else action != greedy.action_index, recharge_guard=guard, guard_causes=guards,
             select_seconds=clock() - pending['started'], **pending['oracle_fields'])
+        if budget is not None:
+            self._row['timer'] = dict(budget.record(), telemetry_dropped=self._telemetry_writer.dropped)
         if pending['capture_failure']:
             self._row['oracle_capture_failure'] = pending['capture_failure']
         self._emit_row(pending['oracle_fields'])
@@ -172,6 +199,12 @@ class SearchBackend(v5._Backend):
         self._write(json.dumps(value, sort_keys=True, default=str).encode())
 
     def _write(self, blob):
+        if self._timer.enabled:
+            self._telemetry_writer.submit(blob)
+        else:
+            self._write_sync(blob)
+
+    def _write_sync(self, blob):
         with open(self.telemetry, 'ab') as stream:
             stream.write(blob + b'\n')
             stream.flush()

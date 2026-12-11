@@ -82,6 +82,7 @@ import uuid
 
 from . import phase_d_search_server as wire
 from . import foulplay_oracle
+from .depthn_deadline import TimerState, DeadlineSearch, TelemetryWriter
 from .live_protocol_actor import ActorContract,RawPolicy
 from .live_protocol_bridge import OwningActorFactory,require_actor_factory
 from .phase_d_ladder_panel import encoded
@@ -102,7 +103,8 @@ CHAMPION_ARCHIVE_SHA256='e450515351bce1497ab50a712955fe17b761bbb5f424b23ec299e96
 OWN_RECHARGE='OWN_RECHARGE_UNREPRESENTED'
 TRAPPED_SWITCH='trapped_switch'
 CAUSES=SERVER_CAUSES+('timeout','connection_error','illegal_action','bad_q',OWN_RECHARGE,'UNREPRESENTED_EFFECT',TRAPPED_SWITCH,
-                      foulplay_oracle.CaptureFailure.cause, foulplay_oracle.ProjectionFailure.cause)
+                      foulplay_oracle.CaptureFailure.cause, foulplay_oracle.ProjectionFailure.cause,
+                      'hard_deadline','timer_unavailable','timer_exhausted','search_busy')
 SOURCES=('search','greedy_fallback','single_legal','raw_arm')
 REQUEST_KINDS=('move','switch','forced')
 Q_BOUND=1.+1e-9
@@ -179,6 +181,7 @@ class Client:
     on server content.
     """
     retry_on_timeout=False
+    ladder_timer=False
     retry_wire_budget_seconds=3.
     search_depth=None
     reply_model=None
@@ -188,7 +191,7 @@ class Client:
     reply_scope=None
 
     def __init__(self,host,port,*,rung,deadline_seconds=3.,reserve_seconds=.15,retry_on_timeout=False,search_depth=None,
-                 reply_model=None,battle_tag=None,oracle_mode=None,oracle_lambda=None,reply_scope=None,retry_wire_budget_seconds=None):
+                 reply_model=None,battle_tag=None,oracle_mode=None,oracle_lambda=None,reply_scope=None,retry_wire_budget_seconds=None,ladder_timer=False):
         if (rung not in CLIENT_RUNGS or type(host)is not str or not host or type(port)is not int or not 0<port<65536
                 or any(type(x)not in (int,float)or not math.isfinite(x)for x in (deadline_seconds,reserve_seconds))
                 or not 0<deadline_seconds<=60 or not 0<=reserve_seconds<deadline_seconds):
@@ -236,6 +239,10 @@ class Client:
         self.family,_,_,_,self.address=next((x for x in found if x[0]==socket.AF_INET),found[0])
         self.host=host;self.rung=rung;self.deadline=float(deadline_seconds);self.reserve=float(reserve_seconds)
         self.battles=[]   # (battle_id, owner) of every battle this client searched, in order: end() closes them at the proxy
+        if type(ladder_timer) is not bool:
+            raise ValueError('ladder_timer must be a boolean')
+        self.ladder_timer=ladder_timer
+        self.deadline_search=DeadlineSearch()
 
     def budget(self,started):
         """Server budget from encode start, less elapsed and reserve. Retry defaults
@@ -297,21 +304,26 @@ class Client:
             raise ValueError("missing FP oracle scope for this owning snapshot")
         return {"oracle": bound[1]()}
 
-    def request(self,snapshot,*,decision_index,started):
+    def request(self,snapshot,*,decision_index,started,hard_deadline=None):
+        if hard_deadline is not None and (type(hard_deadline) not in (int,float) or not math.isfinite(hard_deadline)):
+            raise ValueError('finite monotonic deadline required')
         extra = self.oracle_fields(snapshot)
-        budget=self.budget(started);battle=self.battle_id(snapshot)
+        budget=self.budget(started) if hard_deadline is None else hard_deadline-clock()
+        battle=self.battle_id(snapshot)
         if (battle,snapshot.owner)not in self.battles:self.battles.append((battle,snapshot.owner))
         owning_root=dict(schema=wire.SCHEMA,battle_id=battle,owner=snapshot.owner,
             stream_id=snapshot.stream_id,decision_index=decision_index,generation=snapshot.generation,
             prefix_sha256=snapshot.prefix_sha256,lines=list(snapshot.lines),own_request_line=snapshot.own_request_line,
             rung=self.rung,budget_seconds=budget,**self.mode(),**extra)
         if not self.retry_on_timeout:return self._attempt(owning_root,budget)
-        cap=started+2*self.deadline-self.reserve
-        first=self._attempt(owning_root,0.,deadline=started+self.deadline-self.reserve)
+        cap=started+2*self.deadline-self.reserve if hard_deadline is None else hard_deadline
+        first=self._attempt(owning_root,0.,deadline=min(started+self.deadline-self.reserve,cap))
         attempts=[self._attempt_record(first)];response=first
         if budget>0 and first.get('cause')=='timeout'and first.get('client_refused')is True:
             now=clock();retry_deadline=min(now+self.deadline,cap)
             if now<retry_deadline:
+                if hard_deadline is not None:
+                    owning_root=dict(owning_root,budget_seconds=hard_deadline-now)
                 response=self._attempt(owning_root,0.,deadline=retry_deadline);attempts.append(self._attempt_record(response))
         return dict(response,attempts=attempts)
 
@@ -473,14 +485,26 @@ def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha
     with path.open('xb'):pass  # One fresh decision log per game; never appended across cells.
     cell=None if cell is None else json.loads(encoded(cell))
     policy_id=POLICY_IDS[arm];pending={}
-    def emit(blob):
+    def write(blob):
         with path.open('ab')as stream:stream.write(blob+b'\n');stream.flush();os.fsync(stream.fileno())
+    writer=None if client is None else TelemetryWriter(write)
+    def emit(blob):
+        if writer is not None and pending['timer'].enabled:writer.submit(blob)
+        else:write(blob)
     def backend(contract,*,env_config,**identity):
         pending.clear();pending['index']=0
         provider=raw_factory.backend_factory(contract,env_config=env_config,**identity)
+        timer=pending['timer']=TimerState(required=client is not None and client.ladder_timer)
+        ingest=provider.ingest
+        def receive(lines):
+            timer.feed(lines,now=clock())
+            return ingest(lines)
+        provider.ingest=receive
         encode=provider.encode
         def capture(snapshot):
-            started=clock();output=encode(snapshot);pending.update(snapshot=snapshot,started=started);return output
+            started=clock()
+            budget=timer.budget(now=started,turn=battle_turn(snapshot.lines)) if timer.enabled else None
+            output=encode(snapshot);pending.update(snapshot=snapshot,started=started,budget=budget);return output
         provider.encode=capture
         return provider
     def policy(contract,*,model,result):
@@ -509,20 +533,29 @@ def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha
                 try:fallback.close()
                 finally:
                     if searcher is not None:searcher.shutdown(wait=False)
+                    if writer is not None:self.telemetry_complete=writer.close()
         def select(observation,*,rng):
             entered=clock();snapshot=pending.pop('snapshot',None);started=pending.pop('started',None)
             if snapshot is None or started is None or observation.metadata.get('owner_prefix_sha256')!=snapshot.prefix_sha256:
                 raise ValueError('same current B2 owning root required')
             index=pending['index'];pending['index']+=1;kind=request_kind(observation.legal_action_mask)
-            # The search request leaves now (its budget counts from encode), the greedy forward runs meanwhile.
-            searching=None if client is None or kind=='forced'else searcher.submit(client.request,snapshot,decision_index=index,started=started)
+            budget=pending.pop('budget',None)
+            # Untimed screens retain overlap. Timed play prepares raw before any search.
+            searching=None if client is None or kind=='forced' or budget is not None else searcher.submit(client.request,snapshot,decision_index=index,started=started)
             greedy=fallback.select_action(observation,rng=rng);greedy_seconds=clock()-entered
             response=action=cause=guard=None;guards=[]
             if client is None:source='raw_arm'
             elif kind=='forced':source='single_legal'
             else:
-                response=searching.result()
-                action,cause=searched_action(response,observation)
+                if budget is None:
+                    response=searching.result()
+                elif budget.cause:
+                    cause=budget.cause
+                else:
+                    response,cause=client.deadline_search.run(
+                        lambda:client.request(snapshot,decision_index=index,started=started,hard_deadline=budget.deadline),
+                        budget.deadline)
+                if response is not None:action,cause=searched_action(response,observation)
                 if action is not None:
                     moves=own_moves(snapshot.own_request_line);base=int(greedy.action_index)
                     if recharge_guarded(moves,action,base):
@@ -530,6 +563,8 @@ def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha
                         guards.append(OWN_RECHARGE)
                     if (response.get('effect_guard')or {}).get('tripped')is True:guards.append(EFFECT_GUARD)
                     if guards:action,cause=None,guards[0]   # the first cause stands; guard_causes keeps them all
+                if budget is not None and clock()>=budget.deadline and action is not None:
+                    action,cause=None,'hard_deadline'
                 source='search'if action is not None else'greedy_fallback'
             if action is not None:
                 decision=PolicyDecision(action,policy_id,action_probability=1.,value_estimate=float(response['q_values'][action]),
@@ -549,6 +584,8 @@ def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha
                 search=response,played_action_index=decision.action_index,source=source,cause=cause,
                 search_differs=None if action is None else action!=greedy.action_index,recharge_guard=guard,guard_causes=guards,
                 select_seconds=clock()-started)
+            if budget is not None:
+                row['timer']=dict(budget.record(),telemetry_dropped=writer.dropped if writer else 0)
             try:blob=encoded(row)
             except Exception as error:
                 if response is None:raise
