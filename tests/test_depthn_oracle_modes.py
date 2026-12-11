@@ -146,7 +146,8 @@ class RootDecisionTests(unittest.TestCase):
             result = self.run_mode(value)
         self.assertEqual(result['status'], 'COMPLETE')
         self.assertEqual(result['reply_prior']['operator'], 'oracle_distribution')
-        self.assertEqual(result['arm'], 'S+P')
+        conditioned = self.run_mode(dict(value, mode='D', action=REST))
+        self.assertEqual(result['q_values'], conditioned['q_values'])
 
     def test_l_keeps_the_configured_model_on_the_conditioned_worlds(self):
         l = self.run_mode(dict(mode='L', action=REST));base = self.run_mode(None)
