@@ -33,16 +33,19 @@ def root_support(hard, valid):
     return supported, 0, False
 
 
-def peer_law_inputs(adapter, tail, owner):
+def peer_law_inputs(adapter, tail, owner, *, boundary=None):
     """B2 public hard masks under the same zero-evidence root rule as search."""
     import jax.numpy as j
     from . import public_context, set_posterior_features
     from pokezero import set_posterior_law_fold
     from pokezero.randbat import canonical_gen3_randbat_species_id
     catalog = adapter.catalog
-    _, copied, ok = public_context.observation_boundary_copy(
-        adapter.state.context, adapter.state.beliefs, adapter.state.mons,
-        catalog.source.device, catalog.context, valid=j.ones(1, bool))
+    if boundary is None:
+        _, copied, ok = public_context.observation_boundary_copy(
+            adapter.state.context, adapter.state.beliefs, adapter.state.mons,
+            catalog.source.device, catalog.context, valid=j.ones(1, bool))
+    else:
+        _, copied, ok = boundary(adapter.state)
     if not bool(np.asarray(ok).all()):
         raise ValueError('public observation boundary refused')
     species = np.asarray(copied.species)[0, owner]
@@ -70,7 +73,8 @@ class Factory:
         from pokezero.live_protocol_actor import ActorContract
         from pokezero.live_protocol_runtime import CompiledEncoderFunctions
         from pokezero import v5_contract
-        from . import public_belief, v4_encoder, v5_observation
+        import jax.numpy as j
+        from . import public_belief, public_context, v4_encoder, v5_observation
         if law not in (2, 3):
             raise ValueError('v5 reply views require an explicit posterior law')
         self.contract = replace(ActorContract.champion(), checkpoint_sha256=checkpoint_sha256,
@@ -82,6 +86,9 @@ class Factory:
         self.tail = v5_observation.compile_adapter(self.catalog, model_config=config)
         self.append = jax.jit(lambda encoded, state, side, post: v5_observation.append_law_device(
             encoded, state, self.tail, observer_sides=side, law_inputs=post))
+        self.boundary = jax.jit(lambda state: public_context.observation_boundary_copy(
+            state.context, state.beliefs, state.mons, self.catalog.source.device,
+            self.catalog.context, valid=j.ones(1, bool)))
         self.config = config
 
     def session(self, seat, identity):
@@ -113,9 +120,10 @@ class Session:
         if (request.get('side') or {}).get('id') != self.seat:
             raise ValueError('private request belongs to another seat')
         history = self.adapter.own_history(request)
-        own = v4_encoder.parse_own_requests(self.factory.catalog, [request], owner_sides=[self.owner], own_lines=[history])
+        own = v4_encoder.parse_own_requests(self.factory.catalog, [request], owner_sides=[self.owner],
+            own_lines=[history], move_histories=[self.adapter._move_history])
         side = j.asarray([self.owner], j.int32)
-        post = peer_law_inputs(self.adapter, self.factory.tail, self.owner)
+        post = peer_law_inputs(self.adapter, self.factory.tail, self.owner, boundary=self.factory.boundary)
         encoded = self.factory.functions.law_encode_step(self.adapter.state, own, side, post)
         if np.asarray(encoded.pending_numeric_columns).size:
             raise ValueError('incomplete reply prefix writers')

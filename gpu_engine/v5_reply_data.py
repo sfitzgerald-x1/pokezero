@@ -74,8 +74,12 @@ def save_shard(path, data, *, split, groups, binding):
     if path.exists():
         raise FileExistsError(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open('xb') as f:
-        np.savez_compressed(f, **data, group=np.asarray(groups, dtype='U'))
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix='.reply-shard-', dir=path.parent) as temp:
+        staged = Path(temp) / path.name
+        with staged.open('xb') as f:
+            np.savez_compressed(f, **data, group=np.asarray(groups, dtype='U'))
+        staged.rename(path)
     return dict(schema=SCHEMA, path=str(path.resolve()), sha256=file_digest(path),
                 split=split, rows=len(groups), binding=binding)
 
