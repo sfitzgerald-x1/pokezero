@@ -511,6 +511,7 @@ def parser():
     p.add_argument('--tree-commit',help='the code commit served (default: this checkout\'s HEAD, +dirty when tracked files differ)')
     p.add_argument('--compilation-cache',help='absolute directory for JAX\'s persistent compilation cache')
     p.add_argument('--aot-cache',help='trusted directory for serialized DepthN executables (opt-in, matching misses use normal compilation)')
+    p.add_argument('--warm-only',action='store_true',help='exit on an AOT miss or backend compile; requires both caches and no prepare workers')
     p.add_argument('--reply-archive',help='br_fp: a reply model (a champion_evaluator .npz export, e.g. pi_FP-red2) whose logits on each '
         'world\'s peer view replace root_peer_logits before averaging; default off (the champion\'s own averaging)')
     p.add_argument('--reply-archive-sha256',help='sha256 of --reply-archive\'s bytes (required with it)')
@@ -651,6 +652,8 @@ def options(argv=None):
             p.error('--v2-search-calc13 serves only reply O. Omit it to use --reply-model or --reply-archive')
     if getattr(args,'eager_peer_fold',False)and not(args.redact_private_reveals or args.peer_view_b):
         p.error('--eager-peer-fold folds the peer wire for the redaction: it needs --redact-private-reveals or --peer-view-b')
+    if args.warm_only and (not args.aot_cache or not args.compilation_cache or args.prepare_workers):
+        p.error('--warm-only requires --aot-cache, --compilation-cache and --prepare-workers 0')
     if args.prepare_workers<0:p.error('--prepare-workers must be >= 0')
     if args.prepare_workers==0 and(args.prepare_cpus or args.reply_forward!='reduce'):p.error('--prepare-cpus and --reply-forward go with --prepare-workers')
     if args.local_battles<0:p.error('--local-battles must be >= 0')
@@ -721,6 +724,9 @@ def aot_source(args):
 def build(args):
     """The DepthNLiveSearch the arguments name, on the one visible GPU (module docstring)."""
     import jax
+    if getattr(args,'warm_only',False):
+        from gpu_engine.warm_only import install
+        install()
     aot_head=aot_source(args) if getattr(args,'aot_cache',None) else None
     jax.config.update('jax_enable_x64',False)   # pinned off, as phase_d_ladder_server
     if matmul_precision()!=args.matmul_precision:   # the hard pin, again once JAX is imported, before anything loads or warms up
@@ -766,7 +772,7 @@ def build(args):
             (('modes',tuple(getattr(args,'search_depths',())),tuple(sorted((n,i['archive_sha256'],i['checkpoint_sha256'])for n,(_,i)in hosted.items()))),)
             if modes_on(args)else())+tree_static(args)+(
             (('deep_widths',tuple(getattr(args,'deep_widths',None)or live.DEEP_WIDTHS)),)if live.DEEP in tuple(getattr(args,'search_depths',()))else())
-        cache=ExecutableCache(args.aot_cache,source=aot_head,static=static,device=jax.devices()[0])
+        cache=ExecutableCache(args.aot_cache,source=aot_head,static=static,device=jax.devices()[0],warm_only=getattr(args,'warm_only',False))
     cache_option={} if cache is None else dict(program_cache=cache)
     params=(evaluator.params,)+((reply_model.params,)if below_root else())   # --reply-below-root: the reply model is bank entry 1
     from gpu_engine import depthn_guard_inputs as guard_inputs
@@ -883,6 +889,7 @@ def header(args,search):
     from pokezero import depthn_effect_guard as effect_guard
     return dict(tree_commit=search.tree_commit,rung=search.rung,max_requests=search.max_requests,min_price_seconds=search.min_price_seconds,
         session_cap=search.session_cap,refuse_classes=list(search.refuse_classes),
+        **({'warm_only':True}if getattr(args,'warm_only',False)else{}),
         redact_private_reveals=bool(getattr(search,'redact_private_reveals',False)),**({'peer_view_b':True}if getattr(search,'peer_view_b',False)is True else{}),
         batch_wait_seconds=args.batch_wait_seconds,queue_limit=args.queue_limit,constructor_seed=args.seed,
         recipe_seed=args.recipe_seed,saved_root_admission=args.saved_root_admission,**({'incremental_roots':True}if getattr(args,'incremental_roots',False)else{}),
