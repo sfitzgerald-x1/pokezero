@@ -55,7 +55,8 @@ class ReplayTests(unittest.TestCase):
     def run_replay(self, bundle=None, env=None, *, verify_only=False):
         with patch('pokezero.teacher_capture.action_index_from_choice_string', return_value=0), \
              patch('pokezero.showdown._legal_action_mask', return_value=(True,) * 9), \
-             patch('pokezero.showdown.showdown_choice_for_action', return_value='move 1'):
+             patch('pokezero.showdown.showdown_choice_for_action', side_effect=lambda _, action:
+                   f'move {action + 1}' if action < 4 else f'switch {action - 2}'):
             if verify_only:
                 return views.verify_replay_bundle(env or Env(), bundle or self.bundle)
             return views.replay_bundle(env or Env(), bundle or self.bundle, self.factory)
@@ -100,6 +101,37 @@ class ReplayTests(unittest.TestCase):
              patch('pokezero.showdown._legal_action_mask', return_value=(True,) * 9), \
              patch('pokezero.showdown.showdown_choice_for_action', return_value='move 1'):
             self.assertIsNone(views.verify_replay_bundle(Env(), self.bundle, factory))
+
+    def test_recorded_trapped_attempt_replays_native_guard_and_correction(self):
+        class GuardedEnv(Env):
+            def step_with_guarded_switches(self, choices, tentative, retry, *, submission_id):
+                self.guarded = (dict(choices), dict(tentative), submission_id)
+                self.corrected = retry('p1')
+                self._submit_step_choices(choices=choices, payload={}, observation_players=())
+        self.bundle['manifest']['actor_definition'] = {'allow_maybe_trapped_switches': True}
+        self.bundle['own_actions'][0].update(trapped_retry=True, attempted_action_index=4)
+        env = GuardedEnv()
+        rows = self.run_replay(env=env)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(env.guarded, ({'p1': 'move 1', 'p2': 'move 1'}, {'p1': 'switch 2'}, 0))
+        self.assertEqual(env.corrected, 'move 1')
+        self.assertIsNone(self.run_replay(env=GuardedEnv(), verify_only=True))
+
+    def test_trapped_attempt_must_be_authorized_valid_and_rejected(self):
+        self.bundle['own_actions'][0].update(trapped_retry=True, attempted_action_index=4)
+        with self.assertRaisesRegex(Mismatch, 'invalid recorded trapped'):
+            self.run_replay()
+        self.bundle['manifest']['actor_definition'] = {'allow_maybe_trapped_switches': True}
+        for attempted in (True, None, -1, 0, 9):
+            self.bundle['own_actions'][0]['attempted_action_index'] = attempted
+            with self.assertRaisesRegex(Mismatch, 'invalid recorded trapped'):
+                self.run_replay()
+        self.bundle['own_actions'][0]['attempted_action_index'] = 4
+        class AcceptedEnv(Env):
+            def step_with_guarded_switches(self, choices, tentative, retry, *, submission_id):
+                self._submit_step_choices(choices=choices, payload={}, observation_players=())
+        with self.assertRaisesRegex(Mismatch, 'was not rejected'):
+            self.run_replay(env=AcceptedEnv())
 
     def test_verification_does_not_reopen_unexplained_ineligibility(self):
         self.bundle['manifest']['split'] = 'train'

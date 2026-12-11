@@ -16,9 +16,10 @@ from .v5_reply_views import decode_choice
 
 def make_env(config, **observation_options):
     from pokezero import v5_contract
-    from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
+    from pokezero.local_showdown import LocalShowdownConfig
+    from pokezero.v5_python_collection import OwningEnv
 
-    class WireEnv(LocalShowdownEnv):
+    class WireEnv(OwningEnv):
         def begin(self, seed, players, format_id):
             self.players = players
             self.reset(seed=seed, format_id=format_id)
@@ -107,7 +108,7 @@ def _replay_bundle(env, bundle, factory, *, collect_labels):
     for round_index in range(game['decision_rounds']):
         requested = env.requested_players()
         require(env.terminal() is None and requested and ((foe in requested) == (round_index in journal)), 'request schedule differs')
-        choices = {}
+        choices, tentative = {}, {}
         for seat in requested:
             request = env._latest_requests[seat]
             wire = env.last_request.get(seat)
@@ -145,12 +146,29 @@ def _replay_bundle(env, bundle, factory, *, collect_labels):
                 require(0 <= action < 9 and legal[action], 'captured owner action illegal')
                 if saved.get('turn') is not None:
                     require(saved['turn'] == env._latest_turn, 'owner turn sequence differs')
+                if saved.get('trapped_retry'):
+                    attempted = saved.get('attempted_action_index')
+                    require(saved['trapped_retry'] is True and allow_maybe_trapped is True
+                            and type(attempted) is int and 4 <= attempted < 9 and legal[attempted]
+                            and 0 <= action < 4, 'invalid recorded trapped switch correction')
+                    tentative[seat] = showdown_choice_for_action(replace(state, legal_action_mask=legal), attempted)
                 own_index += 1
             choices[seat] = showdown_choice_for_action(replace(state, legal_action_mask=legal), action)
-        # Preserve the ordinary bridge choice semantics, including captured
-        # maybe-trapped actions; no current-model action is ever substituted.
-        env._submit_step_choices(choices=choices, payload={'type': 'choices', 'battleId': env._battle_token,
-                                  'choices': choices}, observation_players=())
+        # Replay a captured rejected attempt as well as its final choice. The
+        # native guarded path must reject it and emit the same private correction;
+        # submitting only the final move would discard this protocol evidence.
+        if tentative:
+            corrected = []
+            def retry(seat):
+                require(seat == own and seat in tentative and not corrected,
+                        'unexpected replay switch correction')
+                corrected.append(seat)
+                return choices[seat]
+            env.step_with_guarded_switches(choices, tentative, retry, submission_id=round_index)
+            require(corrected == [own], 'recorded trapped switch was not rejected')
+        else:
+            env._submit_step_choices(choices=choices, payload={'type': 'choices', 'battleId': env._battle_token,
+                                      'choices': choices}, observation_players=())
     require(not journal and own_index == len(own_actions) == game['pokezero_decisions'], 'unused journal/owner decisions')
     terminal = env.terminal()
     if row['status'] == 'CAPPED':
