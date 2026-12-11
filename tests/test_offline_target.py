@@ -187,7 +187,7 @@ class TargetTests(unittest.TestCase):
     def fixture(self, root, state='compiled_unqualified'):
         fake_target = target.Target(None, jax.sharding.SingleDeviceSharding(jax.devices()[0]), TARGET)
         args = (np.zeros(3, dtype=np.float32),)
-        identity = target._identity(fake_target, args, 'revision', ('family', 3))
+        identity, _ = target._identity(fake_target, args, 'revision', ('family', 3))
         key = target._digest(target._json(identity))
         folder = Path(root)/key
         folder.mkdir(exist_ok=True)
@@ -304,6 +304,89 @@ class TargetTests(unittest.TestCase):
                     with self.assertRaises(ERROR):
                         target.read_executable(root, expected_identity=identity, device=mock.Mock(), qualification_only=True)
                     unpickle.assert_not_called()
+
+    @staticmethod
+    def nested(depth, leaf='x'):
+        value = leaf
+        for _ in range(depth):
+            value = [value]
+        return value
+
+    def test_unserialisable_or_deep_expected_identity_is_one_identity_refusal(self):
+        with tempfile.TemporaryDirectory() as root:
+            _, _, identity, _, _, _ = self.fixture(root)
+            deep_dict = 'x'
+            for _ in range(5000):
+                deep_dict = {'k': deep_dict}
+            cases = {'huge-schema': dict(identity, schema=10**5000), 'huge-program': dict(identity, program=['family', 10**5000]),
+                     'deep-list': dict(identity, program=self.nested(100000)), 'deep-dict': dict(identity, program=deep_dict),
+                     'deep-signature': dict(identity, signature=[self.nested(5000), identity['signature'][1]])}
+            for case, expected in cases.items():
+                with self.subTest(case=case), mock.patch.object(Path, 'read_bytes') as read, mock.patch.object(target, '_attached_target_digest') as attached:
+                    with self.assertRaises(ERROR) as caught:
+                        target.read_executable(root, expected_identity=expected, device=mock.Mock())
+                    self.assertEqual(caught.exception.code, 'identity')
+                    read.assert_not_called();attached.assert_not_called()
+
+    def test_producer_identity_with_unserialisable_program_refuses_before_lowering(self):
+        fake_target = target.Target(None, jax.sharding.SingleDeviceSharding(jax.devices()[0]), TARGET)
+        for program in (['family', 10**5000], self.nested(100000)):
+            with self.subTest(program=type(program).__name__), tempfile.TemporaryDirectory() as root, mock.patch.object(jax, 'jit') as jit:
+                with self.assertRaises(ERROR) as caught:
+                    target.compile(fake_target, lambda x:x, (np.zeros(3, dtype=np.float32),), root, source='revision', program=program)
+                self.assertEqual(caught.exception.code, 'identity')
+                jit.assert_not_called()
+                self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_deep_or_huge_recorded_manifest_is_a_module_refusal(self):
+        for case in ('deep-identity', 'deep-top-level', 'huge-literal-identity'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as root:
+                _, _, identity, manifest, folder, _ = self.fixture(root)
+                text = target._json(dict(manifest, identity=None)).decode()
+                if case == 'deep-identity': text = text.replace('"identity":null', '"identity":' + '[' * 100000 + ']' * 100000)
+                if case == 'deep-top-level': text = '[' * 100000 + ']' * 100000
+                if case == 'huge-literal-identity': text = text.replace('"identity":null', '"identity":{"schema":' + '9' * 5000 + '}')
+                self.write_manifest(folder, text)
+                with mock.patch.object(target, '_attached_target_digest', return_value=TARGET), mock.patch.object(target.pickle, 'loads') as unpickle:
+                    with self.assertRaises(ERROR) as caught:
+                        target.read_executable(root, expected_identity=identity, device=mock.Mock(), qualification_only=True)
+                    self.assertIn(caught.exception.code, ('malformed', 'manifest'))
+                    unpickle.assert_not_called()
+
+    def test_refusal_codes_are_stable_and_policy_codes_pass_through_unchanged(self):
+        with tempfile.TemporaryDirectory() as root:
+            _, _, identity, _, folder, _ = self.fixture(root, state='qualified')
+            policy = ERROR('one GPU required', code='policy')
+            with mock.patch.object(target, '_attached_target_digest', side_effect=policy):
+                with self.assertRaises(ERROR) as caught:
+                    target.read_executable(root, expected_identity=identity, device=mock.Mock())
+                self.assertIs(caught.exception, policy)
+            with mock.patch.object(target, '_attached_target_digest', return_value='1' * 64):
+                with self.assertRaises(ERROR) as caught:
+                    target.read_executable(root, expected_identity=identity, device=mock.Mock())
+                self.assertEqual(caught.exception.code, 'target')
+            (folder/'executable.jax').unlink()
+            with self.assertRaises(ERROR) as caught:
+                target.read_executable(root, expected_identity=identity, device=mock.Mock())
+            self.assertEqual(caught.exception.code, 'unavailable')
+        with self.assertRaises(ValueError):
+            ERROR('message', code='not-a-code')
+        self.assertTrue({'runtime', 'policy', 'identity', 'malformed', 'unavailable', 'target', 'manifest', 'unqualified', 'envelope', 'load'} <= target.ERROR_CODES)
+
+    def test_validation_translation_never_wraps_lowering_or_backend_compile(self):
+        fake_target = target.Target(None, jax.sharding.SingleDeviceSharding(jax.devices()[0]), TARGET)
+        args = (np.zeros(3, dtype=np.float32),)
+        lower_failure = ValueError('lowering failed')
+        compile_failure = TypeError('backend compile failed')
+        for stage, failure in (('lower', lower_failure), ('compile', compile_failure)):
+            jitted = mock.Mock()
+            if stage == 'lower': jitted.lower.side_effect = failure
+            else: jitted.lower.return_value.compile.side_effect = failure
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as root, mock.patch.object(jax, 'jit', return_value=jitted):
+                with self.assertRaises(type(failure)) as caught:
+                    target.compile(fake_target, lambda x:x, args, root, source='revision', program='program')
+                self.assertIs(caught.exception, failure)
+                self.assertNotIsInstance(caught.exception, ERROR)
 
     def test_valid_integer_and_float_timings_are_accepted(self):
         for timings in (dict(lower_seconds=0, compile_seconds=3224), dict(lower_seconds=963.637, compile_seconds=10**9)):

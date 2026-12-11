@@ -34,12 +34,41 @@ TARGET_FIELDS = frozenset({'schema', 'runtime', 'topology_sha256'})
 _HEX = frozenset('0123456789abcdef')
 
 
+ERROR_CODES = frozenset({'runtime', 'policy', 'identity', 'malformed', 'unavailable', 'target', 'manifest',
+                         'unqualified', 'envelope', 'load'})
+# Raised by parsing or validating untrusted data; translated only inside a validation phase.
+_VALIDATION_ERRORS = (ValueError, TypeError, OverflowError, KeyError, IndexError, AttributeError, RecursionError)
+
+
 class OfflineTargetError(ValueError):
     """Refusal: unsupported runtime, unsafe device policy, or a malformed artifact.
 
-    Every refusal is raised as this type. Nothing in this module falls back to
-    compilation after a refusal.
+    Every refusal is raised as this type with a stable ``code`` from
+    ``ERROR_CODES``. Nothing in this module falls back to compilation after a
+    refusal.
     """
+
+    def __init__(self, message, *, code):
+        if code not in ERROR_CODES:
+            raise ValueError(f'unknown refusal code {code!r}')
+        super().__init__(f'{code}: {message}')
+        self.code = code
+
+
+@contextmanager
+def _validation_phase(code, message):
+    """Translate parse/validation failures of untrusted data into one refusal.
+
+    Use only around parsing and validating identities, manifests and envelopes:
+    never around lowering, backend compilation, loading or execution. An
+    existing OfflineTargetError, including a policy refusal, passes unchanged.
+    """
+    try:
+        yield
+    except OfflineTargetError:
+        raise
+    except _VALIDATION_ERRORS as error:
+        raise OfflineTargetError(message, code=code) from error
 
 
 def _runtime():
@@ -50,7 +79,7 @@ def _runtime():
 
 def _validate_runtime():
     if jax.__version__ not in SUPPORTED_JAX or jaxlib.__version__ != jax.__version__:
-        raise OfflineTargetError('offline compilation requires a validated JAX runtime')
+        raise OfflineTargetError('offline compilation requires a validated JAX runtime', code='runtime')
 
 
 def _gpu_device_nodes():
@@ -58,7 +87,7 @@ def _gpu_device_nodes():
     try:
         names = os.listdir('/dev')
     except OSError as error:
-        raise OfflineTargetError('device enumeration failed, so GPU invisibility cannot be established') from error
+        raise OfflineTargetError('device enumeration failed, so GPU invisibility cannot be established', code='policy') from error
     return [name for name in names if name.startswith('nvidia')]
 
 
@@ -68,20 +97,20 @@ def _require_cpu_only():
             or os.environ.get('CUDA_VISIBLE_DEVICES') not in ('', '-1')
             or os.environ.get('NVIDIA_VISIBLE_DEVICES') not in ('void', 'none')
             or _gpu_device_nodes()):
-        raise OfflineTargetError('CPU-only initialization and GPU invisibility are required')
+        raise OfflineTargetError('CPU-only initialization and GPU invisibility are required', code='policy')
     try:
         from jax._src import xla_bridge
         initialized = [backend.platform for backend in xla_bridge._backends.values()]
     except Exception as error:
-        raise OfflineTargetError('the backend registry could not be inspected') from error
+        raise OfflineTargetError('the backend registry could not be inspected', code='policy') from error
     if any(platform != 'cpu' for platform in initialized):
-        raise OfflineTargetError('a non-CPU backend is already initialized')
+        raise OfflineTargetError('a non-CPU backend is already initialized', code='policy')
     try:
         platforms = [device.platform for device in jax.devices()]
     except Exception as error:
-        raise OfflineTargetError('CPU devices could not be enumerated') from error
+        raise OfflineTargetError('CPU devices could not be enumerated', code='policy') from error
     if not platforms or any(platform != 'cpu' for platform in platforms):
-        raise OfflineTargetError('offline compilation requires a CPU-only JAX backend')
+        raise OfflineTargetError('offline compilation requires a CPU-only JAX backend', code='policy')
 
 
 def _digest(data):
@@ -110,7 +139,7 @@ def _loads(data, what):
     try:
         return json.loads(data, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
     except (ValueError, RecursionError) as error:
-        raise OfflineTargetError(f'{what} is not strict JSON') from error
+        raise OfflineTargetError(f'{what} is not strict JSON', code='malformed') from error
 
 
 def _plain(value, depth=0):
@@ -178,19 +207,26 @@ def _is_config(value):
 
 
 def _canonical_identity(value, what='expected identity'):
-    """Validate every identity field's structure and type; return canonical JSON form."""
-    if not _plain(value):
-        raise OfflineTargetError(f'invalid {what}')
-    identity = _loads(_json(value), what)
-    program = identity.get('program') if type(identity) is dict else None
-    if (type(identity) is not dict or set(identity) != IDENTITY_FIELDS
-            or type(identity['schema']) is not int or identity['schema'] != SCHEMA
-            or not _is_text(identity['source']) or not _is_sha(identity['target_sha256'])
-            or program is None or program in ('', [], {})
-            or not _is_runtime(identity['runtime']) or not _is_signature(identity['signature'])
-            or not _is_config(identity['config'])):
-        raise OfflineTargetError(f'invalid {what}')
-    return identity
+    """Validate every identity field's structure and type.
+
+    Returns ``(identity, canonical_bytes)``. Serialisation, strict re-parsing,
+    validation and canonical re-serialisation all happen under one handler,
+    so no value (oversized integer, deep nesting, wrong type) can escape as a
+    native exception.
+    """
+    with _validation_phase('identity', f'invalid {what}'):
+        if not _plain(value):
+            raise OfflineTargetError(f'invalid {what}', code='identity')
+        identity = json.loads(_json(value), object_pairs_hook=_unique_object, parse_constant=_reject_constant)
+        program = identity.get('program') if type(identity) is dict else None
+        if (type(identity) is not dict or set(identity) != IDENTITY_FIELDS
+                or type(identity['schema']) is not int or identity['schema'] != SCHEMA
+                or not _is_text(identity['source']) or not _is_sha(identity['target_sha256'])
+                or program is None or program in ('', [], {})
+                or not _is_runtime(identity['runtime']) or not _is_signature(identity['signature'])
+                or not _is_config(identity['config'])):
+            raise OfflineTargetError(f'invalid {what}', code='identity')
+        return identity, _json(identity)
 
 
 def _atomic(path, data):
@@ -227,14 +263,14 @@ def _attached_target_digest(device):
         devices = jax.devices('cuda')
         selected = len(devices) == 1 and devices[0] == device and device.platform == 'gpu'
     except Exception as error:
-        raise OfflineTargetError('the execution GPU could not be enumerated') from error
+        raise OfflineTargetError('the execution GPU could not be enumerated', code='policy') from error
     if not selected:
-        raise OfflineTargetError('exactly one selected GPU is required')
+        raise OfflineTargetError('exactly one selected GPU is required', code='policy')
     try:
         from jax.experimental import topologies
         return _digest(topologies.get_attached_topology('cuda').serialize())
     except Exception as error:
-        raise OfflineTargetError('the execution target could not be described') from error
+        raise OfflineTargetError('the execution target could not be described', code='policy') from error
 
 
 def capture(directory):
@@ -242,7 +278,7 @@ def capture(directory):
     _validate_runtime()
     devices = jax.devices('cuda')
     if len(devices) != 1 or devices[0].platform != 'gpu':
-        raise OfflineTargetError('capture requires exactly one visible GPU')
+        raise OfflineTargetError('capture requires exactly one visible GPU', code='policy')
     from jax.experimental import topologies
     binary = topologies.get_attached_topology('cuda').serialize()
     directory = Path(directory)
@@ -268,15 +304,16 @@ def load(directory):
         manifest_bytes = (directory / 'target.json').read_bytes()
         binary = (directory / 'topology.bin').read_bytes()
     except OSError as error:
-        raise OfflineTargetError('target files are unavailable') from error
-    manifest = _loads(manifest_bytes, 'target manifest')
-    if (type(manifest) is not dict or set(manifest) != TARGET_FIELDS
-            or type(manifest['schema']) is not int or manifest['schema'] != SCHEMA or not binary):
-        raise OfflineTargetError('target manifest is malformed')
-    if not _is_runtime(manifest['runtime']) or _json(manifest['runtime']) != _json(_runtime()):
-        raise OfflineTargetError('target runtime differs')
-    if manifest['topology_sha256'] != _digest(binary):
-        raise OfflineTargetError('target checksum differs')
+        raise OfflineTargetError('target files are unavailable', code='unavailable') from error
+    with _validation_phase('target', 'target manifest is malformed'):
+        manifest = _loads(manifest_bytes, 'target manifest')
+        if (type(manifest) is not dict or set(manifest) != TARGET_FIELDS
+                or type(manifest['schema']) is not int or manifest['schema'] != SCHEMA or not binary):
+            raise OfflineTargetError('target manifest is malformed', code='target')
+        if not _is_runtime(manifest['runtime']) or _json(manifest['runtime']) != _json(_runtime()):
+            raise OfflineTargetError('target runtime differs', code='runtime')
+        if manifest['topology_sha256'] != _digest(binary):
+            raise OfflineTargetError('target checksum differs', code='target')
     try:
         from jax._src import xla_bridge
         from jax.experimental import topologies
@@ -285,25 +322,25 @@ def load(directory):
         devices = list(topology.devices)
         platforms = [device.platform for device in devices]
     except Exception as error:
-        raise OfflineTargetError('target topology is malformed') from error
+        raise OfflineTargetError('target topology is malformed', code='target') from error
     if len(devices) != 1 or platforms[0] not in ('gpu', 'cuda'):
-        raise OfflineTargetError('target must describe one GPU')
+        raise OfflineTargetError('target must describe one GPU', code='target')
     try:
         mesh = jax.sharding.Mesh(np.asarray(devices), ('target',))
         sharding = jax.sharding.NamedSharding(mesh, jax.sharding.PartitionSpec())
     except Exception as error:
-        raise OfflineTargetError('target topology is malformed') from error
+        raise OfflineTargetError('target topology is malformed', code='target') from error
     return Target(topology, sharding, _digest(binary))
 
 
 def _identity(target, args, source, program):
     if not source or not program:
-        raise OfflineTargetError('exact source and program identity are required')
-    tree, avals = depthn_aot.input_signature(args)
-    return _canonical_identity(dict(schema=SCHEMA, source=source, program=program,
-                                    target_sha256=target.digest, runtime=_runtime(),
-                                    signature=[depthn_aot._tree_key(tree), avals],
-                                    config=depthn_aot._stack(jax.devices()[0])), 'producer identity')
+        raise OfflineTargetError('exact source and program identity are required', code='identity')
+    with _validation_phase('identity', 'invalid producer identity'):
+        tree, avals = depthn_aot.input_signature(args)
+        raw = dict(schema=SCHEMA, source=source, program=program, target_sha256=target.digest, runtime=_runtime(),
+                   signature=[depthn_aot._tree_key(tree), avals], config=depthn_aot._stack(jax.devices()[0]))
+    return _canonical_identity(raw, 'producer identity')
 
 
 MAX_SECONDS = 10 ** 9
@@ -328,29 +365,29 @@ def _is_manifest(manifest, key):
 
 def _checked(directory, expected_identity):
     """Read and validate exact bytes; callers must not reopen them after checking."""
-    identity = _canonical_identity(expected_identity)
-    canonical = _json(identity)
+    _, canonical = _canonical_identity(expected_identity)
     key = _digest(canonical)
     artifact = Path(directory) / key
     try:
         manifest_bytes = (artifact / 'manifest.json').read_bytes()
     except OSError as error:
-        raise OfflineTargetError('executable manifest is unavailable') from error
-    manifest = _loads(manifest_bytes, 'executable manifest')
-    if not _is_manifest(manifest, key):
-        raise OfflineTargetError('incomplete or mismatched executable manifest')
-    try:
-        recorded = _canonical_identity(manifest['identity'], 'recorded identity')
-    except OfflineTargetError:
-        raise OfflineTargetError('incomplete or mismatched executable manifest') from None
-    if _json(recorded) != canonical:
-        raise OfflineTargetError('incomplete or mismatched executable manifest')
+        raise OfflineTargetError('executable manifest is unavailable', code='unavailable') from error
+    with _validation_phase('manifest', 'incomplete or mismatched executable manifest'):
+        manifest = _loads(manifest_bytes, 'executable manifest')
+        if not _is_manifest(manifest, key):
+            raise OfflineTargetError('incomplete or mismatched executable manifest', code='manifest')
+        try:
+            recorded, recorded_bytes = _canonical_identity(manifest['identity'], 'recorded identity')
+        except OfflineTargetError:
+            raise OfflineTargetError('incomplete or mismatched executable manifest', code='manifest') from None
+        if recorded_bytes != canonical:
+            raise OfflineTargetError('incomplete or mismatched executable manifest', code='manifest')
     try:
         data = (artifact / 'executable.jax').read_bytes()
     except OSError as error:
-        raise OfflineTargetError('executable is unavailable') from error
+        raise OfflineTargetError('executable is unavailable', code='unavailable') from error
     if manifest['executable_sha256'] != _digest(data):
-        raise OfflineTargetError('executable differs from its manifest')
+        raise OfflineTargetError('executable differs from its manifest', code='manifest')
     return dict(manifest, identity=recorded), data
 
 
@@ -364,36 +401,44 @@ def read_executable(directory, *, expected_identity, device, qualification_only=
     trusted qualification publisher may promote state to ``qualified``.
     """
     _validate_runtime()
+    # One validation phase: identity, manifest, bytes, target match, state and envelope.
+    # The target check is a policy step that raises its own codes; they pass unchanged.
+    with _validation_phase('envelope', 'executable artifact is malformed'):
+        trees, payload = _validated_executable(directory, expected_identity, device, qualification_only)
+    from jax.experimental import serialize_executable
+    try:
+        return serialize_executable.deserialize_and_load(payload, *trees,
+                                                          backend=device.client, execution_devices=[device])
+    except Exception as error:
+        # No compilation fallback: a native rejection is reported, never retried.
+        raise OfflineTargetError('executable could not be loaded', code='load') from error
+
+
+def _validated_executable(directory, expected_identity, device, qualification_only):
     manifest, data = _checked(directory, expected_identity)
     identity = manifest['identity']
     if _json(identity['runtime']) != _json(_runtime()):
-        raise OfflineTargetError('executable runtime differs')
+        raise OfflineTargetError('executable runtime differs', code='runtime')
     if identity['target_sha256'] != _attached_target_digest(device):
-        raise OfflineTargetError('execution target differs')
+        raise OfflineTargetError('execution target differs', code='target')
     if manifest['state'] != 'qualified' and qualification_only is not True:
-        raise OfflineTargetError('executable has not been qualified for serving')
+        raise OfflineTargetError('executable has not been qualified for serving', code='unqualified')
     # Parse the bytes already checked against the manifest, never a second read.
     if len(data) < 41 or _digest(data[32:]) != data[:32].hex():
-        raise OfflineTargetError('executable internal checksum differs')
+        raise OfflineTargetError('executable internal checksum differs', code='envelope')
     body = memoryview(data)[32:]
     size = int.from_bytes(body[:8], 'big')
     end = 8 + size
     if size == 0 or end >= len(body):
-        raise OfflineTargetError('invalid executable envelope: empty tree or empty executable payload')
+        raise OfflineTargetError('invalid executable envelope: empty tree or empty executable payload', code='envelope')
     try:
         trees = pickle.loads(body[8:end])
     except Exception as error:
-        raise OfflineTargetError('executable tree metadata is malformed') from error
+        raise OfflineTargetError('executable tree metadata is malformed', code='envelope') from error
     if (type(trees) is not tuple or len(trees) != 2
             or not all(isinstance(tree, jax.tree_util.PyTreeDef) for tree in trees)):
-        raise OfflineTargetError('executable tree metadata is malformed')
-    from jax.experimental import serialize_executable
-    try:
-        return serialize_executable.deserialize_and_load(body[end:], *trees,
-                                                          backend=device.client, execution_devices=[device])
-    except Exception as error:
-        # No compilation fallback: a native rejection is reported, never retried.
-        raise OfflineTargetError('executable could not be loaded') from error
+        raise OfflineTargetError('executable tree metadata is malformed', code='envelope')
+    return trees, body[end:]
 
 
 def compile(target, function, args, directory, *, source, program):
@@ -406,8 +451,8 @@ def compile(target, function, args, directory, *, source, program):
     """
     _validate_runtime()
     _require_cpu_only()
-    identity = _identity(target, args, source, program)
-    key = _digest(_json(identity))
+    identity, canonical = _identity(target, args, source, program)
+    key = _digest(canonical)
     artifact = Path(directory) / key
     with _producer(artifact):
         try:

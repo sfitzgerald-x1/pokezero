@@ -51,7 +51,12 @@ fields and non-finite numbers are rejected.
 
 Every refusal, including unsupported runtimes, device-policy failures, malformed
 or missing target and executable files, empty executable payloads and native
-load failures, raises `OfflineTargetError`. A failure to enumerate device files
+load failures, raises `OfflineTargetError` with a stable `code` (see `ERROR_CODES`). Each
+public entry point has one validation phase: errors raised while serialising,
+parsing or validating identities, manifests and executable envelopes (including
+oversized integers and deep nesting) become one refusal. That translation never
+wraps lowering, backend compilation, loading or execution, and passes policy
+refusals through unchanged. A failure to enumerate device files
 is treated as a refusal, never as evidence that no GPU is present. No refusal
 falls back to compilation.
 
