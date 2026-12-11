@@ -19,6 +19,11 @@ from pokezero.live_protocol_runtime import CompiledEncoderFunctions
 class RequestScopeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # Live serving runs under the pinned default matmul precision 'highest' (the server's --matmul-precision) and the
+        # actor refuses a decision outside it, so the whole class runs inside that pin.
+        precision = jax.default_matmul_precision('highest')
+        precision.__enter__()
+        cls.addClassCleanup(precision.__exit__, None, None, None)
         import test_gpu_engine_v5_live_protocol as fixture
         fixture.V5LiveProtocolTests.setUpClass()
         cls.base = fixture.V5LiveProtocolTests
