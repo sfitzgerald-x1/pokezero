@@ -25,12 +25,11 @@ exit status. Supporting a new runtime requires inspecting its actual cold-compil
 and cache-load paths and rerunning the process-level cache tests; changing the
 version allowlist alone is insufficient.
 
-Fatal diagnostics attempt one non-blocking write of `WARM_ONLY_MISS` to stderr,
-then call `os._exit(78)`. The message can be dropped if stderr is full or closed.
-There is deliberately no filesystem receipt, logger, thread creation, or cache
-cleanup on the fatal path. The launcher must record process exit status, release
-its allocation when the process exits, and impose a startup deadline as a
-backstop for kernel-level stalls. A readiness flag is not proof of cache coverage:
+The fatal path only calls `os._exit(78)`. There is deliberately no diagnostic
+write, filesystem receipt, logger, thread creation, or cache cleanup. Installation
+does not change stdout/stderr descriptor flags. Exit status 78 is the signal: the
+launcher must record it, release its allocation when the process exits, and
+impose a startup deadline as a backstop for kernel-level stalls. A readiness flag is not proof of cache coverage:
 exercise representative requests and record actual compilation-cache misses.
 
 Without `--warm-only`, existing compilation and cache fallback behavior is

@@ -36,8 +36,7 @@ class WarmOnlyTests(unittest.TestCase):
             self.assertIs(compiler.backend_compile_and_load, entry)
 
     def test_miss_exits_even_inside_exception_handler(self):
-        code = '''from gpu_engine.warm_only import refuse, _prepare_diagnostic
-_prepare_diagnostic()
+        code = '''from gpu_engine.warm_only import refuse
 try:
     refuse('test')
 except BaseException:
@@ -46,7 +45,7 @@ except BaseException:
         result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, warm_only.EXIT_CODE)
         self.assertEqual(result.stdout, '')
-        self.assertIn('WARM_ONLY_MISS: test', result.stderr)
+        self.assertEqual(result.stderr, '')
 
     def test_real_jax_cold_compile_exits(self):
         code = '''import jax
@@ -58,7 +57,7 @@ jax.jit(lambda x: x + 1)(np.ones(3, dtype=np.float32))
 '''
         result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=90)
         self.assertEqual(result.returncode, warm_only.EXIT_CODE, result.stderr)
-        self.assertIn('backend compilation refused', result.stderr)
+        self.assertEqual(result.stderr, '')
 
     def test_aot_hit_and_missing_corrupt_changed_source_refusal(self):
         import jax
@@ -93,11 +92,14 @@ jax.jit(lambda x: x + 1)(np.ones(3, dtype=np.float32))
             except BlockingIOError:
                 pass
             os.set_blocking(write, True)
-            code = '''from gpu_engine import warm_only
-warm_only._prepare_diagnostic()
+            code = '''import os
+from gpu_engine import warm_only
+warm_only.install()
+assert os.get_blocking(1), 'stdout flags changed'
+assert os.get_blocking(2), 'stderr flags changed'
 warm_only.refuse('blocked pipe')
 '''
-            process = subprocess.Popen([sys.executable, '-c', code], stderr=write)
+            process = subprocess.Popen([sys.executable, '-c', code], stdout=write, stderr=write)
             try:
                 self.assertEqual(process.wait(timeout=5), warm_only.EXIT_CODE)
             finally:
@@ -108,7 +110,7 @@ warm_only.refuse('blocked pipe')
             os.close(read)
             os.close(write)
 
-    def test_unknown_installed_runtime_uses_fatal_marker(self):
+    def test_unknown_installed_runtime_uses_fatal_exit(self):
         code = '''import jax
 from gpu_engine.warm_only import install
 jax.__version__ = 'unknown'
@@ -116,7 +118,7 @@ install()
 '''
         result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 78, result.stderr)
-        self.assertIn('WARM_ONLY_MISS: unvalidated compiler runtime', result.stderr)
+        self.assertEqual(result.stderr, '')
 
     def test_real_miss_in_non_main_thread_exits_process(self):
         code = '''import threading
@@ -134,7 +136,7 @@ raise AssertionError('process survived')
 '''
         result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=90)
         self.assertEqual(result.returncode, 78, result.stderr)
-        self.assertIn('backend compilation refused', result.stderr)
+        self.assertEqual(result.stderr, '')
 
     def test_persistent_cache_populate_guarded_hit_and_new_shape_miss(self):
         code = '''import sys
