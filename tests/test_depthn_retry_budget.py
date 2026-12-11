@@ -27,6 +27,38 @@ class RetryBudgetTests(unittest.TestCase):
         with patch.object(live, 'clock', return_value=101.):
             self.assertAlmostEqual(no_retry.budget(100.), 1.85)
 
+    def test_bare_constructor_keeps_three_seconds_without_retry(self):
+        bare = live.Client('127.0.0.1', 1, rung='DN2W32')
+        self.assertEqual(bare.deadline, 3.)
+        self.assertIs(bare.retry_on_timeout, False)
+        self.assertEqual(bare.reserve, .15)
+        with patch.object(live, 'clock', return_value=100.):
+            self.assertAlmostEqual(bare.budget(100.), 2.85)
+
+    def test_legacy_advancing_clock_pins_attempt_and_total_caps(self):
+        snapshot = SimpleNamespace(battle_id='fixture', owner='p1', stream_id=1, generation=1,
+                                   prefix_sha256='0'*64, lines=('|turn|1',), own_request_line='|request|{}')
+        for first_elapsed in (1., 5.85, 8., 11.85):
+            with self.subTest(first_elapsed=first_elapsed):
+                c = live.Client('127.0.0.1', 1, rung='DN2W32', deadline_seconds=6., retry_on_timeout=True)
+                now = [100.]; seen = []
+                def exchange(packet, sent, allowance):
+                    request = json.loads(packet[4:]); seen.append((sent, allowance, request['budget_seconds']))
+                    now[0] = 100. + first_elapsed if len(seen) == 1 else sent + allowance
+                    raise TimeoutError('advancing-clock timeout')
+                with patch.object(live, 'clock', side_effect=lambda: now[0]), patch.object(c, '_exchange', side_effect=exchange):
+                    result = c.request(snapshot, decision_index=0, started=100.)
+                self.assertAlmostEqual(seen[0][1], 5.85)
+                self.assertTrue(all(abs(wire_budget - 2.85) < 1e-12 for _, _, wire_budget in seen))
+                self.assertEqual(len(seen), 1 if first_elapsed == 11.85 else 2)
+                self.assertEqual(len(result['attempts']), len(seen))
+                if len(seen) == 2:
+                    sent, allowance, _ = seen[1]
+                    self.assertAlmostEqual(allowance, min(6., 11.85 - first_elapsed))
+                    self.assertLessEqual(allowance, 6.)
+                    self.assertLessEqual(sent + allowance, 111.85)
+                self.assertAlmostEqual(now[0] - 100., min(first_elapsed + 6., 11.85))
+
     def test_explicit_budget_subtracts_encoding_and_reserve(self):
         c = client()
         with patch.object(live, 'clock', return_value=102.):
