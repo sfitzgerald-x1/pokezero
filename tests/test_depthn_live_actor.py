@@ -169,6 +169,16 @@ class ClientTests(unittest.TestCase):
             self.assertEqual((response['status'], response['cause'], response['client_refused']), ('REFUSED', cause, False))
             self.assertEqual(server.connections, 1)
 
+    def test_p_only_server_causes_are_rejected_outside_p(self):
+        for cause in live.P_ONLY_SERVER_CAUSES:
+            self.assertNotIn(cause, live.SERVER_CAUSES)
+            with FakeServer(send(lambda r, c=cause: refused(r, c))) as server:
+                response = self.call(server)
+            self.assertEqual((response['status'], response['cause'], response['client_refused']),
+                             ('REFUSED', 'server_error', True))
+            self.assertTrue(response['oracle_operator_mismatch'])
+            self.assertNotIn('oracle_distribution_support', response)
+
     def test_slow_response_times_out_before_the_deadline_without_retry(self):
         release = threading.Event()
         def slow(request, conn):

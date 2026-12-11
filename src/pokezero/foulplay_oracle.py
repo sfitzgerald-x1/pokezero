@@ -277,9 +277,15 @@ def _distribution_weight(value):
     return weight
 
 
-def _distribution_sum(weights):
+def _distribution_sum(weights, *, sequential=False):
     try:
-        total = math.fsum(weights)
+        if sequential:
+            # Preserve D's original binary64 addition order (including its wire bytes).
+            total = 0.
+            for weight in weights:
+                total += weight
+        else:
+            total = math.fsum(weights)
     except (OverflowError, ValueError) as error:
         raise ValueError("FP_DISTRIBUTION_INVALID_TOTAL: non-representable sum") from error
     if not math.isfinite(total):
@@ -313,19 +319,20 @@ def payload(mode, packet, fp_action, *, lam=None, distribution=None, unsupported
             action = _action(packet, choice)
             key = tuple(sorted(action.items()))
             merged.setdefault(key, [action, []])[1].append(weight)
-        oracle["distribution"] = [{"action": action, "p": _distribution_sum(weights)}
+        oracle["distribution"] = [{"action": action, "p": _distribution_sum(weights, sequential=mode == "D")}
                                   for action, weights in merged.values()]
     validate(oracle, mode, packet["side"]["id"])
     return oracle
 
 
-def distribution_support(losses, limit):
-    """The P response's normalized loss record, computed before conditional renormalization."""
+def distribution_support(losses, limit, *, empty_worlds=()):
+    """P's pre-renormalization loss. Empty support is measured, never inferred from a rounded ratio."""
+    empty = set(empty_worlds)
     return dict(unsupported_mass_limit=float(limit), world_count=len(losses),
-                worlds=[dict(world=i, unsupported_mass=loss) for i, loss in enumerate(losses)],
+                worlds=[dict(world=i, unsupported_mass=loss, empty_support=i in empty) for i, loss in enumerate(losses)],
                 mean_unsupported_mass=math.fsum(losses) / len(losses),
                 max_unsupported_mass=max(losses), unsupported_worlds=sum(loss > 0 for loss in losses),
-                over_limit_worlds=sum(loss > limit for loss in losses))
+                over_limit_worlds=sum(loss > limit for loss in losses), empty_support_worlds=len(empty))
 
 
 def _valid_action(action, seat):

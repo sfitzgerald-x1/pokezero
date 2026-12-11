@@ -94,6 +94,14 @@ class WireTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             oracle.validate(dict(value, mode='D', action=REST, unsupported_mass_limit=1), 'D', 'p2')
 
+    def test_d_duplicate_accumulation_preserves_original_request_bytes(self):
+        value = oracle.payload('D', packet('p2'), 0, distribution=[(0, .1), (0, .2), (0, .3)])
+        expected = dict(mode='D', action=dict(kind='move', id='recover'),
+                        distribution=[dict(action=dict(kind='move', id='recover'), p=.6000000000000001)])
+        self.assertEqual(client_module.encoded(value), client_module.encoded(expected))
+        self.assertEqual(oracle.payload('P', packet('p2'), None,
+            distribution=[(0, .1), (0, .2), (0, .3)])['distribution'][0]['p'], .6)
+
     def test_each_source_weight_is_validated_before_duplicate_merging(self):
         for mode in ('D', 'P'):
             for weights in ([(0, -1), (0, 2)], [(0, 2), (0, -1)], [(0, 10**400)],
@@ -108,9 +116,10 @@ class WireTests(unittest.TestCase):
 
 
 def decide(s, req, worlds, reply_name='FP', **kw):
-    root = dict(request_id='r', status='PRICED', rows=[0], root_legal=(True, True, True) + (False,) * 6, root_logits=(.2, .1, 0.) + (0.,) * 6)
-    batch = NS(worlds=NS(pairs=[worlds]));item = NS(made=NS(worlds=worlds), detached=NS(address=NS(owner=0)))
-    return s._decide_root(root, object(), batch, [dict(cause=None)], {'r': item}, {'r': req}, [], [], None, reply_name=reply_name, **kw)
+    pairs = [worlds[i:i+2] for i in range(0, len(worlds), 2)]
+    root = dict(request_id='r', status='PRICED', rows=list(range(len(pairs))), root_legal=(True, True, True) + (False,) * 6, root_logits=(.2, .1, 0.) + (0.,) * 6)
+    batch = NS(worlds=NS(pairs=pairs));item = NS(made=NS(worlds=worlds), detached=NS(address=NS(owner=0)))
+    return s._decide_root(root, object(), batch, [dict(cause=None) for _ in pairs], {'r': item}, {'r': req}, [], [], None, reply_name=reply_name, **kw)
 
 
 def negate(blocks, *args, **kwargs):
@@ -194,6 +203,7 @@ class RootDecisionTests(unittest.TestCase):
         self.assertEqual(d['q_values'], allowed['q_values'])
 
     def test_p_support_survives_response_assembly_on_success_and_refusal(self):
+        self.worlds = tuple(O.root_world(i, moves=(2, 3, 1, 0) if i % 2 else (1, 2, 3, 0)) for i in range(8))
         value = dict(mode='P', distribution=[dict(action=REST, p=3), dict(action=dict(kind='move', id='surf'), p=1)])
         for limit in (0., .25):
             sent = dict(value, unsupported_mass_limit=limit)
@@ -206,9 +216,9 @@ class RootDecisionTests(unittest.TestCase):
                 dict(price_end=0., build_seconds=0., price_seconds=0., chosen=1), 0., {0: 0.})
             response = rows[0]
             self.assertEqual(response['oracle'], sent)
-            self.assertEqual(response['oracle_distribution_support'], oracle.distribution_support([.25, .25], limit))
+            self.assertEqual(response['oracle_distribution_support'], oracle.distribution_support([.25] * 8, limit))
             self.assertEqual(response['cause'], 'oracle_unsupported_mass' if limit == 0 else None)
-            client_module.check_oracle_support(dict(oracle=sent), response)
+            client_module.check_oracle_support(dict(oracle=sent, rung=self.s.rung), response)
 
     def test_p_full_loss_never_redraws_or_drops_a_world(self):
         self.worlds[1].state.moves[0, 1, 0] = (1, 3, 0, 0)
@@ -216,8 +226,22 @@ class RootDecisionTests(unittest.TestCase):
             value = dict(mode='P', distribution=[dict(action=REST, p=1)], unsupported_mass_limit=limit)
             result = self.run_mode(value)
             self.assertEqual(result['status'], 'REFUSED')
-            self.assertEqual(result['oracle_distribution_support'], oracle.distribution_support([0., 1.], limit))
+            self.assertEqual(result['oracle_distribution_support'], oracle.distribution_support([0., 1.], limit, empty_worlds=[1]))
         self.assertIn('ORACLE_DISTRIBUTION_UNSUPPORTED', result['refusal'])
+
+    def test_p_rounded_unit_loss_with_surviving_support_completes_on_server_and_client(self):
+        self.worlds = tuple(O.root_world(i, moves=(2, 3, 1, 0) if i % 2 else (1, 2, 3, 0)) for i in range(8))
+        value = dict(mode='P', distribution=[dict(action=REST, p=1),
+                     dict(action=dict(kind='move', id='surf'), p=1e20)], unsupported_mass_limit=1.)
+        result = self.run_mode(value)
+        self.assertEqual(result['status'], 'COMPLETE')
+        support = result['oracle_distribution_support']
+        self.assertEqual(support, oracle.distribution_support([1.] * 8, 1.))
+        self.assertEqual(support['empty_support_worlds'], 0)
+        client_module.check_oracle_support(dict(oracle=value, rung='DN2W8'),
+            dict(result, requested_worlds=8, constructed_worlds=8))
+        strict = self.run_mode(dict(value, unsupported_mass_limit=0.))
+        self.assertEqual(live.refusal_cause(strict['refusal']), 'oracle_unsupported_mass')
 
     def test_p_missing_prices_refuse_and_waiting_worlds_have_zero_loss(self):
         value = dict(mode='P', distribution=[dict(action=REST, p=1)])
@@ -310,7 +334,9 @@ class Answering:
             out['reply_prior'] = dict(operator=operator, **({'scope': 'tree'} if req.get('reply_scope') == 'tree' and operator != 'own_prior' else {}))
         if 'oracle' in req:out['oracle'] = deepcopy(req['oracle'])
         if req.get('oracle', {}).get('mode') == 'P':
-            out['oracle_distribution_support'] = oracle.distribution_support([0., 0.], req['oracle'].get('unsupported_mass_limit', 0.))
+            count = client_module.CLIENT_WORLD_COUNTS[req['rung']]
+            out.update(requested_worlds=count, constructed_worlds=count)
+            out['oracle_distribution_support'] = oracle.distribution_support([0.] * count, req['oracle'].get('unsupported_mass_limit', 0.))
         out.update(self.changes)
         return out
 
@@ -359,7 +385,7 @@ class ClientTests(unittest.TestCase):
     def test_p_counted_refusal_preserves_support_and_does_not_retry(self):
         client = self.client(oracle_mode='P')
         value = dict(mode='P', distribution=[dict(action=REST, p=1)])
-        support = oracle.distribution_support([0., .5], 0.)
+        support = oracle.distribution_support([0., .5] * 4, 0.)
         answering = Answering(client, status='REFUSED', cause='oracle_unsupported_mass',
                               oracle_distribution_support=support, action_index=None, q_values=None)
         response = self.ask(client, value)
@@ -371,9 +397,9 @@ class ClientTests(unittest.TestCase):
 
     def test_p_rejects_missing_forged_or_over_limit_support_echo(self):
         value = dict(mode='P', distribution=[dict(action=REST, p=1)], unsupported_mass_limit=.25)
-        good = oracle.distribution_support([0., .25], .25)
+        good = oracle.distribution_support([0., .25] * 4, .25)
         bad = [None, {}, dict(good, unsupported_mass_limit=0.), dict(good, mean_unsupported_mass=0.),
-               dict(good, world_count=True), oracle.distribution_support([0., .5], .25),
+               dict(good, world_count=True), oracle.distribution_support([0., .5] * 4, .25),
                dict(good, private='not-a-telemetry-field')]
         for record in bad:
             with self.subTest(record=record):
@@ -389,6 +415,64 @@ class ClientTests(unittest.TestCase):
         self.assertTrue(self.ask(client, value)['oracle_operator_mismatch'])
         client = self.client();Answering(client, oracle_distribution_support=good)
         self.assertTrue(self.ask(client)['oracle_operator_mismatch'])
+
+    def test_p_requires_complete_world_accounting_for_every_rung_and_measured_status(self):
+        value = dict(mode='P', distribution=[dict(action=REST, p=1)])
+        for rung, count in client_module.CLIENT_WORLD_COUNTS.items():
+            for status, cause, loss in (('COMPLETE', None, 0.), ('REFUSED', 'oracle_unsupported_mass', .5)):
+                good = oracle.distribution_support([loss] * count, 0.)
+                mutations = [dict(requested_worlds=None), dict(constructed_worlds=None),
+                             dict(requested_worlds=count - 1), dict(constructed_worlds=count - 1),
+                             dict(requested_worlds=float(count)), dict(constructed_worlds=True),
+                             dict(oracle_distribution_support=oracle.distribution_support([loss] * 2, 0.)),
+                             dict(requested_worlds=2, constructed_worlds=2,
+                                  oracle_distribution_support=oracle.distribution_support([loss] * 2, 0.)),
+                             dict(requested_worlds=count * 2, constructed_worlds=count * 2,
+                                  oracle_distribution_support=oracle.distribution_support([loss] * (count * 2), 0.))]
+                for changes in [None, *mutations, 'omit-requested', 'omit-constructed', 'omit-both']:
+                    with self.subTest(rung=rung, status=status, changes=changes):
+                        client = self.client(rung=rung, oracle_mode='P')
+                        answering = Answering(client, status=status, cause=cause, oracle_distribution_support=good)
+                        def respond(*args):
+                            row = answering(*args)
+                            if type(changes) is dict:row.update(changes)
+                            elif changes:
+                                for key in ('requested_worlds', 'constructed_worlds'):
+                                    if changes == 'omit-both' or key.startswith(changes[5:]):row.pop(key)
+                            return row
+                        client._exchange = respond
+                        response = self.ask(client, value)
+                        if changes is None:
+                            self.assertFalse(response['client_refused'], response)
+                        else:
+                            self.assertTrue(response['oracle_operator_mismatch'], response)
+                            self.assertNotIn('oracle_distribution_support', response)
+
+    def test_p_total_loss_uses_empty_support_not_rounded_loss_ratio(self):
+        value = dict(mode='P', distribution=[dict(action=REST, p=1)], unsupported_mass_limit=1.)
+        partial = oracle.distribution_support([1.] * 8, 1.)
+        empty = oracle.distribution_support([1.] * 8, 1., empty_worlds=[3])
+        for status, support, accepted in (('COMPLETE', partial, True), ('COMPLETE', empty, False),
+                                          ('REFUSED', empty, True)):
+            client = self.client(oracle_mode='P')
+            Answering(client, status=status, cause=None if status == 'COMPLETE' else 'depthn_refused',
+                      oracle_distribution_support=support)
+            result = self.ask(client, value)
+            self.assertEqual(not result['client_refused'], accepted, result)
+            if accepted:self.assertEqual(result['oracle_distribution_support'], support)
+        missing_flag = deepcopy(partial);del missing_flag['worlds'][0]['empty_support']
+        wrong_flag = deepcopy(partial);wrong_flag['worlds'][0]['empty_support'] = 0
+        inconsistent = oracle.distribution_support([.5] * 8, 1., empty_worlds=[0])
+        for support in (missing_flag, wrong_flag, inconsistent, dict(partial, empty_support_worlds=1)):
+            client = self.client(oracle_mode='P');Answering(client, oracle_distribution_support=support)
+            self.assertTrue(self.ask(client, value)['oracle_operator_mismatch'])
+
+    def test_p_only_cause_rejected_in_d(self):
+        client = self.client(oracle_mode='D')
+        Answering(client, status='REFUSED', cause='oracle_unsupported_mass')
+        response = self.ask(client, dict(mode='D', action=REST, distribution=[dict(action=REST, p=1)]))
+        self.assertTrue(response['oracle_operator_mismatch'])
+        self.assertTrue(response['client_refused'])
 
     def test_x_sends_its_lambda_and_the_scope(self):
         client = self.client(rung='DN2W16', search_depth=3, reply_model='H', oracle_mode='X', oracle_lambda=.25, reply_scope='tree')

@@ -60,7 +60,9 @@ def answer(request):
     if "oracle" in request:
         result["oracle"] = deepcopy(request["oracle"])
     if sent.get('mode') == 'P':
-        result['oracle_distribution_support'] = oracle.distribution_support([0., 0.], sent.get('unsupported_mass_limit', 0.))
+        count = live.CLIENT_WORLD_COUNTS[request['rung']]
+        result.update(requested_worlds=count, constructed_worlds=count)
+        result['oracle_distribution_support'] = oracle.distribution_support([0.] * count, sent.get('unsupported_mass_limit', 0.))
     return result
 
 
@@ -220,13 +222,15 @@ assert set(request['oracle']) == {'mode', 'distribution'}
 assert os.listdir('.') == []
 def no_file(*a, **k): raise AssertionError('peer attempted a file read')
 builtins.open = no_file
+count = {'DN2W8':8, 'DN2W16':16, 'DN2W32':32}[request['rung']]
 out = dict(schema=request['schema'], request_id=request['request_id'], rung=request['rung'],
-           status='COMPLETE', cause=None, effect_guard={'tripped':False}, action_index=0,
+           requested_worlds=count, constructed_worlds=count, status='COMPLETE', cause=None, effect_guard={'tripped':False}, action_index=0,
            q_values=[.1]*9, search_depth=2, reply_model='FP', oracle=request['oracle'],
            reply_prior={'operator':'oracle_distribution'}, server_pid=os.getpid(),
-           oracle_distribution_support=dict(unsupported_mass_limit=0., world_count=2,
-               worlds=[dict(world=i, unsupported_mass=0.) for i in range(2)],
-               mean_unsupported_mass=0., max_unsupported_mass=0., unsupported_worlds=0, over_limit_worlds=0))
+           oracle_distribution_support=dict(unsupported_mass_limit=0., world_count=count,
+               worlds=[dict(world=i, unsupported_mass=0., empty_support=False) for i in range(count)],
+               mean_unsupported_mass=0., max_unsupported_mass=0., unsupported_worlds=0, over_limit_worlds=0,
+               empty_support_worlds=0))
 json.dump(out, sys.stdout)
 '''
                 result = subprocess.run([sys.executable, '-I', '-S', '-c', code], input=json.dumps(req),
@@ -359,7 +363,7 @@ json.dump(out, sys.stdout)
         self.assertEqual(events, [])
 
     async def test_p_unsupported_mass_is_counted_in_fallback_telemetry(self):
-        support = oracle.distribution_support([0., .5], 0.)
+        support = oracle.distribution_support([0., .5] * 16, 0.)
         _, requests, (row,) = await self.play('S+P', independent=True, alter=lambda r: dict(r,
             status='REFUSED', cause='oracle_unsupported_mass', action_index=None, q_values=None,
             oracle_distribution_support=support))

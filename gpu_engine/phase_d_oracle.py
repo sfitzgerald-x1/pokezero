@@ -434,7 +434,7 @@ def distribution(blocks, worlds, request, vocabulary, *, support=None):
     if probability_only:
         limit = float(oracle.get('unsupported_mass_limit', 0.))
         from pokezero.foulplay_oracle import distribution_support
-        measured = distribution_support(losses, limit)
+        measured = distribution_support(losses, limit, empty_worlds=empty_worlds)
         if support is not None:
             support.update(measured)
         if measured['over_limit_worlds']:
