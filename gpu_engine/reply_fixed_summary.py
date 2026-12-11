@@ -115,12 +115,12 @@ def public_features(lines, dex):
         if event is None:
             return
         action, move = event['action'], event['move']
-        observed = action in ('move', 'switch')
+        observed = action == 'switch' or action == 'move' and move != 'struggle'
         if observed and event['opportunity'] and not event['locked_action']:
             counts[seat, 0] += 1; successes[seat, 0] += action == 'switch'
             if event['threat']:
                 counts[seat, 1] += 1; successes[seat, 1] += action == 'move'
-        if action == 'move' and not event['locked_action'] and move != 'struggle':
+        if action == 'move' and not event['locked_action'] and not event['locked_start'] and move != 'struggle':
             previous = last[seat]
             if previous is not None and previous[0] == event['active']:
                 counts[seat, 2] += 1; successes[seat, 2] += previous[1] == move
@@ -146,7 +146,7 @@ def public_features(lines, dex):
                 locked = bool(mon and (mon['lock'] or mon['recharge'] or (mon['item'] == 'choiceband' and mon['moved'])))
                 opportunity = bool(mon and mon['alive'] and alive_bench and not trapped and not locked)
                 threat = bool(mon and foe and mon['types'] and foe['types'] and any(dex.effectiveness(t, mon['types']) > 1 for t in foe['types']))
-                pending[s] = dict(active=active[s], opportunity=opportunity, threat=threat, action=None, move=None, locked_action=False)
+                pending[s] = dict(active=active[s], opportunity=opportunity, threat=threat, action=None, move=None, locked_action=False, locked_start=locked)
             continue
         if len(p) < 3 or not p[2].startswith(('p1', 'p2')) or ':' not in p[2]:
             continue

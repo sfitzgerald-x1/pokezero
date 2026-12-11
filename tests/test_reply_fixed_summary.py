@@ -107,9 +107,18 @@ class SummaryTests(unittest.TestCase):
         at = lines.index('|turn|2'); lines[at:at] = ['|-item|p1a: C|Choice Band', '|-start|p1a: C|Encore']
         x = summary.public_features(lines, dex)
         self.assertEqual(x[(3, 0)][1], 0)
+        self.assertEqual(x[(4, 0)][5], 0)  # known Encore is not repeat evidence
         lines, dex = self.public_fixture(); at = lines.index('|turn|3')
         lines[at:at] = ['|faint|p1a: A']
         self.assertEqual(summary.public_features(lines, dex)[(4, 0)][1], 1/64)
+
+    def test_struggle_never_estimates_switch_preference(self):
+        lines, dex = self.public_fixture()
+        lines = [l.replace('|Tackle|', '|Struggle|') for l in lines]
+        x = summary.public_features(lines, dex)
+        self.assertEqual(x[(4, 0)][1], 0)
+        self.assertEqual(x[(4, 0)][3], 0)
+        self.assertEqual(x[(4, 0)][5], 0)
 
     def test_validation_boundary_resume_has_no_skipped_phase(self):
         for paused in (3, 8):
