@@ -147,6 +147,15 @@ class StoreTests(unittest.TestCase):
         self.materialize()
         with self.load() as result: self.assertEqual(result.count('holdout'), 0)
 
+    def test_excluded_status_cannot_silently_discard_a_training_source(self):
+        empty = arrays(self.dataset, 0, n=0)
+        with self.assertRaisesRegex(c.DatasetError, 'excluded status'):
+            data.save_shard(self.build, empty, dataset=self.dataset, ordinal=0,
+                            census=census(empty), status='excluded')
+        with self.assertRaisesRegex(c.DatasetError, 'admission cause'):
+            data.save_shard(self.build, empty, dataset=self.dataset, ordinal=0,
+                            census=census(empty), status='refused')
+
     def test_replicated_audit_population_cannot_be_loaded_for_fitting(self):
         doc = self.dataset.read(); doc['games'][0]['imputations'] = 4
         raw = c.canonical(doc)

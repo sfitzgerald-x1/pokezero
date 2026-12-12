@@ -127,6 +127,10 @@ def verify_committed_record(record_raw, arrays_raw, *, dataset, manifest_entry=N
         and census['fitting'] == n == census['full'] + census['partial']
         and census['partial'] == int(partial.sum()), 'committed admission census does not reconcile')
     c.require(record['status'] in ('accepted', 'refused', 'excluded'), 'explicit source status required')
+    c.require((record['status'] == 'excluded') == (game['role'] in ('excluded', 'retired', 'unused')),
+              'excluded status differs from declared role')
+    if record['status'] == 'refused':
+        c.require(bool(census['causes']), 'refused source requires an admission cause')
     if record['status'] == 'accepted':
         c.require(census['count_known'], 'accepted decision count must be established')
     if record['status'] != 'accepted':
