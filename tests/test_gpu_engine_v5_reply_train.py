@@ -283,7 +283,7 @@ class TrainerTests(unittest.TestCase):
     def build_pin(self, **changes):
         import hashlib
         from gpu_engine import v5_reply_contract as c, v5_reply_train as t
-        record = dict(schema=t.BUILD_PIN_SCHEMA, build_commit='a' * 40,
+        record = dict(schema=t.BUILD_PIN_SCHEMA, purpose='diagnostic', build_commit='a' * 40,
                       build_source_archive_sha256=self.env['expected_binding']['source_archive_sha256'],
                       closure_table_sha256='c' * 64)
         record.update(changes)
@@ -293,7 +293,9 @@ class TrainerTests(unittest.TestCase):
     def test_registered_mode_requires_calculator_accelerator_and_exact_recipe(self):
         with self.assertRaisesRegex(ValueError, 'requires the pinned build head'):
             self.run_fit('r0', mode='registered', diagnostic_overrides=None, device='cuda:0')
-        pin = self.build_pin()
+        with self.assertRaisesRegex(ValueError, 'refuses a diagnostic-purpose build pin'):
+            self.run_fit('rd', mode='registered', diagnostic_overrides=None, device='cuda:0', **self.build_pin())
+        pin = self.build_pin(purpose='registered')
         with self.assertRaisesRegex(ValueError, 'exact arm recipe'):
             self.run_fit('r1', mode='registered', **pin)
         with self.assertRaisesRegex(ValueError, 'accelerator'):
@@ -318,7 +320,8 @@ class TrainerTests(unittest.TestCase):
                 self.run_fit('tampered', **tampered)
             with self.assertRaises(ValueError):
                 self.run_fit('half', build_pin=good['build_pin'], build_pin_sha256=None)
-            for bad in (dict(schema='other'), dict(build_commit='a' * 7), dict(closure_table_sha256=None)):
+            for bad in (dict(schema='other'), dict(schema='pokezero.reply.build-pin.v1'), dict(purpose=None),
+                        dict(purpose='release'), dict(build_commit='a' * 7), dict(closure_table_sha256=None)):
                 with self.subTest(bad=bad), self.assertRaises(ValueError):
                     t.require_build_head(binding, **self.build_pin(**bad))
             raw = good['build_pin'][:-1] + b',"note":"x"}'
@@ -327,9 +330,10 @@ class TrainerTests(unittest.TestCase):
         for name in ('wrong', 'tampered', 'half'):
             self.assertFalse((self.root/name).exists())
         result = self.run_fit('pinned', stop_after=3, **good)
-        expected = dict(build_pin_sha256=good['build_pin_sha256'], build_commit='a' * 40,
+        expected = dict(build_pin_sha256=good['build_pin_sha256'], purpose='diagnostic', build_commit='a' * 40,
                         build_source_archive_sha256=binding['source_archive_sha256'], closure_table_sha256='c' * 64)
         self.assertEqual(result['build'], expected)
+        self.assertEqual(result['mode'], 'diagnostic')
         from v5_reply_c_fixtures import source_archive
         self.assertEqual(result['fit_source_archive_sha256'], source_archive()[1])
         self.assertEqual(self.final('pinned')[0]['signature']['build'], expected)
@@ -338,6 +342,65 @@ class TrainerTests(unittest.TestCase):
         self.assertEqual(self.run_fit('pinned', resume=True, **good)['status'], 'complete')
         unpinned = self.run_fit('unpinned', stop_after=3)
         self.assertIsNone(unpinned['build'])                       # a diagnostic fit records the build head as absent
+        # Two valid but different pins for the same build archive: a resume under the other refuses.
+        other = self.build_pin(closure_table_sha256='d' * 64)
+        self.assertNotEqual(other['build_pin_sha256'], good['build_pin_sha256'])
+        self.run_fit('two-pins', stop_after=3, **good)
+        with self.assertRaisesRegex(ValueError, 'differs'):
+            self.run_fit('two-pins', resume=True, **other)
+        completed = self.run_fit('two-pins', resume=True, **good)
+        # Consumers require the verified generation's mode, not the receipt.
+        t.selected_state(self.root/'two-pins', generation_sha256=completed['generation_sha256'], mode='diagnostic')
+        with self.assertRaisesRegex(ValueError, 'another mode'):
+            t.selected_state(self.root/'two-pins', generation_sha256=completed['generation_sha256'], mode='registered')
+
+    def test_a_caller_binding_refreshed_during_startup_cannot_sign_another_build(self):
+        import copy
+        import v5_reply_c_fixtures as fx
+        from gpu_engine import v5_reply_train as t, v5_reply_worker as w
+        original = fx.binding
+        with patch.object(fx, 'binding', lambda sha: dict(original(sha), source_archive_sha256='5' * 64)):
+            other = fx.build_store(self.root/'build-b', self.checkpoint_sha256)       # a genuine store of build B
+        caller = copy.deepcopy(self.env['expected_binding'])                            # initially names build A
+        pin = self.build_pin()                                                          # pinned build A
+        self.assertEqual(t.require_build_head(caller, **pin)['build_source_archive_sha256'], '3' * 64)
+        real = w.SourceArchive
+        def refresh(*args, **kwargs):           # after the pin check, before the role preflight
+            caller.clear(); caller.update(copy.deepcopy(other['expected_binding']))
+            return real(*args, **kwargs)
+        kwargs = fx.train_kwargs(other, self.checkpoint, self.checkpoint_sha256, self.root/'refreshed', **pin)
+        kwargs['expected_binding'] = caller
+        with patch.object(w, 'SourceArchive', side_effect=refresh):
+            with self.assertRaises(ValueError):
+                t.train(**kwargs)
+        self.assertEqual(caller['source_archive_sha256'], '5' * 64)                    # the refresh did happen
+        self.assertFalse((self.root/'refreshed').exists())                             # nothing was signed
+
+    def test_registered_build_pin_digest_comes_only_from_the_pins_file(self):
+        import hashlib
+        from gpu_engine import v5_reply_contract as c, v5_reply_train as t
+        registered = self.build_pin(purpose='registered')
+        job = self.build_pin()                                   # the job's own (diagnostic) pin and digest
+        (self.root/'job-pin.json').write_bytes(job['build_pin'])
+        pins = c.canonical(dict(schema=t.REGISTERED_PINS_SCHEMA, registered_build_pin_sha256=registered['build_pin_sha256']))
+        (self.root/'PINS.json').write_bytes(pins); pins_sha = hashlib.sha256(pins).hexdigest()
+        self.assertEqual(t.registered_build_pin_sha256(self.root/'PINS.json', pins_sha), registered['build_pin_sha256'])
+        raw, digest = t.build_pin_arguments('registered', build_pin=self.root/'job-pin.json',
+            build_pin_sha256=job['build_pin_sha256'], pins_file=self.root/'PINS.json', pins_file_sha256=pins_sha)
+        self.assertEqual((raw, digest), (job['build_pin'], registered['build_pin_sha256']))     # job digest ignored
+        with self.assertRaisesRegex(ValueError, 'pin differs from its digest'):              # so its own pin refuses
+            t.require_build_head(self.env['expected_binding'], build_pin=raw, build_pin_sha256=digest)
+        with self.assertRaisesRegex(ValueError, "Captain's pins file"):
+            t.build_pin_arguments('registered', build_pin=self.root/'job-pin.json',
+                                  build_pin_sha256=job['build_pin_sha256'], pins_file=None, pins_file_sha256=None)
+        with self.assertRaises(ValueError):
+            t.registered_build_pin_sha256(self.root/'PINS.json', '0' * 64)
+        with self.assertRaisesRegex(ValueError, 'registered fits only'):
+            t.build_pin_arguments('diagnostic', build_pin=None, build_pin_sha256=None,
+                                  pins_file=self.root/'PINS.json', pins_file_sha256=pins_sha)
+        self.assertEqual(t.build_pin_arguments('diagnostic', build_pin=self.root/'job-pin.json',
+            build_pin_sha256=job['build_pin_sha256'], pins_file=None, pins_file_sha256=None),
+            (job['build_pin'], job['build_pin_sha256']))
 
     def test_holdout_is_never_requested_and_guard_refuses_it(self):
         from gpu_engine import v5_reply_store as store, v5_reply_train as t
