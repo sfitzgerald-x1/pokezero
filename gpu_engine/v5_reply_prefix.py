@@ -53,6 +53,31 @@ def normalize_lines(lines):
     return result
 
 
+def original_team_lines(lines):
+    """Original-team evidence only, preserving every retained fact's order.
+
+    Transform copies moves and ability, not the held item. Its copied moves and
+    ability evidence cannot constrain an earlier original-team draw. This view
+    is for retrospective facts only; decisions and requests keep the real log.
+    """
+    transformed = set(); active = {}; result = []
+    for line in lines:
+        p = line.split('|'); kind = p[1] if len(p) > 1 else ''
+        who = human.ident(p[2]) if len(p) > 2 else None
+        if who and kind in ('switch', 'drag', 'replace'):
+            transformed.discard(active.get(who[0]))
+            active[who[0]] = who
+        if who and kind == '-transform':
+            transformed.add(who)
+        if who in transformed and (kind in ('move', '-ability', '-endability')
+                or ('[from] ability:' in line and '[of]' not in line)):
+            continue
+        result.append(line)
+        if who and kind == 'faint':
+            transformed.discard(who)
+    return result
+
+
 def original_team_refusals(lines):
     """Refuse seats whose retrospective constraints can describe changed sets.
 
@@ -61,7 +86,7 @@ def original_team_refusals(lines):
     """
     reasons = {'p1': set(), 'p2': set()}
     changed_moves, changed_items, changed_abilities = set(), set(), set()
-    for line in lines:
+    for line in original_team_lines(lines):
         p = line.split('|'); kind = p[1] if len(p) > 1 else ''
         who = human.ident(p[2]) if len(p) > 2 else None
         if not who:
@@ -70,7 +95,7 @@ def original_team_refusals(lines):
             # Temporary move/ability changes end at switch-out; item transfer does not.
             changed_moves = {x for x in changed_moves if x[0] != who[0]}
             changed_abilities = {x for x in changed_abilities if x[0] != who[0]}
-        if kind == '-transform' or (kind == '-start' and len(p) > 3 and human.toid(p[3]) in ('mimic', 'movemimic')):
+        if kind == '-start' and len(p) > 3 and human.toid(p[3]) in ('mimic', 'movemimic'):
             changed_moves.add(who)
         if kind == 'move' and len(p) > 3 and human.toid(p[3]) == 'mimic':
             changed_moves.add(who)
@@ -99,7 +124,7 @@ def _restrictions(lines, seat, team):
     nick = None; item = ''; choice = None; uncertain_choice = False
     items = {m['nick']: m['item'] for m in team}
     last = None; encore = None; disabled = None; baton = False; changed_moves = False
-    forced_move = False
+    forced_move = False; transformed = False
     for line in lines:
         p = line.split('|'); kind = p[1] if len(p) > 1 else ''
         who = human.ident(p[2]) if len(p) > 2 else None
@@ -111,7 +136,7 @@ def _restrictions(lines, seat, team):
                 nick = who[1]; member = next((m for m in team if m['nick'] == nick), None)
                 item = items.get(nick, '')
                 choice = last = encore = disabled = None; uncertain_choice = False; baton = False
-                changed_moves = forced_move = False
+                changed_moves = forced_move = transformed = False
         for op, side, value in active.project_line(line, catalog=catalog).facts:
             if side < 0:
                 continue
@@ -143,7 +168,9 @@ def _restrictions(lines, seat, team):
             new = human.toid(p[3]) if kind == '-item' and len(p) > 3 else ''
             if item == 'choiceband' or new == 'choiceband': uncertain_choice = True
             item = new; items[nick] = new
-        elif kind in ('-transform', '-restorepp', '-setpp'):
+        elif kind == '-transform':
+            transformed = True
+        elif kind in ('-restorepp', '-setpp'):
             changed_moves = True
         elif kind == '-start' and len(p) > 3:
             name = human.toid(p[3]).removeprefix('move')
@@ -153,6 +180,7 @@ def _restrictions(lines, seat, team):
             name = human.toid(p[3]).removeprefix('move')
             if name == 'disable': disabled = None
             elif name == 'encore': encore = None
+    if transformed: raise PrefixError('active_transformed')
     if changed_moves: raise PrefixError('active_moves_changed')
     if forced_move: raise PrefixError('active_forced_continuation')
     if recharge[seat]: raise PrefixError('active_recharge')
@@ -208,8 +236,8 @@ def request(tables, team, prefix, seat, kind):
     if seat not in ('p1', 'p2') or kind not in ('move', 'switch'):
         raise PrefixError('malformed_request_identity')
     req = human.request(tables, team, prefix, seat, kind, struggle=False)
-    if kind == 'switch': return req
     bags, choice, encore, disabled, last = _restrictions(prefix, seat, team)
+    if kind == 'switch': return req
     # Do not use inherited PP-derived disabled flags. Structural restrictions
     # and each lane's bounded cost are independently interpreted below.
     now = [m for m in req['side']['pokemon'] if m['active']]

@@ -80,12 +80,54 @@ class PrefixAvailabilityTests(unittest.TestCase):
             with self.subTest(event=event), self.assertRaisesRegex(p.PrefixError, reason): self.request([event])
 
     def test_changed_own_facts_refuse_only_affected_seat(self):
-        cases = [(['|-transform|p1a: Gengar|p2a: Aero', '|move|p1a: Gengar|Rock Slide|p2a: Aero'], 'retrospective_move_origin'),
+        cases = [(['|move|p1a: Gengar|Mimic|p2a: Aero', '|move|p1a: Gengar|Rock Slide|p2a: Aero'], 'retrospective_move_origin'),
             (['|-item|p1a: Gengar|Leftovers|[from] move: Trick', '|-heal|p1a: Gengar|100/230|[from] item: Leftovers'], 'retrospective_item_origin'),
             (['|-ability|p1a: Gengar|Pressure|[from] move: Skill Swap'], 'retrospective_ability_origin')]
         for suffix, cause in cases:
             reasons = p.original_team_refusals(self.start+suffix)
             self.assertEqual(reasons['p1'], (cause,)); self.assertEqual(reasons['p2'], ())
+
+    def test_transform_facts_preserve_original_draw_and_end_at_switch(self):
+        import random
+        from gpu_engine import g3rb_views as human
+        tables = fixtures.TeamTests().tables()
+        start = ['|start', '|switch|p1a: Gengar|Gengar, L80|230/230',
+            '|switch|p2a: Snorlax|Snorlax, L80|230/230', '|turn|1']
+        suffix = ['|move|p1a: Gengar|Transform|p2a: Snorlax', '|-transform|p1a: Gengar|p2a: Snorlax',
+            '|move|p2a: Snorlax|Body Slam|p1a: Gengar', '|turn|2',
+            '|move|p1a: Gengar|Body Slam|p2a: Snorlax', '|turn|3',
+            '|switch|p1a: Jynx|Jynx, L80|230/230', '|turn|4',
+            '|switch|p1a: Gengar|Gengar, L80|230/230', '|turn|5',
+            '|move|p1a: Gengar|Thunderbolt|p2a: Snorlax']
+        # Literal fixture Gengar does not have Transform; the audit compares the
+        # same original fact inventory, varying only the copied move afterwards.
+        a = start+suffix
+        b = [x.replace('|p1a: Gengar|Body Slam|', '|p1a: Gengar|Ice Beam|') for x in a]
+        fa, la = human.facts(p.original_team_lines(a)); fb, lb = human.facts(p.original_team_lines(b))
+        self.assertEqual((fa, la), (fb, lb))
+        self.assertNotIn('bodyslam', fa['p1']['Gengar']['moves'])
+        self.assertIn('thunderbolt', fa['p1']['Gengar']['moves'])
+        self.assertEqual(p.original_team_refusals(a)['p1'], ())
+        # Draw a supported real source-fixture team after removing this fixture's
+        # deliberately unavailable original Transform; both arms do this equally.
+        for facts in (fa, fb): facts['p1']['Gengar']['moves'].remove('transform')
+        ta = human.draw_team(tables, fa['p1'], la['p1'], random.Random(8))
+        tb = human.draw_team(tables, fb['p1'], lb['p1'], random.Random(8))
+        self.assertIsNotNone(ta); self.assertEqual(ta, tb)
+
+    def test_transform_decisions_censor_without_later_choice_and_other_stays_match(self):
+        transformed = self.start+['|-transform|p1a: Gengar|p2a: Aero', '|turn|2']
+        for later in ('|move|p1a: Gengar|Rock Slide|p2a: Aero', '|switch|p1a: Starmie|Starmie, L80|200/200'):
+            # The later action is never given to request construction.
+            with self.subTest(later=later), self.assertRaisesRegex(p.PrefixError, 'active_transformed'):
+                p.request(self.tables, self.team, transformed, 'p1', 'move')
+        baseline = self.request()
+        self.assertEqual(baseline, p.request(self.tables, self.team, self.start+['|turn|1'], 'p1', 'move'))
+        after = transformed+['|move|p1a: Gengar|Rock Slide|p2a: Aero',
+            '|switch|p1a: Starmie|Starmie, L80|200/200', '|turn|3']
+        clean = self.start+['|switch|p1a: Starmie|Starmie, L80|200/200', '|turn|3']
+        self.assertEqual(p.request(self.tables, self.team, after, 'p1', 'move'),
+                         p.request(self.tables, self.team, clean, 'p1', 'move'))
 
     def test_locked_is_only_the_validated_move_mask_not_choice_or_pp(self):
         for n in range(5):
@@ -107,7 +149,7 @@ class PrefixAvailabilityTests(unittest.TestCase):
     def test_no_optional_counter_drops_refused_decisions(self):
         from unittest.mock import patch
         row = dict(id='fixture', index=1, vintage='strict', rating=0,
-            log='\n'.join(self.start+['|turn|1','|-transform|p1a: Gengar|p2a: Aero',
+            log='\n'.join(self.start+['|turn|1','|move|p1a: Gengar|Mimic|p2a: Aero',
                 '|move|p1a: Gengar|Rock Slide|p2a: Aero', '|move|p2a: Aero|Tackle|p1a: Gengar']))
         with patch('gpu_engine.g3rb_views.draw_team', return_value=None):
             decisions = views.human_decisions(self.tables, row)

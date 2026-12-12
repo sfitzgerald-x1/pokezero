@@ -314,7 +314,7 @@ def human_decisions(tables, row, *, imputations=1, admission=None):
         failure.admission = dict(admission, game_refused=1, decision_attempted=0, decision_discarded=0)
         raise failure from None
     lines = [x for x in lines if x.startswith('|') and not x.startswith('|request|')]
-    facts, lead = human.facts(lines)
+    facts, lead = human.facts(prefix_rules.original_team_lines(lines))
     refusals = prefix_rules.original_team_refusals(lines)
     points = human.decisions(lines)
     result = AdmissionRows(admission)
