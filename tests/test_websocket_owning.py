@@ -549,9 +549,17 @@ class ClientTests(unittest.TestCase):
                 return self.frames.pop(0)
             async def __aenter__(self): return self
             async def __aexit__(self, *a): return False
-        socket = Socket(['|challstr|4|abc', '|updateuser| Alpha|1|1|{}',
-                         '|updatechallenges|{"challengesFrom":{"beta":"gen3randombattle"},"challengeTo":null}',
-                         frame('|init|battle', '|j|☆Alpha'), frame(*START), frame(request(1)), frame('|', '|win|Alpha')])
+        class Paced(Socket):
+            async def __anext__(self):   # the server sends the next turn only after the client's choice, as Showdown does
+                if self.frames and self.frames[0] == frame('|', '|win|Alpha'):
+                    for _ in range(500):
+                        if any('/choose' in t for t in self.sent):
+                            break
+                        await asyncio.sleep(.01)
+                return await super().__anext__()
+        socket = Paced(['|challstr|4|abc', '|updateuser| Alpha|1|1|{}',
+                        '|updatechallenges|{"challengesFrom":{"beta":"gen3randombattle"},"challengeTo":null}',
+                        frame('|init|battle', '|j|☆Alpha'), frame(*START), frame(request(1)), frame('|', '|win|Alpha')])
         records = []
         client = ws.WebsocketOwningClient(actor([]), username='Alpha', websocket_url=URL, opponent='Beta', mode='accept',
                                           on_game=records.append)
