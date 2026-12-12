@@ -480,11 +480,13 @@ def produce_predictions(session, *, participant, served=None, forward=None, batc
         receipt = served.receipt
         require(receipt['opponent_type'] == p['mode'], 'served mode differs from the participant manifest')
         producer, run = 'served-export', served.policy_logits
+        import jax
         export = dict(archive_sha256=receipt['archive_sha256'], arm=receipt['arm'], opponent_type=receipt['opponent_type'],
-                      receipt_sha256=c.sha(receipt))
+                      receipt_sha256=c.sha(receipt),
+                      device=f'{jax.default_backend()}: the qualified served program')
     elif p['kind'] == 'synthetic':
         require(callable(forward) and served is None, 'a synthetic participant is produced from a forward callable')
-        producer, run, export = 'synthetic-callable', forward, None
+        producer, run, export = 'synthetic-callable', forward, dict(device='synthetic')
     else:
         raise ScoringError('legacy participants are produced by v5_reply_legacy.produce_incumbent / produce_control')
     from . import v5_reply_store as store
@@ -522,13 +524,13 @@ def serialize_arrays(session, *, participant, row_id, logits):
     row_id = np.ascontiguousarray(row_id, np.uint8); logits = np.ascontiguousarray(logits, np.float32)
     require(row_id.ndim == 2 and row_id.shape[1] == 32 and logits.shape == (len(row_id), 9), 'aligned arrays required')
     header = dict(schema=PREDICTION_SCHEMA, session=session.identity, participant=_manifest(p), producer='array-serializer',
-                  export=None, batches=[dict(rows=len(row_id), sha256=_sha_arrays(row_id, logits))], rows=len(row_id))
+                  export=dict(device='synthetic'), batches=[dict(rows=len(row_id), sha256=_sha_arrays(row_id, logits))], rows=len(row_id))
     return _pack_predictions(header, row_id, logits)
 
 
 class Bound:
     """Predictions verified against one session; only :func:`bind` constructs it."""
-    __slots__ = ('_session', '_manifest', '_sha256', '_logits', '_producer', '_legal', '_mask_cause', '_token')
+    __slots__ = ('_session', '_manifest', '_sha256', '_logits', '_producer', '_legal', '_mask_cause', '_device', '_token')
 
     def __setattr__(self, *_):
         raise AttributeError('bound predictions are immutable')
@@ -546,6 +548,8 @@ class Bound:
     def sha256(self): return self._sha256
     @property
     def producer(self): return self._producer
+    @property
+    def device(self): return self._device
 
     def logits(self):
         return np.array(self._logits)
@@ -611,7 +615,8 @@ def bind(session, raw, *, expected_sha256):
     out = object.__new__(Bound)
     for name, value in (('_session', session.identity), ('_manifest', _manifest(p)), ('_sha256', expected_sha256),
                         ('_logits', _frozen(aligned)), ('_producer', header['producer']), ('_legal', own_legal),
-                        ('_mask_cause', own_cause), ('_token', _TOKEN)):
+                        ('_mask_cause', own_cause),
+                        ('_device', str((header['export'] or {}).get('device', 'unrecorded'))), ('_token', _TOKEN)):
         object.__setattr__(out, name, value)
     return out
 
@@ -809,7 +814,8 @@ def score(session, bounds, *, temperatures=None, calibration_session=None):
                                           secondary_names))
     report_t = _temperature_report(temperatures, calibration_session)
     cols = st['columns']; label = cols['label']; legal = cols['legal_action_mask']; groups = st['unit']
-    base = dict(temperature_flags=report_t['flags'] if report_t else [], schema=SESSION_SCHEMA, session=session.identity, purpose=st['purpose'], origin=st['origin'], role=ROLE,
+    base = dict(temperature_flags=report_t['flags'] if report_t else [],
+                devices={name: b.device for name, b in sorted(bounds.items())}, schema=SESSION_SCHEMA, session=session.identity, purpose=st['purpose'], origin=st['origin'], role=ROLE,
                 dataset_sha256=st['dataset_sha256'], store_sha256=st['store_sha256'],
                 resampling_unit=RESAMPLING_UNITS[st['origin']], census=session.census(),
                 participants={p['name']: dict(_manifest(p), declared_skips=_skips(p),
@@ -1013,6 +1019,7 @@ def registered_report(family, tests):
         require(all(names[a]['mode'] == mode for a in HUMAN_ARMS), 'registered arms must be in the registered served mode')
         require(set(bounds) == set(names), 'every declared participant must be scored')
         sessions[test] = dict(session=session.identity, census=session.census(), purpose=st['purpose'],
+                              devices={name: b.device for name, b in sorted(bounds.items())},
                               temperatures=_temperature_report(temperatures, calibration))
         if family == 'human' and DEPLOYED_INCUMBENT in names:
             sessions[test]['control_minus_incumbent'] = _paired(

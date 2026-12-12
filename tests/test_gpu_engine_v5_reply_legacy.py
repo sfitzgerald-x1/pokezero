@@ -571,6 +571,13 @@ class ControlTest(LegacyBase):
                              rows_sha256=census['rows_sha256'], population_sha256=census['population_sha256'],
                              validation_sha256=census['validation_sha256'], roles=census['roles'],
                              archive_rows_not_consumed=census['archive_rows_not_consumed'], fitting_receipt=receipt)
+        val = np.flatnonzero(cls.arrays['role'] == 1)
+        HumanReply, embed_tokens = hr.build(torch)
+        net = HumanReply(copy.deepcopy(cls.base_model), bands=True, history=False, events=32, ignore_gender=True)
+        net.load_state_dict(cls.state)
+        with legacy._exact(torch):         # the trainer's stored validation predictions of the selected model
+            cls.stored, cls.true_legal = legacy._validation_probabilities(net, torch, cls.arrays, 64)
+        cls.runs = {}
         cls.control_raw = cls.control(cls.signature, cls.state)
         cls.control_sha = hashlib.sha256(cls.control_raw).hexdigest()
 
@@ -587,15 +594,30 @@ class ControlTest(LegacyBase):
         path.write_bytes(json.dumps(doc).encode())
         return path, hashlib.sha256(path.read_bytes()).hexdigest()
 
-    @staticmethod
-    def control(signature, state, registered=True, schema=None, predictions_sha256='7' * 64):
+    @classmethod
+    def control(cls, signature, state, registered=True, schema=None, predictions=None):
+        """control.pt and its run directory: a complete generation holding the selected model and its stored
+        validation predictions (default: the exact CPU recompute), published with the trainer's own publisher."""
         import io
+        import tempfile as tf
         import torch
+        from gpu_engine import v5_reply_train as fit
+        predictions = cls.stored if predictions is None else predictions
+        buffer = io.BytesIO(); np.save(buffer, np.ascontiguousarray(predictions, np.float32), allow_pickle=False)
+        npy = buffer.getvalue()
+        run = Path(tf.mkdtemp(dir=cls.dir.name, prefix='run-'))
+        document = dict(schema=fit.GENERATION_SCHEMA, signature=signature, signature_sha256=c.sha(signature), step=6,
+                        complete=True, best=dict(step=0, val_nll=1.0), history=[], applied_lr={}, previous=None)
+        digest = fit.publish_generation(run, document, {'state.pt': fit._torch_bytes(dict()),
+                                                        'selected.pt': fit._torch_bytes(dict(model=state, step=0)),
+                                                        'predictions.npy': npy})
         buffer = io.BytesIO()
         torch.save(dict(schema=schema or vc.SCHEMA, signature=signature, registered=registered, state_dict=state,
-                        generation_sha256='8' * 64, predictions_sha256=predictions_sha256,
+                        generation_sha256=digest, predictions_sha256=hashlib.sha256(npy).hexdigest(),
                         wrapper=dict(bands=True, history=False, events=32, ignore_gender=True)), buffer)
-        return buffer.getvalue()
+        raw = buffer.getvalue()
+        cls.runs[hashlib.sha256(raw).hexdigest()] = run
+        return raw
 
     @staticmethod
     def fake_reconstruct(tables, model, row, admitted):
@@ -629,7 +651,8 @@ class ControlTest(LegacyBase):
 
     def produce(self, session, **kw):
         import torch
-        args = dict(participant=scoring.HUMAN_CONTROL, control_pt=(self.control_raw, self.control_sha), pins=self.pins,
+        control_pt = kw.pop('control_pt', (self.control_raw, self.control_sha))
+        args = dict(participant=scoring.HUMAN_CONTROL, control_pt=control_pt, run=self.runs.get(control_pt[1]), pins=self.pins,
                     pins_sha256=self.pins_sha, roster=self.roster, sources=lambda o: self.source_docs.get(o),
                     base_checkpoint=self.base_file,
                     extractor=self.extractor, mode='unknown', torch=torch, batch_size=64)
@@ -660,23 +683,87 @@ class ControlTest(LegacyBase):
         for row, j in enumerate(sel):
             expected[row, 4 + self.arrays['bench_perm'][j]] = model[row, 4:]
         np.testing.assert_array_equal(bound.logits()[human], expected)
-        self.assertFalse(header['export']['predictions_reproduced_bitwise'])       # the fixture records a placeholder
-        val = np.flatnonzero(self.arrays['role'] == 1)
-        sub = {k: self.arrays[k][val] for k in ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask',
-                                                 'legal', 'label', 'partial', 'band')}
-        import io
-        import torch
-        HumanReply, embed_tokens = hr.build(torch)
-        net = HumanReply(copy.deepcopy(self.base_model), bands=True, history=False, events=32, ignore_gender=True)
-        net.load_state_dict(self.state)
-        with legacy._exact(torch):
-            prob = hr.predict(net, hr.Store(sub, torch, 'cpu'), np.arange(len(val)), torch, embed_tokens, size=64)
-        buffer = io.BytesIO(); np.save(buffer, np.ascontiguousarray(prob, np.float32), allow_pickle=False)
-        raw2 = self.control(self.signature, self.state, predictions_sha256=hashlib.sha256(buffer.getvalue()).hexdigest())
-        sha2 = hashlib.sha256(raw2).hexdigest()
-        raw = self.produce(self.session(sha=sha2), control_pt=(raw2, sha2))
-        header = json.loads(np.load(io.BytesIO(raw))['header'].tobytes())
-        self.assertTrue(header['export']['predictions_reproduced_bitwise'])
+        tol = header['export']['served_tolerance']
+        self.assertTrue(tol['passed'])
+        self.assertEqual((tol['max_legal_logit_difference'], tol['max_legal_probability_difference'],
+                          tol['legal_argmax_disagreements']), (0., 0., 0))
+        self.assertEqual(header['export']['device'], 'cpu: recompute of the selected model')
+        self.assertEqual(bound.device, 'cpu: recompute of the selected model')
+
+    def perturbed(self, change):
+        stored = self.stored.copy(); change(stored)
+        raw = self.control(self.signature, self.state, predictions=stored)
+        return raw, hashlib.sha256(raw).hexdigest()
+
+    def lane(self, smallest):
+        p = np.where(self.true_legal, self.stored, np.nan)
+        flat = np.nanargmin(p) if smallest else np.nanargmax(p)
+        return np.unravel_index(flat, p.shape)
+
+    def assert_served(self, change, *, exceeds):
+        raw, sha = self.perturbed(change)
+        if exceeds is None:
+            out = self.produce(self.session(sha=sha), control_pt=(raw, sha))
+            return json.loads(np.load(__import__('io').BytesIO(out))['header'].tobytes())['export']['served_tolerance']
+        with self.assertRaises(ValueError) as caught:
+            self.produce(self.session(sha=sha), control_pt=(raw, sha))
+        self.assertIn('served tolerance', str(caught.exception))
+        return json.loads(str(caught.exception).split('tolerance: ', 1)[1])
+
+    def test_served_tolerance_refuses_just_over_the_logit_bound(self):
+        r, k = self.lane(smallest=True)
+        p = float(self.stored[r, k]); self.assertLess(p * (np.exp(2e-4) - 1), 1e-5)
+        def change(x): x[r, k] = np.float32(p * np.exp(2e-4))
+        got = self.assert_served(change, exceeds='logit')
+        self.assertGreater(got['max_legal_logit_difference'], 1e-4)
+        self.assertLessEqual(got['max_legal_probability_difference'], 1e-5)
+        self.assertEqual(got['legal_argmax_disagreements'], 0)
+
+    def test_served_tolerance_refuses_just_over_the_probability_bound(self):
+        r, k = self.lane(smallest=False)
+        p = float(self.stored[r, k]); self.assertGreater(p, .2)
+        def change(x): x[r, k] = np.float32(p + 1.5e-5)
+        got = self.assert_served(change, exceeds='probability')
+        self.assertGreater(got['max_legal_probability_difference'], 1e-5)
+        self.assertLessEqual(got['max_legal_logit_difference'], 1e-4)
+
+    def test_served_tolerance_refuses_one_legal_argmax_disagreement(self):
+        r = int(np.argmax(self.true_legal.sum(-1)))
+        legal = np.flatnonzero(self.true_legal[r])
+        top, runner = legal[np.argsort(-self.stored[r, legal])[:2]]
+        def change(x): x[r, top], x[r, runner] = x[r, runner], x[r, top]
+        got = self.assert_served(change, exceeds='argmax')
+        self.assertEqual(got['legal_argmax_disagreements'], 1)
+
+    def test_served_tolerance_passes_just_under_every_bound(self):
+        rs, ks = self.lane(smallest=True); rl, kl = self.lane(smallest=False)
+        ps, pl = float(self.stored[rs, ks]), float(self.stored[rl, kl])
+        def change(x):
+            x[rs, ks] = np.float32(ps * np.exp(5e-5)); x[rl, kl] = np.float32(pl + 5e-6)
+        got = self.assert_served(change, exceeds=None)
+        self.assertTrue(got['passed'])
+        self.assertGreater(got['max_legal_logit_difference'], 0.); self.assertLessEqual(got['max_legal_logit_difference'], 1e-4)
+        self.assertGreater(got['max_legal_probability_difference'], 0.)
+        self.assertLessEqual(got['max_legal_probability_difference'], 1e-5)
+
+    def test_generation_must_be_the_one_control_pt_names(self):
+        shifted = self.stored.copy(); shifted[0, int(np.flatnonzero(self.true_legal[0])[0])] += np.float32(1e-7)
+        other = self.control(self.signature, self.state, predictions=shifted)
+        with self.assertRaises(ValueError) as caught:   # another run's generation for this control.pt
+            self.produce(self.session(), run=self.runs[hashlib.sha256(other).hexdigest()])
+        self.assertIn('generation differs', str(caught.exception))
+        with self.assertRaises(ValueError):             # no run directory at all
+            self.produce(self.session(), run=Path(self.dir.name)/'missing-run')
+
+    def test_served_tolerance_function(self):
+        legal = np.array([[1, 1, 0, 0, 1, 0, 0, 0, 0]], bool)
+        a = np.array([[.5, .3, 0, 0, .2, 0, 0, 0, 0]]); b = a.copy(); b[0, 2] = .9     # illegal lanes never count
+        self.assertTrue(legacy.served_tolerance(a, b, legal)['passed'])
+        b = a.copy(); b[0, 0] = .5 + 2e-5
+        out = legacy.served_tolerance(a, b, legal)
+        self.assertFalse(out['passed']); self.assertAlmostEqual(out['max_legal_probability_difference'], 2e-5)
+        self.assertEqual(out['bounds'], dict(max_legal_logit_difference=1e-4, max_legal_probability_difference=1e-5,
+                                             legal_argmax_disagreements=0))
 
     def test_wrong_validation_digest_is_refused(self):
         raw, sha = self.signed(validation_sha256='0' * 64)
