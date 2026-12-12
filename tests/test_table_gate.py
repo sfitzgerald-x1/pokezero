@@ -13,12 +13,18 @@ Without a Showdown checkout (ComparatorTests, CommandLineTests, RuleTests):
 - the command line's compare refuses, through main(), absent arrays, a missing channel or field, a row count that
   differs from the state count, duplicate or malformed decision coordinates, zero states and headers that do not name
   the same states and actor parameters;
-- the full-gate rule classifies every belief-table field (a new or unclassified field fails closed), and a removed
-  dependency or a contradicted classification is refused.
+- the full-gate rule classifies every belief-table field (a new or unclassified field fails closed, a contradicted
+  classification is refused); the PATH rule's static closure follows nested, relative and submodule imports, holds
+  src/pokezero/belief.py (Pressure's import-time constant) and exempts exactly the listed files; the cross-check refuses
+  a traced file outside the closure, a run or imported exemption and an unlisted or unused data file; the VALUE rule
+  requires the full gate for a differing fold-read or unclassified leaf; the leaf manifest agrees with the rule.
 
 With the pinned Showdown checkout (TablesProfileTests, leg 1): this tree's compiled tables built twice, each in its own
-interpreter, are identical leaf for leaf; one changed byte, a removed leaf, a dtype changed with the same bytes and a
-changed K1 padding row are each caught, and vacuous comparisons refuse.
+interpreter, are identical leaf for leaf and match the manifest; one changed byte, a dtype changed with the same bytes,
+a scalar against a one-element vector and a changed K1 padding row are each caught; a leaf removed on one side, a
+fold-read or calculator field omitted on both sides, six leaves, zero-byte leaves and a zero-length species axis are
+each refused; the dump's shapes equal the production tables' own (an independent oracle); and Pressure's never-pressured
+set changed in a copy of the tree makes leg 1 find public_foe_targeted differing and the VALUE rule fire.
 
 With the pinned Showdown checkout (TableGateTests):
 - the fixture is the pinned games, and its measured coverage is the one the documentation states;
@@ -28,8 +34,8 @@ With the pinned Showdown checkout (TableGateTests):
   differing bytes in every channel;
 - the gate can fail: one K1 prior lane, one species pool-mask bit, one calculator class-table entry and one category
   vocabulary row, each changed in bundle B only, each give differing bytes in the channel that reads it;
-- the full-gate rule agrees with the measured reads: the fields and files the traced engine step and encoder read, and
-  the files the table and game build runs.
+- the full-gate rule agrees with the measured reads: the fields the traced initialisation and encoder read, and every
+  file they and the table and game build touch is in the static closure (the measurement cross-checks the closure).
 """
 from __future__ import annotations
 
@@ -54,6 +60,9 @@ FIXTURE = Path(__file__).parent / 'fixtures' / 'table_gate' / 'states.npz'
 # sha256 of bundle A's encoder outputs on the fixture (table_gate.digest) on CPU, recorded once from the committed fixture.
 PINNED_OBSERVATION_SHA256 = 'fb3934a832439b7f4c046614e219d13695c866710622f6ac6a929f6d8dfac6fc'
 # What the fixture's states contain (table_gate_world.coverage), as docs/table_gate.md states it.
+# The committed leaf manifest's version and its leaves per family (gpu_engine/table_gate_manifest.json).
+MANIFEST_VERSION = 1
+MANIFEST_COUNTS = {'binding': 1, 'calculator': 129, 'observation': 175}
 PINNED_COVERAGE = {'abilities': 46, 'abilities_shown': 2, 'decision_states': 124, 'evidence': {'ability_shown': 29, 'belief_conflicts': 0, 'belief_pin': 0, 'damage_dealt': 44, 'damage_taken': 50, 'excluded_abilities': 0, 'excluded_items': 35, 'item_removed': 4, 'item_shown': 49, 'law_conflict': 0, 'law_evidence': 64, 'law_stay_move': 55, 'move_revealed': 55, 'nonproc_item': 11, 'port_known': 0, 'visible_pin': 0}, 'features': {'charge': 0, 'encore': 0, 'fainted': 35, 'hp_at_most_half': 40, 'hp_at_most_quarter': 19, 'hp_at_most_third': 28, 'hp_below_max': 51, 'recharge': 0, 'spikes': 4, 'status': 22, 'substitute': 0, 'transformed': 0, 'weather': 0, 'wish': 1}, 'items': 8, 'items_shown': 3, 'moves': 76, 'moves_revealed': 52, 'source_species': 79, 'source_species_total': 220, 'species': 79, 'stored_rows': 64, 'weather_values': [0]}
 
 
@@ -280,7 +289,7 @@ class CommandLineTests(unittest.TestCase):
 # ------------------------------------------------------------------------------------------------ the full-gate rule
 
 class RuleTests(unittest.TestCase):
-    """The full-gate rule's classification, read from the source (AST), and its refusals."""
+    """The full-gate rule's classification, read from the source (AST), its two rules and its refusals."""
 
     def admitted(self, check, *args, **kwargs):
         try:
@@ -288,12 +297,19 @@ class RuleTests(unittest.TestCase):
         except rule.Refused as refusal:
             self.fail(str(refusal))
 
+    @classmethod
+    def closure(cls):
+        if not hasattr(cls, '_closure'):
+            cls._closure = rule.static_closure()
+        return cls._closure
+
     def test_every_belief_table_field_is_classified(self):
         schema = rule.schema_fields()
         self.assertEqual(len(schema), 41)
         self.admitted(rule.check_fields, schema, rule.BELIEF_FIELDS)
-        self.admitted(rule.check_files, rule.FILES)
-        print('TABLE_GATE ' + json.dumps(dict(case='rule:counts', **rule.counts()), sort_keys=True), file=sys.stderr, flush=True)
+        self.admitted(rule.check_closure, self.closure())
+        print('TABLE_GATE ' + json.dumps(dict(case='rule:counts', closure=len(self.closure()), **rule.counts()), sort_keys=True),
+              file=sys.stderr, flush=True)
 
     def test_a_new_field_fails_closed(self):
         schema = rule.schema_fields() + ('new_lane_table',)
@@ -322,27 +338,122 @@ class RuleTests(unittest.TestCase):
             rule.check_fields(schema, classes, fold_reads=fold, encoder_reads=encoder)
         self.assertIn('source_move_evidence: classified encoder-only, measured fold-read', str(caught.exception))
 
-    def test_a_removed_dependency_is_refused(self):
-        seen = {c: {p for p, (k, _) in rule.FILES.items() if k == c} for c in (rule.STEP, rule.SOURCE, rule.ENCODER)}
-        exempt = {p for p, (k, _) in rule.FILES.items() if k == rule.EXEMPT_FILE}
-        measured = dict(step=seen[rule.STEP], build=seen[rule.SOURCE] | seen[rule.STEP] | exempt, encoder=seen[rule.ENCODER],
-                        calculator=set())
-        removed = 'gpu_engine/device_set_posterior_out.py'
-        self.assertEqual(rule.FILES[removed][0], rule.STEP)
-        classes = {p: v for p, v in rule.FILES.items() if p != removed}
-        with self.assertRaises(Exception) as caught:
-            rule.check_files(classes, **measured)
-        self.assertIn(f'{removed}: seen in the step measurement, classified nowhere', str(caught.exception))
-        with self.assertRaises(Exception) as caught:
-            rule.check_files(dict(rule.FILES, **{removed: (rule.ENCODER, 'demoted')}), **measured)
-        self.assertIn(f'{removed}: seen in the step measurement, classified encoder', str(caught.exception))
+    def test_the_closure_follows_nested_relative_and_submodule_imports(self):
+        """A synthetic tree: imports nested in a function, relative imports one and two levels up, 'from P import name'
+        resolving to the submodule P.name, parent packages; a comment, a string and an unimported file add nothing."""
+        files = {
+            'gpu_engine/__init__.py': '',
+            'gpu_engine/entry.py': ('import numpy\nfrom .sub import deep\n# import gpu_engine.commented\n'
+                                    'TEXT = "import gpu_engine.in_string"\n'
+                                    'def later():\n    if True:\n        from . import nested\n    return nested\n'),
+            'gpu_engine/nested.py': 'from pokezero.belief_like import NEVER\n',
+            'gpu_engine/sub/__init__.py': '',
+            'gpu_engine/sub/deep.py': 'from .. import parent_rel\nfrom ..pkg2 import thing\n',
+            'gpu_engine/parent_rel.py': '',
+            'gpu_engine/pkg2/__init__.py': '',
+            'gpu_engine/pkg2/thing.py': 'class C:\n    def m(self):\n        import gpu_engine.method_nested\n',
+            'gpu_engine/method_nested.py': '',
+            'gpu_engine/commented.py': '', 'gpu_engine/in_string.py': '', 'gpu_engine/outside.py': '',
+            'src/pokezero/__init__.py': '',
+            'src/pokezero/belief_like.py': 'NEVER = frozenset({"protect"})\n',
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            for path, text in files.items():
+                (Path(folder) / path).parent.mkdir(parents=True, exist_ok=True)
+                (Path(folder) / path).write_text(text)
+            closure = rule.static_closure(('gpu_engine/entry.py',), tree=rule._Tree(folder))
+        self.assertEqual(set(closure), {
+            'gpu_engine/entry.py', 'gpu_engine/__init__.py', 'gpu_engine/sub/__init__.py', 'gpu_engine/sub/deep.py',
+            'gpu_engine/nested.py', 'gpu_engine/parent_rel.py', 'gpu_engine/pkg2/__init__.py', 'gpu_engine/pkg2/thing.py',
+            'gpu_engine/method_nested.py', 'src/pokezero/__init__.py', 'src/pokezero/belief_like.py'})
+        self.assertEqual(rule.chain(closure, 'src/pokezero/belief_like.py'),
+                         ['gpu_engine/entry.py', 'gpu_engine/nested.py', 'src/pokezero/belief_like.py'])
+        self.assertEqual(rule.chain(closure, 'gpu_engine/method_nested.py'),
+                         ['gpu_engine/entry.py', 'gpu_engine/sub/deep.py', 'gpu_engine/pkg2/thing.py',
+                          'gpu_engine/method_nested.py'])
 
-    def test_triggers_are_the_step_and_source_files(self):
-        self.assertEqual(rule.full_gate_required(['README.md', 'gpu_engine/engine_device_law.py', 'tests/test_table_gate.py',
-                                                  'src/pokezero/set_posterior_tables.py', 'gpu_engine/public_moves.py']),
-                         ['gpu_engine/engine_device_law.py', 'gpu_engine/public_moves.py', 'src/pokezero/set_posterior_tables.py'])
-        self.assertEqual(rule.full_gate_required(['src/pokezero/v5_calc.py', 'gpu_engine/table_gate.py']), [])
-        self.assertEqual(G.full_gate_required(['gpu_engine/device_set_posterior_out.py']), ['gpu_engine/device_set_posterior_out.py'])
+    def test_the_pressure_constant_needs_the_full_gate_by_path(self):
+        """(b) on the case the measured rule missed: src/pokezero/belief.py binds _NEVER_PRESSURED_POOL_MOVES at import
+        time and gpu_engine/public_moves.py turns it into the fold-read field public_foe_targeted; a measured trace does
+        not see an import-time constant, the static closure does."""
+        closure = self.closure()
+        self.assertEqual(rule.BELIEF_FIELDS['public_foe_targeted'][0], rule.FOLD)
+        for path in ('src/pokezero/belief.py', 'gpu_engine/public_moves.py'):
+            self.assertIn(path, closure)
+            self.assertIn(rule.chain(closure, path)[0], rule.CLOSURE_ENTRIES)
+        required = rule.path_rule(['src/pokezero/belief.py', 'README.md', 'tests/test_table_gate.py'], [closure])
+        self.assertEqual(sorted(required), ['src/pokezero/belief.py'])
+        self.assertIn('static import closure', required['src/pokezero/belief.py'])
+        self.assertEqual(rule.full_gate_required(['src/pokezero/belief.py'], closures=[closure]), ['src/pokezero/belief.py'])
+
+    def test_path_rule_is_the_closure_less_exact_exemptions(self):
+        closure = self.closure()
+        self.assertGreater(len(rule.CLOSURE_EXEMPT), 0)
+        required = rule.path_rule(sorted(closure), [closure])
+        self.assertEqual(set(required), set(closure) - set(rule.CLOSURE_EXEMPT))
+        self.assertEqual(rule.path_rule(sorted(rule.CLOSURE_EXEMPT), [closure]), {})
+        # Exact paths only: every unexempted closure file beside an exemption, in its folder, still requires the gate.
+        for exempt in rule.CLOSURE_EXEMPT:
+            folder = exempt.rpartition('/')[0]
+            siblings = [p for p in closure if p.rpartition('/')[0] == folder and p not in rule.CLOSURE_EXEMPT]
+            self.assertTrue(siblings, exempt)
+            self.assertEqual(sorted(rule.path_rule(siblings, [closure])), sorted(siblings), exempt)
+        self.assertEqual(sorted(rule.path_rule(list(rule.BUILD_DATA), [closure])), sorted(rule.BUILD_DATA))
+        # A file only one revision's closure holds (deleted or added by the change) is still required.
+        self.assertEqual(sorted(rule.path_rule(['gpu_engine/gone.py'], [{'gpu_engine/gone.py': None}, closure])),
+                         ['gpu_engine/gone.py'])
+        self.assertEqual(rule.path_rule(['gpu_engine/table_gate.py', 'docs/table_gate.md'], [closure]), {})
+
+    def test_the_cross_check_refuses_what_the_closure_misses(self):
+        closure = self.closure()
+        inside = 'gpu_engine/engine_device_law.py'
+        self.admitted(rule.check_closure, closure, traced={inside, 'gpu_engine/table_gate_world.py'},
+                      imported={inside}, opened=set(rule.BUILD_DATA))
+        cases = [
+            (dict(traced={'gpu_engine/not_in_the_closure.py'}), 'gpu_engine/not_in_the_closure.py: a measured run executes it'),
+            (dict(traced={next(iter(rule.CLOSURE_EXEMPT))}), 'exempt, but a measured run executes it'),
+            (dict(imported={next(iter(rule.CLOSURE_EXEMPT))}), 'exempt, but a measured run imports it'),
+            (dict(opened=set(rule.BUILD_DATA) | {'src/pokezero/data/new_table.json'}),
+             'src/pokezero/data/new_table.json: the build opens or runs it, but it is not listed'),
+            (dict(opened=set(list(rule.BUILD_DATA)[1:])), 'listed as build data, but the build neither opens nor runs it'),
+            (dict(exempt=dict(rule.CLOSURE_EXEMPT, **{'gpu_engine/not_in_the_closure.py': 'x'})), 'a stale exemption'),
+            (dict(exempt=dict(rule.CLOSURE_EXEMPT, **{inside: ' '})), 'an exemption needs a reason'),
+            (dict(exempt=dict(rule.CLOSURE_EXEMPT, **{rule.CLOSURE_ENTRIES[0]: 'x'})), 'an entry of the closure cannot be exempt'),
+        ]
+        for kwargs, message in cases:
+            with self.assertRaises(rule.Refused, msg=message) as caught:
+                rule.check_closure(closure, **kwargs)
+            self.assertIn(message, str(caught.exception))
+
+    def test_the_value_rule_requires_the_full_gate_for_fold_read_and_unclassified_leaves(self):
+        from gpu_engine import table_gate_tables as tt
+        manifest = tt.load_manifest()
+        report = dict(differing=[dict(family='observation', path='.belief.public_foe_targeted'),
+                                 dict(family='observation', path='.belief.law_strike.gap'),
+                                 dict(family='observation', path='.belief.law_logp'),
+                                 dict(family='calculator', path='c.mv_bp'),
+                                 dict(family='observation', path='.belief.a_new_field'),
+                                 dict(family='novel', path='.x')])
+        self.assertEqual(sorted(rule.value_rule(report, manifest)),
+                         ['novel:.x', 'observation:.belief.a_new_field', 'observation:.belief.law_strike.gap',
+                          'observation:.belief.public_foe_targeted'])
+        self.assertEqual(rule.value_rule(dict(differing=report['differing'][2:4]), manifest), {})
+
+    def test_the_manifest_is_versioned_and_classified_by_the_rule(self):
+        from gpu_engine import table_gate_tables as tt
+        manifest = tt.load_manifest()
+        self.assertEqual(manifest['version'], MANIFEST_VERSION)
+        self.assertEqual(manifest['counts'], MANIFEST_COUNTS)
+        self.assertEqual({f: len(g) for f, g in manifest['leaves'].items()}, MANIFEST_COUNTS)
+        for family, leaves in manifest['leaves'].items():
+            for path, entry in leaves.items():
+                self.assertEqual(entry['class'], rule.leaf_class(family, path), (family, path))
+        fold = {p for p, e in manifest['leaves']['observation'].items() if e['class'] == rule.FOLD}
+        self.assertIn('.belief.public_foe_targeted', fold)
+        self.assertEqual({p.split('.')[2] for p in fold},
+                         {f for f, (c, _) in rule.BELIEF_FIELDS.items() if c == rule.FOLD} - {'posterior'})
+        self.assertEqual(manifest['leaves']['observation']['.belief.law']['rank'], 0)
+        self.assertEqual(manifest['species_axis']['rows'], 221)
 
 
 # ------------------------------------------------------------------------------------------------ leg 1: the tables profile
@@ -359,7 +470,7 @@ class TablesProfileTests(unittest.TestCase):
         from pokezero.local_showdown import default_showdown_root
         cls.tt = tt
         cls.folder = tempfile.TemporaryDirectory()
-        root = str(default_showdown_root())
+        root = cls.root = str(default_showdown_root())
         for name in ('a', 'b'):
             tt.dump_tree(ROOT, Path(cls.folder.name) / f'{name}.npz', showdown_root=root)
         (cls.a, cls.meta), (cls.b, _) = (tt.load(Path(cls.folder.name) / f'{n}.npz') for n in ('a', 'b'))
@@ -377,11 +488,11 @@ class TablesProfileTests(unittest.TestCase):
                                               leaves=report['leaves']), sort_keys=True), file=sys.stderr, flush=True)
         self.assertTrue(report['identical'])
         self.assertEqual(report['differing_leaves'], 0)
-        self.assertGreaterEqual(report['families']['observation']['leaves'], 150)
-        self.assertGreaterEqual(report['families']['calculator']['leaves'], 100)
-        self.assertEqual(report['families']['binding']['leaves'], 1)
+        self.assertEqual({f: s['leaves'] for f, s in report['families'].items()}, MANIFEST_COUNTS)
+        self.assertEqual(report['manifest_version'], MANIFEST_VERSION)
         self.assertEqual(report['k1']['rows'], 221)
         self.assertGreaterEqual(report['k1']['leaves'], 5)
+        self.assertEqual(report['value_rule'], {})
 
     def test_one_byte_in_one_leaf_is_found(self):
         b = self.copy()
@@ -400,8 +511,11 @@ class TablesProfileTests(unittest.TestCase):
         del b['observation']['.belief.species_types']
         with self.assertRaises(Exception) as caught:
             self.tt.compare(self.a, b)
-        self.assertIn('observation: leaf sets differ', str(caught.exception))
-        self.assertIn('.belief.species_types', str(caught.exception))
+        self.assertIn("head: the leaves are not the manifest's", str(caught.exception))
+        self.assertIn('observation: 1 manifest leaves missing (.belief.species_types)', str(caught.exception))
+        with self.assertRaises(Exception) as caught:
+            self.tt.compare(b, self.a)
+        self.assertIn("base: the leaves are not the manifest's", str(caught.exception))
 
     def test_a_dtype_changed_with_the_same_bytes_is_found(self):
         b = self.copy()
@@ -409,9 +523,11 @@ class TablesProfileTests(unittest.TestCase):
         self.assertEqual(leaf.dtype, np.int32)
         b['observation']['.belief.law_logp'] = leaf.view(np.uint32)
         self.assertEqual(b['observation']['.belief.law_logp'].tobytes(), self.a['observation']['.belief.law_logp'].tobytes())
-        report = self.tt.compare(self.a, b)
-        self.assertFalse(report['identical'])
-        self.assertEqual(report['differences'][0]['kinds'], ['dtype'])
+        kinds, differing, _, _ = self.tt.compare_leaf(self.a['observation']['.belief.law_logp'], b['observation']['.belief.law_logp'])
+        self.assertEqual((kinds, differing), (['dtype'], 0))
+        with self.assertRaises(self.tt.Refused) as caught:
+            self.tt.compare(self.a, b)
+        self.assertIn('.belief.law_logp is uint32 of rank 2 [221, 64], the manifest says int32', str(caught.exception))
 
     def test_a_padding_row_changed_is_found(self):
         b = self.copy()
@@ -423,11 +539,105 @@ class TablesProfileTests(unittest.TestCase):
         self.assertEqual(report['k1']['differing_leaves'], 1)
         self.assertEqual(report['differences'][0]['entry'], [0, 5])
 
+    def test_a_scalar_against_a_one_element_vector_differs(self):
+        """The rank is compared on the original leaves: shape () against (1,) with the same bytes is a shape difference
+        (compare_leaf), and a dump whose rank-0 leaf became a vector is refused by the manifest on that side."""
+        law = self.a['observation']['.belief.law']
+        self.assertEqual(law.shape, ())
+        vector = law.reshape(1)
+        self.assertEqual(vector.tobytes(), law.tobytes())
+        kinds, _, _, _ = self.tt.compare_leaf(law, vector)
+        self.assertEqual(kinds, ['shape'])
+        b = self.copy()
+        b['observation']['.belief.law'] = vector
+        with self.assertRaises(self.tt.Refused) as caught:
+            self.tt.compare(self.a, b)
+        self.assertIn('.belief.law is int32 of rank 1', str(caught.exception))
+
+    def test_the_dump_keeps_the_production_shapes(self):
+        """Independent oracle: the production tables built in this process (build_production) and read on device, leaf
+        by leaf (jax's own paths, shapes and dtypes, without the dump's host copy), equal the dump's paths, shapes and
+        dtypes, and the manifest's ranks and dtypes."""
+        import jax
+        with tempfile.TemporaryDirectory() as folder:
+            prepared, calc, catalog = self.tt.build_production(self.root, folder)
+        oracle = dict(observation={jax.tree_util.keystr(p): (tuple(x.shape), str(x.dtype))
+                                   for p, x in jax.tree_util.tree_leaves_with_path(prepared.observation_tables)},
+                      calculator={k: (tuple(v.shape), str(v.dtype)) for k, v in calc.items()},
+                      binding={'.binding': (tuple(catalog.binding.shape), str(catalog.binding.dtype))})
+        dumped = {f: {k: (v.shape, str(v.dtype)) for k, v in g.items()} for f, g in self.a.items()}
+        self.assertEqual(dumped, oracle)
+        manifest = self.tt.load_manifest()
+        listed = {f: {k: (e['rank'], e['dtype']) for k, e in g.items()} for f, g in manifest['leaves'].items()}
+        self.assertEqual({f: {k: (len(s), d) for k, (s, d) in g.items()} for f, g in oracle.items()}, listed)
+        self.assertGreater(sum(1 for g in oracle.values() for s, _ in g.values() if s == ()), 0)
+
+    def test_symmetric_omission_of_a_fold_read_field_is_refused(self):
+        a, b = self.copy(), self.copy()
+        for side in (a, b):
+            del side['observation']['.belief.public_foe_targeted']
+        with self.assertRaises(self.tt.Refused) as caught:
+            self.tt.compare(a, b)
+        self.assertIn('manifest leaves missing (.belief.public_foe_targeted)', str(caught.exception))
+
+    def test_symmetric_omission_of_a_calculator_field_is_refused(self):
+        a, b = self.copy(), self.copy()
+        for side in (a, b):
+            del side['calculator']['c.mv_bp']
+        with self.assertRaises(self.tt.Refused) as caught:
+            self.tt.compare(a, b)
+        self.assertIn('calculator: 1 manifest leaves missing (c.mv_bp)', str(caught.exception))
+
+    def test_six_leaves_on_both_sides_are_refused(self):
+        keep = ('.belief.law_valid', '.belief.law_logp', '.belief.law_p1', '.belief.law_count')
+        a = dict(observation={k: v for k, v in self.a['observation'].items() if k in keep},
+                 calculator={'k.def_max_hp': self.a['calculator']['k.def_max_hp']}, binding=dict(self.a['binding']))
+        self.assertEqual(sum(len(g) for g in a.values()), 6)
+        with self.assertRaises(self.tt.Refused) as caught:
+            self.tt.compare(a, {f: dict(g) for f, g in a.items()})
+        self.assertIn('manifest leaves missing', str(caught.exception))
+
+    def test_zero_byte_and_zero_length_species_axes_are_refused(self):
+        zero = {f: {k: (v[:0] if v.ndim else v) for k, v in g.items()} for f, g in self.copy().items()}
+        with self.assertRaises(self.tt.Refused) as caught:
+            self.tt.compare(zero, {f: dict(g) for f, g in zero.items()})
+        self.assertIn('empty required leaves', str(caught.exception))
+        rows = self.a['observation']['.belief.law_count'].shape[0]
+        padding = {f: {k: (v[:1] if v.ndim and v.shape[0] == rows else v) for k, v in g.items()} for f, g in self.copy().items()}
+        with self.assertRaises(self.tt.Refused) as caught:
+            self.tt.compare(padding, {f: dict(g) for f, g in padding.items()})
+        self.assertIn('zero-length species axis', str(caught.exception))
+
+    def test_the_pressure_constant_needs_the_full_gate_by_value(self):
+        """(a) on the case the measured rule missed: Protect removed from src/pokezero/belief.py's never-pressured set
+        (bound at import time) in a copy of this tree; leg 1 finds the fold-read leaf public_foe_targeted differing,
+        and the VALUE rule requires the full gate. (b), the PATH rule, flags the same file (RuleTests)."""
+        import shutil
+        with tempfile.TemporaryDirectory() as folder:
+            tree = Path(folder) / 'tree'
+            for part in ('src', 'gpu_engine'):
+                shutil.copytree(ROOT / part, tree / part, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+            belief = tree / 'src' / 'pokezero' / 'belief.py'
+            text = belief.read_text()
+            old = '"moonlight", "morningsun", "protect", "recover",'
+            self.assertEqual(text.count(old), 1)
+            belief.write_text(text.replace(old, '"moonlight", "morningsun", "recover",'))
+            self.tt.dump_tree(tree, Path(folder) / 'pressure.npz', showdown_root=self.root)
+            changed, _ = self.tt.load(Path(folder) / 'pressure.npz')
+        report = self.tt.compare(self.a, changed)
+        self.assertFalse(report['identical'])
+        differing = {(d['family'], d['path']) for d in report['differing']}
+        self.assertIn(('observation', '.belief.public_foe_targeted'), differing)
+        self.assertIn('observation:.belief.public_foe_targeted', report['value_rule'])
+        print('TABLE_GATE ' + json.dumps(dict(case='rule:pressure_value', differing=sorted(map(list, differing)),
+                                              value_rule=sorted(report['value_rule'])), sort_keys=True), file=sys.stderr, flush=True)
+        self.assertIn('src/pokezero/belief.py', rule.path_rule(['src/pokezero/belief.py'], [rule.static_closure()]))
+
     def test_vacuous_comparisons_are_refused(self):
         empty = dict(self.copy(), calculator={})
         with self.assertRaises(Exception) as caught:
             self.tt.compare(self.a, empty)
-        self.assertIn('zero leaves in the calculator family', str(caught.exception))
+        self.assertIn('calculator: 129 manifest leaves missing', str(caught.exception))
         short = self.copy()
         short['observation']['.belief.law_count'] = short['observation']['.belief.law_count'][:-1]
         with self.assertRaises(Exception) as caught:
@@ -482,23 +692,27 @@ class TableGateTests(World, unittest.TestCase):
     # ------------------------------------------------------------------------------------------- the rule, measured
 
     def test_full_gate_rule_matches_the_measured_reads(self):
-        """From the source to the lists: trace the engine step's initialisation and the encoder with the belief tables
-        wrapped (attribute reads) and labelled (jaxpr data flow), and take the files the table and game build ran,
-        opened and started; the classification must cover all of it, and each source, encoder and exempt file must be
-        touched. The engine step itself is traced in tests/test_table_gate_full.py (minutes and several GB), which also
-        requires every fold-read field and step file to be read by it."""
+        """The measurements cross-check the rule; they do not decide it. Trace the engine step's initialisation and the
+        encoder with the belief tables wrapped (attribute reads) and labelled (jaxpr data flow): the fields read must
+        agree with the field classification. Every file the traces find and every Python file the table and game build
+        runs must be in the static closure (or be the gate's own); every data file or script the build opens or runs
+        must be listed build data, and every listed one opened; no exempt file is run or imported. The engine step
+        itself is traced in tests/test_table_gate_full.py (minutes and several GB)."""
         measured = self.measure_reads(self.snap.states[1], self.snap.publics[1], step=False)
-        build, calculator = self.measure_build()
-        files = dict(step=measured['step_files'], build=build, encoder=measured['encoder_files'], calculator=calculator)
+        built = self.measure_build()
+        closure = rule.static_closure()
+        traced = (measured['step_files'] | measured['encoder_files']
+                  | {p for p in built['build'] | built['calculator'] if p.endswith('.py')})
         print('TABLE_GATE ' + json.dumps(dict(case='rule:measured', fold_at_initialisation=sorted(measured['fold']),
                                               encoder=sorted(measured['encoder']), seconds=measured['seconds'],
-                                              files={k: sorted(v) for k, v in files.items()}), sort_keys=True),
+                                              closure=len(closure), traced=len(traced), imported=len(built['imported']),
+                                              opened=sorted(built['opened'])), sort_keys=True),
               file=sys.stderr, flush=True)
         self.assertEqual(measured['state_outputs_on_tables'], dict(init=0))
         try:
             rule.check_fields(rule.schema_fields(), rule.BELIEF_FIELDS, fold_reads=measured['fold'],
                               encoder_reads=measured['encoder'], fold_complete=False)
-            rule.check_files(rule.FILES, **files, step_complete=False)
+            rule.check_closure(closure, traced=traced, imported=built['imported'], opened=built['opened'])
         except rule.Refused as refusal:
             self.fail(str(refusal))
 

@@ -9,9 +9,10 @@ Command line (the per-change check: run ``encode`` in the base tree and in the c
 
     python -m gpu_engine.table_gate_world encode OUT.npz [--fixture tests/fixtures/table_gate/states.npz]
     python -m gpu_engine.table_gate_world compare BASE.npz HEAD.npz [--json REPORT.json]
-    python -m gpu_engine.table_gate_world triggers BASE_REF HEAD_REF
+    python -m gpu_engine.table_gate_world triggers BASE_REF HEAD_REF [--tables REPORT.json]
     python -m gpu_engine.table_gate_world coverage [--fixture ...]
     python -m gpu_engine.table_gate_world tables BASE_TREE HEAD_TREE [--json REPORT.json]   (leg 1; gpu_engine/table_gate_tables.py)
+    python -m gpu_engine.table_gate_world manifest OUT.json --version N --mapping TEXT   (a layout change's new manifest)
     python -m gpu_engine.table_gate_world record RECORDING.npz            (full gate; engine step, accelerator)
     python -m gpu_engine.table_gate_world replay RECORDING.npz OUT.npz    (full gate; engine step, accelerator)
 
@@ -19,10 +20,13 @@ Command line (the per-change check: run ``encode`` in the base tree and in the c
 ``compare`` admits two encodings only under the 'complete' profile (table_gate.PROFILES: the whole observation schema,
 the calculator feature set and the three actor outputs, the same states and actor parameters), then reports states,
 bytes and differing bytes per channel; it exits 0 when identical, 1 on any difference and 2 when it refuses.
-``triggers`` lists the changed paths the full-gate rule (table_gate_rule) classifies as needing the full gate; it reads
-paths, not values. ``coverage`` states what the fixture's states contain. ``record`` plays the games once (in the base
-tree) and ``replay`` encodes that common recording in each tree: the full gate in base-versus-head form, which is
-PROVISIONAL until its first clean run and not an admission criterion.
+``triggers`` applies the two rules of table_gate_rule: the PATH rule to the changed paths between the two revisions (each
+against the static import closure of both revisions), and, given leg 1's report (``tables --json``), the VALUE rule to
+the leaves it found differing; it exits 1 when the full gate is required, 0 when neither rule fires, and 2 when the
+VALUE rule could not be applied (no report). ``manifest`` writes this tree's leaf manifest. ``coverage`` states what
+the fixture's states contain. ``record`` plays the games once (in the base tree) and ``replay`` encodes that common
+recording in each tree: the full gate in base-versus-head form, which is PROVISIONAL until its first clean run and not
+an admission criterion.
 """
 from __future__ import annotations
 
@@ -38,6 +42,9 @@ import numpy as np
 
 
 GAMES = 8
+MANIFEST_CONTRACT = ('the pinned format\'s tables as the tables profile builds them: the champion contract\'s masks with '
+                     'self_moves and set-posterior law 3 over the pinned generator\'s team bank, the v5 calculator tables '
+                     'over the frozen K1 payload, and the v4 encoder binding')
 TEAM_SEED = 2_143_539_976      # the generated bank's first seed (a diagnostic range: unscored, never trained on)
 CANDIDATE_TEAMS = 24           # teams generated; the first 2 * GAMES with fully resolved genders are used
 CONSTRUCTOR_SEED = 17
@@ -225,15 +232,16 @@ class World:
 
     @staticmethod
     def measure_build():
-        """The files a fresh table and game build runs, opens and starts, and the files the calculator build runs and
-        opens (table_gate_rule.watch_build), measured in a new interpreter so that what this process has already
-        imported or cached does not hide anything."""
+        """What a fresh table and game build touches (table_gate_rule.watch_build), measured in a new interpreter so
+        that what this process has already imported or cached does not hide anything: {build: files the table and game
+        build runs, opens and starts; calculator: the same for the calculator build; opened: the data files and scripts
+        either opens or runs; imported: the repository modules loaded once both are built}."""
         p = subprocess.run([sys.executable, '-B', '-m', 'gpu_engine.table_gate_world', 'build-files'], capture_output=True,
                            text=True, timeout=1800)
         if p.returncode != 0:
             raise RuntimeError('the build measurement failed:\n' + p.stderr[-3000:])
         found = json.loads(p.stdout.strip().splitlines()[-1])
-        return set(found['build']), set(found['calculator'])
+        return {k: set(v) for k, v in found.items()}
 
     @classmethod
     def compile_catalog(cls):
@@ -414,9 +422,14 @@ def main(argv=None):
     compare.add_argument('base')
     compare.add_argument('head')
     compare.add_argument('--json')
-    triggers = sub.add_parser('triggers', help='the changed paths the full-gate rule classifies as needing the full gate')
+    triggers = sub.add_parser('triggers', help='whether the full gate is required: the PATH and VALUE rules')
     triggers.add_argument('base')
     triggers.add_argument('head')
+    triggers.add_argument('--tables', help="leg 1's report (tables --json) for the VALUE rule")
+    manifest = sub.add_parser('manifest', help="write this tree's leaf manifest (a layout change's new version)")
+    manifest.add_argument('out')
+    manifest.add_argument('--version', type=int, required=True)
+    manifest.add_argument('--mapping', required=True, help='what each leaf of the previous version became')
     cover = sub.add_parser('coverage', help="what the stored fixture's states contain")
     cover.add_argument('--fixture', default=str(FIXTURE))
     rec = sub.add_parser('record', help='play the games once and save the common recording (engine step)')
@@ -448,7 +461,20 @@ def main(argv=None):
             _Command.full_bundle_a()
         _Command.cleanup()
         print(json.dumps(dict(build=sorted(table_gate_rule.build_files(build)),
-                              calculator=sorted(table_gate_rule.build_files(calculator)))))
+                              calculator=sorted(table_gate_rule.build_files(calculator)),
+                              opened=sorted(table_gate_rule.build_data(build) | table_gate_rule.build_data(calculator)),
+                              imported=sorted(table_gate_rule.imported_files()))))
+        return 0
+    if args.command == 'manifest':
+        from gpu_engine import table_gate_tables
+        from pokezero.local_showdown import default_showdown_root
+        with tempfile.TemporaryDirectory() as folder:
+            table_gate_tables.dump_tree(table_gate_rule.ROOT, Path(folder) / 'tables.npz', showdown_root=str(default_showdown_root()))
+            tables, _ = table_gate_tables.load(Path(folder) / 'tables.npz')
+        written = table_gate_tables.make_manifest(tables, version=args.version, contract=MANIFEST_CONTRACT, mapping=args.mapping)
+        Path(args.out).write_text(json.dumps(written, indent=1, sort_keys=True) + '\n')
+        print(json.dumps(dict(version=args.version, counts=written['counts'], species_rows=written['species_axis']['rows']),
+                         sort_keys=True))
         return 0
     if args.command == 'compare':
         report = table_gate.compare(table_gate.load_encoded(args.base), table_gate.load_encoded(args.head), profile='complete')
@@ -457,12 +483,19 @@ def main(argv=None):
             Path(args.json).write_text(json.dumps(report.summary(), indent=1, sort_keys=True, default=str) + '\n')
         return 0 if report.identical else 1
     if args.command == 'triggers':
+        from gpu_engine import table_gate_tables
         changed = subprocess.check_output(['git', 'diff', '--name-only', f'{args.base}...{args.head}'], text=True).split()
-        required = table_gate_rule.full_gate_required(changed)
-        print(json.dumps(dict(changed=len(changed), full_gate_required=bool(required), because=required,
-                              note='paths only: a value-only change outside these paths is not seen (table_gate_rule)'),
-                         indent=1))
-        return 0
+        closures = [table_gate_rule.static_closure(tree=table_gate_rule._Tree(ref=ref)) for ref in (args.base, args.head)]
+        paths = table_gate_rule.path_rule(changed, closures)
+        values = None
+        if args.tables:
+            report = json.loads(Path(args.tables).read_text())
+            values = table_gate_rule.value_rule(report, table_gate_tables.load_manifest())
+        required = bool(paths) or bool(values)
+        print(json.dumps(dict(changed=len(changed), closure=[len(c) for c in closures], path_rule=paths,
+                              value_rule=values if values is not None else 'not applied: pass leg 1\'s report with --tables',
+                              full_gate_required=required if (required or values is not None) else None), indent=1))
+        return 1 if required else 0 if values is not None else 2
     world = _Command
     world.build()
     try:

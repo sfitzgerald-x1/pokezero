@@ -10,7 +10,8 @@ table entry no measured state reads (for example a species absent from the games
 differing byte; see [What the fixture covers](#what-the-fixture-covers).
 
 Code: `gpu_engine/table_gate.py` (recording, encoding, comparison profiles), `gpu_engine/table_gate_world.py` (the
-games, the production bundle and a command line), `gpu_engine/table_gate_rule.py` (when the full gate is required).
+games, the production bundle and a command line), `gpu_engine/table_gate_tables.py` and its leaf manifest
+`gpu_engine/table_gate_manifest.json` (leg 1), `gpu_engine/table_gate_rule.py` (when the full gate is required).
 
 ## Comparison profiles
 
@@ -36,12 +37,28 @@ python -m gpu_engine.table_gate_world tables BASE_TREE HEAD_TREE --json tables.j
 ```
 
 It builds each tree's tables in its own interpreter (its own source, home and caches; CPU, no engine step) and
-compares, by path, shape, dtype and bytes: every leaf of the prepared observation tables (the encoder's and the belief
-tables), every leaf of the v5 calculator tables, and the v4 encoder catalog's binding. The K1 device arrays (the belief
-tables' law_valid, law_logp, law_p1 and law_count and the calculator's K1 class tables), over every row including
-padding row 0, are reported as their own family. It exits 0 when every leaf is identical, 1 on any difference and 2
-when it refuses: a leaf on one side only, a family with zero leaves, or K1 arrays whose row counts disagree. Every
-later layout change runs it against its base and quotes its leaf counts per family.
+compares every leaf of the prepared observation tables (the encoder's and the belief tables), every leaf of the v5
+calculator tables, and the v4 encoder catalog's binding, by path and by each leaf's ORIGINAL shape (its rank included:
+a scalar against a one-element vector is a difference), dtype and bytes. The K1 device arrays (the belief tables'
+law_valid, law_logp, law_p1 and law_count and the calculator's K1 class tables), over every row including padding row 0,
+are reported as their own family.
+
+Before any comparison, each side on its own must match the committed **leaf manifest**
+(`gpu_engine/table_gate_manifest.json`, version 1): exactly its leaf paths per family (version 1: 175 observation leaves,
+of which 115 are fold-read belief leaves and 60 encoder-only, 129 calculator leaves and 1 binding leaf; 27 of the 305
+are rank 0), each of its rank and dtype. A leaf missing on both sides is refused there, as is any extra leaf. Every leaf
+must be nonempty (a zero-byte leaf refuses, and so does a comparison of zero bytes), and the 80 leaves the manifest
+puts on the source species axis must have its 221 rows (padding row 0 and the 220 species), so a zero-length species
+axis refuses. The command exits 0 when every leaf is identical, 1 on any difference and 2 when it refuses. Every later
+layout change runs it against its base and quotes its leaf counts per family.
+
+**A layout change changes the manifest in its diff.** A change that adds, removes or reshapes a leaf (a new version
+axis, a lane map) writes the next manifest version (`python -m gpu_engine.table_gate_world manifest OUT.json --version
+N --mapping TEXT`) and states in its `mapping` what each leaf of the previous version became. That diff is what the
+reviewer reads. The profile compares two trees under one manifest; a base whose own manifest lists other leaves is
+refused, so a layout change also adds the entry-for-entry proof of its mapping.
+
+The report's `value_rule` lists the differing leaves that require the full gate (below).
 
 ## Two forms
 
@@ -74,39 +91,70 @@ sides.
 
 ## When the full gate is required
 
-`gpu_engine/table_gate_rule.py` classifies:
+The full gate is required when EITHER of two rules in `gpu_engine/table_gate_rule.py` fires. Each sees what the other
+cannot.
 
-- every field of the belief tables (`engine_device_belief.Tables`, 41 fields: 18 fold-read, 23 encoder-only, 0 exempt): `fold-read` fields are read by the
-  engine step's initialisation or step, so a change to their values needs the full gate; `encoder-only` fields are
-  read by the encoder alone; `exempt` fields are read by neither, each with its reason. A field the rule does not
-  classify fails the nightly test;
-- the repository files that read the tables or build them and the games (104 files: 16 step, 60 source, 9 encoder, 19 exempt): `step` and `source` files
-  require the full gate; `encoder` files (the encoder's own code and the calculator's) are covered by the encoder-only
-  check; `exempt` files say why they are outside both.
+**(a) The VALUE rule.** Leg 1 found a difference in a leaf whose manifest class is fold-read (the engine step's
+initialisation or step reads it), or in a leaf the manifest does not classify. Every field of the belief tables
+(`engine_device_belief.Tables`, 41 fields: 18 fold-read, 23 encoder-only, 0 exempt) is classified, and a new or
+unclassified field fails the nightly test; a belief leaf takes its field's class, and every other leaf (the encoder's
+tables, the calculator's tables, the binding) is encoder-only, because the step is given the belief tables alone.
 
-The classification is checked from the source towards the lists. The tests trace the engine step's initialisation and
-step and the encoder (without compiling them) with the belief tables wrapped and labelled, record every field read and
-every file whose code reads or computes on table data, and record every repository function the table and game build
-runs, every data file it opens and every script it starts. A field or file the measurement finds and the rule does not
-classify, or classifies in a class that does not cover it, fails; so does a listed file nothing measured touches. They
-also check that the engine state never depends on the belief tables. The nightly subset measures the initialisation,
-the encoder and the build; tracing the step itself takes minutes and several GB, so
-`tests/test_table_gate_full.py` (`TableGateRuleStepTests`, CPU, no compile) measures it and requires every fold-read
-field and step file to be read there.
+- It sees a changed table value whatever caused it: a constant bound when a module is imported, a data file, the
+  simulator checkout, an installed package.
+- It cannot see what leg 1 does not build or compare: a change to the step's or the fold's code (the tables stay
+  identical), the engine's own mechanics tables (which the step reads and leg 1 does not dump), and tables under other
+  build inputs than leg 1's single contract, team bank and simulator.
 
-`python -m gpu_engine.table_gate_world triggers BASE HEAD` lists the changed paths of class step or source. It reads
-paths, not values: a value-only change that reaches a fold-read field without touching a classified path (for example
-another simulator checkout, or a data file that a classified file newly reads) is not flagged by it. For such a change,
-the author applies the field classification: if a fold-read field's values can change, the full gate is required.
+**(b) The PATH rule, fail-closed.** A changed repository file is in the static import closure of the engine step, the
+belief fold, the belief tables' builder, the table preparation and the team build (7 entry modules; 436 files today),
+unless an explicit exempt list names it with a reason (23 files: benchmarks, canaries, depth-search gates and analysis
+tools); or it is one of the 4 data files and scripts the build opens or runs. The closure is an AST walk over every
+import statement in each file, nested ones included, with relative imports resolved against their package, `from P
+import name` resolved to the submodule when it is one, and parent packages added (the approach of the v5 store
+closure). `triggers` takes the closure of both revisions, so a deleted or added file counts.
+
+- It sees any change to the code or the import-time constants of a module the entries can import, before anything runs.
+- It cannot see files outside the repository (the simulator checkout, installed packages), a module reached only by a
+  computed import name, a data file that is not listed (the build measurement refuses one the build opens), environment
+  variables and flags, or a change to an exempt file.
+
+Measurements no longer decide membership; they cross-check it. The tests trace the engine step's initialisation and
+step and the encoder (without compiling them) with the belief tables wrapped and labelled, and record what the table
+and game build runs, opens and starts. Every field read must agree with the field classification; every file the
+traces find and every Python file the build runs must be in the closure (or be one of the gate's own files); every
+data file or script the build opens must be listed and every listed one opened; and no exempt file may be imported by
+a measured run, so an exempt file's code and constants never reach a table or a step. The nightly subset measures the
+initialisation, the encoder and the build; tracing the step itself takes minutes and several GB, so
+`tests/test_table_gate_full.py` (`TableGateRuleStepTests`, CPU, no compile) measures it.
+
+The case that redesigned the rule: `src/pokezero/belief.py` binds Pressure's never-pressured move set at import time,
+and `gpu_engine/public_moves.py` turns it into the fold-read field `public_foe_targeted`. A measured trace does not see
+it. The tests check it against both rules: removing one move from the set in a copy of the tree, leg 1 finds
+`public_foe_targeted` differing and the VALUE rule requires the full gate; and the PATH rule requires it for
+`belief.py`, which is in the closure.
+
+```sh
+python -m gpu_engine.table_gate_world tables BASE_TREE HEAD_TREE --json tables.json
+python -m gpu_engine.table_gate_world triggers BASE_REF HEAD_REF --tables tables.json
+```
+
+`triggers` exits 1 when the full gate is required, 0 when neither rule fires and 2 when the VALUE rule could not be
+applied (no leg 1 report).
 
 ## Proof that it can fail
 
-Each form is tested against deliberate changes in the second bundle only: one K1 prior lane, one pool-mask bit, one
+Leg 1 is tested on this tree's dumps: one changed byte, a dtype changed with the same bytes, a scalar against a
+one-element vector and a changed K1 padding row are each found; a leaf removed on one side, a fold-read field or a
+calculator field omitted on both sides, six leaves on both sides, every leaf sliced to zero length and the species axis
+cut to its padding row are each refused; and the dump's shapes equal the production tables' own, read directly as an
+independent oracle. Each form of leg 2 is tested against deliberate changes in the second bundle only: one K1 prior lane, one pool-mask bit, one
 calculator class-table entry and one category vocabulary row (encoder-only check), and one belief fact-mask bit read by
 the fold (full gate). Each must report differing bytes in the channel that reads it. The comparator is also tested
 directly: one flipped byte in each of the 29 fields the `complete` profile admits is found in its channel, counted once
 and located; 0.0 against -0.0 is a difference. `gpu_engine/table_gate_mutations.py` breaks each check on a copy of the
-source and requires the named test to fail by assertion, judged from the test results.
+source (the guards of the comparator, the profiles, leg 1 and its manifest, the VALUE rule, the closure's edges, the
+exempt list and the cross-check) and requires the named test to fail by assertion, judged from the test results.
 
 ## What the fixture covers
 

@@ -332,8 +332,9 @@ class TableGateFullTests(World, unittest.TestCase):
 class TableGateRuleStepTests(World, unittest.TestCase):
     """The full-gate rule against the engine step itself (traced, not compiled; minutes and several GB, so not in the
     nightly subset, which measures the initialisation and the encoder): every field the step reads is fold-read and
-    every fold-read field is read by it; every file where it reads or computes on belief-table data is a step file and
-    every step file is one; the engine state never depends on the belief tables."""
+    every fold-read field is read by it; every file where it reads or computes on belief-table data is in the static
+    closure of the PATH rule, and no exempt file is imported once the step is traced; the engine state never depends on
+    the belief tables."""
     _cache = {}
 
     @classmethod
@@ -348,18 +349,22 @@ class TableGateRuleStepTests(World, unittest.TestCase):
         from gpu_engine import table_gate_rule as rule
         snap, _ = self.gate.load_snapshot(FIXTURE, *self.templates())
         measured = self.measure_reads(snap.states[1], snap.publics[1], step=True, progress=_progress)
-        build, calculator = self.measure_build()
-        files = dict(step=measured['step_files'], build=build, encoder=measured['encoder_files'], calculator=calculator)
+        built = self.measure_build()
+        closure = rule.static_closure()
+        traced = (measured['step_files'] | measured['encoder_files']
+                  | {p for p in built['build'] | built['calculator'] if p.endswith('.py')})
+        imported = built['imported'] | rule.imported_files()    # this process has now traced the step
         print('TABLE_GATE ' + json.dumps(dict(case='rule:measured_with_step', fold=sorted(measured['fold']),
                                               encoder=sorted(measured['encoder']), seconds=measured['seconds'],
-                                              equations=measured['equations'], counts=rule.counts(),
-                                              files={k: sorted(v) for k, v in files.items()}), sort_keys=True),
+                                              equations=measured['equations'], counts=rule.counts(), closure=len(closure),
+                                              step_files=sorted(measured['step_files']), traced=len(traced),
+                                              imported=len(imported)), sort_keys=True),
               file=sys.stderr, flush=True)
         self.assertEqual(measured['state_outputs_on_tables'], dict(init=0, step=0))
         try:
             rule.check_fields(rule.schema_fields(), rule.BELIEF_FIELDS, fold_reads=measured['fold'],
                               encoder_reads=measured['encoder'])
-            rule.check_files(rule.FILES, **files)
+            rule.check_closure(closure, traced=traced, imported=imported, opened=built['opened'])
         except rule.Refused as refusal:
             self.fail(str(refusal))
 

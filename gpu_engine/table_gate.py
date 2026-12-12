@@ -144,9 +144,10 @@ class Report:
 # ------------------------------------------------------------------------------------------------ the full-gate rule
 
 def full_gate_required(changed):
-    """The changed repository paths that require the full gate (``table_gate_rule``: the classified step and source
-    files); empty when the encoder-only check over the stored fixture suffices for the paths. It reads paths, not
-    values: see ``table_gate_rule`` for what it cannot see."""
+    """The changed repository paths the PATH rule says require the full gate (``table_gate_rule``: the static import
+    closure of the engine step, the fold and the table build, less its exemptions, and the build's data files). It
+    reads paths, not values: the VALUE rule (``table_gate_rule.value_rule`` on leg 1's report) is the other half, and
+    ``table_gate_rule`` states what each can and cannot see."""
     from . import table_gate_rule
     return table_gate_rule.full_gate_required(changed)
 

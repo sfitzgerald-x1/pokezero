@@ -1,30 +1,41 @@
-"""The table gate's trigger rule: which changes need the full gate (games replayed through the engine step) on top of
-the encoder-only check over the stored fixture, and the instruments that keep the rule complete.
+"""The table gate's trigger rule: when a change needs the full gate (games replayed through the engine step) on top of
+leg 1 (the tables profile) and the encoder-only check over the stored fixture. The full gate is required when EITHER
+rule fires; each sees what the other cannot.
 
-The rule has two parts.
+(a) The VALUE rule (``value_rule``): leg 1 found a difference in a table leaf whose class in the committed leaf manifest
+    is fold-read (the engine step's initialisation or step reads it), or in a leaf the manifest does not classify.
+    It sees a changed value whatever caused it: a constant bound when a module is imported (Pressure's never-pressured
+    move set in src/pokezero/belief.py feeds the fold-read field public_foe_targeted), a data file, the simulator
+    checkout, a dependency. It cannot see what leg 1 does not build or compare: a change to the step's or the fold's
+    CODE (the tables stay identical), the engine's own mechanics tables (prepared.engine_tables, which the step reads
+    and leg 1 does not dump), and tables under other build inputs than leg 1's (its one contract, team bank and
+    simulator).
+(b) The PATH rule (``path_rule``), fail-closed: a changed repository file is in the STATIC import closure of
+    ``CLOSURE_ENTRIES`` (the engine step, the belief fold, the belief tables' builder, the table preparation and the team
+    build), unless ``CLOSURE_EXEMPT`` names it with a reason; or it is a data file or script the build opens or runs
+    (``BUILD_DATA``). The closure is an AST walk over every import statement, nested ones included, with relative
+    imports resolved against their package and parent packages added (the approach of the v5 store closure). It sees
+    code and import-time constants in any module the entries can import, before anything runs. It cannot see files
+    outside the repository (the simulator checkout, installed packages), modules reached only by a computed import
+    name (importlib with a non-literal argument), non-Python files not in ``BUILD_DATA`` (the build measurement refuses
+    a data file the build opens that is not listed), environment variables and command-line flags, or a change to an
+    exempt file (each exemption is checked: in the closure, a reason, and never imported, run or read by a measured
+    run).
 
-- ``BELIEF_FIELDS`` classifies EVERY field of the belief tables (``engine_device_belief.Tables``): ``fold-read`` (the
-  engine step's public hooks or belief fold read it, so only the full gate covers a change to its values),
-  ``encoder-only`` (only the encoder reads it; the encoder-only check covers it) or ``exempt`` with a reason. A field
-  the schema has and the rule does not classify, or a classification the measured reads contradict, fails closed.
-- ``FILES`` classifies the repository files that build the tables and the games or that read the tables: ``step``
-  (the engine step reads belief-table data there), ``source`` (the belief tables, the constructed games, or tables
-  the step reads are built there), ``encoder`` (encoder-side code and producers; the encoder-only check covers a
-  change there) or ``exempt`` with a reason. ``full_gate_required`` lists the changed paths of class step or source.
+``BELIEF_FIELDS`` classifies EVERY field of the belief tables (``engine_device_belief.Tables``): ``fold-read``,
+``encoder-only`` or ``exempt`` with a reason; a field the schema has and the rule does not classify, or a classification
+the measured reads contradict, fails closed. The manifest's leaf classes come from it (``leaf_class``).
 
-The classifications are checked from the source towards the lists, not only from the lists towards the source:
+Measurements no longer decide membership; they cross-check it (``check_closure``):
 
 - ``trace_reads`` traces a program (the engine step's initialisation and step, or the encoder) with the belief tables
   wrapped so that every attribute access is recorded (field and file), and follows the tables' array leaves through
   the program's jaxpr: every equation that consumes table data is attributed to the innermost repository frame that
-  created it. Neither looks at comments or text.
+  created it. Every file it finds must be in the closure (or be one of the gate's own files).
 - ``watch_build`` records, while the tables and games are built, every repository function that runs (by its file),
-  every repository data file opened and every repository script run as a subprocess.
-
-What the rule cannot see: ``full_gate_required`` reads changed paths, not values. A value-only change that reaches a
-fold-read field without touching a classified path (for example a different external simulator checkout, or a new
-data file a classified file starts to read) is not flagged by it; the classification of fields says which values need
-the full gate, and the change's author must apply it.
+  every repository data file opened and every repository script run as a subprocess: the Python files must be in the
+  closure, the others in ``BUILD_DATA``, and every ``BUILD_DATA`` entry must be opened or run.
+- No exempt file may be imported by a measured run (the modules loaded after the build, and after the step's trace).
 """
 from __future__ import annotations
 
@@ -95,138 +106,302 @@ BELIEF_FIELDS = {
     'stall_moves': (FOLD, ''),
 }
 
-MECHANICS = ('engine mechanics: the build runs it to make the engine\'s own tables, which no table bundle carries, and the '
-             'step does not read belief-table data here; a change to it changes games, not tables, which a replay refuses '
-             '(drift) and the engine fidelity tests cover')
+# ------------------------------------------------------------------------------------------------ the PATH rule
 
-# Repository files: (class, note). See the module docstring.
-FILES = {
-    # step: the engine step (initialisation or step) reads or computes on belief-table data here.
-    'gpu_engine/absorption.py': (STEP, ''),
-    'gpu_engine/combat.py': (STEP, ''),
-    'gpu_engine/device_set_posterior.py': (STEP, ''),
-    'gpu_engine/device_set_posterior_out.py': (STEP, ''),
-    'gpu_engine/engine_device_law.py': (STEP, ''),
-    'gpu_engine/engine_device_negative_items.py': (STEP, ''),
-    'gpu_engine/engine_device_public_hooks.py': (STEP, ''),
-    'gpu_engine/engine_device_public_port.py': (STEP, ''),
-    'gpu_engine/engine_device_visible_belief.py': (STEP, ''),
-    'gpu_engine/items.py': (STEP, ''),
-    'gpu_engine/lane_index.py': (STEP, ''),
-    'gpu_engine/mechanics.py': (STEP, ''),
-    'gpu_engine/public_belief.py': (STEP, ''),
-    'gpu_engine/solar_beam.py': (STEP, ''),
-    'gpu_engine/variable_moves.py': (STEP, ''),
-    'gpu_engine/weather.py': (STEP, ''),
-    # source: the table and game build runs, opens or starts it (tables the step or the encoder reads, or the games).
-    'gpu_engine/engine_device_belief.py': (SOURCE, ''),
-    'gpu_engine/engine_device_features.py': (SOURCE, ''),
-    'gpu_engine/engine_device_observation.py': (SOURCE, ''),
-    'gpu_engine/future_state.py': (SOURCE, ''),
-    'gpu_engine/gender.py': (SOURCE, ''),
-    'gpu_engine/gender_policy.cjs': (SOURCE, ''),
-    'gpu_engine/generate_teams.cjs': (SOURCE, ''),
-    'gpu_engine/private_actions.py': (SOURCE, ''),
-    'gpu_engine/private_self_moves.py': (SOURCE, ''),
-    'gpu_engine/private_team.py': (SOURCE, ''),
-    'gpu_engine/public_abilities.py': (SOURCE, ''),
-    'gpu_engine/public_active.py': (SOURCE, ''),
-    'gpu_engine/public_belief_features.py': (SOURCE, ''),
-    'gpu_engine/public_belief_lifecycle.py': (SOURCE, ''),
-    'gpu_engine/public_belief_refresh.py': (SOURCE, ''),
-    'gpu_engine/public_context.py': (SOURCE, ''),
-    'gpu_engine/public_damage.py': (SOURCE, ''),
-    'gpu_engine/public_exact.py': (SOURCE, ''),
-    'gpu_engine/public_expected_stats.py': (SOURCE, ''),
-    'gpu_engine/public_field.py': (SOURCE, ''),
-    'gpu_engine/public_hazard_exposure.py': (SOURCE, ''),
-    'gpu_engine/public_item_nonproc.py': (SOURCE, ''),
-    'gpu_engine/public_items.py': (SOURCE, ''),
-    'gpu_engine/public_moves.py': (SOURCE, ''),
-    'gpu_engine/public_mudshot.py': (SOURCE, ''),
-    'gpu_engine/public_refresh_stream.py': (SOURCE, ''),
-    'gpu_engine/public_sleep.py': (SOURCE, ''),
-    'gpu_engine/public_sleep_clause.py': (SOURCE, ''),
-    'gpu_engine/public_substitute.py': (SOURCE, ''),
-    'gpu_engine/public_switch_evidence.py': (SOURCE, ''),
-    'gpu_engine/public_team.py': (SOURCE, ''),
-    'gpu_engine/public_tendency.py': (SOURCE, ''),
-    'gpu_engine/public_toxic.py': (SOURCE, ''),
-    'gpu_engine/public_types.py': (SOURCE, ''),
-    'gpu_engine/source_provenance.py': (SOURCE, ''),
-    'gpu_engine/state.py': (SOURCE, ''),
-    'gpu_engine/team_pool.py': (SOURCE, ''),
-    'gpu_engine/transition.py': (SOURCE, ''),
-    'gpu_engine/v4_encoder.py': (SOURCE, ''),
-    'gpu_engine/v5_device_backend.py': (SOURCE, ''),
-    'src/pokezero/category_vocab.py': (SOURCE, ''),
-    'src/pokezero/data/gen3_generator_weights.json': (SOURCE, ''),
-    'src/pokezero/data/set_posterior_p1_contexts.json': (SOURCE, ''),
-    'src/pokezero/determinization.py': (SOURCE, ''),
-    'src/pokezero/dex.py': (SOURCE, ''),
-    'src/pokezero/gen3_damage.py': (SOURCE, ''),
-    'src/pokezero/generator_weights.py': (SOURCE, ''),
-    'src/pokezero/live_protocol_actor.py': (SOURCE, ''),
-    'src/pokezero/local_showdown.py': (SOURCE, ''),
-    'src/pokezero/node_json.py': (SOURCE, ''),
-    'src/pokezero/observation.py': (SOURCE, ''),
-    'src/pokezero/paths.py': (SOURCE, ''),
-    'src/pokezero/posterior_law_flag.py': (SOURCE, ''),
-    'src/pokezero/randbat.py': (SOURCE, ''),
-    'src/pokezero/randbat_vocab.py': (SOURCE, ''),
-    'src/pokezero/set_posterior_law.py': (SOURCE, ''),
-    'src/pokezero/set_posterior_tables.py': (SOURCE, ''),
-    'src/pokezero/showdown.py': (SOURCE, ''),
-    'src/pokezero/tier2.py': (SOURCE, ''),
-    'src/pokezero/v5_phasec.py': (SOURCE, ''),
-    # encoder: the encoder reads table data here, or the calculator build (v5 calculator and K1 class tables) runs it.
-    'gpu_engine/encoder_numeric.py': (ENCODER, ''),
-    'src/pokezero/damage_calc.py': (ENCODER, ''),
-    'src/pokezero/set_posterior.py': (ENCODER, ''),
-    'src/pokezero/v5_calc.py': (ENCODER, ''),
-    'src/pokezero/v5_calc_classes.py': (ENCODER, ''),
-    'src/pokezero/v5_calc_model.py': (ENCODER, ''),
-    'src/pokezero/v5_contract.py': (ENCODER, ''),
-    'src/pokezero/v5_model.py': (ENCODER, ''),
-    'src/pokezero/v5_worker.py': (ENCODER, ''),
-    # exempt: engine mechanics the build runs to make the engine's own tables; no bundle carries those tables.
-    'gpu_engine/baton.py': (EXEMPT_FILE, MECHANICS),
-    'gpu_engine/critical.py': (EXEMPT_FILE, MECHANICS),
-    'gpu_engine/damage_moves.py': (EXEMPT_FILE, MECHANICS),
-    'gpu_engine/effects.py': (EXEMPT_FILE, MECHANICS),
-    'gpu_engine/encore.py': (EXEMPT_FILE, MECHANICS),
-    'gpu_engine/entry.py': (EXEMPT_FILE, MECHANICS),
-    'gpu_engine/focus_punch.py': (EXEMPT_FILE, MECHANICS),
-    'gpu_engine/forecast.py': (EXEMPT_FILE, MECHANICS),
-    'gpu_engine/infatuation.py': (EXEMPT_FILE, MECHANICS),
-    'gpu_engine/linked_traps.py': (EXEMPT_FILE, MECHANICS),
-    'gpu_engine/phazing.py': (EXEMPT_FILE, MECHANICS),
-    'gpu_engine/pressure.py': (EXEMPT_FILE, MECHANICS),
-    'gpu_engine/pursuit.py': (EXEMPT_FILE, MECHANICS),
-    'gpu_engine/secondary.py': (EXEMPT_FILE, MECHANICS),
-    'gpu_engine/self_destruct.py': (EXEMPT_FILE, MECHANICS),
-    'gpu_engine/sleep_talk.py': (EXEMPT_FILE, MECHANICS),
-    'gpu_engine/sustain.py': (EXEMPT_FILE, MECHANICS),
-    'gpu_engine/transform.py': (EXEMPT_FILE, MECHANICS),
-    'gpu_engine/table_gate_world.py': (EXEMPT_FILE, 'the gate itself: builds the games and bundles it compares'),
+# The modules the PATH rule starts from: the engine step (initialisation and step with the public trackers), the belief
+# fold it runs, the belief tables' schema and builder, the preparation of the tables the gate compares, and the build of
+# the games' teams. Their STATIC import closure (static_closure) is the set of repository files a change to which needs
+# the full gate, unless CLOSURE_EXEMPT names the file with a reason.
+CLOSURE_ENTRIES = (
+    'gpu_engine/transition.py',
+    'gpu_engine/engine_device_public_hooks.py',
+    'gpu_engine/device_set_posterior.py',
+    'gpu_engine/engine_device_law.py',
+    'gpu_engine/engine_device_belief.py',
+    'gpu_engine/v5_device_backend.py',
+    'gpu_engine/team_pool.py',
+)
+
+# Packages the closure resolves: first-party import names and the folders they live in.
+PACKAGES = {'gpu_engine': 'gpu_engine', 'pokezero': 'src/pokezero'}
+
+# Files in the closure that do NOT require the full gate: path -> reason. An exemption must name a file in the closure,
+# give a reason, not be an entry, and must not be imported, run or read by any measured run (the table and game build,
+# the engine step's initialisation and step, the encoder); the tests check each of these (check_closure). Exact paths
+# only (is_exempt): no folder or pattern exempts a file.
+UNREACHED = ('; statically reachable only through imports that no measured run executes: neither the table and game build '
+             'nor the trace of the engine step imports it (check_closure), so neither its code nor a value it binds at '
+             'import time reaches a table or the step')
+_BENCHMARK = 'a benchmark of the device engine, or its report' + UNREACHED
+_CANARY = 'a canary of the live fidelity harness' + UNREACHED
+_SEARCH_GATE = 'a latency, throughput or parity gate of the depth search' + UNREACHED
+_ANALYSIS = 'an analysis, audit or probe tool that writes reports' + UNREACHED
+CLOSURE_EXEMPT = {
+    'gpu_engine/b4_canary_collection.py': _CANARY,
+    'gpu_engine/b4_device_canary_collection.py': _CANARY,
+    'gpu_engine/benchmark.py': _BENCHMARK,
+    'gpu_engine/benchmark_games.py': _BENCHMARK,
+    'gpu_engine/benchmark_retained_games.py': _BENCHMARK,
+    'gpu_engine/d3_chunk_equal.py': _SEARCH_GATE,
+    'gpu_engine/d3_depth2_gate.py': _SEARCH_GATE,
+    'gpu_engine/d3_depth2_throughput.py': _SEARCH_GATE,
+    'gpu_engine/d3_depthn_gate.py': _SEARCH_GATE,
+    'gpu_engine/d3_depthn_throughput.py': _SEARCH_GATE,
+    'gpu_engine/d3_saved_root_gate.py': _SEARCH_GATE,
+    'gpu_engine/d3_search_latency.py': _SEARCH_GATE,
+    'gpu_engine/precision_benchmark.py': _BENCHMARK,
+    'gpu_engine/report.py': _BENCHMARK,
+    'src/pokezero/b4_canary_endpoint.py': _CANARY,
+    'src/pokezero/b4_device_canary_runtime.py': _CANARY,
+    'src/pokezero/b4_fidelity_canary.py': _CANARY,
+    'src/pokezero/capstone_analysis.py': _ANALYSIS,
+    'src/pokezero/deep_line_audit.py': _ANALYSIS,
+    'src/pokezero/encoding_collision_audit.py': _ANALYSIS,
+    'src/pokezero/fullgame_phase_progress.py': _ANALYSIS,
+    'src/pokezero/truth_differential.py': _ANALYSIS,
+    'src/pokezero/value_precision_probe.py': _ANALYSIS,
 }
 
+# Repository files that are not Python modules and that the table and game build opens or runs (data and scripts):
+# the static closure cannot see them, so they are listed, and a change to one requires the full gate. The build
+# measurement must open or run every one, and every data file or script it opens or runs must be listed here.
+BUILD_DATA = {
+    'gpu_engine/gender_policy.cjs': 'the gender policy script the team build runs on the pinned simulator',
+    'gpu_engine/generate_teams.cjs': 'the team generator script the team build runs on the pinned simulator',
+    'src/pokezero/data/gen3_generator_weights.json': 'the generator weights the K1 prior and the law tables are built from',
+    'src/pokezero/data/set_posterior_p1_contexts.json': 'the set-posterior contexts the law tables are built from',
+}
 
-def full_gate_required(changed):
-    """The changed repository paths (relative, '/'-separated) whose class is step or source: they require the full gate.
-    Empty when the encoder-only check over the stored fixture suffices for the paths. Paths only; see the module
-    docstring for what this cannot see."""
-    return sorted(p for p in changed if FILES.get(p, (None,))[0] in (STEP, SOURCE))
+# The gate's own modules: the measured runs execute them (they build the games and bundles they compare), and they are
+# outside the closure. A change to them is reviewed as a change to the gate, with its own tests and mutation table.
+GATE_FILES = (
+    'gpu_engine/table_gate.py',
+    'gpu_engine/table_gate_rule.py',
+    'gpu_engine/table_gate_tables.py',
+    'gpu_engine/table_gate_world.py',
+    'gpu_engine/table_gate_mutations.py',
+)
+
+
+class _Tree:
+    """Read access to the repository files of a source tree: a folder (``root``), or a git revision of the repository at
+    ``root`` (``ref``), listed with ``git ls-tree`` and read with ``git show``."""
+
+    def __init__(self, root=ROOT, ref=None):
+        self.root, self.ref, self._cache = Path(root), ref, {}
+        self._files = None
+        if ref is not None:
+            import subprocess
+            out = subprocess.run(['git', '-C', str(root), 'ls-tree', '-r', '--name-only', ref, '--', *PACKAGES.values()],
+                                 capture_output=True, text=True, check=True).stdout
+            self._files = set(out.split('\n')) - {''}
+
+    def exists(self, path):
+        return path in self._files if self._files is not None else (self.root / path).is_file()
+
+    def read(self, path):
+        if path not in self._cache:
+            if self.ref is None:
+                self._cache[path] = (self.root / path).read_text()
+            else:
+                import subprocess
+                self._cache[path] = subprocess.run(['git', '-C', str(self.root), 'show', f'{self.ref}:{path}'],
+                                                   capture_output=True, text=True, check=True).stdout
+        return self._cache[path]
+
+
+def _module_path(name, tree):
+    """The repository file of a first-party module name, or None (third-party, standard library, not a module)."""
+    parts = name.split('.')
+    if parts[0] not in PACKAGES or not all(parts):
+        return None
+    base = '/'.join([PACKAGES[parts[0]]] + parts[1:])
+    for candidate in (base + '.py', base + '/__init__.py'):
+        if tree.exists(candidate):
+            return candidate
+    return None
+
+
+def _module_name(path):
+    """(dotted module name, is a package) of a repository file under PACKAGES."""
+    for package, folder in PACKAGES.items():
+        if path.startswith(folder + '/') and path.endswith('.py'):
+            parts = [package] + path[len(folder) + 1:-3].split('/')
+            if parts[-1] == '__init__':
+                return '.'.join(parts[:-1]), True
+            return '.'.join(parts), False
+    raise Refused(f'{path}: not a module of a first-party package')
+
+
+def imports(path, tree):
+    """The first-party files ``path`` imports: every ``import`` and ``from ... import`` statement anywhere in the file
+    (nested in functions, classes, conditionals and try blocks too, by ast.walk), relative imports resolved against the
+    containing package, ``from P import name`` resolved to the submodule P.name when it is one, and the parent packages
+    of every module imported (an import runs their __init__)."""
+    module, is_package = _module_name(path)
+    package = module if is_package else module.rpartition('.')[0]
+    names = set()
+    for node in ast.walk(ast.parse(tree.read(path), filename=path)):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ''
+            if node.level:
+                parts = package.split('.') if package else []
+                if node.level - 1 >= len(parts):
+                    raise Refused(f'{path}:{node.lineno}: a relative import above the top-level package')
+                parts = parts[:len(parts) - (node.level - 1)]
+                base = '.'.join(parts + ([base] if base else []))
+            names.add(base)
+            names.update(f'{base}.{alias.name}' for alias in node.names if alias.name != '*')
+    found = set()
+    for name in names:
+        parts = name.split('.')
+        for k in range(1, len(parts) + 1):
+            target = _module_path('.'.join(parts[:k]), tree)
+            if target is not None:
+                found.add(target)
+    found.discard(path)
+    return found
+
+
+def static_closure(entries=CLOSURE_ENTRIES, *, tree=None):
+    """{file: the file that first imported it (None for an entry)}: the static first-party import closure of
+    ``entries`` (breadth first, so each file's importer chain back to an entry is a shortest one)."""
+    tree = tree or _Tree()
+    parent = {}
+    queue = []
+    for entry in entries:
+        if not tree.exists(entry):
+            raise Refused(f'closure entry {entry} does not exist')
+        parent[entry] = None
+        queue.append(entry)
+    for path in queue:
+        for target in sorted(imports(path, tree)):
+            if target not in parent:
+                parent[target] = path
+                queue.append(target)
+    return parent
+
+
+def chain(closure, path):
+    """The importer chain from an entry to ``path`` in a static_closure result."""
+    out = [path]
+    while closure.get(out[-1]) is not None:
+        out.append(closure[out[-1]])
+    return out[::-1]
+
+
+def is_exempt(path, exempt):
+    """Whether ``path`` itself is on the exempt list (exact paths only: no folder, prefix or pattern exempts a file)."""
+    return path in exempt
+
+
+def path_rule(changed, closures, *, exempt=None, data=None):
+    """{changed path: why} for each changed repository path (relative, '/'-separated) that requires the full gate: in
+    one of ``closures`` (static_closure results, e.g. of the base and the head trees) and not exempt, or a listed build
+    data file. Fail-closed: membership comes from the static closure, not from a measurement."""
+    exempt = CLOSURE_EXEMPT if exempt is None else exempt
+    data = BUILD_DATA if data is None else data
+    required = {}
+    for path in sorted(set(changed)):
+        if path in data:
+            required[path] = 'a data file or script the table and game build opens or runs'
+            continue
+        for closure in closures:
+            if path in closure and not is_exempt(path, exempt):
+                required[path] = 'in the static import closure: ' + ' -> '.join(chain(closure, path))
+                break
+    return required
+
+
+def full_gate_required(changed, *, closures=None):
+    """The changed paths the PATH rule says require the full gate (sorted). Paths only: see value_rule for the leaves
+    whose values changed, and the module docstring for what each rule can and cannot see."""
+    return sorted(path_rule(changed, closures if closures is not None else [static_closure()]))
+
+
+def check_closure(closure, *, exempt=None, data=None, traced=None, imported=None, opened=None, root=ROOT):
+    """Refuse unless the exempt list and the data list are sound and the measured runs agree with the closure:
+
+    - every exemption names a file in the closure, is not an entry, and gives a reason;
+    - every listed build data file exists, is not a Python module, and gives a reason;
+    - (``traced``: files the measured runs executed or read table data in) every traced file is in the closure or is
+      one of the gate's own files, and no traced file is exempt;
+    - (``imported``: repository modules the measured runs imported) no exempt file was imported;
+    - (``opened``: repository data files and scripts the build opened or ran) every one is listed in ``data``, and every
+      listed one was opened or run."""
+    exempt = CLOSURE_EXEMPT if exempt is None else exempt
+    data = BUILD_DATA if data is None else data
+    problems = []
+    for path, reason in sorted(exempt.items()):
+        if path not in closure:
+            problems.append(f'{path}: exempt, but not in the static closure (a stale exemption)')
+        if path in CLOSURE_ENTRIES:
+            problems.append(f'{path}: an entry of the closure cannot be exempt')
+        if not (reason or '').strip():
+            problems.append(f'{path}: an exemption needs a reason')
+    for path, reason in sorted(data.items()):
+        if not (Path(root) / path).is_file():
+            problems.append(f'{path}: listed build data, no such file')
+        if path.endswith('.py'):
+            problems.append(f'{path}: a Python module belongs to the closure, not to the data list')
+        if not (reason or '').strip():
+            problems.append(f'{path}: a build data entry needs a reason')
+    for path in sorted(traced or ()):
+        if path in exempt:
+            problems.append(f'{path}: exempt, but a measured run executes it or reads table data there')
+        elif path not in closure and path not in GATE_FILES:
+            problems.append(f'{path}: a measured run executes it or reads table data there, but it is not in the static '
+                            'closure')
+    for path in sorted(imported or ()):
+        if path in exempt:
+            problems.append(f'{path}: exempt, but a measured run imports it')
+    if opened is not None:
+        for path in sorted(set(opened) - set(data)):
+            problems.append(f'{path}: the build opens or runs it, but it is not listed as build data')
+        for path in sorted(set(data) - set(opened)):
+            problems.append(f'{path}: listed as build data, but the build neither opens nor runs it')
+    if problems:
+        raise Refused('closure: ' + '; '.join(problems))
+
+
+# ------------------------------------------------------------------------------------------------ the VALUE rule
+
+def value_rule(report, manifest):
+    """{leaf: why} for each leaf that leg 1 (the tables profile's report) found differing and whose class in the
+    manifest is fold-read, or that the manifest does not classify: each requires the full gate."""
+    leaves = manifest['leaves']
+    required = {}
+    for d in report['differing']:
+        family, path = d['family'], d['path']
+        entry = leaves.get(family, {}).get(path)
+        kind = entry['class'] if entry else None
+        if kind == FOLD:
+            required[f'{family}:{path}'] = 'its values differ and the engine step reads it (fold-read)'
+        elif kind not in (ENCODER_ONLY, EXEMPT):
+            required[f'{family}:{path}'] = 'its values differ and the manifest does not classify it'
+    return required
+
+
+def leaf_class(family, path):
+    """The class of a table leaf for the manifest: a belief-table leaf takes its field's class (BELIEF_FIELDS); every
+    other leaf (the encoder's tables, the calculator's tables, the encoder binding) is encoder-only, because the engine
+    step is given the belief tables alone (transition.initialize_with_public and step_with_public take
+    belief_tables=tables.belief). None for a belief leaf whose field is not classified."""
+    if family == 'observation' and path.startswith('.belief.'):
+        field = path[len('.belief.'):].split('.', 1)[0].split('[', 1)[0]
+        value = BELIEF_FIELDS.get(field)
+        return value[0] if value else None
+    return ENCODER_ONLY
 
 
 def counts():
     """Counts per class, for the documentation and the report."""
-    fields, files = {}, {}
+    fields = {}
     for c, _ in BELIEF_FIELDS.values():
         fields[c] = fields.get(c, 0) + 1
-    for c, _ in FILES.values():
-        files[c] = files.get(c, 0) + 1
-    return dict(fields=fields, files=files)
+    return dict(fields=fields, entries=len(CLOSURE_ENTRIES), exempt=len(CLOSURE_EXEMPT), data=len(BUILD_DATA))
 
 
 # ------------------------------------------------------------------------------------------------ the schema
@@ -277,48 +452,6 @@ def check_fields(schema, classes, *, fold_reads=None, encoder_reads=None, fold_c
                 problems.append(f'{f}: classified fold-read, measured {measured}')
     if problems:
         raise Refused('belief-table classification: ' + '; '.join(problems))
-
-
-def check_files(classes, *, step=None, build=None, encoder=None, calculator=None, step_complete=True, root=ROOT):
-    """Refuse unless every classified file exists and every exemption gives a reason, and (for each measured set given)
-    every file seen is classified in a class that covers it: the step's readers as step; the files the table and game
-    build runs, opens or starts as step, source or exempt; the encoder's readers and the calculator build's files in any
-    class. From the lists towards the source (when every set is given): every source file is touched by the build,
-    every encoder file by the encoder or the calculator build, every exempt file by some measurement, and, when the
-    step's measurement is complete (``step_complete``), every step file by the step."""
-    problems = []
-    for path, value in classes.items():
-        kind, note = value
-        if kind not in (STEP, SOURCE, ENCODER, EXEMPT_FILE):
-            problems.append(f'{path}: unknown class {kind!r}')
-        if kind == EXEMPT_FILE and not (note or '').strip():
-            problems.append(f'{path}: an exemption needs a reason')
-        if not (Path(root) / path).is_file():
-            problems.append(f'{path}: no such file')
-    allowed = dict(step=(STEP,), build=(STEP, SOURCE, EXEMPT_FILE), encoder=(STEP, SOURCE, ENCODER, EXEMPT_FILE),
-                   calculator=(STEP, SOURCE, ENCODER, EXEMPT_FILE))
-    seen = dict(step=step, build=build, encoder=encoder, calculator=calculator)
-    for name, files in seen.items():
-        if files is None:
-            continue
-        for path in sorted(files):
-            kind = classes.get(path, (None,))[0]
-            if kind not in allowed[name]:
-                problems.append(f'{path}: seen in the {name} measurement, classified {kind or "nowhere"}'
-                                f' (needs {" or ".join(allowed[name])})')
-    if all(v is not None for v in seen.values()):
-        touched = set(step) | set(build) | set(encoder) | set(calculator)
-        for path, (kind, _) in classes.items():
-            if kind == STEP and step_complete and path not in step:
-                problems.append(f'{path}: classified step, but the step reads no belief-table data there')
-            if kind == SOURCE and path not in build:
-                problems.append(f'{path}: classified source, but the build neither runs nor reads it')
-            if kind == ENCODER and path not in set(encoder) | set(calculator):
-                problems.append(f'{path}: classified encoder, but neither the encoder nor the calculator build touches it')
-            if kind == EXEMPT_FILE and path not in touched:
-                problems.append(f'{path}: exempt, but nothing measured touches it')
-    if problems:
-        raise Refused('file classification: ' + '; '.join(problems))
 
 
 # ------------------------------------------------------------------------------------------------ reads of a program
@@ -698,3 +831,19 @@ def build_files(seen, *, imported_only=()):
     import excluded) and scripts run."""
     data = {p for p in seen['data'] if not p.endswith('.py')}
     return set(seen['functions']) | data | set(seen['scripts'])
+
+
+def build_data(seen):
+    """The repository files that are not Python modules a ``watch_build`` record opened or ran (data and scripts)."""
+    return ({p for p in seen['data'] if not p.endswith('.py')} | set(seen['scripts'])) - set(seen['functions'])
+
+
+def imported_files(root=ROOT):
+    """The repository files of every module this interpreter has imported."""
+    found = set()
+    for module in list(sys.modules.values()):
+        filename = getattr(module, '__file__', None)
+        rel = _repository_file(filename, root) if filename else None
+        if rel is not None and (Path(root) / rel).is_file():
+            found.add(rel)
+    return found
