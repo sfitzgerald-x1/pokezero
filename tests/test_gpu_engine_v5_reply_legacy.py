@@ -494,8 +494,10 @@ class IncumbentTest(LegacyBase):
         r = session.rows()
         hidden = {r['row_id'][i].tobytes() for i in np.flatnonzero(r['game'] == self.none_game)}
 
-        def overconfident(batch):                    # confidently wrong only on rows the incumbent does not cover
-            out = base_tests.forward(batch)
+        def overconfident(batch):                    # mid-grid calibrated, but confidently wrong only on rows
+            legal = np.asarray(batch['legal_action_mask']); label = np.asarray(batch['label'])   # the incumbent lacks
+            out = np.where(legal, 0., -30.).astype(np.float32)
+            full = np.flatnonzero(label >= 0); out[full, label[full]] += 2.
             for k, rid in enumerate(batch['row_id']):
                 if rid.tobytes() in hidden:
                     legal = np.flatnonzero(batch['legal_action_mask'][k]); wrong = [x for x in legal if x != batch['label'][k]]
