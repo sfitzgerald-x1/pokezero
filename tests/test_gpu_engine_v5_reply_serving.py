@@ -11,6 +11,21 @@ import numpy as np
 
 
 @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('jax'), 'Torch and JAX runtimes')
+
+def tree(names, obs_keys=None):
+    """The serving program's argument key structure as offline compilation records it."""
+    from gpu_engine.v5_reply_serving import OBSERVATION_KEYS
+    keys = list(OBSERVATION_KEYS) if obs_keys is None else obs_keys
+    return ['builtins', 'tuple', None, [['builtins', 'dict', list(names), [None] * len(names)],
+                                        ['builtins', 'dict', keys, [None] * len(keys)]]]
+
+
+def served_rows(n):
+    rng = np.random.default_rng(n)
+    return dict(label=np.zeros(n, np.int64), categorical_ids=np.zeros((n, 29, 41), np.int32),
+                numeric_features=rng.normal(size=(n, 29, 132)).astype(np.float32),
+                token_type_ids=np.zeros((n, 29), np.int32), attention_mask=np.ones((n, 29), bool))
+
 class ExportServingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -234,12 +249,70 @@ class ExportServingTests(unittest.TestCase):
         obs = [[[64, 1, 29], 'bool'], [[64, 1, 29, 41], 'int32'], [[64, 1], 'bool'], [[64, 1, 29, 132], 'float32'],
                [[64, 1, 29], 'int32']]
         good = [[[4], 'int32'], [[2, 3], 'float32']] + obs
-        program = dict(identity=dict(signature=[None, good]))
-        self.assertEqual(s._bind_program(program, params)['batch'], 64)
+        bound = s._bind_program(dict(identity=dict(signature=[tree(['a', 'b']), good])), params)
+        self.assertEqual(bound['batch'], 64)
+        self.assertEqual(list(bound['params']), ['a', 'b'])
+        with self.assertRaises(TypeError):
+            bound['params']['a'] = np.ones(4, np.int32)
         for bad in ([[[4], 'int32'], [[3, 2], 'float32']] + obs, [[[4], 'int32']] + obs,
                     [[[4], 'int32'], [[2, 3], 'float32']] + obs[:1] + [[[64, 1, 29, 41], 'int64']] + obs[2:]):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
-                s._bind_program(dict(identity=dict(signature=[None, bad])), params)
+                s._bind_program(dict(identity=dict(signature=[tree(['a', 'b']), bad])), params)
+        # Same sorted shapes and dtypes, but different NAMES: refused.
+        renamed = dict(b=params['b'], c=params['a'])
+        with self.assertRaisesRegex(ValueError, 'names differ'):
+            s._bind_program(dict(identity=dict(signature=[tree(['a', 'b']), [[[2, 3], 'float32'], [[4], 'int32']] + obs])),
+                            renamed)
+        for broken in (None, tree(['a', 'b'], obs_keys=['x'] * 5), ['builtins', 'list', None, []]):
+            with self.subTest(broken=broken), self.assertRaises(ValueError):
+                s._bind_program(dict(identity=dict(signature=[broken, good])), params)
+
+    def test_calculator_on_reply_runs_only_its_verified_weights(self):
+        import jax
+        from types import SimpleNamespace
+        from gpu_engine import v5_reply_serving as s
+        def executable(params, observations):     # stands in for a loaded serving program
+            total = params['w'].sum() + observations['numeric_features'][:, 0, 0, :9]
+            return dict(policy_logits=total, valid=observations['history_mask'][:, 0])
+        def reply(weight):
+            params = dict(w=np.full(3, weight, np.float32))
+            sig = [tree(['w']), [[[3], 'float32'], [[2, 1, 29], 'bool'], [[2, 1, 29, 41], 'int32'], [[2, 1], 'bool'],
+                                 [[2, 1, 29, 132], 'float32'], [[2, 1, 29], 'int32']]]
+            program = s._bind_program(dict(identity=dict(signature=sig), executable=executable, digest='1' * 64,
+                                           device=jax.devices('cpu')[0]), params)
+            evaluator = SimpleNamespace(meta={'v5_calc': {'version': 'x'}}, params=params, identity=('fixture',),
+                                        config=None, precision='float32')
+            return s._qualified_reply(evaluator, dict(purpose='diagnostic'), program), params
+        unknown, unknown_params = reply(1.); foulplay, foulplay_params = reply(2.)
+        rows = served_rows(3)
+        a, b = unknown.policy_logits(rows), foulplay.policy_logits(rows)
+        np.testing.assert_array_equal(a, rows['numeric_features'][:, 0, :9] + 3.)      # the correct export runs
+        np.testing.assert_array_equal(b, rows['numeric_features'][:, 0, :9] + 6.)
+        # Crossed weights are refused: no caller-supplied weights, no exposed mapping.
+        for params in (foulplay_params, unknown_params):
+            with self.assertRaisesRegex(ValueError, 'verified weights'):
+                unknown(params, {})
+        with self.assertRaisesRegex(ValueError, 'no parameter mapping'):
+            unknown.params
+        unknown_params['w'] = foulplay_params['w']                 # the caller's own dict changes later
+        np.testing.assert_array_equal(unknown.policy_logits(rows), a)
+        with self.assertRaises(AttributeError):
+            unknown._program = None
+        empty = unknown.policy_logits(served_rows(0))
+        self.assertEqual(empty.shape, (0, 9)); self.assertFalse(empty.flags.writeable)
+
+    def test_public_constructor_is_calculator_off_and_diagnostic_only(self):
+        from types import SimpleNamespace
+        from gpu_engine import v5_reply_serving as s
+        on = SimpleNamespace(meta={'v5_calc': {'version': 'x'}}, params={}, identity=('fixture',))
+        with self.assertRaisesRegex(ValueError, 'only through load_served'):
+            s.ServedReply(on, dict(purpose='diagnostic'))
+        off = SimpleNamespace(meta={}, params={}, identity=('fixture',))
+        with self.assertRaisesRegex(ValueError, 'registered'):
+            s.ServedReply(off, dict(purpose='registered'))
+        self.assertIsNone(s.ServedReply(off, dict(purpose='diagnostic')).serving_program_sha256)
+        with self.assertRaises(ValueError):
+            s._qualified_reply(on, dict(purpose='diagnostic'), dict(digest='1' * 64))   # unverified program
 
     def test_registered_serving_requires_calculator_qualification_and_executable(self):
         from gpu_engine import v5_reply_contract as c, v5_reply_serving as s

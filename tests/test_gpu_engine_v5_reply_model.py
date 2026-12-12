@@ -77,7 +77,8 @@ class ReplyModelTests(unittest.TestCase):
                 expected_category_vocabulary_sha256=self.config.category_vocabulary_sha256,
                 expected_label_vocabulary_sha256=self.config.label_vocabulary.sha256)
             self.assertEqual(metadata['extra'], declaration)
-            served = ServedReply(champion_evaluator.V2ArchiveEvaluator(params, config, metadata, 'float32'), {})
+            served = ServedReply(champion_evaluator.V2ArchiveEvaluator(params, config, metadata, 'float32'),
+                                 dict(purpose='diagnostic'))   # calculator-off, diagnostic: the only public construction
             with torch.no_grad():
                 expected = model(self.inputs, torch.full((4,), kind)).numpy()
             actual = np.asarray(served(params, {k: j.asarray(v.numpy()) for k, v in self.inputs.items()}).policy_logits)
