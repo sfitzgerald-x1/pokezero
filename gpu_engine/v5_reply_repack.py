@@ -238,6 +238,13 @@ class Repack:
             inputs_sha256=source['outputs_sha256'], outputs_sha256=data.array_digest(out))
         c.require(source['source_archive_sha256'] == execution['source_archive_sha256']
             and source['resources_sha256'] == execution['resources_sha256'], 'calculator-off execution identity differs')
+        # A Foul Play record of a replay-bound inventory carries its verified request annotation through unchanged
+        # (refusals and exclusions included); every other record carries none. data verifies both sides.
+        if data.fp_annotated(self._dataset._declared, self._dataset._declared['games'][ordinal]):
+            c.require('annotations' in source, 'the calculator-off Foul Play record lacks its required request annotation')
+            execution['annotations'] = source['annotations']
+        else:
+            c.require('annotations' not in source, 'only Foul Play records of a replay-bound inventory carry the request annotation')
         return data._save(directory, out, dataset=self._dataset, ordinal=ordinal, census=record['census'],
                           status=record['status'], execution=execution)
 

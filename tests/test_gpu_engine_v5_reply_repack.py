@@ -118,6 +118,67 @@ def target_candidates(target):
     return v5_calc_model.RUNG_DEFAULT['M']
 
 
+def calculator_off_mixed(root):
+    """A committed calculator-off store mixing human records (real preparation publisher, views mocked) and Foul Play
+    records of a replay-bound inventory: train and validation rows, a zero-row refusal and an exclusion, each with its
+    request annotation (its result digest registered as prepare_archive_batch registers its verified child results:
+    test-only)."""
+    from test_gpu_engine_v5_reply_prepare import FAKE_REPLAY_ID
+    roles = ('train', 'validation', 'holdout', 'train', 'validation', 'validation', 'excluded')
+    base = fixture(purpose='prepared', roles=roles); doc = base.read(); logs = {}; clusters = []
+    doc['binding']['resources']['replay_environment'] = FAKE_REPLAY_ID
+    for game in doc['games']:
+        i = game['ordinal']
+        if i < 3:
+            log = '|turn|%d' % (i+1)
+            raw = c.canonical(dict(id=game['native_id'], index=game['source_index'], log=log, rating=None, vintage='relaxed'))
+            logs[i] = raw
+            game.update(source_sha256=hashlib.sha256(log.encode()).hexdigest(), canonical_sha256=c.human_content(log),
+                        input_sha256=hashlib.sha256(raw).hexdigest())
+        else:
+            seed = [11 + i, 12 + i]; group = 'seed:' + c.sha([seed])
+            journal, trajectory = (hashlib.sha256(f'{k}-{i}'.encode()).hexdigest() for k in ('journal', 'trajectory'))
+            raw = c.canonical(dict(game_id=f'archive:{i}', cluster_index=i, split=game['role'], battle_seed=seed[0],
+                                   fp_seed=seed[1], journal_file_sha256=journal, trajectory_sha256=trajectory, decision_count=9))
+            clusters.append(dict(id=group, seeds=[seed], members=[f'fp:archive:{i}']))
+            game.update(origin='fp', native_id=f'archive:{i}', game_id=f'fp:archive:{i}', seed=seed, split_group=group,
+                        input_sha256=hashlib.sha256(raw).hexdigest(), source_sha256=journal, trajectory_sha256=trajectory,
+                        canonical_sha256=None)
+    doc['clusters'] = sorted(clusters, key=lambda x: x['id'])
+    raw = c.canonical(doc); ds = data.Dataset(raw, hashlib.sha256(raw).hexdigest(), doc['binding'])
+    for ordinal, source in logs.items():
+        values = arrays(ds, ordinal, n=4+ordinal)
+        values['numeric_features'][:, :23, 34:36] = 0
+        rows = views.AdmissionRows(dict(decision_attempted=len(values['label']), decision_encoded=len(values['label']),
+            decision_discarded=0, decision_count_known=True))
+        for i in range(len(values['label'])):
+            row = {k: values[k][i].item() for k in c.SCALARS if k not in ('game', 'opponent_type')}
+            row['obs'] = {k: values[k][i] for k in c.OBSERVATIONS}
+            rows.append(row)
+        with patch.object(prep, 'view_binding', return_value=ds.expected_binding), \
+                patch.object(views, 'human_rows', return_value=rows):
+            prep.prepare_source(root/'build', dataset=ds, ordinal=ordinal, source_raw=source, factory=object(), session=object())
+    for ordinal, n, status in ((3, 9, 'accepted'), (4, 7, 'accepted'), (5, 0, 'refused'), (6, 0, 'excluded')):
+        values = arrays(ds, ordinal, n=n); values['opponent_type'][:] = 5
+        values['numeric_features'][:, :23, 34:36] = 0
+        ledger = dict(decision_attempted=n, decision_encoded=n, decision_discarded=0, decision_count_known=True)
+        if status == 'refused': ledger = dict(decision_attempted=3, decision_encoded=0, decision_discarded=3,
+                                              decision_count_known=True, **{'censor:game_refused:replay': 3})
+        if status == 'excluded': ledger = dict(decision_attempted=0, decision_encoded=0, decision_discarded=0,
+                                               decision_count_known=False, **{'censor:role_not_materialized': 0})
+        codes = (['om00000', 'im0a110', 'im2a001'] * 3)[:n]   # move labels: chosen_kind m, any availability but Struggle-only
+        columns = prep.annotation_columns(codes)
+        token = object(); prep._VERIFIED_RESULTS[token] = {ordinal: prep.result_digest(ordinal, ds.read()['games'][ordinal]['game_id'],
+                                                                                       values, columns)}
+        try:
+            prep._commit(root/'build', dataset=ds, ordinal=ordinal, arrays=values, keep=np.ones(n, bool), ledger=ledger,
+                         status=status, encoded=n, inputs_sha256=data.array_digest(values), verified=token,
+                         annotation=prep._annotation(columns, values))
+        finally:
+            prep._VERIFIED_RESULTS.pop(token, None)
+    return ds, data.publish_manifest(root/'build', dataset=ds)
+
+
 class RepackTests(unittest.TestCase):
     def setUp(self):
         import jax
@@ -179,6 +240,51 @@ class RepackTests(unittest.TestCase):
         self.assertEqual((record['rows'], record['status']), (0, 'refused'))
         for changed in (None, self.qualification + b' ', c.canonical(dict(c.document(self.qualification), passed=False))):
             with self.subTest(qualification=changed), self.assertRaises(c.DatasetError): fit(qualification=changed)
+
+    def test_mixed_human_and_foul_play_store_repacks_with_annotations_and_fit_loads(self):
+        """Review of B7: the repack rebuilt the execution without the Foul Play request annotation, so every
+        replay-bound Foul Play record failed. It now carries the verified annotation through unchanged."""
+        root = self.root/'mixed'; root.mkdir()
+        off, manifest_sha = calculator_off_mixed(root)
+        raw, binding = repack.declaration(off, root/'build/manifest.json', manifest_sha256=manifest_sha,
+                                          calculator=self.calculator, preparation=self.target)
+        on = data.Dataset(raw, hashlib.sha256(raw).hexdigest(), binding)
+        with repack.begin(root/'build/manifest.json', source_dataset=off, manifest_sha256=manifest_sha, dataset=on,
+                          qualification=self.qualification) as session:
+            published = repack.repack_store(root/'on', repack=session, calculator=loaded(self.target, self.qualification))
+        for ordinal in range(len(off.read()['games'])):
+            before = c.document((root/'build'/f'{ordinal:08d}.bundle'/'record.json').read_bytes())
+            after = c.document((root/'on'/f'{ordinal:08d}.bundle'/'record.json').read_bytes())
+            self.assertEqual(after['execution'].get('annotations'), before['execution'].get('annotations'))
+            self.assertEqual('annotations' in after['execution'], ordinal >= 3)
+            self.assertEqual((after['status'], after['rows']), (before['status'], before['rows']))
+        store_sha = store.materialize(root/'on/manifest.json', root/'store', dataset=on, manifest_sha256=published)
+        with store.load_store(root/'store', store_sha256=store_sha, dataset_sha256=on.sha256, expected_binding=binding,
+                              purpose='fit', expected_target=self.target, qualification=self.qualification) as consumed:
+            self.assertEqual((consumed.count('train'), consumed.count('validation')), (4 + 9, 5 + 7))
+            for role in ('train', 'validation'):
+                consumed.batch(role, np.arange(consumed.count(role)))
+
+    def test_a_foul_play_source_record_without_its_annotation_is_refused(self):
+        root = self.root/'mixed'; root.mkdir()
+        off, manifest_sha = calculator_off_mixed(root)
+        raw, binding = repack.declaration(off, root/'build/manifest.json', manifest_sha256=manifest_sha,
+                                          calculator=self.calculator, preparation=self.target)
+        on = data.Dataset(raw, hashlib.sha256(raw).hexdigest(), binding)
+        with repack.begin(root/'build/manifest.json', source_dataset=off, manifest_sha256=manifest_sha, dataset=on,
+                          qualification=self.qualification) as session:
+            real = repack.Repack.record
+            def stripped(self_, ordinal):
+                record, values = real(self_, ordinal); record['execution'].pop('annotations', None); return record, values
+            def added(self_, ordinal):
+                record, values = real(self_, ordinal); record['execution']['annotations'] = {}; return record, values
+            with patch.object(repack.Repack, 'record', stripped), \
+                    self.assertRaisesRegex(c.DatasetError, 'lacks its required request annotation'):
+                session.publish(root/'on', None, ordinal=5)
+            with patch.object(repack.Repack, 'record', added), \
+                    self.assertRaisesRegex(c.DatasetError, 'only Foul Play records of a replay-bound inventory'):
+                session.publish(root/'on', loaded(self.target, self.qualification)(real(session, 0)[1]), ordinal=0)
+        self.assertFalse((root/'on').exists() and any((root/'on').glob('*.bundle')))
 
     def test_padding_and_chunking_follow_the_preparer(self):
         calls = []
