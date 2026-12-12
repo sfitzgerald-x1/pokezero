@@ -1447,8 +1447,12 @@ class AdversarialFourTests(unittest.TestCase):
         with mock.patch.object(ws, 'CLOSE_WAIT_SECONDS', .1):
             d.run(*opened(d, frame(request(1)), d.when(d.decider.started, frame('|', '|win'))), challenges('beta'),
                   frame('|init|battle', room='battle-gen3randombattle-8'), EOF)
-        self.assertEqual([r.cause for r in d.records], ['decision_timeout'])
-        self.assertNotIn('default not sent', d.records[0].detail)
+        # The stuck scan uses the ordinary path's classifier, which refuses a malformed terminal (actor_error): the
+        # default is suppressed and the client still ends.
+        self.assertEqual([(r.status, r.cause) for r in d.records], [('REFUSED', 'actor_error')])
+        self.assertEqual(d.records[0].counts['watchdog_defaults_suppressed'], 1)
+        self.assertEqual(d.client.stop_cause[0], 'decision_timeout')
+        self.assertEqual(d.socket.chooses(), [])
         self.assertNotIn('|/accept beta', d.socket.texts()[3:])
         self.assertEqual(d.spy.names().count('begin'), 1)
 
@@ -1915,8 +1919,6 @@ class FinalHeadMutationTests(unittest.TestCase):
         self.assertEqual(d.client.stop_cause[0], 'decision_timeout')
 
 
-if __name__ == '__main__':
-    unittest.main()
 
 
 class FinalHeadSecondRunTests(unittest.TestCase):
@@ -1984,3 +1986,86 @@ class FinalHeadSecondRunTests(unittest.TestCase):
         self.assertEqual(r.cause, 'flood')
         self.assertEqual((r.counts['watchdog_defaults_attempted'], r.counts['watchdog_defaults_suppressed']), (1, 1))
         self.assertNotIn('watchdog_defaults_sent', r.counts)
+
+
+class FifthReviewTests(unittest.TestCase):
+    """The fifth review's reproductions: the stuck-decision scan uses the ordinary path's classifier; no decision starts
+    after its deadline even when the snapshot takes the time left; and the turn limit with its zero-turn warning."""
+
+    def stuck_with(self, *frames):
+        d = Driver(cap=.3, decider=dict(block={1}))
+        with mock.patch.object(ws, 'CLOSE_WAIT_SECONDS', .15):
+            d.run(*opened(d, frame(request(1)), d.when(d.decider.started, *frames)), limit=6)
+        return d
+
+    def assert_suppressed(self, d, cause, where):
+        r = d.record()
+        self.assertEqual(d.socket.chooses(), [], where)
+        self.assertEqual((r.status, r.cause), ('REFUSED', cause), where)
+        self.assertEqual((r.counts['watchdog_defaults_attempted'], r.counts['watchdog_defaults_suppressed']), (1, 1), where)
+        self.assertNotIn('watchdog_defaults_sent', r.counts, where)
+        self.assertEqual(d.client.stop_cause[0], 'decision_timeout', where)
+        self.assertNotIn('close', d.spy.names(), where)   # nothing closed under the running decision
+
+    def test_a_seat_replacement_during_a_stuck_decision_refuses_the_game_and_suppresses_the_default(self):
+        for line in ('|player|p1|Gamma|1|', '|player|p2|Gamma|1|'):
+            self.assert_suppressed(self.stuck_with(frame(line)), 'identity_changed', line)
+
+    def test_a_server_error_during_a_stuck_decision_refuses_the_game_and_suppresses_the_default(self):
+        self.assert_suppressed(self.stuck_with(frame('|error|[Invalid choice] bad')), 'server_error_line', 'error')
+
+    def test_a_stale_reply_during_a_stuck_decision_is_counted_and_the_default_still_goes(self):
+        d = self.stuck_with(frame(TOO_LATE))
+        r = d.record()
+        self.assertEqual(d.socket.chooses(), [choose('move 1', 1)])
+        self.assertEqual((r.status, r.cause, r.counts['stale_choice_replies']), ('FAILED', 'decision_timeout', 1))
+        self.assertEqual((r.counts['watchdog_defaults_attempted'], r.counts['watchdog_defaults_sent']), (1, 1))
+
+    def test_no_decision_starts_when_the_snapshot_takes_the_time_left(self):
+        for cap, delay in ((.075, .12), (.2, .24)):
+            d = Driver(cap=cap, decider=dict(choices={1: 'switch 2'}))
+            inner = d.spy._inner
+            object.__setattr__(d.spy, 'snapshot_boundary', lambda: (time.sleep(delay), inner.snapshot_boundary())[1])
+            d.run(*opened(d, frame(request(1)), d.after(1, frame(*WIN))))
+            r = d.record()
+            self.assertEqual(d.decider.calls, [], cap)
+            self.assertEqual(d.socket.chooses(), [choose('move 1', 1)], cap)
+            self.assertEqual((r.status, r.counts['expired_at_launch'], r.counts['watchdog_defaults_sent']), ('COMPLETE', 1, 1), cap)
+
+    def test_H05_a_late_decision_followed_by_a_longer_notice_still_sends_the_default(self):
+        d = Driver(cap=.3, decider=dict(choices={1: 'switch 2'}))
+        with racing(.35):
+            d.run(*opened(d, frame(request(1)),
+                          d.when(d.decider.started, frame('|inactive|Time left: 90 sec this turn | 90 sec total')),
+                          d.after(1, frame(*WIN))))
+        r = d.record()
+        self.assertEqual(d.socket.chooses(), [choose('move 1', 1)])   # the deadline policy, not the late model choice
+        self.assertEqual((r.counts['late_decisions'], r.counts['notices_after_decision_start']), (1, 1))
+
+    def test_the_turn_limit_with_its_zero_turn_warning_and_turn_1000(self):
+        """sim/battle.ts in both pinned checkouts: a warning every turn from 990 ('1 turn' at 999, '0 turns' at 1000),
+        then, after turn 1000 is played, the limit message and the tie."""
+        warn1 = "|bigerror|You will auto-tie if the battle doesn't end in 1 turn (on turn 1000)."
+        warn0 = "|bigerror|You will auto-tie if the battle doesn't end in 0 turns (on turn 1000)."
+        body = ('|move|p1a: Mon0|Body Slam|p2a: Foe', '|upkeep')
+        d = Driver()
+        d.run(*opened(d, frame(request(1)),
+                      d.after(1, frame('|', '|t:|1797000001', *body, warn1, '|turn|999'), frame(request(2))),
+                      d.after(2, frame('|', '|t:|1797000002', *body, warn0, '|turn|1000'), frame(request(3))),
+                      d.after(3, frame('|', '|t:|1797000003', *body, '|message|It is turn 1000. You have hit the turn limit!',
+                                       '|', '|tie'))))
+        r = d.record()
+        self.assertEqual((r.status, r.terminal, r.winner, r.close), ('COMPLETE', '|tie', None, 'TERMINAL_UNQUALIFIED'))
+        self.assertEqual(d.socket.chooses(), [choose('move 1', 1), choose('move 1', 2), choose('move 1', 3)])
+        self.assertEqual(d.spy.names().count('close'), 1)
+        self.assertEqual(len(d.records), 1)
+        fed = d.spy.fed()
+        self.assertIn('|turn|1000', fed)
+        self.assertNotIn(warn1, fed)
+        self.assertNotIn(warn0, fed)
+        self.assertEqual(fed[-1], '|tie')
+        self.assertEqual(r.dropped['bigerror'], 2)
+
+
+if __name__ == '__main__':
+    unittest.main()

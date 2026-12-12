@@ -8,14 +8,20 @@ decision, used only to put a timeout on `decide()`.
 The loop: receive one frame (with a timeout) and fold it; if that made an actionable request current,
   (a) settle it: fold every frame buffered, until the connection has been quiet for a short window (and, with the
       battle timer on, wait briefly for the request's own timer notice); if a newer request, a wait request or a
-      terminal arrives, the earlier request is dead and nothing is ever sent for it; more frames than a bound during
-      one request is a flood, and the game is refused with nothing sent;
-  (b) run `decide()` for it on the helper thread and wait for it, at most until the request's deadline;
+      terminal arrives, the earlier request is dead and nothing is ever sent for it; more frames than a bound in one
+      settle, drain or scan (not per request) is a flood, and the game is refused with nothing sent; the time one
+      settle or drain spends receiving is a budget checked between folds, not a ceiling (a fold already started is
+      not interrupted), so stopping at it trades freshness for progress (`drain_time_capped`);
+  (b) if the deadline has not passed, checked again after the actor's snapshot is taken and immediately before the
+      launch (so no decision is started after the deadline; an expired request goes to its default), run `decide()`
+      for it on the helper thread and wait for it, at most until the request's deadline;
   (c) when it returns, fold the frames received meanwhile (again until a quiet window), and send the choice only if
       that request is still current;
   (d) every send is a blocking send with a short timeout; a failed or timed-out send fails the game and ends the client.
-If `decide()` has not returned by the deadline, the request's precomputed legal default is sent (after the same check),
-and the client FAILS: the cause is recorded, the actor is closed if the decision returns within a short wait, the room
+If `decide()` has not returned by the deadline, the client attempts one default: the request's precomputed legal choice,
+sent only if the buffered frames, read with the same classifier as the ordinary path (without folding), leave that
+request current and refuse nothing; otherwise it is suppressed (and a refusal is recorded as the game's cause). Then the
+client FAILS: the cause is recorded, the actor is closed if the decision returns within a short wait, the room
 is left, and `run()` returns. No further game is played on a client whose decision thread is stuck; that thread is a
 daemon, so it cannot keep the process from exiting.
 
@@ -50,7 +56,7 @@ What is kept from the earlier design, unchanged in substance:
 
 What this client does NOT do (documented limits): it does not process frames while a decision is being computed (they
 wait in the connection's buffer; the drain before sending handles them); it does not survive a stuck decision (one
-default, then it exits and must be restarted); it does not reconnect; it cannot detect an update split across frames
+default attempted, which may be suppressed, then it exits and must be restarted); it does not reconnect; it cannot detect an update split across frames
 (it trusts the server to deliver a complete update before the request, as observed in local captures); a frame that
 arrives while the client is folding earlier ones is timed from when the client reads it, so the time it waited is not
 counted against its deadline (the reserve must cover it; the longest fold of each game is recorded); a timer notice sent
@@ -609,24 +615,45 @@ class WebsocketOwningClient:
         return not g['identity_conflict'] and names == {to_id(self.username), to_id(self.opponent)}
 
     def _room_frame(self, lines, at):
-        """Scan one frame of the joined room (requests, notices, terminal, errors), then fold it into the actor; a
-        terminal then ends the game: fold through the terminal, close the actor, record, leave."""
+        """One frame of the joined room: classified (`_classify`), then folded into the actor; a terminal then ends the
+        game: fold through the terminal, close the actor, record, leave."""
+        classified = self._classify(lines, at)
+        if classified is None:
+            return
+        lines, terminal = classified
+        if not lines:
+            return
+        g = self.game
+        self._fold(lines, at)
+        if terminal is not None:
+            g['record'].terminal = terminal
+            g['record'].winner = terminal.split('|')[2] if kind(terminal) == 'win' else None
+            self._end_game('COMPLETE')
+            self._send(f"{g['room']}|/leave")
+
+    def _classify(self, lines, at):
+        """THE classifier for the joined room's frames, used by the ordinary path and by the stuck-decision scan alike
+        (so a frame kind cannot be handled in one and forgotten in the other). It never touches the actor: it filters
+        and counts lines, checks the players (a seat replacement or a wrong pairing refuses the game), counts the
+        server's stale-choice replies, refuses any other server error, makes a request current, applies timer notices,
+        and finds the terminal. Returns (the lines to fold, the terminal or None), or None when the frame ended the
+        game (the room closed, or the wrong players). Raises Refused for a refusal."""
         g = self.game
         lines = self._forwarded(lines)
         if not lines:
-            return
+            return [], None
         if g['identity_conflict'] or (not g['identity_ok'] and any(l == '|start' or l.startswith('|request|') for l in lines)):
             if not self._identity():
                 self._end_game('REFUSED', 'wrong_players', 'the room does not pair this client with its opponent')
                 self._send(f"{g['room']}|/leave")
-                return
+                return None
             g['identity_ok'] = True
         stale = [line for line in lines if line in STALE_CHOICE_REPLIES]
         if stale:   # the server ignored a choice with an outdated rqid: counted, never resent, the game goes on
             g['record'].counts['stale_choice_replies'] += len(stale)
             lines = [line for line in lines if line not in STALE_CHOICE_REPLIES]
             if not lines:
-                return
+                return [], None
         errors = [line for line in lines if kind(line) == 'error']
         if errors:
             raise Refused('server_error_line', ' '.join(errors)[:1000])
@@ -635,7 +662,7 @@ class WebsocketOwningClient:
             k = kind(line)
             if k in ('deinit', 'expire'):
                 self._end_game('FAILED', 'room_closed', f'the server closed the room ({k})')
-                return
+                return None
             if line == '|start':
                 g['live'] = True
             elif line.startswith('|request|'):
@@ -662,12 +689,7 @@ class WebsocketOwningClient:
                 g['event_since_request'] = True
         if terminal is not None and not (g['identity_ok'] and g['started']):
             raise Refused('unverified_room', 'the game ended before its players and start were verified')
-        self._fold(lines, at)
-        if terminal is not None:
-            g['record'].terminal = terminal
-            g['record'].winner = terminal.split('|')[2] if kind(terminal) == 'win' else None
-            self._end_game('COMPLETE')
-            self._send(f"{g['room']}|/leave")
+        return lines, terminal
 
     def _fold(self, lines, at):
         """Feed lines to the actor (its begin first). Nothing is folded before the room's players are verified."""
@@ -768,13 +790,13 @@ class WebsocketOwningClient:
             if not self._settle(g, c):
                 continue                          # it died while settling; a newer one may be current
             if self.clock() >= c['deadline']:     # never start a decision after the deadline
-                if not self._drain(g, c):         # nothing runs on the actor: fold what is buffered first
-                    if self._running(g):
-                        g['record'].counts['superseded'] += 1
-                    continue
-                self._default(g, c, 'expired_before_decision')
+                self._expired(g, c, 'expired_before_decision')
                 continue
-            choice, started, ready = self._decide(g, c)
+            decided = self._decide(g, c)
+            if decided is None:                   # the snapshot took the time left: expired at the launch
+                self._expired(g, c, 'expired_at_launch')
+                continue
+            choice, started, ready = decided
             late = ready >= c['deadline']
             if not self._drain(g, c):
                 if self._running(g):
@@ -785,6 +807,15 @@ class WebsocketOwningClient:
                 self._default(g, c, 'late_decision')    # the deadline policy, never the late model choice
                 continue
             self._send_choice(g, c, choice, 'decision', started, ready)
+
+    def _expired(self, g, c, reason):
+        """The request expired before its decision started: nothing runs on the actor, so the frames buffered are
+        folded first; then the default, if the request is still current."""
+        if not self._drain(g, c):
+            if self._running(g):
+                g['record'].counts['superseded'] += 1
+            return
+        self._default(g, c, reason)
 
     def _default(self, g, c, reason):
         """The request's precomputed legal default, counted as attempted and then sent or suppressed."""
@@ -861,6 +892,8 @@ class WebsocketOwningClient:
             raise Refused('actor_not_at_request', f"the actor's request is not rqid {c['rqid']}")
         c['turn'] = _turn(snapshot.lines)
         rng = random.Random(f"{self._seed()}:{owner}:{c['rqid']}")
+        if self.clock() >= c['deadline']:   # re-checked after the snapshot, immediately before the launch
+            return None
         started = self.clock()
         c['decision_started'] = True
         self.decision = decision = _daemon_call(self._decide_call, snapshot, rng)
@@ -889,30 +922,43 @@ class WebsocketOwningClient:
         counts = g['record'].counts
         counts['watchdog_defaults_attempted'] += 1
         identity = g['identity_ok']
-        problem = None
-        sent = False
+        problem = refused = None
+        sent = timed_out = False
         try:
-            if not self._dead_in_buffer(g, c):
-                sent = self._send_choice(g, c, c['default'], 'watchdog_default', None, self.clock())
-        except _Stop:
-            raise
-        except Exception as error:
-            problem = f'{type(error).__name__}: {error}'[:300]
+            try:
+                dead = self._dead_in_buffer(g, c)
+            except _Stop:
+                raise
+            except Refused as error:   # the classifier refused the game: no default, the refusal recorded
+                dead, refused = True, error
+            except Exception as error:   # as on the ordinary path: the game is refused with the error
+                dead, refused = True, Refused('actor_error', f'{type(error).__name__}: {error}'[:1000])
+            if not dead:
+                try:
+                    sent = self._send_choice(g, c, c['default'], 'watchdog_default', None, self.clock())
+                except _Stop:
+                    raise
+                except Exception as error:   # the outbox refused the default (e.g. the choice cap)
+                    problem = f'{type(error).__name__}: {error}'[:300]
         finally:   # attempted == sent + suppressed, whatever happened (a failed send, the end of the connection)
             counts['watchdog_defaults_sent' if sent else 'watchdog_defaults_suppressed'] += 1
-            if self._running(g):
+            if refused is not None and self._running(g):
+                self._refuse(refused.cause, str(refused))   # forfeits (if verified) and leaves
+            elif self._running(g):
                 detail = self.stop_cause[1] + (f'; default not sent: {problem}' if problem else '')
                 self._end_game('FAILED', 'decision_timeout', detail)
-        if identity:
+                timed_out = True
+        if identity and timed_out:
             self._send(f"{g['room']}|/leave")
         raise _Stop()
 
     def _dead_in_buffer(self, g, c):
-        """Scan (without folding: the decision may still be using the actor) the frames buffered: does a newer request,
-        a wait, a terminal or a room close make the current request dead? Timer notices for the request are applied
-        (and counted when first read after the decision started). Global and other rooms' frames are ignored and
-        counted. Same bounds as a drain: until a quiet window, at most MAX_DRAIN_SECONDS, and more than
-        MAX_DRAIN_FRAMES is a flood, treated as dead (no default is sent into it)."""
+        """Scan the frames buffered with the ordinary path's classifier, without folding (the decision may still be
+        using the actor): is the current request dead (a newer request, a wait, a terminal, the room closed, the wrong
+        players)? A refusal (a seat replacement, a server error, ...) raises, as on the ordinary path. Timer notices
+        are applied (counted when first read after the decision started); stale-choice replies are counted. Global and
+        other rooms' frames are ignored and counted. Same bounds as a drain: until a quiet window, at most
+        MAX_DRAIN_SECONDS, and more than MAX_DRAIN_FRAMES is a flood, treated as dead (no default is sent into it)."""
         until = self.clock() + MAX_DRAIN_SECONDS
         for count in range(MAX_DRAIN_FRAMES + 1):
             if self.clock() >= until:
@@ -929,11 +975,10 @@ class WebsocketOwningClient:
             if room != g['room']:
                 self._count('ignored_while_stuck')
                 continue
-            for line in lines:
-                if line.startswith('|request|') or kind(line) in ('win', 'tie', 'deinit', 'expire'):
-                    return True
-                if _TIME_LEFT.fullmatch(line):
-                    self._apply_notice(c, line, got[1])
+            g['last_frame_at'] = got[1]
+            classified = self._classify(lines, got[1])   # the ordinary path's classifier, without the fold
+            if classified is None or classified[1] is not None or not self._alive(g, c):
+                return True   # the game ended, a terminal, or the request is no longer current
         return True
 
     # ----- endings -----
