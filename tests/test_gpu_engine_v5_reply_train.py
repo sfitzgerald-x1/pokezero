@@ -313,10 +313,11 @@ class TrainerTests(unittest.TestCase):
     def test_binding_must_name_the_pinned_base(self):
         from v5_reply_c_fixtures import write_checkpoint
         other, other_sha, _, _ = write_checkpoint(self.root, seed=23)
+        from gpu_engine import v5_reply_train as t
         with self.assertRaisesRegex(ValueError, 'base checkpoint'):
-            self.run_fit('other', checkpoint=other, checkpoint_sha256=other_sha)
+            t.train(**dict(self.kwargs('other'), checkpoint=other, checkpoint_sha256=other_sha))
         with self.assertRaises(ValueError):
-            self.run_fit('other2', checkpoint=other)
+            t.train(**dict(self.kwargs('other2'), checkpoint=other))
 
 
 def c_document(path):
