@@ -68,7 +68,11 @@ def to_cache(legal, label, position):
 
 def forward(base, state, inputs, band=0):
     import torch
-    hr.set_exact(torch)
+    with legacy._exact(torch):
+        return _forward(base, state, inputs, band, torch)
+
+
+def _forward(base, state, inputs, band, torch):
     HumanReply, _ = hr.build(torch)
     model = HumanReply(copy.deepcopy(base), bands=True, history=False, events=32, ignore_gender=True)
     model.load_state_dict(state); model.eval()
@@ -546,7 +550,7 @@ class ControlTest(LegacyBase):
         declared = cls.dataset.read()
         cls.source_docs = {g['ordinal']: c.canonical(fx.human_source(g['ordinal'], base_tests.GAMES[g['ordinal']][3]))
                            for g in declared['games'] if g['origin'] == 'human'}
-        cls.sources = lambda ordinal: cls.source_docs.get(ordinal)
+        sources = lambda ordinal: cls.source_docs.get(ordinal)
         roster = sorted(g['game_id'] for g in declared['games'] if g['origin'] == 'human' and g['role'] == 'validation')
         cls.roster = root/'roster.json'; cls.roster.write_bytes(json.dumps(roster).encode())
         cls.extractor = root/'extractor.bin'; cls.extractor.write_bytes(b'authored extractor')
@@ -557,7 +561,7 @@ class ControlTest(LegacyBase):
         record = vc.read_pins(cls.pins, cls.pins_sha)
         try:
             with mock.patch.object(vc, 'reconstruct', cls.fake_reconstruct):
-                cls.arrays, census = vc.materialize(snapshot, cls.sources, tables=None, model=None,
+                cls.arrays, census = vc.materialize(snapshot, sources, tables=None, model=None,
                                                     roster=vc.read_roster(cls.roster, record))
         finally:
             snapshot.close()
@@ -625,7 +629,8 @@ class ControlTest(LegacyBase):
     def produce(self, session, **kw):
         import torch
         args = dict(participant=scoring.HUMAN_CONTROL, control_pt=(self.control_raw, self.control_sha), pins=self.pins,
-                    pins_sha256=self.pins_sha, roster=self.roster, sources=self.sources, base_checkpoint=self.base_file,
+                    pins_sha256=self.pins_sha, roster=self.roster, sources=lambda o: self.source_docs.get(o),
+                    base_checkpoint=self.base_file,
                     extractor=self.extractor, mode='unknown', torch=torch, batch_size=64)
         args.update(kw)
         with mock.patch.object(vc, 'reconstruct', self.fake_reconstruct), \

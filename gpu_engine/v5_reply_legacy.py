@@ -374,10 +374,32 @@ def _build(torch, base_path, base_sha256, wrapper, state_dict):
     return _build_on(torch, _load_base(base_path, base_sha256), wrapper, state_dict)
 
 
+class _exact:
+    """The incumbent's exact numerics (``human_reply_train.set_exact``) for one forward, restoring the
+    process-global settings afterwards so other consumers keep their own (the attention fast path included)."""
+
+    def __init__(self, torch):
+        self.torch = torch
+
+    def __enter__(self):
+        from . import human_reply_train as hr
+        t = self.torch
+        self.saved = (t.backends.mha.get_fastpath_enabled(), t.backends.cuda.matmul.allow_tf32,
+                      t.backends.cudnn.allow_tf32, t.get_float32_matmul_precision())
+        hr.set_exact(t)
+        return self
+
+    def __exit__(self, *exc):
+        t = self.torch
+        fast, tf32, cudnn, precision = self.saved
+        t.backends.mha.set_fastpath_enabled(fast); t.backends.cuda.matmul.allow_tf32 = tf32
+        t.backends.cudnn.allow_tf32 = cudnn; t.set_float32_matmul_precision(precision)
+        return False
+
+
 def _build_on(torch, base, wrapper, state_dict):
     from . import human_reply_train as hr
     require(wrapper.get('history') is False, 'history wrappers have no checked producer')
-    hr.set_exact(torch)
     HumanReply, _embed = hr.build(torch)
     model = HumanReply(base, bands=wrapper['bands'], history=False, events=wrapper['events'],
                        ignore_gender=wrapper.get('ignore_gender', False))
@@ -475,9 +497,10 @@ def produce_incumbent(session, *, participant, human_pt, report, inventory, keym
     inputs = {k: (np.stack(v) if v else np.zeros((0,), np.float32)) for k, v in gather.items()}
     inputs['label'] = np.zeros(len(covered))
     saved = torch.load(io.BytesIO(raw), map_location='cpu', weights_only=False)
-    model = _build(torch, saved['base_checkpoint'], saved['base_checkpoint_sha256'], saved['wrapper'], saved['state_dict'])
     band = _served_band(saved['wrapper'], mode)
-    logits = _forward(model, torch, inputs, band, batch_size) if len(covered) else np.zeros((0, 9), np.float32)
+    with _exact(torch):
+        model = _build(torch, saved['base_checkpoint'], saved['base_checkpoint_sha256'], saved['wrapper'], saved['state_dict'])
+        logits = _forward(model, torch, inputs, band, batch_size) if len(covered) else np.zeros((0, 9), np.float32)
     logits = unpermute_logits(logits, np.stack(perms)) if len(covered) else logits
     require(np.isfinite(logits).all(), 'nonfinite incumbent output')
     ids = np.ascontiguousarray(cols['row_id'][covered], np.uint8)
@@ -641,9 +664,10 @@ def produce_control(session, *, participant, control_pt, pins, pins_sha256, rost
               for k in ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask')}
     inputs['label'] = np.zeros(len(rows_in))
     base = vc.load_base(base_checkpoint, record)
-    net = _build_on(torch, base, saved['wrapper'], saved['state_dict'])
     band = _served_band(saved['wrapper'], mode)
-    logits = _forward(net, torch, inputs, band, batch_size) if rows_in else np.zeros((0, 9), np.float32)
+    with _exact(torch):
+        net = _build_on(torch, base, saved['wrapper'], saved['state_dict'])
+        logits = _forward(net, torch, inputs, band, batch_size) if rows_in else np.zeros((0, 9), np.float32)
     perms = np.stack([r['perm'] for r in rows_in]).astype(np.int64) if rows_in else np.zeros((0, SLOTS), np.int64)
     logits = unpermute_logits(logits, perms) if rows_in else logits
     require(np.isfinite(logits).all(), 'nonfinite control output')
