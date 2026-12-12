@@ -110,7 +110,10 @@ class ReplyModelTests(unittest.TestCase):
         optimizer = torch.optim.SGD([p for p in model.parameters() if p.requires_grad], lr=.5)
         before = {k: v.detach().clone() for k, v in model.named_parameters()}
         targets = torch.randn(4, 9)
-        for _ in range(2):
+        # Zero outgoing weights gate gradients one hop per update: an added block's
+        # attention output learns first, then deeper incoming units. Four updates
+        # cover every hop in this three-block fixture.
+        for _ in range(4):
             optimizer.zero_grad()
             ((model(self.inputs, torch.arange(4)) - targets) ** 2).mean().backward()
             optimizer.step()
@@ -118,19 +121,25 @@ class ReplyModelTests(unittest.TestCase):
         def moved(name, index=None):
             delta = (after[name].detach() - before[name])
             return bool((delta if index is None else delta[index]).abs().sum() > 0)
-        for layer in (1, 2):      # added blocks: identity at start, every incoming and outgoing part learns
+        attention = ('self_attn.in_proj_weight', 'self_attn.out_proj.weight', 'norm1.weight', 'norm2.weight')
+        for layer in (1, 2):
             p = f'base.encoder.layers.{layer}.'
-            for name in ('self_attn.in_proj_weight', 'self_attn.out_proj.weight', 'norm1.weight', 'norm2.weight'):
+            for name in attention:
                 self.assertTrue(moved(p + name), p + name)
-            for expert in range(3):
-                for part in ('0.weight', '2.weight'):
-                    name = f'{p}role_experts.experts.{expert}.{part}'
-                    if any(f'.{expert}.' in n for n in after):
-                        self.assertTrue(moved(name) or expert_unused(expert), name)
-        for expert in range(3):     # widened units of the original block: incoming rows and outgoing columns
+        # Every expert of the inner added block and of the widened original block learns.
+        for expert in range(3):
+            for part in ('0.weight', '2.weight'):
+                self.assertTrue(moved(f'base.encoder.layers.1.role_experts.experts.{expert}.{part}'))
             name = f'base.encoder.layers.0.role_experts.experts.{expert}.'
             self.assertTrue(moved(name + '0.weight', (slice(12, 24),)), 'incoming widened ' + name)
             self.assertTrue(moved(name + '2.weight', (slice(None), slice(12, 24))), 'outgoing widened ' + name)
+        # In the top block only the action-token expert reaches the policy head;
+        # with value and auxiliary heads frozen, the others have no objective, as in
+        # the original top block. This is a property of policy-only fitting.
+        top = 'base.encoder.layers.2.role_experts.experts.'
+        self.assertTrue(moved(top + '1.0.weight') and moved(top + '1.2.weight'))
+        for expert in (0, 2):
+            self.assertFalse(moved(f'{top}{expert}.0.weight') or moved(f'{top}{expert}.2.weight'))
 
     def test_complete_original_contract_is_checked_before_expansion(self):
         torch = self.torch
@@ -275,11 +284,6 @@ class ReplyModelTests(unittest.TestCase):
             reply.build(self.base, typed=1)
         with self.assertRaises(ValueError):
             reply.fold_state(model, 6)
-
-
-def expert_unused(expert):
-    from pokezero.v5_model import EXPERT_ROLES
-    return expert not in EXPERT_ROLES
 
 
 if __name__ == '__main__':
