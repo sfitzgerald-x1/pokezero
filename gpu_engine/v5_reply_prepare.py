@@ -52,6 +52,14 @@ _TREE = ("const p=require(process.argv[1]);"
 # (measured: exactly these two; neither declares dependencies, which identity() requires), plus the root
 # package.json. Anything else is absent from the replay snapshot, so loading it fails loudly.
 REPLAY_DEPENDENCY_PACKAGES = ('sql-template-strings', 'ts-chacha20')
+# The env's Python side reads the Gen 3 random-battle set source from the simulator root it is configured with
+# (LocalShowdownEnv.__init__ -> load_gen3_randbat_source_cached -> Gen3RandbatSource.from_showdown_root), whose
+# provenance hash covers these raw files, the generator, and every engine file randbat._audit_source_paths
+# selects (sim/, data/mods/gen3/, data/{abilities,items,moves}.ts and their dist builds). The replay env is
+# configured with the snapshot root, so every such file outside the measured tree is copied and bound as a
+# third set, chosen by that same function.
+REPLAY_SET_SOURCE_FILES = ('data/random-battles/gen3/sets.json', 'data/random-battles/gen3/teams.ts')
+_SET_SOURCE_GENERATOR = 'dist/data/random-battles/gen3/teams.js'
 # Launch-time check, run by the bound node on the snapshot without the bridge files: every file Node opens or
 # loads while a seeded and an unseeded Gen 3 random battle run, and the global module folders it would search.
 _LOADED = r"""
@@ -137,6 +145,29 @@ def _dependency_files(root):
     return sorted(files)
 
 
+def _set_source_files(root):
+    """Every file the set source's provenance hash reads that is not already in the measured tree."""
+    from pokezero import randbat
+    root = Path(root); tree = set(_tree_files(root/'dist'))
+    primary = [root/rel for rel in REPLAY_SET_SOURCE_FILES]
+    for path in primary: c.require(path.is_file(), 'replay set source file missing')
+    files = sorted({str(p) for p in randbat._audit_source_paths(root, primary + [root/_SET_SOURCE_GENERATOR])} - tree)
+    for path in files:
+        rel = Path(os.path.relpath(path, root))
+        c.require(not rel.parts[0] == '..' and not any(os.path.islink(root.joinpath(*rel.parts[:i + 1]))
+                                                        for i in range(len(rel.parts))), 'symlink in the replay set source')
+    return files
+
+
+def _files_digest(root, files, blobs=None):
+    result = hashlib.sha256()
+    for path in files:
+        blob = blobs[path] if blobs is not None else Path(path).read_bytes()
+        result.update(os.path.relpath(path, root).replace(os.sep, '/').encode() + b'\0')
+        result.update(hashlib.sha256(blob).digest())
+    return result.hexdigest(), len(files)
+
+
 def _dependency_digest(root, blobs=None):
     result = hashlib.sha256(); count = 0
     for path in _dependency_files(root):
@@ -175,7 +206,9 @@ class ReplayEnvironment:
     ``POKEZERO_REPLAY_PRIVATE_ROOT``). That snapshot is the WHOLE simulator root the process runs
     from: nothing is linked, it holds exactly the bound files, no module folder may sit above it,
     and a load check shows the bound node reads nothing else for a seeded and an unseeded Gen 3
-    battle. Node launches on the snapshot from a frozen launch value; the env's own
+    battle. The env's Python side (Gen 3 set source, dex) is configured with the snapshot root too; its
+    set-source files are a third bound set, and its loaded set source must equal the bound reconstruction
+    source. Node launches on the snapshot from a frozen launch value; the env's own
     configuration is never re-read for the launch. Every launch and every after-replay check
     re-verify the snapshot and that the running process was launched on it. Paths are absolute real paths; there is no PATH lookup and a bare or
     relative node refuses. The identity joins the reconstruction resources, so it is in the
@@ -215,9 +248,11 @@ class ReplayEnvironment:
         c.require(set(tree) == {'sha256', 'files', 'node'} and re.fullmatch('[0-9a-f]{64}', tree['sha256']) is not None
                   and type(tree['files']) is int and tree['files'] > 0, 'compiled Showdown tree identity required')
         dependencies, count = _dependency_digest(self.showdown_root)
+        set_source, set_count = _files_digest(self.showdown_root, _set_source_files(self.showdown_root))
         return c.replay_environment(dict(bridge=files, showdown_compiled_tree_sha256=tree['sha256'],
                                          showdown_compiled_files=tree['files'], dependency_set_sha256=dependencies,
-                                         dependency_files=count, node_version=tree['node']))
+                                         dependency_files=count, python_set_source_sha256=set_source,
+                                         python_set_source_files=set_count, node_version=tree['node']))
 
     def _private_copy(self):
         """Copy the bridge, the measured tree and the bound dependency set once into a content-addressed,
@@ -234,16 +269,19 @@ class ReplayEnvironment:
         dist = self.showdown_root/'dist'
         tree_blobs = {path: Path(path).read_bytes() for path in _tree_files(dist)}
         dependency_blobs = {path: Path(path).read_bytes() for path in _dependency_files(self.showdown_root)}
+        set_blobs = {path: Path(path).read_bytes() for path in _set_source_files(self.showdown_root)}
         tree_sha, count = _tree_digest(dist, tree_blobs)
         dependencies, dependency_count = _dependency_digest(self.showdown_root, dependency_blobs)
+        set_source, set_count = _files_digest(self.showdown_root, sorted(set_blobs), set_blobs)
         bridge = {name: hashlib.sha256(blob).hexdigest() for name, blob in blobs.items()}
-        expected = dict(bridge=bridge, tree=tree_sha, files=count, dependencies=dependencies, dependency_files=dependency_count)
+        expected = dict(bridge=bridge, tree=tree_sha, files=count, dependencies=dependencies, dependency_files=dependency_count,
+                        set_source=set_source, set_source_files=set_count)
         final = base/c.sha(expected)
         if not final.exists():
             staging = Path(tempfile.mkdtemp(dir=base))
             (staging/'bridge').mkdir(); (staging/'showdown'/'dist').mkdir(parents=True)
             for name, blob in blobs.items(): (staging/'bridge'/name).write_bytes(blob)
-            for source, blob in list(tree_blobs.items()) + list(dependency_blobs.items()):
+            for source, blob in list(tree_blobs.items()) + list(dependency_blobs.items()) + list(set_blobs.items()):
                 rel = os.path.relpath(source, self.showdown_root)
                 target = staging/'showdown'/rel
                 target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(blob)
@@ -284,7 +322,8 @@ class ReplayEnvironment:
                   and Path(os.path.realpath(config['node_binary'])) == self.node,
                   'archive replay configuration names another simulator or a relative node')
         launch = self.launch()
-        env = replay.make_env(dict(config, showdown_root=str(self.showdown_root), node_binary=str(self.node),
+        # The env's own Python-side reads (set source, dex) come from the bound snapshot, not staging.
+        env = replay.make_env(dict(config, showdown_root=launch.showdown_root, node_binary=str(self.node),
                                    bridge=launch.bridge), **observation_options)
         env._start_bridge = lambda: _launch_process(env, launch)
         _LAUNCHES[env] = (self, launch)
@@ -321,14 +360,15 @@ class ReplayEnvironment:
 
 def _copy_expectation(identity):
     return dict(bridge=identity['bridge'], tree=identity['showdown_compiled_tree_sha256'], files=identity['showdown_compiled_files'],
-                dependencies=identity['dependency_set_sha256'], dependency_files=identity['dependency_files'])
+                dependencies=identity['dependency_set_sha256'], dependency_files=identity['dependency_files'],
+                set_source=identity['python_set_source_sha256'], set_source_files=identity['python_set_source_files'])
 
 
 def _bound_files(launch):
     """Every file the snapshot may contain: the six bridge files, the measured tree and the dependency set."""
     root = Path(launch.showdown_root)
     return ({str(Path(launch.bridge).parent/name) for name in BRIDGE_MODULES} | set(_tree_files(root/'dist'))
-            | set(_dependency_files(root)))
+            | set(_dependency_files(root)) | set(_set_source_files(root)))
 
 
 def _verify_copy(launch):
@@ -344,7 +384,9 @@ def _verify_copy(launch):
     files = {name: hashlib.sha256(c.read_bytes(bridge/name, limit=1 << 24)).hexdigest() for name in BRIDGE_MODULES}
     tree, count = _tree_digest(Path(launch.showdown_root)/'dist')
     dependencies, dependency_count = _dependency_digest(launch.showdown_root)
-    return dict(bridge=files, tree=tree, files=count, dependencies=dependencies, dependency_files=dependency_count)
+    set_source, set_count = _files_digest(launch.showdown_root, _set_source_files(launch.showdown_root))
+    return dict(bridge=files, tree=tree, files=count, dependencies=dependencies, dependency_files=dependency_count,
+                set_source=set_source, set_source_files=set_count)
 
 
 LOAD_CHECK_TIMEOUT_SECONDS = 300
@@ -442,6 +484,17 @@ def declare(document):
     c.require(declared['purpose'] != 'prepared' or not replayed or 'replay_environment' in declared['binding']['resources'],
               'a new inventory with replayed archive games must declare its replay environment')
     return dataset
+
+
+def _env_set_source(env):
+    """The provenance of the set source the env's belief engine was built with (None if disabled)."""
+    source = getattr(env, '_belief_set_source', None)
+    return None if source is None else c.sha({'pinned_source_hash': source.metadata.source_hash})
+
+
+def _require_env_set_source(env, binding):
+    c.require(_env_set_source(env) == binding['resources']['source_sha256'],
+              "replay env's set source differs from the bound reconstruction source")
 
 
 def simulator_rejection(error):
@@ -607,15 +660,18 @@ def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=N
                 c.require(c.trajectory(bundle) == game['trajectory_sha256'], 'consumed archive trajectory differs')
                 expected = binding['resources']['replay_environment']
                 process = _replay(environment).require_env(env, expected)
+                _require_env_set_source(env, binding)
                 try:
                     rows = replay.replay_bundle(env, bundle, factory)
                 except Exception as error:
                     environment.require_process(env, expected, process)   # no restart onto another simulator
+                    _require_env_set_source(env, binding)
                     if not simulator_rejection(error): raise
                     refusal = views.ViewError(SIMULATOR_REJECTION_CAUSE)
                     views.reject_game(refusal, {}, attempted=len(bundle['opponent_moves']), count_known=True)
                     raise refusal from error
                 environment.require_process(env, expected, process)
+                _require_env_set_source(env, binding)
             ledger = rows.admission
         except views.ViewError as error:
             c.require(type(error.admission) is dict, 'refused view lacks admission accounting')

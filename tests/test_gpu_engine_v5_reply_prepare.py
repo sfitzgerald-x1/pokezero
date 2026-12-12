@@ -23,7 +23,8 @@ def json_copy(value):
 
 
 FAKE_REPLAY_ID = dict(bridge={m: '1'*64 for m in c.BRIDGE_MODULES}, showdown_compiled_tree_sha256='2'*64,
-                      showdown_compiled_files=3, dependency_set_sha256='3'*64, dependency_files=4, node_version='v22.22.2')
+                      showdown_compiled_files=3, dependency_set_sha256='3'*64, dependency_files=4,
+                      python_set_source_sha256='5'*64, python_set_source_files=2, node_version='v22.22.2')
 
 
 class FakeProcess:
@@ -286,6 +287,9 @@ class PreparationTests(unittest.TestCase):
         (self.root/'showdown'/'node_modules'/'unbound-package'/'index.js').write_text('module.exports = 2;\n')
         (self.root/'showdown'/'config').mkdir(exist_ok=True); (self.root/'showdown'/'config'/'config.js').write_text('exports.x = 1;\n')
         (self.root/'showdown'/'package.json').write_text('{}\n')
+        gen3 = self.root/'showdown'/'data'/'random-battles'/'gen3'; gen3.mkdir(parents=True, exist_ok=True)
+        (gen3/'sets.json').write_text('{"bulbasaur": {}}\n'); (gen3/'teams.ts').write_text('export {};\n')
+        (gen3/'other.ts').write_text('not read\n')
         self.load_extra = []; self.load_globals = []; self.load_fails = False
         (self.root/'node').write_text('')
         self.node_version = 'v22.22.2'; self.bad_tree = False
@@ -336,6 +340,7 @@ class PreparationTests(unittest.TestCase):
             with patch.object(archive, 'load_replay_bundle', return_value=self.archive_bundle()), \
                     patch.object(c, 'eligible_representation'), patch.object(c, 'trajectory', return_value='b'*64), \
                     patch.object(replay, 'replay_bundle', side_effect=side_effect) as called, \
+                    patch.object(prep, '_env_set_source', side_effect=lambda e: self.ds.expected_binding['resources']['source_sha256']), \
                     patch.object(prep, 'view_binding', return_value=self.ds.expected_binding):
                 record = prep.prepare_source(self.root/directory, dataset=self.ds, ordinal=0, source_raw=self.raw,
                                              factory=object(), session=object(), env=env, environment=environment)
@@ -602,7 +607,13 @@ class PreparationTests(unittest.TestCase):
         with self.fake_node():
             identity = environment.identity()
             self.assertEqual(set(identity['bridge']), set(prep.BRIDGE_MODULES))
-            self.assertEqual((identity['showdown_compiled_files'], identity['dependency_files'], identity['node_version']), (2, 5, 'v22.22.2'))
+            self.assertEqual((identity['showdown_compiled_files'], identity['dependency_files'], identity['python_set_source_files'],
+                              identity['node_version']), (2, 5, 2, 'v22.22.2'))
+            for rel in prep.REPLAY_SET_SOURCE_FILES:   # a changed set source in staging changes the binding
+                path = self.root/'showdown'/rel; old = path.read_bytes()
+                path.write_bytes(old + b' '); self.assertNotEqual(environment.identity(), identity); path.write_bytes(old)
+            other = self.root/'showdown'/'data'/'random-battles'/'gen3'/'other.ts'; other.write_text('changed\n')
+            self.assertEqual(environment.identity(), identity)   # files the loader does not read are not bound
             for dep in ('node_modules/ts-chacha20/build/src/chacha20.js', 'node_modules/sql-template-strings/index.js', 'package.json'):
                 path = self.root/'showdown'/dep; old = path.read_bytes()
                 path.write_bytes(b''); self.assertNotEqual(environment.identity(), identity); path.write_bytes(old)
@@ -749,13 +760,51 @@ class PreparationTests(unittest.TestCase):
                               expected_binding=self.ds.expected_binding, purpose='fit') as loaded:
             self.assertGreater(loaded.count('train'), 0)
 
+    def test_env_python_side_runs_on_the_snapshot_and_its_set_source_must_equal_the_bound_one(self):
+        from types import SimpleNamespace as NS
+        environment, identity = self.bound()
+        with self.fake_node(): env = self.env_for(environment)
+        launch = prep._LAUNCHES[env][1]
+        # the env's own root (set source, dex) is the snapshot, which holds the bound set-source files
+        self.assertEqual(str(env.config.showdown_root), launch.showdown_root)
+        for rel in prep.REPLAY_SET_SOURCE_FILES: self.assertTrue((Path(launch.showdown_root)/rel).is_file())
+        self.assertFalse((Path(launch.showdown_root)/'data'/'random-battles'/'gen3'/'other.ts').exists())
+        bound = self.ds.expected_binding['resources']['source_sha256']
+        self.assertIsNone(prep._env_set_source(env))   # no belief engine: refused, never silently accepted
+        env._belief_set_source = NS(metadata=NS(source_hash='0123456789abcdef'))
+        self.assertEqual(prep._env_set_source(env), c.sha({'pinned_source_hash': '0123456789abcdef'}))
+        from gpu_engine import fp_journal_archive as archive, v5_fp_archive_views as replay
+        never = AssertionError('must not replay')
+        with self.fake_node(), patch.object(archive, 'load_replay_bundle', return_value=self.archive_bundle()), \
+                patch.object(c, 'eligible_representation'), patch.object(c, 'trajectory', return_value='b'*64), \
+                patch.object(replay, 'replay_bundle', side_effect=never), \
+                patch.object(prep, 'view_binding', return_value=self.ds.expected_binding):
+            with self.assertRaisesRegex(c.DatasetError, "set source differs from the bound reconstruction source"):
+                prep.prepare_source(self.root/'set-source', dataset=self.ds, ordinal=0, source_raw=self.raw,
+                                    factory=object(), session=object(), env=env, environment=environment)
+        self.assertFalse(self.committed('set-source'))
+        # a set source changed DURING replay is refused after it
+        def swap(*a, **k):
+            env._belief_set_source = NS(metadata=NS(source_hash='fedcba9876543210')); return self.accepted()
+        sources = iter([bound, 'other'])
+        with self.fake_node(), patch.object(archive, 'load_replay_bundle', return_value=self.archive_bundle()), \
+                patch.object(c, 'eligible_representation'), patch.object(c, 'trajectory', return_value='b'*64), \
+                patch.object(replay, 'replay_bundle', side_effect=swap), \
+                patch.object(prep, '_env_set_source', side_effect=lambda e: next(sources)), \
+                patch.object(prep, 'view_binding', return_value=self.ds.expected_binding):
+            with self.assertRaisesRegex(c.DatasetError, "set source differs"):
+                prep.prepare_source(self.root/'set-source-2', dataset=self.ds, ordinal=0, source_raw=self.raw,
+                                    factory=object(), session=object(), env=env, environment=environment)
+        self.assertFalse(self.committed('set-source-2'))
+
     def test_declared_replay_environment_shape_is_exact(self):
         environment, identity = self.bound()
         for change in (lambda e: e['bridge'].pop('battle_bridge_witness_port.mjs'),
                        lambda e: e['bridge'].update({'extra.mjs': 'a'*64}),
                        lambda e: e.update(node_version='22'), lambda e: e.update(showdown_compiled_tree_sha256='x'),
                        lambda e: e.update(showdown_compiled_files=0), lambda e: e.update(extra=1),
-                       lambda e: e.pop('dependency_set_sha256'), lambda e: e.update(dependency_files=0)):
+                       lambda e: e.pop('dependency_set_sha256'), lambda e: e.update(dependency_files=0),
+                       lambda e: e.pop('python_set_source_sha256')):
             doc = self.ds.read(); change(doc['binding']['resources']['replay_environment'])
             raw = c.canonical(doc)
             with self.assertRaises(c.DatasetError): data.Dataset(raw, hashlib.sha256(raw).hexdigest(), doc['binding'])
@@ -792,7 +841,8 @@ class PreparationTests(unittest.TestCase):
                 with patch.object(prep, 'view_binding', side_effect=observed), \
                         patch.object(archive, 'load_replay_bundle', return_value=self.archive_bundle()), \
                         patch.object(c, 'eligible_representation'), patch.object(c, 'trajectory', return_value='b'*64), \
-                        patch.object(replay, 'replay_bundle', side_effect=replayed) as called:
+                        patch.object(replay, 'replay_bundle', side_effect=replayed) as called, \
+                        patch.object(prep, '_env_set_source', side_effect=lambda e: self.ds.expected_binding['resources']['source_sha256']):
                     return prep.prepare_source(self.root/f'build-{next(counter)}', dataset=self.ds, ordinal=0, source_raw=self.raw,
                         factory=factory, tables=tables, session=object(), env=env, environment=environment), called
             record, called = run(); called.assert_called_once(); self.assertEqual(record['status'], 'accepted')
