@@ -23,8 +23,9 @@ class ScheduleTests(unittest.TestCase):
             self.assertEqual(scales[warm - 1], 1.0)
             self.assertTrue(all(0 < s <= 1 for s in scales))
             if total > warm:
-                self.assertEqual(scales[warm], 1.0)
                 self.assertAlmostEqual(scales[-1], .1, places=15)
+                if total - 1 > warm:
+                    self.assertEqual(scales[warm], 1.0)
                 self.assertTrue(all(a >= b for a, b in zip(scales[warm:], scales[warm + 1:])))
             for u in range(warm):
                 self.assertAlmostEqual(scales[u], (u + 1) / warm)
