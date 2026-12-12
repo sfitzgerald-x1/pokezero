@@ -71,6 +71,8 @@ ROLE_CODES = ('train', 'validation')
 CONTENT_FIELDS = (('row_id', '|u1'), ('role', '<i8'), ('censor', '<i8'), ('label', '<i8'), ('partial', '|b1'),
                   ('legal', '|b1'), ('categorical_ids', '<i4'), ('numeric_features', '<f4'), ('token_type_ids', '<i2'),
                   ('attention_mask', '|b1'), ('bench_perm', '<i8'), ('band', '<i8'))
+ROW_ID_BYTES = 32           # v5_reply_contract.row_id: sha256(canonical([game, seat, decision, imputation])).digest()
+CONTENT_TRAILING = dict(row_id=(ROW_ID_BYTES,), role=(), censor=(), label=(), partial=(), legal=(9,), bench_perm=(5,), band=())
 PIN_KEYS = ('schema', 'store', 'roster', 'extractor_sha256', 'base_checkpoint_sha256', 'source_archive_sha256')
 STORE_PIN_KEYS = ('store_sha256', 'dataset_sha256', 'manifest_sha256', 'binding')
 ROSTER_PIN_KEYS = ('file_sha256', 'membership_sha256', 'games', 'pin_document_sha256')
@@ -152,13 +154,19 @@ def content_sha256(arrays, select=None):
     """Canonical digest of the finalized fitting population (or the rows ``select`` picks, in order).
 
     For each of ``CONTENT_FIELDS`` in order: the canonical JSON header {name, dtype, shape} and the
-    C-order bytes, each preceded by its length as 8 little-endian bytes; a dtype other than the
-    declared one refuses. ``select`` is a boolean row mask (the validation subset uses role == 1).
+    C-order bytes, each preceded by its length as 8 little-endian bytes. A dtype other than the declared
+    one, a field with another row count, ``row_id`` other than [n, 32] uint8 (B's sha256 row identity),
+    ``legal`` other than [n, 9] or ``bench_perm`` other than [n, 5] refuses. ``select`` is a boolean row
+    mask (the validation subset uses role == 1).
     """
+    _require_row_ids(arrays['row_id'])
+    n = len(arrays['row_id'])
     h = hashlib.sha256(CONTENT_SCHEMA.encode())
     for name, dtype in CONTENT_FIELDS:
         value = np.asarray(arrays[name])
         need(value.dtype.str == dtype, f'content field {name} must be {dtype}, not {value.dtype.str}')
+        need(value.ndim >= 1 and len(value) == n and value.shape[1:] == CONTENT_TRAILING.get(name, value.shape[1:]),
+             f'content field {name} has shape {value.shape}')
         if select is not None:
             value = value[select]
         value = np.ascontiguousarray(value)
@@ -169,14 +177,23 @@ def content_sha256(arrays, select=None):
     return h.hexdigest()
 
 
+def _require_row_ids(row_id):
+    """Exactly B's representation: 2-D uint8, one 32-byte sha256 row identity per row, never truncated."""
+    need(isinstance(row_id, np.ndarray) and row_id.dtype == np.uint8 and row_id.ndim == 2 and row_id.shape[1] == ROW_ID_BYTES,
+         'row identities must be 2-D uint8 with 32 bytes per row')
+
+
 def validation_sha256(arrays):
     return content_sha256(arrays, np.asarray(arrays['role']) == ROLE_CODES.index('validation'))
 
 
 def rows_sha256(row_id, role):
     """Ordered row identities with their roles (the block order the scoring producer reproduces)."""
+    _require_row_ids(row_id)
+    role = np.asarray(role)
+    need(role.dtype == np.int64 and role.shape == (len(row_id),), 'one int64 role per row required')
     h = hashlib.sha256()
-    h.update(np.ascontiguousarray(row_id, np.uint8).tobytes()); h.update(np.ascontiguousarray(role, np.int64).tobytes())
+    h.update(np.ascontiguousarray(row_id).tobytes()); h.update(np.ascontiguousarray(role).tobytes())
     return h.hexdigest()
 
 
