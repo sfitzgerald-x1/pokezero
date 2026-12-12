@@ -45,7 +45,9 @@ GEN3_WEATHERS = ("raindance", "sunnyday", "sandstorm", "hail")
 GEN3_VOLATILES = tuple(sorted(TRACKED_VOLATILES))
 
 # Items the Gen 3 random-battle generator can assign, from
-# data/random-battles/gen3/teams.ts getItem().
+# data/random-battles/gen3/teams.ts getItem(). The base vocabulary is pinned to this list;
+# gen3_randbat_category_strings refuses a checkout whose generator can assign a different set of
+# items (check_gen3_randbat_items) instead of encoding the difference through the spare rows.
 GEN3_RANDBAT_ITEMS = (
     "Stick",
     "Soul Dew",
@@ -128,6 +130,27 @@ def _gen3_sets_path(showdown_root: str | Path) -> Path:
     return Path(showdown_root) / "data" / "random-battles" / "gen3" / "sets.json"
 
 
+class RandbatItemDriftError(ValueError):
+    """The checkout's generator can assign items other than the pinned GEN3_RANDBAT_ITEMS."""
+
+
+def check_gen3_randbat_items(showdown_root: str | Path) -> None:
+    """Refuse a checkout whose generator can assign a different set of items than :data:`GEN3_RANDBAT_ITEMS`.
+
+    The generator's items are read from its source by :mod:`pokezero.randbat_generator_items`, which itself refuses any
+    item expression it cannot classify (so nothing is dropped silently)."""
+    from .gen3_universe import load_gen3_universe
+    from .randbat_generator_items import generator_items
+    universe = load_gen3_universe(showdown_root)
+    assigned = generator_items(showdown_root, {item: universe.names[item] for item in universe.items})
+    pinned = {_normalize_identifier(item) for item in GEN3_RANDBAT_ITEMS}
+    if assigned != pinned:
+        raise RandbatItemDriftError(
+            f"the Gen 3 generator at {showdown_root} can assign items {sorted(assigned - pinned)} that the pinned item "
+            f"list lacks and can no longer assign {sorted(pinned - assigned)}. Give new items extension rows (category "
+            "vocabulary extension) instead of editing the pinned list.")
+
+
 def gen3_randbat_entities(showdown_root: str | Path) -> dict[str, tuple[str, ...]]:
     """Return the closed universe of Gen 3 randbat game entities.
 
@@ -172,6 +195,7 @@ def gen3_randbat_category_strings(
     vocabulary size (and existing checkpoints' embedding tables) stay unchanged.
     """
     entities = gen3_randbat_entities(showdown_root)
+    check_gen3_randbat_items(showdown_root)
     dex = load_showdown_dex_cached(showdown_root)
     groups: dict[str, list[str]] = {}
     move_universe = tuple(
