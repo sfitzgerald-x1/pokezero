@@ -84,7 +84,7 @@ SEARCH_TABLE_PINS = MappingProxyType({
         generator_sha256='4511caf63fd0c28182264ffdd25117f2698fbb9d240f69f19fdee0676596a6f1',
         built_generator_sha256='008c886906e480e7df1573411d8f44686ab2f98df0802774c8c49436fc24fcfa',
         executed_sha256='79911428138a81444414ec2f235cfcfddad5f9610c639fbe3c1ffcb368b4a7cd', source_hash='c77b19b6990ed2e5',
-        k1_prior_sha256='K1_NEW_PLACEHOLDER'),
+        k1_prior_sha256='50831535aea4028b7323da4fe8c2de1e3d4b795f30b9a434e70ac3763a05183a'),
 })
 
 DATA = Path(__file__).with_name('data')
