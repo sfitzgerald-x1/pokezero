@@ -1,0 +1,512 @@
+"""Matched-data control: recipe, content digests, pins, the single entrance and the incumbent loop (authored fixtures).
+
+The entrance tests build a fit-capable calculator-off store with the dataset layer's own publisher
+(``v5_reply_c_fixtures``); only the v4 re-encoding (``reconstruct``) and the incumbent extractor and
+tables (``load_encoder``) are replaced by authored stand-ins, because they need real replays. The real
+reconstruction is exercised by the cluster small-store run.
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import importlib.util
+import inspect
+import json
+import math
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+
+from gpu_engine import human_reply_train as hr
+from gpu_engine import v5_reply_contract as contract
+from gpu_engine import v5_reply_control as ctl
+from gpu_engine import v5_reply_views as views
+
+HAS_TORCH = importlib.util.find_spec('torch') is not None
+
+
+class RecipeTest(unittest.TestCase):
+    def test_registered_recipe_values(self):
+        r = ctl.RECIPE
+        self.assertEqual((r['seed'], r['epochs'], r['batch'], r['lr'], r['new_lr'], r['weight_decay'], r['clip']),
+                         (0, 8, 512, 6e-5, 3e-4, 0.01, 1.0))
+        self.assertEqual((r['warmup'], r['final_lr_fraction'], r['eval_every'], r['band_dropout']), (200, 0.1, 300, 0.15))
+        self.assertEqual(ctl.check_recipe(dict(r)), dict(r))
+
+    def test_the_recipe_cannot_be_mutated_through_an_alias(self):
+        with self.assertRaises(TypeError):
+            ctl.RECIPE['warmup'] = 10
+        copy_ = ctl.registered_recipe(); copy_['warmup'] = 10
+        self.assertEqual(ctl.RECIPE['warmup'], 200)
+        self.assertEqual(ctl.registered_recipe()['warmup'], 200)
+        with self.assertRaises(ctl.ControlError):
+            ctl.check_recipe(copy_)
+
+    def test_mutated_recipes_refuse(self):
+        mutations = dict(wrong_schedule=dict(eval_every=500), v5_warmup=dict(warmup=0.05), float_warmup=dict(warmup=200.0),
+                         seed_one=dict(seed=1), other_batch=dict(batch=256), trunk_lr=dict(lr=1e-4), no_floor=dict(final_lr_fraction=0.0),
+                         history_on=dict(history=True))
+        for name, change in mutations.items():
+            with self.subTest(name), self.assertRaises(ctl.ControlError):
+                ctl.check_recipe(dict(ctl.RECIPE, **change))
+        with self.assertRaises(ctl.ControlError):
+            ctl.check_recipe({k: v for k, v in ctl.RECIPE.items() if k != 'warmup'})
+        with self.assertRaises(ctl.ControlError):
+            ctl.check_recipe(dict(ctl.RECIPE, v5_warmup_fraction=0.05))
+
+    def test_fixed_warmup_then_cosine_to_ten_percent(self):
+        for total in (300, 31928, 100000):
+            self.assertAlmostEqual(ctl.lr_factor(0, 200, total, .1), 1 / 200)
+            self.assertAlmostEqual(ctl.lr_factor(199, 200, total, .1), 1.0)
+            self.assertAlmostEqual(ctl.lr_factor(200, 200, total, .1), 1.0)
+            self.assertAlmostEqual(ctl.lr_factor(total, 200, total, .1), 0.1)
+        self.assertEqual(ctl.lr_factor(199, 200, 100000, .1), 1.0)       # the warm-up never scales with the run
+        mid = 200 + (31928 - 200) // 2
+        self.assertAlmostEqual(ctl.lr_factor(mid, 200, 31928, .1), .1 + .9 * .5 * (1 + math.cos(math.pi * (mid - 200) / (31928 - 200))))
+
+    def test_schedule_counts(self):
+        self.assertEqual(ctl.schedule(2042945, ctl.RECIPE), (3991, 31928, 8))   # the incumbent's own population
+        self.assertEqual(ctl.schedule(1100, ctl.RECIPE), (3, 24, 8))
+        self.assertEqual(ctl.schedule(1100, ctl.RECIPE, max_steps=4), (3, 4, 2))
+        self.assertEqual(ctl.schedule(1100, ctl.RECIPE, batch=100), (11, 88, 8))
+        with self.assertRaises(ctl.ControlError):
+            ctl.schedule(1100, ctl.RECIPE, max_steps=25)
+
+    def test_selection_is_strict_with_step_zero_eligible(self):
+        best = dict(step=0, val_nll=1.0)
+        self.assertFalse(ctl.improves(best, dict(val_nll=1.0)))
+        self.assertTrue(ctl.improves(best, dict(val_nll=0.9)))
+
+
+class TargetTest(unittest.TestCase):
+    def legal(self, moves=True):
+        m = np.zeros(9, bool); m[5] = True
+        if moves:
+            m[:2] = True
+        return m
+
+    def test_all_three_partial_classes_are_partial_targets(self):
+        self.assertEqual(ctl.PARTIAL, tuple(views.PARTIAL_CENSORS))
+        for censor in ctl.PARTIAL:
+            self.assertEqual(ctl.target(censor, np.int64(-1), self.legal(), False), (-1, True))
+
+    def test_refusals(self):
+        with self.assertRaises(ctl.ControlError):
+            ctl.target('executed_move_substituted', np.int64(-1), self.legal(), True)
+        with self.assertRaises(ctl.ControlError):
+            ctl.target('cant', np.int64(-1), self.legal(moves=False), False)
+        with self.assertRaises(ctl.ControlError):
+            ctl.target('label_undecodable', np.int64(-1), self.legal(), False)
+        with self.assertRaises(ctl.ControlError):
+            ctl.target('none', np.int64(3), self.legal(), False)
+        self.assertEqual(ctl.target('none', np.int64(5), self.legal(), False), (5, False))
+
+    def test_a_missing_partial_class_is_refused(self):
+        with mock.patch.object(views, 'PARTIAL_CENSORS', ('cant', 'fainted_before_acting')):
+            with self.assertRaises(ctl.ControlError):
+                ctl.reconstruct(None, None, dict(index=0), [])
+
+    def test_real_reconstruct_refuses_a_foreign_or_duplicate_row(self):
+        legal = np.zeros(9, bool); legal[0] = True
+        item = dict(imputation=np.int64(0), decision=np.int64(1), seat=np.int64(0), replay=np.int64(11), censor=np.int64(0),
+                    label=np.int64(0), forced=np.bool_(False), obs=dict(legal_action_mask=legal))
+        with self.assertRaises(ctl.ControlError):
+            ctl.reconstruct(None, None, dict(index=12), [item])
+        with self.assertRaises(ctl.ControlError):
+            ctl.reconstruct(None, None, dict(index=11), [item, dict(item)])
+
+
+def v4_row(seed, legal, label, censor, *, seat, decision, replay, turn, kind, rating):
+    """One authored v4-shaped corrected row (stands in for ``reconstruct``)."""
+    rng = np.random.default_rng(seed)
+    cat = rng.integers(1, 40, (23, 41)).astype(np.int32); cat[17:22, hr.SLOT_ID_COL] = np.arange(30, 35)
+    partial = views.CENSORS[int(censor)] in ctl.PARTIAL
+    return dict(categorical_ids=cat, numeric_features=rng.random((23, 132)).astype(np.float32),
+                token_type_ids=(np.arange(23) % 16).astype(np.int16), attention_mask=np.ones(23, bool), legal=np.asarray(legal, bool),
+                label=-1 if partial else int(label), partial=partial, censor=int(censor), replay=int(replay), seat=int(seat),
+                turn=int(turn), kind=int(kind), imputation=0, decision=int(decision), rating=float(rating))
+
+
+def control_block(n_train=40, n_val=10, seed=3):
+    """Authored corrected rows as preallocated columns in canonical order, every class present."""
+    rng = np.random.default_rng(seed); rows = []
+    codes = [views.CENSORS.index(c) for c in ('none',) + ctl.PARTIAL]
+    for i in range(n_train + n_val):
+        legal = rng.random(9) < .6; legal[0] = True
+        censor = codes[i % 4] if i % 5 == 0 else codes[0]
+        label = int(rng.choice(np.flatnonzero(legal)))
+        rows.append(v4_row(seed * 1000 + i, legal, label, censor, seat=i % 2, decision=i, replay=7, turn=i, kind=0,
+                           rating=1000 + i % 700))
+    arrays = {k: np.stack([np.asarray(r[k]) for r in rows]) for k in rows[0]}
+    arrays['row_id'] = np.stack([np.frombuffer(contract.row_id('human:g', i % 2, i, 0), np.uint8) for i in range(len(rows))])
+    arrays['game'] = np.zeros(len(rows), np.int64); arrays['role'] = (np.arange(len(rows)) >= n_train).astype(np.int64)
+    return arrays
+
+
+class FinalizeTest(unittest.TestCase):
+    def test_finalization_is_the_incumbent_recipe_on_the_whole_block(self):
+        raw = control_block()
+        arrays = ctl.finalize(copy.deepcopy(raw))
+        ref = copy.deepcopy(raw); ref['numeric_features'] = ref['numeric_features'].astype(np.float32)
+        ref['label'] = ref['label'].astype(np.int64)
+        hr.redact_own_credit(ref['numeric_features']); perm = hr.shuffle_bench(ref, 0)
+        for k in ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask', 'legal', 'label'):
+            self.assertTrue(np.array_equal(arrays[k], ref[k]), k)
+        self.assertTrue(np.array_equal(arrays['bench_perm'], perm))
+        self.assertTrue(np.array_equal(arrays['band'], hr.band_of(ref['rating'])))
+        census = ctl.census_of(arrays)
+        self.assertEqual((census['train']['rows'], census['validation']['rows']), (40, 10))
+        self.assertTrue(all(v > 0 for v in census['train']['partial'].values()))
+
+    def test_out_of_order_roles_refuse(self):
+        raw = control_block(5, 5); raw['role'] = raw['role'][::-1].copy()
+        with self.assertRaises(ctl.ControlError):
+            ctl.finalize(raw)
+
+    def test_a_substituted_row_without_its_partial_flag_refuses(self):
+        raw = control_block(20, 5)
+        i = int(np.flatnonzero(raw['censor'] == views.CENSORS.index('executed_move_substituted'))[0])
+        raw['partial'][i] = False
+        with self.assertRaises(ctl.ControlError):
+            ctl.finalize(raw)
+
+    def test_no_full_label_validation_row_refuses(self):
+        raw = control_block(20, 5); val = raw['role'] == 1
+        raw['censor'][val] = views.CENSORS.index('cant'); raw['label'][val] = -1; raw['partial'][val] = True
+        raw['legal'][val, 0] = True
+        with self.assertRaises(ctl.ControlError):
+            ctl.finalize(raw)
+
+
+class ContentDigestTest(unittest.TestCase):
+    def setUp(self):
+        self.arrays = ctl.finalize(control_block())
+
+    def test_every_fitting_field_byte_changes_the_digest(self):
+        base = ctl.content_sha256(self.arrays)
+        for name, _ in ctl.CONTENT_FIELDS:
+            other = dict(self.arrays); other[name] = other[name].copy(); flat = other[name].reshape(-1)
+            flat[3] = (not flat[3]) if other[name].dtype == bool else flat[3] + 1
+            with self.subTest(name):
+                self.assertNotEqual(ctl.content_sha256(other), base)
+
+    def test_dtype_and_shape_are_bound(self):
+        other = dict(self.arrays); other['label'] = other['label'].astype(np.int32)
+        with self.assertRaises(ctl.ControlError):
+            ctl.content_sha256(other)
+        other = dict(self.arrays); other['token_type_ids'] = other['token_type_ids'][:, :22]
+        self.assertNotEqual(ctl.content_sha256(other), ctl.content_sha256(self.arrays))
+
+    def test_the_validation_digest_is_the_validation_rows_alone(self):
+        val = self.arrays['role'] == 1
+        subset = {k: v[val] for k, v in self.arrays.items()}
+        self.assertEqual(ctl.validation_sha256(self.arrays), ctl.content_sha256(subset))
+        other = dict(self.arrays); other['numeric_features'] = other['numeric_features'].copy()
+        other['numeric_features'][0] += 1               # a training row
+        self.assertEqual(ctl.validation_sha256(other), ctl.validation_sha256(self.arrays))
+        self.assertNotEqual(ctl.content_sha256(other), ctl.content_sha256(self.arrays))
+
+    def test_documented_definition(self):
+        h = hashlib.sha256(ctl.CONTENT_SCHEMA.encode())
+        for name, dtype in ctl.CONTENT_FIELDS:
+            value = np.ascontiguousarray(self.arrays[name])
+            header = json.dumps(dict(dtype=dtype, name=name, shape=list(value.shape)), sort_keys=True, separators=(',', ':')).encode()
+            for part in (header, value.tobytes()):
+                h.update(len(part).to_bytes(8, 'little')); h.update(part)
+        self.assertEqual(h.hexdigest(), ctl.content_sha256(self.arrays))
+
+
+# ---- the entrance ---------------------------------------------------------------------------------------------------------------
+
+def control_store(directory, games):
+    """A fit-capable calculator-off store whose human games declare JSON source bytes (the control re-reads them)."""
+    import v5_reply_c_fixtures as fx
+    from gpu_engine import v5_reply_data as data, v5_reply_prepare as prep, v5_reply_store as store
+    directory = Path(directory)
+    view = fx.binding('a' * 64)
+    doc = fx.declaration(view, games).read(); sources = {}
+    for game in doc['games']:
+        if game['origin'] == 'human':
+            raw = contract.canonical(dict(id=game['native_id'], index=game['source_index'], log='', vintage='outside', rating=None))
+            game['input_sha256'] = hashlib.sha256(raw).hexdigest(); sources[game['ordinal']] = raw
+    raw = contract.canonical(doc)
+    dataset = data.Dataset(raw, hashlib.sha256(raw).hexdigest(), view)
+    build = directory/'build'
+    for ordinal, (_, role, n, rating) in enumerate(games):
+        values = fx.rows(dataset, ordinal, n, rating, seed=ordinal)
+        execution = dict(schema='pokezero.reply.prepared-source.v1', source_archive_sha256=view['source_archive_sha256'],
+                         resources_sha256=contract.sha(view['resources']), target=None,
+                         inputs_sha256=data.array_digest(values), outputs_sha256=data.array_digest(values))
+        prepared = prep._seal(values, dataset=dataset, ordinal=ordinal, census=fx.census(values),
+                              status='excluded' if role in fx.NON_FIT_EXCLUDED else 'accepted', execution=execution)
+        data.save_prepared(build, prepared, dataset=dataset)
+    manifest_sha256 = data.publish_manifest(build, dataset=dataset)
+    store_sha256 = store.materialize(build/'manifest.json', directory/'store', dataset=dataset, manifest_sha256=manifest_sha256)
+    return dict(store=directory/'store', pins=dict(store_sha256=store_sha256, dataset_sha256=dataset.sha256,
+                manifest_sha256=manifest_sha256, binding=view), sources=sources, games=doc['games'])
+
+
+def fake_reconstruct(tables, model, row, admitted):
+    return [v4_row(int(a['decision']) * 7 + int(a['replay']), a['obs']['legal_action_mask'], a['label'], a['censor'],
+                   seat=a['seat'], decision=a['decision'], replay=a['replay'], turn=a['turn'], kind=a['kind'], rating=a['rating'])
+            for a in admitted]
+
+
+@unittest.skipUnless(HAS_TORCH, 'torch')
+class EntranceTest(unittest.TestCase):
+    """The single entrance on an authored store: pins, roster, pre-snapshot hold-out refusal, binding, resume."""
+
+    def setUp(self):
+        import v5_reply_c_fixtures as fx
+        import torch
+        from pokezero import neural_policy as neural
+        self.torch = torch; self.fx = fx
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup); root = Path(self.tmp.name)
+        self.env = control_store(root/'s', fx.DEFAULT_GAMES)
+        config = neural.TransformerPolicyConfig(policy_id='unit', window_size=1, categorical_vocab_size=40, token_type_vocab_size=16,
+            categorical_feature_count=41, numeric_feature_count=132, token_count=23, embedding_dim=16, transformer_layers=1,
+            attention_heads=4, feedforward_dim=32, dropout=0., observation_schema_version='pokezero.observation.v4',
+            value_activation='tanh', transition_token_budget=0, category_vocab=tuple('unit%04d' % i for i in range(23)),
+            category_oov_buckets=16)
+        torch.manual_seed(0)
+        self.base = root/'base.pt'
+        neural.save_transformer_checkpoint(self.base, neural.EntityTokenTransformerPolicy(config), result=neural.TransformerTrainingResult(
+            model_config=config, training_config=neural.TransformerTrainingConfig(), epochs=()))
+        self.extractor = root/'extractor.pt'; self.extractor.write_bytes(b'extractor')
+        validation = [g['game_id'] for g in self.env['games'] if g['role'] == 'validation' and g['origin'] == 'human']
+        self.roster_ids = sorted(validation + ['human:not-in-store'])
+        self.assertTrue(all(g.startswith(ctl.ROSTER_PREFIX) for g in self.roster_ids))
+        self.roster = root/'roster.json'; self.roster.write_bytes(contract.canonical(self.roster_ids))
+        archive, archive_sha256 = fx.source_archive()
+        self.archive = archive
+        self.pins_doc = dict(schema=ctl.PINS_SCHEMA, store=self.env['pins'],
+                             roster=dict(file_sha256=hashlib.sha256(self.roster.read_bytes()).hexdigest(),
+                                         membership_sha256=ctl.roster_sha256(self.roster_ids), games=len(self.roster_ids),
+                                         pin_document_sha256='e' * 64),
+                             extractor_sha256=hashlib.sha256(b'extractor').hexdigest(),
+                             base_checkpoint_sha256=hashlib.sha256(self.base.read_bytes()).hexdigest(),
+                             source_archive_sha256=archive_sha256)
+        def load_encoder(extractor, pins, **kw):            # the real extractor pin check; no real tables or model
+            ctl.need(ctl._file_sha256(extractor) == pins['extractor_sha256'], 'extractor differs from its pin')
+            return None, None
+        patches = [mock.patch.object(ctl, 'reconstruct', fake_reconstruct), mock.patch.object(ctl, 'load_encoder', load_encoder)]
+        for p in patches:
+            p.start(); self.addCleanup(p.stop)
+
+    def pins(self, doc=None):
+        path = Path(self.tmp.name)/('pins-%d.json' % len(list(Path(self.tmp.name).glob('pins-*.json'))))
+        path.write_bytes(contract.canonical(doc or self.pins_doc))
+        return path, hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def kwargs(self, out, **overrides):
+        pins, sha = self.pins()
+        kw = dict(pins=pins, pins_sha256=sha, store=self.env['store'], roster=self.roster, extractor=self.extractor,
+                  base_checkpoint=self.base, source_archive=self.archive, showdown_root='unused', node='unused',
+                  sources=self.env['sources'].get, mode='diagnostic', out=out, resume=False, device='cpu', threads=1,
+                  stop_after=None, diagnostic_overrides=dict(max_steps=4, batch=4, ckpt_every=2), log=lambda *_: None)
+        kw.update(overrides)
+        return kw
+
+    def out(self, name='run'):
+        return Path(self.tmp.name)/name
+
+    def test_no_array_route_and_one_entrance(self):
+        self.assertNotIn('arrays', inspect.signature(ctl.train_control).parameters)
+        self.assertFalse(hasattr(ctl, 'train'))
+        self.assertFalse(hasattr(ctl, 'population'))
+
+    def test_a_diagnostic_fit_binds_its_population_before_the_first_update(self):
+        out = self.out()
+        report = ctl.train_control(**self.kwargs(out))
+        self.assertFalse(report['registered'])
+        signature = json.loads((out/'population.json').read_bytes())
+        self.assertEqual(signature, report['signature'])
+        self.assertEqual(signature['roles']['train']['rows'], 22); self.assertEqual(signature['roles']['validation']['rows'], 8)
+        self.assertEqual(signature['archive_rows_not_consumed'], 16)
+        self.assertEqual(signature['fitting_receipt']['dataset_sha256'], self.env['pins']['dataset_sha256'])
+        self.assertIn('source_archive_sha256', signature['worker'])
+        self.assertEqual(signature['incumbent_exact']['mha_fastpath'], False)
+        # The bound digest is the finalized population's: rebuild it through the same snapshot independently.
+        from gpu_engine import v5_reply_store as store
+        p = self.env['pins']
+        with store.load_store(self.env['store'], store_sha256=p['store_sha256'], dataset_sha256=p['dataset_sha256'],
+                              expected_binding=p['binding'], purpose='fit', expected_target=None, qualification=None) as snap:
+            arrays, census = ctl.materialize(snap, self.env['sources'].get, tables=None, model=None, roster=frozenset(self.roster_ids))
+        self.assertEqual(signature['population_sha256'], ctl.content_sha256(arrays))
+        self.assertEqual(signature['validation_sha256'], ctl.validation_sha256(arrays))
+        self.assertEqual(report['history'][0]['step'], 0)
+        self.assertEqual(report['total_steps'], 4)
+        control = self.torch.load(out/'control.pt', map_location='cpu', weights_only=False)
+        self.assertEqual(control['signature']['validation_sha256'], signature['validation_sha256'])
+
+    def test_registered_mode_requires_an_accelerator_and_no_overrides(self):
+        for kw in (dict(mode='registered'), dict(mode='registered', diagnostic_overrides=None),
+                   dict(mode='registered', device='cuda:0'), dict(mode='diagnostic', diagnostic_overrides=None),
+                   dict(mode='diagnostic', diagnostic_overrides=dict(warmup=10)), dict(mode='other')):
+            with self.subTest(kw), self.assertRaises(ctl.ControlError):
+                ctl.train_control(**self.kwargs(self.out('r'), **kw))
+            self.assertFalse(self.out('r').exists())
+
+    def test_a_registered_fit_requires_the_pinned_registered_roster(self):
+        self.assertEqual(dict(ctl.REGISTERED_ROSTER), dict(membership_sha256='5c667db16ab5ff96a04667af8fe8fd094c844569775f9d119f061b4c35636b66',
+                         games=872, pin_document_sha256='e5c925e20e82a46dea2183d547d80c5b6146070c0003d8357bc3174cb7bc5999'))
+        from gpu_engine import v5_reply_worker as worker
+        with mock.patch.object(worker, 'configure', side_effect=AssertionError('configured')):
+            with self.assertRaisesRegex(ctl.ControlError, 'registered roster'):
+                ctl.train_control(**self.kwargs(self.out('r'), mode='registered', device='cuda:0', diagnostic_overrides=None))
+        self.assertFalse(self.out('r').exists())
+
+    def test_a_declared_holdout_game_refuses_before_any_snapshot(self):
+        env = control_store(Path(self.tmp.name)/'h', self.fx.DEFAULT_GAMES + (self.fx.HOLDOUT_GAME,))
+        doc = dict(self.pins_doc, store=env['pins']); pins, sha = self.pins(doc)
+        from gpu_engine import v5_reply_store as store
+        with mock.patch.object(store, 'load_store', side_effect=AssertionError('snapshot acquired')) as load:
+            with self.assertRaisesRegex(ValueError, 'prohibited'):
+                ctl.train_control(**self.kwargs(self.out(), pins=pins, pins_sha256=sha, store=env['store'], sources=env['sources'].get))
+            load.assert_not_called()
+
+    def test_a_smaller_genuine_store_refuses_against_the_pins(self):
+        env = control_store(Path(self.tmp.name)/'small', self.fx.DEFAULT_GAMES[:1] + self.fx.DEFAULT_GAMES[3:])
+        with self.assertRaises(ValueError):
+            ctl.train_control(**self.kwargs(self.out(), store=env['store'], sources=env['sources'].get))
+        self.assertFalse(self.out().exists())
+
+    def test_a_modified_store_record_refuses(self):
+        record = sorted((self.env['store']).rglob('rows.npz'))[0]
+        raw = bytearray(record.read_bytes()); raw[len(raw) // 2] ^= 1; record.write_bytes(bytes(raw))
+        with self.assertRaises(ValueError):
+            ctl.train_control(**self.kwargs(self.out()))
+
+    def test_pin_record_and_identity_refusals(self):
+        _, sha = self.pins()
+        with self.assertRaises(ValueError):
+            ctl.train_control(**self.kwargs(self.out(), pins_sha256='0' * 64))                     # record digest
+        cases = dict(roster_file=dict(roster=dict(self.pins_doc['roster'], file_sha256='1' * 64)),
+                     roster_membership=dict(roster=dict(self.pins_doc['roster'], membership_sha256='2' * 64)),
+                     roster_size=dict(roster=dict(self.pins_doc['roster'], games=1)),
+                     roster_unbound=dict(roster={k: v for k, v in self.pins_doc['roster'].items() if k != 'pin_document_sha256'}),
+                     extractor=dict(extractor_sha256='3' * 64), base=dict(base_checkpoint_sha256='4' * 64),
+                     archive=dict(source_archive_sha256='5' * 64), calculator=dict(store=dict(self.env['pins'], binding=dict(
+                         self.env['pins']['binding'], calculator={'x': 1}))), extra=dict(extra='x'))
+        for name, change in cases.items():
+            pins, sha = self.pins(dict(self.pins_doc, **change))
+            with self.subTest(name), self.assertRaises(ValueError):
+                ctl.train_control(**self.kwargs(self.out(), pins=pins, pins_sha256=sha))
+            self.assertFalse(self.out().exists())
+
+    def test_an_unprefixed_roster_refuses(self):
+        ids = sorted(g.split(':', 1)[1] for g in self.roster_ids); self.roster.write_bytes(contract.canonical(ids))
+        doc = dict(self.pins_doc, roster=dict(self.pins_doc['roster'], file_sha256=hashlib.sha256(self.roster.read_bytes()).hexdigest(),
+                                               membership_sha256=ctl.roster_sha256(ids)))
+        pins, sha = self.pins(doc)
+        with self.assertRaisesRegex(ctl.ControlError, 'human:'):
+            ctl.train_control(**self.kwargs(self.out(), pins=pins, pins_sha256=sha))
+
+    def test_wrong_source_bytes_refuse(self):
+        sources = dict(self.env['sources']); first = min(sources); sources[first] = sources[first] + b' '
+        with self.assertRaises(ctl.ControlError):
+            ctl.train_control(**self.kwargs(self.out(), sources=sources.get))
+
+    def test_a_roster_game_in_training_refuses(self):
+        train = next(g['game_id'] for g in self.env['games'] if g['role'] == 'train' and g['origin'] == 'human')
+        ids = sorted(self.roster_ids + [train]); self.roster.write_bytes(contract.canonical(ids))
+        doc = dict(self.pins_doc, roster=dict(file_sha256=hashlib.sha256(self.roster.read_bytes()).hexdigest(),
+                                               membership_sha256=ctl.roster_sha256(ids), games=len(ids), pin_document_sha256='e' * 64))
+        pins, sha = self.pins(doc)
+        with self.assertRaisesRegex(ctl.ControlError, 'training game'):
+            ctl.train_control(**self.kwargs(self.out(), pins=pins, pins_sha256=sha))
+
+    def substituted(self, mutate):
+        """materialize() returns the genuine census with arrays changed after their digests were taken."""
+        original = ctl.materialize
+
+        def wrapped(*a, **k):
+            arrays, census = original(*a, **k)
+            mutate(arrays)
+            return arrays, census
+        return mock.patch.object(ctl, 'materialize', wrapped)
+
+    def test_first_fit_substitutions_refuse_before_any_update(self):
+        def stale_legal(a):
+            i = int(np.flatnonzero(a['role'] == 0)[0]); j = int(np.flatnonzero(~a['legal'][i])[0]); a['legal'][i, j] = True
+
+        def wrong_features(a):
+            a['numeric_features'][0, 3, 5] += 1
+
+        def wrong_labels(a):
+            i = int(np.flatnonzero((a['role'] == 0) & ~a['partial'])[0])
+            a['label'][i] = int(np.flatnonzero(a['legal'][i] & (np.arange(9) != a['label'][i]))[0])
+
+        def validation_in_training_positions(a):        # contents copied, identities and roles unchanged
+            t = np.flatnonzero(a['role'] == 0)[:3]; v = np.flatnonzero(a['role'] == 1)[:3]
+            for name, _ in ctl.CONTENT_FIELDS:
+                if name not in ('row_id', 'role'):
+                    a[name][t] = a[name][v]
+        for name, mutate in dict(stale_legal=stale_legal, wrong_features=wrong_features, wrong_labels=wrong_labels,
+                                 validation_in_training_positions=validation_in_training_positions).items():
+            out = self.out(name)
+            with self.subTest(name), self.substituted(mutate), self.assertRaisesRegex(ctl.ControlError, 'bound content digest'):
+                ctl.train_control(**self.kwargs(out))
+            self.assertFalse(out.exists())
+
+    def test_resume_equals_a_straight_run_and_refuses_a_changed_context_or_signature(self):
+        straight = ctl.train_control(**self.kwargs(self.out('a')))
+        stopped = ctl.train_control(**self.kwargs(self.out('b'), stop_after=2))
+        self.assertEqual(stopped['stopped_at'], 2)
+        with self.assertRaises(ctl.ControlError):          # an existing run requires an explicit resume
+            ctl.train_control(**self.kwargs(self.out('b')))
+        with self.assertRaisesRegex(ctl.ControlError, 'worker context'):
+            ctl.train_control(**self.kwargs(self.out('b'), resume=True, threads=2))
+        with self.assertRaisesRegex(ctl.ControlError, 'signature'):
+            ctl.train_control(**self.kwargs(self.out('b'), resume=True, diagnostic_overrides=dict(max_steps=4, batch=4, ckpt_every=1)))
+        resumed = ctl.train_control(**self.kwargs(self.out('b'), resume=True))
+        self.assertEqual(resumed['resumed_from_step'], 2)
+        for key in ('final_train_state_sha256', 'best_state_sha256', 'history', 'applied_lr', 'signature'):
+            self.assertEqual(resumed[key], straight[key], key)
+
+    def test_a_changed_population_record_never_resumes(self):
+        ctl.train_control(**self.kwargs(self.out('b'), stop_after=2))
+        path = self.out('b')/'population.json'; doc = json.loads(path.read_bytes())
+        doc['validation_sha256'] = '0' * 64; path.write_bytes(contract.canonical(doc))
+        with self.assertRaisesRegex(ctl.ControlError, 'signature'):
+            ctl.train_control(**self.kwargs(self.out('b'), resume=True))
+
+    def test_the_loop_applies_the_registered_optimizer_and_schedule(self):
+        torch = self.torch
+        ctl.train_control(**self.kwargs(self.out('b'), stop_after=2))
+        state = torch.load(self.out('b')/'ckpt-2.pt', map_location='cpu', weights_only=False)
+        groups = state['optimizer']['param_groups']
+        self.assertEqual(len(groups), 2)
+        for group, base_lr in zip(groups, (6e-5, 3e-4)):
+            self.assertAlmostEqual(group['lr'], base_lr * ctl.lr_factor(2, 200, 4, .1), places=15)
+            self.assertEqual(group['weight_decay'], 0.01)
+            self.assertEqual(group['initial_lr'], base_lr)
+        self.assertEqual(state['signature']['recipe'], dict(ctl.RECIPE))
+        self.assertTrue(state['signature']['worker']['numerics']['deterministic_algorithms'])
+
+    def test_step_zero_wins_a_tie(self):
+        constant = lambda model, store, rows, *a, **k: np.full((len(rows), 9), 1 / 9, np.float32)
+        with mock.patch.object(ctl.hr, 'predict', constant):
+            report = ctl.train_control(**self.kwargs(self.out()))
+        self.assertEqual(report['history'][0]['val_nll'], report['history'][-1]['val_nll'])
+        self.assertEqual(report['best']['step'], 0)
+
+    def test_a_nonfinite_validation_score_refuses_selection(self):
+        nan = lambda model, store, rows, *a, **k: np.full((len(rows), 9), np.nan, np.float32)
+        with mock.patch.object(ctl.hr, 'predict', nan), self.assertRaisesRegex(ctl.ControlError, 'finite'):
+            ctl.train_control(**self.kwargs(self.out()))
+
+    def test_loss_counts_each_partial_class_as_some_legal_move(self):
+        torch = self.torch
+        legal = torch.tensor([[True, True, False, False, False, True, False, False, False]] * 3)
+        logits = torch.randn(3, 9)
+        terms = hr.loss_terms(torch, logits, legal, torch.tensor([-1, -1, -1]), torch.tensor([True, True, True]))
+        logp = torch.log_softmax(logits.masked_fill(~legal, -1e9), -1)
+        self.assertTrue(torch.allclose(terms, -torch.logsumexp(logp[:, :2], -1)))
+
+
+if __name__ == '__main__':
+    unittest.main()
