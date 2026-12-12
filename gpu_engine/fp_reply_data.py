@@ -258,7 +258,7 @@ def builder_views(env, player, request, seed, views):
     return out
 
 
-def replay(env, policy, game, rng, extras=None, views=None):
+def replay(env, policy, game, rng, extras=None, views=None, decision_view=None):
     """Replay one game; returns (Foul Play rows, our-seat parity hits, our-seat decisions). Raises Mismatch on any check.
     extras (dict(dex, model, torch)) adds per Foul Play row: its action classes and label class, both actives' HP fractions, and
     9375's opponent_action_head logits from our seat's view in the same round (NaN when our seat isn't requested)."""
@@ -299,6 +299,8 @@ def replay(env, policy, game, rng, extras=None, views=None):
                         for name in ('token_type_ids', 'attention_mask', 'legal_action_mask'):
                             if not np.array_equal(np.asarray(getattr(other, name)), np.asarray(getattr(observation, name))):
                                 raise BuilderMismatch(f'builder view {kind}, round {round_}: {name} differs from env.observe')
+                if decision_view is not None:
+                    fp_row['decision_view'] = decision_view(env, player, request, entry)
                 rows.append(fp_row)
                 actions[player] = action
             else:
