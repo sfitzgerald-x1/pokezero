@@ -124,13 +124,10 @@ def original_team_refusals(lines):
     return {seat: tuple(sorted(values)) for seat, values in reasons.items()}
 
 
-def _current_abilities(lines, request, *, forced=False):
-    """Project publicly established running copies, never a future set constraint.
-
-    Keep baseAbility and inactive originals. As in the belief Trace reducer a
-    missing donor cannot establish a copy; it is not guessed from the subject.
-    """
-    running = {}; active = {}
+def _ability_state(lines):
+    """Original public reveals and per-stay running overrides, never suffixes."""
+    import re
+    running = {}; original = {}; active = {}
     for line in lines:
         p = line.split('|'); kind = p[1] if len(p) > 1 else ''
         who = human.ident(p[2]) if len(p) > 2 else None
@@ -141,12 +138,28 @@ def _current_abilities(lines, request, *, forced=False):
             running.pop(who, None)
         elif kind == '-ability' and len(p) > 3:
             trace, donor = _trace_copy_source(line)
+            donor = human.ident(donor or '')
             if trace:
-                running[who] = human.toid(p[3]) if human.ident(donor or '') else None
-            elif who in running:
-                running[who] = human.toid(p[3]) or None
-        elif kind == '-endability':
+                running[who] = human.toid(p[3]) if donor else None
+                original[who] = 'trace'
+                if donor and donor not in running: original[donor] = human.toid(p[3])
+            elif who in running: running[who] = human.toid(p[3]) or None
+            else: original[who] = human.toid(p[3]) or None
+        elif kind in ('-endability', '-transform'):
             running[who] = None
+        elif who not in running and '[of]' not in line:
+            match = re.search(r'\[from\] ability: ([^|]+)', line)
+            if match: original[who] = human.toid(match[1])
+    return running, original, active
+
+
+def _current_abilities(lines, request, *, forced=False):
+    """Project publicly established running copies, never a future set constraint.
+
+    Keep baseAbility and inactive originals. As in the belief Trace reducer a
+    missing donor cannot establish a copy; it is not guessed from the subject.
+    """
+    running, _original, _active = _ability_state(lines)
     for mon in request['side']['pokemon']:
         who = human.ident(mon['ident'])
         if mon['active'] and who in running:
@@ -156,7 +169,7 @@ def _current_abilities(lines, request, *, forced=False):
     return request
 
 
-def _restrictions(lines, seat, team):
+def _restrictions(lines, seat, team, *, forced=False):
     # Reuse the public active parser's interpretation; no JAX state or encoder
     # is needed for this conservative availability-only projection.
     from . import public_active as active
@@ -166,7 +179,7 @@ def _restrictions(lines, seat, team):
     nick = None; item = ''; choice = None; uncertain_choice = False
     items = {m['nick']: m['item'] for m in team}
     last = None; encore = None; disabled = None; baton = False; changed_moves = False
-    forced_move = False; transformed = False
+    forced_move = False; transformed = False; persistent_pp = set(); last_seen = False
     for line in lines:
         p = line.split('|'); kind = p[1] if len(p) > 1 else ''
         who = human.ident(p[2]) if len(p) > 2 else None
@@ -178,7 +191,7 @@ def _restrictions(lines, seat, team):
                 nick = who[1]; member = next((m for m in team if m['nick'] == nick), None)
                 item = items.get(nick, '')
                 choice = last = encore = disabled = None; uncertain_choice = False; baton = False
-                changed_moves = forced_move = transformed = False
+                changed_moves = forced_move = transformed = last_seen = False
         for op, side, value in active.project_line(line, catalog=catalog).facts:
             if side < 0:
                 continue
@@ -195,10 +208,13 @@ def _restrictions(lines, seat, team):
                 recharge[s] = True
             elif op == active.CLEAR_RECHARGE:
                 recharge[s] = False
+        if who and who[0] == seat and kind in ('-restorepp', '-setpp'):
+            persistent_pp.add(who[1])
         if not who or who != (seat, nick):
             continue
         if kind == 'move' and len(p) > 3:
             move = own_moves.move_key(p[3]); caller = own_moves._called_move_source(line)
+            last_seen = True
             last = move if caller is None else None
             if item == 'choiceband':
                 if move == 'struggle': uncertain_choice = True
@@ -212,8 +228,6 @@ def _restrictions(lines, seat, team):
             item = new; items[nick] = new
         elif kind == '-transform':
             transformed = True
-        elif kind in ('-restorepp', '-setpp'):
-            changed_moves = True
         elif kind == '-start' and len(p) > 3:
             name = human.toid(p[3]).removeprefix('move')
             if name == 'disable': disabled = own_moves.move_key(p[4]) if len(p) > 4 else ''
@@ -223,8 +237,13 @@ def _restrictions(lines, seat, team):
             if name == 'disable': disabled = None
             elif name == 'encore': encore = None
     if transformed: raise PrefixError('active_transformed')
+    if forced: return bags[seat], None, None, None, None
+    if nick in persistent_pp: raise PrefixError('persistent_pp_change_unknown')
+    if 'torment' in bags[seat] and last_seen and last is None: raise PrefixError('torment_last_move_unknown')
     if changed_moves: raise PrefixError('active_moves_changed')
-    if forced_move: raise PrefixError('active_forced_continuation')
+    # No completion support is claimed for these zero-cohort rare sequences:
+    # retain the refusal for the rest of this stay rather than guessing duration.
+    if forced_move: raise PrefixError('forced_sequence_unresolved')
     if recharge[seat]: raise PrefixError('active_recharge')
     if bags[seat] & showdown._CHARGE_MOVE_VOLATILES: raise PrefixError('active_charging')
     if bags[seat] & {'bide', 'uproar', 'rage'}: raise PrefixError('active_forced_continuation')
@@ -233,6 +252,79 @@ def _restrictions(lines, seat, team):
     if 'disable' in bags[seat] and not disabled: raise PrefixError('disable_target_unknown')
     if 'imprison' in bags['p2' if seat == 'p1' else 'p1']: raise PrefixError('imprison_moves_unknown')
     return bags[seat], choice, encore, disabled, last
+
+
+def _switch_flags(tables, prefix, seat, request):
+    """Public trap lifecycles + exact own types, using the shared source policy.
+
+    Species alternatives come from the static Gen3 Dex (including its format
+    bans and callback distinctions), not the hidden foe set or later reveals.
+    If all candidate abilities yield the same conservative mask it is certain;
+    otherwise the row is refused. Unknown live types are never assumed static.
+    """
+    from . import public_active as active
+    from .engine_request_source import switch_trap_flags
+    catalog = SimpleNamespace(ids={n:i for i,n in enumerate(active.NAMES)},
+        device=SimpleNamespace(native_truant=None, binding=np.zeros(8, np.uint32)))
+    bags = {'p1':set(), 'p2':set()}; trapped = {'p1':False, 'p2':False}
+    passing = {'p1':False, 'p2':False}; species = {}; changed_type = {'p1':False, 'p2':False}
+    foe = 'p2' if seat == 'p1' else 'p1'
+    for line in prefix:
+        p = line.split('|'); kind = p[1] if len(p)>1 else ''
+        who = human.ident(p[2]) if len(p)>2 else None
+        if who and kind in ('switch','drag','replace','faint'):
+            s = who[0]; other = 'p2' if s == 'p1' else 'p1'
+            passed = kind == 'switch' and passing[s]
+            bags[s] = bags[s] & showdown._BATON_PASS_TRANSFERRED_VOLATILES if passed else set()
+            # Mean Look's linked volatile passes through either participant's
+            # Baton Pass; ordinary departures end it. Wrap ends when its source
+            # leaves, including by Baton Pass. The target's BP carries Wrap.
+            if not passed: trapped = {'p1':False, 'p2':False}
+            bags[other].discard('partiallytrapped')
+            passing[s] = False; changed_type[s] = False
+            species[s] = human.species_id(p[3]) if kind != 'faint' and len(p)>3 else None
+        for op, side, value in active.project_line(line, catalog=catalog).facts:
+            if side < 0: continue
+            s = 'p'+str(side+1)
+            if op == active.ADD: bags[s].add(active.NAMES[value])
+            elif op == active.REMOVE: bags[s].discard(active.NAMES[value])
+            elif op == active.TRAPPED: trapped[s] = True
+        if who and kind == 'move' and len(p)>3:
+            passing[who[0]] = human.toid(p[3]) == 'batonpass' and own_moves._called_move_source(line) is None
+        if who and kind == '-start' and len(p)>3 and human.toid(p[3]) in ('typechange','typeadd'):
+            changed_type[who[0]] = True
+    own = [m for m in request['side']['pokemon'] if m['active']]
+    if len(own) != 1: raise PrefixError('active_identity_unknown')
+    info = tables.dex.species_info(human.species_id(own[0]['details']))
+    types = tuple(human.toid(t) for t in getattr(info,'types',()))
+    if changed_type[seat] or not types: raise PrefixError('switch_live_type_unknown')
+    immune = any(getattr(tables.dex,'type_chart',{}).get(t,{}).get('trapped') == 3 for t in types)
+    running, original, identities = _ability_state(prefix)
+    owner = identities.get(foe); opponent = tables.dex.species_info(species.get(foe)) if species.get(foe) else None
+    if owner in running:
+        if running[owner] is None: raise PrefixError('switch_running_ability_unknown')
+        candidates = (running[owner],)
+    elif original.get(owner): candidates = (original[owner],)
+    elif owner:
+        candidates = tuple(getattr(opponent,'abilities',()))
+        if not candidates: raise PrefixError('switch_species_abilities_unknown')
+    else: candidates = ('',)
+    alternatives = set(getattr(opponent,'maybe_trap_abilities',())) if owner else set()
+    # Source iterates species alternatives OTHER than the current ability, but
+    # including the actual callback again changes neither visible nor OR mask.
+    rooted = 'ingrain' in bags[seat]; ability = human.toid(own[0]['ability'])
+    values = []
+    for candidate in candidates:
+        args = dict(rooted=rooted, linked=trapped[seat] or 'partiallytrapped' in bags[seat], immune=immune,
+            foe_live=bool(owner), grounded=rooted or ('flying' not in types and ability!='levitate'), steel='steel' in types,
+            foe_shadow=candidate=='shadowtag', foe_arena=candidate=='arenatrap', foe_magnet=candidate=='magnetpull',
+            own_shadow=ability=='shadowtag', possible_arena='arenatrap' in alternatives,
+            possible_magnet='magnetpull' in alternatives, possible_shadow='shadowtag' in alternatives)
+        visible, maybe = switch_trap_flags(**{k:np.bool_(v) for k,v in args.items()})
+        values.append((bool(visible), bool(maybe)))
+    if len({v or m for v,m in values}) != 1: raise PrefixError('switch_trapping_ambiguous')
+    visible = all(v for v,m in values)
+    return {k:v for k,v in dict(trapped=visible, maybeTrapped=not visible and any(v or m for v,m in values)).items() if v}
 
 
 def _pp_bounds(tables, team, prefix, seat, request):
@@ -283,7 +375,7 @@ def request(tables, team, prefix, seat, kind):
         raise PrefixError('malformed_request_identity')
     req = human.request(tables, team, prefix, seat, kind, struggle=False)
     _current_abilities(prefix, req, forced=kind == 'switch')
-    bags, choice, encore, disabled, last = _restrictions(prefix, seat, team)
+    bags, choice, encore, disabled, last = _restrictions(prefix, seat, team, forced=kind == 'switch')
     if kind == 'switch': return req
     # Do not use inherited PP-derived disabled flags. Structural restrictions
     # and each lane's bounded cost are independently interpreted below.
@@ -306,7 +398,8 @@ def request(tables, team, prefix, seat, kind):
             raise PrefixError('pressure_lane_ambiguous')
         move['pp'] = high  # positive-PP approximation retained, availability certain
         move['disabled'] = bool(move['disabled'] or high == 0)
-    req['active'] = [{'moves': ordinary if any(not m['disabled'] for m in ordinary) else [dict(human.STRUGGLE)]}]
+    req['active'] = [{'moves': ordinary if any(not m['disabled'] for m in ordinary) else [dict(human.STRUGGLE)],
+        **_switch_flags(tables, prefix, seat, req)}]
     return req
 
 

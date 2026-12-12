@@ -290,6 +290,13 @@ class RealEncoderSuffixTests(unittest.TestCase):
             self.assertEqual(a[key].shape, b[key].shape)
             self.assertEqual(a[key].tobytes(), b[key].tobytes(), key)
 
+    def test_static_dex_trapping_catalog_is_gen3_format_source(self):
+        dex = self.tables.dex
+        self.assertEqual(set(dex.species_info('dugtrio').abilities), {'arenatrap','sandveil'})
+        self.assertIn('arenatrap',dex.species_info('dugtrio').maybe_trap_abilities)
+        self.assertEqual(dex.species_info('magneton').maybe_trap_abilities, ())
+        self.assertEqual(dex.type_chart['ghost'].get('trapped',0),0)
+
     def test_struggle_versus_censored_suffix_has_identical_real_observation(self):
         a, counts = self.run_rows(['|move|p1a: Gengar|Struggle|p2a: Snorlax'])
         b, _ = self.run_rows(['|cant|p1a: Gengar|par'])

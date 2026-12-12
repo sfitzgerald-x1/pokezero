@@ -351,7 +351,30 @@ def human_encoding_lines(lines):
     return result
 
 
-HUMAN_ADMISSION_POLICY = 'original-team-per-lane-prefix-availability-v3'
+HUMAN_ADMISSION_POLICY = 'original-team-public-legality-and-chosen-label-v4'
+CENSORS = human.CENSORS + ('executed_move_substituted',)
+PARTIAL_CENSORS = ('cant', 'fainted_before_acting', 'executed_move_substituted')
+
+
+def substituted_move(lines, end, seat):
+    """Successful same-turn Encore before dispatch hides the submitted move.
+
+    This changes only label identity, never the decision's prefix/request. The
+    original direct caller (Sleep Talk, Metronome, Assist, Mirror Move, Nature
+    Power) remains its submitted choice; attributed child moves do not replace
+    that label. A child with no direct caller is already no_action/cant.
+    """
+    encored = False
+    for line in lines[end:]:
+        if line.startswith('|turn|'): break
+        p = line.split('|'); kind = p[1] if len(p)>1 else ''
+        who = human.ident(p[2]) if len(p)>2 else None
+        if not who or who[0] != seat: continue
+        if kind in ('switch','drag','replace','cant','faint'): return False
+        if kind == '-start' and len(p)>3 and human.toid(p[3]).removeprefix('move') == 'encore':
+            encored = True
+        if kind == 'move': return encored
+    return False
 
 
 @_checked
@@ -427,6 +450,9 @@ def human_decisions(tables, row, *, imputations=1, admission=None):
                     continue
                 count('decision_attempted', seat)
                 request = None; reasons = causes
+                legacy_contested = kind == 'move' and not _locked and censor == 'none'
+                if kind == 'move' and censor == 'none' and substituted_move(lines, end, seat):
+                    censor = 'executed_move_substituted'; label = None
                 if not reasons:
                     try:
                         request = human_request(tables, team, human.seat_lines(lines[:end], seat), seat, kind)
@@ -441,7 +467,7 @@ def human_decisions(tables, row, *, imputations=1, admission=None):
                     if censor != 'none': count('censor:'+str(censor), seat)
                 result.append(dict(request=request, causes=reasons, end=end, seat=seat, kind=kind,
                     label=label, censor=censor, turn=turn, decision=ordinal, imputation=imputation,
-                    legacy_contested=kind == 'move' and not _locked and censor == 'none'))
+                    legacy_contested=legacy_contested))
     return result
 
 
@@ -474,7 +500,7 @@ def human_rows(tables, factory, row, *, imputations=1, admission=None):
                 forced=forced, locked=prefix_rules.locked(obs['legal_action_mask'], forced=forced),
                 turn=decision['turn'], kind=human.KINDS.index(decision['kind']), seat=int(seat[1])-1,
                 decision=decision['decision'], replay=row['index'], vintage=human.VINTAGES.index(row['vintage']),
-                rating=_rating(row), imputation=imputation, censor=human.CENSORS.index(censor)))
+                rating=_rating(row), imputation=imputation, censor=CENSORS.index(censor)))
     except ViewError as error:
         reject_game(error, result.admission, attempted=len(decisions), count_known=True, encoded=len(result))
         raise

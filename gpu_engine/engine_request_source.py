@@ -79,6 +79,25 @@ _REGISTRATIONS = weakref.WeakKeyDictionary()
 _CONSTRUCTED = weakref.WeakKeyDictionary()
 
 
+def switch_trap_flags(*, rooted, linked, immune, foe_live, grounded, steel,
+                      foe_shadow, foe_arena, foe_magnet, own_shadow,
+                      possible_arena, possible_magnet, possible_shadow):
+    """One Gen3 switch-restriction policy for device and prefix producers.
+
+    Inputs are boolean NumPy/JAX scalars or arrays. The first output is visible
+    trapping; the second is hidden/possible trapping. Callers OR them for the
+    conservative mask, and exclude forced replacements outside this function.
+    Public reconstruction supplies all possible abilities, never a sampled foe.
+    """
+    visible = ((rooted | linked) & ~immune) | (foe_shadow & foe_live)
+    actual_hidden = ((foe_arena & grounded) | (foe_magnet & steel)) & ~immune
+    possible = ((possible_arena & grounded) | (possible_magnet & steel)
+        | (possible_shadow & ~own_shadow)) & ~immune
+    actual_maybe = ((foe_arena & grounded) | (foe_magnet & steel)
+        | (foe_shadow & ~own_shadow)) & ~immune
+    return visible, actual_hidden | possible | actual_maybe
+
+
 def _compile_rules(metadata, payload):
     """Trusted loader primitive; public callers use load_source_rules."""
     if (payload.get('schema') != 'pokezero.gen3-request-source-rules.v1'
@@ -359,21 +378,12 @@ def _produce(state, ledger, arrival, original, constructor, unsafe_origin, rules
     # The legacy anonymous bool has no visible/hidden source provenance.
     # Known direct move traps and Ingrain have independently represented causes.
     anonymous_trap = state.trapped[rows,own]&~(rooted|linked)
-    visible_trap = (rooted|linked)&~immune
-    # Gen3 Shadow Tag sets literal true; Arena/Magnet call tryTrap(true).
-    visible_trap |= rules.shadow[fa]&(all_active_hp[rows,foe]>0)
-    actual_hidden = ((rules.arena[fa]&grounded)|(rules.magnet[fa]&steel))&~immune
-    # knownType=true uses unchanged constructor types/identity or the owning
-    # driver's exact previous-public/current-source live-type join. Source
-    # Actual runEvent includes Any callbacks. Public alternatives dispatch only
-    # singleEvent('FoeMaybeTrapPokemon'); the static eligibility preserves that
-    # distinction (Gen3 Magnet Pull has no FoeMaybeTrapPokemon callback).
-    possible = ((rules.possible_arena[safe_species]&grounded)
-        |(rules.possible_magnet[safe_species]&steel)
-        |(rules.possible_shadow[safe_species]&~rules.shadow[oa]))&~immune
-    actual_maybe = ((rules.arena[fa]&grounded)|(rules.magnet[fa]&steel)
-        |(rules.shadow[fa]&~rules.shadow[oa]))&~immune
-    trapped = can_switch & (visible_trap|actual_hidden|possible|actual_maybe)
+    visible_trap, maybe_trap = switch_trap_flags(rooted=rooted, linked=linked, immune=immune,
+        foe_live=all_active_hp[rows,foe]>0, grounded=grounded, steel=steel,
+        foe_shadow=rules.shadow[fa], foe_arena=rules.arena[fa], foe_magnet=rules.magnet[fa],
+        own_shadow=rules.shadow[oa], possible_arena=rules.possible_arena[safe_species],
+        possible_magnet=rules.possible_magnet[safe_species], possible_shadow=rules.possible_shadow[safe_species])
+    trapped = can_switch & (visible_trap|maybe_trap)
     namespace_ok = good_ab&good_type
     reason = (jnp.where(phase_ok,0,PHASE)|jnp.where(arrival_ok,0,ARRIVAL)
         |jnp.where(gender_known,0,GENDER)|jnp.where(same,0,CHANGED)

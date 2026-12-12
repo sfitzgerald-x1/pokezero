@@ -165,6 +165,93 @@ class PrefixAvailabilityTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(views.ViewError):
                 views.human_decisions(self.tables, dict(row, rating=value))
 
+    def test_forced_switch_ignores_move_state_but_not_transform(self):
+        prefix = self.start+['|-item|p1a: Gengar|Choice Band',
+            '|-start|p1a: Gengar|Encore', '|-activate|p2a: Aero|move: Spite|p1a: Gengar',
+            '|-mustrecharge|p1a: Gengar', '|faint|p1a: Gengar']
+        req = p.request(self.tables,self.team,prefix,'p1','switch')
+        from pokezero.showdown import _legal_action_mask
+        self.assertTrue(any(_legal_action_mask(req)[4:])); self.assertNotIn('active',req)
+        with self.assertRaisesRegex(p.PrefixError,'active_transformed'):
+            p.request(self.tables,self.team,self.start+['|-transform|p1a: Gengar|p2a: Aero'],'p1','switch')
+
+    def test_persistent_pp_change_survives_member_switches(self):
+        for event in ('|-restorepp|p1a: Gengar|Thunderbolt|5','|-setpp|p1a: Gengar|Thunderbolt|10'):
+            prefix = [event,'|switch|p1a: Starmie|Starmie, L80|200/200',
+                '|switch|p1a: Gengar|Gengar, L80|200/230']
+            with self.assertRaisesRegex(p.PrefixError,'persistent_pp_change_unknown'): self.request(prefix)
+
+    def test_torment_no_history_differs_from_unresolved_called_move(self):
+        self.request(['|-start|p1a: Gengar|Torment'])
+        with self.assertRaisesRegex(p.PrefixError,'torment_last_move_unknown'):
+            self.request(['|move|p1a: Gengar|Thunderbolt|p2a: Aero|[from] move: Sleep Talk',
+                '|-start|p1a: Gengar|Torment'])
+        with self.assertRaisesRegex(p.PrefixError,'forced_sequence_unresolved'):
+            self.request(['|move|p1a: Gengar|Outrage|p2a: Aero'])
+
+    def test_public_traps_expire_and_forced_replacements_still_switch(self):
+        from pokezero.showdown import _legal_action_mask
+        for onset, ending in (('|-activate|p1a: Gengar|trapped', '|switch|p2a: Other|Snorlax, L80|230/230'),
+                ('|-activate|p1a: Gengar|move: Wrap','|-end|p1a: Gengar|Wrap'),
+                ('|-start|p1a: Gengar|Ingrain','|-end|p1a: Gengar|Ingrain')):
+            with self.subTest(onset=onset):
+                trapped = self.request([onset]); self.assertFalse(any(_legal_action_mask(trapped)[4:]))
+                ended = self.request([onset,ending]); self.assertTrue(any(_legal_action_mask(ended)[4:]))
+                forced = p.request(self.tables,self.team,self.start+[onset],'p1','switch')
+                self.assertTrue(any(_legal_action_mask(forced)[4:]))
+        passed = self.request(['|-activate|p1a: Gengar|trapped', '|move|p2a: Aero|Baton Pass|p2a: Aero',
+            '|switch|p2a: Other|Snorlax, L80|230/230'])
+        self.assertFalse(any(_legal_action_mask(passed)[4:]))
+        wrap = self.request(['|-activate|p1a: Gengar|move: Wrap', '|move|p2a: Aero|Baton Pass|p2a: Aero',
+            '|switch|p2a: Other|Snorlax, L80|230/230'])
+        self.assertTrue(any(_legal_action_mask(wrap)[4:]))
+        target = self.request(['|-activate|p1a: Gengar|trapped', '|move|p1a: Gengar|Baton Pass|p1a: Gengar',
+            '|switch|p1a: Starmie|Starmie, L80|200/200'])
+        self.assertFalse(any(_legal_action_mask(target)[4:]))
+
+    def test_shared_ability_trap_policy_uses_public_species_and_own_ability(self):
+        from pokezero.showdown import _legal_action_mask
+        base = self.start[:2]
+        req = self.request(start=base+['|switch|p2a: Other|Wobbuffet, L80|230/230'])
+        self.assertTrue(req['active'][0]['trapped']); self.assertFalse(any(_legal_action_mask(req)[4:]))
+        # Levitate makes Arena Trap inapplicable without revealing the foe set.
+        req = self.request(start=base+['|switch|p2a: Other|Dugtrio, L80|230/230'])
+        self.assertTrue(any(_legal_action_mask(req)[4:]))
+        team = copy.deepcopy(self.team); team[0]['ability'] = 'pressure'
+        req = self.request(team=team,start=base+['|switch|p2a: Other|Dugtrio, L80|230/230'])
+        self.assertTrue(req['active'][0]['maybeTrapped']); self.assertFalse(any(_legal_action_mask(req)[4:]))
+        # Current Trace copy, not baseAbility, is authoritative for grounding.
+        req = self.request(team=team,start=base+['|switch|p2a: Other|Dugtrio, L80|230/230'],
+            suffix=['|-ability|p1a: Gengar|Levitate|[from] ability: Trace|[of] p2a: Other'])
+        self.assertTrue(any(_legal_action_mask(req)[4:]))
+
+    def test_extracted_device_switch_policy_matches_original_boolean_expression(self):
+        from gpu_engine.engine_request_source import switch_trap_flags
+        keys = ('rooted','linked','immune','foe_live','grounded','steel','foe_shadow',
+            'foe_arena','foe_magnet','own_shadow','possible_arena','possible_magnet','possible_shadow')
+        bits = np.arange(1 << len(keys))[:,None] & (1 << np.arange(len(keys)))
+        a = dict(zip(keys,(bits != 0).T))
+        visible, maybe = switch_trap_flags(**a)
+        old_visible = (a['rooted'] | a['linked']) & ~a['immune'] | a['foe_shadow'] & a['foe_live']
+        old_hidden = (a['foe_arena'] & a['grounded'] | a['foe_magnet'] & a['steel']) & ~a['immune']
+        old_possible = (a['possible_arena'] & a['grounded'] | a['possible_magnet'] & a['steel']
+            | a['possible_shadow'] & ~a['own_shadow']) & ~a['immune']
+        old_maybe = (a['foe_arena'] & a['grounded'] | a['foe_magnet'] & a['steel']
+            | a['foe_shadow'] & ~a['own_shadow']) & ~a['immune']
+        np.testing.assert_array_equal(visible,old_visible)
+        np.testing.assert_array_equal(maybe,old_hidden|old_possible|old_maybe)
+
+    def test_same_turn_encore_changes_only_label_identity(self):
+        lines = ['|turn|1','|move|p2a: Aero|Encore|p1a: Gengar','|-start|p1a: Gengar|Encore',
+            '|move|p1a: Gengar|Ice Punch|p2a: Aero','|turn|2']
+        self.assertTrue(views.substituted_move(lines,1,'p1'))
+        self.assertFalse(views.substituted_move(lines,1,'p2'))
+        self.assertFalse(views.substituted_move([lines[0],lines[3],lines[1],lines[2],lines[4]],1,'p1'))
+        self.assertFalse(views.substituted_move([lines[0],lines[1],'|-fail|p2a: Aero',lines[3]],1,'p1'))
+        # The direct Sleep Talk/Metronome selection survives an attributed child.
+        self.assertFalse(views.substituted_move(['|move|p1a: Gengar|Metronome|p2a: Aero',
+            '|move|p1a: Gengar|Ice Punch|p2a: Aero|[from] move: Metronome'],0,'p1'))
+
     def test_no_optional_counter_drops_refused_decisions(self):
         from unittest.mock import patch
         row = dict(id='fixture', index=1, vintage='strict', rating=0,
