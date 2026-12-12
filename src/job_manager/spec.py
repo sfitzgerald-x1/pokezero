@@ -332,7 +332,8 @@ TEMPLATE_CONTAINER_KEYS = {'name', 'image', 'command', 'args', 'env', 'resources
 
 
 def _keys(obj, where: str, allowed: set, required: set, errors: list) -> bool:
-    """Allow-list one object level. False if it is not an object at all."""
+    """Allow-list one object level. False if it is not an object or lacks a required field,
+    so callers never look deeper into an incomplete object."""
     if not isinstance(obj, dict):
         errors.append(f'{where} must be an object')
         return False
@@ -342,7 +343,7 @@ def _keys(obj, where: str, allowed: set, required: set, errors: list) -> bool:
     missing = required - set(obj)
     if missing:
         errors.append(f'{where}: missing {sorted(missing)}')
-    return True
+    return not missing
 
 
 def check_template(template) -> list:

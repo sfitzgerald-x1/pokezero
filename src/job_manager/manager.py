@@ -668,9 +668,11 @@ class Manager:
         try:
             self.client.delete_job(pool, uid)
         except ApiError as error:
+            self.jobs[pool] = UNKNOWN   # the outcome is unknown until the next GET
             self.log('DELETE_FAILED', run=run['run_id'], pool=pool, status=error.status, reason=error.reason)
             return
         except TRANSPORT_ERRORS as error:
+            self.jobs[pool] = UNKNOWN
             self.log('DELETE_UNCONFIRMED', run=run['run_id'], pool=pool, error=type(error).__name__)
             return
         self.log('DELETE', run=run['run_id'], pool=pool, uid=uid, generation=generation_of(job))
