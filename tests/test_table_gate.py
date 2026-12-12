@@ -29,8 +29,8 @@ from _showdown_root import requires_showdown
 from gpu_engine.table_gate_world import World, _emit
 
 FIXTURE = Path(__file__).parent / 'fixtures' / 'table_gate' / 'states.npz'
-# sha256 of bundle A's encoder outputs on the fixture (table_gate.digest), recorded when the fixture was written.
-PINNED_OBSERVATION_SHA256 = None
+# sha256 of bundle A's encoder outputs on the fixture (table_gate.digest) on CPU, recorded once from the committed fixture.
+PINNED_OBSERVATION_SHA256 = 'fb3934a832439b7f4c046614e219d13695c866710622f6ac6a929f6d8dfac6fc'
 
 
 @requires_showdown('the fixture is bound to the pinned generator\'s teams and tables')
@@ -133,6 +133,8 @@ class TableGateTests(World, unittest.TestCase):
         from gpu_engine import engine_device_observation as encoder
         again = self.gate.Bundle(encoder.compile_tables(self.metadata, catalog=self.catalog), self.calc_tables())
         report = self.gate_against_a('self', again, full=True)
+        self.assertEqual(set(report.channels), {'categorical_ids', 'numeric_features', 'structure', 'calc_features',
+                                                'policy_logits', 'value', 'value_logits'})
         n = report.states
         expected = dict(categorical_ids=n * 29 * 41 * 4, numeric_features=n * 29 * 132 * 4, policy_logits=n * 9 * 4, value=n * 4,
                         value_logits=n * self.config().value_bins * 4)
@@ -181,6 +183,7 @@ class TableGateTests(World, unittest.TestCase):
         self.assertGreaterEqual(d, 0)
         calc['k.def_max_hp'][s, d] += 37
         report = self.gate_against_a('calc_class_entry', self.bundle_a._replace(calc=calc), full=True)
+        self.assertIn('calc_features', report.channels)
         self.assertGreater(report.channels['calc_features']['differing_bytes'], 0)
         for channel in ('categorical_ids', 'numeric_features', 'structure'):
             self.assertEqual(report.channels[channel]['differing_bytes'], 0, channel)
@@ -193,6 +196,7 @@ class TableGateTests(World, unittest.TestCase):
         rows[own] = rows[other]
         bundle = self.full_bundle_a()._replace(observation=observation._replace(species=self.j.asarray(rows)))
         report = self.gate_against_a('category_row', bundle, full=True)
+        self.assertTrue({'policy_logits', 'value'} <= set(report.channels), sorted(report.channels))
         self.assertGreater(report.channels['categorical_ids']['differing_bytes'], 0)
         self.assertGreater(report.channels['policy_logits']['differing_bytes'], 0)
         self.assertGreater(report.channels['value']['differing_bytes'], 0)

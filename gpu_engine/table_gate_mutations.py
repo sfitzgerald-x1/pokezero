@@ -1,8 +1,10 @@
 """Mutation table of the table identity gate: each property the gate claims, a deliberate break of it, and the test
 that must then fail. ``python -m gpu_engine.table_gate_mutations [--out REPORT.json] [IDS...]`` applies each break to a
 temporary copy of the source tree (one subprocess per break) and runs its tests there; ``m0-control`` runs them unbroken.
-A row passes when exactly its expected tests fail (``expect``) and the others pass. Needs what the tests need (the
-pinned Showdown checkout and node).
+A break is detected only when each of its expected tests (``expect``) was collected, ran and failed by assertion, and
+its other tests passed; an import, collection or setup error makes the row broken, and an expected test that raises
+instead of failing makes it errored. Outcomes are read from the test results, not the exit code. Needs what the tests
+need (the pinned Showdown checkout and node).
 """
 from __future__ import annotations
 
@@ -66,19 +68,77 @@ def site_line(m, root=ROOT):
     return text[:text.index(m['old'])].count('\n') + 1
 
 
-def _status(output, test):
-    cls, name = test.rsplit('.', 1)
-    for verdict in ('ok', 'FAIL', 'ERROR', 'skipped'):
-        if f'{name} ({test}) ... {verdict}' in output or f'{name} ({cls}) ... {verdict}' in output:
-            return verdict
-    for verdict in ('FAIL', 'ERROR'):
-        if f'{verdict}: {name} (' in output:
-            return verdict
-    return 'ERROR' if 'setUpClass' in output else 'unknown'
+def drive(names):
+    """Run the named tests in this process and classify each by its result, not the exit code: passed, failed (an
+    assertion failed), errored (the test raised another exception), skipped, or not_run (not collected, or its class
+    setup failed). Printed as one JSON line."""
+    import unittest
+    loader = unittest.TestLoader()
+    suite, collection = unittest.TestSuite(), {}
+    for name in names:
+        try:
+            suite.addTests(loader.loadTestsFromName(name))
+        except Exception as error:  # noqa: BLE001 - a collection error is a result
+            collection[name] = repr(error)[-600:]
+
+    def flat(s):
+        for t in s:
+            yield from (flat(t) if isinstance(t, unittest.TestSuite) else (t,))
+    collected = {t.id(): t for t in flat(suite) if type(t).__name__ not in ('_FailedTest', 'ModuleImportFailure')}
+
+    class Result(unittest.TestResult):
+        def __init__(self):
+            super().__init__()
+            self.passed = []
+
+        def addSuccess(self, test):
+            super().addSuccess(test)
+            self.passed.append(test.id())
+    result = Result()
+    suite.run(result)
+    failed = {t.id() for t, _ in result.failures}
+    errored = {t.id() for t, _ in result.errors}
+    skipped = {t.id() for t, _ in result.skipped}
+    outcome = {}
+    for name in names:
+        tid = next((i for i in collected if i == name or i.endswith('.' + name.split('.', 1)[-1])), None)
+        if name in collection or tid is None:
+            outcome[name] = 'not_run'
+        elif tid in failed:
+            outcome[name] = 'failed'
+        elif tid in errored:
+            outcome[name] = 'errored'
+        elif tid in skipped:
+            outcome[name] = 'skipped'
+        elif tid in result.passed:
+            outcome[name] = 'passed'
+        else:
+            outcome[name] = 'not_run'   # e.g. its class setup raised
+    details = [[t.id(), tb[-800:]] for t, tb in result.failures + result.errors]
+    print(json.dumps(dict(outcome=outcome, collection=collection, details=details)), flush=True)
+
+
+def verdict(m, outcome):
+    """detected: every expected test failed by assertion and every other named test passed; clean: the control's tests
+    all passed; broken: a named test was not run (collection or setup error); errored: an expected test raised rather
+    than failed; survived: an expected test passed; otherwise mixed."""
+    if any(v == 'not_run' for v in outcome.values()):
+        return 'broken'
+    if not m['expect']:
+        return 'clean' if all(v == 'passed' for v in outcome.values()) else 'mixed'
+    expected = [outcome[t] for t in m['expect']]
+    others = [v for t, v in outcome.items() if t not in m['expect']]
+    if all(v == 'failed' for v in expected) and all(v == 'passed' for v in others):
+        return 'detected'
+    if any(v == 'errored' for v in expected):
+        return 'errored'
+    if any(v == 'passed' for v in expected):
+        return 'survived'
+    return 'mixed'
 
 
 def run(m, *, timeout=1800):
-    """Apply one break to a temporary copy of the source tree and run its tests there; the row's outcome."""
+    """Apply one break to a temporary copy of the source tree and run its tests there (one subprocess); the row."""
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder) / 'source'
         shutil.copytree(ROOT, work, ignore=shutil.ignore_patterns('.git', '__pycache__'))
@@ -89,15 +149,17 @@ def run(m, *, timeout=1800):
             path.write_text(path.read_text().replace(m['old'], m['new']))
         env = dict(os.environ, PYTHONPATH=os.pathsep.join(str(work / p) for p in ('src', '.', 'tests', 'scripts')))
         started = time.monotonic()
-        p = subprocess.run([sys.executable, '-m', 'unittest', '-v', *m['tests']], cwd=work, env=env, capture_output=True,
-                           text=True, timeout=timeout)
-        output = p.stdout + p.stderr
-    status = {t: _status(output, t) for t in m['tests']}
-    failed = {t for t, s in status.items() if s in ('FAIL', 'ERROR')}
+        p = subprocess.run([sys.executable, '-m', 'gpu_engine.table_gate_mutations', '--driver', *m['tests']], cwd=work,
+                           env=env, capture_output=True, text=True, timeout=timeout)
+    try:
+        driven = json.loads(p.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        driven = dict(outcome={t: 'not_run' for t in m['tests']}, collection={'driver': (p.stdout + p.stderr)[-1500:]},
+                      details=[])
     return dict(id=m['id'], property=m['property'], change=m['change'], file=m.get('file'), line=line,
-                expect=list(m['expect']), status=status, caught=failed == set(m['expect']),
-                seconds=round(time.monotonic() - started, 1), gate_lines=[l for l in output.splitlines() if l.startswith('TABLE_GATE ')],
-                tail=output[-3000:])
+                expect=list(m['expect']), outcome=driven['outcome'], verdict=verdict(m, driven['outcome']),
+                seconds=round(time.monotonic() - started, 1), collection=driven['collection'], details=driven['details'],
+                gate_lines=[l for l in p.stderr.splitlines() if l.startswith('TABLE_GATE ')])
 
 
 def main(argv=None):
@@ -105,16 +167,20 @@ def main(argv=None):
     parser.add_argument('ids', nargs='*')
     parser.add_argument('--out')
     parser.add_argument('--timeout', type=int, default=1800)
+    parser.add_argument('--driver', action='store_true', help='internal: run the named tests here and classify them')
     args = parser.parse_args(argv)
+    if args.driver:
+        drive(args.ids)
+        return 0
     rows = []
     for m in MUTATIONS:
         if args.ids and m['id'] not in args.ids:
             continue
         rows.append(run(m, timeout=args.timeout))
-        print(json.dumps({k: v for k, v in rows[-1].items() if k not in ('tail', 'gate_lines')}, sort_keys=True), flush=True)
+        print(json.dumps({k: v for k, v in rows[-1].items() if k not in ('details', 'gate_lines')}, sort_keys=True), flush=True)
         if args.out:
             Path(args.out).write_text(json.dumps(rows, indent=1, sort_keys=True) + '\n')
-    return 0 if all(r['caught'] for r in rows) else 1
+    return 0 if all(r['verdict'] in ('detected', 'clean') for r in rows) else 1
 
 
 if __name__ == '__main__':
