@@ -570,9 +570,11 @@ class DeepLineAuditFractionalTests(unittest.TestCase):
 
     def test_side_tokens(self):
         from pokezero.deep_line_audit import DeepLineAuditReport, _audit_side_tokens
-        from pokezero.showdown import SELF_POKEMON_TOKEN_OFFSET
-        token = self.present(SELF_POKEMON_TOKEN_OFFSET)
-        audit = lambda observation, v: _audit_side_tokens(observation, {'pokemon': ()}, SELF_POKEMON_TOKEN_OFFSET, None,
+        from pokezero.showdown import OPPONENT_POKEMON_TOKEN_OFFSET
+        # The opponent side (the replay seat sees no own request, so its own tokens are absent).
+        token = self.present(OPPONENT_POKEMON_TOKEN_OFFSET)
+        audit = lambda observation, v: _audit_side_tokens(observation, {'pokemon': ()}, OPPONENT_POKEMON_TOKEN_OFFSET,
+                                                          None,
                                                           'p1', 1, v, DeepLineAuditReport(), live_type_source=None,
                                                           dex=self.dex)
         for v in (self.plain, self.ext):
