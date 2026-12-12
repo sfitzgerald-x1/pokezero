@@ -33,6 +33,8 @@ APRIL_COMMIT = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
 APRIL_SOURCE_HASH = 'f5a5265143d423af'
 APRIL_ROWS_SHA256 = '01f51bc38812474a95169b3614605272f06426f1a93edc4e04bc0f3f078ec035'   # tests/test_search_tables_worlds.py
 APRIL_K1_PRIOR_SHA256 = '5301b80edf7966dbcd1d129d49ace9cda8356c393fb406b8deaf2653bd6c21fc'
+# sha256 of today's row census (v5_contract.source_variant_census), canonical JSON, recorded from main's tree.
+APRIL_CENSUS_SHA256 = '85c20e4f39bbdb7e3e4299f94bffee29d5383b60d9db87b6318ea479eecfa1ce'
 # The December head (24c80eef), from the earlier census of the real generator: build digests and per-species set counts.
 DECEMBER_COMMIT = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 DECEMBER_EXECUTED = '79911428138a81444414ec2f235cfcfddad5f9610c639fbe3c1ffcb368b4a7cd'
@@ -430,7 +432,10 @@ class DefaultVersionTests(unittest.TestCase):
         census, today = canonical(built.census()), canonical(source_variant_census(source))
         self.assertEqual(census, today)
         self.assertEqual(built.census()['source_rows_sha256'], APRIL_ROWS_SHA256)
-        self.assertEqual({k: built.census()[k] for k in PINNED_SOURCE_CENSUS}, dict(PINNED_SOURCE_CENSUS))
+        expected = dict(PINNED_SOURCE_CENSUS)
+        self.assertEqual(len(built.census()['species_over_capacity']), expected.pop('species_over64'))
+        self.assertEqual({k: built.census()[k] for k in expected}, expected)
+        self.assertEqual(hashlib.sha256(census).hexdigest(), APRIL_CENSUS_SHA256)
         self.assertEqual(V.prior_bytes(built.prior), V.prior_bytes(prior))
         self.assertEqual(hashlib.sha256(V.prior_bytes(built.prior)).hexdigest(), APRIL_K1_PRIOR_SHA256)
         self.assertEqual(LAW.prior_sha256(built.prior), APRIL_K1_PRIOR_SHA256)
