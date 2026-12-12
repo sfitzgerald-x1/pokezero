@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import unittest
 
-from gpu_engine.public_annotations import TURN_500_WARNING, classify
+from gpu_engine.public_annotations import TURN_500_WARNING, TURN_LIMIT_MESSAGE, TURN_LIMIT_WARNINGS, classify
 
 
 class Turn500LexicalTests(unittest.TestCase):
@@ -25,10 +25,22 @@ class Turn500LexicalTests(unittest.TestCase):
         self.assertIn('const turnsLeft = 1000 - this.turn;',body)
         self.assertIn('const turnsLeftText = (turnsLeft === 1 ? `1 turn` : `${turnsLeft} turns`);',body)
         self.assertIn("this.add('bigerror', `You will auto-tie if the battle doesn't end in ${turnsLeftText} (on turn 1000).`);",body)
+        self.assertIn("this.add('message', `It is turn 1000. You have hit the turn limit!`);",source)
+        self.assertIn('(this.turn >= 900 && this.turn % 10 === 0)',body)
+        self.assertIn('this.turn >= 990',body)
         self.assertEqual(classify(TURN_500_WARNING),'text')
+        # Every warning the schedule above can print (turns left 500..100, 90..10, 9..1), and the turn-1000 message.
+        lefts=[*range(500,99,-100),*range(90,9,-10),*range(9,0,-1)]
+        self.assertEqual(len(TURN_LIMIT_WARNINGS),len(lefts))
+        for left in lefts:
+            line=TURN_500_WARNING.replace('500 turns',f'{left} turns' if left!=1 else '1 turn')
+            with self.subTest(line=line):self.assertIn(line,TURN_LIMIT_WARNINGS);self.assertEqual(classify(line),'text')
+        self.assertEqual(classify(TURN_LIMIT_MESSAGE),'text')
         for line in ('|bigerror|', '|bigerror|arbitrary fatal error',
             "|bigerror|Warning: One player isn't adhering to a 510 EV limit, and the other player is.",
-            TURN_500_WARNING.replace('500 turns','100 turns'),
+            TURN_500_WARNING.replace('500 turns','600 turns'),TURN_500_WARNING.replace('500 turns','15 turns'),
+            TURN_500_WARNING.replace('500 turns','1 turns'),TURN_500_WARNING.replace('500 turns','10 turn'),
+            TURN_LIMIT_MESSAGE.replace('1000','999'),TURN_LIMIT_MESSAGE+'|extra',TURN_LIMIT_MESSAGE.replace('message','-message|x'),
             TURN_500_WARNING.replace('1000','999'),TURN_500_WARNING+'|extra',
             TURN_500_WARNING+'|[from] ability: Pressure',TURN_500_WARNING+' ',
             TURN_500_WARNING+'\n',TURN_500_WARNING+'\r',' '+TURN_500_WARNING,
@@ -75,12 +87,29 @@ class Turn500ConsumerTests(unittest.TestCase):
         self.assertEqual(adapter.host.next_sequence,after.next_sequence+len(
             public_wire.project_line(after,'|turn|500',**f.e.wire_kwargs(f.catalog))[1].events))
         before,old_host=adapter.state,adapter.host
-        for bad in ('|bigerror|arbitrary fatal error',TURN_500_WARNING.replace('500 turns','100 turns')):
+        for bad in ('|bigerror|arbitrary fatal error',TURN_500_WARNING.replace('500 turns','600 turns')):
             with self.subTest(line=bad),self.assertRaisesRegex(ValueError,'wire refused kind=bigerror'):
                 adapter.feed(('|',bad))
             self.assertIs(adapter.state,before)
             self.assertEqual(adapter.host,old_host)
         self.assertTrue(all(np.isfinite(np.asarray(x)).all()for x in f.jax.tree.leaves(adapter.state)))
+
+    def test_later_warnings_and_turn_limit_message_are_text_like_the_turn500_warning(self):
+        from gpu_engine import public_inputs, public_wire
+        f=self.f
+        lines=(*f.public.prefix,*(f'|turn|{turn}'for turn in range(1,600)))
+        host,_=public_wire.project_lines(public_wire.WireState(),lines,**f.e.wire_kwargs(f.catalog))
+        _,reference=public_wire.project_line(host,TURN_500_WARNING,**f.e.wire_kwargs(f.catalog))
+        kinds=[event.kind for event in reference.events]
+        for line in (TURN_500_WARNING.replace('500 turns','400 turns'),TURN_500_WARNING.replace('500 turns','1 turn'),
+                     TURN_LIMIT_MESSAGE):
+            with self.subTest(line=line):
+                after,packet=public_wire.project_line(host,line,**f.e.wire_kwargs(f.catalog))
+                self.assertEqual([event.kind for event in packet.events],kinds)
+                self.assertEqual((after.encounters,after.live,after.active,after.turn,after.phase),
+                                 (host.encounters,host.live,host.active,host.turn,host.phase))
+                self.assertEqual(after.next_sequence,host.next_sequence+len(kinds))
+        f.compare_source([*lines,TURN_500_WARNING.replace('500 turns','400 turns'),'|turn|600',TURN_LIMIT_MESSAGE])
 
 
 if __name__=='__main__':unittest.main()
