@@ -727,6 +727,18 @@ class LiveProtocolActor:
         self._policy.confirm_choice(choice)
         self._unconfirmed_choice = None
 
+    def abandon_choice(self):
+        """The transport did not send the bound decision (a newer request superseded it, or the deadline policy sent
+        the request's default instead): no acknowledgement will come for it. A policy that holds per-choice state until
+        its acknowledgement (`abandon_choice` on the policy) releases it; nothing else changes."""
+        self._active()
+        if self._unconfirmed_choice is None:
+            return
+        self._unconfirmed_choice = None
+        abandon = getattr(self._policy, 'abandon_choice', None)
+        if abandon is not None:
+            abandon()
+
     def tentative_switch(self, snapshot):
         self._current(snapshot)
         if not self.allow_maybe_trapped_switches or not self.choice(snapshot).startswith('switch '):

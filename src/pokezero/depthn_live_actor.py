@@ -620,6 +620,12 @@ def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha
                 if row is not None:
                     emit(row if pending['timer'].enabled else encoded(row))
 
+            def abandon_choice(self):
+                # The transport did not send this choice (superseded, or replaced by its default). Its row is emitted
+                # as it is without maybe-trapped switches (at selection, whatever was sent), and the next selection may
+                # proceed.
+                self.confirm_choice(None)
+
             def close(self):
                 try:fallback.close()
                 finally:
