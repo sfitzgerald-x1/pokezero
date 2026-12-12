@@ -28,7 +28,7 @@ SERVING_MODULES = ('gpu_engine.v5_model', 'gpu_engine.champion_evaluator', 'gpu_
 PRECISIONS = ('float32', 'bfloat16')
 EXPORT_KEYS = ('schema', 'purpose', 'generation_sha256', 'signature_sha256', 'fit', 'base_checkpoint_sha256',
                'arm', 'mode', 'opponent_type', 'selected', 'calculator', 'serving', 'reply', 'checkpoint_sha256',
-               'archive_sha256', 'category_vocabulary_sha256', 'label_vocabulary_sha256')
+               'archive_sha256', 'category_vocabulary_sha256', 'category_vocab_size', 'label_vocabulary_sha256')
 require = model_io.require
 
 
@@ -44,7 +44,10 @@ def declaration(*, precision, calculator_executable_sha256, qualified_serving_sh
     """The installed serving implementation, as an export or loader must name it.
 
     Calculator-on serving also names the qualified executable and the serving
-    identity its qualification covers; both come from the pinned qualification.
+    program digest recorded by the pinned qualification. That qualification
+    attests numerical feature equivalence for that executable and serving
+    program in its measured contexts only; it is not a general server
+    certification, and nothing here claims more.
     """
     import jax
     import jaxlib
@@ -92,10 +95,11 @@ def check_calculator(calculator, serving, purpose):
 
 
 def load_served(directory, *, export_sha256, purpose, opponent_type, base_checkpoint_sha256, dataset_sha256,
-                store_sha256, manifest_sha256, calculator, serving):
+                store_sha256, manifest_sha256, category_vocabulary_sha256, qualification_sha256, calculator, serving):
     """Load one pinned export through the ordinary V2 archive loader. Every pin is required."""
     from . import champion_evaluator as ev
-    for pin in (export_sha256, base_checkpoint_sha256, dataset_sha256, store_sha256, manifest_sha256):
+    for pin in (export_sha256, base_checkpoint_sha256, dataset_sha256, store_sha256, manifest_sha256,
+                category_vocabulary_sha256):
         c.digest(pin)
     require(purpose in PURPOSES, 'explicit serving purpose required')
     require(opponent_type in model_io.TYPES, 'explicit served opponent type required')
@@ -108,7 +112,14 @@ def load_served(directory, *, export_sha256, purpose, opponent_type, base_checkp
     fit = receipt['fit']
     require(fit['dataset_sha256'] == dataset_sha256 and fit['store_sha256'] == store_sha256
             and fit['manifest_sha256'] == manifest_sha256, 'export dataset or store identity differs')
+    require(receipt['category_vocabulary_sha256'] == category_vocabulary_sha256,
+            'export category namespace differs from the store pin')
     require(receipt['calculator'] == calculator, 'export calculator declaration differs')
+    if calculator['declaration'] is None:
+        require(qualification_sha256 is None, 'calculator-off export cannot name a qualification')
+    else:
+        require(c.digest(qualification_sha256) == calculator['qualification_sha256'],
+                'calculator qualification differs from the external pin')
     require(receipt['serving'] == serving, 'export serving implementation differs')
     check_calculator(calculator, serving, purpose)
     installed = declaration(precision=serving['precision'],
@@ -123,6 +134,9 @@ def load_served(directory, *, export_sha256, purpose, opponent_type, base_checkp
     require(meta.get('extra') == receipt['reply'], 'archive reply declaration differs from export')
     require(meta.get('v5_calc') == calculator['declaration'], 'archive calculator differs from export')
     require(evaluator.archive_sha256 == receipt['archive_sha256'], 'archive identity differs')
+    require(evaluator.config.category_vocabulary_sha256 == category_vocabulary_sha256
+            and evaluator.config.category_vocab_size == receipt['category_vocab_size'],
+            'archive category namespace differs from the store')
     return ServedReply(evaluator, receipt)
 
 
