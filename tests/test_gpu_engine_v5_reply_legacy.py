@@ -31,7 +31,7 @@ def unit_base(seed=0):
         token_type_vocab_size=16, categorical_feature_count=41, numeric_feature_count=132, token_count=23,
         embedding_dim=16, transformer_layers=1, attention_heads=4, feedforward_dim=32, dropout=0.,
         observation_schema_version='pokezero.observation.v4', value_activation='tanh', transition_token_budget=0,
-        category_vocab=tuple('unit%04d' % i for i in range(23)), category_oov_buckets=16)
+        category_vocab=tuple('unit%04d' % i for i in range(47)), category_oov_buckets=16)
     torch.manual_seed(seed)
     return neural.EntityTokenTransformerPolicy(config).eval()
 
@@ -370,10 +370,13 @@ class ControlTest(LegacyBase):
                             decision=int(a['decision']), rating=float(a['rating'])))
         return out, {}
 
-    def session(self, sha=None, mode='unknown'):
-        raw = scoring.coverage_declaration(name=scoring.HUMAN_CONTROL, model_sha256=sha or self.control_sha, mode=mode,
-                                           kind='matched-control')
-        return self.open([(raw, hashlib.sha256(raw).hexdigest())], purpose='registered')
+    def session(self, sha=None, mode='unknown', names=(scoring.HUMAN_CONTROL,)):
+        decl = []
+        for name in names:
+            raw = scoring.coverage_declaration(name=name, model_sha256=sha or self.control_sha, mode=mode,
+                                               kind='matched-control')
+            decl.append((raw, hashlib.sha256(raw).hexdigest()))
+        return self.open(decl, purpose='registered')
 
     def produce(self, session, **kw):
         import torch
@@ -427,6 +430,58 @@ class ControlTest(LegacyBase):
             self.produce(self.session(), mode='unrated')
         with self.assertRaises(ValueError):
             self.produce(self.session(mode='foulplay'), mode='foulplay')
+
+    def test_fresh_order_is_shuffle_bench_over_rows_sorted_by_row_id_and_feeds_the_sensitivity_line(self):
+        names = (scoring.HUMAN_CONTROL, legacy.CONTROL_FRESH_ORDER)
+        session = self.session(names=names)
+        bounds = {}
+        for name, order in zip(names, ('population', 'fresh')):
+            raw = self.produce(session, participant=name, order=order)
+            bounds[name] = scoring.bind(session, raw, expected_sha256=hashlib.sha256(raw).hexdigest())
+            header = json.loads(np.load(__import__('io').BytesIO(raw))['header'].tobytes())
+            self.assertEqual(header['export']['order'], order)
+            if order == 'fresh':
+                fresh_record = header['export']['order_record']
+        with self.assertRaises(ValueError):          # the population participant cannot be produced in fresh order
+            self.produce(session, participant=scoring.HUMAN_CONTROL, order='fresh')
+        with self.assertRaises(ValueError):
+            self.produce(session, participant=legacy.CONTROL_FRESH_ORDER, order='population')
+        # independent: shuffle_bench over the redacted validation rows of columns(), restored to unshuffled, sorted by id
+        r = session.rows()
+        human = np.flatnonzero(r['origin'] == 'human')
+        index = {x.tobytes(): j for j, x in enumerate(self.arrays['row_id'])}
+        ids = sorted(r['row_id'][i].tobytes() for i in human)
+        sel = [index[k] for k in ids]
+        restored = {}
+        for k in ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask'):
+            x = self.arrays[k][sel].copy()
+            perm = self.arrays['bench_perm'][sel]; inv = np.argsort(perm, 1); rows = np.arange(len(sel))[:, None]
+            for base in (hr.BENCH, hr.SWITCHES):
+                x[:, base:base + 5] = self.arrays[k][sel][rows, base + inv]
+            if k == 'categorical_ids':
+                x[:, hr.SWITCHES:hr.SWITCHES + 5, hr.SLOT_ID_COL] = self.arrays[k][sel][:, hr.SWITCHES:hr.SWITCHES + 5,
+                                                                                           hr.SLOT_ID_COL]
+            restored[k] = x
+        legal = np.stack([legacy.unpermute_legal(self.arrays['legal'][j], self.arrays['bench_perm'][j]) for j in sel])
+        label = np.asarray([legacy.unpermute_label(self.arrays['label'][j], self.arrays['bench_perm'][j])
+                            if self.arrays['label'][j] >= 0 else -1 for j in sel])
+        arrays = dict(restored, legal=legal, label=label)
+        fresh_perm = hr.shuffle_bench(arrays, 0)
+        self.assertEqual(fresh_record['sorted_row_ids_sha256'], hashlib.sha256(b''.join(ids)).hexdigest())
+        self.assertEqual(fresh_record['bench_perm_sha256'],
+                         hashlib.sha256(np.ascontiguousarray(fresh_perm.astype(np.int64)).tobytes()).hexdigest())
+        model = forward(self.base_model, self.state, arrays)
+        expected = model.copy()
+        for row in range(len(ids)):
+            expected[row, 4 + fresh_perm[row]] = model[row, 4:]
+        at = {r['row_id'][i].tobytes(): i for i in human}
+        got = bounds[legacy.CONTROL_FRESH_ORDER].logits()[[at[k] for k in ids]]
+        np.testing.assert_allclose(got, expected, rtol=0, atol=1e-5)
+        line = legacy.bench_order_sensitivity(session, bounds, replicates=50)
+        self.assertTrue(line['descriptive'] and line['selects_nothing'])
+        self.assertIn('mean', line['primary'])
+        with self.assertRaises(ValueError):          # needs both orders of one checkpoint
+            legacy.bench_order_sensitivity(session, {scoring.HUMAN_CONTROL: bounds[scoring.HUMAN_CONTROL]})
 
     def test_wrong_source_bytes_are_refused(self):
         sources = dict(self.sources)

@@ -37,7 +37,13 @@ from . import v5_reply_contract as c, v5_reply_scoring as sc
 KEYMAP_SCHEMA = 'pokezero.reply.legacy-keymap.v1'
 CACHE_COLUMNS = ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask', 'legal', 'label', 'partial',
                  'replay', 'seat', 'turn', 'kind', 'split')
-SPLIT_CODE = {'validation': 1}         # the incumbent cache's split codes: 0 train, 1 validation (hash split), 2 test
+# The incumbent cache's split codes: 0 train, 1 validation (hash split; 55,182 v11 rows, checked on the real cache),
+# 2 strict test. The incumbent's hold-out is scored by its original procedure: these same load_views(shuffle_seed=0)
+# cache rows with their slice of the cache permutation (rule of 11:05 UTC). Scoring sessions are validation-only
+# until the hold-out release, so the 'holdout' code is unreachable here and must be rechecked at that release.
+SPLIT_CODE = {'validation': 1, 'holdout': 2}
+CONTROL_ORDERS = ('population', 'fresh')
+CONTROL_FRESH_ORDER = 'matched-control-fresh-order'   # the validation-only bench-order sensitivity participant
 MOVES, SLOTS = 4, 5
 CAUSES = ('absent_from_legacy_cache', 'legacy_key_ambiguous', 'legacy_split_differs', 'legacy_label_differs',
           'legacy_legal_differs')
@@ -410,14 +416,28 @@ def _human_block(snapshot, declared):
     return order, (np.concatenate(ids) if ids else np.zeros((0, 32), np.uint8)), (np.concatenate(roles) if roles else np.zeros(0, np.int64))
 
 
-def _finalize(value, position):
-    """``v5_reply_control.columns`` for one row at its block position: float32, own-credit redaction, the
-    seed-0 bench permutation of that position (``human_reply_train.shuffle_bench`` draws row by row)."""
+def _redacted(value):
+    """Row-local part of ``v5_reply_control.columns``: float32 and own-credit redaction (no bench order yet)."""
     from . import human_reply_train as hr, v5_reply_control as vc, v5_reply_views as frozen
-    a = {k: np.array(value[k])[None] for k in ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask',
-                                               'legal')}
-    a['numeric_features'] = a['numeric_features'].astype(np.float32)
+    a = {k: np.array(value[k]) for k in ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask', 'legal')}
+    a['numeric_features'] = a['numeric_features'].astype(np.float32)[None]
     hr.redact_own_credit(a['numeric_features'])
+    a['numeric_features'] = a['numeric_features'][0]
+    label = int(value['label'])
+    partial = (int(value['censor']) in [frozen.CENSORS.index(k) for k in vc.PARTIAL]
+               and bool(np.asarray(value['legal'])[:MOVES].any()) and label < 0)
+    require(partial == bool(value['partial']), 'partial target differs from the three registered classes')
+    a.update(label=label, partial=partial)
+    return a
+
+
+def _finalize(value, position):
+    """``v5_reply_control.columns`` for one row at its control-block position: the redacted row with the seed-0
+    bench permutation of that position (``human_reply_train.shuffle_bench`` draws row by row)."""
+    from . import human_reply_train as hr
+    r = _redacted(value)
+    a = {k: np.asarray(r[k])[None].copy() for k in ('categorical_ids', 'numeric_features', 'token_type_ids',
+                                                     'attention_mask', 'legal')}
     perm = permutation(position)
     rows = np.arange(1)[:, None]
     ids = a['categorical_ids'][:, hr.SWITCHES:hr.SWITCHES + hr.SLOTS, hr.SLOT_ID_COL].copy()
@@ -426,20 +446,40 @@ def _finalize(value, position):
             a[key][:, base:base + hr.SLOTS] = a[key][rows, base + perm[None]]
     a['categorical_ids'][:, hr.SWITCHES:hr.SWITCHES + hr.SLOTS, hr.SLOT_ID_COL] = ids
     a['legal'][:, MOVES:] = a['legal'][rows, MOVES + perm[None]]
-    label = int(value['label'])
+    label = r['label']
     if label >= MOVES:
         label = MOVES + int(np.argsort(perm)[label - MOVES])
-    partial = (int(value['censor']) in [frozen.CENSORS.index(k) for k in vc.PARTIAL]
-               and bool(np.asarray(value['legal'])[:MOVES].any()) and label < 0)
-    require(partial == bool(value['partial']), 'partial target differs from the three registered classes')
     out = {k: v[0] for k, v in a.items()}
-    out.update(label=label, partial=partial, perm=perm)
+    out.update(label=label, partial=r['partial'], perm=perm)
     return out
+
+
+def sorted_bench_order(rows_by_id):
+    """``human_reply_train.shuffle_bench(arrays, 0)`` over redacted rows sorted by row id (bytes ascending).
+
+    The registered hold-out rule for the control (11:05 UTC) and the validation-only fresh-order sensitivity.
+    Returns the finalized rows keyed by row id and the digests of the sorted id list and the permutation."""
+    from . import human_reply_train as hr
+    ids = sorted(rows_by_id)
+    if not ids:
+        return {}, dict(sorted_row_ids_sha256=hashlib.sha256(b'').hexdigest(), bench_perm_sha256=None)
+    rows = [rows_by_id[k] for k in ids]
+    arrays = {k: np.stack([np.asarray(r[k]) for r in rows]) for k in ('categorical_ids', 'numeric_features',
+                                                                       'token_type_ids', 'attention_mask', 'legal')}
+    arrays['label'] = np.asarray([r['label'] for r in rows], np.int64)
+    perm = np.asarray(hr.shuffle_bench(arrays, 0), np.int64)
+    out = {}
+    for j, k in enumerate(ids):
+        out[k] = {name: arrays[name][j] for name in ('categorical_ids', 'numeric_features', 'token_type_ids',
+                                                      'attention_mask', 'legal')}
+        out[k].update(label=int(arrays['label'][j]), partial=rows[j]['partial'], perm=perm[j])
+    return out, dict(sorted_row_ids_sha256=hashlib.sha256(b''.join(ids)).hexdigest(),
+                     bench_perm_sha256=hashlib.sha256(np.ascontiguousarray(perm).tobytes()).hexdigest())
 
 
 @sc.entrance
 def produce_control(session, *, participant, control_pt, expected_binding, base_checkpoint, sources, tables, model, mode,
-                    torch, batch_size=512):
+                    torch, order='population', batch_size=512):
     """Matched-control predictions on the inputs it was selected on, joined to the session by verified row identity.
 
     ``control_pt`` is the control's ``(raw bytes, sha256)``; its digest is the participant's model digest.
@@ -448,12 +488,18 @@ def produce_control(session, *, participant, control_pt, expected_binding, base_
     scored validation game is re-encoded through ``v5_reply_control.reconstruct`` (sources: ``{ordinal: exact
     declared bytes}``; ``tables`` and ``model`` as for the control's own population) and finalized at its
     block position, so a validation row carries exactly the bench order the trainer selected on.
+
+    ``order='fresh'`` is the validation-only sensitivity: the same rows under ``shuffle_bench(arrays, 0)``
+    applied to them sorted by row id (the hold-out rule), produced for the ``CONTROL_FRESH_ORDER`` participant.
     """
     from . import v5_reply_control as vc, v5_reply_store as store
     st, cols, take = _session_rows(session)
     raw, sha = control_pt
     require(type(raw) is bytes and hashlib.sha256(raw).hexdigest() == c.digest(sha), 'control checkpoint differs from its pin')
     p = _checked_participant(st, participant, 'matched-control', raw, mode)
+    require(order in CONTROL_ORDERS, 'control bench order required')
+    require((order == 'fresh') == (participant == CONTROL_FRESH_ORDER),
+            'the fresh bench order is produced only for the sensitivity participant, the population order otherwise')
     saved = torch.load(io.BytesIO(raw), map_location='cpu', weights_only=False)
     require(saved.get('schema') == vc.SCHEMA, 'not a matched-control checkpoint')
     require(c.canonical(saved['binding']) == c.canonical(expected_binding),
@@ -494,11 +540,14 @@ def produce_control(session, *, participant, control_pt, expected_binding, base_
                     if keys[k] in want:
                         require(c.row_id(game['game_id'], value['seat'], value['decision'], 0) == keys[k],
                                 'stable row identity differs')
-                        found[keys[k]] = _finalize(value, position + k)
+                        found[keys[k]] = _finalize(value, position + k) if order == 'population' else _redacted(value)
             position += len(rows)
     finally:
         snapshot.close()
     require(set(found) == set(want), 'a covered session row is absent from the control block')
+    order_record = None
+    if order == 'fresh':
+        found, order_record = sorted_bench_order(found)
     rows_in = [found[cols['row_id'][i].tobytes()] for i in covered]
     for i, r in zip(covered, rows_in):
         require(_agree(cols, i, unpermute_legal(r['legal'], r['perm']),
@@ -513,7 +562,30 @@ def produce_control(session, *, participant, control_pt, expected_binding, base_
     logits = unpermute_logits(logits, np.stack([r['perm'] for r in rows_in])) if rows_in else logits
     require(np.isfinite(logits).all(), 'nonfinite control output')
     out_ids = np.ascontiguousarray(cols['row_id'][covered], np.uint8)
+    perms = np.stack([r['perm'] for r in rows_in]).astype(np.int64) if rows_in else np.zeros((0, SLOTS), np.int64)
     export = dict(model='matched-control', checkpoint_sha256=sha, binding_sha256=c.sha(binding),
-                  registered=bool(saved['registered']), rows_sha256=binding['rows_sha256'], band=band,
-                  inputs='control route re-encoded, trainer block bench order undone')
+                  registered=bool(saved['registered']), rows_sha256=binding['rows_sha256'], band=band, order=order,
+                  bench_perm_sha256=hashlib.sha256(np.ascontiguousarray(perms).tobytes()).hexdigest(),
+                  order_record=order_record,
+                  inputs='control route re-encoded; ' + ('trainer block bench order' if order == 'population'
+                                                         else 'seed-0 shuffle over rows sorted by row id') + ' undone')
     return _emit(session, st, p, 'matched-control-population', export, out_ids, logits, batch_size)
+
+
+@sc.entrance
+def bench_order_sensitivity(session, bounds, *, replicates=sc.REGISTERED_REPLICATES, seed=sc.REGISTERED_SEED):
+    """Validation-only descriptive line: the control under a fresh seed-0 shuffle minus under its population
+    permutation, one replay-clustered paired NLL difference on the session's primary rows. Selects nothing."""
+    st = sc._check(session)
+    require(sc.ROLE == 'validation', 'the bench-order sensitivity is validation-only')
+    bounds = sc._bounds(st, session, bounds)
+    require(sc.HUMAN_CONTROL in bounds and CONTROL_FRESH_ORDER in bounds, 'both control orders required')
+    for name in (sc.HUMAN_CONTROL, CONTROL_FRESH_ORDER):
+        require(bounds[name].producer == 'matched-control-population', 'checked control predictions required')
+    require(bounds[sc.HUMAN_CONTROL].manifest['model_sha256'] == bounds[CONTROL_FRESH_ORDER].manifest['model_sha256']
+            and bounds[sc.HUMAN_CONTROL].manifest['mode'] == bounds[CONTROL_FRESH_ORDER].manifest['mode'],
+            'the sensitivity compares one control checkpoint and mode under two bench orders')
+    result = sc._paired(st, bounds, CONTROL_FRESH_ORDER, sc.HUMAN_CONTROL, replicates=replicates, seed=seed)
+    return dict(line='control bench-order sensitivity (fresh seed-0 shuffle minus population permutation)',
+                descriptive=True, selects_nothing=True, role=sc.ROLE, session=session.identity,
+                primary=result['primary'], declared_skips=result['declared_skips'])
