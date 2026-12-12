@@ -95,8 +95,18 @@ def check_calculator(calculator, serving, purpose):
 
 
 def load_served(directory, *, export_sha256, purpose, opponent_type, base_checkpoint_sha256, dataset_sha256,
-                store_sha256, manifest_sha256, category_vocabulary_sha256, qualification_sha256, calculator, serving):
-    """Load one pinned export through the ordinary V2 archive loader. Every pin is required."""
+                store_sha256, manifest_sha256, category_vocabulary_sha256, qualification_sha256, calculator, serving,
+                serving_program):
+    """Load one pinned export. Every pin is required.
+
+    Calculator-off (diagnostic) exports run the in-process served forward.
+    Calculator-on exports run ONLY the qualified serving program: its
+    serialized executable is read once, its digest is recomputed from exactly
+    those bytes and must equal the pinned qualification's ``serving_sha256``,
+    and that byte copy is what is loaded and executed (``serving_program``:
+    the program's directory and its trusted canonical identity). No calculator
+    feature or policy computation is compiled in process on that path.
+    """
     from . import champion_evaluator as ev
     for pin in (export_sha256, base_checkpoint_sha256, dataset_sha256, store_sha256, manifest_sha256,
                 category_vocabulary_sha256):
@@ -117,6 +127,7 @@ def load_served(directory, *, export_sha256, purpose, opponent_type, base_checkp
     require(receipt['calculator'] == calculator, 'export calculator declaration differs')
     if calculator['declaration'] is None:
         require(qualification_sha256 is None, 'calculator-off export cannot name a qualification')
+        require(serving_program is None, 'calculator-off serving runs the in-process forward')
     else:
         require(c.digest(qualification_sha256) == calculator['qualification_sha256'],
                 'calculator qualification differs from the external pin')
@@ -126,6 +137,9 @@ def load_served(directory, *, export_sha256, purpose, opponent_type, base_checkp
                             calculator_executable_sha256=serving['calculator_executable_sha256'],
                             qualified_serving_sha256=serving['qualified_serving_sha256'])
     require(installed == serving, 'installed serving implementation differs from the selected one')
+    program = None
+    if calculator['declaration'] is not None:
+        program = _qualified_program(serving_program, calculator=calculator)    # refuses before any weights load
     evaluator = ev.load_v2(directory/'reply.npz', expected_archive_sha256=receipt['archive_sha256'],
         expected_checkpoint_sha256=receipt['checkpoint_sha256'],
         expected_category_vocabulary_sha256=receipt['category_vocabulary_sha256'],
@@ -137,7 +151,91 @@ def load_served(directory, *, export_sha256, purpose, opponent_type, base_checkp
     require(evaluator.config.category_vocabulary_sha256 == category_vocabulary_sha256
             and evaluator.config.category_vocab_size == receipt['category_vocab_size'],
             'archive category namespace differs from the store')
-    return ServedReply(evaluator, receipt)
+    if program is not None:
+        program = _bind_program(program, evaluator.params)
+    return ServedReply(evaluator, receipt, program)
+
+
+MAX_EXECUTABLE_BYTES = 1024 * 1024 * 1024
+OBSERVATION_KEYS = ('attention_mask', 'categorical_ids', 'history_mask', 'numeric_features', 'token_type_ids')
+
+
+def _qualified_program(serving_program, *, calculator):
+    """Read the qualified serving executable once, recompute its digest, load that byte copy."""
+    import hashlib
+    import tempfile
+    import jax
+    import jaxlib
+    from . import offline_target, v5_reply_data as data
+    c.keys(serving_program, ('directory', 'identity'))
+    identity = c.document(c.canonical(serving_program['identity']))
+    key = hashlib.sha256(c.canonical(identity)).hexdigest()
+    preparation = calculator['preparation']
+    runtime = identity.get('runtime') if type(identity) is dict else None
+    require(type(runtime) is dict and runtime.get('jax') == preparation['jax'] == jax.__version__
+            and runtime.get('jaxlib') == preparation['jaxlib'] == jaxlib.__version__,
+            'serving program runtime differs from the qualified target')
+    artifact = Path(serving_program['directory'])/key
+    manifest_raw = c.read_bytes(artifact/'manifest.json', limit=1024 * 1024)
+    executable_raw = c.read_bytes(artifact/'executable.jax', limit=MAX_EXECUTABLE_BYTES)
+    recomputed = hashlib.sha256(executable_raw).hexdigest()
+    require(recomputed == calculator['qualified_serving_sha256'],
+            'serving program digest differs from the qualified serving program')
+    manifest = c.document(manifest_raw)
+    require(type(manifest) is dict and manifest.get('key') == key and manifest.get('executable_sha256') == recomputed,
+            'serving program manifest differs from its identity or bytes')
+    devices = [d for d in jax.devices() if d.platform == 'gpu']
+    require(len(devices) == 1 and devices[0].device_kind == preparation['device_class'],
+            'qualified accelerator device required for calculator-on serving')
+    # Load exactly the bytes hashed above from a private copy; the adapter
+    # rechecks identity, runtime, attached target and envelope and never compiles.
+    with tempfile.TemporaryDirectory(prefix='reply-serving-') as temporary:
+        copied = Path(temporary)/key; copied.mkdir()
+        data.atomic_bytes(copied/'manifest.json', manifest_raw)
+        data.atomic_bytes(copied/'executable.jax', executable_raw)
+        try:
+            executable = offline_target.read_executable(temporary, expected_identity=identity, device=devices[0],
+                                                        qualification_only=True)
+        except offline_target.OfflineTargetError as error:
+            raise model_io.ReplyError('qualified serving program refused: ' + str(error)) from error
+    return dict(executable=executable, identity=identity, digest=recomputed, device=devices[0])
+
+
+def _bind_program(program, params):
+    """The program's argument signature must equal these weights and served observation layout."""
+    avals = program['identity']['signature'][1]
+    names = sorted(params)
+    require(len(avals) == len(names) + len(OBSERVATION_KEYS), 'serving program signature differs from the export')
+    for name, aval in zip(names, avals[:len(names)]):
+        value = params[name]
+        require(list(aval[0]) == list(value.shape) and aval[1] == str(value.dtype),
+                'serving program parameter signature differs: ' + name)
+    observations = {k: (tuple(a[0]), a[1]) for k, a in zip(OBSERVATION_KEYS, avals[len(names):])}
+    batch = observations['categorical_ids'][0][0]
+    require(observations == {'attention_mask': ((batch, 1, 29), 'bool'), 'categorical_ids': ((batch, 1, 29, 41), 'int32'),
+                             'history_mask': ((batch, 1), 'bool'), 'numeric_features': ((batch, 1, 29, 132), 'float32'),
+                             'token_type_ids': ((batch, 1, 29), 'int32')},
+            'serving program observation layout differs')
+    return dict(program, batch=batch)
+
+
+def in_process_programs(evaluator):
+    """The in-process served computations: production logits, and the same view
+    feeding explicitly returned calculator features (diagnostic instrumentation)."""
+    from . import v5_model
+
+    def production(params, observations):
+        output = evaluator(params, ServedReply.view(observations))
+        return dict(policy_logits=output.policy_logits, valid=output.valid)
+
+    def instrumented(params, observations):
+        observations = ServedReply.view(observations)
+        features = v5_model.calc_features(params, observations, evaluator.config)
+        output = v5_model.forward(params, observations, evaluator.config, compute_dtype=evaluator.precision,
+                                  calc_features=features)
+        return dict(policy_logits=output.policy_logits, valid=output.valid), features
+
+    return dict(production=production, instrumented=instrumented)
 
 
 class ServedReply:
@@ -145,14 +243,17 @@ class ServedReply:
 
     The belief tail reuses numeric columns 34-35 as posterior probabilities, so
     only the 23 prefix tokens' gender cells are zeroed, before the calculator
-    and trunk read them.
+    and trunk read them. A calculator-on reply runs the loaded qualified
+    serving program (which contains this same view) in fixed-size batches,
+    padding a short tail by repeating its first row.
     """
     kind = 'v5-reply'
-    __slots__ = ('_evaluator', '_receipt')
+    __slots__ = ('_evaluator', '_receipt', '_program')
 
-    def __init__(self, evaluator, receipt):
+    def __init__(self, evaluator, receipt, program=None):
         object.__setattr__(self, '_evaluator', evaluator)
         object.__setattr__(self, '_receipt', c.canonical(receipt))
+        object.__setattr__(self, '_program', program)
 
     def __setattr__(self, *_):
         raise AttributeError('served reply is immutable')
@@ -168,7 +269,11 @@ class ServedReply:
     @property
     def receipt(self): return c.document(self._receipt)
     @property
-    def identity(self): return ('v5-reply',) + tuple(self._evaluator.identity)
+    def serving_program_sha256(self): return None if self._program is None else self._program['digest']
+    @property
+    def identity(self):
+        base = ('v5-reply',) + tuple(self._evaluator.identity)
+        return base if self._program is None else base + ('qualified-program', self._program['digest'])
 
     @staticmethod
     def view(inputs):
@@ -176,19 +281,38 @@ class ServedReply:
         return dict(inputs, numeric_features=numeric.at[..., :model_io.PREFIX_TOKENS, 34:36].set(0))
 
     def __call__(self, params, inputs):
+        if self._program is not None:
+            from .v5_model import Output
+            out = self._program['executable'](params, {k: inputs[k] for k in OBSERVATION_KEYS})
+            return Output(out['policy_logits'], None, None, out['valid'])
         return self._evaluator(params, self.view(inputs))
 
     def policy_logits(self, rows):
         """Detached host logits for store rows, refusing any invalid row."""
         import jax.numpy as j
         n = len(rows['label'])
-        inputs = dict(categorical_ids=j.asarray(rows['categorical_ids'][:, None], dtype=j.int32),
-                      numeric_features=j.asarray(rows['numeric_features'][:, None], dtype=j.float32),
-                      token_type_ids=j.asarray(rows['token_type_ids'][:, None], dtype=j.int32),
-                      attention_mask=j.asarray(rows['attention_mask'][:, None], dtype=bool),
-                      history_mask=j.ones((n, 1), dtype=bool))
-        output = self(self.params, inputs)
-        require(bool(np.asarray(output.valid).all()), 'served forward refused a row')
-        logits = np.array(output.policy_logits, dtype=np.float32, copy=True)
+        def observations(index):
+            return dict(categorical_ids=np.ascontiguousarray(rows['categorical_ids'][index][:, None], dtype=np.int32),
+                        numeric_features=np.ascontiguousarray(rows['numeric_features'][index][:, None], dtype=np.float32),
+                        token_type_ids=np.ascontiguousarray(rows['token_type_ids'][index][:, None], dtype=np.int32),
+                        attention_mask=np.ascontiguousarray(rows['attention_mask'][index][:, None], dtype=bool),
+                        history_mask=np.ones((len(index), 1), dtype=bool))
+        if self._program is None:
+            output = self(self.params, {k: j.asarray(v) for k, v in observations(np.arange(n)).items()})
+            require(bool(np.asarray(output.valid).all()), 'served forward refused a row')
+            logits = np.array(output.policy_logits, dtype=np.float32, copy=True)
+        else:
+            import jax
+            batch = self._program['batch']; device = self._program['device']; parts = []
+            for start in range(0, n, batch):
+                index = np.arange(start, min(n, start + batch))
+                if len(index) < batch:
+                    index = np.concatenate((index, np.repeat(index[:1], batch - len(index))))
+                count = min(batch, n - start)
+                inputs = {k: jax.device_put(v, device) for k, v in observations(index).items()}
+                output = self(self.params, inputs)
+                require(bool(np.asarray(output.valid)[:count].all()), 'served forward refused a row')
+                parts.append(np.asarray(output.policy_logits)[:count])
+            logits = np.array(np.concatenate(parts), dtype=np.float32, copy=True)
         logits.setflags(write=False)
         return logits
