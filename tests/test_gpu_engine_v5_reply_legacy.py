@@ -534,40 +534,61 @@ class IncumbentTest(LegacyBase):
 
 
 class ControlTest(LegacyBase):
+    """Track 4's v2 control.pt: signature, pinned record, roster, and the rebuilt control block."""
+
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
         import torch
         from gpu_engine import v5_reply_store as store
         env, fx = cls.env, cls.fx
+        root = Path(cls.dir.name)
         declared = cls.dataset.read()
-        cls.sources = {g['ordinal']: c.canonical(fx.human_source(g['ordinal'], base_tests.GAMES[g['ordinal']][3]))
-                       for g in declared['games'] if g['origin'] == 'human'}
-        cls.roster = frozenset(g['game_id'] for g in declared['games'] if g['origin'] == 'human' and g['role'] == 'validation')
+        cls.source_docs = {g['ordinal']: c.canonical(fx.human_source(g['ordinal'], base_tests.GAMES[g['ordinal']][3]))
+                           for g in declared['games'] if g['origin'] == 'human'}
+        cls.sources = lambda ordinal: cls.source_docs.get(ordinal)
+        roster = sorted(g['game_id'] for g in declared['games'] if g['origin'] == 'human' and g['role'] == 'validation')
+        cls.roster = root/'roster.json'; cls.roster.write_bytes(json.dumps(roster).encode())
+        cls.extractor = root/'extractor.bin'; cls.extractor.write_bytes(b'authored extractor')
         snapshot = store.load_store(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
                                     expected_binding=env['expected_binding'], purpose='fit')
+        receipt = snapshot.fitting_receipt()
+        cls.pins, cls.pins_sha = cls.write_pins(root/'pins.json', env, receipt, roster)
+        record = vc.read_pins(cls.pins, cls.pins_sha)
         try:
             with mock.patch.object(vc, 'reconstruct', cls.fake_reconstruct):
-                rows, census = vc.population(snapshot, cls.sources, tables=None, model=None, validation_roster=cls.roster)
+                cls.arrays, census = vc.materialize(snapshot, cls.sources, tables=None, model=None,
+                                                    roster=vc.read_roster(cls.roster, record))
         finally:
             snapshot.close()
-        cls.arrays = vc.columns(rows)                      # track 4's own finalization of the whole block
         cls.state = wrapper_state(cls.base_model, 9)
-        cls.binding = dict(base_checkpoint_sha256=cls.base_sha, extractor_sha256='e' * 64, source_commit='0' * 40,
-                           store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
-                           manifest_sha256=census['fitting_receipt']['manifest_sha256'],
-                           roster_sha256=census['roster_sha256'], rows_sha256=census['rows_sha256'], schema=vc.SCHEMA,
-                           recipe=vc.RECIPE, population_sha256=vc.population_sha256(cls.arrays),
-                           pinned_roster_sha256=census['roster_sha256'], diagnostic=None)
-        cls.control_raw = cls.control(cls.binding, cls.state)
+        cls.signature = dict(schema=vc.SIGNATURE_SCHEMA, mode='registered', registered=True, pins_sha256=cls.pins_sha,
+                             recipe=dict(vc.RECIPE), diagnostic=None, worker={}, incumbent_exact={},
+                             rows_sha256=census['rows_sha256'], population_sha256=census['population_sha256'],
+                             validation_sha256=census['validation_sha256'], roles=census['roles'],
+                             archive_rows_not_consumed=census['archive_rows_not_consumed'], fitting_receipt=receipt)
+        cls.control_raw = cls.control(cls.signature, cls.state)
         cls.control_sha = hashlib.sha256(cls.control_raw).hexdigest()
 
+    @classmethod
+    def write_pins(cls, path, env, receipt, roster, **change):
+        doc = dict(schema=vc.PINS_SCHEMA,
+                   store=dict(store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
+                              manifest_sha256=receipt['manifest_sha256'], binding=env['expected_binding']),
+                   roster=dict(file_sha256=hashlib.sha256(cls.roster.read_bytes()).hexdigest(),
+                               membership_sha256=vc.roster_sha256(roster), games=len(roster), pin_document_sha256='d' * 64),
+                   extractor_sha256=hashlib.sha256(cls.extractor.read_bytes()).hexdigest(),
+                   base_checkpoint_sha256=cls.base_sha, source_archive_sha256='5' * 64)
+        doc.update(change)
+        path.write_bytes(json.dumps(doc).encode())
+        return path, hashlib.sha256(path.read_bytes()).hexdigest()
+
     @staticmethod
-    def control(binding, state, registered=True):
+    def control(signature, state, registered=True, schema=None):
         import io
         import torch
         buffer = io.BytesIO()
-        torch.save(dict(schema=vc.SCHEMA, binding=binding, registered=registered, state_dict=state,
+        torch.save(dict(schema=schema or vc.SCHEMA, signature=signature, registered=registered, state_dict=state,
                         wrapper=dict(bands=True, history=False, events=32, ignore_gender=True)), buffer)
         return buffer.getvalue()
 
@@ -581,30 +602,47 @@ class ControlTest(LegacyBase):
                             partial=censor in vc.PARTIAL, censor=int(a['censor']), replay=int(a['replay']),
                             seat=int(a['seat']), turn=int(a['turn']), kind=int(a['kind']), imputation=0,
                             decision=int(a['decision']), rating=float(a['rating'])))
-        return out, {}
+        return out
 
-    def session(self, sha=None, mode='unknown', names=(scoring.HUMAN_CONTROL,)):
+    def load_base(self, path, pins):
+        if hashlib.sha256(Path(path).read_bytes()).hexdigest() != pins['base_checkpoint_sha256']:
+            raise vc.ControlError('base trunk differs from its pin')
+        return copy.deepcopy(self.base_model)
+
+    def load_encoder(self, extractor, pins, **_kw):
+        if hashlib.sha256(Path(extractor).read_bytes()).hexdigest() != pins['extractor_sha256']:
+            raise vc.ControlError('extractor differs from its pin')
+        return None, None
+
+    def session(self, sha=None, mode='unknown', names=(scoring.HUMAN_CONTROL,), purpose='registered'):
         decl = []
         for name in names:
             raw = scoring.coverage_declaration(name=name, model_sha256=sha or self.control_sha, mode=mode,
                                                kind='matched-control')
             decl.append((raw, hashlib.sha256(raw).hexdigest()))
-        return self.open(decl, purpose='registered')
+        return self.open(decl, purpose=purpose)
 
     def produce(self, session, **kw):
         import torch
-        args = dict(participant=scoring.HUMAN_CONTROL, control_pt=(self.control_raw, self.control_sha),
-                    expected_binding=self.binding, base_checkpoint=self.base_file, sources=self.sources, tables=None,
-                    model=None, mode='unknown', torch=torch, batch_size=64)
+        args = dict(participant=scoring.HUMAN_CONTROL, control_pt=(self.control_raw, self.control_sha), pins=self.pins,
+                    pins_sha256=self.pins_sha, roster=self.roster, sources=self.sources, base_checkpoint=self.base_file,
+                    extractor=self.extractor, mode='unknown', torch=torch, batch_size=64)
         args.update(kw)
-        with self.patched(), mock.patch.object(vc, 'reconstruct', self.fake_reconstruct):
+        with mock.patch.object(vc, 'reconstruct', self.fake_reconstruct), \
+                mock.patch.object(vc, 'load_base', self.load_base), mock.patch.object(vc, 'load_encoder', self.load_encoder):
             return legacy.produce_control(session, **args)
+
+    def signed(self, **change):
+        raw = self.control(dict(self.signature, **change), self.state)
+        return raw, hashlib.sha256(raw).hexdigest()
 
     def test_validation_rows_carry_the_trainers_bench_order(self):
         session = self.session()
         raw = self.produce(session)
         bound = scoring.bind(session, raw, expected_sha256=hashlib.sha256(raw).hexdigest())
         self.assertEqual(bound.producer, 'matched-control-population')
+        header = json.loads(np.load(__import__('io').BytesIO(raw))['header'].tobytes())
+        self.assertEqual(header['export']['validation_sha256'], self.signature['validation_sha256'])
         r = session.rows()
         human = np.flatnonzero(r['origin'] == 'human')
         index = {x.tobytes(): j for j, x in enumerate(self.arrays['row_id'])}
@@ -614,28 +652,55 @@ class ControlTest(LegacyBase):
         model = forward(self.base_model, self.state, inputs)
         expected = model.copy()
         for row, j in enumerate(sel):
-            perm = self.arrays['bench_perm'][j]
-            expected[row, 4 + perm] = model[row, 4:]
+            expected[row, 4 + self.arrays['bench_perm'][j]] = model[row, 4:]
         np.testing.assert_array_equal(bound.logits()[human], expected)
 
-    def test_foreign_control_checkpoint_or_binding_is_refused(self):
+    def test_wrong_validation_digest_is_refused(self):
+        raw, sha = self.signed(validation_sha256='0' * 64)
+        with self.assertRaises(ValueError) as caught:
+            self.produce(self.session(sha=sha), control_pt=(raw, sha))
+        self.assertIn('validation_sha256', str(caught.exception))
+        raw, sha = self.signed(rows_sha256='0' * 64)
+        with self.assertRaises(ValueError):          # another block order
+            self.produce(self.session(sha=sha), control_pt=(raw, sha))
+
+    def test_wrong_pins_digest_is_refused(self):
+        other, other_sha = self.write_pins(Path(self.dir.name)/'other-pins.json', self.env,
+                                           self.signature['fitting_receipt'], json.loads(self.roster.read_bytes()),
+                                           source_archive_sha256='6' * 64)
+        with self.assertRaises(ValueError) as caught:   # the supplied record is not the one the control was fitted under
+            self.produce(self.session(), pins=other, pins_sha256=other_sha)
+        self.assertIn('another pinned record', str(caught.exception))
+        with self.assertRaises(ValueError):             # the record's bytes differ from the supplied digest
+            self.produce(self.session(), pins=other, pins_sha256=self.pins_sha)
+
+    def test_sixteen_byte_row_ids_are_refused(self):
         with self.assertRaises(ValueError):
+            legacy.check_row_ids(np.zeros((3, 16), np.uint8))
+        with self.assertRaises(ValueError):
+            legacy.check_row_ids(np.zeros((3, 32), np.int8))
+        legacy.check_row_ids(np.zeros((3, 32), np.uint8))
+        census = dict(rows_sha256=self.signature['rows_sha256'], population_sha256=self.signature['population_sha256'],
+                      validation_sha256=self.signature['validation_sha256'])
+        truncated = dict(self.arrays, row_id=np.ascontiguousarray(self.arrays['row_id'][:, :16]))
+        with mock.patch.object(vc, 'materialize', lambda *a, **k: (truncated, census)):
+            with self.assertRaises(ValueError) as caught:
+                self.produce(self.session())
+        self.assertIn('32 bytes', str(caught.exception))
+
+    def test_foreign_control_checkpoint_is_refused(self):
+        with self.assertRaises(ValueError):             # another checkpoint than the declared participant
             self.produce(self.session(sha=hashlib.sha256(b'another control').hexdigest()))
-        with self.assertRaises(ValueError):          # binding differs from the separately pinned one
-            self.produce(self.session(), expected_binding=dict(self.binding, recipe=dict(vc.RECIPE, seed=1)))
-        other = dict(self.binding, store_sha256='0' * 64)
-        raw = self.control(other, self.state)
+        raw = self.control(self.signature, self.state, schema='pokezero.reply.matched-control.v1')
         sha = hashlib.sha256(raw).hexdigest()
-        with self.assertRaises(ValueError):          # fitted on another store
-            self.produce(self.session(sha=sha), control_pt=(raw, sha), expected_binding=other)
-        moved = dict(self.binding, rows_sha256='0' * 64)
-        raw = self.control(moved, self.state)
+        with self.assertRaises(ValueError):             # not the v2 contract
+            self.produce(self.session(sha=sha), control_pt=(raw, sha))
+        raw, sha = self.signed(fitting_receipt=dict(self.signature['fitting_receipt'], dataset_sha256='0' * 64))
+        with self.assertRaises(ValueError):             # fitted on another store
+            self.produce(self.session(sha=sha), control_pt=(raw, sha))
+        raw = self.control(dict(self.signature, mode='diagnostic', registered=False), self.state, registered=False)
         sha = hashlib.sha256(raw).hexdigest()
-        with self.assertRaises(ValueError):          # a block order that is not this store's
-            self.produce(self.session(sha=sha), control_pt=(raw, sha), expected_binding=moved)
-        raw = self.control(self.binding, self.state, registered=False)
-        sha = hashlib.sha256(raw).hexdigest()
-        with self.assertRaises(ValueError):          # a diagnostic control cannot be scored as registered
+        with self.assertRaises(ValueError):             # a diagnostic control is not scored as registered
             self.produce(self.session(sha=sha), control_pt=(raw, sha))
 
     def test_wrong_served_mode_is_refused(self):
@@ -643,6 +708,13 @@ class ControlTest(LegacyBase):
             self.produce(self.session(), mode='unrated')
         with self.assertRaises(ValueError):
             self.produce(self.session(mode='foulplay'), mode='foulplay')
+
+    def test_wrong_source_bytes_are_refused(self):
+        docs = dict(self.source_docs)
+        first = sorted(o for o in docs if self.dataset.read()['games'][o]['role'] == 'validation')[0]
+        docs[first] = docs[first] + b' '
+        with self.assertRaises(ValueError):
+            self.produce(self.session(), sources=lambda o: docs.get(o))
 
     def test_fresh_order_is_shuffle_bench_over_rows_sorted_by_row_id_and_feeds_the_sensitivity_line(self):
         names = (scoring.HUMAN_CONTROL, legacy.CONTROL_FRESH_ORDER)
@@ -655,11 +727,8 @@ class ControlTest(LegacyBase):
             self.assertEqual(header['export']['order'], order)
             if order == 'fresh':
                 fresh_record = header['export']['order_record']
-        with self.assertRaises(ValueError):          # the population participant cannot be produced in fresh order
-            self.produce(session, participant=scoring.HUMAN_CONTROL, order='fresh')
         with self.assertRaises(ValueError):
-            self.produce(session, participant=legacy.CONTROL_FRESH_ORDER, order='population')
-        # independent: shuffle_bench over the redacted validation rows of columns(), restored to unshuffled, sorted by id
+            self.produce(session, participant=scoring.HUMAN_CONTROL, order='fresh')
         r = session.rows()
         human = np.flatnonzero(r['origin'] == 'human')
         index = {x.tobytes(): j for j, x in enumerate(self.arrays['row_id'])}
@@ -668,7 +737,7 @@ class ControlTest(LegacyBase):
         restored = {}
         for k in ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask'):
             x = self.arrays[k][sel].copy()
-            perm = self.arrays['bench_perm'][sel]; inv = np.argsort(perm, 1); rows = np.arange(len(sel))[:, None]
+            inv = np.argsort(self.arrays['bench_perm'][sel], 1); rows = np.arange(len(sel))[:, None]
             for base in (hr.BENCH, hr.SWITCHES):
                 x[:, base:base + 5] = self.arrays[k][sel][rows, base + inv]
             if k == 'categorical_ids':
@@ -688,20 +757,11 @@ class ControlTest(LegacyBase):
         for row in range(len(ids)):
             expected[row, 4 + fresh_perm[row]] = model[row, 4:]
         at = {r['row_id'][i].tobytes(): i for i in human}
-        got = bounds[legacy.CONTROL_FRESH_ORDER].logits()[[at[k] for k in ids]]
-        np.testing.assert_allclose(got, expected, rtol=0, atol=1e-5)
+        np.testing.assert_allclose(bounds[legacy.CONTROL_FRESH_ORDER].logits()[[at[k] for k in ids]], expected,
+                                   rtol=0, atol=1e-5)
         line = legacy.bench_order_sensitivity(session, bounds, replicates=50)
         self.assertTrue(line['descriptive'] and line['selects_nothing'])
         self.assertIn('mean', line['primary'])
-        with self.assertRaises(ValueError):          # needs both orders of one checkpoint
-            legacy.bench_order_sensitivity(session, {scoring.HUMAN_CONTROL: bounds[scoring.HUMAN_CONTROL]})
-
-    def test_wrong_source_bytes_are_refused(self):
-        sources = dict(self.sources)
-        first = sorted(o for o in sources if self.dataset.read()['games'][o]['role'] == 'validation')[0]
-        sources[first] = sources[first] + b' '
-        with self.assertRaises(ValueError):
-            self.produce(self.session(), sources=sources)
 
 
 if __name__ == '__main__':

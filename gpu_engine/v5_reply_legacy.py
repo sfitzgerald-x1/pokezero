@@ -371,10 +371,13 @@ def _load_base(base_path, base_sha256):
 
 
 def _build(torch, base_path, base_sha256, wrapper, state_dict):
+    return _build_on(torch, _load_base(base_path, base_sha256), wrapper, state_dict)
+
+
+def _build_on(torch, base, wrapper, state_dict):
     from . import human_reply_train as hr
     require(wrapper.get('history') is False, 'history wrappers have no checked producer')
     hr.set_exact(torch)
-    base = _load_base(base_path, base_sha256)
     HumanReply, _embed = hr.build(torch)
     model = HumanReply(base, bands=wrapper['bands'], history=False, events=wrapper['events'],
                        ignore_gender=wrapper.get('ignore_gender', False))
@@ -487,68 +490,34 @@ def produce_incumbent(session, *, participant, human_pt, report, inventory, keym
     return _emit(session, st, p, 'legacy-incumbent-cache', export, ids, logits, batch_size, served=served)
 
 
-# ---- matched control producer ------------------------------------------------------------------------------------------
+# ---- matched control producer (track 4 v2 contract) ------------------------------------------------------------------
 
-def _human_block(snapshot, declared):
-    """The control block's human rows in the trainer's order: train then validation; per role, games by first
-    appearance, each game's rows in store order (``v5_reply_control.population``). Returns per role a list of
-    (ordinal, store row indices) and the concatenated row identities and role codes."""
-    from . import v5_reply_control as vc
-    order, ids, roles = {}, [], []
-    for code, role in enumerate(vc.ROLE_CODES):
-        n = snapshot.count(role)
-        game, rid = [], []
-        for lo in range(0, n, sc.CHUNK):
-            part = snapshot.batch(role, np.arange(lo, min(n, lo + sc.CHUNK), dtype=np.int64))
-            game.append(np.asarray(part['game'])); rid.append(np.asarray(part['row_id'], np.uint8))
-        game = np.concatenate(game) if game else np.zeros(0, np.int64)
-        rid = np.concatenate(rid) if rid else np.zeros((0, 32), np.uint8)
-        seen = []
-        for ordinal in sorted(set(game.tolist()), key=lambda o: int(np.flatnonzero(game == o)[0])):
-            if declared['games'][int(ordinal)]['origin'] != 'human':
-                continue
-            rows = np.flatnonzero(game == ordinal)
-            seen.append((int(ordinal), rows))
-            ids.append(rid[rows]); roles.append(np.full(len(rows), code, np.int64))
-        order[role] = seen
-    return order, (np.concatenate(ids) if ids else np.zeros((0, 32), np.uint8)), (np.concatenate(roles) if roles else np.zeros(0, np.int64))
+ROW_ID_BYTES = 32       # v5_reply_contract.row_id: B's sha256 row identity; never truncated
 
 
-def _redacted(value):
-    """Row-local part of ``v5_reply_control.columns``: float32 and own-credit redaction (no bench order yet)."""
-    from . import human_reply_train as hr, v5_reply_control as vc, v5_reply_views as frozen
-    a = {k: np.array(value[k]) for k in ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask', 'legal')}
-    a['numeric_features'] = a['numeric_features'].astype(np.float32)[None]
-    hr.redact_own_credit(a['numeric_features'])
-    a['numeric_features'] = a['numeric_features'][0]
-    label = int(value['label'])
-    partial = (int(value['censor']) in [frozen.CENSORS.index(k) for k in vc.PARTIAL]
-               and bool(np.asarray(value['legal'])[:MOVES].any()) and label < 0)
-    require(partial == bool(value['partial']), 'partial target differs from the three registered classes')
-    a.update(label=label, partial=partial)
-    return a
+def check_row_ids(row_id):
+    """Independently of the control module: exactly B's representation, 2-D uint8 with 32 bytes per row."""
+    require(isinstance(row_id, np.ndarray) and row_id.dtype == np.uint8 and row_id.ndim == 2
+            and row_id.shape[1] == ROW_ID_BYTES, 'row identities must be 2-D uint8 with 32 bytes per row')
+    return row_id
 
 
-def _finalize(value, position):
-    """``v5_reply_control.columns`` for one row at its control-block position: the redacted row with the seed-0
-    bench permutation of that position (``human_reply_train.shuffle_bench`` draws row by row)."""
+def _unshuffled(arrays, j):
+    """A finalized control row with its seed-0 bench order undone (redacted, float32), for a fresh order."""
     from . import human_reply_train as hr
-    r = _redacted(value)
-    a = {k: np.asarray(r[k])[None].copy() for k in ('categorical_ids', 'numeric_features', 'token_type_ids',
-                                                     'attention_mask', 'legal')}
-    perm = permutation(position)
-    rows = np.arange(1)[:, None]
-    ids = a['categorical_ids'][:, hr.SWITCHES:hr.SWITCHES + hr.SLOTS, hr.SLOT_ID_COL].copy()
-    for key in ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask'):
+    perm = np.asarray(arrays['bench_perm'][j]); inv = np.argsort(perm)
+    out = {}
+    for k in ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask'):
+        x = np.array(arrays[k][j], copy=True)
         for base in (hr.BENCH, hr.SWITCHES):
-            a[key][:, base:base + hr.SLOTS] = a[key][rows, base + perm[None]]
-    a['categorical_ids'][:, hr.SWITCHES:hr.SWITCHES + hr.SLOTS, hr.SLOT_ID_COL] = ids
-    a['legal'][:, MOVES:] = a['legal'][rows, MOVES + perm[None]]
-    label = r['label']
-    if label >= MOVES:
-        label = MOVES + int(np.argsort(perm)[label - MOVES])
-    out = {k: v[0] for k, v in a.items()}
-    out.update(label=label, partial=r['partial'], perm=perm)
+            x[base:base + hr.SLOTS] = np.asarray(arrays[k][j])[base + inv]
+        if k == 'categorical_ids':
+            x[hr.SWITCHES:hr.SWITCHES + hr.SLOTS, hr.SLOT_ID_COL] = np.asarray(arrays[k][j])[hr.SWITCHES:hr.SWITCHES + hr.SLOTS,
+                                                                                            hr.SLOT_ID_COL]
+        out[k] = x
+    label = int(arrays['label'][j])
+    out.update(legal=unpermute_legal(arrays['legal'][j], perm), label=unpermute_label(label, perm) if label >= 0 else -1,
+               partial=bool(arrays['partial'][j]))
     return out
 
 
@@ -576,19 +545,24 @@ def sorted_bench_order(rows_by_id):
 
 
 @sc.entrance
-def produce_control(session, *, participant, control_pt, expected_binding, base_checkpoint, sources, tables, model, mode,
-                    torch, order='population', batch_size=512):
-    """Matched-control predictions on the inputs it was selected on, joined to the session by verified row identity.
+def produce_control(session, *, participant, control_pt, pins, pins_sha256, roster, sources, base_checkpoint, mode, torch,
+                    extractor=None, showdown_root=None, node=None, encoder=None, order='population', batch_size=512):
+    """Matched-control predictions on exactly the inputs it was selected on (track 4's v2 ``control.pt``).
 
-    ``control_pt`` is the control's ``(raw bytes, sha256)``; its digest is the participant's model digest.
-    ``expected_binding`` is the separately pinned full binding, compared in full. The control block's order
-    is re-derived from the session store's fit snapshot and must reproduce the binding's row digest; each
-    scored validation game is re-encoded through ``v5_reply_control.reconstruct`` (sources: ``{ordinal: exact
-    declared bytes}``; ``tables`` and ``model`` as for the control's own population) and finalized at its
-    block position, so a validation row carries exactly the bench order the trainer selected on.
-
-    ``order='fresh'`` is the validation-only sensitivity: the same rows under ``shuffle_bench(arrays, 0)``
-    applied to them sorted by row id (the hold-out rule), produced for the ``CONTROL_FRESH_ORDER`` participant.
+    - ``control_pt`` is ``(raw bytes, sha256)``; its digest is the participant's model digest. Its
+      ``signature`` must name ``pins_sha256``, the pinned-record digest supplied here (fixed by the Captain).
+    - ``pins`` is that record's path; ``v5_reply_control.read_pins`` verifies it against ``pins_sha256``. Its
+      store pins must be the session's store and dataset; ``roster`` is read against its roster pins.
+    - The whole train-then-validation control block is rebuilt from the session store's fit snapshot through
+      ``v5_reply_control.materialize`` (frozen A's requests, the incumbent's encoder, its finalization), and
+      its row order, population and validation digests must equal the signature's before any scoring.
+    - Row identities are checked to be B's 32-byte ids here, independently of the control module, and
+      every scored row is taken by verified row identity; its target and legal mask must equal the session's
+      after the trainer's bench order is undone.
+    - The encoder is ``v5_reply_control.load_encoder(extractor, pins, ...)`` (extractor digest and tables
+      checked against the pins); ``encoder=(tables, model)`` is accepted only in a synthetic session.
+    - ``order='fresh'`` is the validation-only sensitivity (shuffle_bench over the rows sorted by row id),
+      produced only for ``CONTROL_FRESH_ORDER``.
     """
     from . import v5_reply_control as vc, v5_reply_store as store
     st, cols, take = _session_rows(session)
@@ -599,54 +573,66 @@ def produce_control(session, *, participant, control_pt, expected_binding, base_
     require((order == 'fresh') == (participant == CONTROL_FRESH_ORDER),
             'the fresh bench order is produced only for the sensitivity participant, the population order otherwise')
     saved = torch.load(io.BytesIO(raw), map_location='cpu', weights_only=False)
-    require(saved.get('schema') == vc.SCHEMA, 'not a matched-control checkpoint')
-    require(c.canonical(saved['binding']) == c.canonical(expected_binding),
-            'control binding differs from the pinned registered binding')
-    binding = saved['binding']
+    require(type(saved) is dict and set(saved) == {'schema', 'signature', 'registered', 'state_dict', 'wrapper'}
+            and saved['schema'] == vc.SCHEMA, 'not a v2 matched-control checkpoint')
+    signature = saved['signature']
+    require(type(signature) is dict and signature.get('schema') == vc.SIGNATURE_SCHEMA, 'control signature required')
+    require(signature['pins_sha256'] == c.digest(pins_sha256), 'control was fitted under another pinned record')
+    require(bool(saved['registered']) == bool(signature['registered']) == (signature['mode'] == 'registered'),
+            'control registration differs from its signature')
     if st['purpose'] == 'registered':
-        require(saved['registered'] is True and binding.get('diagnostic') is None,
-                'a registered session scores only the registered control')
-    require(binding['store_sha256'] == st['store_sha256'] and binding['dataset_sha256'] == st['dataset_sha256'],
-            'the control was fitted on another store')
-    declared = sc._declared(st)
+        require(signature['mode'] == 'registered', 'a registered session scores only the registered control')
+    record = vc.read_pins(pins, pins_sha256)
+    s_pins = record['store']
+    require(s_pins['store_sha256'] == st['store_sha256'] and s_pins['dataset_sha256'] == st['dataset_sha256']
+            and s_pins['binding'] == st['binding'], 'the control was fitted on another store')
+    require(signature['fitting_receipt']['dataset_sha256'] == st['dataset_sha256']
+            and signature['fitting_receipt']['manifest_sha256'] == s_pins['manifest_sha256'],
+            'control fitting receipt differs from the session store')
+    validation_roster = vc.read_roster(roster, record)
+    if encoder is None:
+        tables, model = vc.load_encoder(extractor, record, showdown_root=showdown_root, node=node)
+    else:
+        require(st['purpose'] == 'synthetic', 'a registered session loads the encoder from its pins')
+        tables, model = encoder
     snapshot = store.load_store(st['directory'], store_sha256=st['store_sha256'], dataset_sha256=st['dataset_sha256'],
                                 expected_binding=st['binding'], purpose='fit', expected_target=st['expected_target'],
                                 qualification=st['qualification'])
     try:
-        block, ids, roles = _human_block(snapshot, declared)
-        require(vc.rows_sha256(ids, roles) == binding['rows_sha256'], 'control block order differs from its binding')
-        n_train = int((roles == 0).sum())
-        covered = take[~p['skip_rows'][take]]
-        want = {cols['row_id'][i].tobytes(): int(i) for i in covered}
-        found, position = {}, n_train
-        for ordinal, rows in block[sc.ROLE]:
-            part = snapshot.batch(sc.ROLE, rows.astype(np.int64))
-            keys = [part['row_id'][k].tobytes() for k in range(len(rows))]
-            if any(k in want for k in keys):
-                game = declared['games'][ordinal]
-                source = sources.get(ordinal)
-                require(type(source) is bytes and hashlib.sha256(source).hexdigest() == game['input_sha256'],
-                        'exact declared human source bytes required')
-                admitted = []
-                for k in range(len(rows)):
-                    item = {name: part[name][k] for name in c.SCALARS}
-                    item['obs'] = {'legal_action_mask': part['legal_action_mask'][k]}
-                    admitted.append(item)
-                corrected, _ = vc.reconstruct(tables, model, json.loads(source), admitted)
-                require(len(corrected) == len(rows), 'row dropped')
-                for k, value in enumerate(corrected):
-                    if keys[k] in want:
-                        require(c.row_id(game['game_id'], value['seat'], value['decision'], 0) == keys[k],
-                                'stable row identity differs')
-                        found[keys[k]] = _finalize(value, position + k) if order == 'population' else _redacted(value)
-            position += len(rows)
+        arrays, census = vc.materialize(snapshot, sources, tables=tables, model=model, roster=validation_roster)
     finally:
         snapshot.close()
-    require(set(found) == set(want), 'a covered session row is absent from the control block')
+    check_row_ids(arrays['row_id'])
+    for name in ('rows_sha256', 'population_sha256', 'validation_sha256'):
+        require(census[name] == signature[name], f'rebuilt control block differs from the signature: {name}')
+    require(vc.validation_sha256(arrays) == signature['validation_sha256'], 'rebuilt validation rows differ from the signature')
+    declared = sc._declared(st)
+    for j in np.flatnonzero(arrays['role'] == vc.ROLE_CODES.index(sc.ROLE)):
+        game = declared['games'][int(arrays['game'][j])]
+        require(arrays['row_id'][j].tobytes() == c.row_id(game['game_id'], arrays['seat'][j], arrays['decision'][j], 0),
+                'control row identity differs from B\'s stable row identity')
+    check_row_ids(np.asarray(cols['row_id']))
+    index = {r.tobytes(): j for j, r in enumerate(arrays['row_id'])}
+    require(len(index) == len(arrays['row_id']), 'duplicate control row')
+    covered = take[~p['skip_rows'][take]]
+    sel = []
+    for i in covered:
+        j = index.get(cols['row_id'][i].tobytes())
+        require(j is not None, 'covered session row absent from the control block')
+        require(int(arrays['role'][j]) == vc.ROLE_CODES.index(sc.ROLE), 'control row role differs from the session')
+        sel.append(int(j))
     order_record = None
-    if order == 'fresh':
-        found, order_record = sorted_bench_order(found)
-    rows_in = [found[cols['row_id'][i].tobytes()] for i in covered]
+    if order == 'population':
+        rows_in = []
+        for j in sel:
+            perm = np.asarray(arrays['bench_perm'][j], np.int64)
+            label = int(arrays['label'][j])
+            rows_in.append(dict({k: arrays[k][j] for k in ('categorical_ids', 'numeric_features', 'token_type_ids',
+                                                           'attention_mask', 'legal')},
+                                label=label, partial=bool(arrays['partial'][j]), perm=perm))
+    else:
+        found, order_record = sorted_bench_order({arrays['row_id'][j].tobytes(): _unshuffled(arrays, j) for j in sel})
+        rows_in = [found[arrays['row_id'][j].tobytes()] for j in sel]
     for i, r in zip(covered, rows_in):
         require(_agree(cols, i, unpermute_legal(r['legal'], r['perm']),
                        unpermute_label(r['label'], r['perm']) if r['label'] >= 0 else -1, r['partial']) is None,
@@ -654,19 +640,22 @@ def produce_control(session, *, participant, control_pt, expected_binding, base_
     inputs = {k: (np.stack([r[k] for r in rows_in]) if rows_in else np.zeros(0))
               for k in ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask')}
     inputs['label'] = np.zeros(len(rows_in))
-    net = _build(torch, base_checkpoint, binding['base_checkpoint_sha256'], saved['wrapper'], saved['state_dict'])
+    base = vc.load_base(base_checkpoint, record)
+    net = _build_on(torch, base, saved['wrapper'], saved['state_dict'])
     band = _served_band(saved['wrapper'], mode)
     logits = _forward(net, torch, inputs, band, batch_size) if rows_in else np.zeros((0, 9), np.float32)
-    logits = unpermute_logits(logits, np.stack([r['perm'] for r in rows_in])) if rows_in else logits
+    perms = np.stack([r['perm'] for r in rows_in]).astype(np.int64) if rows_in else np.zeros((0, SLOTS), np.int64)
+    logits = unpermute_logits(logits, perms) if rows_in else logits
     require(np.isfinite(logits).all(), 'nonfinite control output')
     out_ids = np.ascontiguousarray(cols['row_id'][covered], np.uint8)
-    perms = np.stack([r['perm'] for r in rows_in]).astype(np.int64) if rows_in else np.zeros((0, SLOTS), np.int64)
-    export = dict(model='matched-control', checkpoint_sha256=sha, binding_sha256=c.sha(binding),
-                  registered=bool(saved['registered']), rows_sha256=binding['rows_sha256'], band=band, order=order,
+    export = dict(model='matched-control', checkpoint_sha256=sha, signature_sha256=c.sha(signature),
+                  pins_sha256=signature['pins_sha256'], mode=signature['mode'], rows_sha256=signature['rows_sha256'],
+                  population_sha256=signature['population_sha256'], validation_sha256=signature['validation_sha256'],
+                  band=band, order=order, order_record=order_record,
                   bench_perm_sha256=hashlib.sha256(np.ascontiguousarray(perms).tobytes()).hexdigest(),
-                  order_record=order_record,
-                  inputs='control route re-encoded; ' + ('trainer block bench order' if order == 'population'
-                                                         else 'seed-0 shuffle over rows sorted by row id') + ' undone')
+                  inputs='control block rebuilt through v5_reply_control.materialize; '
+                         + ('trainer block bench order' if order == 'population'
+                            else 'seed-0 shuffle over rows sorted by row id') + ' undone')
     return _emit(session, st, p, 'matched-control-population', export, out_ids, logits, batch_size)
 
 
