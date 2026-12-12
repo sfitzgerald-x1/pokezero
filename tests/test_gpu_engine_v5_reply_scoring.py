@@ -177,7 +177,7 @@ class Base(unittest.TestCase):
     @staticmethod
     def build_pin(env, archive=None):
         """An authored BUILD-head pin record for ``env``'s store (the Captain fixes the real one)."""
-        raw = c.canonical(dict(schema='pokezero.reply.build-head.v1', build_commit='a' * 40,
+        raw = c.canonical(dict(schema='pokezero.reply.build-pin.v1', build_commit='a' * 40,
                                build_source_archive_sha256=archive or env['expected_binding']['source_archive_sha256'],
                                closure_table_sha256='e' * 64))
         return raw, hashlib.sha256(raw).hexdigest()
@@ -276,7 +276,7 @@ class BoundaryTests(Base):
                 scoring.open_session(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
                                      expected_binding=env['expected_binding'], annotation=self.annotation, participants=part,
                                      purpose='registered', build_pin=wrong[0], build_pin_sha256=wrong[1], fit_head=self.FIT_HEAD)
-            self.assertIn('BUILD head', str(caught.exception))
+            self.assertIn('different build source archive', str(caught.exception))
             raw, _ = self.build_pin(env)
             with self.assertRaises(ValueError):                 # a pin whose bytes differ from its digest
                 scoring.open_session(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
@@ -287,6 +287,13 @@ class BoundaryTests(Base):
         self.assertEqual(heads['build']['build_commit'], 'a' * 40)
         self.assertEqual(heads['build']['closure_table_sha256'], 'e' * 64)
         self.assertEqual(heads['fit'], self.FIT_HEAD)
+        self.assertEqual(set(heads['build']) - {'checked_by'}, set(scoring.BUILD_HEAD_KEYS))
+        from gpu_engine import v5_reply_train as fit
+        if hasattr(fit, 'require_build_head'):                  # the FIT line: the real function is used
+            self.assertEqual(heads['build']['checked_by'], 'v5_reply_train.require_build_head')
+            raw, sha = self.build_pin(env)
+            self.assertEqual(fit.require_build_head(env['expected_binding'], build_pin=raw, build_pin_sha256=sha),
+                             scoring._require_build_head_stub(env['expected_binding'], build_pin=raw, build_pin_sha256=sha))
         synthetic = self.open([coverage('a')])
         self.assertEqual(synthetic.heads, dict(build=None, fit=None))
         recorded = self.open([coverage('a')], heads=True)       # recorded when present for synthetic sessions

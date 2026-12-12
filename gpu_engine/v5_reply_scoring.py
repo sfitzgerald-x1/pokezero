@@ -165,35 +165,39 @@ def _deal_keys(declared, *, cluster_fallback=False):
 
 # ---- the BUILD head (Captain's two-head ruling, 15:09 UTC) --------------------------------------------------------
 
+BUILD_PIN_SCHEMA = 'pokezero.reply.build-pin.v1'      # v5_reply_train.BUILD_PIN_SCHEMA (track 1, 232049f5)
 BUILD_PIN_KEYS = ('schema', 'build_commit', 'build_source_archive_sha256', 'closure_table_sha256')
+BUILD_HEAD_KEYS = ('build_pin_sha256', 'build_commit', 'build_source_archive_sha256', 'closure_table_sha256')
+MAX_BUILD_PIN = 4096
 
 
 def _require_build_head_stub(binding, *, build_pin, build_pin_sha256):
-    """Local stand-in with the exact signature of track 1's ``v5_reply_train.require_build_head``, used only until
-    that function exists: the pin record ``{schema, build_commit, build_source_archive_sha256,
-    closure_table_sha256}`` is read against ``build_pin_sha256`` and the binding's ``source_archive_sha256`` must
-    equal its build archive. Returns the pin record."""
-    raw = build_pin if type(build_pin) is bytes else c.pinned_bytes(build_pin, limit=1 << 20, expected=build_pin_sha256)
-    require(hashlib.sha256(raw).hexdigest() == c.digest(build_pin_sha256), 'build pin differs from its digest')
-    pin = c.document(raw)
-    require(type(pin) is dict and set(pin) == set(BUILD_PIN_KEYS) and type(pin['schema']) is str
-            and type(pin['build_commit']) is str and re.fullmatch('[0-9a-f]{40}', pin['build_commit']) is not None,
-            'build pin record required')
+    """Exactly track 1's ``v5_reply_train.require_build_head`` (232049f5): same signature, schema, size bound,
+    checks and return value. Used only where this tree predates that function; on the FIT line, which carries
+    it, the real function is called and this stand-in is never reached."""
+    c.digest(build_pin_sha256)
+    require(type(build_pin) is bytes and len(build_pin) <= MAX_BUILD_PIN, 'bounded build-head pin bytes required')
+    require(hashlib.sha256(build_pin).hexdigest() == build_pin_sha256, 'build-head pin differs from its digest')
+    pin = c.document(build_pin, max_bytes=MAX_BUILD_PIN)
+    require(type(pin) is dict and set(pin) == set(BUILD_PIN_KEYS) and pin['schema'] == BUILD_PIN_SCHEMA,
+            'malformed build-head pin')
+    require(type(pin['build_commit']) is str and re.fullmatch('[0-9a-f]{40}', pin['build_commit']) is not None,
+            'build-head pin requires a full build commit')
     c.digest(pin['build_source_archive_sha256']); c.digest(pin['closure_table_sha256'])
     require(type(binding) is dict and binding.get('source_archive_sha256') == pin['build_source_archive_sha256'],
-            'the store was not built by the pinned BUILD head')
-    return pin
+            'store binding names a different build source archive than the pinned BUILD head')
+    return dict(build_pin_sha256=build_pin_sha256, build_commit=pin['build_commit'],
+                build_source_archive_sha256=pin['build_source_archive_sha256'],
+                closure_table_sha256=pin['closure_table_sha256'])
 
 
 def _require_build_head(binding, *, build_pin, build_pin_sha256):
     from . import v5_reply_train as fit
-    check = getattr(fit, 'require_build_head', None) or _require_build_head_stub
-    pin = check(binding, build_pin=build_pin, build_pin_sha256=build_pin_sha256)
-    if type(pin) is not dict:              # track 1's function may return nothing: read the record it verified
-        raw = build_pin if type(build_pin) is bytes else c.pinned_bytes(build_pin, limit=1 << 20, expected=build_pin_sha256)
-        pin = c.document(raw)
-    return dict(pin_sha256=c.digest(build_pin_sha256), **{k: pin[k] for k in BUILD_PIN_KEYS},
-                checked_by='v5_reply_train.require_build_head' if getattr(fit, 'require_build_head', None) else 'local stub')
+    real = getattr(fit, 'require_build_head', None)
+    head = (real or _require_build_head_stub)(binding, build_pin=build_pin, build_pin_sha256=build_pin_sha256)
+    require(type(head) is dict and set(head) == set(BUILD_HEAD_KEYS) and head['build_pin_sha256'] == build_pin_sha256,
+            'build-head check returned an unexpected record')
+    return dict(head, checked_by='v5_reply_train.require_build_head' if real else 'local stand-in (identical contract)')
 
 
 FIT_HEAD_KEYS = ('commit', 'source_archive_sha256')
