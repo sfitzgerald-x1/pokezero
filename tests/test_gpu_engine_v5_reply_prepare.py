@@ -126,6 +126,13 @@ class PreparationTests(unittest.TestCase):
         tables.source.metadata.source_hash = 'b'*16
         with self.assertRaisesRegex(c.DatasetError, 'source differ'): prep.resource_identity(tables, factory)
 
+    def test_resource_sets_are_canonical_but_variant_order_is_bound(self):
+        first = dict(moves=frozenset(('tackle', 'rest')), variants=('first', 'second'))
+        other = dict(moves=frozenset(('rest', 'tackle')), variants=('first', 'second'))
+        self.assertEqual(c.sha(prep._resource_value(first)), c.sha(prep._resource_value(other)))
+        other['variants'] = ('second', 'first')
+        self.assertNotEqual(c.sha(prep._resource_value(first)), c.sha(prep._resource_value(other)))
+
     def test_entire_source_archive_pin_not_a_selected_module_list(self):
         archive = self.root/'source.tgz'; archive.write_bytes(b'authored archive identity fixture')
         pin = hashlib.sha256(archive.read_bytes()).hexdigest()

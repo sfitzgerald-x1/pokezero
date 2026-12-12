@@ -38,6 +38,16 @@ class SourceSession:
         return self.sha256
 
 
+def _resource_value(value):
+    """Canonical sets are unordered; tuple/list variant order remains significant."""
+    if isinstance(value, dict): return {k: _resource_value(v) for k, v in value.items()}
+    if isinstance(value, (set, frozenset)):
+        return sorted((_resource_value(v) for v in value), key=c.canonical)
+    if isinstance(value, (list, tuple)): return [_resource_value(v) for v in value]
+    c.require(value is None or type(value) in (str, bool, int, float), 'unsupported reconstruction resource value')
+    return value
+
+
 @c.entrance
 def resource_identity(tables, factory):
     """Hash the actual reconstruction objects, including dex trapping callbacks."""
@@ -47,9 +57,9 @@ def resource_identity(tables, factory):
               'native pinned reconstruction source hash required')
     c.require(factory.catalog.source.source_hash == source, 'encoder and reconstruction source differ')
     return dict(source_sha256=c.sha({'pinned_source_hash': source}), dex_sha256=c.sha(asdict(tables.dex)),
-        reconstruction_sha256=c.sha(dict(gen=tables.gen, gender=tables.gender,
+        reconstruction_sha256=c.sha(_resource_value(dict(gen=tables.gen, gender=tables.gender,
             universes={k: asdict(v) for k, v in tables.universes.items()},
-            move_metadata=tables.source.move_metadata, species_metadata=tables.source.species_metadata)))
+            move_metadata=tables.source.move_metadata, species_metadata=tables.source.species_metadata))))
 
 
 @dataclass(frozen=True, init=False)
