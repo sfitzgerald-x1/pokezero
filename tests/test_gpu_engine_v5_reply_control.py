@@ -26,6 +26,7 @@ from gpu_engine import v5_reply_control as ctl
 from gpu_engine import v5_reply_views as views
 
 HAS_TORCH = importlib.util.find_spec('torch') is not None
+REAL_LOAD_ENCODER = ctl.load_encoder          # the entrance tests stub it; the loader test uses the real one
 
 
 class RecipeTest(unittest.TestCase):
@@ -339,17 +340,34 @@ class EntranceTest(unittest.TestCase):
         self.assertFalse(hasattr(ctl, 'train'))
         self.assertFalse(hasattr(ctl, 'population'))
 
-    def test_a_diagnostic_fit_binds_its_population_before_the_first_update(self):
-        out = self.out()
-        report = ctl.train_control(**self.kwargs(out))
+    def test_a_diagnostic_fit_binds_its_population_and_numerics_before_the_first_update(self):
+        from gpu_engine import v5_reply_train as fit
+        out = self.out(); published = []
+        original = fit.publish_generation
+
+        def spy(directory, document, files):
+            published.append(copy.deepcopy(document)); return original(directory, document, files)
+        with mock.patch.object(fit, 'publish_generation', spy):
+            report = ctl.train_control(**self.kwargs(out))
         self.assertFalse(report['registered'])
-        signature = json.loads((out/'population.json').read_bytes())
+        first = published[0]
+        self.assertEqual(first['step'], 0)                             # before any update
+        signature = first['signature']
         self.assertEqual(signature, report['signature'])
+        self.assertTrue(all(d['signature'] == signature for d in published))
+        self.assertTrue(published[-1]['complete'])
         self.assertEqual(signature['roles']['train']['rows'], 22); self.assertEqual(signature['roles']['validation']['rows'], 8)
         self.assertEqual(signature['archive_rows_not_consumed'], 16)
         self.assertEqual(signature['fitting_receipt']['dataset_sha256'], self.env['pins']['dataset_sha256'])
+        # exactly one numerics record, the effective one: the fast path is off during the fit
+        self.assertEqual([k for k in signature if 'numeric' in k or k == 'incumbent_exact'], [])
+        numerics = signature['worker']['numerics']
+        self.assertEqual({k: numerics[k] for k in ctl.CONTROL_EXPECTED}, dict(ctl.CONTROL_EXPECTED))
+        self.assertIs(numerics['mha_fastpath'], False)
         self.assertIn('source_archive_sha256', signature['worker'])
-        self.assertEqual(signature['incumbent_exact']['mha_fastpath'], False)
+        document, files, digest = fit.read_generation(out)
+        self.assertEqual(document['signature'], signature); self.assertEqual(digest, report['generation_sha256'])
+        self.assertEqual(hashlib.sha256(files['predictions.npy']).hexdigest(), report['predictions_sha256'])
         # The bound digest is the finalized population's: rebuild it through the same snapshot independently.
         from gpu_engine import v5_reply_store as store
         p = self.env['pins']
@@ -362,6 +380,51 @@ class EntranceTest(unittest.TestCase):
         self.assertEqual(report['total_steps'], 4)
         control = self.torch.load(out/'control.pt', map_location='cpu', weights_only=False)
         self.assertEqual(control['signature']['validation_sha256'], signature['validation_sha256'])
+        self.assertEqual(control['generation_sha256'], digest)
+
+    def test_a_record_claiming_the_fast_path_on_is_refused(self):
+        record = dict(ctl.control_numerics('cpu', 1), **ctl.CONTROL_EXPECTED, threads=1, requested_threads=1)
+        self.assertEqual(ctl.require_control_numerics(record, 'cpu', 1), record)
+        with self.assertRaisesRegex(ctl.ControlError, 'mha_fastpath'):
+            ctl.require_control_numerics(dict(record, mha_fastpath=True), 'cpu', 1)
+        with self.assertRaisesRegex(ctl.ControlError, 'thread'):
+            ctl.require_control_numerics(record, 'cpu', 2)
+
+    def test_the_fast_path_left_on_refuses_at_entry(self):
+        with mock.patch.object(ctl.hr, 'set_exact', lambda torch: None), \
+                self.assertRaisesRegex(ctl.ControlError, 'mha_fastpath'):
+            ctl.train_control(**self.kwargs(self.out()))
+        self.assertFalse(self.out().exists())
+
+    def test_numerics_changed_during_the_fit_refuse_at_the_next_publication(self):
+        original = ctl.hr.predict
+
+        def predict(*a, **k):
+            self.torch.backends.mha.set_fastpath_enabled(True)        # the loop now runs with the fast path on
+            return original(*a, **k)
+        with mock.patch.object(ctl.hr, 'predict', predict), self.assertRaisesRegex(ctl.ControlError, 'changed during the fit'):
+            ctl.train_control(**self.kwargs(self.out()))
+        self.assertTrue(self.torch.backends.mha.get_fastpath_enabled())
+
+    def test_the_real_encoder_loader_reads_the_pinned_bytes_once_and_checks_the_tables(self):
+        from gpu_engine import g3rb_views as old
+        seen = []
+        identity = dict(source_sha256='a' * 64, dex_sha256='b' * 64, reconstruction_sha256='c' * 64)
+        pins = dict(self.pins_doc, store=dict(self.env['pins'], binding=dict(self.env['pins']['binding'], resources=dict(
+            self.env['pins']['binding']['resources'], **identity))))
+
+        def load_model(path, root):
+            seen.append(Path(path)); return dict(bytes=Path(path).read_bytes())
+        with mock.patch.object(old, 'Tables', lambda root, node: 'tables'), mock.patch.object(old, 'load_model', load_model), \
+                mock.patch.object(ctl, 'tables_identity', lambda tables: dict(identity)):
+            tables, model = REAL_LOAD_ENCODER(self.extractor, pins, showdown_root='r', node='n')
+            self.assertEqual(model['bytes'], b'extractor')
+            self.assertNotEqual(seen[0], self.extractor)                   # a private copy of the pinned bytes
+            self.assertFalse(seen[0].exists())
+        with mock.patch.object(old, 'Tables', lambda root, node: 'tables'), \
+                mock.patch.object(ctl, 'tables_identity', lambda tables: dict(identity, dex_sha256='d' * 64)):
+            with self.assertRaisesRegex(ctl.ControlError, 'reconstruction tables differ'):
+                REAL_LOAD_ENCODER(self.extractor, pins, showdown_root='r', node='n')
 
     def test_registered_mode_requires_an_accelerator_and_no_overrides(self):
         cases = ((dict(mode='registered'), 'exact recipe'), (dict(mode='registered', diagnostic_overrides=None), 'accelerator'),
@@ -487,6 +550,7 @@ class EntranceTest(unittest.TestCase):
             with self.subTest(name), self.substituted(mutate), self.assertRaisesRegex(ctl.ControlError, 'bound content digest'):
                 ctl.train_control(**self.kwargs(out))
             self.assertFalse(out.exists())
+            self.assertTrue(self.torch.backends.mha.get_fastpath_enabled())   # restored after a refusal past set_exact
 
     def test_resume_equals_a_straight_run_and_refuses_a_changed_context_or_signature(self):
         straight = ctl.train_control(**self.kwargs(self.out('a')))
@@ -503,25 +567,36 @@ class EntranceTest(unittest.TestCase):
         for key in ('final_train_state_sha256', 'best_state_sha256', 'history', 'applied_lr', 'signature'):
             self.assertEqual(resumed[key], straight[key], key)
 
-    def test_a_changed_population_record_never_resumes(self):
+    def test_a_tampered_generation_never_resumes(self):
         ctl.train_control(**self.kwargs(self.out('b'), stop_after=2))
-        path = self.out('b')/'population.json'; doc = json.loads(path.read_bytes())
-        doc['validation_sha256'] = '0' * 64; path.write_bytes(contract.canonical(doc))
-        with self.assertRaisesRegex(ctl.ControlError, 'signature'):
+        documents = list((self.out('b')/'generations').glob('g*/generation.json'))
+        self.assertEqual(len(documents), 1)
+        doc = json.loads(documents[0].read_bytes()); doc['signature']['validation_sha256'] = '0' * 64
+        documents[0].write_bytes(contract.canonical(doc))
+        with self.assertRaisesRegex(ValueError, 'digest differs'):
             ctl.train_control(**self.kwargs(self.out('b'), resume=True))
 
-    def test_the_loop_applies_the_registered_optimizer_and_schedule(self):
-        torch = self.torch
+    def test_resume_under_a_changed_pin_record_refuses(self):
         ctl.train_control(**self.kwargs(self.out('b'), stop_after=2))
-        state = torch.load(self.out('b')/'ckpt-2.pt', map_location='cpu', weights_only=False)
+        other = dict(self.pins_doc, roster=dict(self.pins_doc['roster'], pin_document_sha256='f' * 64))   # valid, different record
+        pins, sha = self.pins(other)
+        with self.assertRaisesRegex(ctl.ControlError, 'signature'):
+            ctl.train_control(**self.kwargs(self.out('b'), resume=True, pins=pins, pins_sha256=sha))
+
+    def test_the_loop_applies_the_registered_optimizer_and_schedule(self):
+        from gpu_engine import v5_reply_train as fit
+        ctl.train_control(**self.kwargs(self.out('b'), stop_after=2))
+        document, files, _ = fit.read_generation(self.out('b'))
+        self.assertEqual(document['step'], 2)
+        state = fit._load_torch(files['state.pt'])
         groups = state['optimizer']['param_groups']
         self.assertEqual(len(groups), 2)
         for group, base_lr in zip(groups, (6e-5, 3e-4)):
             self.assertAlmostEqual(group['lr'], base_lr * ctl.lr_factor(2, 200, 4, .1), places=15)
             self.assertEqual(group['weight_decay'], 0.01)
             self.assertEqual(group['initial_lr'], base_lr)
-        self.assertEqual(state['signature']['recipe'], dict(ctl.RECIPE))
-        self.assertTrue(state['signature']['worker']['numerics']['deterministic_algorithms'])
+        self.assertEqual(document['signature']['recipe'], dict(ctl.RECIPE))
+        self.assertTrue(document['signature']['worker']['numerics']['deterministic_algorithms'])
 
     def test_step_zero_wins_a_tie(self):
         constant = lambda model, store, rows, *a, **k: np.full((len(rows), 9), 1 / 9, np.float32)
