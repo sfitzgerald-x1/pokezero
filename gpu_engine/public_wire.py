@@ -540,6 +540,21 @@ def project_line(state, line, *, species_catalog, source, moves, abilities, item
         item_binding=item_binding,context_binding=context_binding,field_binding=field_binding,active_binding=active_binding,damage_binding=damage_binding,type_binding=type_binding,sleep_binding=sleep_binding,toxic_binding=toxic_binding,tendency_binding=tendency_binding)
 
 
+def held_across_request(lines):
+    """True when a request separates a held Destiny Bond activation from its user's faint in one owner's literal
+    lines (the later order with a request between them). Callers that drop requests before projecting public lines
+    refuse such a prefix, as the owning actor does at the request itself."""
+    previous, crossed = None, False
+    for line in lines:
+        if line.startswith('|request|'):
+            crossed = previous is not None and public_annotations.classify(previous) == 'fainted_target'
+            continue
+        if crossed and line == '|faint|' + previous.split('|')[2]:
+            return True
+        previous, crossed = line, False
+    return False
+
+
 def project_lines(state, lines, **tables):
     """Prepare a whole public chunk transaction without mutating its input."""
     candidate, projections = state, []

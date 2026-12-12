@@ -44,6 +44,23 @@ class ConstructorExtraction(unittest.TestCase):
         sample.assert_called_once_with(prepared,0,16)
         assemble.assert_called_once_with((part,),count=16)
 
+    def test_request_between_held_activation_and_its_faint_refuses_before_public_fold(self):
+        # prepare_root drops requests before folding public lines, so it refuses the crossing itself.
+        from gpu_engine import phase_d_live_worlds as worlds
+        from pokezero.phase_d_search_server import SCHEMA
+        own='|request|'+json.dumps({'rqid':4,'side':{'id':'p1','pokemon':[]}})
+        wait='|request|'+json.dumps({'rqid':3,'wait':True,'side':{'id':'p1','pokemon':[]}})
+        head=['|switch|p1a: Snorlax|Snorlax, L80|100/100','|switch|p2a: Absol|Absol, L80|100/100','|turn|1',
+              '|move|p1a: Snorlax|Body Slam|p2a: Absol','|-damage|p2a: Absol|0 fnt','|-activate|p2a: Absol|move: Destiny Bond']
+        lines=[*head,wait,'|faint|p2a: Absol','|faint|p1a: Snorlax',own]
+        request=dict(schema=SCHEMA,request_id='r',battle_id='b',owner='p1',stream_id=1,decision_index=0,generation=1,
+            prefix_sha256=hashlib.sha256(''.join(x+'\n' for x in lines).encode()).hexdigest(),lines=lines,own_request_line=own)
+        constructor=self.constructor()
+        with patch.object(constructor,'_capture',side_effect=AssertionError('reached the public capture')):
+            with self.assertRaises(worlds.Refusal) as caught:constructor.prepare_root(request)
+        self.assertEqual(caught.exception.kind,'HELD_PUBLIC_LINE_ACROSS_REQUEST')
+        self.assertEqual(constructor.seen,set())
+
     def test_search_delegates_and_preserves_real_shared_holders(self):
         seen=set();sessions={};constructor=self.constructor(seen=seen,sessions=sessions)
         self.assertIs(constructor.seen,seen);self.assertIs(constructor.sessions,sessions)

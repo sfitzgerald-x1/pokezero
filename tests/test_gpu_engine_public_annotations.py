@@ -294,6 +294,17 @@ class AnnotationStreamTests(unittest.TestCase):
             for a,b in zip(*folded):self.assertTrue(np.array_equal(np.asarray(a),np.asarray(b)))
         self.f.compare_source(later)
 
+    def test_request_between_held_activation_and_its_faint_is_detected(self):
+        from gpu_engine.public_wire import held_across_request
+        activation='|-activate|p2a: Absol|move: Destiny Bond'
+        request='|request|{"wait":true,"side":{"id":"p1"}}'
+        self.assertTrue(held_across_request(['|turn|1',activation,request,'|faint|p2a: Absol']))
+        self.assertTrue(held_across_request([activation,request,request,'|faint|p2a: Absol']))
+        for lines in ([activation,'|faint|p2a: Absol',request],
+                      ['|faint|p2a: Absol',activation,request,'|faint|p1a: Nick'],
+                      [activation,request,'|faint|p1a: Nick'],[activation,request]):
+            with self.subTest(lines=lines):self.assertFalse(held_across_request(lines))
+
     def test_unsupported_or_wrong_target_does_not_advance_host(self):
         from gpu_engine import public_wire
         host,_=public_wire.project_lines(public_wire.WireState(),self.f.public.prefix,**self.f.e.wire_kwargs(self.f.catalog))

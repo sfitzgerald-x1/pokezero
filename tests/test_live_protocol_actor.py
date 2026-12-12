@@ -577,6 +577,61 @@ class ProductionPythonTests(unittest.TestCase):
 
 
 class ProductionJaxTests(unittest.TestCase):
+    def test_held_destiny_bond_activation_never_crosses_request_or_terminal(self):
+        # The public wire holds the later-order activation until its user's faint (the next public line).
+        # Requests and win/tie are consumed outside the public wire; none may complete or drop the held line.
+        import jax
+        from test_gpu_engine_v4_encoder import V4EncoderTests
+        V4EncoderTests.setUpClass(); f=V4EncoderTests()
+        contract=ActorContract('a'*64,_vocab_sha(f.catalog.vocabulary),f.catalog.source.source_hash,
+            'd'*64,tuple((k,f.masks[k]) for k in MASK_NAMES),'e'*40,
+            categorical_vocab_size=f.catalog.vocabulary.size)
+        own,foe=(line.split('|')[2] for line in f.public.prefix)
+        if own.startswith('p2'):own,foe=foe,own
+        head=(*f.public.prefix,'|turn|1',f'|move|{own}|Body Slam|{foe}',f'|-damage|{foe}|0 fnt')
+        activation=f'|-activate|{foe}|move: Destiny Bond'
+        faints=(f'|faint|{foe}',f'|faint|{own}')
+        wait=f.request(0); wait.pop('active'); wait['wait']=True
+        controls=dict(request=('|request|'+json.dumps(wait),*faints),win=('|win|Authored',),tie=('|tie',))
+        with (patch('subprocess.Popen',side_effect=AssertionError('no simulator')),
+              patch('subprocess.run',side_effect=AssertionError('no runtime')),
+              jax.default_matmul_precision('highest'), jax.enable_x64(False)):
+            def actor_for(name):
+                backends=[]
+                def backend(c,**kwargs):
+                    b=JaxBackend(c,catalog=f.catalog,**kwargs); backends.append(b); return b
+                actor=LiveProtocolActor(contract,backend_factory=backend,
+                    policy_factory=lambda c:RawPolicy(c,lambda o,**kw:PolicyDecision(0,'authored'),lambda:None))
+                actor.begin_game(battle_id=name,owner=own[:2],seed=3,stream_id=1)
+                return actor,backends
+            def feed(actor,lines):
+                actor.accept_owner_stream(battle_id=actor.battle_id,owner=actor.owner,
+                    generation=actor.generation,prefix_sha256=actor.prefix_sha256,lines=tuple(lines))
+            for control,tail in controls.items():
+                for split in (False,True):
+                    with self.subTest(control=control,split=split):
+                        actor,_=actor_for(f'held-{control}-{split}')
+                        chunks=[(*head,activation),tail] if split else [(*head,activation,*tail)]
+                        with self.assertRaisesRegex(ValueError,"held Destiny Bond activation requires its user's faint"):
+                            for chunk in chunks:feed(actor,chunk)
+                        self.assertEqual(actor.close_game()['status'],'FAILED_CLOSED')
+            # A stream that ends while the line is held closes as incomplete.
+            actor,backends=actor_for('held-close')
+            feed(actor,(*head,activation))
+            self.assertTrue(backends[0].held_public_line)
+            closed=actor.close_game()
+            self.assertEqual((closed['status'],closed['close_error']),('FAILED_CLOSED','HeldPublicLine'))
+            # The faint completes the held line across a chunk boundary; host and device state equal the pinned order.
+            later,later_backends=actor_for('later-split')
+            feed(later,(*head,activation)); feed(later,faints)
+            pinned,pinned_backends=actor_for('pinned')
+            feed(pinned,(*head,faints[0],activation,faints[1]))
+            a,b=later_backends[0].adapter,pinned_backends[0].adapter
+            self.assertEqual(a.host,b.host)
+            for x,y in zip(jax.tree_util.tree_leaves(a.state),jax.tree_util.tree_leaves(b.state),strict=True):
+                self.assertTrue(np.array_equal(np.asarray(x),np.asarray(y)))
+            for actor in (later,pinned):self.assertNotEqual(actor.close_game()['status'],'FAILED_CLOSED')
+
     def test_real_jax_adapter_catalog_namespace_and_action_targets(self):
         import jax
         from test_gpu_engine_v4_encoder import V4EncoderTests
