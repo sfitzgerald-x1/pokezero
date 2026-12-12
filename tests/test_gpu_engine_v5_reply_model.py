@@ -62,7 +62,7 @@ class ReplyModelTests(unittest.TestCase):
     def test_each_type_fold_matches_torch_and_served_jax(self):
         import jax.numpy as j
         from gpu_engine import v5_model, champion_evaluator
-        from gpu_engine.v5_reply_serving import ServedReply
+        from gpu_engine.v5_reply_serving import in_process_programs
         from pokezero.v5_model import build_v5_model
         torch = self.torch
         model = reply.build(self.base, typed=True).eval()
@@ -77,11 +77,11 @@ class ReplyModelTests(unittest.TestCase):
                 expected_category_vocabulary_sha256=self.config.category_vocabulary_sha256,
                 expected_label_vocabulary_sha256=self.config.label_vocabulary.sha256)
             self.assertEqual(metadata['extra'], declaration)
-            served = ServedReply(champion_evaluator.V2ArchiveEvaluator(params, config, metadata, 'float32'),
-                                 dict(purpose='diagnostic'))   # calculator-off, diagnostic: the only public construction
+            # The explicitly diagnostic compile helper (plain functions, never a served reply).
+            production = in_process_programs(champion_evaluator.V2ArchiveEvaluator(params, config, metadata, 'float32'))['production']
             with torch.no_grad():
                 expected = model(self.inputs, torch.full((4,), kind)).numpy()
-            actual = np.asarray(served(params, {k: j.asarray(v.numpy()) for k, v in self.inputs.items()}).policy_logits)
+            actual = np.asarray(production(params, {k: j.asarray(v.numpy()) for k, v in self.inputs.items()})['policy_logits'])
             np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-4)
             np.testing.assert_array_equal(actual.argmax(-1), expected.argmax(-1))
             folded = build_v5_model(config, enable_v5=True).eval()
