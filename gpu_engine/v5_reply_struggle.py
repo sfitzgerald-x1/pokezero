@@ -342,11 +342,17 @@ def annotate_fp_source(dataset, ordinal, source_raw, make_env, *, keep_evidence=
             and source.get('trajectory_sha256') == game['trajectory_sha256'], 'archive content, trajectory or seed differs')
     bundle = archive.load_replay_bundle(source)
     env = make_env(bundle)
+    from pokezero.local_showdown import LocalShowdownError
     try:
         rounds, log = capture_fp_rounds(env, bundle)
         refused = None
     except views.ViewError as error:     # the archive view refuses the game: it has no rows
         rounds, log, refused = None, None, str(getattr(error, 'cause', None) or error)
+    except LocalShowdownError as error:
+        # The simulator rejects a recorded choice during exact replay (measured: trapped-switch
+        # rejections). No request evidence exists past that point, so the game is a counted
+        # refusal with no annotated rows; scoring refuses any stored row lacking an annotation.
+        rounds, log, refused = None, None, 'archive_replay_simulator_rejected: ' + str(error)[:160]
     finally:
         env.close()
     entries = fp_entries(bundle, game, rounds) if rounds is not None else []

@@ -389,6 +389,25 @@ class AnnotationResourceTests(Base):
         with self.assertRaises(ValueError):
             struggle.fp_entries(dict(bundle, opponent_moves=bundle['opponent_moves'][:1]), dict(game_id='fp:g'), rounds)
 
+    def test_simulator_rejection_is_a_counted_refusal_with_no_rows(self):
+        from pokezero.local_showdown import LocalShowdownError
+        game = dict(ordinal=0, origin='fp', role='validation', game_id='fp:g', native_id='g', source_index=1,
+                    seed=[1, 2], source_sha256='a' * 64, trajectory_sha256='b' * 64, imputations=1)
+        source = dict(game_id='g', cluster_index=1, split='validation', battle_seed=1, fp_seed=2,
+                      journal_file_sha256='a' * 64, trajectory_sha256='b' * 64)
+        raw = c.canonical(source); game['input_sha256'] = hashlib.sha256(raw).hexdigest()
+        dataset = types.SimpleNamespace(sha256='d' * 64, _declared=dict(games=[game]))
+        closed = []
+        env = types.SimpleNamespace(close=lambda: closed.append(True))
+        bundle = dict(manifest=dict(base_config_sha256='e' * 64))
+        with mock.patch('gpu_engine.fp_journal_archive.load_replay_bundle', lambda row: bundle), \
+                mock.patch('gpu_engine.v5_reply_struggle.capture_fp_rounds',
+                           side_effect=LocalShowdownError("[Unavailable choice] Can't switch")):
+            record = struggle.annotate_fp_source(dataset, 0, raw, lambda b: env)
+        self.assertEqual(record.entries, [])
+        self.assertTrue(record.context['refused'].startswith('archive_replay_simulator_rejected'))
+        self.assertEqual(closed, [True])
+
     def test_recorder_snapshots_and_delegates(self):
         class Fake:
             def __init__(self):
