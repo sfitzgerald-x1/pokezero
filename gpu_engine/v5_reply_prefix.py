@@ -219,7 +219,11 @@ def _pp_bounds(tables, team, prefix, seat, request):
             possible = {human.toid(v.ability) for v in universe.variants} if universe else {'pressure', ''}
             if 'pressure' in possible and possible != {'pressure'}:
                 histories[1].append('|-ability|'+p[2]+'|Pressure')
-        elif who and who[0] == foe and kind == '-endability':
+        elif who and who[0] == foe and kind in ('-endability', '-transform'):
+            # The foe's original species no longer establishes its ability.
+            # Bound copied/replaced ability until an actual announcement resolves
+            # it; do not keep a stale non-Pressure (or guaranteed-Pressure) cost.
+            histories[0].append('|-endability|'+p[2]+'|unknown')
             histories[1].append('|-ability|'+p[2]+'|Pressure')
     result = []
     for history in histories:

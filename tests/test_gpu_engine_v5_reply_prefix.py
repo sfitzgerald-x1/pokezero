@@ -42,6 +42,18 @@ class PrefixAvailabilityTests(unittest.TestCase):
             ['|-ability|p2a: Aero|Rock Head']+['|move|p1a: Gengar|Thunderbolt|p2a: Aero']*6)
         self.assertEqual(req['active'][0]['moves'][0]['pp'], 6)
 
+    def test_foe_transform_does_not_keep_original_nonpressure_cost(self):
+        from types import SimpleNamespace as NS
+        self.tables.universes = {'snorlax': NS(variants=[NS(ability='thickfat')])}
+        start = ['|start', '|switch|p1a: Gengar|Gengar, L80|230/230',
+                 '|switch|p2a: Other|Snorlax, L80|230/230']
+        with self.assertRaisesRegex(p.PrefixError, 'pressure_lane_ambiguous'):
+            self.request(['|-transform|p2a: Other|p1a: Gengar']+
+                ['|move|p1a: Gengar|Thunderbolt|p2a: Other']*12, start=start)
+        known = self.request(['|-transform|p2a: Other|p1a: Gengar', '|-ability|p2a: Other|Levitate']+
+                ['|move|p1a: Gengar|Thunderbolt|p2a: Other']*12, start=start)
+        self.assertEqual(known['active'][0]['moves'][0]['pp'], 12)
+
     def test_known_free_caller_uses_shared_pp_ledger(self):
         req = self.request(['|move|p1a: Gengar|Thunderbolt|p2a: Aero|[from] move: Sleep Talk']*30)
         self.assertEqual(req['active'][0]['moves'][0]['pp'], 24)
