@@ -37,8 +37,10 @@ class ServerTests(unittest.TestCase):
         S.check_search_tables_arguments(parser, NS(search_tables='pinned', search_tables_root=None))
         S.check_search_tables_arguments(parser, NS())
         law3 = dict(search_tables=NEW, search_tables_root='/checkout', set_posterior_law=3)
-        for prior in ('model', 'law3', 'law3-uncapped'):
-            S.check_search_tables_arguments(parser, NS(**law3, world_prior=prior))
+        with mock.patch.dict(os.environ):
+            os.environ.pop('JAX_COMPILATION_CACHE_DIR', None)   # an inherited cache refuses a non-default start (tested below)
+            for prior in ('model', 'law3', 'law3-uncapped'):
+                S.check_search_tables_arguments(parser, NS(**law3, world_prior=prior))
         for args in (NS(search_tables=NEW, search_tables_root=None, set_posterior_law=3), NS(search_tables='latest'),
                      NS(search_tables='pinned', search_tables_root='/checkout'),
                      NS(**dict(law3, set_posterior_law=2)), NS(**dict(law3, set_posterior_law=None)),
