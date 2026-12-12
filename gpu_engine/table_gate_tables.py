@@ -7,8 +7,9 @@ it entry for entry). This compares, by path, shape, dtype and bytes, the base tr
   and the belief tables inside them);
 - every leaf of the v5 calculator tables (v5_calc_model.build over the frozen K1 payload);
 - the K1 device arrays (the belief tables' law_valid, law_logp, law_p1 and law_count, and the calculator's K1 class
-  tables, ``k.*``), over every row of the source species axis including padding row 0; a family of the two above,
-  reported on its own and required to have the same row count everywhere;
+  tables, ``k.*``), over every row including padding row 0; a family of the two above, reported on its own. The four
+  law arrays must agree on their row count (the source species axis plus padding row 0), and calculator class tables
+  on that axis must exist; the class tables on other axes (e.g. the class axis) are compared all the same;
 - the v4 encoder catalog's binding.
 
 Each tree is built in its own interpreter, from its own source, with its own temporary home and caches: this file is
@@ -127,14 +128,19 @@ def _validate(tables, side):
     extra = sorted(set(tables) - set(FAMILIES))
     if extra:
         raise Refused(f'{side}: unknown families: ' + ', '.join(extra))
-    rows = {(family, name): value.shape[0] if value.ndim else None
-            for family, group in tables.items() for name, value in group.items() if is_k1(family, name)}
-    if len(rows) < len(K1_OBSERVATION) + 1:
-        raise Refused(f'{side}: the K1 device arrays are missing ({len(rows)} found)')
+    law = {name: tables['observation'][name] for name in K1_OBSERVATION if name in tables['observation']}
+    if len(law) != len(K1_OBSERVATION):
+        raise Refused(f'{side}: the K1 device arrays are missing (' + ', '.join(sorted(set(K1_OBSERVATION) - set(law))) + ')')
+    rows = {name: value.shape[0] if value.ndim else None for name, value in law.items()}
     if len(set(rows.values())) != 1 or None in rows.values():
         raise Refused(f'{side}: the K1 device arrays disagree on their row count: '
-                      + ', '.join(f'{n}={r}' for (_, n), r in sorted(rows.items())))
-    return next(iter(rows.values()))
+                      + ', '.join(f'{n}={r}' for n, r in sorted(rows.items())))
+    count = next(iter(rows.values()))
+    classes = [name for name, value in tables['calculator'].items()
+               if name.startswith(K1_CALCULATOR_PREFIX) and value.ndim and value.shape[0] == count]
+    if not classes:
+        raise Refused(f'{side}: no calculator K1 class table on the {count}-row species axis')
+    return count
 
 
 def compare(base, head, *, examples=10):
