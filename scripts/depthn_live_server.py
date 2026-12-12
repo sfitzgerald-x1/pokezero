@@ -662,8 +662,10 @@ def options(argv=None):
         default_depth = live.DEPTH if args.default_search_depth is None else args.default_search_depth
         if default_depth != 2:
             p.error('--v2-search-calc13 requires --default-search-depth 2 for bucket warmup')
-        if args.reply_model or args.reply_archive:
-            p.error('--v2-search-calc13 serves only reply O. Omit it to use --reply-model or --reply-archive')
+        # Hosted reply models (--reply-model) were checked response-identical with the stock leaf route; the single
+        # --reply-archive route (and its --reply-below-root bank) has no such evidence and stays refused.
+        if args.reply_archive:
+            p.error('--v2-search-calc13 serves reply O or a hosted --reply-model, not --reply-archive')
     if getattr(args,'eager_peer_fold',False)and not(args.redact_private_reveals or args.peer_view_b):
         p.error('--eager-peer-fold folds the peer wire for the redaction: it needs --redact-private-reveals or --peer-view-b')
     if args.warm_only and (not args.aot_cache or not args.compilation_cache or args.prepare_workers):
