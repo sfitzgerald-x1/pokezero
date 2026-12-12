@@ -75,15 +75,17 @@ def _raw_candidate_count(row, imputations):
     if (type(row) is not dict or type(row.get('log')) is not str
             or len(row['log']) > 16 * 1024 * 1024
             or type(imputations) is not int or not 1 <= imputations <= 64):
-        return 0, False
+        return 0, False, {}
     raw = row['log'].splitlines()
     if len(raw) > 100000 or any(len(line) > 65536 for line in raw):
-        return 0, False
+        return 0, False, {}
     try:
-        points = human.decisions([x for x in raw if x.startswith('|') and not x.startswith('|request|')])
+        lines = prefix_rules.normalize_lines(raw)
+        points = human.decisions([x for x in lines if x.startswith('|') and not x.startswith('|request|')])
     except (ValueError, KeyError, IndexError, TypeError, AttributeError, OverflowError):
-        return 0, False
-    return len(points) * imputations, True
+        return 0, False, {}
+    seats = {seat: sum(p[1] == seat for p in points) * imputations for seat in ('p1', 'p2')}
+    return len(points) * imputations, True, seats
 
 
 def reject_game(error, admission, *, attempted, count_known, encoded=0):
@@ -94,32 +96,59 @@ def reject_game(error, admission, *, attempted, count_known, encoded=0):
     candidate is discarded, including already encoded rows. Operational failures
     are not passed here and remain fatal to the caller.
     """
-    admission.update(game_refused=1, rejection_cause=error.cause,
-        decision_attempted=attempted, decision_discarded=attempted,
-        decision_count_known=count_known, encoded_rows_discarded=encoded)
+    admission.update(game_attempted=1, game_refused=1, rejection_cause=error.cause,
+        decision_attempted=attempted, decision_discarded=attempted, decision_retained=0,
+        decision_encoded=0, decision_count_known=count_known, encoded_rows_discarded=encoded)
     admission['censor:game_refused:' + error.cause] = attempted
+    for seat in ('p1', 'p2'):
+        if 'decision_attempted:'+seat in admission:
+            count = admission['decision_attempted:'+seat]
+            admission['decision_discarded:'+seat] = count
+            admission['decision_retained:'+seat] = 0
+            admission['encoded_rows_discarded:'+seat] = admission.get('decision_encoded:'+seat, 0)
+            admission['decision_encoded:'+seat] = 0
+            admission['censor:game_refused:'+error.cause+':'+seat] = count
     error.admission = dict(admission)
+
+
+def merge_admission(aggregate, ledger):
+    """Only additive integer counters leave a private per-game ledger."""
+    if aggregate is None: return
+    for key, value in ledger.items():
+        if type(value) is int:
+            aggregate[key] = aggregate.get(key, 0) + value
+    known = 'games_count_known' if ledger['decision_count_known'] else 'games_count_unknown'
+    aggregate[known] = aggregate.get(known, 0) + 1
 
 
 def _human_boundary(function):
     @functools.wraps(function)
     def counted(*args, **kwargs):
-        admission = kwargs.get('admission')
-        if admission is None:
-            admission = {}; kwargs['admission'] = admission
+        aggregate = kwargs.get('admission')
+        valid_aggregate = aggregate is None or (isinstance(aggregate, dict) and all(
+            type(k) is str and type(v) is int and v >= 0 for k, v in aggregate.items()))
+        ledger = dict(game_attempted=1, game_refused=0, decision_attempted=0,
+            decision_discarded=0, decision_retained=0, decision_count_known=False)
+        kwargs['admission'] = ledger
         try:
-            return function(*args, **kwargs)
+            if not valid_aggregate:
+                raise ViewError('additive admission counter required')
+            result = function(*args, **kwargs)
         except ViewError as error:
-            # human_rows calls the same admission route. Preserve its complete
-            # refusal rather than counting a nested error a second time.
-            if error.admission is None:
+            # A nested entrance has a private ledger, never the caller's totals.
+            if error.admission is not None:
+                ledger = dict(error.admission)
+            else:
                 row = args[2] if function.__name__ == 'human_rows' and len(args) > 2 else (
                     args[1] if function.__name__ == 'human_decisions' and len(args) > 1 else kwargs.get('row'))
-                attempted, known = _raw_candidate_count(row, kwargs.get('imputations', 1))
-                ledger = admission if type(admission) is dict else {}
+                attempted, known, seats = _raw_candidate_count(row, kwargs.get('imputations', 1))
+                for seat, count in seats.items(): ledger['decision_attempted:'+seat] = count
                 reject_game(error, ledger, attempted=attempted, count_known=known,
                             encoded=ledger.get('decision_encoded', 0))
+            if valid_aggregate: merge_admission(aggregate, ledger)
             raise
+        merge_admission(aggregate, ledger)
+        return result
     return counted
 
 
@@ -407,8 +436,9 @@ def human_decisions(tables, row, *, imputations=1, admission=None):
                 if reasons:
                     count('decision_discarded', seat)
                     for cause in reasons: count('censor:'+cause, seat)
-                elif censor != 'none':
-                    count('censor:'+str(censor), seat)
+                else:
+                    count('decision_retained', seat)
+                    if censor != 'none': count('censor:'+str(censor), seat)
                 result.append(dict(request=request, causes=reasons, end=end, seat=seat, kind=kind,
                     label=label, censor=censor, turn=turn, decision=ordinal, imputation=imputation,
                     legacy_contested=kind == 'move' and not _locked and censor == 'none'))
@@ -418,8 +448,11 @@ def human_decisions(tables, row, *, imputations=1, admission=None):
 @_human_boundary
 @_checked
 def human_rows(tables, factory, row, *, imputations=1, admission=None):
-    decisions = human_decisions(tables, row, imputations=imputations, admission=admission)
-    result = AdmissionRows(decisions.admission); sessions = {}
+    decisions = human_decisions(tables, row, imputations=imputations)
+    admission.update(decisions.admission)
+    result = AdmissionRows(admission); sessions = {}
+    def count(name, seat):
+        for key in (name, name+':'+seat): admission[key] = admission.get(key, 0)+1
     try:
         for decision in decisions:
             if decision['causes']: continue
@@ -427,15 +460,15 @@ def human_rows(tables, factory, row, *, imputations=1, admission=None):
             key = seat, imputation
             if key not in sessions: sessions[key] = factory.session(seat, f'{row["id"]}:{seat}:{imputation}')
             request = decision['request']
+            count('decision_encoding_attempted', seat)
             obs = sessions[key].encode(human_encoding_lines(decisions.lines[:decision['end']]), request)
-            result.admission['decision_encoded'] = result.admission.get('decision_encoded', 0)+1
+            count('decision_encoded', seat)
             censor, label = decision['censor'], decision['label']
             choice = human.choice(request, label) if censor == 'none' and label else None
             action = decode_choice(choice, obs)
             if censor == 'none' and action is None:
                 censor = 'label_undecodable'
-                name = 'censor:'+censor
-                result.admission[name] = result.admission.get(name, 0)+1
+                count('censor:'+censor, seat)
             forced = decision['kind'] == 'switch'
             result.append(dict(obs=obs, label=-1 if censor != 'none' else action,
                 forced=forced, locked=prefix_rules.locked(obs['legal_action_mask'], forced=forced),

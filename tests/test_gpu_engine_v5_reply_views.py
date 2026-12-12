@@ -135,7 +135,7 @@ class AdmissionLedgerTests(unittest.TestCase):
     setUp = RequestBoundaryTests.setUp
 
     def test_raw_refusal_reports_all_discarded_candidates(self):
-        for change in ({'rating': True}, {'id': ''}, {'log': '\n'.join(self.prefix+['|split|p1'])}):
+        for change in ({'rating': True}, {'id': ''}):
             row = dict(id='ledger', index=1, vintage='strict', log='\n'.join(self.prefix))
             row.update(change)
             with self.subTest(change=change), self.assertRaises(views.ViewError) as caught:
@@ -146,9 +146,10 @@ class AdmissionLedgerTests(unittest.TestCase):
             self.assertTrue(counts['decision_count_known'])
             self.assertEqual(counts['game_refused'], 1)
             self.assertTrue(caught.exception.cause)
-        with self.assertRaises(views.ViewError) as caught:
-            views.human_decisions(self.tables, {'log': []})
-        self.assertFalse(caught.exception.admission['decision_count_known'])
+        for row in ({'log': []}, dict(id='split', index=0, vintage='strict', log='\n'.join(self.prefix+['|split|p1']))):
+            with self.assertRaises(views.ViewError) as caught:
+                views.human_decisions(self.tables, row)
+            self.assertFalse(caught.exception.admission['decision_count_known'])
 
     def test_retained_censor_and_unmatched_decision_are_both_counted(self):
         from unittest.mock import patch
@@ -177,7 +178,40 @@ class AdmissionLedgerTests(unittest.TestCase):
         self.assertEqual(counts['decision_attempted'], 4)
         self.assertEqual(counts['decision_discarded'], 4)
         self.assertEqual(counts['encoded_rows_discarded'], 1)
+        self.assertEqual(counts['decision_encoded'], 0)
+        self.assertEqual(counts['decision_retained'], 0)
+        self.assertEqual(counts['decision_encoding_attempted'], 2)
         self.assertEqual(counts['rejection_cause'], 'fixture_refusal')
+
+    def test_shared_counter_success_refusal_success_is_only_additive(self):
+        from unittest.mock import patch
+        row = dict(id='ledger', index=1, vintage='strict',
+            log='\n'.join(self.prefix+['|move|p1a: Gengar|Struggle|p2a: Snorlax']))
+        obs = dict(legal_action_mask=np.ones(9, bool), switch_targets=np.arange(1, 6))
+        factory = SimpleNamespace(session=lambda *_: SimpleNamespace(encode=lambda *_: obs))
+        aggregate = {}; individual = []
+        for fields in ({}, {'rating': True}, {}):
+            with patch.object(human, 'draw_team', side_effect=[self.team, None]):
+                try:
+                    result = views.human_rows(self.tables, factory, dict(row, **fields), admission=aggregate)
+                    individual.append(result.admission)
+                except views.ViewError as error:
+                    individual.append(error.admission)
+        first, refused, last = individual
+        self.assertEqual(first, last)
+        self.assertEqual((first['game_refused'], refused['game_refused'], last['game_refused']), (0, 1, 0))
+        self.assertEqual(first['censor:label_undecodable:p1'], 1)
+        for ledger in individual+[aggregate]:
+            self.assertEqual(ledger['decision_attempted'], ledger['decision_retained']+ledger['decision_discarded'])
+        expected = {}
+        for ledger in individual: views.merge_admission(expected, ledger)
+        self.assertEqual(aggregate, expected)
+        self.assertEqual(aggregate['game_attempted'], 3)
+        self.assertEqual(aggregate['game_refused'], 1)
+        self.assertEqual(aggregate['decision_encoded'], 2)
+        self.assertEqual(aggregate['encoded_rows_discarded'], 0)
+        self.assertNotIn('rejection_cause', aggregate)
+        self.assertNotIn('decision_count_known', aggregate)
 
 
 class RetrospectiveTeamTests(unittest.TestCase):

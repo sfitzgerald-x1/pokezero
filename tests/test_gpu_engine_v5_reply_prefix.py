@@ -66,6 +66,13 @@ class PrefixAvailabilityTests(unittest.TestCase):
             ('|-enditem|p1a: Gengar|Leppa Berry|[eat]', 'own_pp_nonmove_change_unavailable')):
             with self.subTest(line=line), self.assertRaisesRegex(p.PrefixError, cause): self.request([line])
 
+    def test_unknown_whole_pp_state_is_not_established_all_disabled_struggle(self):
+        team = copy.deepcopy(self.team); team[0]['item'] = 'choiceband'
+        with self.assertRaisesRegex(p.PrefixError, 'own_pp_nonmove_change_unavailable'):
+            self.request(['|move|p1a: Gengar|Ice Punch|p2a: Aero',
+                '|-start|p1a: Gengar|Disable|Ice Punch',
+                '|-activate|p2a: Aero|move: Spite|p1a: Gengar'], team=team)
+
     def test_charging_recharge_and_choice_changes_censor_before_next_label(self):
         for suffix, cause in ((['|-prepare|p1a: Gengar|Solar Beam'], 'active_charging'),
                 (['|-mustrecharge|p1a: Gengar'], 'active_recharge'),

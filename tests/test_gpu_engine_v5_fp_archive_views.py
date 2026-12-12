@@ -54,14 +54,30 @@ class ReplayTests(unittest.TestCase):
         self.observation = dict(legal_action_mask=np.ones(9, bool), switch_targets=np.arange(1, 6))
         self.factory = SimpleNamespace(session=lambda *_: SimpleNamespace(encode=lambda *_: self.observation))
 
-    def run_replay(self, bundle=None, env=None, *, verify_only=False):
+    def run_replay(self, bundle=None, env=None, *, verify_only=False, admission=None):
         with patch('pokezero.teacher_capture.action_index_from_choice_string', return_value=0), \
              patch('pokezero.showdown._legal_action_mask', return_value=(True,) * 9), \
              patch('pokezero.showdown.showdown_choice_for_action', side_effect=lambda _, action:
                    f'move {action + 1}' if action < 4 else f'switch {action - 2}'):
             if verify_only:
                 return views.verify_replay_bundle(env or Env(), bundle or self.bundle)
-            return views.replay_bundle(env or Env(), bundle or self.bundle, self.factory)
+            return views.replay_bundle(env or Env(), bundle or self.bundle, self.factory, admission=admission)
+
+    def test_three_call_aggregate_keeps_game_ledgers_private(self):
+        aggregate = {}; ledgers = []
+        for invalid in (False, True, False):
+            value = copy.deepcopy(self.bundle)
+            if invalid: value['opponent_moves'][0]['request_sha256'] = '0'*64
+            try:
+                ledgers.append(self.run_replay(value, admission=aggregate).admission)
+            except views.Mismatch as error:
+                ledgers.append(error.admission)
+        self.assertEqual(ledgers[0], ledgers[2])
+        self.assertEqual(aggregate['game_attempted'], 3)
+        self.assertEqual(aggregate['game_refused'], 1)
+        for ledger in ledgers+[aggregate]:
+            self.assertEqual(ledger['decision_attempted'], ledger['decision_retained']+ledger['decision_discarded'])
+        self.assertNotIn('rejection_cause', aggregate)
 
     def test_no_legacy_v5_supervision_route_exists(self):
         import importlib.util

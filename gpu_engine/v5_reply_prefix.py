@@ -298,11 +298,9 @@ def request(tables, team, prefix, seat, kind):
                or ('taunt' in bags and tables.dex.move_info(move).gen3_category == 'Status'))
         ordinary.append(tables.rw.fresh_move_entry(tables.dex, move, bool(off)))
     bounds = _pp_bounds(tables, team, prefix, seat, req)
+    if any(state.pp is None for state in bounds):
+        raise PrefixError(next(state.reason.lower() for state in bounds if state.pp is None))
     for i, move in enumerate(ordinary):
-        if any(state.pp is None for state in bounds):
-            if not move['disabled']:
-                raise PrefixError(next(state.reason.lower() for state in bounds if state.pp is None))
-            continue
         high, low = bounds[0].pp[i], bounds[1].pp[i]
         if not move['disabled'] and (high > 0) != (low > 0):
             raise PrefixError('pressure_lane_ambiguous')

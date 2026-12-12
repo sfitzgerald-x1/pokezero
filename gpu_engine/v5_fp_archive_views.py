@@ -12,7 +12,7 @@ import json
 
 from .fp_reply_data import Mismatch as ReplayMismatch
 from .g3rb_views import CENSORS, KINDS
-from .v5_reply_views import AdmissionRows, ViewError, decode_choice, reject_game
+from .v5_reply_views import AdmissionRows, ViewError, decode_choice, reject_game, merge_admission
 from .v5_reply_prefix import locked as prefix_locked
 
 
@@ -70,9 +70,14 @@ def require(condition, detail):
 def _checked(function):
     @functools.wraps(function)
     def checked(*args, **kwargs):
-        ledger = {}
+        aggregate = kwargs.pop('admission', None)
+        valid = aggregate is None or (isinstance(aggregate, dict) and all(
+            type(k) is str and type(v) is int and v >= 0 for k, v in aggregate.items()))
+        ledger = dict(game_attempted=1, game_refused=0, decision_attempted=0,
+            decision_discarded=0, decision_retained=0, decision_count_known=False)
         try:
-            return function(*args, **kwargs, _admission=ledger)
+            require(valid, 'additive admission counter required')
+            result = function(*args, **kwargs, _admission=ledger)
         except (Mismatch, ValueError, KeyError, IndexError, TypeError, AttributeError, OverflowError) as error:
             refusal = error if isinstance(error, Mismatch) else Mismatch('invalid archive replay evidence')
             bundle = args[1] if len(args) > 1 else kwargs.get('bundle')
@@ -81,7 +86,10 @@ def _checked(function):
             if refusal.admission is None:
                 reject_game(refusal, ledger, attempted=len(entries) if known else 0, count_known=known,
                             encoded=ledger.get('decision_encoded', 0))
+            if valid: merge_admission(aggregate, refusal.admission)
             raise refusal from None
+        merge_admission(aggregate, ledger)
+        return result
     return checked
 
 
@@ -157,6 +165,7 @@ def _replay_bundle(env, bundle, factory, *, collect_labels, admission):
     own_actions = bundle['own_actions']
     own_index = 0
     admission.update(decision_attempted=len(bundle['opponent_moves']), decision_discarded=0, decision_count_known=True)
+    admission['decision_attempted:'+foe] = len(bundle['opponent_moves'])
     records = AdmissionRows(admission)
     session = factory.session(foe, row['game_id']) if collect_labels else None
     allow_maybe_trapped = row.get('actor_definition', {}).get('allow_maybe_trapped_switches')
@@ -186,6 +195,8 @@ def _replay_bundle(env, bundle, factory, *, collect_labels, admission):
                 require(action == entry['action'] and 0 <= action < 9 and legal[action]
                         and legal == tuple(state.legal_action_mask), 'recorded choice or legal mask differs')
                 if collect_labels:
+                    for key in ('decision_encoding_attempted', 'decision_encoding_attempted:'+foe):
+                        admission[key] = admission.get(key, 0)+1
                     observation = session.encode(env.protocol_lines, request)
                     require(tuple(observation['legal_action_mask']) == legal
                             and decode_choice(showdown_choice_for_action(state, action), observation) == action, 'v5 mask or route differs')
@@ -196,6 +207,7 @@ def _replay_bundle(env, bundle, factory, *, collect_labels, admission):
                         replay=int(row['cluster_index']), decision=round_index, vintage=1, rating=0.,
                         imputation=0, censor=CENSORS.index('none')))
                     admission['decision_encoded'] = len(records)
+                    admission['decision_encoded:'+foe] = len(records)
             else:
                 require(own_index < len(own_actions), 'extra owner decision')
                 saved = own_actions[own_index]
@@ -244,4 +256,6 @@ def _replay_bundle(env, bundle, factory, *, collect_labels, admission):
             endings = {line for line in lines if line.startswith(('|win|', '|tie|')) or line == '|tie'}
             require(endings == {witness['public_terminal_line']}, 'public/owner terminal witness differs')
     records.admission['decision_encoded'] = len(records)
+    admission['decision_retained'] = admission['decision_attempted']
+    admission['decision_retained:'+foe] = admission['decision_attempted']
     return records
