@@ -6,20 +6,26 @@ those rows need. Nothing in the plain calculator changes: ``damage_calc``, ``v5_
 ``v5_calc_model`` and ``damage_calc_reference`` are untouched, no plain caller imports this module, and a calculator
 program traced from plain tables is the one it was before.
 
-Tables (``build_tables``, ``build_v5_tables``, ``build_class_tables``):
+Tables (``build_tables``, ``build_v5_tables``, ``build_vocabulary_tables``, ``build_vocabulary_v5_tables``,
+``build_class_tables``):
   - Without an extension, ``build_tables`` returns ``damage_calc.build_tables`` itself.
   - With one, the base rows and the spare rows are built by the unchanged ``damage_calc.build_tables`` (the spare rows
-    as empty tokens), so every row below the extension is the plain build's. Then, on extension rows only, the rules
-    below add: the new codes (EXTENSION_ITEMS, EXTENSION_ABILITIES, EXTENSION_SPECIES_SPECIAL), the Gen 3 damaging moves
-    outside the random-battle pool whose rule the calculator does not model (EXTENSION_NOT_COMPUTED), Feint Attack's dex
-    id as never-miss, three moves' recharge code, and the possible-modifier flags of the new items and Damp.
-  - Class tables: an extension row never replaces the species or move entry of an earlier row.
+    as empty tokens), so every row below the extension is the plain build's. Then, on extension rows only: the new
+    codes (EXTENSION_ITEMS, EXTENSION_ABILITIES, EXTENSION_SPECIES_SPECIAL), the possible-modifier flags of the new
+    items and Damp, and each move row's record from the move registry (below).
+  - Class tables take the vocabulary itself (the extension boundary is the vocabulary's own) and an extension row never
+    replaces the species or move entry of an earlier row.
+
+Move registry (MOVE_REGISTRY_PATH, built by ``build_move_registry``): every field of every Gen 3 move in the pinned
+simulator's dex, each classified as modelled (naming the code that models it), not modelled (naming the channels it
+makes NOT_COMPUTED), or without effect on the calculator's channels. An unclassified field fails the build.
 
 Calculator (``calculator_for``, ``v5_calculator_for``): the plain modules unless the tables carry an extension code (an
 item, ability or species code that no plain table can hold: ``has_extension_codes``). Then the extended namespaces:
-the plain modules' own functions (the same code objects) bound to a copy of their globals in which ``damage`` and
-``crit_chance`` are this module's (each the plain function plus the lines marked ``# extension``), and v5's ``dc`` and
-``DEF_MOD_CODES`` follow. On tables without extension codes both give the same values: every added term needs one.
+the plain modules' own functions (the same code objects) bound to a private copy of their globals in which ``damage``
+and ``crit_chance`` are this module's, v5's ``dc`` and ``DEF_MOD_CODES`` follow, and v5's ``cell_block`` and ``mix``
+run the code of damage_calc_extension_v5 (each extended function is the plain one plus the lines marked
+``# extension``). On tables without extension codes both give the same values: every added term needs one.
 
 What a code here means: the calculator has a rule for it. It does not mean the device battle engine implements the
 effect; that is decided and tested separately. Rules modelled here: Sea Incense (x1.05 Special Attack for Water moves),
@@ -30,7 +36,11 @@ offensive-item flag of a candidate attacker consider only the pool's items.
 """
 from __future__ import annotations
 
+import __future__
+import functools
+import json
 import types
+from pathlib import Path
 
 import numpy as np
 
@@ -45,24 +55,16 @@ from .damage_calc import (CRIT_PROBABILITY_F32, IMMUNE_ABILITY_TYPE, PINCH_TYPES
 
 EXTENSION_ABILITIES = ('damp',)
 EXTENSION_ITEMS = ('seaincense', 'deepseatooth', 'deepseascale', 'luckypunch', 'scopelens')
-AB = dict(dc.AB, **{name: len(dc.ABILITIES) + i for i, name in enumerate(EXTENSION_ABILITIES)})
-IT = dict(dc.IT, **{name: len(dc.ITEMS) + i for i, name in enumerate(EXTENSION_ITEMS)})
+# Mappings here are read-only (types.MappingProxyType): no caller can change a code or a rule in place.
+AB = types.MappingProxyType(dict(dc.AB, **{name: len(dc.ABILITIES) + i for i, name in enumerate(EXTENSION_ABILITIES)}))
+IT = types.MappingProxyType(dict(dc.IT, **{name: len(dc.ITEMS) + i for i, name in enumerate(EXTENSION_ITEMS)}))
 FIRST_ABILITY_CODE = len(dc.ABILITIES)
 FIRST_ITEM_CODE = len(dc.ITEMS)
 # Species codes after damage_calc.SPECIES_SPECIAL's (1-4): 5 Clamperl (Deep Sea Tooth / Scale), 6 Chansey (Lucky Punch).
-EXTENSION_SPECIES_SPECIAL = {'clamperl': 5, 'chansey': 6}
+EXTENSION_SPECIES_SPECIAL = types.MappingProxyType({'clamperl': 5, 'chansey': 6})
 FIRST_SPECIES_CODE = 5
 Q_1_05 = 4300              # mods/gen3/items.ts seaincense: onModifySpA chainModify(1.05)
 
-# Gen 3 damaging moves outside the pool whose rule the calculator does not model: power doubled against a paralysed
-# target (the dex id; damage_calc's 'smellingsalt' never matches a move); False Swipe cannot knock out; damaging sound
-# moves, which Soundproof (a pool ability) blocks; two-turn moves, whose charge turn passes end-of-turn effects first.
-EXTENSION_NOT_COMPUTED = frozenset({'smellingsalts', 'falseswipe', 'hypervoice', 'uproar', 'snore', 'razorwind',
-                                    'skullbash', 'skyattack', 'fly', 'dig', 'dive', 'bounce'})
-# 'feintattack' is the dex id of Faint Attack (damage_calc's 'faintattack' never matches a move).
-EXTENSION_ALWAYS_HIT = frozenset({'feintattack'})
-# Hyper Beam's recharge code (6: two end-of-turn phases between uses).
-EXTENSION_RECHARGE = frozenset({'blastburn', 'frenzyplant', 'hydrocannon'})
 # The possible-modifier flags of extension rows ('it_off_mod', 'ab_def_mod'): every type booster, Sea Incense and Deep
 # Sea Tooth may raise the holder's attacking stat; Damp may stop the attacker's move.
 OFF_MOD_ITEMS = dc.OFF_MOD_ITEMS | frozenset(dc.TYPE_BOOST_ITEMS) | {'seaincense', 'deepseatooth'}
@@ -71,7 +73,7 @@ DEF_MOD_ABILITIES = dc.DEF_MOD_ABILITIES | {'damp'}
 # How this path treats each Gen 3 battle item (gen3_universe's 61) and each Gen 3 ability outside the pool. Items with
 # a code (table 'it'): the pool's, every 1.1x type booster and EXTENSION_ITEMS; v5_calc reads Lum Berry and White Herb
 # from its own tables. Every other battle item is listed here as not modelled, with the reason.
-ITEMS_NOT_MODELLED = {
+ITEMS_NOT_MODELLED = types.MappingProxyType({
     'speed or turn order': ('machobrace', 'quickclaw'),   # Quick Claw: the Gen 3 action-speed roll, not a priority
     'accuracy': ('brightpowder', 'laxincense'),
     'Ditto-only Defense, which ends on Transform': ('metalpowder',),
@@ -82,33 +84,429 @@ ITEMS_NOT_MODELLED = {
     'status or PP cure': ('cheriberry', 'chestoberry', 'pechaberry', 'rawstberry', 'aspearberry', 'persimberry',
                           'leppaberry', 'mentalherb'),
     'no effect on damage': ('kingsrock', 'mail'),
-}
-ABILITIES_OUTSIDE_POOL = {'damp': 'code: Explosion and Self-Destruct fail while either side has it',
+})
+ABILITIES_OUTSIDE_POOL = types.MappingProxyType({'damp': 'code: Explosion and Self-Destruct fail while either side has it',
                           'raindish': 'not modelled: HP restored in rain',
                           'lightningrod': 'no single-battle effect in Gen 3',
-                          'illuminate': 'no battle effect', 'stench': 'no battle effect in Gen 3'}
+                          'illuminate': 'no battle effect', 'stench': 'no battle effect in Gen 3'})
+if AB['damp'] != len(dc.ABILITIES):   # damage_calc_extension_v5.cell_block reads Damp's code as len(ABILITIES)
+    raise ImportError('Damp must take the first ability code after damage_calc.ABILITIES')
 
-_RECORD_DEFAULTS = dict(bp=0, type=-1, phys=False, special=0, hits=1, acc=0, high_crit=False, ko_n=False, drop_stat=0,
-                        drop=0)
+_RECORD_DEFAULTS = types.MappingProxyType(dict(bp=0, type=-1, phys=False, special=0, hits=1, acc=0, high_crit=False,
+                                                ko_n=False, drop_stat=0, drop=0))
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# The move registry: every field of every Gen 3 move in the pinned simulator's dex, classified mechanically.
+#
+# The calculator's half of the proven-mechanics registry. MOVE_REGISTRY_PATH is the committed output of
+# build_move_registry(move_census(showdown_root)); tests rebuild it from the pinned simulator and require equality, so a
+# dex field this classifier has never seen (or a known field with an unseen value, or a callback on a move it was not
+# classified for) raises and fails the build. An extension move row's record comes from this file only.
+#
+# Channels of a damaging move's row:
+#   damage  every damage column of the row (mv_computed): damage rolls, accuracy, critical hits, hit count, first-use
+#           KO, Substitute, and v5's recoil and self-KO columns of the cell;
+#   ko_n    KO within two and three uses (mv_ko_n);
+#   recoil  v5's recoil column (mv_recoil_num / mv_recoil_den, written by build_v5_tables);
+#   self_ko v5's self-KO column (damage_calc special code 5).
+# A field the calculator does not model makes the channels it affects NOT_COMPUTED. recoil and self_ko have no flag of
+# their own, so a field that would leave either wrong takes the whole row (damage) down.
+
+MOVE_REGISTRY_PATH = Path(__file__).resolve().parent / 'data' / 'gen3_move_mechanics.json'
+MOVE_REGISTRY_SCHEMA = 'pokezero.calc_move_registry.v1'
+CHANNELS = ('damage', 'ko_n', 'recoil', 'self_ko')
+
+_MOVE_CENSUS_SCRIPT = r"""
+const root = process.argv[1];
+const {Moves} = require(root + '/dist/data/moves.js');
+const {Dex} = require(root + '/dist/sim');
+const gen3 = Dex.forGen(3);
+const set = v => v !== undefined && v !== null && v !== false && v !== '';
+const val = v => typeof v === 'function' ? 'function' : (v && typeof v === 'object' && !Array.isArray(v) ? 'object' : v);
+const out = {};
+for (const key of Object.keys(Moves).sort()) {
+  const m = gen3.moves.get(key);
+  if (!m || !m.exists || m.isNonstandard || m.num < 1 || m.num > 354) continue;
+  const atoms = {};
+  const flat = (prefix, obj) => {
+    for (const f of Object.keys(obj)) {
+      const v = obj[f];
+      if (!set(v)) continue;
+      if (f === 'boosts' && v && typeof v === 'object') { for (const b of Object.keys(v)) atoms[prefix + 'boosts.' + b] = v[b]; }
+      else if (f === 'self' && v && typeof v === 'object') flat(prefix + 'self.', v);
+      else atoms[prefix + f] = Array.isArray(v) ? v : val(v);
+    }
+  };
+  for (const k of Object.keys(m)) {
+    const v = m[k];
+    if (!set(v) || k === 'secondary') continue;   // 'secondary' is secondaries[0]
+    if (k === 'flags') { for (const f of Object.keys(v)) if (set(v[f])) atoms['flags.' + f] = v[f]; continue; }
+    if (k === 'self') { flat('self.', v); continue; }
+    if (k === 'boosts') { flat('', {boosts: v}); continue; }
+    if (k === 'secondaries') { atoms['secondaries.count'] = v.length; for (const s of v) flat('secondary.', s); continue; }
+    atoms[k] = Array.isArray(v) ? v : val(v);
+  }
+  out[key] = atoms;
+}
+console.log(JSON.stringify(out));
+"""
+
+
+def move_census(showdown_root):
+    """{move key: {field: value}} of every Gen 3 move (dex numbers 1-354, typed Hidden Powers under their own keys) in
+    the simulator's Gen 3 dex: every own field that is set, nested ones dotted (flags.*, self.*, secondary.*, boosts.*),
+    callbacks as 'function' and other objects as 'object'."""
+    from .node_json import run_node_json
+    return run_node_json(_MOVE_CENSUS_SCRIPT, str(showdown_root), what='Gen 3 move census')
+
+
+def _rule(verdict, text, *not_computed):
+    return types.MappingProxyType(dict(verdict=verdict, text=text, not_computed=tuple(not_computed)))
+
+
+def _modelled(path, *not_computed):
+    return _rule('modelled' if not not_computed else 'partly modelled', path, *not_computed)
+
+
+def _not_modelled(reason, *not_computed):
+    return _rule('not modelled', reason, *not_computed)
+
+
+def _no_effect(reason):
+    return _rule('no effect', reason)
+
+
+_FIXED = 'damage_calc.move_record'
+_SINGLE = 'a single battle has one target and no spread modifier (damage_calc.damage)'
+_NO_DAMAGE_STATUS = 'only on status moves here (a status move has no damage channel)'
+_TEXT = 'name, number or text'
+_TARGET_STATE = "the target's own state or choice, which no channel models for any move"
+_CHARGE = 'two-turn move: the charge turn passes end-of-turn effects first and the user is semi-invulnerable'
+_RESIDUAL = "adds the target's residual damage between uses"
+_DROP = "changes the next use's damage (a stat stage)"
+
+# Fields whose rule does not depend on the value or the move.
+FIELD_RULES = {
+    **{k: _no_effect(_TEXT) for k in ('name', 'id', 'fullname', 'effectType', 'exists', 'num', 'gen', 'desc',
+                                      'shortDesc', 'contestType', 'realMove')},
+    'maxMove': _no_effect('later generations only'), 'zMove': _no_effect('later generations only'),
+    'baseMoveType': _no_effect('equals type in Gen 3; type is read'),
+    'pp': _no_effect('PP (v5 reads max PP from the dex)'), 'noPPBoosts': _no_effect('PP'),
+    'priority': _no_effect('turn order (v5 reads priority from the dex)'),
+    'type': _modelled('mv_type (' + _FIXED + ')'),
+    'basePower': _modelled('mv_bp (' + _FIXED + ')'),
+    'accuracy': _modelled('mv_acc: the number, or 101 (never misses) for true (damage_calc.hit_chance)'),
+    'secondaries.count': _no_effect('the number of secondary effects; each one is classified'),
+    'secondary.chance': _no_effect("the chance of the secondary effect; the effect is classified"),
+    'recoil': _modelled('v5 recoil column: floor(damage x num / den), at least 1 (v5_calc.cell_block; '
+                        'data/mods/gen3/scripts.ts calcRecoilDamage), written by build_v5_tables'),
+    'drain': _not_modelled("the user's heal: no damage or KO channel depends on it; v5's heal_frac descriptor "
+                           'reads 0 for it, as for the pool\'s drain moves'),
+    'hasCrashDamage': _not_modelled('crash damage to the user on a miss: no channel', 'damage'),
+    'struggleRecoil': _not_modelled('Struggle recoil: no channel', 'damage'),
+    'ohko': _not_modelled('one-hit KO', 'damage'),
+    'multiaccuracy': _not_modelled('each hit rolls accuracy', 'damage'),
+    'damageCallback': _not_modelled('damage from a callback', 'damage'),
+    'beforeMoveCallback': _not_modelled('Bide', 'damage'),
+    'onDamage': _not_modelled('cannot knock out (False Swipe)', 'damage'),
+    'onDamagePriority': _not_modelled('cannot knock out (False Swipe)', 'damage'),
+    'onUseMoveMessage': _not_modelled('random power (Magnitude)', 'damage'),
+    'ignoreImmunity': _not_modelled('ignores type immunity', 'damage'),
+    'sleepUsable': _not_modelled('usable only while asleep', 'damage'),
+    'flags.charge': _not_modelled(_CHARGE, 'damage'),
+    'flags.recharge': _modelled('special code 6, two end-of-turn phases between uses (damage_calc.phases)'),
+    'flags.futuremove': _not_modelled('delayed hit', 'damage'),
+    'flags.sound': _not_modelled('blocked by Soundproof, which the calculator does not model', 'damage'),
+    'flags.minimize': _not_modelled('power doubled against a minimized target, which no channel reads', 'damage'),
+    'flags.contact': _no_effect('contact triggers abilities and items; those are classified as abilities and items'),
+    'flags.defrost': _no_effect('thaws the user'),
+    **{'flags.' + f: _no_effect('no Gen 3 ability, item or rule reads it in a single battle')
+       for f in ('allyanim', 'bite', 'bullet', 'dance', 'distance', 'gravity', 'noparentalbond', 'nonsky', 'pulse',
+                 'punch', 'slicing', 'wind')},
+    **{'flags.' + f: _no_effect('which moves may call or copy it')
+       for f in ('failcopycat', 'failencore', 'failinstruct', 'failmefirst', 'failmimic', 'metronome', 'mirror',
+                 'noassist', 'nosketch', 'nosleeptalk')},
+    'flags.protect': _no_effect(_TARGET_STATE),
+    **{'secondary.boosts.' + s: _no_effect("the target's stat that no damage of this move reads")
+       for s in ('atk', 'spa', 'spe', 'accuracy')},
+    **{'secondary.boosts.' + s: _not_modelled(_DROP + ' of the target', 'ko_n') for s in ('def', 'spd')},
+    **{'secondary.self.boosts.' + s: _no_effect("the user's stat that no damage of this move reads")
+       for s in ('def', 'spd', 'spe')},
+    **{'secondary.self.boosts.' + s: _not_modelled(_DROP + ' of the user', 'ko_n') for s in ('atk', 'spa')},
+    **{'self.boosts.' + s: _no_effect("the user's stat that no damage of this move reads") for s in ('def', 'spd', 'spe')},
+}
+# Fields whose rule depends on the value (json.dumps of the value).
+FIELD_VALUE_RULES = {
+    'category': {'"Physical"': _modelled('mv_phys (the Gen 3 category, by type)'),
+                 '"Special"': _modelled('mv_phys (the Gen 3 category, by type)'),
+                 '"Status"': _not_modelled('a status move: no damage channel', 'damage')},
+    'critRatio': {'1': _modelled('mv_high_crit False (damage_calc.crit_chance)'),
+                  '2': _modelled('mv_high_crit True: one critical-hit stage (damage_calc.crit_chance)')},
+    'target': {**{json.dumps(t): _modelled(_SINGLE) for t in ('normal', 'any', 'randomNormal', 'allAdjacentFoes',
+                                                                'allAdjacent')},
+               '"scripted"': _not_modelled('the target is the last attacker', 'damage'),
+               '"self"': _not_modelled('targets the user', 'damage')},
+    'multihit': {'2': _modelled('mv_hits 2 (damage_calc.single_ko1, v5_calc._expect); KO within n uses '
+                                'enumerates single hits', 'ko_n'),
+                 '3': _not_modelled('three hits with rising power', 'damage'),
+                 '[2, 5]': _not_modelled('two to five hits', 'damage')},
+    'damage': {'"level"': _not_modelled("the user's level (v5_calc.FIXED_LEVEL models it by name in v5 tables, not "
+                                        'on v1 rows)', 'damage'),
+               '40': _not_modelled('fixed damage', 'damage'), '20': _not_modelled('fixed damage', 'damage')},
+    'selfdestruct': {'"always"': _modelled('special code 5: self_ko and the halved Defense (damage_calc.damage, '
+                                           'v5_calc.cell_block); KO within n uses is undefined', 'ko_n')},
+    'volatileStatus': {'"partiallytrapped"': _not_modelled('partial trapping: ' + _RESIDUAL, 'ko_n'),
+                       '"bide"': _not_modelled('Bide', 'damage')},
+    'self.volatileStatus': {'"mustrecharge"': _modelled('special code 6 (as flags.recharge)'),
+                            '"lockedmove"': _not_modelled('locked for 2-3 uses, then the user is confused', 'ko_n'),
+                            '"rage"': _not_modelled("raises the user's Attack when hit", 'ko_n'),
+                            '"uproar"': _not_modelled('Uproar', 'damage')},
+    'secondary.status': {'"brn"': _not_modelled('may burn: ' + _RESIDUAL, 'ko_n'),
+                         '"psn"': _not_modelled('may poison: ' + _RESIDUAL, 'ko_n'),
+                         '"tox"': _not_modelled('may badly poison: ' + _RESIDUAL, 'ko_n'),
+                         '"par"': _no_effect("paralysis changes the target's actions, not its HP"),
+                         '"frz"': _no_effect("freezing changes the target's actions, not its HP")},
+    'secondary.volatileStatus': {'"flinch"': _no_effect("flinching changes the target's action, not its HP"),
+                                 '"confusion"': _not_modelled('the confused target may hurt itself between uses',
+                                                              'ko_n')},
+    'self.boosts.atk': {'-1': _modelled('drop_stat 1, drop 1 (damage_calc.damage drop_steps)')},
+    'self.boosts.spa': {'-2': _modelled('drop_stat 2, drop 2 (damage_calc.damage drop_steps)')},
+}
+# Fields whose rule depends on the move (callbacks and per-move objects): (field, move key) -> rule.
+_PLAIN_CODE = 'damage_calc.SPECIAL_MOVES'
+FIELD_MOVE_RULES = {
+    'basePowerCallback': {'return': _modelled(_PLAIN_CODE + ' 1: power 102 (the pool\'s happiness)'),
+                          'flail': _modelled(_PLAIN_CODE + ' 2: power from the HP table'),
+                          'reversal': _modelled(_PLAIN_CODE + ' 2: power from the HP table'),
+                          'pursuit': _modelled('v5 pursuit_switch_frac (power doubled onto a switching target)'),
+                          'hiddenpower': _not_modelled('the generic row; typed Hidden Power rows carry the damage',
+                                                       'damage'),
+                          **{m: _not_modelled('variable power', 'damage')
+                             for m in ('beatup', 'eruption', 'frustration', 'furycutter', 'iceball', 'lowkick',
+                                       'revenge', 'rollout', 'smellingsalts', 'spitup', 'triplekick', 'waterspout')}},
+    'onBasePower': {'facade': _modelled(_PLAIN_CODE + ' 4: power doubled by the user\'s status'),
+                    'solarbeam': _modelled(_PLAIN_CODE + ' 3: power halved in rain and sand')},
+    'onModifyType': {'hiddenpower': _not_modelled('the generic row (as basePowerCallback)', 'damage'),
+                     'weatherball': _not_modelled('type and power from the weather', 'damage')},
+    'onModifyMove': {'thunder': _modelled(_PLAIN_CODE + ' 8: accuracy in rain (damage_calc.hit_chance)'),
+                     'pursuit': _modelled('v5 pursuit_switch_frac'),
+                     'hiddenpower': _not_modelled('the generic row', 'damage'),
+                     'secretpower': _no_effect('sets its secondary effect (paralysis), classified as par'),
+                     **{m: _not_modelled('changes the move when used', 'damage')
+                        for m in ('beatup', 'iceball', 'magnitude', 'present', 'rollout', 'struggle', 'weatherball')}},
+    'onTryMove': {'solarbeam': _modelled(_PLAIN_CODE + ' 3: no charge turn in sun, else two phases (damage_calc.phases)'),
+                  **{m: _not_modelled(_CHARGE, 'damage')
+                     for m in ('bounce', 'dig', 'dive', 'fly', 'razorwind', 'skullbash', 'skyattack')}},
+    'flags.charge': {'solarbeam': _modelled(_PLAIN_CODE + ' 3 (as onTryMove)')},
+    'onTry': {m: _not_modelled('the move can fail', 'damage')
+              for m in ('counter', 'doomdesire', 'endeavor', 'fakeout', 'focuspunch', 'futuresight', 'mirrorcoat',
+                        'snore', 'spitup')},
+    'onTryHit': {'brickbreak': _no_effect('removes screens, which the calculator models for no move'),
+                 'uproar': _not_modelled('Uproar', 'damage')},
+    'onTryImmunity': {'dreameater': _not_modelled('hits only a sleeping target', 'damage'),
+                      'endeavor': _not_modelled('Endeavor', 'damage')},
+    'onHit': {'payday': _no_effect('scatters coins'),
+              'furycutter': _not_modelled('power rises with each use', 'damage'),
+              'smellingsalts': _not_modelled('power doubled against a paralysed target', 'damage')},
+    'onAfterHit': {'knockoff': _modelled(_PLAIN_CODE + ' 7: removes the item between uses (damage_calc.ko_probabilities)'),
+                   'covet': _not_modelled("takes the target's item: " + _RESIDUAL + ' (Leftovers)', 'ko_n'),
+                   'thief': _not_modelled("takes the target's item: " + _RESIDUAL + ' (Leftovers)', 'ko_n'),
+                   'rapidspin': _no_effect("clears the user's side")},
+    'onAfterSubDamage': {'rapidspin': _no_effect("clears the user's side")},
+    'self.onHit': {'rapidspin': _no_effect("clears the user's side")},
+    'onAfterMove': {m: _not_modelled('variable power', 'damage') for m in ('iceball', 'rollout', 'spitup')},
+    'onMoveFail': {m: _not_modelled('crash damage on a miss', 'damage') for m in ('highjumpkick', 'jumpkick')},
+    'beforeTurnCallback': {'pursuit': _modelled('v5 pursuit_switch_frac'),
+                           **{m: _not_modelled('the move depends on the turn', 'damage')
+                              for m in ('counter', 'focuspunch', 'mirrorcoat')}},
+    'condition': {'pursuit': _modelled('v5 pursuit_switch_frac'),
+                  'rage': _not_modelled("raises the user's Attack when hit", 'ko_n'),
+                  **{m: _not_modelled('a volatile condition this move sets up', 'damage')
+                     for m in ('beatup', 'bide', 'bounce', 'counter', 'dig', 'dive', 'fly', 'focuspunch', 'furycutter',
+                               'iceball', 'mirrorcoat', 'rollout', 'uproar')}},
+    'secondary.onHit': {'triattack': _not_modelled('may burn: ' + _RESIDUAL, 'ko_n')},
+}
+# Fields seen only on status moves; one on a damaging move is a field this classifier has not seen there.
+STATUS_ONLY_FIELDS = frozenset({
+    'boosts.accuracy', 'boosts.atk', 'boosts.def', 'boosts.evasion', 'boosts.spa', 'boosts.spd', 'boosts.spe',
+    'callsMove', 'flags.bypasssub', 'flags.heal', 'flags.mustpressure', 'flags.powder', 'flags.reflectable',
+    'flags.snatch', 'forceSwitch', 'heal', 'nonGhostTarget', 'onHitField', 'onPrepareHit', 'selfSwitch',
+    'sideCondition', 'slotCondition', 'stallingMove', 'status', 'weather'})
+
+
+FIELD_RULES = types.MappingProxyType(FIELD_RULES)
+FIELD_VALUE_RULES = types.MappingProxyType({k: types.MappingProxyType(v) for k, v in FIELD_VALUE_RULES.items()})
+FIELD_MOVE_RULES = types.MappingProxyType({k: types.MappingProxyType(v) for k, v in FIELD_MOVE_RULES.items()})
+
+
+def _freeze(value):
+    """A read-only copy of a JSON document: mappings as mapping proxies, lists as tuples."""
+    if isinstance(value, dict):
+        return types.MappingProxyType({k: _freeze(v) for k, v in value.items()})
+    if isinstance(value, list):
+        return tuple(_freeze(v) for v in value)
+    return value
+
+
+def classify_field(move, field, value, *, status=False):
+    """The rule of one dex field of one move. Raises ValueError for a field, value or (field, move) pair this
+    classifier has not seen."""
+    if status:   # a status move has no damage channel; its fields must still be known
+        if field in FIELD_RULES or field in FIELD_VALUE_RULES or field in FIELD_MOVE_RULES or field in STATUS_ONLY_FIELDS:
+            return _NO_DAMAGE_RULE
+        raise ValueError(f'unclassified dex field {field!r} on status move {move!r}')
+    if field in FIELD_MOVE_RULES:
+        rules = FIELD_MOVE_RULES[field]
+        if move in rules:
+            return rules[move]
+        if field not in FIELD_RULES:
+            raise ValueError(f'unclassified dex field {field!r} on damaging move {move!r}')
+    if field in FIELD_VALUE_RULES:
+        key = json.dumps(value)
+        if key not in FIELD_VALUE_RULES[field]:
+            raise ValueError(f'unclassified value {key} of dex field {field!r} on move {move!r}')
+        return FIELD_VALUE_RULES[field][key]
+    if field in FIELD_RULES:
+        return FIELD_RULES[field]
+    raise ValueError(f'unclassified dex field {field!r} on damaging move {move!r}')
+
+
+_NO_DAMAGE_RULE = _no_effect(_NO_DAMAGE_STATUS)
+
+
+def classify_move(move, fields):
+    """(channels, record or None, {field: rule}) of one move's census fields."""
+    status = fields.get('category') == 'Status'
+    rules = {field: classify_field(move, field, value, status=status) for field, value in sorted(fields.items())}
+    off = {c for field in fields for c in classify_field(move, field, fields[field], status=status)['not_computed']}
+    if status:
+        off.add('damage')
+    if not status:
+        bp, special = fields.get('basePower', 0), dc.SPECIAL_MOVES.get(move, 0)
+        if bp <= 0 and special not in (1, 2):
+            off.add('damage')        # power from a callback or fixed damage: classified above, never computed
+        if normalize_id(fields.get('type')) not in dc.TY:
+            raise ValueError(f'unknown type {fields.get("type")!r} of move {move!r}')
+        drops = [(s, v) for s, v in ((1, fields.get('self.boosts.atk', 0)), (2, fields.get('self.boosts.spa', 0))) if v]
+        if len(drops) > 1:
+            raise ValueError(f'two self-drops on one move {move!r}')
+        if fields.get('flags.recharge') and special not in (0, 6):
+            raise ValueError(f'a recharge move {move!r} with another special code')
+        if fields.get('selfdestruct') and special != 5:
+            off.add('damage')        # self-KO is modelled only with the halved Defense of code 5
+    channels = {c: 'NOT_COMPUTED' if 'damage' in off or c in off else 'computed' for c in CHANNELS}
+    if status or 'damage' in off:
+        return channels, None, rules
+    special = dc.SPECIAL_MOVES.get(move, 0) or (6 if fields.get('flags.recharge') else 0)
+    drop_stat, drop = next(((s, -v) for s, v in drops), (0, 0))
+    recoil = fields.get('recoil') or [0, 0]
+    record = dict(bp=dc.RETURN_BASE_POWER if special == 1 else int(fields['basePower']),
+                  type=dc.TY[normalize_id(fields['type'])], phys=fields['category'] == 'Physical', special=special,
+                  hits=2 if fields.get('multihit') == 2 else 1,
+                  acc=101 if fields['accuracy'] is True else int(fields['accuracy']),
+                  high_crit=fields['critRatio'] == 2, ko_n=channels['ko_n'] == 'computed', drop_stat=drop_stat,
+                  drop=drop, recoil_num=int(recoil[0]), recoil_den=int(recoil[1]))
+    return channels, record, rules
+
+
+def build_move_registry(census):
+    """The registry document (MOVE_REGISTRY_PATH's content) from move_census's output."""
+    moves, seen = {}, {}
+    for move in sorted(census):
+        fields = census[move]
+        channels, record, rules = classify_move(move, fields)
+        for field, rule in rules.items():
+            if fields.get('category') != 'Status':
+                seen.setdefault(field, set()).add(move)
+        read = {f: fields[f] for f in sorted(fields) if rules[f]['verdict'] != 'no effect'}
+        moves[move] = dict(category=fields['category'], type=fields['type'], basePower=fields['basePower'],
+                           accuracy=fields['accuracy'], fields=read,
+                           not_modelled=sorted(f for f, r in rules.items() if r['verdict'] != 'modelled'
+                                               and r['verdict'] != 'no effect'),
+                           channels=channels, record=record)
+    rule_doc = lambda r: dict(verdict=r['verdict'], text=r['text'], not_computed=list(r['not_computed']))
+    fields_doc = {}
+    for field in sorted(set(FIELD_RULES) | set(FIELD_VALUE_RULES) | set(FIELD_MOVE_RULES) | STATUS_ONLY_FIELDS):
+        entry = dict(damaging_moves=len(seen.get(field, ())),
+                     status_moves=sum(1 for f in census.values() if f.get('category') == 'Status' and field in f))
+        if field in FIELD_RULES:
+            entry['rule'] = rule_doc(FIELD_RULES[field])
+        if field in FIELD_VALUE_RULES:
+            entry['by_value'] = {k: rule_doc(r) for k, r in FIELD_VALUE_RULES[field].items()}
+        if field in FIELD_MOVE_RULES:
+            entry['by_move'] = {k: rule_doc(r) for k, r in sorted(FIELD_MOVE_RULES[field].items())}
+        if field in STATUS_ONLY_FIELDS and not (set(entry) & {'rule', 'by_value', 'by_move'}):
+            entry['rule'] = rule_doc(_NO_DAMAGE_RULE)
+        fields_doc[field] = entry
+    damaging = [m for m in moves.values() if m['category'] != 'Status']
+    summary = dict(keys=len(moves), damaging_keys=len(damaging),
+                   not_computed={c: sum(1 for m in damaging if m['channels'][c] == 'NOT_COMPUTED') for c in CHANNELS})
+    return dict(schema=MOVE_REGISTRY_SCHEMA, channels=dict(
+        damage='every damage column of the row (mv_computed)', ko_n='KO within two and three uses (mv_ko_n)',
+        recoil="v5's recoil column (mv_recoil_num, mv_recoil_den)", self_ko="v5's self-KO column (special code 5)"),
+        summary=summary, fields=fields_doc, moves=moves)
+
+
+def registry_text(document):
+    return json.dumps(document, indent=1, sort_keys=True) + '\n'
+
+
+def write_move_registry(showdown_root, path=MOVE_REGISTRY_PATH):
+    """Rebuild the registry file from a Showdown checkout (the pinned one): the only way it is written."""
+    Path(path).write_text(registry_text(build_move_registry(move_census(showdown_root))), encoding='utf-8')
+
+
+_REGISTRY = []
+
+
+def move_registry():
+    """The committed registry document (read once, read-only). Missing or of another schema: refused."""
+    if not _REGISTRY:
+        document = json.loads(MOVE_REGISTRY_PATH.read_text(encoding='utf-8'))
+        if document.get('schema') != MOVE_REGISTRY_SCHEMA:
+            raise ValueError(f'{MOVE_REGISTRY_PATH.name} is not a {MOVE_REGISTRY_SCHEMA} document')
+        _REGISTRY.append(_freeze(document))
+    return _REGISTRY[0]
+
+
+def _check_against_dex(move_id, entry, info):
+    """The registry entry was classified from the same dex the tables read: refuse a drift."""
+    accuracy = 100 if entry['accuracy'] is True else entry['accuracy']
+    dex_view = (int(info.base_power), float(info.accuracy), normalize_id(info.type), info.gen3_category,
+                bool(info.recoil), bool(info.drain), bool(info.selfdestruct))
+    fields = entry['fields']
+    registry_view = (int(entry['basePower']), float(accuracy), normalize_id(entry['type']), entry['category'],
+                     'recoil' in fields or 'hasCrashDamage' in fields, 'drain' in fields, 'selfdestruct' in fields)
+    if dex_view != registry_view:
+        raise ValueError(f'the move registry does not match the dex for {move_id!r}: {registry_view} != {dex_view}')
 
 
 def computable(move_id, dex):
-    """damage_calc.computable, less EXTENSION_NOT_COMPUTED (the rule of an extension move row)."""
-    return move_id not in EXTENSION_NOT_COMPUTED and dc.computable(move_id, dex)
+    """Whether an extension move row of this move id is computed (v1 tables): see move_record."""
+    return move_record(move_id, dex) is not None
 
 
-def move_record(move_id, dex):
-    """An extension move row's table entry: damage_calc.move_record under this path's rules (None if not computed)."""
-    if move_id in EXTENSION_NOT_COMPUTED:
+def move_record(move_id, dex, *, v5=False):
+    """An extension move row's table entry, from the move registry (None if not computed). A move the registry does
+    not hold is not computed. ``v5``: the entry v5 tables take, with the recoil fields; without it (v1 tables) a move
+    with recoil is not computed, so v5 tables derived from v1 tables by the plain builder (which knows only the pool's
+    recoil moves) fail closed."""
+    entry = move_registry()['moves'].get(move_id)
+    info = dex.move_info(move_id)
+    if entry is None or info is None:
         return None
-    record = dc.move_record(move_id, dex)
-    if record is None:
+    _check_against_dex(move_id, entry, info)
+    record = entry['record']
+    if record is None or (record['recoil_num'] and not v5):
         return None
-    if move_id in EXTENSION_ALWAYS_HIT:
-        record['acc'] = 101
-    if move_id in EXTENSION_RECHARGE:
-        record['special'] = 6
-    return record
+    plain = dc.move_record(move_id, dex)
+    if plain is None or any(plain[k] != record[k] for k in ('bp', 'type', 'phys')):
+        raise ValueError(f'the move registry and damage_calc.move_record disagree on {move_id!r}')
+    out = {k: record[k] for k in _RECORD_DEFAULTS}
+    if v5:
+        out.update(recoil_num=record['recoil_num'], recoil_den=record['recoil_den'])
+    return out
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -140,10 +538,30 @@ def build_tables(tokens, dex, *, rows=None, extension=(), oov_buckets=16):
     return tables, meta
 
 
+def _vocabulary_parts(vocabulary):
+    """(base tokens, extension tokens, spare rows, size) of a genuine CategoryVocabulary or ExtendedCategoryVocabulary,
+    checked against the vocabulary's own row arithmetic. Anything else is refused: the extension boundary is read from
+    the vocabulary, never passed alongside it."""
+    from .category_vocab import CategoryVocabulary, ExtendedCategoryVocabulary
+    if type(vocabulary) not in (CategoryVocabulary, ExtendedCategoryVocabulary):
+        raise TypeError('a CategoryVocabulary or ExtendedCategoryVocabulary is required, not '
+                        f'{type(vocabulary).__name__}')
+    tokens, spare = tuple(vocabulary.tokens), int(vocabulary.oov_buckets)
+    extension = tuple(vocabulary.extension) if type(vocabulary) is ExtendedCategoryVocabulary else ()
+    if spare < 1 or vocabulary.size != 1 + len(tokens) + spare + len(extension):
+        raise ValueError('the vocabulary\'s size is not its rows: padding, base tokens, spare rows and extension')
+    if extension:   # the vocabulary's own index must place the extension where the arithmetic does
+        from . import vocab_extension_inspection as inspection
+        first = first_extension_row(tokens, spare)
+        if inspection.rows(vocabulary, (extension[0], extension[-1])) != (first, first + len(extension) - 1):
+            raise ValueError('the vocabulary\'s extension rows are not after its base tokens and spare rows')
+    return tokens, extension, spare, int(vocabulary.size)
+
+
 def build_vocabulary_tables(vocabulary, dex, *, rows=None):
     """build_tables for a CategoryVocabulary, plain or extended; ``rows`` defaults to its size."""
-    return build_tables(vocabulary.tokens, dex, rows=vocabulary.size if rows is None else rows,
-                        extension=tuple(vocabulary.extension), oov_buckets=vocabulary.oov_buckets)
+    tokens, extension, spare, size = _vocabulary_parts(vocabulary)
+    return build_tables(tokens, dex, rows=size if rows is None else rows, extension=extension, oov_buckets=spare)
 
 
 def _extend_row(T, row, token, dex):
@@ -153,9 +571,8 @@ def _extend_row(T, row, token, dex):
         key = normalize_id(name)
         if T['sp_valid'][row] and key in EXTENSION_SPECIES_SPECIAL:
             T['sp_special'][row] = EXTENSION_SPECIES_SPECIAL[key]
-    elif (kind == 'move' and normalize_id(name) != 'hiddenpower') or t.startswith('belief:possible_move:'):
-        key = normalize_id(name if kind == 'move' else t[len('belief:possible_move:'):])
-        record = move_record(key, dex)
+    elif _move_key(t) is not None:
+        record = move_record(_move_key(t), dex)
         T['mv_computed'][row] = record is not None
         for field, value in (record or _RECORD_DEFAULTS).items():
             T['mv_' + field][row] = value
@@ -171,21 +588,51 @@ def _extend_row(T, row, token, dex):
         T['it_off_mod'][row] = key in OFF_MOD_ITEMS
 
 
+def _move_key(t):
+    """The move id of an extension row's token, or None (not a move row; 'move:hiddenpower' keeps the plain row)."""
+    kind, _, name = t.partition(':')
+    if kind == 'move' and normalize_id(name) != 'hiddenpower':
+        return normalize_id(name)
+    if t.startswith('belief:possible_move:'):
+        return normalize_id(t[len('belief:possible_move:'):])
+    return None
+
+
 def build_v5_tables(tokens, dex, *, rows=None, extension=(), oov_buckets=16):
-    """(tables, meta): build_tables plus v5's tables (``v5_calc.extend_tables``, unchanged, over the same rows)."""
+    """(tables, meta): build_tables plus v5's tables (``v5_calc.extend_tables``, unchanged, over the same rows), then on
+    extension rows only the v5 entry of a move with recoil (computed, with the registry's recoil; build_tables leaves
+    such a row uncomputed, see move_record)."""
     from . import v5_calc as v5
     tables, meta = build_tables(tokens, dex, rows=rows, extension=extension, oov_buckets=oov_buckets)
-    return v5.extend_tables(tables, meta['text'], dex), meta
+    tables = v5.extend_tables(tables, meta['text'], dex)
+    for row in range(meta.get('first_extension_row', len(meta['text'])), len(meta['text'])):
+        key = _move_key(meta['text'][row])
+        record = None if key is None else move_record(key, dex, v5=True)
+        if record is not None and record['recoil_num']:
+            tables['mv_computed'][row] = True
+            for field, value in record.items():
+                tables['mv_' + field][row] = value
+    return tables, meta
 
 
-def build_class_tables(k1, text, dex, *, mv_key=None, first_extension=None):
-    """``v5_calc_classes.build`` for a vocabulary text whose rows from ``first_extension`` on are extension rows: such a
-    row never replaces the species or move entry of an earlier row (it is left out of the class build; its move key,
-    which ``v5_calc.extend_tables`` shares across a move's rows, is the earlier row's). No extension: the plain
-    build."""
+def build_vocabulary_v5_tables(vocabulary, dex, *, rows=None):
+    """build_v5_tables for a CategoryVocabulary, plain or extended; ``rows`` defaults to its size."""
+    tokens, extension, spare, size = _vocabulary_parts(vocabulary)
+    return build_v5_tables(tokens, dex, rows=size if rows is None else rows, extension=extension, oov_buckets=spare)
+
+
+def build_class_tables(k1, vocabulary, dex, *, mv_key):
+    """``v5_calc_classes.build`` for a vocabulary (plain or extended; the extension boundary is the vocabulary's own,
+    see _vocabulary_parts). An extension row never replaces the species or move entry of an earlier row: it is left
+    out of the class build (its move key, which ``v5_calc.extend_tables`` shares across a move's rows, is the earlier
+    row's). A plain vocabulary: ``v5_calc_classes.build`` of its text, unchanged. ``mv_key``: v5's move keys of these
+    rows (build_v5_tables or build_vocabulary_v5_tables), required."""
     from . import v5_calc_classes as cl
-    if first_extension is None or first_extension >= len(text):
-        return cl.build(k1, text, dex, mv_key=mv_key)
+    tokens, extension, spare, size = _vocabulary_parts(vocabulary)
+    first = first_extension_row(tokens, spare)
+    text = [''] + [str(t).strip().lower() for t in tokens] + [''] * spare + [str(t).strip().lower() for t in extension]
+    if mv_key is None or len(np.asarray(mv_key)) != size:
+        raise ValueError(f'mv_key of the vocabulary\'s {size} rows is required')
     name = lambda r: normalize_id(text[r].rsplit(':', 1)[-1])
     seen, masked = set(), list(text)
     for r, token in enumerate(text):
@@ -196,7 +643,7 @@ def build_class_tables(k1, text, dex, *, mv_key=None, first_extension=None):
             key = ('move', 'hiddenpower' if move.startswith('hiddenpower') else move)
         else:
             continue
-        if r >= first_extension and key in seen:
+        if r >= first and key in seen:
             masked[r] = ''
         seen.add(key)
     return cl.build(k1, masked, dex, mv_key=mv_key)
@@ -235,24 +682,42 @@ def extended_calculators():
     """(v1 namespace, v5 namespace) of the extended path, built once."""
     if not _EXTENDED:
         from . import v5_calc as v5
+        from . import damage_calc_extension_v5 as ext5
         dc_ext = rebound(dc, 'pokezero.damage_calc_extension.v1', dict(damage=damage, crit_chance=crit_chance))
         codes = tuple(AB[a] for a in sorted(DEF_MOD_ABILITIES) if a in AB)
-        v5_ext = rebound(v5, 'pokezero.damage_calc_extension.v5', dict(dc=dc_ext, DEF_MOD_CODES=codes))
+        v5_ext = rebound(v5, 'pokezero.damage_calc_extension.v5', dict(dc=dc_ext, DEF_MOD_CODES=codes),
+                         replace=dict(cell_block=ext5.cell_block, mix=ext5.mix))
         _EXTENDED.extend((dc_ext, v5_ext))
     return tuple(_EXTENDED)
 
 
-def _functions_in(value, own, depth=0):
-    """Functions of ``own`` (by identity) reachable inside a module-level value's containers."""
-    if depth > 8:
-        return set()
+_IMMUTABLE = (type(None), bool, int, float, complex, str, bytes, range, np.generic, np.dtype, types.ModuleType,
+              types.BuiltinFunctionType, type(__future__.annotations))
+
+
+def _private_copy(value, own, where, active=()):
+    """A copy of a module-level value that shares no mutable object with it (dicts, lists, sets, tuples, frozensets,
+    mapping proxies and non-object arrays are copied all the way down, with no depth limit). Refuses a function of the
+    module (``own``) anywhere inside, a reference cycle, and any object of another type."""
     if isinstance(value, types.FunctionType):
-        return {value} & own
-    if isinstance(value, dict):
-        value = list(value.keys()) + list(value.values())
-    if isinstance(value, (list, tuple, set, frozenset)):
-        return set().union(*(_functions_in(v, own, depth + 1) for v in value)) if value else set()
-    return set()
+        if value in own:
+            raise ValueError(f'{where} holds a module function outside the module globals')
+        return value
+    if isinstance(value, (_IMMUTABLE, type)):
+        return value
+    if id(value) in active:
+        raise ValueError(f'{where} holds a reference cycle')
+    active = active + (id(value),)
+    copy_of = lambda v: _private_copy(v, own, where, active)
+    if isinstance(value, types.MappingProxyType):
+        return types.MappingProxyType({copy_of(k): copy_of(v) for k, v in value.items()})
+    if type(value) is dict:
+        return {copy_of(k): copy_of(v) for k, v in value.items()}
+    if type(value) in (list, tuple, set, frozenset):
+        return type(value)(copy_of(v) for v in value)
+    if type(value) is np.ndarray and value.dtype != object:
+        return value.copy()
+    raise ValueError(f'{where} holds a {type(value).__name__}, which the rebinding cannot copy')
 
 
 def _names(code):
@@ -263,28 +728,71 @@ def _names(code):
     return out
 
 
-def rebound(module, name, overrides):
+_INERT_CLASS_ATTRIBUTES = (types.GetSetDescriptorType, types.MemberDescriptorType, types.WrapperDescriptorType,
+                           types.MethodDescriptorType, types.BuiltinFunctionType)
+
+
+def _class_functions(cls, where):
+    """The Python functions a class defined in the module runs: methods, static and class methods, property accessors,
+    cached properties and those of nested classes. Refuses any other descriptor or callable object."""
+    out = []
+    for attr, value in vars(cls).items():
+        if isinstance(value, (staticmethod, classmethod)):
+            value = value.__func__
+        if isinstance(value, property):
+            out += [f for f in (value.fget, value.fset, value.fdel) if f is not None]
+        elif isinstance(value, functools.cached_property):
+            out.append(value.func)
+        elif isinstance(value, types.FunctionType):
+            out.append(value)
+        elif isinstance(value, type):
+            out += _class_functions(value, f'{where}.{attr}')
+        elif isinstance(value, (_IMMUTABLE, _INERT_CLASS_ATTRIBUTES)) or type(value) in (dict, list, tuple):
+            continue
+        elif hasattr(type(value), '__get__') or callable(value):
+            raise ValueError(f'{where}.{attr} is a {type(value).__name__} the rebinding cannot inspect')
+    if not all(isinstance(f, types.FunctionType) for f in out):
+        raise ValueError(f'{where} has an accessor that is not a Python function')
+    return out
+
+
+def rebound(module, name, overrides, *, replace=None):
     """A namespace whose functions are ``module``'s own (the same code objects) bound to a copy of its globals with
-    ``overrides`` applied. ``module`` itself is not touched. Refuses a module whose functions it cannot rebind fully: a
-    closure, a function held in a module-level container or default, or a class method that reaches an override."""
+    ``overrides`` applied; ``replace`` maps names of the module's own functions to functions whose code runs instead,
+    bound to that same copy. ``module`` itself is not touched.
+
+    What it checks, and refuses otherwise: every override and replacement names a global of the module; no own
+    function is a closure; no own function sits in a default, a keyword default, a function attribute or any other
+    module-level value (searched all the way down through dicts, lists, tuples, sets, frozensets and mapping proxies);
+    each such value is copied so that the namespace shares no mutable object with the module (an object of any other
+    type, or an object array, is refused); no class defined in the module runs a method, static or class method,
+    property accessor or cached property that reads a name the overrides change, directly or through the module's
+    functions (other descriptors and callable objects in such a class are refused). Names it does not see: code that
+    reaches the module through another module's globals, or that looks names up dynamically (getattr, globals())."""
+    replace = dict(replace or {})
     space = types.ModuleType(name, module.__doc__)
     g = space.__dict__
     source = vars(module)
-    unknown = set(overrides) - set(source)
+    unknown = (set(overrides) | set(replace)) - set(source)
     if unknown:
         raise ValueError(f'overrides name no global of {module.__name__}: {sorted(unknown)}')
-    g.update({k: v for k, v in source.items() if k not in ('__name__', '__spec__', '__loader__')})
-    g['__name__'] = name
     own = {k: v for k, v in source.items() if isinstance(v, types.FunctionType) and v.__globals__ is source}
     own_set = set(own.values())
+    if set(replace) - set(own) or any(not isinstance(f, types.FunctionType) or f.__closure__ for f in replace.values()):
+        raise ValueError('a replacement must name a function of the module and be a function without a closure')
     for k, f in own.items():
         if f.__closure__:
             raise ValueError(f'{module.__name__}.{k} is a closure')
-        held = _functions_in(f.__defaults__ or (), own_set) | _functions_in(f.__kwdefaults__ or {}, own_set)
-        if held:
-            raise ValueError(f'{module.__name__}.{k} holds a module function in a default')
-    # the names whose meaning the overrides change: the overrides and every function that reaches one
-    tainted, grown = set(overrides), True
+        for part in (f.__defaults__ or (), f.__kwdefaults__ or {}):
+            try:
+                _private_copy(part, own_set, f'{module.__name__}.{k}')
+            except ValueError as error:
+                if 'module function' in str(error):
+                    raise ValueError(f'{module.__name__}.{k} holds a module function in a default') from None
+                raise
+    # the names whose meaning the overrides change: the overrides, the replaced functions and every function that
+    # reaches one
+    tainted, grown = set(overrides) | set(replace), True
     while grown:
         grown = False
         for k, f in own.items():
@@ -292,20 +800,25 @@ def rebound(module, name, overrides):
                 tainted.add(k)
                 grown = True
     for k, v in source.items():
-        if k not in own and not isinstance(v, (types.ModuleType, type)) and _functions_in(v, own_set):
-            raise ValueError(f'{module.__name__}.{k} holds a module function outside the module globals')
+        if k in own or k.startswith('__'):
+            continue
         if isinstance(v, type) and v.__module__ == module.__name__:
-            methods = [getattr(m, '__func__', m) for m in vars(v).values()]
-            reads = set().union(*(_names(m.__code__) for m in methods if isinstance(m, types.FunctionType)))
+            reads = set().union(*(_names(m.__code__) for m in _class_functions(v, f'{module.__name__}.{k}')))
             if reads & tainted:
                 raise ValueError(f'{module.__name__}.{k} has a method that reads a name the overrides change')
+    g.update({k: v for k, v in source.items() if k not in ('__name__', '__spec__', '__loader__')})
+    for k, v in source.items():
+        if k not in own and not k.startswith('__') and k not in overrides:
+            g[k] = _private_copy(v, own_set, f'{module.__name__}.{k}')
+    g['__name__'] = name
     for k, f in own.items():
-        copy = types.FunctionType(f.__code__, g, f.__name__, f.__defaults__, None)
-        copy.__kwdefaults__ = dict(f.__kwdefaults__) if f.__kwdefaults__ else None
-        copy.__qualname__, copy.__doc__, copy.__module__ = f.__qualname__, f.__doc__, name
-        copy.__annotations__ = dict(f.__annotations__)
-        copy.__dict__.update(f.__dict__)
-        g[k] = copy
+        code = replace[k] if k in replace else f
+        copy_ = types.FunctionType(code.__code__, g, f.__name__, _private_copy(code.__defaults__, own_set, k), None)
+        copy_.__kwdefaults__ = _private_copy(dict(code.__kwdefaults__), own_set, k) if code.__kwdefaults__ else None
+        copy_.__qualname__, copy_.__doc__, copy_.__module__ = f.__qualname__, code.__doc__, name
+        copy_.__annotations__ = dict(code.__annotations__)
+        copy_.__dict__.update(_private_copy(dict(code.__dict__), own_set, f'{module.__name__}.{k}'))
+        g[k] = copy_
     g.update(overrides)
     return space
 
