@@ -53,7 +53,9 @@ class Turn500LexicalTests(unittest.TestCase):
                      TURN_500_WARNING.replace('500 turns','400 turns')+' Good luck.',TURN_LIMIT_MESSAGE+'!',
                      '|message|'+warning.replace('500 turns','400 turns'),
                      '|c|Census One|'+TURN_500_WARNING.replace('500 turns','400 turns'),
-                     '|c:|1797055361|Census One|'+TURN_LIMIT_MESSAGE,TURN_500_WARNING.replace('500 turns','010 turns')):
+                     '|c:|1797055361|Census One|'+TURN_LIMIT_MESSAGE,TURN_500_WARNING.replace('500 turns','010 turns'),
+                     TURN_500_WARNING.replace('500 turns','400 turns')+' trailing',
+                     '|c| Alice|'+TURN_500_WARNING.replace('500 turns','400 turns'),'|c:|123|Alice|'+TURN_LIMIT_MESSAGE):
             with self.subTest(line=line):self.assertIsNone(classify(line))
         for line in ('|bigerror|', '|bigerror|arbitrary fatal error',
             "|bigerror|Warning: One player isn't adhering to a 510 EV limit, and the other player is.",
