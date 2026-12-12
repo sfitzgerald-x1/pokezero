@@ -150,6 +150,7 @@ def load_served(directory, *, export_sha256, purpose, opponent_type, base_checkp
     program = None
     if calculator['declaration'] is not None:
         document = _route_document(route_qualification, route_qualification_sha256)    # before any program or weights
+        _preload_route(document['route'], serving_program, calculator=calculator, serving=serving)
         program = _qualified_program(serving_program, calculator=calculator)
     evaluator = ev.load_v2(directory/'reply.npz', expected_archive_sha256=receipt['archive_sha256'],
         expected_checkpoint_sha256=receipt['checkpoint_sha256'],
@@ -167,7 +168,7 @@ def load_served(directory, *, export_sha256, purpose, opponent_type, base_checkp
         route = route_identity(program, calculator=calculator, serving=serving)
         require(document['route'] == route, 'installed serving route differs from its qualification')
         program = dict(program, route_sha256=c.sha(route))
-    return _qualified_reply(evaluator, receipt, program) if program is not None else ServedReply(evaluator, receipt)
+    return _qualified_reply(evaluator, receipt, program) if program is not None else _calculator_off_reply(evaluator, receipt)
 
 
 MAX_EXECUTABLE_BYTES = 1024 * 1024 * 1024
@@ -251,18 +252,34 @@ ROUTE_QUALIFICATION_KEYS = ('schema', 'route', 'route_sha256', 'scope', 'evidenc
 TAIL_POLICY = 'repeat-first-row'
 
 
-def route_identity(program, *, calculator, serving):
-    """The calculator-on serving route as actually loaded (recomputed, never copied)."""
+def _route_static(identity, *, calculator, serving):
+    """The route fields knowable before any executable byte is read or deserialised."""
     import hashlib
     from . import offline_target
-    identity = program['identity']
-    return dict(schema=ROUTE_SCHEMA, mode='qualified-serialized-program', serving_program_sha256=program['digest'],
+    return dict(schema=ROUTE_SCHEMA, mode='qualified-serialized-program',
         program_identity_sha256=c.sha(identity), target_sha256=identity['target_sha256'], runtime=identity['runtime'],
-        device_kind=program['device'].device_kind, precision=serving['precision'], batch=program['batch'],
-        tail=TAIL_POLICY, signature_sha256=c.sha(identity['signature']),
+        precision=serving['precision'], tail=TAIL_POLICY, signature_sha256=c.sha(identity['signature']),
         calculator_tables_sha256=calculator['declaration']['calc']['tables_sha256'],
         implementation_sha256=serving['implementation_sha256'],
         offline_target_sha256=hashlib.sha256(Path(offline_target.__file__).read_bytes()).hexdigest())
+
+
+def route_identity(program, *, calculator, serving):
+    """The calculator-on serving route as actually loaded (recomputed, never copied)."""
+    return dict(_route_static(program['identity'], calculator=calculator, serving=serving),
+                serving_program_sha256=program['digest'], device_kind=program['device'].device_kind, batch=program['batch'])
+
+
+def _preload_route(route, serving_program, *, calculator, serving):
+    """Refuse before loading anything when the pinned route names another program identity, adapter,
+    target, runtime, signature, precision, tables or installed implementation."""
+    require(type(serving_program) is dict and type(route) is dict, 'serving program and pinned route required')
+    identity = c.document(c.canonical(serving_program.get('identity')))
+    require(type(identity) is dict and all(k in identity for k in ('target_sha256', 'runtime', 'signature')),
+            'serving program identity malformed')
+    expected = _route_static(identity, calculator=calculator, serving=serving)
+    require(all(route.get(k) == v for k, v in expected.items()),
+            'pinned serving route names another program, adapter or implementation')
 
 
 def _require_route(route, raw, pin):
@@ -312,35 +329,25 @@ class ServedReply:
     only the 23 prefix tokens' gender cells are zeroed, before the calculator
     and trunk read them.
 
-    The public constructor builds only calculator-off (diagnostic) replies; it
-    refuses a calculator-attached archive and a registered receipt. A
-    calculator-on reply comes only from load_served: it executes the loaded
-    qualified serving program (which contains this same view) on its private
-    verified weights, in fixed-size batches, padding a short tail by repeating
-    its first row. It never runs caller-supplied weights and exposes no
-    parameter mapping.
+    A served reply takes NO parameters from its caller, calculator on or off: it
+    runs only the weights load_served verified, held privately and never
+    exposed. Replies come only from load_served (there is no public
+    constructor). A calculator-off reply runs the in-process forward on an
+    archive that carries no calculator parameters; a calculator-on reply runs
+    the loaded qualified serving program (which contains this same view) in
+    fixed-size batches, padding a short tail by repeating its first row. The
+    diagnostic compile helper ``in_process_programs`` returns plain functions
+    and never a reply.
     """
     kind = 'v5-reply'
     __slots__ = ('_evaluator', '_receipt', '_program', '_params')
 
-    def __init__(self, evaluator, receipt):
-        require(type(receipt) is dict and receipt.get('purpose') != 'registered',
-                'registered serving comes only from load_served')
-        require(evaluator.meta.get('v5_calc') is None,
-                'a calculator-attached reply is served only through load_served')
-        object.__setattr__(self, '_evaluator', evaluator)
-        object.__setattr__(self, '_receipt', c.canonical(receipt))
-        object.__setattr__(self, '_program', None)
-        object.__setattr__(self, '_params', MappingProxyType(dict(evaluator.params)))
+    def __init__(self, *_, **__):
+        raise model_io.ReplyError('served replies come only from load_served')
 
     def __setattr__(self, *_):
         raise AttributeError('served reply is immutable')
 
-    @property
-    def params(self):
-        """Calculator-off only: a detached copy (changing it never changes this reply's outputs)."""
-        require(self._program is None, 'calculator-on serving exposes no parameter mapping')
-        return dict(self._params)
     @property
     def config(self): return self._evaluator.config
     @property
@@ -361,10 +368,17 @@ class ServedReply:
         numeric = inputs['numeric_features']
         return dict(inputs, numeric_features=numeric.at[..., :model_io.PREFIX_TOKENS, 34:36].set(0))
 
-    def __call__(self, params, inputs):
-        """Calculator-off functional forward (diagnostic). Calculator-on refuses: use policy_logits."""
-        require(self._program is None, 'calculator-on serving executes only its verified weights')
-        return self._evaluator(params, self.view(inputs))
+    def __call__(self, inputs):
+        """Forward one observation batch on this reply's own verified weights (no caller parameters).
+        A calculator-on reply requires exactly its program's batch size."""
+        from .v5_model import Output
+        if self._program is None:
+            return self._evaluator(dict(self._params), self.view(inputs))
+        observations = {k: inputs[k] for k in OBSERVATION_KEYS}
+        require(observations['categorical_ids'].shape[0] == self._program['batch'],
+                'calculator-on forward requires the qualified program batch')
+        out = self._program['executable'](dict(self._program['params']), observations)
+        return Output(out['policy_logits'], None, None, out['valid'])
 
     def policy_logits(self, rows):
         """Detached host logits for store rows, refusing any invalid row."""
@@ -380,7 +394,7 @@ class ServedReply:
                         attention_mask=np.ascontiguousarray(rows['attention_mask'][index][:, None], dtype=bool),
                         history_mask=np.ones((len(index), 1), dtype=bool))
         if self._program is None:
-            output = self._evaluator(self._params, self.view({k: j.asarray(v) for k, v in observations(np.arange(n)).items()}))
+            output = self({k: j.asarray(v) for k, v in observations(np.arange(n)).items()})
             require(bool(np.asarray(output.valid).all()), 'served forward refused a row')
             logits = np.array(output.policy_logits, dtype=np.float32, copy=True)
         else:
@@ -391,14 +405,30 @@ class ServedReply:
                 if len(index) < batch:
                     index = np.concatenate((index, np.repeat(index[:1], batch - len(index))))
                 count = min(batch, n - start)
-                inputs = {k: jax.device_put(v, device) for k, v in observations(index).items()}
-                # A fresh plain dict of the verified (immutable) leaves: the compiled program's argument tree.
-                output = self._program['executable'](dict(self._program['params']), inputs)
-                require(bool(np.asarray(output['valid'])[:count].all()), 'served forward refused a row')
-                parts.append(np.asarray(output['policy_logits'])[:count])
+                output = self({k: jax.device_put(v, device) for k, v in observations(index).items()})
+                require(bool(np.asarray(output.valid)[:count].all()), 'served forward refused a row')
+                parts.append(np.asarray(output.policy_logits)[:count])
             logits = np.array(np.concatenate(parts), dtype=np.float32, copy=True)
         logits.setflags(write=False)
         return logits
+
+
+def _calculator_off_reply(evaluator, receipt):
+    """Private factory (load_served only): a calculator-off reply on an archive with no calculator parameters.
+    Calculator execution is decided by parameter keys, so the keys themselves are checked, not only metadata."""
+    from pokezero import damage_calc_model as calc_model, v5_calc_model as v5_layer
+    meta = evaluator.meta
+    require(meta.get('v5_calc') is None and 'damage_calc' not in meta, 'calculator-attached archive is not calculator-off')
+    params = dict(evaluator.params)
+    rest, calc = calc_model.split_params(dict(params))
+    _, v5_params, v5_tables = v5_layer.split_archive(rest)
+    require(calc is None and v5_params is None and v5_tables is None, 'calculator parameters in a calculator-off archive')
+    reply = object.__new__(ServedReply)
+    object.__setattr__(reply, '_evaluator', evaluator)
+    object.__setattr__(reply, '_receipt', c.canonical(receipt))
+    object.__setattr__(reply, '_program', None)
+    object.__setattr__(reply, '_params', MappingProxyType(params))
+    return reply
 
 
 def _qualified_reply(evaluator, receipt, program):
