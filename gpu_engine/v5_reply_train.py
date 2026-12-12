@@ -36,6 +36,9 @@ from . import v5_reply_worker as worker
 GENERATION_SCHEMA = 'pokezero.reply.generation.v1'
 SIGNATURE_SCHEMA = 'pokezero.reply.fit-signature.v2'
 FIT_ROLES = ('train', 'validation')
+BUILD_PIN_SCHEMA = 'pokezero.reply.build-pin.v1'
+BUILD_PIN_KEYS = ('schema', 'build_commit', 'build_source_archive_sha256', 'closure_table_sha256')
+MAX_BUILD_PIN = 4096
 PROHIBITED_ROLES = ('holdout',)
 POINTER_SCHEMA = 'pokezero.reply.pointer.v1'
 POINTER = 'CURRENT.json'
@@ -157,6 +160,32 @@ def calculator_identity(binding, repack, qualification):
 def worker_context(source, numerics):
     """The executing source archive, its numerical modules and the effective numerics."""
     return dict(source_archive_sha256=source.verify_modules(), modules=source.modules(), numerics=numerics)
+
+
+def require_build_head(binding, *, build_pin, build_pin_sha256):
+    """The store's preparation archive must be the pinned build head's; returns the verified pin record.
+
+    ``build_pin`` is the raw bytes of a small JSON record
+    ``{schema, build_commit, build_source_archive_sha256, closure_table_sha256}``
+    selected independently of the store and rehashed against
+    ``build_pin_sha256``. A caller-supplied expected binding is otherwise only
+    compared with itself; this ties its ``source_archive_sha256`` to the pin.
+    """
+    import re
+    c.digest(build_pin_sha256)
+    require(type(build_pin) is bytes and len(build_pin) <= MAX_BUILD_PIN, 'bounded build-head pin bytes required')
+    require(model_io.sha_bytes(build_pin) == build_pin_sha256, 'build-head pin differs from its digest')
+    pin = c.document(build_pin, max_bytes=MAX_BUILD_PIN)
+    require(type(pin) is dict and set(pin) == set(BUILD_PIN_KEYS) and pin['schema'] == BUILD_PIN_SCHEMA,
+            'malformed build-head pin')
+    require(type(pin['build_commit']) is str and re.fullmatch('[0-9a-f]{40}', pin['build_commit']) is not None,
+            'build-head pin requires a full build commit')
+    c.digest(pin['build_source_archive_sha256']); c.digest(pin['closure_table_sha256'])
+    require(type(binding) is dict and binding.get('source_archive_sha256') == pin['build_source_archive_sha256'],
+            'store binding names a different build source archive than the pinned build head')
+    return dict(build_pin_sha256=build_pin_sha256, build_commit=pin['build_commit'],
+                build_source_archive_sha256=pin['build_source_archive_sha256'],
+                closure_table_sha256=pin['closure_table_sha256'])
 
 
 def require_fit_roles(store, *, store_sha256, dataset_sha256, manifest_sha256, expected_binding):
@@ -354,6 +383,8 @@ def _validate_entrance(**kw):
     require(stop is None or (type(stop) is int and stop > 0), 'stop_after must be None or a positive update count')
     overrides = kw['diagnostic_overrides']
     if kw['mode'] == 'registered':
+        require(kw['build_pin'] is not None and kw['build_pin_sha256'] is not None,
+                'a registered fit requires the pinned build head')
         require(overrides is None, 'registered fits use the exact arm recipe')
         require(device.startswith('cuda:'), 'registered fits require an explicit accelerator')
     else:
@@ -380,16 +411,24 @@ def _validate_entrance(**kw):
 
 def train(*, store, store_sha256, dataset_sha256, manifest_sha256, expected_binding, checkpoint,
           checkpoint_sha256, arm_name, mode, out, resume, expected_target, qualification, qualification_sha256,
-          diagnostic_overrides, device, threads, checkpoint_every, stop_after, source_archive, source_archive_sha256):
-    """Fit one arm; returns a detached receipt. Every parameter is required.
+          diagnostic_overrides, device, threads, checkpoint_every, stop_after, source_archive, source_archive_sha256,
+          build_pin=None, build_pin_sha256=None):
+    """Fit one arm; returns a detached receipt. Every parameter except the build pin is required.
 
     ``stop_after`` (or SIGTERM) ends at a completed optimizer boundary with a
     published generation and status ``interrupted``. ``resume`` must be stated:
     True continues the pointed generation, False refuses an existing run.
     ``source_archive`` is the launcher-verified archive this worker's source
     tree was extracted from, pinned by ``source_archive_sha256``.
+    ``build_pin``/``build_pin_sha256`` name the pinned build head the store was
+    prepared at (``require_build_head``): required for a registered fit; a
+    diagnostic fit without them records the build head as absent.
     """
     _validate_entrance(**{k: v for k, v in locals().items()})
+    if build_pin is None and build_pin_sha256 is None:
+        build = None
+    else:
+        build = require_build_head(expected_binding, build_pin=build_pin, build_pin_sha256=build_pin_sha256)
     from . import v5_reply_store
     out = Path(out)
     if resume:
@@ -424,12 +463,12 @@ def train(*, store, store_sha256, dataset_sha256, manifest_sha256, expected_bind
                     recipe=recipe, resolved=resolved, mode=mode, overrides=diagnostic_overrides,
                     validate_every=validate_every, seed=seed, qualification=qualification, device=device,
                     threads=threads, checkpoint_every=checkpoint_every, stop_after=stop_after,
-                    archive=archive, numerics=numerics)
+                    archive=archive, numerics=numerics, build=build)
 
 
 def _fit(guard, source, *, out, resume, receipt, binding, repack, checkpoint, checkpoint_sha256, store_sha256,
          recipe, resolved, mode, overrides, validate_every, seed, qualification, device, threads,
-         checkpoint_every, stop_after, archive, numerics):
+         checkpoint_every, stop_after, archive, numerics, build):
     import signal
     import torch
     base, payload, description = model_io.load_base(checkpoint, expected_sha256=checkpoint_sha256,
@@ -469,7 +508,7 @@ def _fit(guard, source, *, out, resume, receipt, binding, repack, checkpoint, ch
         overrides=overrides, typed=typed, validate_every=validate_every, total_steps=total, per_epoch=per_epoch,
         fit=dict(receipt, store_sha256=store_sha256), binding_sha256=c.sha(binding), calculator=calculator,
         namespace={k: binding[k] for k in NAMESPACE_KEYS},
-        base=description, worker=worker_context(archive, numerics),
+        base=description, worker=worker_context(archive, numerics), build=build,
         bench_augmentation=augmentation.POLICY, censors=list(c.CENSORS), partial_censors=list(c.PARTIAL_CENSORS),
         row_identity=dict(train=hashlib.sha256(train_scalars['row_id'].tobytes()).hexdigest(),
                           validation=hashlib.sha256(val_scalars['row_id'].tobytes()).hexdigest()),
@@ -607,7 +646,8 @@ def _result(out, status, guard):
     document, _, digest = read_generation(out)
     return c.document(model_io.canonical(dict(status=status, generation_sha256=digest, step=document['step'],
         complete=document['complete'], best=document['best'], validations=document['validations'],
-        roles_read=dict(guard.reads), fitting=document['fitting'])))
+        roles_read=dict(guard.reads), fitting=document['fitting'], build=document['signature']['build'],
+        fit_source_archive_sha256=document['signature']['worker']['source_archive_sha256'])))
 
 
 def selected_state(out, *, generation_sha256):
@@ -640,6 +680,8 @@ def main(argv=None):
     p.add_argument('--overrides', help='diagnostic-only JSON overrides')
     p.add_argument('--source-archive', required=True, help='the launcher-verified source archive of this worker')
     p.add_argument('--source-archive-sha256', required=True)
+    p.add_argument('--build-pin', help='the pinned build-head record (required for registered fits)')
+    p.add_argument('--build-pin-sha256')
     args = p.parse_args(argv)
     binding = c.document(c.pinned_bytes(args.binding, limit=c.MAX_DOCUMENT, expected=args.binding_sha256))
     target = qualification = None
@@ -655,7 +697,9 @@ def main(argv=None):
         qualification_sha256=args.qualification_sha256,
         diagnostic_overrides=None if args.overrides is None else json.loads(args.overrides),
         device=args.device, threads=args.threads, checkpoint_every=args.checkpoint_every, stop_after=None,
-        source_archive=args.source_archive, source_archive_sha256=args.source_archive_sha256)
+        source_archive=args.source_archive, source_archive_sha256=args.source_archive_sha256,
+        build_pin=None if args.build_pin is None else c.read_bytes(args.build_pin, limit=MAX_BUILD_PIN),
+        build_pin_sha256=args.build_pin_sha256)
     print(json.dumps(result, sort_keys=True), flush=True)
     return INTERRUPTED_EXIT_CODE if result['status'] == 'interrupted' else 0
 
