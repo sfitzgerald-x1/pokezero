@@ -440,6 +440,79 @@ class IncumbentTest(LegacyBase):
         with self.assertRaises(ValueError):
             self.produce(self.session(), keymap=(raw, hashlib.sha256(raw).hexdigest()))
 
+    def test_temperature_families_rows_digests_and_refusals(self):
+        session, bounds = self.contrast_session()
+        temps = scoring.fit_validation_temperatures(session, bounds)
+        r = session.rows()
+        primary = r['primary']
+        inc_rows = scoring._secondary_population(session._state, session._state['participants'][[
+            p['name'] for p in session._state['participants']].index(scoring.DEPLOYED_INCUMBENT)])[1]
+        self.assertEqual(sorted(temps['primary']), ['cand', 'ctl'])          # the incumbent plays no part
+        self.assertEqual(sorted(temps['incumbent']), sorted(['cand', 'ctl', scoring.DEPLOYED_INCUMBENT]))
+        digest = lambda rows: scoring._sha_arrays(r['row_id'][rows])
+        for t in temps['primary'].values():
+            self.assertEqual((t.family, t.rows, t.rows_sha256), ('primary', len(primary), digest(primary)))
+        for t in temps['incumbent'].values():
+            self.assertEqual((t.family, t.rows, t.rows_sha256), ('incumbent', len(inc_rows), digest(inc_rows)))
+        self.assertLess(len(inc_rows), len(primary))
+        self.assertEqual(set(temps['comparison']), {'cand', 'ctl'})
+        kw = dict(temperatures=temps, calibration_session=session.identity)
+        a = scoring.paired_diagnostic(session, bounds, 'cand', 'ctl', replicates=20, **kw)
+        self.assertEqual(a['temperature_family'], 'primary')
+        self.assertEqual(a['temperatures']['cand'], temps['primary']['cand'].value)
+        b = scoring.paired_diagnostic(session, bounds, 'cand', scoring.DEPLOYED_INCUMBENT, replicates=20, **kw)
+        self.assertEqual(b['temperature_family'], 'incumbent')
+        self.assertEqual(b['temperatures']['cand'], temps['incumbent']['cand'].value)
+        swapped = dict(temps, primary=temps['incumbent'])            # a temperature from the wrong family
+        with self.assertRaises(ValueError) as caught:
+            scoring.paired_diagnostic(session, bounds, 'cand', 'ctl', replicates=20, temperatures=swapped,
+                                      calibration_session=session.identity)
+        self.assertIn('another contrast family', str(caught.exception))
+        swapped = dict(temps, incumbent=dict(temps['incumbent'], cand=temps['primary']['cand']))
+        with self.assertRaises(ValueError):
+            scoring.paired_diagnostic(session, bounds, 'cand', scoring.DEPLOYED_INCUMBENT, replicates=20,
+                                      temperatures=swapped, calibration_session=session.identity)
+        other = self.session(purpose='synthetic', others=('cand', 'ctl', 'extra'))
+        o_bounds = dict(cand=self.produce_synthetic(other, 'cand', 1.), ctl=self.produce_synthetic(other, 'ctl', -1.),
+                        extra=self.produce_synthetic(other, 'extra', 1.))
+        o_bounds[scoring.DEPLOYED_INCUMBENT] = self.bound(other)
+        o_temps = scoring.fit_validation_temperatures(other, o_bounds)
+        with self.assertRaises(ValueError):                         # another session's row set
+            scoring.paired_diagnostic(session, bounds, 'cand', 'ctl', replicates=20, temperatures=o_temps,
+                                      calibration_session=session.identity)
+        result = scoring.score(session, bounds, **kw)
+        self.assertEqual(list(result)[0], 'temperature_flags')       # first page
+        self.assertEqual(result['participants'][scoring.DEPLOYED_INCUMBENT]['temperature'],
+                         temps['incumbent'][scoring.DEPLOYED_INCUMBENT].value)
+        self.assertEqual(result['temperatures']['comparison'], temps['comparison'])
+
+    def test_two_percent_temperature_flag(self):
+        flagged = scoring.temperature_comparison(dict(a=1.0, b=1.0), dict(a=1.025, b=1.019))
+        self.assertTrue(flagged['a']['flag']); self.assertFalse(flagged['b']['flag'])
+        self.assertAlmostEqual(flagged['a']['difference'], .025)
+        session = self.session(purpose='synthetic', others=('cand', 'ctl'))
+        r = session.rows()
+        hidden = {r['row_id'][i].tobytes() for i in np.flatnonzero(r['game'] == self.none_game)}
+
+        def overconfident(batch):                    # confidently wrong only on rows the incumbent does not cover
+            out = base_tests.forward(batch)
+            for k, rid in enumerate(batch['row_id']):
+                if rid.tobytes() in hidden:
+                    legal = np.flatnonzero(batch['legal_action_mask'][k]); wrong = [x for x in legal if x != batch['label'][k]]
+                    if wrong and batch['label'][k] >= 0:
+                        out[k] = -20.; out[k, wrong[0]] = 20.
+            return out
+        raw = scoring.produce_predictions(session, participant='cand', forward=overconfident, batch_size=64)
+        bounds = dict(cand=scoring.bind(session, raw, expected_sha256=hashlib.sha256(raw).hexdigest()),
+                      ctl=self.produce_synthetic(session, 'ctl', -1.))
+        bounds[scoring.DEPLOYED_INCUMBENT] = self.bound(session)
+        temps = scoring.fit_validation_temperatures(session, bounds)
+        self.assertIn('cand', temps['flags'])
+        result = scoring.score(session, bounds, temperatures=temps, calibration_session=session.identity)
+        self.assertIn('cand', result['temperature_flags'])           # reported; nothing stops
+        scoring.paired_diagnostic(session, bounds, 'cand', 'ctl', replicates=20, temperatures=temps,
+                                  calibration_session=session.identity)
+
     def test_mask_cause_classifier(self):
         legal = np.array([1, 1, 0, 0, 1, 1, 0, 0, 0], bool)
         served = legal.copy(); served[2] = True

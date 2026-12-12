@@ -628,8 +628,8 @@ def _bounds(st, session, bounds):
 # ---- temperatures -----------------------------------------------------------------------------------------------
 
 class Temperature:
-    """A validation temperature; only :func:`fit_validation_temperatures` constructs it."""
-    __slots__ = ('_value', '_manifest', '_session', '_rows', '_rows_sha256', '_token')
+    """A validation temperature of one contrast family; only :func:`fit_validation_temperatures` constructs it."""
+    __slots__ = ('_value', '_manifest', '_session', '_family', '_rows', '_rows_sha256', '_token')
 
     def __setattr__(self, *_):
         raise AttributeError('temperatures are immutable')
@@ -639,53 +639,123 @@ class Temperature:
     @property
     def session(self): return self._session
     @property
+    def family(self): return self._family
+    @property
     def rows(self): return self._rows
+    @property
+    def rows_sha256(self): return self._rows_sha256
     @property
     def manifest(self): return dict(self._manifest)
 
 
+TEMPERATURE_FAMILIES = ('primary', 'incumbent')
+TEMPERATURE_FLAG_RELATIVE = .02
+
+
+def _secondary_participant(st):
+    found = [p for p in st['participants'] if p['secondary']]
+    require(len(found) <= 1, 'at most one secondary (deployed incumbent) participant')
+    return found[0] if found else None
+
+
+def _family_rows(st, family):
+    """Calibration rows of a contrast family (rule of 12:21 UTC): ``primary`` is the full frozen primary rows;
+    ``incumbent`` is the frozen rows the deployed incumbent covers after the label rule."""
+    require(family in TEMPERATURE_FAMILIES, 'temperature family required')
+    if family == 'primary':
+        return st['primary']
+    inc = _secondary_participant(st)
+    require(inc is not None, 'no deployed incumbent in this session')
+    return _secondary_population(st, inc)[1]
+
+
+def _family_members(st, family):
+    return [p['name'] for p in st['participants'] if family == 'incumbent' or not p['secondary']]
+
+
+def temperature_comparison(primary, incumbent):
+    """Per model with both: the two values, their difference and relative difference; flagged above 2%."""
+    out = {}
+    for name in sorted(set(primary) & set(incumbent)):
+        a, b = float(primary[name]), float(incumbent[name])
+        rel = abs(b - a) / a
+        out[name] = dict(primary=a, incumbent=b, difference=b - a, relative=rel, flag=rel > TEMPERATURE_FLAG_RELATIVE)
+    return out
+
+
 @entrance
 def fit_validation_temperatures(session, bounds):
-    """Fixed-grid temperatures for EVERY participant on the session's frozen common primary rows."""
+    """Fixed-grid temperatures per contrast family, each model over its own mask.
+
+    ``primary``: every participant except the deployed incumbent, on the full frozen primary rows.
+    ``incumbent`` (when the session has one): every participant, incumbent included, on the same rows, the
+    frozen rows the incumbent covers after the label rule. Each temperature is bound to the session and the
+    digest of its row set. Returns ``{'primary': {...}, 'incumbent': {...}, 'comparison': {...}, 'flags': [...]}``.
+    """
     st = _check(session)
     bounds = _bounds(st, session, bounds)
     require(sorted(bounds) == [p['name'] for p in st['participants']], 'temperatures are fitted for every participant')
     require(len(st['primary']), 'no primary validation rows')
     cols = st['columns']
     out = {}
-    for name, b in bounds.items():
-        p = _participant(st, name)
-        # Every primary participant on the same frozen rows; the deployed incumbent on those rows it covers, over its
-        # own served masks (it never shrinks the primary rows).
-        take = st['primary'][~p['skip_rows'][st['primary']]] if p['secondary'] else st['primary']
-        require(len(take), 'no validation rows for this participant')
-        own = cols['legal_action_mask'] if b._legal is None else b._legal
-        data = dict(label=cols['label'][take], legal_action_mask=own[take], censor=cols['censor'][take])
-        t = object.__new__(Temperature)
-        for key, value in (('_value', float(m._fit_temperature(b._logits[take], data))), ('_manifest', b.manifest),
-                           ('_session', session.identity), ('_rows', int(len(take))),
-                           ('_rows_sha256', _sha_arrays(cols['row_id'][take])), ('_token', _TOKEN)):
-            object.__setattr__(t, key, value)
-        out[name] = t
+    families = ['primary'] + (['incumbent'] if _secondary_participant(st) is not None else [])
+    for family in families:
+        take = _family_rows(st, family)
+        require(len(take), f'no {family}-family calibration rows')
+        digest = _sha_arrays(cols['row_id'][take])
+        out[family] = {}
+        for name in _family_members(st, family):
+            b = bounds[name]
+            own = cols['legal_action_mask'] if b._legal is None else b._legal
+            data = dict(label=cols['label'][take], legal_action_mask=own[take], censor=cols['censor'][take])
+            t = object.__new__(Temperature)
+            for key, value in (('_value', float(m._fit_temperature(b._logits[take], data))), ('_manifest', b.manifest),
+                               ('_session', session.identity), ('_family', family), ('_rows', int(len(take))),
+                               ('_rows_sha256', digest), ('_token', _TOKEN)):
+                object.__setattr__(t, key, value)
+            out[family][name] = t
+    comparison = temperature_comparison({k: t.value for k, t in out['primary'].items()},
+                                        {k: t.value for k, t in out.get('incumbent', {}).items()})
+    out['comparison'] = comparison
+    out['flags'] = sorted(k for k, v in comparison.items() if v['flag'])
     return out
 
 
-def _temperatures(st, bounds, temperatures, calibration_session):
+def _family_temperatures(st, session, bounds, temperatures, calibration_session, family, names):
+    """Values for ``names`` from ``temperatures[family]``, checked: verified fit, this family, the pinned
+    calibration session, the participant's manifest and, on the calibration session itself, the row-set digest."""
     if not temperatures:
-        return {name: 1. for name in bounds}
+        return {name: 1. for name in names}
     require(type(calibration_session) is str and re.fullmatch('[0-9a-f]{64}', calibration_session) is not None,
             'a separately pinned calibration session identity is required')
-    require(set(temperatures) == set(bounds), 'temperatures for every participant or none')
+    require(type(temperatures) is dict and family in temperatures, f'{family}-family temperatures required')
+    tset = temperatures[family]
+    require(type(tset) is dict and set(names) <= set(tset), f'{family}-family temperatures for every model required')
+    digest = None
+    if calibration_session == session.identity:
+        digest = _sha_arrays(st['columns']['row_id'][_family_rows(st, family)])
     out = {}
-    for name, t in temperatures.items():
+    for name in names:
+        t = tset[name]
         require(isinstance(t, Temperature) and getattr(t, '_token', None) is _TOKEN,
                 'temperature must come from a verified validation fit')
+        require(t._family == family, 'a temperature from another contrast family is refused')
         require(t._session == calibration_session, 'temperature was fitted on another validation session')
+        require(digest is None or t._rows_sha256 == digest, 'temperature row set differs from its family\'s rows')
         man = bounds[name].manifest
         require(t._manifest['model_sha256'] == man['model_sha256'] and t._manifest['mode'] == man['mode']
                 and t._manifest['name'] == man['name'], 'temperature was fitted for another participant')
         out[name] = t.value
     return out
+
+
+def _temperature_report(temperatures, calibration_session):
+    if not temperatures:
+        return None
+    return dict(calibration_session=calibration_session,
+                families={f: {k: dict(value=t.value, rows=t.rows, rows_sha256=t.rows_sha256)
+                              for k, t in temperatures.get(f, {}).items()} for f in TEMPERATURE_FAMILIES},
+                comparison=temperatures.get('comparison', {}), flags=temperatures.get('flags', []))
 
 
 # ---- per-session scoring (diagnostic) ---------------------------------------------------------------------------
@@ -731,15 +801,21 @@ def score(session, bounds, *, temperatures=None, calibration_session=None):
     st = _check(session)
     bounds = _bounds(st, session, bounds)
     require(sorted(bounds) == [p['name'] for p in st['participants']], 'every declared participant must be scored')
-    temps = _temperatures(st, bounds, temperatures, calibration_session)
+    primary_names = [p['name'] for p in st['participants'] if not p['secondary']]
+    secondary_names = [p['name'] for p in st['participants'] if p['secondary']]
+    temps = _family_temperatures(st, session, bounds, temperatures, calibration_session, 'primary', primary_names)
+    if secondary_names:
+        temps.update(_family_temperatures(st, session, bounds, temperatures, calibration_session, 'incumbent',
+                                          secondary_names))
+    report_t = _temperature_report(temperatures, calibration_session)
     cols = st['columns']; label = cols['label']; legal = cols['legal_action_mask']; groups = st['unit']
-    base = dict(schema=SESSION_SCHEMA, session=session.identity, purpose=st['purpose'], origin=st['origin'], role=ROLE,
+    base = dict(temperature_flags=report_t['flags'] if report_t else [], schema=SESSION_SCHEMA, session=session.identity, purpose=st['purpose'], origin=st['origin'], role=ROLE,
                 dataset_sha256=st['dataset_sha256'], store_sha256=st['store_sha256'],
                 resampling_unit=RESAMPLING_UNITS[st['origin']], census=session.census(),
                 participants={p['name']: dict(_manifest(p), declared_skips=_skips(p),
                                               prediction_sha256=bounds[p['name']].sha256, temperature=temps[p['name']])
                               for p in st['participants']},
-                temperatures=dict(calibration_session=calibration_session) if temperatures else None,
+                temperatures=report_t,
                 primary_population='full labels every participant covers, outside the Struggle-state union')
     if not len(st['primary']):
         return dict(base, empty_primary=True, models=None, struggle_state=None)
@@ -781,11 +857,20 @@ def score(session, bounds, *, temperatures=None, calibration_session=None):
 
 
 @entrance
-def paired_diagnostic(session, bounds, candidate, reference, *, replicates=200, seed=0):
+def paired_diagnostic(session, bounds, candidate, reference, *, replicates=200, seed=0, temperatures=None,
+                      calibration_session=None):
     """Unadjusted per-session paired difference (candidate minus reference NLL); diagnostic only."""
     st = _check(session)
     bounds = _bounds(st, session, bounds)
-    return _paired(st, bounds, candidate, reference, replicates=replicates, seed=seed)
+    temps = _contrast_temperatures(st, session, bounds, candidate, reference, temperatures, calibration_session)
+    return _paired(st, bounds, candidate, reference, replicates=replicates, seed=seed, temps=temps)
+
+
+def _contrast_temperatures(st, session, bounds, candidate, reference, temperatures, calibration_session):
+    """Like for like: the incumbent family for a contrast with the deployed incumbent, else the primary family."""
+    family = 'incumbent' if any(_participant(st, n)['secondary'] for n in (candidate, reference)) else 'primary'
+    values = _family_temperatures(st, session, bounds, temperatures, calibration_session, family, [candidate, reference])
+    return dict(values, family=family)
 
 
 def _secondary_population(st, p, *, stop=False):
@@ -825,14 +910,16 @@ def _contrast_rows(st, candidate, reference):
     return rows, population
 
 
-def _paired(st, bounds, candidate, reference, *, replicates, seed, rows=None):
+def _paired(st, bounds, candidate, reference, *, replicates, seed, rows=None, temps=None):
     require(candidate in bounds and reference in bounds and candidate != reference, 'contrast names unknown')
     require(len(st['primary']), 'empty primary intersection: no paired contrast exists')
     take, population = _contrast_rows(st, candidate, reference)
     if rows is not None:
         take = rows
     require(len(take), 'empty contrast rows: no paired contrast exists')
-    probs = _probabilities(st, {k: bounds[k] for k in (candidate, reference)}, {candidate: 1., reference: 1.})
+    temps = temps or {candidate: 1., reference: 1., 'family': None}
+    probs = _probabilities(st, {k: bounds[k] for k in (candidate, reference)},
+                           {candidate: temps[candidate], reference: temps[reference]})
     cols = st['columns']; ids = cols['row_id'][take]; groups = st['unit']
     primary = m.paired_cluster_difference(probs[candidate][take], probs[reference][take], cols['label'][take],
                                           left_rows=ids, right_rows=ids, clusters=groups[take],
@@ -848,12 +935,13 @@ def _paired(st, bounds, candidate, reference, *, replicates, seed, rows=None):
             bands.append(dict(labels=cell['labels'], degradation_flag=d['mean'] > DEGRADATION_NATS, **d))
     skips = {q['name']: _skips(q) for q in st['participants'] if q['name'] in (candidate, reference)}
     return dict(primary=primary, sufficient_rating_cells=bands, declared_skips=skips, rows=int(len(take)),
-                incumbent_population=population)
+                incumbent_population=population, temperature_family=temps['family'],
+                temperatures={candidate: temps[candidate], reference: temps[reference]})
 
 
 @entrance
 def incumbent_sensitivity(session, bounds, other, *, incumbent=None, replicates=REGISTERED_REPLICATES,
-                          seed=REGISTERED_SEED):
+                          seed=REGISTERED_SEED, temperatures=None, calibration_session=None):
     """Descriptive line beside an incumbent contrast: the same contrast on the strict join (rows whose served
     mask equals the corrected mask), and the corrected-request rows by cause with counts and each model's loss
     over its own mask. Selects nothing."""
@@ -865,7 +953,8 @@ def incumbent_sensitivity(session, bounds, other, *, incumbent=None, replicates=
     rows, population = _contrast_rows(st, other, incumbent)
     cause = bounds[incumbent]._mask_cause
     strict = rows[cause[rows] == 0]
-    probs = _probabilities(st, {k: bounds[k] for k in (other, incumbent)}, {other: 1., incumbent: 1.})
+    temps = _contrast_temperatures(st, session, bounds, other, incumbent, temperatures, calibration_session)
+    probs = _probabilities(st, {k: bounds[k] for k in (other, incumbent)}, {other: temps[other], incumbent: temps[incumbent]})
     label = st['columns']['label']; groups = st['unit']
     by_cause = {}
     for code, name in enumerate(MASK_CAUSES[1:], start=1):
@@ -873,7 +962,8 @@ def incumbent_sensitivity(session, bounds, other, *, incumbent=None, replicates=
         by_cause[name] = dict(rows=int(len(idx)), units=int(len(np.unique(groups[idx]))) if len(idx) else 0,
                               loss={k: (float(np.mean(-np.log(probs[k][idx, label[idx]]))) if len(idx) else None)
                                     for k in (other, incumbent)})
-    strict_result = (_paired(st, bounds, other, incumbent, replicates=replicates, seed=seed, rows=strict)['primary']
+    strict_result = (_paired(st, bounds, other, incumbent, replicates=replicates, seed=seed, rows=strict,
+                             temps=temps)['primary']
                      if len(strict) and len(np.unique(groups[strict])) >= 2 else None)
     return dict(line='strict-join sensitivity (served mask equal to the corrected mask)', descriptive=True,
                 selects_nothing=True, contrast=f'{other} - {incumbent}', primary_join_rows=int(len(rows)),
@@ -898,7 +988,8 @@ def registered_report(family, tests):
     require(family in ('human', 'fp'), 'registered family required')
     require(type(tests) is dict and len(tests) == (2 if family == 'human' else 1), 'the registered test sessions required')
     contrasts, pvalues, sessions, registered = [], [], {}, True
-    for test, (session, bounds) in sorted(tests.items()):      # every STOP is checked before any comparison
+    tests = {k: (tuple(v) + (None, None))[:4] for k, v in tests.items()}   # (session, bounds[, temperatures, calibration])
+    for test, (session, bounds, _t, _c) in sorted(tests.items()):      # every STOP is checked before any comparison
         st = _check(session)
         if family == 'human' and any(p['name'] == DEPLOYED_INCUMBENT for p in st['participants']):
             inc = _participant(st, DEPLOYED_INCUMBENT)
@@ -906,9 +997,13 @@ def registered_report(family, tests):
                     'a registered deployed incumbent is produced from its own cached inputs')
             if inc['secondary']:
                 _secondary_population(st, inc, stop=True)
-    for test, (session, bounds) in sorted(tests.items()):
+    flags = {}
+    for test, (session, bounds, temperatures, calibration) in sorted(tests.items()):
         st = _check(session)
         bounds = _bounds(st, session, bounds)
+        tkw = dict(temperatures=temperatures, calibration_session=calibration)
+        if temperatures:
+            flags[test] = list(temperatures.get('flags', []))
         require(st['origin'] == ('human' if family == 'human' else 'fp'), 'session origin differs from the family')
         registered &= st['purpose'] == 'registered'
         names = {p['name']: p for p in st['participants']}
@@ -917,24 +1012,28 @@ def registered_report(family, tests):
         require(reference in names and all(a in names for a in HUMAN_ARMS), 'every registered participant required')
         require(all(names[a]['mode'] == mode for a in HUMAN_ARMS), 'registered arms must be in the registered served mode')
         require(set(bounds) == set(names), 'every declared participant must be scored')
-        sessions[test] = dict(session=session.identity, census=session.census(), purpose=st['purpose'])
+        sessions[test] = dict(session=session.identity, census=session.census(), purpose=st['purpose'],
+                              temperatures=_temperature_report(temperatures, calibration))
         if family == 'human' and DEPLOYED_INCUMBENT in names:
             sessions[test]['control_minus_incumbent'] = _paired(
-                st, bounds, reference, DEPLOYED_INCUMBENT, replicates=REGISTERED_REPLICATES, seed=REGISTERED_SEED)
+                st, bounds, reference, DEPLOYED_INCUMBENT, replicates=REGISTERED_REPLICATES, seed=REGISTERED_SEED,
+                temps=_contrast_temperatures(st, session, bounds, reference, DEPLOYED_INCUMBENT, **tkw))
             sessions[test]['control_minus_incumbent_sensitivity'] = (
-                incumbent_sensitivity(session, bounds, reference) if names[DEPLOYED_INCUMBENT]['secondary'] else None)
+                incumbent_sensitivity(session, bounds, reference, **tkw) if names[DEPLOYED_INCUMBENT]['secondary'] else None)
         for arm in HUMAN_ARMS:
-            result = _paired(st, bounds, arm, reference, replicates=REGISTERED_REPLICATES, seed=REGISTERED_SEED)
+            result = _paired(st, bounds, arm, reference, replicates=REGISTERED_REPLICATES, seed=REGISTERED_SEED,
+                             temps=_contrast_temperatures(st, session, bounds, arm, reference, **tkw))
             entry = dict(test=test, contrast=f'{arm} - {reference}', **result)
             if family == 'human' and DEPLOYED_INCUMBENT in names:
-                entry['secondary_deployed_incumbent'] = _paired(st, bounds, arm, DEPLOYED_INCUMBENT,
-                                                                replicates=REGISTERED_REPLICATES, seed=REGISTERED_SEED)
+                entry['secondary_deployed_incumbent'] = _paired(
+                    st, bounds, arm, DEPLOYED_INCUMBENT, replicates=REGISTERED_REPLICATES, seed=REGISTERED_SEED,
+                    temps=_contrast_temperatures(st, session, bounds, arm, DEPLOYED_INCUMBENT, **tkw))
                 entry['secondary_deployed_incumbent_sensitivity'] = (
-                    incumbent_sensitivity(session, bounds, arm) if names[DEPLOYED_INCUMBENT]['secondary'] else None)
+                    incumbent_sensitivity(session, bounds, arm, **tkw) if names[DEPLOYED_INCUMBENT]['secondary'] else None)
             contrasts.append(entry); pvalues.append(result['primary']['p_improvement'])
     holm = m.holm(pvalues, alpha=HOLM_ALPHA)
     for entry, adjusted, rejected in zip(contrasts, holm['adjusted'], holm['rejected']):
         entry.update(holm_adjusted=adjusted, holm_rejected=rejected)
-    return dict(schema=REPORT_SCHEMA, family=family, registered=registered, contrasts=contrasts,
+    return dict(temperature_flags=flags, schema=REPORT_SCHEMA, family=family, registered=registered, contrasts=contrasts,
                 family_size=len(contrasts), replicates=REGISTERED_REPLICATES, seed=REGISTERED_SEED, alpha=HOLM_ALPHA,
                 sessions=sessions, resampling_unit=RESAMPLING_UNITS['human' if family == 'human' else 'fp'])

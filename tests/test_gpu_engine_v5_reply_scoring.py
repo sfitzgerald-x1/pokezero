@@ -521,12 +521,15 @@ class TemperatureTests(Base):
         session = self.open([coverage('a'), coverage('ctl', skips=skip)])
         a, ctl = self.produce(session, 'a'), self.produce(session, 'ctl')
         temps = scoring.fit_validation_temperatures(session, dict(a=a, ctl=ctl))
-        self.assertEqual(temps['a'].rows, temps['ctl'].rows)
-        self.assertEqual(temps['a'].rows, session.census()['rows']['primary'])
+        self.assertNotIn('incumbent', temps)                 # no deployed incumbent: one family only
+        prim = temps['primary']
+        self.assertEqual(prim['a'].rows, prim['ctl'].rows)
+        self.assertEqual(prim['a'].rows, session.census()['rows']['primary'])
+        self.assertEqual(prim['a'].family, 'primary')
         with self.assertRaises(ValueError):          # every participant or none
             scoring.fit_validation_temperatures(session, dict(a=a))
         result = scoring.score(session, dict(a=a, ctl=ctl), temperatures=temps, calibration_session=session.identity)
-        self.assertEqual(result['participants']['a']['temperature'], temps['a'].value)
+        self.assertEqual(result['participants']['a']['temperature'], prim['a'].value)
         with self.assertRaises(ValueError):          # no separately pinned calibration identity
             scoring.score(session, dict(a=a, ctl=ctl), temperatures=temps)
         other = self.open([coverage('a'), coverage('ctl')])  # a second legitimate validation population
@@ -534,7 +537,7 @@ class TemperatureTests(Base):
         with self.assertRaises(ValueError):
             scoring.score(session, dict(a=a, ctl=ctl), temperatures=o_temps, calibration_session=session.identity)
         with self.assertRaises(ValueError):
-            scoring.score(session, dict(a=a, ctl=ctl), temperatures=dict(a=temps['a'], ctl=object()),
+            scoring.score(session, dict(a=a, ctl=ctl), temperatures=dict(primary=dict(a=prim['a'], ctl=object())),
                           calibration_session=session.identity)
         self.assertFalse(hasattr(metrics, 'fit_temperature'))
 
