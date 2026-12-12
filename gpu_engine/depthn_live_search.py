@@ -602,7 +602,11 @@ class DepthNLiveSearch:
         prior=getattr(constructor,'world_prior','archived');field={}
         if prior!='archived':
             from .phase_d_protocol_world import draws_as_archived,backline_record
-            if not draws_as_archived(prior,constructor.catalog):field=dict(world_prior=prior,**backline_record(prior,constructor.catalog))
+            if not draws_as_archived(prior,constructor.catalog):field=dict(world_prior=prior,**backline_record(prior,constructor.catalog,getattr(constructor,'source',None)))
+        from .phase_d_protocol_world import world_tables_for
+        source=getattr(constructor,'source',None)
+        tables=None if source is None else world_tables_for(source)
+        if tables is not None:field=dict(field,search_tables=dict(name=tables.pin.name,sha256=tables.pin.sha256))
         self._world_prior_memo=(constructor,field)
         return field
 

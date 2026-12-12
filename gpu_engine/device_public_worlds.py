@@ -93,7 +93,7 @@ def law_of_tables(observation_tables):
 
 
 def compile_source(source, metadata, *, expected_source_hash,
-                   expected_source_rows_sha256, set_posterior_law=None, law_prior=None):
+                   expected_source_rows_sha256, set_posterior_law=None, law_prior=None, search_tables=None):
     """Freeze the genuine original source once, independently of any game pool.
 
     The existing source census binds the ordered variant axis; a copied source
@@ -102,7 +102,8 @@ def compile_source(source, metadata, *, expected_source_hash,
 
     set_posterior_law (2 or 3; None off): revealed variants are drawn from the law's weights over its support, with
     the frozen K1 prior (set_posterior_tables.k1_prior; `law_prior` replaces it only for a literal test source). The
-    law joins the binding when declared, so an off binding is unchanged.
+    law joins the binding when declared, so an off binding is unchanged. search_tables (a non-default pin's identity) joins
+    it the same way.
     """
     census = contract.source_variant_census(source)
     if (source.metadata.source_hash != expected_source_hash or
@@ -139,6 +140,13 @@ def compile_source(source, metadata, *, expected_source_hash,
     document = (SCHEMA, expected_source_hash, expected_source_rows_sha256, namespaces)
     if law is not None:
         document += (('set_posterior_law', law.version, law.prior_sha256),)
+    # A non-default search-table pin (pokezero.search_tables) joins the binding, so its worlds, ranges and AOT keys never
+    # coincide with the default's; the default binding is unchanged.
+    if search_tables is not None:
+        if type(search_tables) is not dict or not search_tables or any(type(k) is not str or type(v) is not str
+                                                                        for k, v in search_tables.items()):
+            raise ValueError('search-table identity must be a non-empty str->str mapping')
+        document += (('search_tables', sorted(search_tables.items())),)
     binding = hashlib.sha256(json.dumps(document, sort_keys=True,
         separators=(',', ':')).encode()).hexdigest()
     return Source(expected_source_hash, expected_source_rows_sha256, binding,

@@ -787,7 +787,32 @@ def _generator_backline(inputs):
     return inputs.world_prior in LAW3_PRIORS+('model',) and _law(inputs)==3
 
 
-def backline_record(prior,catalog):
+# Search-table pins (pokezero.search_tables): world tables registered by source hash. A world source of the default pin is
+# never registered, so every default lookup below takes exactly the path it took before pins existed.
+_WORLD_TABLES={}
+
+
+def register_world_tables(tables):
+    """Serve `tables` (search_tables.WorldTables of a non-default pin) for worlds drawn from its source."""
+    key=tables.source.metadata.source_hash
+    if tables.pin.name=='pinned':raise ValueError('the default pin is served by the default tables, not registered')
+    if key in _WORLD_TABLES and _WORLD_TABLES[key] is not tables:raise ValueError('another world table set for this source')
+    _WORLD_TABLES[key]=tables
+
+
+def world_tables_for(source):
+    """The registered non-default world tables of `source` (a randbat source or a bound device Source), else None."""
+    original=getattr(source,'original',source)
+    return _WORLD_TABLES.get(original.metadata.source_hash)
+
+
+def _team_rules(source):
+    from pokezero.determinization import generator_team_rules
+    tables=None if source is None else world_tables_for(source)
+    return generator_team_rules() if tables is None else generator_team_rules(tables.team_model_path)
+
+
+def backline_record(prior,catalog,source=None):
     """The random backline a run draws under `prior` for `catalog`, for its records (the server header, each response): {}
     unless the backline is generator-weighted (law3, law3-uncapped, model under a law-3 catalog); then backline 'capped' (the
     generator's team rules, with the pinned team model's sha256 as team_model_sha256) or 'uncapped'. law3 and model (law 3)
@@ -795,17 +820,15 @@ def backline_record(prior,catalog):
     declared=getattr(getattr(catalog,'masks',None),'set_posterior_law',None)
     if not(prior in LAW3_PRIORS or(prior=='model'and declared==3)):return{}
     if prior=='law3-uncapped':return dict(backline='uncapped')
-    from pokezero.determinization import generator_team_rules
-    return dict(backline='capped',team_model_sha256=generator_team_rules().sha256)
+    return dict(backline='capped',team_model_sha256=_team_rules(source).sha256)
 
 
 def _backline(inputs,source):
     """The random backline's sampler arguments (determinization._sample_hidden_backline): the generator's draw under its
     team rules (law3, model under law 3), its weights alone (law3-uncapped), or the uniform draw ({})."""
     if not _generator_backline(inputs):return {}
-    from pokezero.determinization import generator_team_rules
     weights=dict(hidden_weights=_generator_weights(source.original))
-    return weights if inputs.world_prior=='law3-uncapped' else dict(weights,hidden_rules=generator_team_rules())
+    return weights if inputs.world_prior=='law3-uncapped' else dict(weights,hidden_rules=_team_rules(source))
 
 
 _GENERATOR_WEIGHTS={}
@@ -826,8 +849,12 @@ def _k1_prior(source):
     """The frozen K1 prior of a bound source (set_posterior_tables.k1_prior, hash-pinned), once per process."""
     key=source.metadata.source_hash
     if key not in _K1_PRIORS:
-        from pokezero.set_posterior_tables import k1_prior
-        _K1_PRIORS[key]=k1_prior(source)
+        tables=world_tables_for(source)
+        if tables is not None:
+            _K1_PRIORS[key]=tables.k1_prior   # the pin's prior, hash-pinned when its tables were built
+        else:
+            from pokezero.set_posterior_tables import k1_prior
+            _K1_PRIORS[key]=k1_prior(source)
     return _K1_PRIORS[key]
 
 

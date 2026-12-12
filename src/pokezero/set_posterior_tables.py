@@ -71,10 +71,11 @@ def load_p1_contexts(path=None) -> dict[str, Any]:
     return payload
 
 
-def k1_prior(source, *, table=None, contexts=None) -> dict[str, tuple[Fraction, ...]]:
+def k1_prior(source, *, table=None, contexts=None, expected_sha256=K1_PRIOR_SHA256) -> dict[str, tuple[Fraction, ...]]:
     """The frozen K1 P1 rows (species key -> source-order Fractions): exact from the generator weight table for every
     context-free species; for the context-dependent ones, the sampled context frequencies mixed over their exact
-    per-context weights (PREREG v2 1.2, S5). Refuses unless the result hashes to K1_PRIOR_SHA256."""
+    per-context weights (PREREG v2 1.2, S5). Refuses unless the result hashes to `expected_sha256` (K1_PRIOR_SHA256; a
+    search-table pin supplies its own table, contexts and hash, search_tables.world_tables)."""
     table = table or load_generator_weights(source)
     contexts = contexts or load_p1_contexts()
     prior = {}
@@ -89,7 +90,7 @@ def k1_prior(source, *, table=None, contexts=None) -> dict[str, tuple[Fraction, 
         total = sum(counts)
         prior[key] = tuple(sum(Fraction(counts[c], total) * Fraction(row.contexts[c][v], row.denominator)
                                for c in range(len(row.contexts))) for v in range(len(row.variant_ids)))
-    if LAW.prior_sha256(prior) != K1_PRIOR_SHA256:
+    if LAW.prior_sha256(prior) != expected_sha256:
         raise ValueError('the K1 prior does not reproduce its frozen hash')
     return prior
 

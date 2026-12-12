@@ -85,8 +85,7 @@ class ProtocolConstructor:
         if self.world_prior in protocol.LAW3_PRIORS or (self.world_prior=='model' and not protocol.draws_as_archived('model',catalog)):
             protocol._generator_weights(source.original)   # the generator-weighted backline's K1 prior, checked here once
             if self.world_prior!='law3-uncapped':
-                from pokezero.determinization import generator_team_rules
-                generator_team_rules()                     # and its team rules (sha256-checked)
+                protocol._team_rules(source)               # and its team rules (sha256-checked; the pin's for pinned world tables)
         if world_prior=='joint':joint_generator=True
         self.joint_generator=joint_generator
         self.allow_oracle=allow_oracle
@@ -181,8 +180,11 @@ class ProtocolConstructor:
                 law_state=None
                 declared=getattr(getattr(self.catalog,'masks',None),'set_posterior_law',None)
                 # The owner's fold snapshot serves worlds drawn under the catalog's own law; another world law folds the lines.
+                # Only when the worlds are drawn from the encoder's own source: the snapshot's rows index that source's variants,
+                # so worlds from another search-table pin fold the lines over their own source instead.
                 if (declared is not None and adapter.law_prior is None and public.context.format_id=='gen3randombattle'
-                        and (self.world_prior not in protocol.LAW3_PRIORS or declared==3)):
+                        and (self.world_prior not in protocol.LAW3_PRIORS or declared==3)
+                        and protocol.world_tables_for(self.source) is None):
                     law_state=json.dumps(adapter.last_law_state,separators=(',',':'),allow_nan=False).encode()
                 truth=condition=None
                 team=request.get('oracle',{}).get('team')
@@ -336,6 +338,19 @@ def load_inputs(args):
         vocab,checkpoint_sha256=contract.checkpoint_sha256,feature_masks=encoder_masks)
     bound=device_public_worlds.compile_source(source,metadata,expected_source_hash=contract.belief_set_source_hash,
         expected_source_rows_sha256=v5_contract.source_variant_census(source)['source_rows_sha256'])
+    # Search-side set-table pin (pokezero.search_tables): the default keeps the line above, byte for byte. Another pin draws
+    # worlds from its own verified checkout (search_tables_root) while every model input stays on the pinned source above.
+    name=getattr(args,'search_tables',None)
+    if name is not None and name!='pinned':
+        from pokezero import search_tables
+        from gpu_engine import phase_d_protocol_world
+        root=getattr(args,'search_tables_root',None)
+        if root is None:raise ValueError('a non-default search-table pin needs its own Showdown checkout (search_tables_root)')
+        tables=search_tables.world_tables(name,root)
+        bound=device_public_worlds.compile_source(tables.source,metadata,expected_source_hash=tables.pin.source_hash,
+            expected_source_rows_sha256=v5_contract.source_variant_census(tables.source)['source_rows_sha256'],
+            search_tables=tables.identity())
+        phase_d_protocol_world.register_world_tables(tables)
     masks=contract.encoder_masks();masks['opponent_tendency_stats_block']=masks.pop('stats_block')
     config=LocalShowdownConfig(showdown_root=args.showdown_root,node_binary=args.node_binary,observation_spec=v5_contract.V4_SPEC,
         category_vocab=vocab,feature_masks=ObservationFeatureMasks(**masks),set_belief_source=True)

@@ -33,12 +33,13 @@ from typing import Any
 
 from .generator_weights import EXECUTED_PIN, SHOWDOWN_PIN
 from .randbat import GEN3_RULES_24C80EEF, GEN3_RULES_F76228A1, Gen3RandbatSource
+from .set_posterior_tables import K1_PRIOR_SHA256
 
 SETS = 'data/random-battles/gen3/sets.json'
 GENERATOR = 'data/random-battles/gen3/teams.ts'
 BUILT_GENERATOR = 'dist/data/random-battles/gen3/teams.js'
 DEFAULT_SEARCH_TABLES = 'pinned'
-KINDS = ('generator_weights', 'team_model')
+KINDS = ('generator_weights', 'team_model', 'p1_contexts')
 MAX_FILE_BYTES = 4 * 1024 * 1024
 MAX_DEPTH = 8
 MAX_INTEGER_DIGITS = 64
@@ -59,6 +60,7 @@ class SearchTablePin:
     built_generator_sha256: str
     executed_sha256: str
     source_hash: str
+    k1_prior_sha256: str
 
     def identity(self) -> dict[str, str]:
         """Every field: the document a binding, header or receipt records for this pin."""
@@ -75,13 +77,14 @@ SEARCH_TABLE_PINS = MappingProxyType({
         sets_sha256='367bf8b3a45700aa6c0bc44089b8a4db623dd909f88d7fc2935a066418d3d4cb',
         generator_sha256='c41f6a1e60688d29cfdc1171028b17c3b7bc75e205c956d84d012e78ec2e0a67',
         built_generator_sha256='b4db5c8a2bc7e5fc0d523649433da2085613061723dbddbd2c75d715c11494d3',
-        executed_sha256=EXECUTED_PIN, source_hash='f5a5265143d423af'),
+        executed_sha256=EXECUTED_PIN, source_hash='f5a5265143d423af', k1_prior_sha256=K1_PRIOR_SHA256),
     'sets-24c80eef': SearchTablePin(
         name='sets-24c80eef', showdown_commit='24c80eefdadc02bbcac1d3a3e69c9f89dad244f7', rules=GEN3_RULES_24C80EEF,
         sets_sha256='cffa624ce30795754307b805a81ca65736c3de1416cd96dc6ff1c02c1cbfaa19',
         generator_sha256='4511caf63fd0c28182264ffdd25117f2698fbb9d240f69f19fdee0676596a6f1',
         built_generator_sha256='008c886906e480e7df1573411d8f44686ab2f98df0802774c8c49436fc24fcfa',
-        executed_sha256='79911428138a81444414ec2f235cfcfddad5f9610c639fbe3c1ffcb368b4a7cd', source_hash='c77b19b6990ed2e5'),
+        executed_sha256='79911428138a81444414ec2f235cfcfddad5f9610c639fbe3c1ffcb368b4a7cd', source_hash='c77b19b6990ed2e5',
+        k1_prior_sha256='K1_NEW_PLACEHOLDER'),
 })
 
 DATA = Path(__file__).with_name('data')
@@ -92,11 +95,14 @@ PACK = MappingProxyType({
     'pinned': MappingProxyType({
         'generator_weights': ('gen3_generator_weights.json', '22c41e107150650a76d274946acad097a14d017806f9c07d472e3565b1df2528'),
         'team_model': ('gen3_team_model.json', '74d83850ba3cb47ced59caa136e2775d8dc6d7ee664e06dd8e3e80dce35d7aa9'),
+        'p1_contexts': ('set_posterior_p1_contexts.json', '13b19140a384da3edf5f818d763559fce0f3fe54acdabc26fe15e6904e60d684'),
     }),
     'sets-24c80eef': MappingProxyType({
         'generator_weights': ('gen3_generator_weights-24c80eef.json',
                               '5d58b2631adf7dda32d5abdebec2b77e7cf9eb8da86700915158b32e57df479e'),
         'team_model': ('gen3_team_model-24c80eef.json', 'e26b323f0d62c71bdb17a203157821bb6acf193c8b95fe86b1d1456fd9fc1655'),
+        'p1_contexts': ('set_posterior_p1_contexts-24c80eef.json',
+                        '1195f5adc2ef55ff4604f6785c5e2035cf44c7f6d8e3c2839c7b4960bfa1967b'),
     }),
 })
 
@@ -195,6 +201,21 @@ def _validate_team_model(payload: dict, what: str) -> None:
                  f'{what}: base')
 
 
+def _validate_p1_contexts(payload: dict, what: str) -> None:
+    keys = {'schema', 'showdown_commit', 'executed_sha256', 'contexts', 'counts', 'note', 'seeds', 'sets', 'teams'}
+    _require(set(payload) == keys, f'{what}: fields')
+    _require(payload['schema'] == 'pokezero.set_posterior_p1_contexts.v1' and payload['contexts'] == 16, f'{what}: schema')
+    _require(type(payload['counts']) is dict and payload['counts'], f'{what}: counts')
+    for key, row in payload['counts'].items():
+        _require(type(row) is list and len(row) == 16 and all(type(n) is int and n >= 0 for n in row) and sum(row) > 0,
+                 f'{what}: {key} counts')
+    _require(type(payload['seeds']) is list and payload['seeds'] and all(type(x) is str for x in payload['seeds']), f'{what}: seeds')
+    _require(all(type(payload[k]) is int and payload[k] > 0 for k in ('sets', 'teams')), f'{what}: totals')
+
+
+VALIDATORS = {'generator_weights': _validate_weights, 'team_model': _validate_team_model, 'p1_contexts': _validate_p1_contexts}
+
+
 def search_table_pin(name: Any) -> SearchTablePin:
     if type(name) is not str or name not in SEARCH_TABLE_PINS:
         raise _refuse(f'unknown search-table pin: {name!r}')
@@ -221,13 +242,15 @@ def _pack_payload(pin: SearchTablePin, kind: Any) -> dict:
     _require(type(payload) is dict and type(payload.get('sha256')) is str, f'{what}: not a signed table')
     digest = payload.pop('sha256')
     try:
-        canonical = json.dumps(payload, separators=(',', ':'), ensure_ascii=False, allow_nan=False).encode()
+        # The context counts were always hashed with sorted keys (set_posterior_tables.load_p1_contexts); the tables without.
+        canonical = json.dumps(payload, separators=(',', ':'), ensure_ascii=kind == 'p1_contexts', allow_nan=False,
+                               sort_keys=kind == 'p1_contexts').encode()
     except (ValueError, TypeError) as error:
         raise _refuse(f'{what}: not canonical JSON ({type(error).__name__})') from None
     _require(digest == expected and digest == hashlib.sha256(canonical).hexdigest(), f'{what}: hash mismatch')
     _require(payload.get('showdown_commit') == pin.showdown_commit and payload.get('executed_sha256') == pin.executed_sha256,
              f'{what}: bound to another generator build')
-    (_validate_weights if kind == 'generator_weights' else _validate_team_model)(payload, what)
+    VALIDATORS[kind](payload, what)
     return payload
 
 
@@ -380,3 +403,43 @@ def load_source(name: Any, showdown_root: Any, *, cache_dir: Path | str | None =
         raise
     except Exception as error:
         raise _refuse(f'search-table pin {pin.name}: checkout does not load ({type(error).__name__})') from None
+
+
+@dataclass(frozen=True)
+class WorldTables:
+    """Everything a search world is drawn from under one pin: the pin, its randbat source (enumerated under its rules), the
+    exact K1 prior over that source's variants (from the pin's own generator weights and context counts, hash-pinned),
+    and the path of the pin's joint team model (sha-checked by the loader). Nothing here is a model input."""
+    pin: SearchTablePin
+    source: Gen3RandbatSource
+    k1_prior: Any
+    team_model_path: str | None   # None: the default path determinization.generator_team_rules() reads
+
+    def identity(self) -> dict[str, str]:
+        return self.pin.identity()
+
+
+def world_tables(name: Any, showdown_root: Any, *, cache_dir: Path | str | None = None) -> WorldTables:
+    """The pin's world tables from a checkout that load_source verifies (files, commit, executed build, source hash).
+    The pinned pin reproduces the default objects exactly: the default weight and context files, K1_PRIOR_SHA256 and the
+    default team-model path. Every failure is refused as SearchTableError."""
+    pin = search_table_pin(name)
+    source = load_source(pin.name, showdown_root, cache_dir=cache_dir)
+    try:
+        from .generator_weights import generator_weights_from_payload
+        from .set_posterior_tables import k1_prior
+        from .determinization import generator_team_rules
+        weights = pack_payload(pin.name, 'generator_weights')
+        table = generator_weights_from_payload(source, weights, PACK[pin.name]['generator_weights'][1],
+                                               showdown_commit=pin.showdown_commit, executed_sha256=pin.executed_sha256)
+        contexts = pack_payload(pin.name, 'p1_contexts')
+        prior = k1_prior(source, table=table, contexts=contexts, expected_sha256=pin.k1_prior_sha256)
+        pack_payload(pin.name, 'team_model')   # strict read and binding check before the rules loader reads the same file
+        path = None if pin.name == DEFAULT_SEARCH_TABLES else str(DATA / PACK[pin.name]['team_model'][0])
+        _require(generator_team_rules(path).sha256 == PACK[pin.name]['team_model'][1],
+                 f'search-table pin {pin.name}: team model differs')
+        return WorldTables(pin, source, MappingProxyType(dict(prior)), path)
+    except SearchTableError:
+        raise
+    except Exception as error:
+        raise _refuse(f'search-table pin {pin.name}: world tables unavailable ({type(error).__name__})') from None

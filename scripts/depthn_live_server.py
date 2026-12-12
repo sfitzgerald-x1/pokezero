@@ -452,6 +452,10 @@ def parser():
     p.add_argument('--eager-peer-fold',action='store_true',help='advance each battle\'s peer wire fold on every root (with the redaction '
         'on), so the first private reveal folds only the new lines instead of the whole battle (constructor_worlds.advance_peer_fold): the '
         'same fold and beliefs, without the 1-2 s first-reveal spike; the header records eager_peer_fold')
+    p.add_argument('--search-tables',default='pinned',help='search-side set-table pin (pokezero.search_tables): the tables and '
+        'generator the hidden worlds are drawn from. pinned (default) is the model\'s own; another pin needs --search-tables-root and '
+        'changes the worlds only, never a model input; it joins the source binding, the AOT keys, the header and every response')
+    p.add_argument('--search-tables-root',default=None,help='the verified built Showdown checkout of a non-default --search-tables pin')
     from gpu_engine.public_opponent_levels import WARNING as public_level_warning
     p.add_argument('--experimental-public-level-worlds',action='store_true',help='Off by default. '+public_level_warning)
     p.add_argument('--world-prior',choices=('model','legacy','law3','law3-uncapped','joint','archived'),default='model',help='the belief the opponent\'s '
@@ -827,7 +831,8 @@ def build_constructor(args):
 
 
 CONSTRUCTOR_ARGUMENTS=('showdown_root','node_binary','metadata','expected_metadata_sha256','vocabulary','expected_vocabulary_sha256','rung','seed',
-    'saved_root_admission','incremental_roots','eager_peer_fold','set_posterior_law','self_moves','world_prior','allow_oracle','experimental_public_level_worlds')   # the served law and self_moves (load_inputs' catalog masks)
+    'saved_root_admission','incremental_roots','eager_peer_fold','set_posterior_law','self_moves','world_prior','allow_oracle','experimental_public_level_worlds',
+    'search_tables','search_tables_root')   # the served law and self_moves (load_inputs' catalog masks)
 
 
 def worker_constructor(payload):
@@ -884,7 +889,18 @@ def world_prior_record(args,search):
     from gpu_engine import phase_d_protocol_world as protocol
     prior=getattr(args,'world_prior','archived')
     catalog=getattr(getattr(search,'constructor',None),'catalog',None)
-    return {}if protocol.draws_as_archived(prior,catalog)else dict(world_prior=prior,**protocol.backline_record(prior,catalog))
+    source=getattr(getattr(search,'constructor',None),'source',None)
+    return {}if protocol.draws_as_archived(prior,catalog)else dict(world_prior=prior,**protocol.backline_record(prior,catalog,source))
+
+
+def search_tables_record(args):
+    """The header's search_tables: the full identity of a non-default pin (pokezero.search_tables), absent for the default so
+    a default run keeps its header byte for byte."""
+    name=getattr(args,'search_tables','pinned')
+    if name in (None,'pinned'):return {}
+    from pokezero import search_tables
+    pin=search_tables.search_table_pin(name)
+    return dict(search_tables=dict(pin.identity(),sha256=pin.sha256))
 
 
 def header(args,search):
@@ -899,6 +915,7 @@ def header(args,search):
         recipe_seed=args.recipe_seed,saved_root_admission=args.saved_root_admission,**({'incremental_roots':True}if getattr(args,'incremental_roots',False)else{}),
         **({'eager_peer_fold':True}if getattr(args,'eager_peer_fold',False)else{}),**world_prior_record(args,search),
         **({'experimental_public_level_worlds':True}if getattr(args,'experimental_public_level_worlds',False)else{}),
+        **search_tables_record(args),
         **({'allow_oracle':True}if getattr(args,'allow_oracle',False)else{}),
         **({}if not getattr(search,'ability_guard',False)else dict(ability_guard=dict(arms={f:list(a)for f,a in effect_guard.ABILITY_ARMS.items()},
             pinch_root=effect_guard.PINCH_ROOT,families=dict(effect_guard.ABILITY_FAMILIES)))),
