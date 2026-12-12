@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -54,10 +55,19 @@ SIMULATOR_REJECTION_CAUSE = 'archive_simulator_rejected_recorded_choice'
 
 @dataclass(frozen=True)
 class ReplayEnvironment:
-    """The replay simulator a worker actually runs: bridge files, Showdown tree and node.
+    """The replay simulator: bridge files, Showdown tree and node, bound to the PROCESS that replays.
 
-    Its identity joins the reconstruction resources, so it is in the declaration
-    and every execution record and is rechecked per source like the tables.
+    Paths must be absolute and are held as real paths, so no symlink is followed later and
+    no PATH lookup happens; the node real path is enforced by ``make_env`` and launched as
+    is. Environments come only from ``make_env``, whose spawn hook records the identity
+    computed from the exact paths each bridge process is started with. The identity joins
+    the reconstruction resources, so it is in the declaration and every execution record
+    and is rechecked per source like the tables.
+
+    Limits (recorded, not enforced): the local-import check covers the bridge's ``./``
+    imports only and is not a general JavaScript dependency verifier; the compiled tree
+    digest measures regular ``.js``/``.json`` files under ``dist`` only; node is bound by
+    its real path and version, not by a hash of its binary.
     """
     bridge: Path
     showdown_root: Path
@@ -67,8 +77,9 @@ class ReplayEnvironment:
     def __post_init__(self):
         for name in ('bridge', 'showdown_root', 'node'):
             value = getattr(self, name)
-            c.require(isinstance(value, (str, Path)) and str(value), 'explicit replay environment paths required')
-            object.__setattr__(self, name, Path(value).resolve())
+            c.require(isinstance(value, (str, Path)) and str(value) and Path(value).is_absolute(),
+                      'absolute replay environment paths required')
+            object.__setattr__(self, name, Path(os.path.realpath(value)))
         c.require(self.bridge.name == BRIDGE_MODULES[0], 'replay bridge entry script required')
 
     @c.entrance
@@ -87,12 +98,71 @@ class ReplayEnvironment:
         return c.replay_environment(dict(bridge=files, showdown_compiled_tree_sha256=tree['sha256'],
                                          showdown_compiled_files=tree['files'], node_version=tree['node']))
 
-    def require_env(self, env):
-        """The environment replaying an archive game runs exactly these paths."""
-        config = getattr(env, 'config', None)
-        c.require(config is not None and Path(config.resolved_bridge_path()) == self.bridge
-                  and Path(config.resolved_showdown_root()).resolve() == self.showdown_root
-                  and Path(config.node_binary).resolve() == self.node, 'replay environment differs from its binding')
+    @c.entrance
+    def make_env(self, config, **observation_options):
+        """The only replay environment preparation accepts: real paths, and a spawn hook that records
+        the identity of the exact bridge, tree and node every bridge process is started with."""
+        from . import v5_fp_archive_views as replay
+        c.require(type(config) is dict and type(config.get('showdown_root')) is str and type(config.get('node_binary')) is str
+                  and Path(config['node_binary']).is_absolute()
+                  and Path(os.path.realpath(config['showdown_root'])) == self.showdown_root
+                  and Path(os.path.realpath(config['node_binary'])) == self.node,
+                  'archive replay configuration names another simulator or a relative node')
+        env = replay.make_env(dict(config, showdown_root=str(self.showdown_root), node_binary=str(self.node),
+                                   bridge=str(self.bridge)), **observation_options)
+        spawn = env._start_bridge
+
+        def recorded_spawn():
+            # Computed from exactly what the spawn uses (no PATH lookup: the node is an absolute real path).
+            config = env.config
+            measured = ReplayEnvironment(config.resolved_bridge_path(), config.resolved_showdown_root(), config.node_binary)
+            c.require((measured.bridge, measured.showdown_root, measured.node, config.node_binary)
+                      == (self.bridge, self.showdown_root, self.node, str(self.node)), 'replay launch paths differ from the binding')
+            identity = measured.identity()
+            object.__setattr__(env, '_v5_replay_spawn', None)
+            spawn()
+            c.require(Path(os.path.realpath(config.resolved_bridge_path())) == self.bridge
+                      and Path(os.path.realpath(config.resolved_showdown_root())) == self.showdown_root,
+                      'replay launch paths changed while starting')
+            object.__setattr__(env, '_v5_replay_spawn', dict(identity=identity, process=env._process))
+        env._start_bridge = recorded_spawn
+        env._v5_replay_environment = self
+        return env
+
+    @c.entrance
+    def require_env(self, env, expected):
+        """Bind the live bridge process: spawn it now if none runs, then require its spawn-time
+        identity to equal the declared one. Returns the bound process for the after-replay check."""
+        c.require(getattr(env, '_v5_replay_environment', None) is self,
+                  'replay environment was not created by its binding')
+        process = env._process
+        if process is None or process.poll() is not None:
+            env.close(); env._validate_runtime(); env._start_bridge()
+            process = env._process
+        return self.require_process(env, expected, process)
+
+    @c.entrance
+    def require_process(self, env, expected, process):
+        """The process that ran (or is running) the replay is the one recorded at its spawn."""
+        record = getattr(env, '_v5_replay_spawn', None)
+        c.require(record is not None and process is not None and record['process'] is process
+                  and env._process is process and record['identity'] == c.replay_environment(expected),
+                  'running replay process differs from its binding')
+        return process
+
+
+@c.entrance
+def declare(document):
+    """Declare a NEW prepared inventory. One containing archive games that will be replayed
+    (fitting roles) must bind its replay environment now, not on its first replay.
+    Previously pinned stores remain readable under their own pins through ``data``."""
+    raw = c.canonical(document); sha = hashlib.sha256(raw).hexdigest()
+    dataset = data.Dataset(raw, sha, document.get('binding') if type(document) is dict else None)
+    declared = dataset._declared
+    replayed = any(g['origin'] == 'fp' and g['role'] in ('train', 'validation') for g in declared['games'])
+    c.require(declared['purpose'] != 'prepared' or not replayed or 'replay_environment' in declared['binding']['resources'],
+              'a new inventory with replayed archive games must declare its replay environment')
+    return dataset
 
 
 def simulator_rejection(error):
@@ -251,14 +321,17 @@ def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=N
                 c.eligible_representation(bundle)
                 c.require(c.trajectory(bundle) == game['trajectory_sha256'], 'consumed archive trajectory differs')
                 c.require('replay_environment' in binding['resources'], 'archive replay requires a bound replay environment')
-                _replay(environment).require_env(env)
+                expected = binding['resources']['replay_environment']
+                process = _replay(environment).require_env(env, expected)
                 try:
                     rows = replay.replay_bundle(env, bundle, factory)
                 except Exception as error:
+                    environment.require_process(env, expected, process)   # no restart onto another simulator
                     if not simulator_rejection(error): raise
                     refusal = views.ViewError(SIMULATOR_REJECTION_CAUSE)
                     views.reject_game(refusal, {}, attempted=len(bundle['opponent_moves']), count_known=True)
                     raise refusal from error
+                environment.require_process(env, expected, process)
             ledger = rows.admission
         except views.ViewError as error:
             c.require(type(error.admission) is dict, 'refused view lacks admission accounting')

@@ -1,5 +1,6 @@
 """Mocked view boundary and real publisher tests; not a replay qualification."""
 import hashlib
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -9,6 +10,34 @@ import numpy as np
 
 from gpu_engine import v5_reply_contract as c, v5_reply_data as data, v5_reply_prepare as prep, v5_reply_views as views
 from test_gpu_engine_v5_reply_contract import fixture, arrays
+
+
+def json_copy(value):
+    import json
+    return json.loads(json.dumps(value))
+
+
+class FakeProcess:
+    def __init__(self, pid): self.pid, self.alive = pid, True
+    def poll(self): return None if self.alive else 0
+
+
+class FakeEnv:
+    """The frozen archive env's process surface: config, _process, _start_bridge, close, _validate_runtime."""
+    def __init__(self, config):
+        from pokezero.local_showdown import LocalShowdownConfig
+        self.config = LocalShowdownConfig(showdown_root=config['showdown_root'], node_binary=config['node_binary'],
+                                          bridge_path=config['bridge'])
+        self._process = None; self.spawned = 0
+
+    def _validate_runtime(self): pass
+
+    def _start_bridge(self):
+        self.spawned += 1; self._process = FakeProcess(self.spawned)
+
+    def close(self):
+        if self._process is not None: self._process.alive = False
+        self._process = None
 
 
 def encoder_factory(dex, *, binding=0, adapter=0, source='a'*16):
@@ -234,11 +263,14 @@ class PreparationTests(unittest.TestCase):
         import json
         return patch.object(prep.subprocess, 'run', side_effect=lambda *a, **k: NS(stdout=json.dumps(self.tree)))
 
-    def env_for(self, environment):
-        from pokezero.local_showdown import LocalShowdownConfig
-        from types import SimpleNamespace as NS
-        return NS(config=LocalShowdownConfig(showdown_root=environment.showdown_root, bridge_path=environment.bridge,
-                                             node_binary=str(environment.node)))
+    def base_config(self, **change):
+        return dict(dict(showdown_root=str(self.root/'showdown'), node_binary=str(self.root/'node')), **change)
+
+    def env_for(self, environment, **change):
+        """An environment from the binding's own factory (the frozen make_env replaced by a process fake)."""
+        from gpu_engine import v5_fp_archive_views as replay
+        with patch.object(replay, 'make_env', side_effect=lambda config, **k: FakeEnv(config)):
+            return environment.make_env(self.base_config(**change))
 
     def archive_bundle(self):
         return dict(opponent_moves=[dict(round=i, seat='p2', choice='move tackle', action=0, request_sha256='1'*12,
@@ -247,10 +279,12 @@ class PreparationTests(unittest.TestCase):
 
     def run_archive(self, side_effect, environment, env=None):
         from gpu_engine import fp_journal_archive as archive, v5_fp_archive_views as replay
-        with patch.object(archive, 'load_replay_bundle', return_value=self.archive_bundle()), \
-                patch.object(c, 'eligible_representation'), patch.object(c, 'trajectory', return_value='b'*64), \
-                patch.object(replay, 'replay_bundle', side_effect=side_effect) as called:
-            record = self.run_source(env=env or self.env_for(environment), environment=environment)
+        with self.fake_node():
+            env = env or self.env_for(environment)
+            with patch.object(archive, 'load_replay_bundle', return_value=self.archive_bundle()), \
+                    patch.object(c, 'eligible_representation'), patch.object(c, 'trajectory', return_value='b'*64), \
+                    patch.object(replay, 'replay_bundle', side_effect=side_effect) as called:
+                record = self.run_source(env=env, environment=environment)
         return record, called
 
     def test_simulator_rejection_of_recorded_trapped_switch_is_a_counted_whole_game_refusal(self):
@@ -285,19 +319,116 @@ class PreparationTests(unittest.TestCase):
         never = AssertionError('must not replay')
         with self.assertRaisesRegex(c.DatasetError, 'verified replay environment'):
             self.run_archive(never, None, env=self.env_for(environment))
-        from pokezero.local_showdown import LocalShowdownConfig
-        from types import SimpleNamespace as NS
-        other = self.root/'other'; other.mkdir()
-        for config in (dict(bridge_path=other/'battle_bridge.mjs'), dict(showdown_root=other), dict(node_binary=str(other/'node'))):
-            env = NS(config=LocalShowdownConfig(**{**dict(showdown_root=environment.showdown_root, bridge_path=environment.bridge,
-                                                         node_binary=str(environment.node)), **config}))
-            with self.assertRaisesRegex(c.DatasetError, 'replay environment differs'):
-                self.run_archive(never, environment, env=env)
+        # An environment that the binding's factory did not create is refused, even with equal paths.
+        with self.assertRaisesRegex(c.DatasetError, 'not created by its binding'):
+            self.run_archive(never, environment, env=FakeEnv(dict(self.base_config(), bridge=str(environment.bridge))))
+        # The archive configuration must name the bound tree and an absolute bound node.
+        other = self.root/'other'; (other/'dist').mkdir(parents=True); (other/'node').write_text('')
+        for change in (dict(showdown_root=str(other)), dict(node_binary=str(other/'node')), dict(node_binary='node'),
+                       dict(node_binary='./node')):
+            with self.assertRaisesRegex(c.DatasetError, 'another simulator or a relative node'):
+                self.env_for(environment, **change)
         # A declaration without a replay environment cannot replay an archive game.
         doc = self.ds.read(); doc['binding']['resources'].pop('replay_environment')
         raw = c.canonical(doc); self.ds = data.Dataset(raw, hashlib.sha256(raw).hexdigest(), doc['binding'])
         with self.assertRaisesRegex(c.DatasetError, 'bound replay environment'):
             self.run_archive(never, environment)
+
+    def stage_bridges(self):
+        """Two real bridge directories behind one staging symlink: 'old' lacks the guarded command."""
+        import shutil
+        environment = self.replay_environment()
+        new = environment.bridge.parent; old = self.root/'bridge-old'; shutil.copytree(new, old)
+        (old/'battle_bridge.mjs').write_text((old/'battle_bridge.mjs').read_text() + '// pre-guard bridge\n')
+        staged = self.root/'staged'; staged.symlink_to(old, target_is_directory=True)
+        return staged, old, new
+
+    def test_reviewer_reproduction_warm_on_another_bridge_then_repoint_is_refused(self):
+        staged, old, new = self.stage_bridges()
+        with self.fake_node():
+            warm = prep.ReplayEnvironment(staged/'battle_bridge.mjs', self.root/'showdown', self.root/'node')
+            env = self.env_for(warm); env._validate_runtime(); env._start_bridge()   # warmed on the pre-guard bridge
+            staged.unlink(); staged.symlink_to(new, target_is_directory=True)        # repoint before the replay
+            bound = prep.ReplayEnvironment(staged/'battle_bridge.mjs', self.root/'showdown', self.root/'node')
+            self.assertEqual(warm.bridge, Path(os.path.realpath(old/'battle_bridge.mjs')))   # real paths, never re-followed
+            self.assertEqual(bound.bridge, Path(os.path.realpath(new/'battle_bridge.mjs')))
+            self.archive_dataset(resources=dict(replay_environment=bound.identity()))
+        never = AssertionError('must not replay')
+        with self.assertRaisesRegex(c.DatasetError, 'not created by its binding'):
+            self.run_archive(never, bound, env=env)
+        env._v5_replay_environment = bound   # even when relabelled, the running process is the pre-guard one
+        with self.assertRaisesRegex(c.DatasetError, 'running replay process differs'):
+            self.run_archive(never, bound, env=env)
+        self.assertEqual(env._process.pid, 1)   # no new process was started for it
+
+    def test_launch_uses_exactly_the_measured_paths(self):
+        environment = self.replay_environment()
+        other = self.root/'other-bridge'; import shutil; shutil.copytree(environment.bridge.parent, other)
+        from gpu_engine import v5_fp_archive_views as replay
+        # a factory that launches another bridge than the one the binding names is refused at spawn
+        with self.fake_node(), patch.object(replay, 'make_env',
+                side_effect=lambda config, **k: FakeEnv(dict(config, bridge=str(other/'battle_bridge.mjs')))):
+            env = environment.make_env(self.base_config())
+            with self.assertRaisesRegex(c.DatasetError, 'launch paths differ'):
+                environment.require_env(env, environment.identity())
+        self.assertIsNone(env._process)
+
+    def test_new_inventory_with_replayed_archive_games_must_declare_the_environment(self):
+        environment = self.replay_environment()
+        with self.fake_node(): identity = environment.identity()
+        self.archive_dataset(resources=dict(replay_environment=identity))
+        bound = self.ds.read()
+        self.assertEqual(prep.declare(bound).sha256, self.ds.sha256)
+        unbound = self.ds.read(); unbound['binding']['resources'].pop('replay_environment')
+        with self.assertRaisesRegex(c.DatasetError, 'must declare its replay environment'): prep.declare(unbound)
+        # the same unbound document stays readable under its own pin (previously pinned stores)
+        raw = c.canonical(unbound); data.Dataset(raw, hashlib.sha256(raw).hexdigest(), unbound['binding'])
+        # archive games that are never replayed (excluded) do not require it
+        excluded = json_copy(unbound); excluded['games'][0]['role'] = 'excluded'
+        try: prep.declare(excluded)
+        except c.DatasetError as error: self.assertNotIn('replay environment', str(error))
+
+    def test_bare_or_relative_node_is_refused(self):
+        environment = self.replay_environment()
+        for node in ('node', './node', 'bin/node'):
+            with self.assertRaisesRegex(c.DatasetError, 'absolute replay environment paths'):
+                prep.ReplayEnvironment(environment.bridge, environment.showdown_root, node)
+        for path in ('bridge/battle_bridge.mjs',):
+            with self.assertRaisesRegex(c.DatasetError, 'absolute replay environment paths'):
+                prep.ReplayEnvironment(path, environment.showdown_root, environment.node)
+        with self.fake_node(), self.assertRaisesRegex(c.DatasetError, 'relative node'):
+            self.env_for(environment, node_binary='node')
+
+    def test_env_spawned_before_binding_is_refused_and_a_restart_re_records(self):
+        environment = self.replay_environment()
+        with self.fake_node(): identity = environment.identity()
+        self.archive_dataset(resources=dict(replay_environment=identity))
+        never = AssertionError('must not replay')
+        # spawned by the frozen factory's own start, before the binding's hook existed: no spawn record
+        with self.fake_node(): env = self.env_for(environment)
+        FakeEnv._start_bridge(env)
+        with self.assertRaisesRegex(c.DatasetError, 'running replay process differs'):
+            self.run_archive(never, environment, env=env)
+        # a dead process is replaced at the check, and the new process re-records
+        env._process.alive = False
+        accepted = lambda *a, **k: views.AdmissionRows(dict(decision_attempted=0, decision_encoded=0,
+                                                            decision_discarded=0, decision_count_known=True))
+        record, called = self.run_archive(accepted, environment, env=env)
+        self.assertEqual(record['status'], 'accepted'); self.assertEqual(env._process.pid, 2)
+        self.assertIs(env._v5_replay_spawn['process'], env._process)
+        env._process.alive = False
+        self.run_archive(accepted, environment, env=env); self.assertEqual(env._process.pid, 3)
+        # a restart DURING a replay (even onto the same files) is refused after it: another process ran
+        def restart(*a, **k):
+            env._process.alive = False; env.close(); env._start_bridge(); return accepted()
+        with self.assertRaisesRegex(c.DatasetError, 'running replay process differs'):
+            self.run_archive(restart, environment, env=env)
+        from pokezero.local_showdown import LocalShowdownError
+        def restart_then_reject(*a, **k):
+            env.close(); env._start_bridge()
+            raise LocalShowdownError("[Unavailable choice] Can't switch: The active Pok\u00e9mon is trapped")
+        with self.assertRaisesRegex(c.DatasetError, 'running replay process differs'):
+            self.run_archive(restart_then_reject, environment, env=env)
 
     def test_replay_environment_identity_binds_bridge_tree_and_node(self):
         environment = self.replay_environment()
@@ -351,7 +482,7 @@ class PreparationTests(unittest.TestCase):
             def observed(*args, **kwargs):
                 return dict(self.ds.expected_binding, resources=prep.resource_identity(kwargs['tables'], factory, kwargs['replay']))
             from gpu_engine import fp_journal_archive as archive, v5_fp_archive_views as replay
-            counter = iter(range(100))
+            counter = iter(range(100)); env = self.env_for(environment)
             def run(after=None):
                 def replayed(*a, **k):
                     if after: after()
@@ -363,7 +494,7 @@ class PreparationTests(unittest.TestCase):
                         patch.object(replay, 'replay_bundle', side_effect=replayed) as called:
                     if True:
                         return prep.prepare_source(self.root/f'build-{next(counter)}', dataset=self.ds, ordinal=0, source_raw=self.raw,
-                            factory=factory, tables=tables, session=object(), env=self.env_for(environment),
+                            factory=factory, tables=tables, session=object(), env=env,
                             environment=environment), called
             record, called = run(); called.assert_called_once(); self.assertEqual(record['status'], 'accepted')
             # changed before the source: refused before replay; changed during replay: refused after it
