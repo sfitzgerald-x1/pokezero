@@ -1955,6 +1955,19 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             if _device_public is not None:
                 device_public.reveal_ability(_device_public,work,foe,_drop_lands
                     & jnp.any(_drop_blocked & (jnp.clip(_drop_old+_drop,-6,6)!=_drop_old),axis=1))
+            if effects.confuse is not None and table.secondary is not None:
+                # Mechanics batch 1: Swagger's primary volatileStatus confusion, after its boosts (runMoveEffects).
+                # The same gates as the boosts above (Protect and accuracy in `hit`, a Substitute fails it, status
+                # moves ignore type immunity); addVolatile fails on an already confused target and on Own Tempo
+                # (onTryAddVolatile). Duration random(2,6) = 2+draws[s][7], the attacker's column (no primary sleep,
+                # Encore or Wrap on the same move).
+                _confuse=(acts & hit & effects.confuse[move] & (_active(work.hp,work,foe)>0)
+                    & ((_active(work.substitute_hp,work,foe)==0) | effects.bypass_sub[move])
+                    & ~table.secondary.own_tempo[_active(work.ability,work,foe)]
+                    & (_active(work.confusion_counter,work,foe)==0))
+                work=work._replace(confusion_counter=_set_active(work.confusion_counter,work,foe,
+                    jnp.where(_confuse,2+chance[:,7],_active(work.confusion_counter,work,foe))))
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & effects.confuse[move])
             if table.infatuation is not None:
                 # Status moves ignore type immunity; Attract has bypasssub.
                 work,_attracted=infatuation.apply(work,foe,table.infatuation,
