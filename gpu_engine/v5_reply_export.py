@@ -22,7 +22,8 @@ require = model_io.require
 
 
 def export(run, out, *, generation_sha256, checkpoint, checkpoint_sha256, dataset_sha256, store_sha256,
-           manifest_sha256, calculator, serving, opponent_type, purpose):
+           manifest_sha256, category_vocabulary_sha256, qualification_sha256, calculator, serving, opponent_type,
+           purpose):
     """Publish ``out`` atomically and return a detached receipt with its digest."""
     import torch
     for pin in (generation_sha256, checkpoint_sha256, dataset_sha256, store_sha256, manifest_sha256):
@@ -37,6 +38,14 @@ def export(run, out, *, generation_sha256, checkpoint, checkpoint_sha256, datase
             and fit['manifest_sha256'] == manifest_sha256, 'fit dataset or store identity differs from its pins')
     require(signature['base']['checkpoint_sha256'] == checkpoint_sha256, 'fit base checkpoint differs')
     require(calculator == signature['calculator'], 'export calculator declaration differs from the fit')
+    c.digest(category_vocabulary_sha256)
+    require(signature['namespace']['category_vocabulary_sha256'] == category_vocabulary_sha256,
+            'store category namespace differs from its pin')
+    if calculator['declaration'] is None:
+        require(qualification_sha256 is None, 'calculator-off export cannot name a qualification')
+    else:
+        require(c.digest(qualification_sha256) == calculator['qualification_sha256'],
+                'calculator qualification differs from the external pin')
     require(purpose == signature['mode'], 'a diagnostic fit exports only for diagnostic serving')
     serving_io.check_calculator(calculator, serving, purpose)
     installed = serving_io.declaration(precision=serving['precision'],
@@ -49,6 +58,8 @@ def export(run, out, *, generation_sha256, checkpoint, checkpoint_sha256, datase
     base, payload, description = model_io.load_base(checkpoint, expected_sha256=checkpoint_sha256,
         arm_name=signature['arm']['name'], calculator=calculator['declaration'], mode=signature['mode'])
     require(c.canonical(description) == c.canonical(signature['base']), 'base description differs from the fit')
+    require(all(description[k] == signature['namespace'][k] for k in training.NAMESPACE_KEYS),
+            'exported model namespace differs from the store namespace')
     reply = model_io.build(base, typed=signature['typed'])
     reply.load_state_dict(selected['model'], strict=True)
     reply.eval()
@@ -70,6 +81,7 @@ def export(run, out, *, generation_sha256, checkpoint, checkpoint_sha256, datase
                 selected=document['best'], calculator=calculator, serving=serving, reply=declaration,
                 checkpoint_sha256=written['checkpoint_sha256'], archive_sha256=written['archive_sha256'],
                 category_vocabulary_sha256=description['category_vocabulary_sha256'],
+                category_vocab_size=description['category_vocab_size'],
                 label_vocabulary_sha256=description['label_vocabulary_sha256'])
             raw = c.canonical(receipt)
             (staged/'export.json').write_bytes(raw)
