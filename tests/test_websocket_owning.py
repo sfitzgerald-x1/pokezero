@@ -160,6 +160,17 @@ class RoomTests(unittest.TestCase):
         self.assertEqual(out, [f'{ROOM}|/forfeit', f'{ROOM}|/leave'])
         self.assertEqual(room.record.cause, 'actor_error')
 
+    def test_player_lines_after_the_start_are_room_bookkeeping(self):
+        log = []
+        room = self.room(log)
+        self.feed(room, frame(*START), frame(request(1)))
+        out = self.feed(room, frame('|-message|Beta forfeited.'), frame('|l|☆Beta'),
+                        frame('|inactive|Beta disconnected and has 300 seconds to reconnect!'), frame('|player|p2|'),
+                        frame('|', '|win|Alpha'))
+        self.assertEqual(out, [f'{ROOM}|/leave'])
+        self.assertEqual((room.record.status, room.record.dropped['player(after start)'], room.record.dropped['l']), ('COMPLETE', 1, 1))
+        self.assertFalse(any('|player|p2|' == line for entry in log if entry[0] == 'ingest' for line in entry[1]))
+
     def test_a_terminal_completes_the_game_and_closes_the_actor(self):
         log = []
         room = self.room(log)
