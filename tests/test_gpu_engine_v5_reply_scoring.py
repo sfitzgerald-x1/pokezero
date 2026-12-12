@@ -174,11 +174,25 @@ class Base(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def open(self, participants, *, env=None, purpose='synthetic', annotation=None, origin='human', legacy=None):
+    @staticmethod
+    def build_pin(env, archive=None):
+        """An authored BUILD-head pin record for ``env``'s store (the Captain fixes the real one)."""
+        raw = c.canonical(dict(schema='pokezero.reply.build-head.v1', build_commit='a' * 40,
+                               build_source_archive_sha256=archive or env['expected_binding']['source_archive_sha256'],
+                               closure_table_sha256='e' * 64))
+        return raw, hashlib.sha256(raw).hexdigest()
+
+    FIT_HEAD = dict(commit='b' * 40, source_archive_sha256='f' * 64)
+
+    def open(self, participants, *, env=None, purpose='synthetic', annotation=None, origin='human', legacy=None, heads=None):
         env = env or self.env
+        if heads is None:
+            heads = purpose == 'registered'
+        pin = self.build_pin(env) if heads else (None, None)
         return scoring.open_session(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
                                     expected_binding=env['expected_binding'], annotation=annotation or self.annotation,
-                                    participants=participants, purpose=purpose, origin=origin, legacy=legacy)
+                                    participants=participants, purpose=purpose, origin=origin, legacy=legacy,
+                                    build_pin=pin[0], build_pin_sha256=pin[1], fit_head=self.FIT_HEAD if heads else None)
 
     def produce(self, session, name, fn=forward, served=None):
         raw = scoring.produce_predictions(session, participant=name, forward=None if served else fn, served=served,
@@ -249,6 +263,36 @@ class BoundaryTests(Base):
                 with self.assertRaises(ValueError) as caught:
                     scoring.score(fresh, b2)
                 self.assertIn('differs from its identity', str(caught.exception))
+
+    def test_registered_sessions_need_the_build_head_and_record_both_heads(self):
+        part = [coverage('H-v5', kind='v5-export', model_sha256=FakeServed('unknown').sha256)]
+        env = self.env
+        with mock.patch('gpu_engine.v5_reply_store.snapshot', side_effect=AssertionError('snapshot acquired')):
+            with self.assertRaises(ValueError) as caught:      # registered without a pin
+                self.open(part, purpose='registered', heads=False)
+            self.assertIn('BUILD-head pin', str(caught.exception))
+            wrong = self.build_pin(env, archive='0' * 64)       # a store built by another head
+            with self.assertRaises(ValueError) as caught:
+                scoring.open_session(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
+                                     expected_binding=env['expected_binding'], annotation=self.annotation, participants=part,
+                                     purpose='registered', build_pin=wrong[0], build_pin_sha256=wrong[1], fit_head=self.FIT_HEAD)
+            self.assertIn('BUILD head', str(caught.exception))
+            raw, _ = self.build_pin(env)
+            with self.assertRaises(ValueError):                 # a pin whose bytes differ from its digest
+                scoring.open_session(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
+                                     expected_binding=env['expected_binding'], annotation=self.annotation, participants=part,
+                                     purpose='registered', build_pin=raw, build_pin_sha256='0' * 64, fit_head=self.FIT_HEAD)
+        session = self.open(part, purpose='registered')
+        heads = session.heads
+        self.assertEqual(heads['build']['build_commit'], 'a' * 40)
+        self.assertEqual(heads['build']['closure_table_sha256'], 'e' * 64)
+        self.assertEqual(heads['fit'], self.FIT_HEAD)
+        synthetic = self.open([coverage('a')])
+        self.assertEqual(synthetic.heads, dict(build=None, fit=None))
+        recorded = self.open([coverage('a')], heads=True)       # recorded when present for synthetic sessions
+        self.assertNotEqual(recorded.identity, synthetic.identity)
+        result = scoring.score(recorded, dict(a=self.produce(recorded, 'a')))
+        self.assertEqual(result['heads'], recorded.heads)
 
     def test_deal_unit_and_tested_cluster_fallback(self):
         declared = self.dataset.read()

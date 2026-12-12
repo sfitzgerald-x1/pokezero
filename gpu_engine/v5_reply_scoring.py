@@ -46,6 +46,7 @@ import collections
 import functools
 import hashlib
 import io
+import json
 import re
 
 import numpy as np
@@ -162,6 +163,49 @@ def _deal_keys(declared, *, cluster_fallback=False):
     return keys
 
 
+# ---- the BUILD head (Captain's two-head ruling, 15:09 UTC) --------------------------------------------------------
+
+BUILD_PIN_KEYS = ('schema', 'build_commit', 'build_source_archive_sha256', 'closure_table_sha256')
+
+
+def _require_build_head_stub(binding, *, build_pin, build_pin_sha256):
+    """Local stand-in with the exact signature of track 1's ``v5_reply_train.require_build_head``, used only until
+    that function exists: the pin record ``{schema, build_commit, build_source_archive_sha256,
+    closure_table_sha256}`` is read against ``build_pin_sha256`` and the binding's ``source_archive_sha256`` must
+    equal its build archive. Returns the pin record."""
+    raw = build_pin if type(build_pin) is bytes else c.pinned_bytes(build_pin, limit=1 << 20, expected=build_pin_sha256)
+    require(hashlib.sha256(raw).hexdigest() == c.digest(build_pin_sha256), 'build pin differs from its digest')
+    pin = c.document(raw)
+    require(type(pin) is dict and set(pin) == set(BUILD_PIN_KEYS) and type(pin['schema']) is str
+            and type(pin['build_commit']) is str and re.fullmatch('[0-9a-f]{40}', pin['build_commit']) is not None,
+            'build pin record required')
+    c.digest(pin['build_source_archive_sha256']); c.digest(pin['closure_table_sha256'])
+    require(type(binding) is dict and binding.get('source_archive_sha256') == pin['build_source_archive_sha256'],
+            'the store was not built by the pinned BUILD head')
+    return pin
+
+
+def _require_build_head(binding, *, build_pin, build_pin_sha256):
+    from . import v5_reply_train as fit
+    check = getattr(fit, 'require_build_head', None) or _require_build_head_stub
+    pin = check(binding, build_pin=build_pin, build_pin_sha256=build_pin_sha256)
+    if type(pin) is not dict:              # track 1's function may return nothing: read the record it verified
+        raw = build_pin if type(build_pin) is bytes else c.pinned_bytes(build_pin, limit=1 << 20, expected=build_pin_sha256)
+        pin = c.document(raw)
+    return dict(pin_sha256=c.digest(build_pin_sha256), **{k: pin[k] for k in BUILD_PIN_KEYS},
+                checked_by='v5_reply_train.require_build_head' if getattr(fit, 'require_build_head', None) else 'local stub')
+
+
+FIT_HEAD_KEYS = ('commit', 'source_archive_sha256')
+
+
+def _fit_head(value):
+    require(type(value) is dict and set(value) == set(FIT_HEAD_KEYS) and type(value['commit']) is str
+            and re.fullmatch('[0-9a-f]{40}', value['commit']) is not None, 'FIT head: its commit and source archive')
+    c.digest(value['source_archive_sha256'])
+    return dict(value)
+
+
 # ---- coverage declarations --------------------------------------------------------------------------------------
 
 def coverage_declaration(*, name, model_sha256, mode, kind, skips=()):
@@ -220,6 +264,8 @@ class ScoringSession:
     @property
     def dataset_sha256(self): return self._state['dataset_sha256']
     @property
+    def heads(self): return c.document(c.canonical(self._state['heads']))
+    @property
     def store_sha256(self): return self._state['store_sha256']
 
     def participants(self):
@@ -245,7 +291,7 @@ def _session_identity(st):
     cols = st['columns']
     doc = dict(schema=SESSION_SCHEMA, purpose=st['purpose'], origin=st['origin'], role=ROLE,
                dataset_sha256=st['dataset_sha256'], store_sha256=st['store_sha256'],
-               binding_sha256=c.sha(st['binding']), directory=st['directory'],
+               binding_sha256=c.sha(st['binding']), directory=st['directory'], heads=st['heads'],
                declared_sha256=hashlib.sha256(st['declared_raw']).hexdigest(),
                expected_target=st['expected_target'], qualification=st['qualification'],
                scope=_sha_arrays(st['scope']), full=_sha_arrays(st['full']), population_sha256=st['population_sha256'],
@@ -302,14 +348,29 @@ def _read_scalars(directory, *, store_sha256, dataset_sha256, expected_binding, 
 
 @entrance
 def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, annotation, participants,
-                 purpose='registered', origin='human', legacy=None, expected_target=None, qualification=None):
+                 purpose='registered', origin='human', legacy=None, expected_target=None, qualification=None,
+                 build_pin=None, build_pin_sha256=None, fit_head=None):
     """The checked entrance: verified rows, units, annotation, coverage and the frozen cell plan.
+
+    Two heads (Captain's ruling, 15:09 UTC). BUILD: ``build_pin`` (bytes or path) with ``build_pin_sha256`` is
+    checked by ``v5_reply_train.require_build_head`` (a local stub of the same signature until it exists) BEFORE
+    the store snapshot is taken: the store's binding must name the pinned build source archive. FIT: ``fit_head``
+    ``{commit, source_archive_sha256}`` names the code that fits and scores (as the launcher records it). Both are
+    required for registered sessions, recorded when present for synthetic ones, and enter the session identity
+    and every report with the closure-table digest.
 
     ``annotation`` and each of ``participants`` (and optional ``legacy``) are
     ``(raw bytes, pinned sha256)`` pairs. ``participants`` are coverage
     declarations; no prediction is read here.
     """
     require(purpose in PURPOSES and origin in ORIGINS, 'explicit session purpose and scored origin required')
+    build = None
+    if build_pin is not None or build_pin_sha256 is not None or purpose == 'registered':
+        require(build_pin is not None and build_pin_sha256 is not None, 'registered sessions require the BUILD-head pin')
+        build = _require_build_head(expected_binding, build_pin=build_pin, build_pin_sha256=build_pin_sha256)
+    fit = None
+    if fit_head is not None or purpose == 'registered':
+        fit = _fit_head(fit_head)
     dataset, declared, columns = _read_scalars(directory, store_sha256=store_sha256, dataset_sha256=dataset_sha256,
                                                expected_binding=expected_binding, expected_target=expected_target,
                                                qualification=qualification)
@@ -389,6 +450,7 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
         store_consistency=consistency, original_cell_counts=original, resampling_unit=RESAMPLING_UNITS[origin],
         empty_primary=not len(primary))
     st = dict(purpose=purpose, origin=origin, dataset_sha256=dataset_sha256, store_sha256=store_sha256,
+              heads=dict(build=build, fit=fit),
               population_sha256=_sha_arrays(columns['row_id'][scope]),
               binding=c.document(c.canonical(expected_binding)), directory=str(directory),
               declared_raw=c.canonical(declared),
@@ -888,6 +950,7 @@ def score(session, bounds, *, temperatures=None, calibration_session=None):
     report_t = _temperature_report(temperatures, calibration_session)
     cols = st['columns']; label = cols['label']; legal = cols['legal_action_mask']; groups = st['unit']
     base = dict(temperature_flags=report_t['flags'] if report_t else [],
+                heads=session.heads,
                 devices={name: b.device for name, b in sorted(bounds.items())}, schema=SESSION_SCHEMA, session=session.identity, purpose=st['purpose'], origin=st['origin'], role=ROLE,
                 dataset_sha256=st['dataset_sha256'], store_sha256=st['store_sha256'],
                 resampling_unit=RESAMPLING_UNITS[st['origin']], census=session.census(),
@@ -1132,6 +1195,8 @@ def registered_report(family, tests, *, test_pins):
             structural.add('no hold-out test loader: sessions are validation-only')
         if REFERENCE_KIND[family] is None:
             structural.add('no checked producer for the Foul Play reference')
+        if st['heads']['build'] is None or st['heads']['fit'] is None:
+            structural.add('no BUILD/FIT heads recorded')
         if family == 'human' and DEPLOYED_INCUMBENT in names and names[DEPLOYED_INCUMBENT]['secondary']:
             _secondary_population(st, names[DEPLOYED_INCUMBENT], stop=True)
     contrasts, pvalues, sessions, flags = [], [], {}, {}
@@ -1142,7 +1207,8 @@ def registered_report(family, tests, *, test_pins):
         if temperatures:
             flags[test] = list(temperatures.get('flags', []))
         names = {p['name']: p for p in st['participants']}
-        sessions[test] = dict(session=session.identity, pin=dict(test_pins[test]), census=session.census(),
+        sessions[test] = dict(session=session.identity, pin=dict(test_pins[test]), heads=session.heads,
+                              census=session.census(),
                               purpose=st['purpose'], devices={name: b.device for name, b in sorted(bounds.items())},
                               temperatures=_temperature_report(temperatures, calibration))
         if family == 'human' and DEPLOYED_INCUMBENT in names:
@@ -1166,7 +1232,9 @@ def registered_report(family, tests, *, test_pins):
     for entry, adjusted, rejected in zip(contrasts, holm['adjusted'], holm['rejected']):
         entry.update(holm_adjusted=adjusted, holm_rejected=rejected)
     status = 'registered' if not structural else 'STRUCTURAL-ONLY'
-    return dict(status=status, structural_only_reasons=sorted(structural), temperature_flags=flags, schema=REPORT_SCHEMA,
+    heads = {c.canonical(_check(v[0])['heads']).decode() for v in tests.values()}
+    require(len(heads) == 1, 'the family\'s tests were built or scored at different heads')
+    return dict(status=status, structural_only_reasons=sorted(structural), heads=json.loads(next(iter(heads))), temperature_flags=flags, schema=REPORT_SCHEMA,
                 family=family, registered=not structural, contrasts=contrasts, family_size=len(contrasts),
                 replicates=REGISTERED_REPLICATES, seed=REGISTERED_SEED, alpha=HOLM_ALPHA, sessions=sessions,
                 resampling_unit=RESAMPLING_UNITS[family])
