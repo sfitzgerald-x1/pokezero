@@ -27,26 +27,32 @@ GEN3_UNIVERSE_COUNTS = MappingProxyType(dict(
     abilities=GEN3_ABILITY_COUNT,
     # Standard Gen 3 held items (berries, Poke Balls, evolution items, fossils, ...).
     items=106,
-    # Items with an in-battle effect: a set battle event handler other than the take-item guard (which only Mail has).
-    # The 20 berries that only make Pokeblocks (onEat: false) have none.
-    battle_items=60,
+    # Items with an in-battle effect (GEN3_BATTLE_ITEM_RULE): 106 standard items - 20 berries that only make Pokeblocks
+    # - 25 Poke Balls, evolution items and fossils = 61.
+    battle_items=61,
     # Species and formes, including Castform's three battle-only weather formes.
     species=392,
     # Species and formes a team can start with (battle-only formes excluded).
     team_species=389,
 ))
 
-# Handlers that do not make an item do anything in battle.
-_NON_BATTLE_HANDLERS = frozenset({'onTakeItem'})
+# What counts as a battle item. An item affects a Gen 3 battle when the dex gives it at least one event-handler
+# FUNCTION (including onTakeItem: Mail's refuses Trick and Thief), or when its Gen 3 effect is implemented in the Gen 3
+# battle scripts instead of a handler. Numeric companion keys (...Priority, ...Order) and `onEat: false` (the berries
+# that only make Pokeblocks) are not effects.
+GEN3_BATTLE_ITEM_RULE = 'an event-handler function in the Gen 3 dex, or an effect in the Gen 3 battle scripts'
+# Items whose Gen 3 effect lives in data/mods/gen3/scripts.ts rather than in an item handler. The loader checks that each
+# is still referenced there, so a move of the effect upstream is noticed rather than silently dropping the item.
+GEN3_SCRIPT_EFFECT_ITEMS = ('quickclaw',)   # getActionSpeed: the Quick Claw roll
 
 _SCRIPT = r"""
 const root = process.argv[1];
 const {Moves} = require(root + '/dist/data/moves.js');
 const {Dex} = require(root + '/dist/sim');
 const gen3 = Dex.forGen(3);
-// Item objects carry every handler key, mostly undefined, and berries without a battle effect say `onEat: false`;
-// count only the keys that are set (Quick Claw's Gen 3 effect is a bare priority value, not a function).
-const handlers = obj => Object.keys(obj).filter(k => /^on[A-Z]/.test(k) && obj[k] !== undefined && obj[k] !== false).sort();
+// Event-handler functions only: item objects carry every handler key (mostly undefined), numeric ...Priority/...Order
+// companions, and `onEat: false` for berries with no battle effect; none of those is an effect.
+const handlers = obj => Object.keys(obj).filter(k => /^on[A-Z]/.test(k) && typeof obj[k] === 'function').sort();
 const out = {moves: [], abilities: [], items: [], species: []};
 // Iterate the base move keys and resolve each through gen3: .all() collapses Hidden Power's typed forms onto one id.
 for (const key of Object.keys(Moves).sort()) {
@@ -65,6 +71,9 @@ for (const s of gen3.species.all()) {
   out.species.push({id: s.id, name: s.name, num: s.num, gen: s.gen, exists: !!s.exists,
     nonstandard: s.isNonstandard || null, battleOnly: s.battleOnly || null});
 }
+const fs = require('fs');
+const scriptsPath = root + '/dist/data/mods/gen3/scripts.js';
+out.gen3_scripts = fs.existsSync(scriptsPath) ? fs.readFileSync(scriptsPath, 'utf8') : '';
 console.log(JSON.stringify(out));
 """
 
@@ -111,7 +120,12 @@ def gen3_universe_from_payload(payload: Mapping[str, Any], *, check_counts: bool
     names.update({str(r['id']): str(r['name']) for r in payload['abilities'] if standard(r)})
     item_rows = [r for r in payload['items'] if standard(r, low=0)]
     items = {str(r['id']) for r in item_rows}
-    battle_items = {str(r['id']) for r in item_rows if set(r['handlers']) - _NON_BATTLE_HANDLERS}
+    scripts = str(payload.get('gen3_scripts', ''))
+    for item in GEN3_SCRIPT_EFFECT_ITEMS:
+        if item not in items or item not in scripts:
+            raise Gen3UniverseError(f'{item} is listed as a Gen 3 script-implemented item, but the Gen 3 battle scripts '
+                                    'no longer reference it; re-derive its effect before trusting the item list')
+    battle_items = {str(r['id']) for r in item_rows if r['handlers']} | set(GEN3_SCRIPT_EFFECT_ITEMS)
     names.update({str(r['id']): str(r['name']) for r in item_rows})
     species_rows = [r for r in payload['species'] if standard(r)]
     species = {str(r['id']) for r in species_rows}
