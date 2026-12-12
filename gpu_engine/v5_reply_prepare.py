@@ -47,6 +47,44 @@ BRIDGE_MODULES = c.BRIDGE_MODULES
 _LOCAL_IMPORT = re.compile(r"""from\s+["']\./([^"']+)["']""")
 _TREE = ("const p=require(process.argv[1]);"
          "console.log(JSON.stringify(Object.assign(p.compiledTree(process.argv[2]),{node:process.version})));")
+# Simulator dependencies outside dist, chosen mechanically: the package directories of every file outside
+# dist that Node opens or loads while a seeded and an unseeded Gen 3 random battle run on the bound runtime
+# (measured: exactly these two; neither declares dependencies, which identity() requires), plus the root
+# package.json. Anything else is absent from the replay snapshot, so loading it fails loudly.
+REPLAY_DEPENDENCY_PACKAGES = ('sql-template-strings', 'ts-chacha20')
+# Launch-time check, run by the bound node on the snapshot without the bridge files: every file Node opens or
+# loads while a seeded and an unseeded Gen 3 random battle run, and the global module folders it would search.
+_LOADED = r"""
+const fs = require('fs'), path = require('path'), Module = require('module');
+const root = process.argv[1], opened = new Set();
+for (const name of ['readFileSync', 'openSync', 'readdirSync', 'statSync', 'existsSync', 'realpathSync', 'lstatSync', 'accessSync']) {
+  const orig = fs[name];
+  fs[name] = function (p, ...rest) { if (typeof p === 'string' || p instanceof URL) opened.add(String(p)); return orig.call(this, p, ...rest); };
+}
+const { BattleStream, getPlayerStreams } = require(path.join(root, 'dist', 'sim', 'index.js'));
+require(path.join(root, 'dist', 'sim', 'state.js'));
+async function play(seed) {
+  const s = getPlayerStreams(new BattleStream({ keepAlive: false }));
+  const start = { formatid: 'gen3randombattle' }, p1 = { name: 'p1' }, p2 = { name: 'p2' };
+  if (seed) { start.seed = seed; p1.seed = '5,6,7,8'; p2.seed = '9,10,11,12'; }
+  let turns = 0;
+  const done = (async () => { for await (const chunk of s.omniscient) { if (/\|turn\|/.test(chunk)) turns++; if (/\|(win|tie)\b/.test(chunk)) return; } })();
+  for (const who of ['p1', 'p2']) (async () => { for await (const chunk of s[who]) {
+    if (chunk.startsWith('|request|') && !JSON.parse(chunk.slice(9)).wait) s[who].write('default'); } })();
+  await s.omniscient.write('>start ' + JSON.stringify(start) + '\n>player p1 ' + JSON.stringify(p1) + '\n>player p2 ' + JSON.stringify(p2));
+  await Promise.race([done, new Promise(r => setTimeout(r, 60000))]);
+  if (!turns) throw new Error('no battle turns');
+  return turns;
+}
+(async () => {
+  const turns = [await play('1,2,3,4'), await play(null)];
+  console.log(JSON.stringify({ turns, files: [...new Set([...Object.keys(require.cache), ...opened])],
+    global_paths: Module.globalPaths, node_path: process.env.NODE_PATH || null }));
+  process.exit(0);
+})().catch(e => { console.error(e && e.stack || String(e)); process.exit(3); });
+"""
+LOAD_REPORTS = {}         # launch key -> what the load check observed (for receipts)
+_LOADED_CHECKED = set()   # launches whose snapshot passed the load check in this process (the snapshot is re-verified every launch)
 # A simulator rejection of a recorded choice during exact replay: the archive did
 # not record the choice that was finally played (census 003). Only this message.
 SIMULATOR_REJECTION = frozenset({"[Unavailable choice] Can't switch: The active Pok\u00e9mon is trapped"})
@@ -81,6 +119,33 @@ def _tree_digest(dist, blobs=None):
     return result.hexdigest(), count
 
 
+def _dependency_files(root):
+    """The bound simulator files outside dist: the root package.json and every file of each dependency package.
+    A symlink anywhere in them, or a package that declares a dependency outside the set, refuses."""
+    root = Path(root); files = [str(root/'package.json')]
+    c.require((root/'package.json').is_file() and not (root/'package.json').is_symlink(), 'simulator package.json required')
+    for package in REPLAY_DEPENDENCY_PACKAGES:
+        base = root/'node_modules'/package
+        c.require(base.is_dir() and not base.is_symlink(), 'replay dependency package missing')
+        meta = json.loads((base/'package.json').read_bytes())
+        c.require(set(meta.get('dependencies') or {}) <= set(REPLAY_DEPENDENCY_PACKAGES), 'replay dependency outside the bound set')
+        for directory, dirs, names in os.walk(base):
+            for name in dirs + names:
+                path = os.path.join(directory, name)
+                c.require(not os.path.islink(path), 'symlink in a replay dependency')
+                if name in names: files.append(path)
+    return sorted(files)
+
+
+def _dependency_digest(root, blobs=None):
+    result = hashlib.sha256(); count = 0
+    for path in _dependency_files(root):
+        blob = blobs[path] if blobs is not None else Path(path).read_bytes()
+        result.update(os.path.relpath(path, root).replace(os.sep, '/').encode() + b'\0')
+        result.update(hashlib.sha256(blob).digest()); count += 1
+    return result.hexdigest(), count
+
+
 @dataclass(frozen=True)
 class ReplayLaunch:
     """Frozen launch configuration: the private, read-only copy the bridge process runs from.
@@ -104,21 +169,24 @@ class ReplayEnvironment:
     """The replay simulator: bridge files, Showdown tree and node, bound to the PROCESS that replays.
 
     ``bridge`` and ``showdown_root`` name the staging SOURCE only. ``make_env`` copies the six
-    bridge files and the measured compiled tree once into a private, content-addressed,
+    bridge files, the measured compiled tree and the bound dependency set (the root package.json
+    and the ``REPLAY_DEPENDENCY_PACKAGES`` directories) once into a private, content-addressed,
     read-only directory (per pod: the process temporary directory, or
-    ``POKEZERO_REPLAY_PRIVATE_ROOT``), verifies the copy, and launches Node on the copy from a
-    frozen launch value; the env's own configuration is never re-read for the launch. Every
-    launch and every after-replay check re-verify the copy and that the running process was
-    launched on it. Paths are absolute real paths; there is no PATH lookup and a bare or
+    ``POKEZERO_REPLAY_PRIVATE_ROOT``). That snapshot is the WHOLE simulator root the process runs
+    from: nothing is linked, it holds exactly the bound files, no module folder may sit above it,
+    and a load check shows the bound node reads nothing else for a seeded and an unseeded Gen 3
+    battle. Node launches on the snapshot from a frozen launch value; the env's own
+    configuration is never re-read for the launch. Every launch and every after-replay check
+    re-verify the snapshot and that the running process was launched on it. Paths are absolute real paths; there is no PATH lookup and a bare or
     relative node refuses. The identity joins the reconstruction resources, so it is in the
     declaration and every execution record and is rechecked per source like the tables.
 
     Limits (recorded, not enforced): the local-import check covers the bridge's ``./``
-    imports only and is not a general JavaScript dependency verifier; the compiled tree
-    digest measures regular ``.js``/``.json`` files under ``dist`` only, and only those are
-    copied (the rest of the simulator root, such as ``node_modules``, is linked to the source); node is bound by its real path and version, not by a hash of its binary; a
-    same-user process that deliberately re-permits and edits the private copy between two
-    verifications is outside the threat model.
+    imports only and is not a general JavaScript dependency verifier; a module that only a
+    later replay (not the load check's two battles) would load is absent from the snapshot and
+    fails that replay loudly rather than being bound; node is bound by its real path and
+    version, not by a hash of its binary; a same-user process that deliberately re-permits and
+    edits the private copy between two verifications is outside the threat model.
     """
     bridge: Path
     showdown_root: Path
@@ -146,11 +214,14 @@ class ReplayEnvironment:
             str(self.showdown_root/'dist')], check=True, capture_output=True, text=True, timeout=300).stdout)
         c.require(set(tree) == {'sha256', 'files', 'node'} and re.fullmatch('[0-9a-f]{64}', tree['sha256']) is not None
                   and type(tree['files']) is int and tree['files'] > 0, 'compiled Showdown tree identity required')
+        dependencies, count = _dependency_digest(self.showdown_root)
         return c.replay_environment(dict(bridge=files, showdown_compiled_tree_sha256=tree['sha256'],
-                                         showdown_compiled_files=tree['files'], node_version=tree['node']))
+                                         showdown_compiled_files=tree['files'], dependency_set_sha256=dependencies,
+                                         dependency_files=count, node_version=tree['node']))
 
     def _private_copy(self):
-        """Copy the bridge and measured tree once into a content-addressed, read-only directory."""
+        """Copy the bridge, the measured tree and the bound dependency set once into a content-addressed,
+        read-only directory: the WHOLE simulator root the replay process runs from; nothing is linked."""
         import shutil, stat, tempfile
         base = Path(os.environ.get('POKEZERO_REPLAY_PRIVATE_ROOT') or tempfile.gettempdir())/f'pokezero-v5-replay-{os.getuid()}'
         base.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -162,46 +233,45 @@ class ReplayEnvironment:
         blobs = {name: c.read_bytes(self.bridge.parent/name, limit=1 << 24) for name in BRIDGE_MODULES}
         dist = self.showdown_root/'dist'
         tree_blobs = {path: Path(path).read_bytes() for path in _tree_files(dist)}
+        dependency_blobs = {path: Path(path).read_bytes() for path in _dependency_files(self.showdown_root)}
         tree_sha, count = _tree_digest(dist, tree_blobs)
+        dependencies, dependency_count = _dependency_digest(self.showdown_root, dependency_blobs)
         bridge = {name: hashlib.sha256(blob).hexdigest() for name, blob in blobs.items()}
-        final = base/c.sha(dict(bridge=bridge, tree=tree_sha, files=count, root=str(self.showdown_root)))
+        expected = dict(bridge=bridge, tree=tree_sha, files=count, dependencies=dependencies, dependency_files=dependency_count)
+        final = base/c.sha(expected)
         if not final.exists():
             staging = Path(tempfile.mkdtemp(dir=base))
             (staging/'bridge').mkdir(); (staging/'showdown'/'dist').mkdir(parents=True)
             for name, blob in blobs.items(): (staging/'bridge'/name).write_bytes(blob)
-            for path, blob in tree_blobs.items():
-                target = staging/'showdown'/'dist'/os.path.relpath(path, dist)
+            for source, blob in list(tree_blobs.items()) + list(dependency_blobs.items()):
+                rel = os.path.relpath(source, self.showdown_root)
+                target = staging/'showdown'/rel
                 target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(blob)
-            # Everything outside dist (node_modules, config, package.json, ...) is neither measured nor copied:
-            # it is linked to the source root, exactly the recorded compiled-tree limit.
-            for name in sorted(os.listdir(self.showdown_root)):
-                if name != 'dist': os.symlink(self.showdown_root/name, staging/'showdown'/name)
             for root, dirs, names in os.walk(staging, topdown=False):
-                for name in names:
-                    if not os.path.islink(os.path.join(root, name)): os.chmod(os.path.join(root, name), 0o444)
-                for name in dirs:
-                    if not os.path.islink(os.path.join(root, name)): os.chmod(os.path.join(root, name), 0o555)
+                for name in names: os.chmod(os.path.join(root, name), 0o444)
+                for name in dirs: os.chmod(os.path.join(root, name), 0o555)
             os.chmod(staging, 0o555)
             try:
                 os.rename(staging, final)
             except OSError:
                 for root, dirs, names in os.walk(staging): os.chmod(root, 0o755)
                 shutil.rmtree(staging)
-        return final, dict(bridge=bridge, tree=tree_sha, files=count)
+        return final, expected
 
     @c.entrance
     def launch(self):
-        """The frozen launch value: a verified private copy and its identity (Node cross-checked)."""
+        """The frozen launch value: a verified private snapshot, its identity (Node cross-checked), and a
+        load check showing Node reads nothing outside the bound files and has no other module folder."""
         root, expected = self._private_copy()
         root = Path(os.path.realpath(root))
         launch = ReplayLaunch(node=str(self.node), bridge=str(root/'bridge'/BRIDGE_MODULES[0]),
                               showdown_root=str(root/'showdown'), identity=None)
-        measured = _verify_copy(launch)
-        c.require(measured == expected, 'private replay copy differs from its source')
+        c.require(_verify_copy(launch) == expected, 'private replay copy differs from its source')
         identity = ReplayEnvironment(launch.bridge, launch.showdown_root, self.node).identity()
-        c.require((identity['bridge'], identity['showdown_compiled_tree_sha256'], identity['showdown_compiled_files'])
-                  == (expected['bridge'], expected['tree'], expected['files']), 'node and python tree measurements differ')
-        return ReplayLaunch(node=launch.node, bridge=launch.bridge, showdown_root=launch.showdown_root, identity=identity)
+        c.require(_copy_expectation(identity) == expected, 'node and python tree measurements differ')
+        launch = ReplayLaunch(node=launch.node, bridge=launch.bridge, showdown_root=launch.showdown_root, identity=identity)
+        _check_loaded(launch)
+        return launch
 
     @c.entrance
     def make_env(self, config, **observation_options):
@@ -243,26 +313,81 @@ class ReplayEnvironment:
                   and list(getattr(process, 'args', None) or ()) == entry[1].argv
                   and entry[1].identity == c.replay_environment(expected),
                   'running replay process differs from its binding')
-        expected_copy = dict(bridge=entry[1].identity['bridge'], tree=entry[1].identity['showdown_compiled_tree_sha256'],
-                             files=entry[1].identity['showdown_compiled_files'])
-        c.require(_verify_copy(entry[1]) == expected_copy, 'private replay copy changed')
+        c.require(_verify_copy(entry[1]) == _copy_expectation(entry[1].identity), 'private replay copy changed')
         c.require(process.poll() is None, 'replay bridge process is not running')
         _probe(env)
         return process
 
 
+def _copy_expectation(identity):
+    return dict(bridge=identity['bridge'], tree=identity['showdown_compiled_tree_sha256'], files=identity['showdown_compiled_files'],
+                dependencies=identity['dependency_set_sha256'], dependency_files=identity['dependency_files'])
+
+
+def _bound_files(launch):
+    """Every file the snapshot may contain: the six bridge files, the measured tree and the dependency set."""
+    root = Path(launch.showdown_root)
+    return ({str(Path(launch.bridge).parent/name) for name in BRIDGE_MODULES} | set(_tree_files(root/'dist'))
+            | set(_dependency_files(root)))
+
+
 def _verify_copy(launch):
+    """The snapshot holds exactly the bound files (no extra file, no symlink) and they still verify."""
+    snapshot = Path(launch.bridge).parent.parent; listed = set()
+    for directory, dirs, names in os.walk(snapshot):
+        for name in dirs + names:
+            path = os.path.join(directory, name)
+            c.require(not os.path.islink(path), 'symlink in the private replay snapshot')
+            if name in names: listed.add(path)
+    c.require(listed == _bound_files(launch), 'private replay snapshot holds unbound files')
     bridge = Path(launch.bridge).parent
     files = {name: hashlib.sha256(c.read_bytes(bridge/name, limit=1 << 24)).hexdigest() for name in BRIDGE_MODULES}
     tree, count = _tree_digest(Path(launch.showdown_root)/'dist')
-    return dict(bridge=files, tree=tree, files=count)
+    dependencies, dependency_count = _dependency_digest(launch.showdown_root)
+    return dict(bridge=files, tree=tree, files=count, dependencies=dependencies, dependency_files=dependency_count)
+
+
+LOAD_CHECK_TIMEOUT_SECONDS = 300
+
+
+def _check_loaded(launch):
+    """Fail closed on anything outside the snapshot: no module folder above it or in Node's global folders,
+    and every file the bound node opens or loads for a seeded and an unseeded Gen 3 battle (run on the
+    snapshot, without the bridge files) is a bound snapshot file."""
+    key = (launch.node, launch.showdown_root, c.sha(launch.identity))
+    if key in _LOADED_CHECKED: return
+    snapshot = Path(launch.bridge).parent.parent
+    for parent in [snapshot, *snapshot.parents]:
+        c.require(not os.path.lexists(parent/'node_modules'), 'a module folder above the replay snapshot')
+    out = subprocess.run([launch.node, '-e', _LOADED, launch.showdown_root], capture_output=True, text=True,
+                         timeout=LOAD_CHECK_TIMEOUT_SECONDS, cwd=str(snapshot), env=_bridge_environment(launch))
+    c.require(out.returncode == 0, 'replay snapshot load check failed: ' + out.stderr[-400:])
+    report = json.loads(out.stdout)
+    c.require(report['node_path'] is None, 'NODE_PATH set for the replay')
+    for folder in report['global_paths']:
+        c.require(not os.path.lexists(folder), 'a global module folder exists for the replay node')
+    bound = _bound_files(launch); root = os.path.realpath(launch.showdown_root); absent = []
+    for path in report['files']:
+        real = os.path.realpath(os.path.join(str(snapshot), path))
+        inside = real == root or real.startswith(root + os.sep)
+        if real in bound or inside and os.path.isdir(real): continue
+        c.require(inside and not os.path.lexists(real), 'replay node loaded a file outside the bound snapshot: ' + path[-200:])
+        absent.append(os.path.relpath(real, root))   # probed inside the root but absent from the snapshot: never read
+    c.require(min(report['turns']) > 0, 'replay snapshot load check played no turns')
+    LOAD_REPORTS[key] = dict(turns=report['turns'], files=len(report['files']), absent_probes=sorted(set(absent)),
+                             outside_dist=sorted({os.path.relpath(os.path.realpath(os.path.join(str(snapshot), p)), root)
+                                                  for p in report['files'] if os.path.realpath(os.path.join(str(snapshot), p)) in bound
+                                                  and not os.path.realpath(os.path.join(str(snapshot), p)).startswith(os.path.join(root, 'dist') + os.sep)}))
+    _LOADED_CHECKED.add(key)
+
+
+def _bridge_environment(launch):
+    return {'PATH': os.environ.get('PATH', ''), 'POKEZERO_SHOWDOWN_ROOT': launch.showdown_root}
 
 
 def _launch_process(env, launch):
     """Launch the bridge from the frozen launch value only, after re-verifying the private copy."""
-    expected = dict(bridge=launch.identity['bridge'], tree=launch.identity['showdown_compiled_tree_sha256'],
-                    files=launch.identity['showdown_compiled_files'])
-    c.require(_verify_copy(launch) == expected, 'private replay copy changed')
+    c.require(_verify_copy(launch) == _copy_expectation(launch.identity), 'private replay copy changed')
     _PROCESSES.pop(env, None)
     _spawn_bridge(env, launch)
     c.require(list(getattr(env._process, 'args', None) or ()) == launch.argv, 'launched arguments differ from the binding')
@@ -296,7 +421,7 @@ def _spawn_bridge(env, launch):
     import queue, threading
     from pokezero import local_showdown as ls
     env._process = subprocess.Popen(launch.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        text=True, bufsize=1, env={'PATH': os.environ.get('PATH', ''), 'POKEZERO_SHOWDOWN_ROOT': launch.showdown_root})
+        text=True, bufsize=1, env=_bridge_environment(launch))
     c.require(env._process.stdout is not None, 'bridge stdout was not created')
     env._stdout_queue = queue.Queue()
     env._stdout_thread = threading.Thread(target=ls._drain_stdout, args=(env._process.stdout, env._stdout_queue), daemon=True)

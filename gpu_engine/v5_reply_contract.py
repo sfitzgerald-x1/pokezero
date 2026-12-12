@@ -213,12 +213,14 @@ BRIDGE_MODULES = ('battle_bridge.mjs', 'battle_bridge_boundary_requests.mjs', 'b
 
 
 def replay_environment(value):
-    """Bridge file digests, the compiled Showdown tree the env loads and the node version."""
+    """Bridge file digests, the compiled Showdown tree, the simulator's bound dependency set and the node version."""
     import re
-    keys(value, ('bridge', 'showdown_compiled_tree_sha256', 'showdown_compiled_files', 'node_version'))
+    keys(value, ('bridge', 'showdown_compiled_tree_sha256', 'showdown_compiled_files', 'dependency_set_sha256',
+                 'dependency_files', 'node_version'))
     keys(value['bridge'], BRIDGE_MODULES)
     for pin in value['bridge'].values(): digest(pin)
     digest(value['showdown_compiled_tree_sha256']); integer(value['showdown_compiled_files'], low=1, high=10**6)
+    digest(value['dependency_set_sha256']); integer(value['dependency_files'], low=1, high=10**6)
     require(type(value['node_version']) is str and re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', value['node_version']) is not None,
             'node version required')
     return value

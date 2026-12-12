@@ -12,13 +12,18 @@ from gpu_engine import v5_reply_contract as c, v5_reply_data as data, v5_reply_p
 from test_gpu_engine_v5_reply_contract import fixture, arrays
 
 
+def json_dumps(value):
+    import json
+    return json.dumps(value)
+
+
 def json_copy(value):
     import json
     return json.loads(json.dumps(value))
 
 
 FAKE_REPLAY_ID = dict(bridge={m: '1'*64 for m in c.BRIDGE_MODULES}, showdown_compiled_tree_sha256='2'*64,
-                      showdown_compiled_files=3, node_version='v22.22.2')
+                      showdown_compiled_files=3, dependency_set_sha256='3'*64, dependency_files=4, node_version='v22.22.2')
 
 
 class FakeProcess:
@@ -66,7 +71,7 @@ def encoder_factory(dex, *, binding=0, adapter=0, source='a'*16):
 class PreparationTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name); prep._LOADED_CHECKED.clear(); prep.LOAD_REPORTS.clear()
         self.raw = c.canonical(dict(id='game-0', index=0, log='|turn|1', rating=None, vintage='relaxed'))
         old = fixture(purpose='prepared'); doc = old.read()
         doc['games'][0].update(source_sha256=hashlib.sha256(b'|turn|1').hexdigest(), canonical_sha256=c.human_content('|turn|1'),
@@ -274,8 +279,14 @@ class PreparationTests(unittest.TestCase):
         dist = self.root/'showdown'/'dist'; (dist/'sim').mkdir(parents=True, exist_ok=True)
         (dist/'sim'/'index.js').write_text('module.exports = 1;\n'); (dist/'sets.json').write_text('{}\n')
         (dist/'README.md').write_text('not measured\n')
-        (self.root/'showdown'/'node_modules'/'ts-chacha20').mkdir(parents=True, exist_ok=True)
+        for package, main in (('ts-chacha20', 'build/src/chacha20.js'), ('sql-template-strings', 'index.js')):
+            base = self.root/'showdown'/'node_modules'/package; (base/main).parent.mkdir(parents=True, exist_ok=True)
+            (base/'package.json').write_text(json_dumps(dict(name=package, main=main))); (base/main).write_text('module.exports = 1;\n')
+        (self.root/'showdown'/'node_modules'/'unbound-package').mkdir(exist_ok=True)
+        (self.root/'showdown'/'node_modules'/'unbound-package'/'index.js').write_text('module.exports = 2;\n')
+        (self.root/'showdown'/'config').mkdir(exist_ok=True); (self.root/'showdown'/'config'/'config.js').write_text('exports.x = 1;\n')
         (self.root/'showdown'/'package.json').write_text('{}\n')
+        self.load_extra = []; self.load_globals = []; self.load_fails = False
         (self.root/'node').write_text('')
         self.node_version = 'v22.22.2'; self.bad_tree = False
         return prep.ReplayEnvironment(bridge/'battle_bridge.mjs', self.root/'showdown', self.root/'node')
@@ -286,6 +297,12 @@ class PreparationTests(unittest.TestCase):
         from types import SimpleNamespace as NS
         import contextlib, json
         def run(argv, **kw):
+            if argv[2] == prep._LOADED:
+                root = Path(argv[3]); snapshot = root.parent
+                files = [str(root/'dist'/'sim'/'index.js'), str(root/'dist'), str(root/'config'/'config.js')]
+                files += [str(p) for p in root.glob('node_modules/*/**/*') if p.is_file()] + self.load_extra
+                return NS(returncode=3 if self.load_fails else 0, stderr='Error: Cannot find module' if self.load_fails else '',
+                          stdout=json.dumps(dict(turns=[3, 4], files=files, global_paths=self.load_globals, node_path=None)))
             digest, count = prep._tree_digest(argv[-1])
             return NS(stdout=json.dumps(dict(sha256='x' if self.bad_tree else digest, files=count, node=self.node_version)))
         pids = iter(range(1, 1000))
@@ -423,10 +440,20 @@ class PreparationTests(unittest.TestCase):
             import stat   # mode bits, not os.access (which is always true for root in a pod)
             for path in (launch.bridge, Path(launch.bridge).parent, Path(launch.showdown_root)/'dist'/'sets.json'):
                 self.assertEqual(stat.S_IMODE(os.stat(path).st_mode) & 0o222, 0, path)
-            self.assertFalse((Path(launch.showdown_root)/'dist'/'README.md').exists())   # only measured files are copied
-            for name in ('node_modules', 'package.json'):   # the unmeasured rest is linked to the source root
-                self.assertEqual(os.readlink(Path(launch.showdown_root)/name), os.path.realpath(self.root/'showdown'/name))
-            self.assertEqual(stat.S_IMODE(os.stat(self.root/'showdown'/'package.json').st_mode) & 0o200, 0o200)
+            self.assertFalse((Path(launch.showdown_root)/'dist'/'README.md').exists())   # only bound files are copied
+            snapshot = Path(launch.bridge).parent.parent
+            # the WHOLE root, nothing linked: no path in the snapshot resolves outside it
+            for directory, dirs, names in os.walk(snapshot):
+                for name in dirs + names:
+                    path = os.path.join(directory, name)
+                    self.assertFalse(os.path.islink(path), path)
+                    self.assertTrue(os.path.realpath(path).startswith(str(snapshot) + os.sep), path)
+            self.assertTrue((Path(launch.showdown_root)/'node_modules'/'ts-chacha20'/'build'/'src'/'chacha20.js').is_file())
+            self.assertTrue((Path(launch.showdown_root)/'node_modules'/'sql-template-strings'/'index.js').is_file())
+            self.assertFalse((Path(launch.showdown_root)/'node_modules'/'unbound-package').exists())
+            self.assertFalse((Path(launch.showdown_root)/'config').exists())
+            report = next(iter(prep.LOAD_REPORTS.values()))
+            self.assertIn('config/config.js', report['absent_probes'])   # probed, absent from the snapshot: never read
         record, _ = self.run_archive(self.accepted, environment, env=env)
         self.assertEqual(record['status'], 'accepted')
         self.assertEqual(env._process.args, launch.argv)
@@ -575,7 +602,13 @@ class PreparationTests(unittest.TestCase):
         with self.fake_node():
             identity = environment.identity()
             self.assertEqual(set(identity['bridge']), set(prep.BRIDGE_MODULES))
-            self.assertEqual((identity['showdown_compiled_files'], identity['node_version']), (2, 'v22.22.2'))
+            self.assertEqual((identity['showdown_compiled_files'], identity['dependency_files'], identity['node_version']), (2, 5, 'v22.22.2'))
+            for dep in ('node_modules/ts-chacha20/build/src/chacha20.js', 'node_modules/sql-template-strings/index.js', 'package.json'):
+                path = self.root/'showdown'/dep; old = path.read_bytes()
+                path.write_bytes(b''); self.assertNotEqual(environment.identity(), identity); path.write_bytes(old)
+            self.assertEqual(environment.identity(), identity)
+            unbound = self.root/'showdown'/'node_modules'/'unbound-package'/'index.js'
+            unbound.write_text('changed\n'); self.assertEqual(environment.identity(), identity)   # not part of the bound set
             for name in prep.BRIDGE_MODULES:
                 path = environment.bridge.parent/name; old = path.read_text()
                 path.write_text(old + '// changed\n'); self.assertNotEqual(environment.identity(), identity); path.write_text(old)
@@ -605,12 +638,124 @@ class PreparationTests(unittest.TestCase):
         out = json.loads(sp.check_output([node, '-e', code, str(Path(prep.__file__).with_name('gender_policy.cjs')), str(dist)], text=True))
         self.assertEqual((out['sha256'], out['files']), prep._tree_digest(dist))
 
+    def test_reviewer_b4_truncated_dependency_is_refused_and_commits_nothing(self):
+        environment, identity = self.bound()
+        chacha = self.root/'showdown'/'node_modules'/'ts-chacha20'/'build'/'src'/'chacha20.js'
+        chacha.write_bytes(b'')   # the reviewer's case: a zero-byte RNG dependency the seeded replay never calls
+        never = AssertionError('must not replay')
+        with patch.object(prep, 'view_binding', side_effect=lambda *a, **k: dict(self.ds.expected_binding, resources=dict(
+                self.ds.expected_binding['resources'], replay_environment=k['replay'].identity()))):
+            from gpu_engine import fp_journal_archive as archive, v5_fp_archive_views as replay
+            with self.fake_node():
+                with self.assertRaisesRegex(c.DatasetError, 'binding differs'):
+                    with patch.object(archive, 'load_replay_bundle', return_value=self.archive_bundle()), \
+                            patch.object(c, 'eligible_representation'), patch.object(c, 'trajectory', return_value='b'*64), \
+                            patch.object(replay, 'replay_bundle', side_effect=never):
+                        prep.prepare_source(self.root/'trunc', dataset=self.ds, ordinal=0, source_raw=self.raw,
+                                            factory=object(), session=object(), env=object(), environment=environment)
+        self.assertFalse(self.committed('trunc'))
+        # declared with the truncated file itself, the snapshot binds it; the declaration then differs from the reviewed one
+        with self.fake_node(): self.assertNotEqual(environment.identity(), identity)
+
+    def test_changed_sql_template_strings_is_refused(self):
+        environment, identity = self.bound()
+        (self.root/'showdown'/'node_modules'/'sql-template-strings'/'index.js').write_text('module.exports = 3;\n')
+        with self.fake_node():
+            self.assertNotEqual(environment.identity(), identity)
+            env = self.env_for(environment)   # a fresh snapshot of the changed source
+            with self.assertRaisesRegex(c.DatasetError, 'private replay copy differs from its binding'):
+                environment.require_env(env, identity)
+
+    def test_dependency_tampered_inside_the_snapshot_or_an_extra_file_is_refused(self):
+        environment, identity = self.bound()
+        with self.fake_node(): env = self.env_for(environment)
+        launch = prep._LAUNCHES[env][1]; dep = Path(launch.showdown_root)/'node_modules'/'ts-chacha20'
+        never = AssertionError('must not replay')
+        modules = dep.parent; os.chmod(modules, 0o755); (modules/'extra-module').mkdir(); (modules/'extra-module'/'index.js').write_text('1\n')
+        with self.assertRaisesRegex(c.DatasetError, 'holds unbound files'):   # an extra unlisted module beside the bound ones
+            self.run_archive(never, environment, env=env)
+        (modules/'extra-module'/'index.js').unlink(); (modules/'extra-module').rmdir()
+        os.chmod(dep, 0o755); (dep/'extra.js').write_text('1\n')
+        with self.assertRaisesRegex(c.DatasetError, 'private replay copy changed'):   # an extra file inside a bound package
+            self.run_archive(never, environment, env=env)
+        (dep/'extra.js').unlink(); victim = dep/'build'/'src'/'chacha20.js'
+        os.chmod(victim.parent, 0o755); os.chmod(victim, 0o644); victim.write_bytes(b'')
+        with self.assertRaisesRegex(c.DatasetError, 'private replay copy changed'):
+            self.run_archive(never, environment, env=env)
+        self.assertFalse(self.committed('build'))
+
+    def test_module_folder_above_the_snapshot_or_a_global_folder_refuses_the_launch(self):
+        environment, identity = self.bound()
+        extra = self.root/'private'/'node_modules'/'extra-module'; extra.mkdir(parents=True)
+        (extra/'index.js').write_text('module.exports = "not loaded";\n')
+        with self.fake_node(), self.assertRaisesRegex(c.DatasetError, 'module folder above the replay snapshot'):
+            self.env_for(environment)
+        import shutil; shutil.rmtree(self.root/'private'/'node_modules')
+        prep._LOADED_CHECKED.clear()
+        self.load_globals = [str(self.root/'home'/'.node_modules')]; (self.root/'home'/'.node_modules').mkdir(parents=True)
+        with self.fake_node(), self.assertRaisesRegex(c.DatasetError, 'global module folder'):
+            self.env_for(environment)
+
+    def test_load_outside_the_bound_snapshot_or_a_missing_dependency_refuses_the_launch(self):
+        environment, identity = self.bound()
+        prep._LOADED_CHECKED.clear()
+        self.load_extra = [str(self.root/'showdown'/'node_modules'/'unbound-package'/'index.js')]   # loaded from staging
+        with self.fake_node(), self.assertRaisesRegex(c.DatasetError, 'outside the bound snapshot'):
+            self.env_for(environment)
+        prep._LOADED_CHECKED.clear(); self.load_extra = []; self.load_fails = True   # a module missing from the snapshot
+        with self.fake_node(), self.assertRaisesRegex(c.DatasetError, 'load check failed: Error: Cannot find module'):
+            self.env_for(environment)
+
+    def commit_inventory(self, directory, *, bound=True):
+        """A complete set of committed bundles through the public commit path (prep._seal, data.save_prepared)."""
+        from test_gpu_engine_v5_reply_contract import arrays, census
+        environment, identity = self.bound()
+        if not bound:
+            doc = self.ds.read(); doc['binding']['resources'].pop('replay_environment')
+            raw = c.canonical(doc); self.ds = data.Dataset(raw, hashlib.sha256(raw).hexdigest(), doc['binding'])
+        view = self.ds.read()['binding']
+        for i, game in enumerate(self.ds.read()['games']):
+            values = arrays(self.ds, i, n=4)
+            if game['origin'] == 'fp': values['opponent_type'][:] = 5
+            else: values['opponent_type'][:] = np.where(values['rating'] <= 0, 1, np.where(values['rating'] < 1200, 2,
+                                                        np.where(values['rating'] < 1500, 3, 4)))
+            execution = dict(schema='pokezero.reply.prepared-source.v1', source_archive_sha256=view['source_archive_sha256'],
+                             resources_sha256=c.sha(view['resources']), target=None,
+                             inputs_sha256=data.array_digest(values), outputs_sha256=data.array_digest(values))
+            prepared = prep._seal(values, dataset=self.ds, ordinal=i, census=census(values),
+                                  status='excluded' if game['role'] in ('excluded', 'retired', 'unused') else 'accepted', execution=execution)
+            data.save_prepared(self.root/directory, prepared, dataset=self.ds)
+        return self.root/directory
+
+    def test_reviewer_b4_complete_unbound_bundles_cannot_acquire_a_new_manifest(self):
+        build = self.commit_inventory('unbound-complete', bound=False)
+        self.assertEqual(len(data.recover_manifest(build, dataset=self.ds, complete=True)), len(self.ds.read()['games']))
+        with self.assertRaisesRegex(c.DatasetError, 'requires a declared replay environment'):
+            data.publish_manifest(build, dataset=self.ds)
+        self.assertFalse((build/'manifest.json').exists())
+
+    def test_bound_inventory_publishes_and_a_historical_manifest_still_opens(self):
+        from gpu_engine import v5_reply_store as store
+        bound = self.commit_inventory('bound-complete')
+        sha = data.publish_manifest(bound, dataset=self.ds)
+        self.assertEqual(sha, data.publish_manifest(bound, dataset=self.ds))
+        # historical: a manifest published for an unbound inventory before this rule stays readable and fit-loadable
+        old = self.commit_inventory('historical', bound=False)
+        with patch.object(data, '_require_replay_binding'):   # the publisher as it was before the rule
+            historical = data.publish_manifest(old, dataset=self.ds)
+        self.assertEqual(data.publish_manifest(old, dataset=self.ds), historical)
+        store_sha = store.materialize(old/'manifest.json', self.root/'historical-store', dataset=self.ds, manifest_sha256=historical)
+        with store.load_store(self.root/'historical-store', store_sha256=store_sha, dataset_sha256=self.ds.sha256,
+                              expected_binding=self.ds.expected_binding, purpose='fit') as loaded:
+            self.assertGreater(loaded.count('train'), 0)
+
     def test_declared_replay_environment_shape_is_exact(self):
         environment, identity = self.bound()
         for change in (lambda e: e['bridge'].pop('battle_bridge_witness_port.mjs'),
                        lambda e: e['bridge'].update({'extra.mjs': 'a'*64}),
                        lambda e: e.update(node_version='22'), lambda e: e.update(showdown_compiled_tree_sha256='x'),
-                       lambda e: e.update(showdown_compiled_files=0), lambda e: e.update(extra=1)):
+                       lambda e: e.update(showdown_compiled_files=0), lambda e: e.update(extra=1),
+                       lambda e: e.pop('dependency_set_sha256'), lambda e: e.update(dependency_files=0)):
             doc = self.ds.read(); change(doc['binding']['resources']['replay_environment'])
             raw = c.canonical(doc)
             with self.assertRaises(c.DatasetError): data.Dataset(raw, hashlib.sha256(raw).hexdigest(), doc['binding'])

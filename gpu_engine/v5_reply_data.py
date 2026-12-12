@@ -255,11 +255,27 @@ def publish_manifest(directory, *, dataset):
     raw = c.canonical(dict(schema=MANIFEST_SCHEMA, dataset_sha256=dataset.sha256, records=records))
     c.require(len(raw) <= c.MAX_INVENTORY, 'published inventory exceeds bounded size')
     path = Path(directory)/'manifest.json'
-    if path.exists():
+    if path.exists():   # an already-published manifest stays readable under its own pin
         c.require(c.read_bytes(path, limit=c.MAX_INVENTORY) == raw, 'published manifest differs')
     else:
+        _require_replay_binding(dataset, records)
         atomic_bytes(path, raw)
     return hashlib.sha256(raw).hexdigest()
+
+
+def _require_replay_binding(dataset, records):
+    """A NEW fit-capable manifest for an inventory containing archive games requires its declaration to
+    bind the replay environment, and every committed archive record to have been prepared under it."""
+    declared = dataset._declared
+    if declared['purpose'] != 'prepared' or not any(g['origin'] == 'fp' for g in declared['games']): return
+    resources = declared['binding']['resources']
+    c.require('replay_environment' in resources,
+              'a new manifest for an inventory with archive games requires a declared replay environment')
+    expected = c.sha(resources)
+    for record in records:
+        if declared['games'][record['ordinal']]['origin'] == 'fp':
+            c.require(type(record['execution']) is dict and record['execution']['resources_sha256'] == expected,
+                      'an archive record was not prepared under the declared replay environment')
 
 
 @c.entrance
