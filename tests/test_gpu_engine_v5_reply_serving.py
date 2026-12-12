@@ -26,6 +26,7 @@ class ExportServingTests(unittest.TestCase):
         cls.result = t.train(**train_kwargs(cls.env, cls.checkpoint, cls.checkpoint_sha256, cls.run_dir,
                                             diagnostic_overrides=dict(epochs=2, batch_size=4, validate_every=3)))
         cls.calculator = {key: None for key in s.CALCULATOR_KEYS}
+        cls.namespace = cls.env['expected_binding']['category_vocabulary_sha256']
         cls.serving = s.declaration(precision='float32', calculator_executable_sha256=None, qualified_serving_sha256=None)
 
     @classmethod
@@ -37,6 +38,7 @@ class ExportServingTests(unittest.TestCase):
         kw = dict(generation_sha256=self.result['generation_sha256'], checkpoint=self.checkpoint,
                   checkpoint_sha256=self.checkpoint_sha256, dataset_sha256=self.env['dataset_sha256'],
                   store_sha256=self.env['store_sha256'], manifest_sha256=self.env['manifest_sha256'],
+                  category_vocabulary_sha256=self.namespace, qualification_sha256=None,
                   calculator=self.calculator, serving=self.serving, opponent_type='unknown', purpose='diagnostic')
         kw.update(overrides)
         return e.export(self.run_dir, self.root/name, **kw)
@@ -46,6 +48,7 @@ class ExportServingTests(unittest.TestCase):
         kw = dict(export_sha256=exported['export_sha256'], purpose='diagnostic', opponent_type='unknown',
                   base_checkpoint_sha256=self.checkpoint_sha256, dataset_sha256=self.env['dataset_sha256'],
                   store_sha256=self.env['store_sha256'], manifest_sha256=self.env['manifest_sha256'],
+                  category_vocabulary_sha256=self.namespace, qualification_sha256=None,
                   calculator=self.calculator, serving=self.serving)
         kw.update(overrides)
         return s.load_served(self.root/name, **kw)
@@ -101,6 +104,8 @@ class ExportServingTests(unittest.TestCase):
             'store pin': dict(store_sha256='f' * 64),
             'dataset pin': dict(dataset_sha256='f' * 64),
             'manifest pin': dict(manifest_sha256='f' * 64),
+            'category namespace': dict(category_vocabulary_sha256='f' * 64),
+            'qualification pin on calculator-off': dict(qualification_sha256='a' * 64),
             'base pin': dict(base_checkpoint_sha256='f' * 64),
             'calculator declaration': dict(calculator=changed_calc),
             'serving implementation': dict(serving=changed_serving),
@@ -135,6 +140,8 @@ class ExportServingTests(unittest.TestCase):
             'registered from diagnostic': dict(purpose='registered'),
             'generation pin': dict(generation_sha256='f' * 64),
             'store pin': dict(store_sha256='f' * 64),
+            'category namespace': dict(category_vocabulary_sha256='f' * 64),
+            'qualification pin on calculator-off': dict(qualification_sha256='a' * 64),
             'calculator': dict(calculator=dict(self.calculator, qualification_sha256='a' * 64)),
             'serving': dict(serving=dict(self.serving, implementation_sha256='0' * 64)),
             'calculator executable for calc-off': dict(serving=dict(self.serving, calculator_executable_sha256='a' * 64)),
@@ -159,7 +166,8 @@ class ExportServingTests(unittest.TestCase):
             e.export(self.root/'partial', self.root/'partial-export', generation_sha256=partial['generation_sha256'],
                      checkpoint=self.checkpoint, checkpoint_sha256=self.checkpoint_sha256,
                      dataset_sha256=self.env['dataset_sha256'], store_sha256=self.env['store_sha256'],
-                     manifest_sha256=self.env['manifest_sha256'], calculator=self.calculator, serving=self.serving,
+                     manifest_sha256=self.env['manifest_sha256'], category_vocabulary_sha256=self.namespace,
+                     qualification_sha256=None, calculator=self.calculator, serving=self.serving,
                      opponent_type='unknown', purpose='diagnostic')
 
     def test_registered_serving_requires_calculator_qualification_and_executable(self):

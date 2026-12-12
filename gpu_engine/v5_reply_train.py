@@ -40,6 +40,7 @@ MAX_POINTER = 4096
 MAX_GENERATION_DOCUMENT = 64 * 1024 * 1024
 OVERRIDE_KEYS = frozenset(('epochs', 'batch_size', 'validate_every'))
 STATE_FILES = ('state.pt', 'selected.pt', 'predictions.npy')
+NAMESPACE_KEYS = ('category_vocabulary_sha256', 'category_vocab_size', 'label_vocabulary_sha256')
 require = model_io.require
 ReplyError = model_io.ReplyError
 
@@ -348,17 +349,24 @@ def _validate_entrance(**kw):
     require(type(kw['expected_binding']) is dict, 'independently selected binding required')
     calculator_on = kw['expected_binding'].get('calculator') is not None
     if calculator_on:
-        require(type(kw['qualification']) is bytes and type(kw['expected_target']) is dict,
-                'calculator-on fit requires its pinned target and qualification')
+        # The qualification digest is its own mandatory external pin; the bytes,
+        # the selected target and the dataset declaration must all name it.
+        pin = c.digest(kw['qualification_sha256'])
+        require(type(kw['qualification']) is bytes and type(kw['expected_target']) is dict
+                and model_io.sha_bytes(kw['qualification']) == pin
+                and kw['expected_target'].get('qualification_sha256') == pin
+                and type(kw['expected_binding'].get('preparation')) is dict
+                and kw['expected_binding']['preparation'].get('qualification_sha256') == pin,
+                'calculator-on fit requires its pinned target and the externally pinned qualification')
     else:
-        require(kw['qualification'] is None and kw['expected_target'] is None,
+        require(kw['qualification'] is None and kw['expected_target'] is None and kw['qualification_sha256'] is None,
                 'calculator-off fit cannot carry a calculator qualification')
     if kw['mode'] == 'registered':
         require(calculator_on, 'registered fits are calculator-on')
 
 
 def train(*, store, store_sha256, dataset_sha256, manifest_sha256, expected_binding, checkpoint,
-          checkpoint_sha256, arm_name, mode, out, resume, expected_target, qualification,
+          checkpoint_sha256, arm_name, mode, out, resume, expected_target, qualification, qualification_sha256,
           diagnostic_overrides, device, threads, checkpoint_every, stop_after):
     """Fit one arm; returns a detached receipt. Every parameter is required.
 
@@ -440,6 +448,7 @@ def _fit(guard, source, *, out, resume, receipt, binding, repack, checkpoint, ch
     signature = dict(schema=SIGNATURE_SCHEMA, mode=mode, arm=resolved, recipe=dict(model_io.RECIPE),
         overrides=overrides, typed=typed, validate_every=validate_every, total_steps=total, per_epoch=per_epoch,
         fit=dict(receipt, store_sha256=store_sha256), binding_sha256=c.sha(binding), calculator=calculator,
+        namespace={k: binding[k] for k in NAMESPACE_KEYS},
         base=description, runtime=runtime_identity(device, threads), sources=source_identity(),
         bench_augmentation=augmentation.POLICY, censors=list(c.CENSORS), partial_censors=list(c.PARTIAL_CENSORS),
         row_identity=dict(train=hashlib.sha256(train_scalars['row_id'].tobytes()).hexdigest(),
@@ -600,7 +609,7 @@ def main(argv=None):
     p.add_argument('--target', help='independently selected calculator target JSON (calculator-on only)')
     p.add_argument('--target-sha256')
     p.add_argument('--qualification', help='pinned calculator qualification (calculator-on only)')
-    p.add_argument('--qualification-sha256')
+    p.add_argument('--qualification-sha256', help='the externally pinned qualification digest')
     p.add_argument('--overrides', help='diagnostic-only JSON overrides')
     args = p.parse_args(argv)
     binding = c.document(c.pinned_bytes(args.binding, limit=c.MAX_DOCUMENT, expected=args.binding_sha256))
@@ -608,10 +617,13 @@ def main(argv=None):
     if args.target is not None:
         target = c.document(c.pinned_bytes(args.target, limit=c.MAX_DOCUMENT, expected=args.target_sha256))
         qualification = c.pinned_bytes(args.qualification, limit=c.MAX_DOCUMENT, expected=args.qualification_sha256)
+    else:
+        require(args.qualification is None and args.qualification_sha256 is None, 'calculator-off fit has no qualification')
     result = train(store=args.store, store_sha256=args.store_sha256, dataset_sha256=args.dataset_sha256,
         manifest_sha256=args.manifest_sha256, expected_binding=binding, checkpoint=args.checkpoint,
         checkpoint_sha256=args.checkpoint_sha256, arm_name=args.arm, mode=args.mode, out=args.out,
         resume=args.resume == 'yes', expected_target=target, qualification=qualification,
+        qualification_sha256=args.qualification_sha256,
         diagnostic_overrides=None if args.overrides is None else json.loads(args.overrides),
         device=args.device, threads=args.threads, checkpoint_every=args.checkpoint_every, stop_after=None)
     print(json.dumps(result, sort_keys=True), flush=True)

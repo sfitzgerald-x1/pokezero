@@ -264,7 +264,7 @@ class TrainerTests(unittest.TestCase):
             missing = dict(kwargs); missing.pop(name)
             with self.assertRaises(TypeError):
                 t.train(**missing)
-        for name in ('expected_target', 'qualification', 'diagnostic_overrides', 'stop_after', 'resume'):
+        for name in ('expected_target', 'qualification', 'qualification_sha256', 'diagnostic_overrides', 'stop_after', 'resume'):
             missing = dict(kwargs); missing.pop(name)
             with self.assertRaises(TypeError):
                 t.train(**missing)
@@ -275,6 +275,8 @@ class TrainerTests(unittest.TestCase):
             t.train(**dict(kwargs, store_sha256='f' * 64))
         with self.assertRaises(ValueError):
             t.train(**dict(kwargs, qualification=b'{}'))
+        with self.assertRaises(ValueError):
+            t.train(**dict(kwargs, qualification_sha256='a' * 64))
         self.assertFalse((self.root/'pins').exists())
 
     def test_registered_mode_requires_calculator_accelerator_and_exact_recipe(self):
