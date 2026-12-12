@@ -49,7 +49,7 @@ class ExportServingTests(unittest.TestCase):
                   base_checkpoint_sha256=self.checkpoint_sha256, dataset_sha256=self.env['dataset_sha256'],
                   store_sha256=self.env['store_sha256'], manifest_sha256=self.env['manifest_sha256'],
                   category_vocabulary_sha256=self.namespace, qualification_sha256=None,
-                  calculator=self.calculator, serving=self.serving)
+                  calculator=self.calculator, serving=self.serving, serving_program=None)
         kw.update(overrides)
         return s.load_served(self.root/name, **kw)
 
@@ -114,6 +114,7 @@ class ExportServingTests(unittest.TestCase):
             'registered purpose': dict(purpose='registered'),
             'foreign export pin': dict(export_sha256=other['export_sha256']),
             'null pin': dict(export_sha256=None),
+            'serving program for calculator-off': dict(serving_program=dict(directory=str(self.root), identity={})),
         }
         for name, change in cases.items():
             with self.subTest(name=name), self.assertRaises(ValueError):
@@ -169,6 +170,46 @@ class ExportServingTests(unittest.TestCase):
                      manifest_sha256=self.env['manifest_sha256'], category_vocabulary_sha256=self.namespace,
                      qualification_sha256=None, calculator=self.calculator, serving=self.serving,
                      opponent_type='unknown', purpose='diagnostic')
+
+    def test_qualified_serving_program_is_read_once_digest_checked_and_device_bound(self):
+        import hashlib, json
+        import jax, jaxlib
+        from gpu_engine import v5_reply_contract as c, v5_reply_serving as s
+        identity = dict(schema=1, source='fixture', program='production', target_sha256='0' * 64,
+                        runtime=dict(jax=jax.__version__, jaxlib=jaxlib.__version__), signature=[None, []], config=[])
+        key = hashlib.sha256(c.canonical(identity)).hexdigest()
+        root = self.root/'program'; (root/key).mkdir(parents=True)
+        payload = b'not a real executable'
+        digest = hashlib.sha256(payload).hexdigest()
+        (root/key/'executable.jax').write_bytes(payload)
+        (root/key/'manifest.json').write_bytes(json.dumps(dict(key=key, executable_sha256=digest)).encode())
+        preparation = dict(jax=jax.__version__, jaxlib=jaxlib.__version__, device_class='NVIDIA GB300')
+        calculator = dict(preparation=preparation, qualified_serving_sha256=digest)
+        program = dict(directory=str(root), identity=identity)
+        with self.assertRaisesRegex(ValueError, 'accelerator'):       # right bytes, but no qualified device here
+            s._qualified_program(program, calculator=calculator)
+        with self.assertRaisesRegex(ValueError, 'digest differs'):
+            s._qualified_program(program, calculator=dict(calculator, qualified_serving_sha256='a' * 64))
+        with self.assertRaises((ValueError, OSError)):                # identity not the artifact's key
+            s._qualified_program(dict(program, identity=dict(identity, program='other')), calculator=calculator)
+        with self.assertRaisesRegex(ValueError, 'runtime'):
+            s._qualified_program(program, calculator=dict(calculator, preparation=dict(preparation, jax='0.0.0')))
+        (root/key/'manifest.json').write_bytes(json.dumps(dict(key=key, executable_sha256='b' * 64)).encode())
+        with self.assertRaisesRegex(ValueError, 'manifest'):
+            s._qualified_program(program, calculator=calculator)
+
+    def test_program_signature_must_equal_export_weights_and_observation_layout(self):
+        from gpu_engine import v5_reply_serving as s
+        params = dict(b=np.zeros((2, 3), np.float32), a=np.zeros(4, np.int32))
+        obs = [[[64, 1, 29], 'bool'], [[64, 1, 29, 41], 'int32'], [[64, 1], 'bool'], [[64, 1, 29, 132], 'float32'],
+               [[64, 1, 29], 'int32']]
+        good = [[[4], 'int32'], [[2, 3], 'float32']] + obs
+        program = dict(identity=dict(signature=[None, good]))
+        self.assertEqual(s._bind_program(program, params)['batch'], 64)
+        for bad in ([[[4], 'int32'], [[3, 2], 'float32']] + obs, [[[4], 'int32']] + obs,
+                    [[[4], 'int32'], [[2, 3], 'float32']] + obs[:1] + [[[64, 1, 29, 41], 'int64']] + obs[2:]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                s._bind_program(dict(identity=dict(signature=[None, bad])), params)
 
     def test_registered_serving_requires_calculator_qualification_and_executable(self):
         from gpu_engine import v5_reply_contract as c, v5_reply_serving as s
