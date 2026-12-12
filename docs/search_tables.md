@@ -151,16 +151,17 @@ Python port and its review dominate), and about 4 hours of compute either way.
 2. **Build a clean checkout of that commit** (`npm ci && node build`) in a CPU job and record its file digests and its
    executed-build digest, `search_tables.executed_digest(ROOT)` (every JS/JSON file the Gen 3 generator loads). About
    half an hour.
-   **Check the item set** of the same build. Make sure it is a clean checkout with LF line endings
+   **Check the item set** of the checkout built in this step. Make sure it is a clean checkout with LF line endings
    (`git -c core.autocrlf=false`). Run `python scripts/gen3_generator_items_table.py ROOT`; it takes about 3 to 30
-   minutes of CPU. The tool runs three checks and stops unless they agree:
+   minutes of CPU (an estimate). The tool runs three checks and stops unless they agree:
    - it executes the generator's modeled `randomSet` branches exhaustively;
    - it samples 2,000 whole teams;
    - it cross-checks with a static source reader.
 
    Append its entry to `scripts/gen3_generator_items.json`. Then compare the entry's items with the pinned vocabulary's
    item rows (`item_set_change` in the same script). If they differ, that is a decision for the vocabulary owner (for
-   example extension rows); never edit existing base rows to match. Nothing at run time reads this table.
+   example extension rows); never edit existing base rows to match. This is an offline check only: nothing at run time
+   reads this table, and the pin's identity does not include it.
 3. **Register the commit with the generator script.** Add the commit and its executed-build digest to `PINS` in
    `scripts/search_tables_generate.cjs` before generating anything: the script refuses unregistered commits.
 4. **Port enumeration changes.** If `teams.ts` changed which sets can be generated, add a `randbat.GEN3_RULES` version
