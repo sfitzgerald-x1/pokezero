@@ -1917,3 +1917,70 @@ class FinalHeadMutationTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FinalHeadSecondRunTests(unittest.TestCase):
+    """The survivors of the mutation rerun on the final head that change behaviour or a counter the fixes rely on."""
+
+    def stuck(self, *items):
+        d = Driver(cap=.3, decider=dict(block={1}))
+        with mock.patch.object(ws, 'CLOSE_WAIT_SECONDS', .15):
+            d.run(*opened(d, frame(request(1)), d.when(d.decider.started), *items), limit=6)
+        return d
+
+    def test_H56_H57_a_stuck_scan_at_its_time_bound_sends_the_default_and_stops_reading(self):
+        d = Driver(cap=.3, decider=dict(block={1}))
+        jump = Gate(lambda: (d.clock.advance(1.), True)[1], frame('|c|☆Beta|one'))   # reading this frame takes a second
+        with mock.patch.object(ws, 'CLOSE_WAIT_SECONDS', .15):
+            d.run(*opened(d, frame(request(1)), d.when(d.decider.started), jump, frame('|c|☆Beta|two'), frame(*TURN(2)),
+                          frame(request(2))), limit=6)
+        r = d.record()
+        self.assertEqual([(s.kind, s.rqid) for s in r.sends], [('watchdog_default', 1)])
+        self.assertEqual(d.socket.chooses(), [choose('move 1', 1)])   # carries rqid 1, which the server's own check protects
+        self.assertEqual((r.counts['drain_time_capped'], r.counts['watchdog_defaults_attempted'], r.counts['watchdog_defaults_sent']),
+                         (1, 1, 1))
+
+    def test_H71_an_empty_departure_on_a_seat_other_than_p1_or_p2_is_an_identity_change(self):
+        for line in ('|player|p3|', '|player|p3|Mallory|3|'):
+            d = Driver()
+            d.run(*opened(d, frame(request(1)), d.after(1, frame(line), frame(*TURN(2)), frame(request(2))), d.after(2, frame(*WIN))))
+            self.assertEqual((d.record().status, d.record().cause), ('REFUSED', 'identity_changed'), line)
+
+    def test_H118_H119_drain_time_capped_counts_a_drain_ended_by_its_bound_and_only_that(self):
+        d = Driver(decider=dict(sleep=.1, choices={1: 'switch 2'}))
+        trickle = [d.later(.01, frame('|c|☆Beta|trickle')) for _ in range(30)]
+        d.run(*opened(d, frame(request(1)), *trickle, d.after(1, frame(*WIN))))
+        self.assertGreaterEqual(d.record().counts['drain_time_capped'], 1)
+        d = Driver()
+        d.run(*opened(d, frame(request(1)), d.after(1, frame(*TURN(2)), frame(request(2))), d.after(2, frame(*WIN))))
+        self.assertNotIn('drain_time_capped', d.record().counts)
+
+    def test_H120_H121_a_stuck_scan_ended_by_its_bound_is_counted_and_a_quiet_one_is_not(self):
+        d = Driver(cap=.3, decider=dict(block={1}))
+        chain = [d.later(.01, frame('|c|☆Beta|trickle')) for _ in range(60)]
+        with mock.patch.object(ws, 'CLOSE_WAIT_SECONDS', .15):
+            d.run(*opened(d, frame(request(1)), d.when(d.decider.started, *chain)), limit=6)
+        self.assertGreaterEqual(d.record().counts['drain_time_capped'], 1)
+        r = self.stuck().record()
+        self.assertEqual(r.sends[0].kind, 'watchdog_default')
+        self.assertNotIn('drain_time_capped', r.counts)
+
+    def test_H18_H116_an_expired_default_not_sent_is_counted_suppressed(self):
+        slow = lambda rqid: (lambda lines: time.sleep(.12) if any(l.startswith('|request|') and f'"rqid": {rqid}' in l for l in lines) else None)
+        d = Driver(cap=.075, decider=dict(choices={1: 'switch 2'}), fail_feed=lambda lines: slow(1)(lines) and False)
+        def reset(text):
+            if '/choose' in text:
+                raise ConnectionResetError('reset')
+        d.socket.send_hook = reset
+        d.run(*opened(d, frame(request(1))), Gate(lambda: False, '|never'), limit=4)
+        r = d.record()
+        self.assertEqual(r.cause, 'send_failed')
+        self.assertEqual((r.counts['watchdog_defaults_attempted'], r.counts['watchdog_defaults_suppressed']), (1, 1))
+        self.assertNotIn('watchdog_defaults_sent', r.counts)
+        d = Driver(cap=.075, fail_feed=lambda lines: slow(2)(lines) and False)
+        with mock.patch.object(ws, 'MAX_GAME_SENDS', 1):
+            d.run(*opened(d, frame(request(1)), d.after(1, frame(*TURN(2)), frame(request(2)))), d.later(.5, EOF))
+        r = d.record()
+        self.assertEqual(r.cause, 'flood')
+        self.assertEqual((r.counts['watchdog_defaults_attempted'], r.counts['watchdog_defaults_suppressed']), (1, 1))
+        self.assertNotIn('watchdog_defaults_sent', r.counts)
