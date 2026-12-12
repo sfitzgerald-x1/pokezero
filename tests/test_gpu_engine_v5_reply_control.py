@@ -304,10 +304,11 @@ class EntranceTest(unittest.TestCase):
         self.roster = root/'roster.json'; self.roster.write_bytes(contract.canonical(self.roster_ids))
         archive, archive_sha256 = fx.source_archive()
         self.archive = archive
+        self.roster_pin, pin_sha = self.pin_document(self.roster_ids)
         self.pins_doc = dict(schema=ctl.PINS_SCHEMA, store=self.env['pins'],
                              roster=dict(file_sha256=hashlib.sha256(self.roster.read_bytes()).hexdigest(),
                                          membership_sha256=ctl.roster_sha256(self.roster_ids), games=len(self.roster_ids),
-                                         pin_document_sha256='e' * 64),
+                                         pin_document_sha256=pin_sha),
                              extractor_sha256=hashlib.sha256(b'extractor').hexdigest(),
                              base_checkpoint_sha256=hashlib.sha256(self.base.read_bytes()).hexdigest(),
                              source_archive_sha256=archive_sha256)
@@ -318,6 +319,13 @@ class EntranceTest(unittest.TestCase):
         for p in patches:
             p.start(); self.addCleanup(p.stop)
 
+    def pin_document(self, ids, **extra):
+        """An authored roster pin document naming ``ids``' membership digest and size."""
+        path = Path(self.tmp.name)/('roster-pin-%d.json' % len(list(Path(self.tmp.name).glob('roster-pin-*.json'))))
+        path.write_bytes(contract.canonical(dict(schema='pokezero.reply.matched-control.roster-pin.v1', games=len(ids),
+                                                 roster_sha256=ctl.roster_sha256(ids), **extra)))
+        return path, hashlib.sha256(path.read_bytes()).hexdigest()
+
     def pins(self, doc=None):
         path = Path(self.tmp.name)/('pins-%d.json' % len(list(Path(self.tmp.name).glob('pins-*.json'))))
         path.write_bytes(contract.canonical(doc or self.pins_doc))
@@ -325,7 +333,8 @@ class EntranceTest(unittest.TestCase):
 
     def kwargs(self, out, **overrides):
         pins, sha = self.pins()
-        kw = dict(pins=pins, pins_sha256=sha, store=self.env['store'], roster=self.roster, extractor=self.extractor,
+        kw = dict(pins=pins, pins_sha256=sha, store=self.env['store'], roster=self.roster, roster_pin=self.roster_pin,
+                  extractor=self.extractor,
                   base_checkpoint=self.base, source_archive=self.archive, showdown_root='unused', node='unused',
                   sources=self.env['sources'].get, mode='diagnostic', out=out, resume=False, device='cpu', threads=1,
                   stop_after=None, diagnostic_overrides=dict(max_steps=4, batch=4, ckpt_every=2), log=lambda *_: None)
@@ -362,8 +371,9 @@ class EntranceTest(unittest.TestCase):
         # exactly one numerics record, the effective one: the fast path is off during the fit
         self.assertEqual([k for k in signature if 'numeric' in k or k == 'incumbent_exact'], [])
         numerics = signature['worker']['numerics']
-        self.assertEqual({k: numerics[k] for k in ctl.CONTROL_EXPECTED}, dict(ctl.CONTROL_EXPECTED))
-        self.assertIs(numerics['mha_fastpath'], False)
+        self.assertIs(numerics['blas']['mha_fastpath'], False)              # track 1's own read-back, fast path expected off
+        self.assertTrue(numerics['deterministic_algorithms'])
+        self.assertIn('cublaslt_workspace_bytes', numerics['blas'])
         self.assertIn('source_archive_sha256', signature['worker'])
         document, files, digest = fit.read_generation(out)
         self.assertEqual(document['signature'], signature); self.assertEqual(digest, report['generation_sha256'])
@@ -382,17 +392,88 @@ class EntranceTest(unittest.TestCase):
         self.assertEqual(control['signature']['validation_sha256'], signature['validation_sha256'])
         self.assertEqual(control['generation_sha256'], digest)
 
-    def test_a_record_claiming_the_fast_path_on_is_refused(self):
-        record = dict(ctl.control_numerics('cpu', 1), **ctl.CONTROL_EXPECTED, threads=1, requested_threads=1)
-        self.assertEqual(ctl.require_control_numerics(record, 'cpu', 1), record)
-        with self.assertRaisesRegex(ctl.ControlError, 'mha_fastpath'):
-            ctl.require_control_numerics(dict(record, mha_fastpath=True), 'cpu', 1)
-        with self.assertRaisesRegex(ctl.ControlError, 'thread'):
-            ctl.require_control_numerics(record, 'cpu', 2)
+    def test_the_control_readback_requires_the_fast_path_off(self):
+        from gpu_engine import v5_reply_worker as worker
+        torch = self.torch
+        worker.configure('cpu', 1, 0)
+        with self.assertRaisesRegex(ctl.ControlError, 'fast path must be off'):     # the process runs it on
+            ctl.control_numerics('cpu', 1)
+        torch.backends.mha.set_fastpath_enabled(False)
+        try:
+            record = ctl.control_numerics('cpu', 1)
+            self.assertIs(record['blas']['mha_fastpath'], False)
+            self.assertEqual(record, worker.effective_numerics('cpu', 1, mha_fastpath=False))   # one read-back implementation
+            with self.assertRaisesRegex(ctl.ControlError, 'thread'):
+                ctl.control_numerics('cpu', 2)
+        finally:
+            torch.backends.mha.set_fastpath_enabled(True)
+
+    def test_the_accelerator_lt_workspace_is_read_and_asserted_with_the_fast_path_expected_off(self):
+        import os
+        from gpu_engine import v5_reply_worker as worker
+        cuda_api = self.torch.backends.cuda
+        self.torch.backends.mha.set_fastpath_enabled(False)
+        try:
+            with mock.patch.dict(os.environ, {'CUBLAS_WORKSPACE_CONFIG': ':4096:8'}), \
+                    mock.patch.object(cuda_api, 'cublas_workspace_size', return_value=4096 * 1024 * 8):
+                states = []
+                for size in (1 << 20, 1 << 22):                                   # two distinct valid Lt sizes
+                    with mock.patch.object(cuda_api, 'cublaslt_workspace_size', return_value=size):
+                        states.append(worker.blas_state(True, mha_fastpath=False))
+                self.assertEqual([x['cublaslt_workspace_bytes'] for x in states], [1 << 20, 1 << 22])
+                self.assertNotEqual(states[0], states[1])
+                for bad in (None, 0):                                                # unreadable, or not positive
+                    patch = mock.patch.object(cuda_api, 'cublaslt_workspace_size', None) if bad is None else \
+                        mock.patch.object(cuda_api, 'cublaslt_workspace_size', return_value=bad)
+                    with self.subTest(bad=bad), patch, self.assertRaisesRegex(ValueError, 'cublaslt|cuBLASLt'):
+                        worker.blas_state(True, mha_fastpath=False)
+                with mock.patch.object(cuda_api, 'cublaslt_workspace_size', return_value=1 << 20), \
+                        self.assertRaisesRegex(ValueError, 'default attention fast path is required'):
+                    worker.blas_state(True)                                          # the v5 trainer's expectation
+        finally:
+            self.torch.backends.mha.set_fastpath_enabled(True)
+
+    def lt(self, value):
+        """The control path's read-back with an effective cuBLASLt size injected (a CPU worker reads none)."""
+        from gpu_engine import v5_reply_worker as worker
+        real = worker.blas_state
+        holder = dict(value=value)
+
+        def blas_state(cuda, *, mha_fastpath=True):
+            state = real(cuda, mha_fastpath=mha_fastpath)
+            return dict(state, cublaslt_workspace_bytes=holder['value'])
+        return holder, mock.patch.object(worker, 'blas_state', blas_state)
+
+    def test_two_distinct_lt_workspaces_give_different_signatures_and_never_resume_across(self):
+        _, patch = self.lt(1 << 20)
+        with patch:
+            a = ctl.train_control(**self.kwargs(self.out('a')))
+            ctl.train_control(**self.kwargs(self.out('b'), stop_after=2))
+        _, patch = self.lt(1 << 22)
+        with patch:
+            c = ctl.train_control(**self.kwargs(self.out('c')))
+            with self.assertRaisesRegex(ctl.ControlError, 'worker context: .*cublaslt_workspace_bytes'):
+                ctl.train_control(**self.kwargs(self.out('b'), resume=True))
+        self.assertEqual((a['signature']['worker']['numerics']['blas']['cublaslt_workspace_bytes'],
+                          c['signature']['worker']['numerics']['blas']['cublaslt_workspace_bytes']), (1 << 20, 1 << 22))
+        self.assertNotEqual(a['signature'], c['signature'])
+
+    def test_an_lt_workspace_drift_refuses_at_publication(self):
+        holder, patch = self.lt(1 << 20)
+        original = ctl.hr.predict; calls = [0]
+
+        def predict(*a, **k):
+            calls[0] += 1
+            if calls[0] == 4:                     # the step-0 validation, after the record was read, before the first publication
+                holder['value'] = 1 << 22
+            return original(*a, **k)
+        with patch, mock.patch.object(ctl.hr, 'predict', predict), \
+                self.assertRaisesRegex(ctl.ControlError, 'changed during the fit: .*blas'):
+            ctl.train_control(**self.kwargs(self.out()))
 
     def test_the_fast_path_left_on_refuses_at_entry(self):
         with mock.patch.object(ctl.hr, 'set_exact', lambda torch: None), \
-                self.assertRaisesRegex(ctl.ControlError, 'mha_fastpath'):
+                self.assertRaisesRegex(ctl.ControlError, 'fast path must be off'):
             ctl.train_control(**self.kwargs(self.out()))
         self.assertFalse(self.out().exists())
 
@@ -402,7 +483,7 @@ class EntranceTest(unittest.TestCase):
         def predict(*a, **k):
             self.torch.backends.mha.set_fastpath_enabled(True)        # the loop now runs with the fast path on
             return original(*a, **k)
-        with mock.patch.object(ctl.hr, 'predict', predict), self.assertRaisesRegex(ctl.ControlError, 'changed during the fit'):
+        with mock.patch.object(ctl.hr, 'predict', predict), self.assertRaisesRegex(ctl.ControlError, 'fast path must be off'):
             ctl.train_control(**self.kwargs(self.out()))
         self.assertTrue(self.torch.backends.mha.get_fastpath_enabled())
 
@@ -512,11 +593,22 @@ class EntranceTest(unittest.TestCase):
     def test_a_roster_game_in_training_refuses(self):
         train = next(g['game_id'] for g in self.env['games'] if g['role'] == 'train' and g['origin'] == 'human')
         ids = sorted(self.roster_ids + [train]); self.roster.write_bytes(contract.canonical(ids))
+        pin, pin_sha = self.pin_document(ids)
         doc = dict(self.pins_doc, roster=dict(file_sha256=hashlib.sha256(self.roster.read_bytes()).hexdigest(),
-                                               membership_sha256=ctl.roster_sha256(ids), games=len(ids), pin_document_sha256='e' * 64))
+                                               membership_sha256=ctl.roster_sha256(ids), games=len(ids), pin_document_sha256=pin_sha))
         pins, sha = self.pins(doc)
         with self.assertRaisesRegex(ctl.ControlError, 'training game'):
-            ctl.train_control(**self.kwargs(self.out(), pins=pins, pins_sha256=sha))
+            ctl.train_control(**self.kwargs(self.out(), pins=pins, pins_sha256=sha, roster_pin=pin))
+
+    def test_the_roster_pin_document_is_rehashed_and_must_name_the_roster(self):
+        with self.assertRaisesRegex(ValueError, 'snapshot digest differs'):        # other bytes than the pinned digest
+            other, _ = self.pin_document(self.roster_ids, note='x')
+            ctl.train_control(**self.kwargs(self.out(), roster_pin=other))
+        wrong, wrong_sha = self.pin_document(self.roster_ids[:1])                 # a genuine document of another roster
+        pins, sha = self.pins(dict(self.pins_doc, roster=dict(self.pins_doc['roster'], pin_document_sha256=wrong_sha)))
+        with self.assertRaisesRegex(ctl.ControlError, 'roster pin document differs'):
+            ctl.train_control(**self.kwargs(self.out(), pins=pins, pins_sha256=sha, roster_pin=wrong))
+        self.assertFalse(self.out().exists())
 
     def substituted(self, mutate):
         """materialize() returns the genuine census with arrays changed after their digests were taken."""
@@ -578,10 +670,34 @@ class EntranceTest(unittest.TestCase):
 
     def test_resume_under_a_changed_pin_record_refuses(self):
         ctl.train_control(**self.kwargs(self.out('b'), stop_after=2))
-        other = dict(self.pins_doc, roster=dict(self.pins_doc['roster'], pin_document_sha256='f' * 64))   # valid, different record
+        pin, pin_sha = self.pin_document(self.roster_ids, note='another valid pin document')
+        other = dict(self.pins_doc, roster=dict(self.pins_doc['roster'], pin_document_sha256=pin_sha))   # valid, different record
         pins, sha = self.pins(other)
         with self.assertRaisesRegex(ctl.ControlError, 'signature'):
-            ctl.train_control(**self.kwargs(self.out('b'), resume=True, pins=pins, pins_sha256=sha))
+            ctl.train_control(**self.kwargs(self.out('b'), resume=True, pins=pins, pins_sha256=sha, roster_pin=pin))
+
+    def test_export_recovery_after_an_interruption(self):
+        straight = ctl.train_control(**self.kwargs(self.out('a')))
+        keys = ('final_train_state_sha256', 'best_state_sha256', 'history', 'applied_lr', 'signature', 'predictions_sha256',
+                'generation_sha256', 'best', 'total_steps')
+        # interrupted before control.pt (after the complete generation), and between control.pt and the report
+        for name, target in (('b', '_export_files'), ('c', '_write')):
+            with self.subTest(name):
+                with mock.patch.object(ctl, target, side_effect=RuntimeError('interrupted')), self.assertRaises(RuntimeError):
+                    ctl.train_control(**self.kwargs(self.out(name)))
+                self.assertFalse((self.out(name)/'report.json').exists())
+                with self.assertRaisesRegex(ctl.ControlError, 'explicit resume'):
+                    ctl.train_control(**self.kwargs(self.out(name)))
+                recovered = ctl.train_control(**self.kwargs(self.out(name), resume=True))
+                self.assertTrue(recovered['export_recovered']); self.assertFalse(straight['export_recovered'])
+                for key in keys:
+                    self.assertEqual(recovered[key], straight[key], key)
+                ref = self.torch.load(self.out('a')/'control.pt', map_location='cpu', weights_only=False)
+                got = self.torch.load(self.out(name)/'control.pt', map_location='cpu', weights_only=False)
+                self.assertEqual(ref['generation_sha256'], got['generation_sha256'])
+                self.assertTrue(all(self.torch.equal(ref['state_dict'][k], got['state_dict'][k]) for k in ref['state_dict']))
+                with self.assertRaisesRegex(ctl.ControlError, 'already complete and exported'):
+                    ctl.train_control(**self.kwargs(self.out(name), resume=True))
 
     def test_the_loop_applies_the_registered_optimizer_and_schedule(self):
         from gpu_engine import v5_reply_train as fit
