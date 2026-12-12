@@ -25,8 +25,8 @@ class ExportServingTests(unittest.TestCase):
         cls.run_dir = cls.root/'run'
         cls.result = t.train(**train_kwargs(cls.env, cls.checkpoint, cls.checkpoint_sha256, cls.run_dir,
                                             diagnostic_overrides=dict(epochs=2, batch_size=4, validate_every=3)))
-        cls.calculator = dict(declaration=None, preparation=None, qualification_sha256=None)
-        cls.serving = s.declaration(precision='float32', calculator_executable_sha256=None)
+        cls.calculator = {key: None for key in s.CALCULATOR_KEYS}
+        cls.serving = s.declaration(precision='float32', calculator_executable_sha256=None, qualified_serving_sha256=None)
 
     @classmethod
     def tearDownClass(cls):
@@ -163,18 +163,34 @@ class ExportServingTests(unittest.TestCase):
                      opponent_type='unknown', purpose='diagnostic')
 
     def test_registered_serving_requires_calculator_qualification_and_executable(self):
-        from gpu_engine import v5_reply_serving as s
+        from gpu_engine import v5_reply_contract as c, v5_reply_serving as s
         with self.assertRaisesRegex(ValueError, 'calculator-on declaration'):
             s.check_calculator(self.calculator, self.serving, 'registered')
-        on = dict(declaration={'version': 'x'}, preparation=dict(mode='diagnostic'), qualification_sha256='a' * 64)
-        with self.assertRaisesRegex(ValueError, 'production'):
-            s.check_calculator(on, dict(self.serving, calculator_executable_sha256='b' * 64), 'registered')
-        on['preparation'] = dict(mode='production')
-        with self.assertRaises(ValueError):
-            s.check_calculator(on, self.serving, 'registered')
-        s.check_calculator(on, dict(self.serving, calculator_executable_sha256='b' * 64), 'registered')
+        preparation = dict(mode='production', qualification_sha256='a' * 64, precision='float32',
+                           jax=self.serving['jax'], jaxlib=self.serving['jaxlib'])
+        on = dict(declaration={'version': 'x'}, preparation=preparation, qualification_sha256='a' * 64,
+                  executable_sha256='b' * 64, executable_identity_sha256='c' * 64, qualified_serving_sha256='d' * 64,
+                  repack=dict(schema=c.REPACK_SCHEMA))
+        good = dict(self.serving, calculator_executable_sha256='b' * 64, qualified_serving_sha256='d' * 64)
+        s.check_calculator(on, good, 'registered')
+        s.check_calculator(on, good, 'diagnostic')
+        cases = {
+            'other executable': (on, dict(good, calculator_executable_sha256='e' * 64)),
+            'other qualified serving': (on, dict(good, qualified_serving_sha256='e' * 64)),
+            'calculator-off serving': (on, self.serving),
+            'other runtime': (on, dict(good, jax='0.0.0')),
+            'diagnostic target': (dict(on, preparation=dict(preparation, mode='diagnostic')), good),
+            'other qualification': (dict(on, preparation=dict(preparation, qualification_sha256='f' * 64)), good),
+            'no repack provenance': (dict(on, repack=None), good),
+            'malformed executable': (dict(on, executable_sha256='x'), good),
+        }
+        for name, (calculator, serving) in cases.items():
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                s.check_calculator(calculator, serving, 'registered')
         with self.assertRaisesRegex(ValueError, 'float32'):
-            s.declaration(precision='bfloat16', calculator_executable_sha256='b' * 64)
+            s.declaration(precision='bfloat16', calculator_executable_sha256='b' * 64, qualified_serving_sha256='d' * 64)
+        with self.assertRaisesRegex(ValueError, 'together'):
+            s.declaration(precision='float32', calculator_executable_sha256='b' * 64, qualified_serving_sha256=None)
 
 
 if __name__ == '__main__':
