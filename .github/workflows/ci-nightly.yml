@@ -155,6 +155,7 @@ jobs:
           tests.test_v5_model_types
           tests.test_v5_training
           tests.test_v5_training_diagnostics
+          tests.test_search_tables
 
   mark-tested:
     needs: [source, light, extended, depthn, search-serving, learner-and-adapters]
