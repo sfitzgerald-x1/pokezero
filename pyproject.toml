@@ -44,7 +44,8 @@ pokezero-capstone = "pokezero.capstone_cli:main"
 pokezero-scenarios = "pokezero.scenario_studio.cli:main"
 
 [tool.setuptools.package-data]
-"pokezero" = ["data/gen3_generator_weights.json", "data/gen3_team_model.json", "data/set_posterior_p1_contexts.json"]
+"pokezero" = ["data/gen3_generator_weights.json", "data/gen3_team_model.json", "data/set_posterior_p1_contexts.json",
+              "data/gen3_generator_weights-24c80eef.json", "data/gen3_team_model-24c80eef.json"]
 "pokezero.scenario_studio" = ["static/*"]
 
 [tool.setuptools.packages.find]

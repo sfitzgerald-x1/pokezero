@@ -38,8 +38,15 @@ binding it to a registered commit and its executed build instead of the single p
 - the joint team model.
 
 The weight table is refused if any generated set is missing from that variant list. `search_tables.PACK` records
-each pin's files and hashes, and `pack_payload` refuses a file whose self-hash, recorded hash or commit/build
-binding differs.
+each pin's files and hashes. `pack_payload` reads them through one strict loader and refuses, as `SearchTableError`, any of the following: a file that is too large or unreadable; not strict JSON (duplicate keys, non-finite numbers, oversized integers or nesting); the wrong shape; or a file whose self-hash, recorded hash or commit/build binding differs.
+
+`load_source` binds a checkout to a pin in three ways:
+
+- its table and generator files, byte for byte;
+- its git commit, when it is a git checkout;
+- the source hash of the enumerated universe, which also covers the built simulator, the data sources and the resolved dex.
+
+A checkout without a working simulator build cannot pass. A cached universe is reused only if its embedded source hash is the one requested.
 
 Rebuild for a pin from a clean, built checkout of its commit (`npm ci && node build`):
 
@@ -51,7 +58,7 @@ node scripts/search_tables_generate.cjs team-model "$ROOT" 24c80eefdadc02bbcac1d
   src/pokezero/data/gen3_team_model-24c80eef.json
 ```
 
-At the pinned commit, the same commands reproduce the existing pinned tables and team model exactly.
+At the pinned commit, the same commands reproduce the existing team model byte for byte, and the existing weight table's species, variant order and per-context weights exactly. The weight file itself is not byte-identical: it records this script's digest and not the original enumeration digest.
 
 ## Not covered by a pin
 

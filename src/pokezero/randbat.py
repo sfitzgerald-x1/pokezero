@@ -103,9 +103,18 @@ DEFAULT_GEN3_RULES = GEN3_RULES_F76228A1
 
 
 def _check_rules(rules: str) -> str:
-    if rules not in GEN3_RULES:
+    if type(rules) is not str or rules not in GEN3_RULES:
         raise ValueError(f"unknown Gen 3 generator rules version: {rules!r}")
     return rules
+
+
+def _after_f76228a1(rules: str) -> bool:
+    """Exhaustive dispatch for the rule sites that differ: a new version must be classified here, never default."""
+    if rules == GEN3_RULES_24C80EEF:
+        return True
+    if rules == GEN3_RULES_F76228A1:
+        return False
+    raise ValueError(f"unknown Gen 3 generator rules version: {rules!r}")
 # The exact set of types that have a moveEnforcementChecker in gen3 teams.ts. A species type NOT
 # in this set (GRASS and DRAGON are the two gen3 types with no checker) is never STAB-enforced
 # through the per-type checker loop.
@@ -377,13 +386,14 @@ class Gen3RandbatSource:
         cache_path = resolved_cache_dir / f"gen3randbat-{source_hash}.json"
         if use_cache and cache_path.exists():
             cached = cls.from_payload(json.loads(cache_path.read_text(encoding="utf-8")))
-            if cached.move_metadata and cached.species_metadata:
+            # The file name is not an identity: a cache whose embedded hash is not this source's is rebuilt.
+            if cached.move_metadata and cached.species_metadata and cached.metadata.source_hash == source_hash:
                 return cached
 
         data = json.loads(sets_path.read_text(encoding="utf-8"))
         if not isinstance(data, Mapping):
             raise ValueError(f"Gen 3 random battle sets at {sets_path} must be a JSON object.")
-        source = cls.from_data(
+        source = cls._from_data(
             data,
             metadata=metadata,
             move_metadata=move_metadata,
@@ -406,6 +416,22 @@ class Gen3RandbatSource:
         rules: str = DEFAULT_GEN3_RULES,
     ) -> "Gen3RandbatSource":
         _check_rules(rules)
+        if metadata is not None and rules != DEFAULT_GEN3_RULES:
+            # Caller metadata carries a source hash computed elsewhere; it cannot be trusted to include these rules.
+            raise ValueError("non-default generator rules derive their own source identity; metadata must be None")
+        return cls._from_data(data, metadata=metadata, move_metadata=move_metadata, species_metadata=species_metadata,
+                              rules=rules)
+
+    @classmethod
+    def _from_data(
+        cls,
+        data: Mapping[str, Any],
+        *,
+        metadata: RandbatSourceMetadata | None,
+        move_metadata: Mapping[str, Mapping[str, Any]] | None,
+        species_metadata: Mapping[str, Mapping[str, Any]] | None,
+        rules: str,
+    ) -> "Gen3RandbatSource":
         source_metadata = metadata or RandbatSourceMetadata(
             format_id="gen3randombattle",
             generation=3,
@@ -688,7 +714,7 @@ def _enumerate_move_sets(
     rules: str = DEFAULT_GEN3_RULES,
 ) -> tuple[tuple[str, ...], ...]:
     unique_pool = tuple(_stable_unique(movepool))
-    if rules == GEN3_RULES_24C80EEF and _normalize_species(species) == "unown":
+    if _after_f76228a1(rules) and _normalize_species(species) == "unown":
         # 24c80eef randomMoveset: Unown adds its whole movepool; cullMovePool keeps one Hidden Power.
         return _hidden_power_alternatives(unique_pool)
     if len(unique_pool) <= 4:
@@ -861,7 +887,7 @@ def _required_stab_types(
                 required.add(type_name)
         elif type_name == "Poison":
             # 24c80eef's Poison checker no longer waives itself when a Bug move is present.
-            if not bug_forced or rules == GEN3_RULES_24C80EEF:
+            if not bug_forced or _after_f76228a1(rules):
                 required.add(type_name)
         else:
             required.add(type_name)
@@ -906,7 +932,7 @@ def _possible_items(
     species_metadata: Mapping[str, Mapping[str, Any]],
     rules: str = DEFAULT_GEN3_RULES,
 ) -> tuple[str, ...]:
-    if rules == GEN3_RULES_24C80EEF:
+    if _after_f76228a1(rules):
         return _possible_items_24c80eef(species=species, role=role, moves=moves, ability=ability, counters=counters,
                                         species_metadata=species_metadata)
     species_id = _normalize_species(species)

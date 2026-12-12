@@ -4,6 +4,8 @@ The default rules must reproduce the pinned port exactly; the 24c80eef rules dif
 commit's teams.ts differs (getItem order and the Bulk Up + Substitute Salac rule, Unown's whole
 movepool, the Poison checker's Bug waiver)."""
 import hashlib
+import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -84,6 +86,14 @@ class RulesTests(unittest.TestCase):
         self.assertEqual(_required_stab_types(rules=OLD, **kw), {'Bug'})
         self.assertEqual(_required_stab_types(rules=NEW, **kw), {'Bug', 'Poison'})
 
+    def test_other_rules_cannot_inherit_a_foreign_source_identity(self):
+        data = {'marowak': {'level': 83, 'sets': [{'role': 'Wallbreaker', 'movepool': ['earthquake'], 'abilities': ['Rock Head']}]}}
+        old = Gen3RandbatSource.from_data(data, move_metadata=MOVES, species_metadata=SPECIES)
+        with self.assertRaisesRegex(ValueError, 'metadata must be None'):
+            Gen3RandbatSource.from_data(data, metadata=old.metadata, move_metadata=MOVES, species_metadata=SPECIES, rules=NEW)
+        with self.assertRaisesRegex(ValueError, 'unknown Gen 3 generator rules'):
+            randbat._after_f76228a1('third')
+
     def test_other_rules_leave_the_default_identity_and_get_their_own(self):
         data = {'marowak': {'level': 83, 'sets': [{'role': 'Wallbreaker', 'movepool': ['earthquake'],
                                                   'abilities': ['Rock Head']}]}}
@@ -128,7 +138,7 @@ class PinTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'another generator build'):
                 search_tables.pack_payload('sets-24c80eef', 'team_model')
 
-    def test_verify_root_checks_every_file_byte_for_byte(self):
+    def test_verify_root_checks_files_and_commit_but_not_a_whole_checkout(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             contents = {search_tables.SETS: b'{"a": 1}', search_tables.GENERATOR: b'ts', search_tables.BUILT_GENERATOR: b'js'}
@@ -137,15 +147,120 @@ class PinTests(unittest.TestCase):
                 (root / relative).write_bytes(data)
             sha = {k: hashlib.sha256(v).hexdigest() for k, v in contents.items()}
             pin = search_tables.SearchTablePin('test', 'c' * 40, NEW, sha[search_tables.SETS], sha[search_tables.GENERATOR],
-                                               sha[search_tables.BUILT_GENERATOR], 'e' * 64)
+                                               sha[search_tables.BUILT_GENERATOR], 'e' * 64, 'f' * 16)
             with mock.patch.object(search_tables, 'SEARCH_TABLE_PINS', {'test': pin}):
+                # Three matching files alone pass the file check, but a bare directory is never a loadable checkout.
                 self.assertIs(search_tables.verify_root('test', root), pin)
+                with self.assertRaises(search_tables.SearchTableError):
+                    search_tables.load_source('test', root, cache_dir=root / 'cache')
+                (root / '.git').mkdir()
+                with mock.patch.object(search_tables.subprocess, 'run',
+                                       return_value=mock.Mock(returncode=0, stdout='d' * 40 + '\n')):
+                    with self.assertRaisesRegex(ValueError, 'is not commit'):
+                        search_tables.verify_root('test', root)
+                (root / '.git').rmdir()
                 (root / search_tables.GENERATOR).write_bytes(b'ts2')
                 with self.assertRaisesRegex(ValueError, 'teams.ts differs'):
                     search_tables.verify_root('test', root)
                 (root / search_tables.GENERATOR).unlink()
                 with self.assertRaisesRegex(ValueError, 'missing'):
                     search_tables.verify_root('test', root)
+            for bad in (root / 'absent', None, 3):
+                with self.assertRaises(search_tables.SearchTableError):
+                    search_tables.verify_root('pinned', bad)
+
+    def test_names_and_kinds_refuse_without_native_exceptions(self):
+        for name in ('latest', None, ['pinned'], {'a': 1}, 3):
+            with self.assertRaises(search_tables.SearchTableError):
+                search_tables.search_table_pin(name)
+        for kind in ('weights', None, ['team_model'], {}):
+            with self.assertRaises(search_tables.SearchTableError):
+                search_tables.pack_payload('pinned', kind)
+
+
+MALFORMED = {
+    'empty object': b'{}', 'null': b'null', 'list': b'[]', 'truncated': b'{"schema": "gen3-joint',
+    'not utf-8': b'\xff\xfe{}', 'nan': b'{"sha256": NaN}', 'infinity': b'{"sha256": "x", "slots": Infinity}',
+    'huge integer': b'{"sha256": "x", "slots": 1' + b'0' * 500 + b'}', 'huge float': b'{"slots": 1e400}',
+    'deep nesting': b'[' * 100000 + b']' * 100000, 'shallow but too deep': b'{"a":' * 10 + b'1' + b'}' * 10,
+    'duplicate key': b'{"sha256": "a", "sha256": "b"}', 'duplicate after nan': b'{"slots": NaN, "slots": 6}',
+    'unsigned': b'{"schema": "gen3-joint-team-model-v1"}', 'too large': b' ' * (5 * 1024 * 1024) + b'{}',
+}
+
+
+class MalformedPackTests(unittest.TestCase):
+    def test_every_malformed_table_is_refused_by_the_module(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for label, data in MALFORMED.items():
+                with self.subTest(label):
+                    path = Path(directory) / 'table.json'
+                    path.write_bytes(data)
+                    with mock.patch.object(search_tables, 'DATA', Path(directory)), \
+                            mock.patch.object(search_tables, 'PACK', {'pinned': {'team_model': ('table.json', 'x')}}):
+                        with self.assertRaises(search_tables.SearchTableError):
+                            search_tables.pack_payload('pinned', 'team_model')
+            with mock.patch.object(search_tables, 'DATA', Path(directory) / 'missing'):
+                with self.assertRaisesRegex(search_tables.SearchTableError, 'unreadable'):
+                    search_tables.pack_payload('pinned', 'team_model')
+
+    def test_a_validly_signed_table_of_the_wrong_shape_is_refused(self):
+        import json as _json
+        with tempfile.TemporaryDirectory() as directory:
+            for payload in ({'schema': 'gen3-joint-team-model-v1', 'showdown_commit': SHOWDOWN_PIN, 'executed_sha256': EXECUTED_PIN,
+                             'slots': 6, 'types': [], 'bases': []},
+                            {'schema': 'gen3-joint-team-model-v1', 'showdown_commit': SHOWDOWN_PIN, 'executed_sha256': EXECUTED_PIN,
+                             'slots': 6, 'types': ['Fire'], 'bases': [{'name': 'x', 'incompatible': 'y'}]}):
+                digest = hashlib.sha256(_json.dumps(payload, separators=(',', ':')).encode()).hexdigest()
+                (Path(directory) / 'table.json').write_text(_json.dumps({**payload, 'sha256': digest}))
+                with mock.patch.object(search_tables, 'DATA', Path(directory)), \
+                        mock.patch.object(search_tables, 'PACK', {'pinned': {'team_model': ('table.json', digest)}}):
+                    with self.assertRaises(search_tables.SearchTableError):
+                        search_tables.pack_payload('pinned', 'team_model')
+
+
+ROOT = os.environ.get('POKEZERO_SHOWDOWN_ROOT')
+
+
+@unittest.skipUnless(ROOT, 'needs a built Showdown checkout at the default pin (POKEZERO_SHOWDOWN_ROOT)')
+class PinnedCheckoutTests(unittest.TestCase):
+    """The real pinned checkout: the published identity with the cache bypassed, reused, and shared across rules."""
+
+    def test_published_default_identity_with_and_without_cache(self):
+        published = json.loads((search_tables.DATA / 'gen3_generator_weights.json').read_text())
+        with tempfile.TemporaryDirectory() as directory:
+            fresh = Gen3RandbatSource.from_showdown_root(ROOT, use_cache=False)
+            self.assertEqual(fresh.metadata.source_hash, published['source_hash'])
+            self.assertEqual(manifest_sha256(fresh), published['variant_manifest_sha256'])
+            built = Gen3RandbatSource.from_showdown_root(ROOT, cache_dir=directory)
+            cached = Gen3RandbatSource.from_showdown_root(ROOT, cache_dir=directory)
+            self.assertEqual(len(list(Path(directory).glob('gen3randbat-*.json'))), 1)
+            self.assertEqual(built.to_payload(), fresh.to_payload())
+            self.assertEqual(cached.to_payload(), fresh.to_payload())
+            source = search_tables.load_source('pinned', ROOT, cache_dir=directory)
+            self.assertEqual(source.to_payload(), fresh.to_payload())
+
+    def test_both_rules_versions_share_one_cache_directory_without_crossing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            default = Gen3RandbatSource.from_showdown_root(ROOT, cache_dir=directory)
+            other = Gen3RandbatSource.from_showdown_root(ROOT, cache_dir=directory, rules=NEW)
+            files = sorted(Path(directory).glob('gen3randbat-*.json'))
+            self.assertEqual(len(files), 2)
+            self.assertNotEqual(default.metadata.source_hash, other.metadata.source_hash)
+            again = Gen3RandbatSource.from_showdown_root(ROOT, cache_dir=directory)
+            self.assertEqual(again.to_payload(), default.to_payload())
+            # A cache file copied to another identity's name is rebuilt, not trusted by its name.
+            target = Path(directory) / f'gen3randbat-{other.metadata.source_hash}.json'
+            target.write_bytes((Path(directory) / f'gen3randbat-{default.metadata.source_hash}.json').read_bytes())
+            rebuilt = Gen3RandbatSource.from_showdown_root(ROOT, cache_dir=directory, rules=NEW)
+            self.assertEqual(rebuilt.to_payload(), other.to_payload())
+            with self.assertRaisesRegex(search_tables.SearchTableError, 'differs from the pinned file'):
+                search_tables.load_source('sets-24c80eef', ROOT, cache_dir=directory)
+
+
+def manifest_sha256(source):
+    from pokezero.generator_weights import source_manifest
+    text = json.dumps(source_manifest(source), ensure_ascii=False, separators=(',', ':'))
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 if __name__ == '__main__':
