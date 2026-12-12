@@ -390,12 +390,15 @@ class ExtensionRowTests(unittest.TestCase):
 
     def test_extension_rows_sit_after_the_spare_block(self):
         """Row of extension token i = 1 + len(tokens) + 16 + i (counted here, not asked of the code), the vocabulary
-        encodes it there, and the 16 spare rows carry no text and padding values."""
+        resolves it there (read through the inspection module: an extended vocabulary refuses encode), and the 16 spare
+        rows carry no text and padding values."""
+        from pokezero import vocab_extension_inspection as inspection
         start = self.start
         self.assertEqual(self.ext.oov_buckets, 16)
+        resolved = inspection.rows(self.ext, self.ext.extension)
         for i, token in enumerate(self.ext.extension):
             self.assertEqual(self.text[start + i], token)
-            self.assertEqual(self.ext.encode(token), start + i)
+            self.assertEqual(resolved[i], start + i)
         self.assertEqual(len(self.text), start + len(self.ext.extension))
         X = self.extended
         spare = range(1 + len(self.ext.tokens), start)
