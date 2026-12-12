@@ -140,8 +140,8 @@ class TargetTests(unittest.TestCase):
     def test_runtime_and_target_checksum_checked_before_deserialization(self):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)
-            (root/'topology.bin').write_bytes(b'trusted target')
-            manifest = dict(schema=target.SCHEMA, runtime={}, topology_sha256='wrong')
+            (root/'topology.bin').write_bytes(topology())
+            manifest = dict(schema=target.SCHEMA, runtime={}, topology_sha256='wrong', target_identity_sha256=target.target_identity(topology()))
             (root/'target.json').write_text(json.dumps(manifest))
             with self.assertRaisesRegex(ERROR, 'runtime differs'):
                 target.load(root)
