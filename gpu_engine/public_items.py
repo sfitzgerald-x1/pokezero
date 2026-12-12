@@ -53,7 +53,8 @@ def compile_items(source, vocabulary, *, item_names=()):
     category = [_static_category(vocabulary, 'belief:possible_item:'+name) if name else 0 for name in names]
     payload = dict(schema=SCHEMA,names=names,predicate=predicate,category=category,
         source_binding=np.asarray(source.device.binding).tolist(),tokens=vocabulary.tokens,
-        aliases=dict(vocabulary.aliases),oov_buckets=vocabulary.oov_buckets)
+        aliases=dict(vocabulary.aliases),oov_buckets=vocabulary.oov_buckets,
+        **({'vocabulary_extension':vocabulary.extension} if vocabulary.extension else {}))
     digest = hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(',',':')).encode()).digest()
     binding = jnp.asarray(np.frombuffer(digest,dtype='>u4').astype(np.uint32))
     return ItemCatalog(names,MappingProxyType({name:i for i,name in enumerate(names) if i}),

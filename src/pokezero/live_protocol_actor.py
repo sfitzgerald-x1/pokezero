@@ -217,6 +217,11 @@ class ActorContract:
 
 
 def _vocab_sha(vocab):
+    # Tokens only, as always; a non-empty extension joins the hashed value so an extended vocabulary never shares
+    # the identity of its base.
+    extension = tuple(getattr(vocab, 'extension', ()))
+    if extension:
+        return _sha(_canonical({'tokens': tuple(vocab.tokens), 'extension': extension}))
     return _sha(_canonical(tuple(vocab.tokens)))
 
 

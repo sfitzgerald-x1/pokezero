@@ -17,7 +17,7 @@ import numpy as np
 
 from pokezero import showdown as reference
 from pokezero.dex import ShowdownDex, SpeciesInfo
-from pokezero.category_vocab import CategoryVocabulary
+from pokezero.category_vocab import CategoryVocabulary, copy_category_vocabulary
 from .private_team import vocabulary_binding
 from .public_moves import _static_category
 from .public_mon_state import _int32
@@ -53,8 +53,7 @@ def compile_types(species_catalog,dex,vocabulary):
     vb=vocabulary_binding(vocabulary)
     if not np.array_equal(np.asarray(vb),np.asarray(species_catalog.device.vocabulary_binding)):
         raise ValueError('live types and public species require the same frozen vocabulary')
-    vocabulary=CategoryVocabulary(tuple(vocabulary.tokens),vocabulary.oov_buckets,
-        MappingProxyType(dict(vocabulary.aliases)))
+    vocabulary=copy_category_vocabulary(vocabulary,MappingProxyType(dict(vocabulary.aliases)))
     object.__setattr__(vocabulary,'_index',MappingProxyType(dict(vocabulary._index)))
     # Freeze the pure type facts used by the lexical fallback as well as by
     # device lookups; mutating the caller's dex cannot change a bound producer.
@@ -78,11 +77,11 @@ def compile_types(species_catalog,dex,vocabulary):
         categories.append([_static_category(vocabulary,'type:'+t) if t else 0 for t in pair] if pair else [0,0])
     allowed=np.zeros(vocabulary.size,bool)
     for label in labels:allowed[_static_category(vocabulary,'type:'+label)]=True
-    for label in vocabulary.tokens:
+    for label in (*vocabulary.tokens,*vocabulary.extension):
         if label.strip().lower().startswith('type:'):allowed[_static_category(vocabulary,label)]=True
     # Source accepts arbitrary public type strings; retain its exact frozen OOV
     # hash semantics rather than silently coercing an unfamiliar label to zero.
-    allowed[1+len(vocabulary.tokens):]=True
+    allowed[1+len(vocabulary.tokens):vocabulary.base_size]=True
     payload=dict(schema=SCHEMA,forms=categories,resolved=resolved,allowed=allowed.tolist(),
         raw_forme_types={key:list(info.types) for key,info in dex.species.items()},
         species=np.asarray(species_catalog.device.binding).tolist(),vocabulary=np.asarray(vb).tolist())

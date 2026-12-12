@@ -61,7 +61,8 @@ def compile_abilities(source, vocabulary, *, ability_names=()):
     payload = dict(schema=SCHEMA, names=names, predicate=predicate, category=category,
         source_binding=np.asarray(source.device.binding).tolist(),
         vocabulary_tokens=vocabulary.tokens, vocabulary_aliases=dict(vocabulary.aliases),
-        oov_buckets=vocabulary.oov_buckets)
+        oov_buckets=vocabulary.oov_buckets,
+        **({"vocabulary_extension": vocabulary.extension} if vocabulary.extension else {}))
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).digest()
     binding = jnp.asarray(np.frombuffer(digest, dtype=">u4").astype(np.uint32))
     return AbilityCatalog(names, MappingProxyType(ids), AbilityTables(jnp.asarray(predicate, jnp.int32),
