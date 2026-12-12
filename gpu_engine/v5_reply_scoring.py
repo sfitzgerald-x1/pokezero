@@ -1,43 +1,86 @@
-"""Registered scoring entrance for reply-model comparisons.
+"""Registered scoring entrance for reply-model comparisons: one immutable scoring session.
 
-The array helpers in ``v5_reply_metrics`` trust their caller. This module is the
-boundary that does not. It:
+The array helpers in ``v5_reply_metrics`` trust their caller. This module does
+not. Its only checked entrance, :func:`open_session`, builds a
+:class:`ScoringSession` that privately owns detached copies of everything a
+comparison depends on, under one identity digest:
 
-- reads the rows, labels, roles and game declarations itself, through the
-  dataset store's own loader and verifier;
-- derives the independent resampling unit itself: the canonical replay for human
-  rows, and the battle seed (the deal, both seats and every collector replay
-  together) for Foul Play rows;
-- binds each model's predictions to stable row identities in a pinned artifact,
-  refusing foreign, duplicate or undeclared-missing rows;
-- applies the same Struggle-state annotation to every model, reports those rows
-  on their own line, and removes them from the primary population;
-- freezes one supported-cell plan on the common primary rows, before any
-  prediction is read, and computes every arm's metrics on those same masks;
-- fits a temperature only from a verified validation roster.
+- the dataset, store and role, with the ordered row identities;
+- the target and legal-mask columns and the other scored scalars;
+- the resampling unit of every row, derived here: the canonical replay for
+  humans, and the deal (battle seed, both seats and every collector replay
+  together) for Foul Play;
+- the Struggle-state annotation, and optionally the legacy-cache membership;
+- every participant's manifest (name, model digest, served mode, producer
+  kind) with its declared coverage: skips are declared row by row with a cause;
+- the frozen cell plan with its per-cell memberships.
+
+Every consumer (prediction binding, temperature fitting, scoring, the
+registered report) rechecks that identity and sees only copies.
+
+Chronology. Participants declare coverage before any prediction exists; the
+session freezes the plan from coverage alone. Predictions are produced against
+the session identity, which already commits to the plan, and are refused if
+they name another session. The plan therefore cannot depend on prediction values.
+
+Scope and rules (pre-registration, 09:10 UTC):
+- Validation only. Any declaration with protected hold-out membership is
+  refused before the store's snapshot is acquired. The hold-out loader is
+  deferred.
+- Primary rows are the full labels every participant covers, outside the
+  Struggle-state union, the same for every participant. Every table carries
+  each participant's declared skips by cause.
+- Temperatures are fitted on those primary validation rows identically for
+  every participant, and are bound to the session they were fitted on.
+- Registered predictions come only from the checked producer, which pairs each
+  batch's row identities with the served export's outputs for that same batch.
+  The array serializer is for synthetic sessions only.
+- The registered Holm families, 2,000 replicates and seed 0 live in the outer
+  report assembler; per-session paired values are diagnostic.
 
 It never changes a stored row, the fitting population or the trainer's objective.
 """
 from __future__ import annotations
 
+import collections
 import functools
 import hashlib
 import io
-import json
+import re
 
 import numpy as np
 
 from . import v5_reply_contract as c, v5_reply_metrics as m, v5_reply_struggle as s
 
-PREDICTION_SCHEMA = 'pokezero.reply.predictions.v1'
-SCORING_SCHEMA = 'pokezero.reply.scoring.v1'
-PLAN_SCHEMA = 'pokezero.reply.cell-plan.v1'
-SCORING_ROLES = ('validation', 'holdout')
-MODES = ('unknown', 'own_type', 'foulplay')
+SESSION_SCHEMA = 'pokezero.reply.scoring-session.v1'
+COVERAGE_SCHEMA = 'pokezero.reply.coverage.v1'
+PREDICTION_SCHEMA = 'pokezero.reply.predictions.v2'
+REPORT_SCHEMA = 'pokezero.reply.registered-report.v1'
+ROLE = 'validation'
+PURPOSES = ('registered', 'synthetic')
+ORIGINS = ('human', 'fp')
+KINDS = ('v5-export', 'legacy-checked', 'synthetic')
+PRODUCERS = ('served-export', 'synthetic-callable', 'array-serializer')
+TYPES = ('unknown', 'unrated', 'below_1200', '1200_1499', '1500_plus', 'foulplay')   # v5_reply_model.TYPES
+NAME = re.compile('[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}')
+CAUSE = re.compile('[a-z][a-z0-9_]{0,63}')
 MAX_ROWS = 4_000_000
+MAX_BYTES = 512 * 1024 * 1024
 CHUNK = 4096
 DEGRADATION_NATS = .005
 SWITCH_FLAG_PP = 2.
+REGISTERED_REPLICATES = 2000
+REGISTERED_SEED = 0
+HOLM_ALPHA = .10
+HUMAN_ARMS = ('FP-v5', 'H-v5', 'U-v5', 'U6-v5')
+HUMAN_CONTROL = 'matched-control'
+DEPLOYED_INCUMBENT = 'deployed-incumbent'
+FP_REFERENCE = 'incumbent-fp'
+RESAMPLING_UNITS = dict(
+    human='canonical replay (both seats together)',
+    fp='deal: battle seed with both seats and every collector replay together')
+SCALARS = ('row_id', 'label', 'legal_action_mask', 'censor', 'forced', 'locked', 'rating', 'turn', 'opponent_type',
+           'game', 'imputation', 'seat', 'decision', 'kind')
 _TOKEN = object()
 
 
@@ -60,411 +103,691 @@ def entrance(fn):
         except (c.DatasetError, s.AnnotationError, m.MetricError) as error:
             raise ScoringError(f'{fn.__name__}: {error}') from error
         except (ValueError, TypeError, KeyError, IndexError, AttributeError, OverflowError) as error:
-            raise ScoringError(f'invalid scoring input: {fn.__name__}') from error
+            raise ScoringError(f'invalid scoring input: {fn.__name__}: {type(error).__name__}') from error
     return checked
 
 
-def _digest_rows(row_id):
-    return hashlib.sha256(np.ascontiguousarray(row_id, np.uint8).tobytes()).hexdigest()
+def _sha_arrays(*arrays):
+    h = hashlib.sha256()
+    for a in arrays:
+        a = np.ascontiguousarray(a)
+        h.update(c.canonical([a.dtype.str, list(a.shape)])); h.update(a.tobytes())
+    return h.hexdigest()
 
 
-# ---- verified roster -----------------------------------------------------------------------------------------------
-
-class Roster:
-    """Verified scalar view of one scoring role; construct only through :func:`open_roster`."""
-    __slots__ = ('role', 'dataset_sha256', 'store_sha256', 'rows_sha256', 'columns', 'origin', 'cluster', 'game_ids',
-                 '_token')
-
-    def __len__(self):
-        return len(self.columns['label'])
+def _frozen(a):
+    a = np.array(a, copy=True)
+    a.setflags(write=False)
+    return a
 
 
-def _deal_keys(declared):
-    """Battle seed of every archive game, verified against the frozen seed clusters.
+# ---- resampling units --------------------------------------------------------------------------------------------
 
-    A declared seed cluster is accepted as the registered unit only if all of its
-    seed pairs share one battle seed; the store already refuses a battle seed in
-    two clusters. Anything else is refused rather than resampled differently.
+def _deal_keys(declared, *, cluster_fallback=False):
+    """Resampling unit of every declared game.
+
+    Human games resample by canonical replay. Archive games resample by deal:
+    the battle seed, which B already forbids in two declared clusters. A
+    declared cluster spanning several battle seeds is refused while
+    ``cluster_fallback`` is off (the active guard; the frozen full declaration
+    has none). With it on, such a cluster resamples as one coarser unit.
     """
-    battle_of_cluster = {}
+    unit_of_cluster = {}
     for cluster in declared['clusters']:
-        battles = {int(pair[0]) for pair in cluster['seeds']}
-        require(len(battles) == 1, 'declared seed cluster spans several battle seeds; registered deal unit differs')
-        battle_of_cluster[cluster['id']] = battles.pop()
+        battles = sorted({int(pair[0]) for pair in cluster['seeds']})
+        if len(battles) == 1:
+            unit_of_cluster[cluster['id']] = 'deal:%d' % battles[0]
+        else:
+            require(cluster_fallback, 'declared seed cluster spans several battle seeds; registered deal unit differs')
+            unit_of_cluster[cluster['id']] = 'cluster:' + cluster['id']
     keys = {}
     for game in declared['games']:
         if game['origin'] == 'fp':
-            battle = battle_of_cluster.get(game['split_group'])
-            require(battle is not None and int(game['seed'][0]) == battle, 'archive game seed differs from its deal')
-            keys[game['ordinal']] = 'deal:%d' % battle
+            unit = unit_of_cluster.get(game['split_group'])
+            require(unit is not None, 'archive game outside the declared clusters')
+            if unit.startswith('deal:'):
+                require(int(game['seed'][0]) == int(unit[5:]), 'archive game seed differs from its deal')
+            keys[game['ordinal']] = unit
         else:
             require(game['split_group'] == game['game_id'], 'human pairing unit must be the canonical replay')
             keys[game['ordinal']] = 'replay:' + game['game_id']
     return keys
 
 
-SCALARS = ('row_id', 'label', 'legal_action_mask', 'censor', 'forced', 'locked', 'rating', 'turn', 'opponent_type',
-           'game', 'imputation', 'seat', 'decision')
+# ---- coverage declarations --------------------------------------------------------------------------------------
+
+def coverage_declaration(*, name, model_sha256, mode, kind, skips=()):
+    """A participant's manifest and declared skips, made before any prediction exists."""
+    require(type(name) is str and NAME.fullmatch(name) is not None, 'participant name required')
+    c.digest(model_sha256)
+    require(mode in TYPES and kind in KINDS, 'served mode and participant kind required')
+    rows = []
+    for item in skips:
+        require(type(item) in (list, tuple) and len(item) == 2, 'skip is a row identity and a cause')
+        rid, cause = item
+        require(type(rid) is str and re.fullmatch('[0-9a-f]{64}', rid) is not None, 'skip row identity required')
+        require(type(cause) is str and CAUSE.fullmatch(cause) is not None, 'skip cause must be a lowercase identifier')
+        rows.append([rid, cause])
+    rows.sort()
+    require(len({r[0] for r in rows}) == len(rows), 'duplicate skip')
+    return c.canonical(dict(schema=COVERAGE_SCHEMA, name=name, model_sha256=model_sha256, mode=mode, kind=kind,
+                            skips=rows))
 
 
-@entrance
-def open_roster(directory, *, store_sha256, dataset_sha256, expected_binding, role, expected_target=None,
-                qualification=None):
-    """Read one scoring role's rows through the store's verified loader (never caller arrays)."""
-    from . import v5_reply_store as store
-    require(role in SCORING_ROLES, 'scoring reads validation or hold-out rows only')
+def _read_coverage(raw, sha256):
+    require(type(raw) is bytes and len(raw) <= MAX_BYTES and hashlib.sha256(raw).hexdigest() == c.digest(sha256),
+            'coverage declaration digest differs from its pin')
+    doc = c.document(raw, max_bytes=MAX_BYTES)
+    c.keys(doc, ('schema', 'name', 'model_sha256', 'mode', 'kind', 'skips'))
+    require(doc['schema'] == COVERAGE_SCHEMA, 'coverage schema differs')
+    require(coverage_declaration(name=doc['name'], model_sha256=doc['model_sha256'], mode=doc['mode'],
+                                 kind=doc['kind'], skips=doc['skips']) == raw, 'non-canonical coverage declaration')
+    return doc
+
+
+# ---- the session ------------------------------------------------------------------------------------------------
+
+class ScoringSession:
+    """Immutable verified scoring state; only :func:`open_session` constructs it."""
+    __slots__ = ('_state', '_identity', '_token')
+
+    def __setattr__(self, *_):
+        raise AttributeError('scoring sessions are immutable')
+
+    @property
+    def identity(self): return self._identity
+    @property
+    def purpose(self): return self._state['purpose']
+    @property
+    def origin(self): return self._state['origin']
+    @property
+    def role(self): return ROLE
+    @property
+    def empty(self): return not len(self._state['primary'])
+
+    def participants(self):
+        return [dict(_manifest(p), skips=dict(p['skip_counts'])) for p in self._state['participants']]
+
+    def rows(self):
+        """Copies of the scored scalars, the resampling units and the masks."""
+        st = self._state
+        out = {k: np.array(v) for k, v in st['columns'].items()}
+        out.update(unit=np.array(st['unit']), origin=np.array(st['origin_rows']), union=np.array(st['union']),
+                   primary=np.array(st['primary']))
+        return out
+
+    def plan(self):
+        return [dict(c.document(c.canonical({k: v for k, v in cell.items() if k != 'index'})),
+                     index=np.array(cell['index'])) for cell in self._state['cells']]
+
+    def census(self):
+        return c.document(c.canonical(self._state['census']))
+
+
+def _session_identity(st):
+    cols = st['columns']
+    doc = dict(schema=SESSION_SCHEMA, purpose=st['purpose'], origin=st['origin'], role=ROLE,
+               dataset_sha256=st['dataset_sha256'], store_sha256=st['store_sha256'],
+               binding_sha256=c.sha(st['binding']),
+               columns={k: _sha_arrays(cols[k]) for k in sorted(cols)},
+               unit=hashlib.sha256('\n'.join(st['unit'].tolist()).encode()).hexdigest(),
+               origin_rows=hashlib.sha256('\n'.join(st['origin_rows'].tolist()).encode()).hexdigest(),
+               annotation_sha256=st['annotation'].sha256, union=_sha_arrays(st['union']),
+               legacy_sha256=st['legacy']['sha256'] if st['legacy'] else None,
+               participants=[dict({k: v for k, v in p.items() if k not in ('skip_rows', 'skip_causes')},
+                                  skip_rows=_sha_arrays(p['skip_rows']),
+                                  skip_causes=sorted([int(i), cc] for i, cc in p['skip_causes'].items()))
+                             for p in st['participants']],
+               primary=_sha_arrays(st['primary']),
+               cells=[dict({k: v for k, v in cell.items() if k != 'index'}, index=_sha_arrays(cell['index']))
+                      for cell in st['cells']],
+               census=st['census'])
+    return hashlib.sha256(c.canonical(doc)).hexdigest()
+
+
+def _check(session):
+    require(isinstance(session, ScoringSession) and getattr(session, '_token', None) is _TOKEN,
+            'a scoring session opened through the checked entrance is required')
+    require(_session_identity(session._state) == session._identity, 'scoring session state differs from its identity')
+    return session._state
+
+
+def _read_scalars(directory, *, store_sha256, dataset_sha256, expected_binding, expected_target, qualification):
+    """Refuse protected hold-out membership before B's snapshot, then read the validation scalars."""
+    from . import v5_reply_data as data, v5_reply_store as store
+    from pathlib import Path
+    directory = Path(directory)
+    record = c.document(c.pinned_bytes(directory/'store.json', limit=4096, expected=store_sha256))
+    require(record.get('dataset_sha256') == dataset_sha256, 'store dataset binding differs')
+    dataset = data.load_dataset(directory/'dataset.json', expected_sha256=dataset_sha256,
+                                expected_binding=expected_binding)
+    s.refuse_protected(dataset)        # before any snapshot acquisition
     source = store.load_store(directory, store_sha256=store_sha256, dataset_sha256=dataset_sha256,
                               expected_binding=expected_binding, purpose='inspect',
                               expected_target=expected_target, qualification=qualification)
     try:
-        declared = source.dataset._declared
-        n = source.count(role)
-        require(0 < n <= MAX_ROWS, 'nonempty bounded scoring role required')
+        n = source.count(ROLE)
+        require(0 < n <= MAX_ROWS, 'nonempty bounded validation role required')
         parts = {k: [] for k in SCALARS}
         for lo in range(0, n, CHUNK):
-            batch = source.batch(role, np.arange(lo, min(n, lo + CHUNK)))
+            batch = source.batch(ROLE, np.arange(lo, min(n, lo + CHUNK)))
             for k in SCALARS:
                 parts[k].append(np.array(batch[k]))
         columns = {k: np.concatenate(v) for k, v in parts.items()}
+        declared = source.dataset._declared
     finally:
         source.close()
-    keys = _deal_keys(declared)
-    games = columns['game']
-    for ordinal in np.unique(games):
-        game = declared['games'][int(ordinal)]
-        require(game['role'] == role, 'scored row from another role')
-        require(game['imputations'] == 1, 'scoring requires one reconstruction per decision')
-    require((columns['imputation'] == 0).all(), 'scoring requires one reconstruction per decision')
-    roster = object.__new__(Roster)
-    roster.role = role; roster.dataset_sha256 = dataset_sha256; roster.store_sha256 = store_sha256
-    roster.columns = {k: v.copy() for k, v in columns.items()}
-    for v in roster.columns.values():
-        v.setflags(write=False)
-    roster.origin = np.array([declared['games'][int(g)]['origin'] for g in games])
-    roster.cluster = np.array([keys[int(g)] for g in games])
-    roster.game_ids = {int(g): declared['games'][int(g)]['game_id'] for g in np.unique(games)}
-    roster.rows_sha256 = _digest_rows(columns['row_id'])
-    roster._token = _TOKEN
+    return dataset, declared, columns
+
+
+@entrance
+def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, annotation, participants,
+                 purpose='registered', origin='human', legacy=None, expected_target=None, qualification=None):
+    """The checked entrance: verified rows, units, annotation, coverage and the frozen cell plan.
+
+    ``annotation`` and each of ``participants`` (and optional ``legacy``) are
+    ``(raw bytes, pinned sha256)`` pairs. ``participants`` are coverage
+    declarations; no prediction is read here.
+    """
+    require(purpose in PURPOSES and origin in ORIGINS, 'explicit session purpose and scored origin required')
+    dataset, declared, columns = _read_scalars(directory, store_sha256=store_sha256, dataset_sha256=dataset_sha256,
+                                               expected_binding=expected_binding, expected_target=expected_target,
+                                               qualification=qualification)
+    n = len(columns['label'])
     require(len({r.tobytes() for r in columns['row_id']}) == n, 'duplicate roster row')
-    return roster
-
-
-def _check_roster(roster):
-    require(isinstance(roster, Roster) and getattr(roster, '_token', None) is _TOKEN,
-            'a roster opened through the verified store loader is required')
-
-
-# ---- predictions bound to row identities ---------------------------------------------------------------------------
-
-def prediction_artifact(*, model, model_sha256, mode, role, dataset_sha256, store_sha256, row_id, logits, absent=()):
-    """Serialize one model's logits keyed by row identity.
-
-    ``absent`` declares rows the model does not score, each with a cause; rows
-    that are neither predicted nor declared absent are refused at binding.
-    """
-    require(type(model) is str and 0 < len(model) <= 128 and mode in MODES and role in SCORING_ROLES,
-            'model name, served mode and scoring role required')
-    for value in (model_sha256, dataset_sha256, store_sha256):
-        c.digest(value)
-    row_id = np.ascontiguousarray(row_id, np.uint8); logits = np.ascontiguousarray(logits, np.float32)
-    require(row_id.ndim == 2 and row_id.shape[1] == 32 and logits.shape == (len(row_id), 9),
-            'row-aligned nine-action logits required')
-    absent = [[str(h), str(cause)] for h, cause in absent]
-    header = dict(schema=PREDICTION_SCHEMA, model=model, model_sha256=model_sha256, mode=mode, role=role,
-                  dataset_sha256=dataset_sha256, store_sha256=store_sha256, rows=len(row_id), absent=absent)
-    buffer = io.BytesIO()
-    np.savez(buffer, header=np.frombuffer(c.canonical(header), np.uint8), row_id=row_id, logits=logits)
-    return buffer.getvalue()
-
-
-class Bound:
-    """Predictions aligned to a roster; construct only through :func:`bind`."""
-    __slots__ = ('model', 'model_sha256', 'mode', 'sha256', 'logits', 'present', 'absent', 'roster_rows_sha256', '_token')
-
-
-@entrance
-def bind(roster, raw, *, expected_sha256):
-    """Align a pinned prediction artifact to the verified roster by row identity."""
-    _check_roster(roster)
-    require(type(raw) is bytes and hashlib.sha256(raw).hexdigest() == c.digest(expected_sha256),
-            'prediction artifact digest differs from its pin')
-    with np.load(io.BytesIO(raw), allow_pickle=False) as z:
-        require(set(z.files) == {'header', 'row_id', 'logits'}, 'complete prediction columns required')
-        header = json.loads(z['header'].tobytes()); row_id = z['row_id']; logits = z['logits']
-    require(type(header) is dict and header.get('schema') == PREDICTION_SCHEMA, 'prediction schema differs')
-    require(header['role'] == roster.role, 'predictions were made for another role')
-    require(header['dataset_sha256'] == roster.dataset_sha256 and header['store_sha256'] == roster.store_sha256,
-            'predictions belong to another dataset or store')
-    require(header['mode'] in MODES, 'served mode required')
-    n = header['rows']
-    require(type(n) is int and row_id.shape == (n, 32) and row_id.dtype == np.uint8 and logits.shape == (n, 9)
-            and logits.dtype == np.float32 and np.isfinite(logits).all(), 'finite row-aligned predictions required')
-    index = {r.tobytes(): i for i, r in enumerate(roster.columns['row_id'])}
-    aligned = np.zeros((len(roster), 9), np.float64); present = np.zeros(len(roster), bool)
-    for r, value in zip(row_id, logits):
-        i = index.get(r.tobytes())
-        require(i is not None, 'prediction for a row outside the verified roster')
-        require(not present[i], 'duplicate prediction row')
-        aligned[i] = value; present[i] = True
-    absent = {}
-    for h, cause in header['absent']:
-        require(type(h) is str and len(h) == 64 and type(cause) is str and cause, 'declared absence needs row and cause')
-        i = index.get(bytes.fromhex(h))
-        require(i is not None, 'declared absence for a row outside the verified roster')
-        require(not present[i] and i not in absent, 'row both predicted and declared absent')
-        absent[i] = cause
-    require(present.sum() + len(absent) == len(roster), 'roster rows neither predicted nor declared absent')
-    out = object.__new__(Bound)
-    out.model = header['model']; out.model_sha256 = header['model_sha256']; out.mode = header['mode']
-    out.sha256 = expected_sha256; out.logits = aligned; out.present = present; out.absent = absent
-    out.roster_rows_sha256 = roster.rows_sha256; out._token = _TOKEN
-    for v in (out.logits, out.present):
-        v.setflags(write=False)
-    return out
-
-
-def _check_bound(roster, bound):
-    require(isinstance(bound, Bound) and getattr(bound, '_token', None) is _TOKEN
-            and bound.roster_rows_sha256 == roster.rows_sha256, 'predictions bound to this roster are required')
-
-
-# ---- validation-only temperature -----------------------------------------------------------------------------------
-
-class Temperature:
-    """A temperature fitted on a verified validation roster; construct only through the fit below."""
-    __slots__ = ('model', 'model_sha256', 'mode', 'value', 'rows', 'dataset_sha256', 'prediction_sha256', '_token')
-
-
-@entrance
-def fit_validation_temperature(roster, bound, *, annotation):
-    """Fixed-grid temperature from the validation role's primary population only."""
-    _check_roster(roster); _check_bound(roster, bound)
-    require(roster.role == 'validation', 'temperature may be fitted only on the validation role')
-    take = _primary(roster, annotation, [bound], origin='human')['mask']
-    data = dict(label=roster.columns['label'][take], legal_action_mask=roster.columns['legal_action_mask'][take],
-                censor=roster.columns['censor'][take])
-    value = m._fit_temperature(bound.logits[take], data)
-    out = object.__new__(Temperature)
-    out.model = bound.model; out.model_sha256 = bound.model_sha256; out.mode = bound.mode; out.value = float(value)
-    out.rows = int(take.sum()); out.dataset_sha256 = roster.dataset_sha256; out.prediction_sha256 = bound.sha256
-    out._token = _TOKEN
-    return out
-
-
-def _temperature_for(bound, temperature):
-    if temperature is None:
-        return 1.
-    require(isinstance(temperature, Temperature) and getattr(temperature, '_token', None) is _TOKEN,
-            'temperature must come from a verified validation fit')
-    require(temperature.model_sha256 == bound.model_sha256 and temperature.mode == bound.mode,
-            'temperature was fitted for another model or served mode')
-    return temperature.value
-
-
-# ---- populations and the frozen cell plan --------------------------------------------------------------------------
-
-def _primary(roster, annotation, bounds, *, origin):
-    """Full labels, common to every model, outside the Struggle-state union."""
-    cols = roster.columns
-    require(isinstance(annotation, s.Annotation), 'verified Struggle annotation required')
-    require(annotation.header['dataset_sha256'] == roster.dataset_sha256 and roster.role in annotation.header['roles'],
-            'Struggle annotation belongs to another dataset or role')
-    require(origin in ('human', 'fp'), 'explicit scored origin required')
-    scope = roster.origin == origin
+    for ordinal in np.unique(columns['game']):
+        game = declared['games'][int(ordinal)]
+        require(game['role'] == ROLE and game['imputations'] == 1, 'scored row from another role or reconstruction')
+    require((columns['imputation'] == 0).all(), 'scoring requires one reconstruction per decision')
+    keys = _deal_keys(declared)
+    origin_rows = np.array([declared['games'][int(g)]['origin'] for g in columns['game']])
+    unit = np.array([keys[int(g)] for g in columns['game']])
+    scope = origin_rows == origin
     require(scope.any(), 'no rows of the scored origin')
-    require(origin == 'human', 'no Foul Play Struggle annotation exists; archive comparisons are refused')
-    games = sorted({int(g) for g in cols['game'][scope]})
-    require(set(games) <= set(annotation.header['games']), 'Struggle annotation does not cover every scored game')
-    union = np.zeros(len(roster), bool)
-    _, kind, u = annotation.lookup(cols['row_id'][scope])     # refuses any unannotated scored row
-    union[scope] = u
-    full = m.decision_mask(dict(label=cols['label'], legal_action_mask=cols['legal_action_mask'], censor=cols['censor']))
-    common = np.ones(len(roster), bool)
-    for b in bounds:
-        common &= b.present
-    return dict(mask=scope & full & common & ~union, union=scope & full & common & union, scope=scope, full=full,
-                common=common, games=games)
+    # annotation: complete on every scored row, and consistent with the stored rows
+    raw, sha = annotation
+    ann = s.load(raw, expected_sha256=sha, dataset_sha256=dataset_sha256, origin=origin)
+    require(ann.registered or purpose == 'synthetic', 'registered sessions need a registered (prepared) annotation')
+    games = sorted({int(g) for g in columns['game'][scope]})
+    require(set(games) <= set(ann.header['games']), 'Struggle annotation does not cover every scored game')
+    avail, kind, union_scope = ann.lookup(columns['row_id'][scope])
+    legal_moves = columns['legal_action_mask'][scope][:, :4].sum(-1)
+    label = columns['label'][scope]; full_scope = columns['censor'][scope] == 0
+    consistency = dict(
+        admitted_unknown=int((avail == s.AVAILABILITY.index('unknown')).sum()),
+        struggle_only_not_one_move_lane=int(((avail == s.AVAILABILITY.index('struggle_only')) & (legal_moves != 1)).sum()),
+        switch_kind_with_move_label=int(((kind == s.LABEL_KINDS.index('switch')) & full_scope & (label < 4)).sum()),
+        struggle_kind_with_switch_label=int(((kind == s.LABEL_KINDS.index('struggle')) & full_scope & (label >= 4)).sum()))
+    require(not any(consistency.values()), f'annotation disagrees with the stored rows: {consistency}')
+    union = np.zeros(n, bool); union[scope] = union_scope
+    # participants: manifests and declared coverage
+    require(type(participants) in (list, tuple) and participants, 'participant coverage declarations required')
+    index = {r.tobytes(): i for i, r in enumerate(columns['row_id'])}
+    parts, names = [], set()
+    for raw_p, sha_p in participants:
+        doc = _read_coverage(raw_p, sha_p)
+        require(doc['name'] not in names, 'duplicate participant name')
+        names.add(doc['name'])
+        require(purpose == 'synthetic' or doc['kind'] != 'synthetic', 'synthetic participants only in synthetic sessions')
+        skip_rows = np.zeros(n, bool); causes = collections.Counter(); cause_of = {}
+        for rid, cause in doc['skips']:
+            i = index.get(bytes.fromhex(rid))
+            require(i is not None and scope[i], 'declared skip outside the scored roster')
+            skip_rows[i] = True; causes[cause] += 1; cause_of[int(i)] = cause
+        parts.append(dict(name=doc['name'], model_sha256=doc['model_sha256'], mode=doc['mode'], kind=doc['kind'],
+                          coverage_sha256=sha_p, skip_counts=dict(sorted(causes.items())), skip_rows=_frozen(skip_rows),
+                          skip_causes=cause_of))
+    parts.sort(key=lambda p: p['name'])
+    leg = None
+    if legacy is not None:
+        leg = s.load_legacy_membership(legacy[0], expected_sha256=legacy[1], dataset_sha256=dataset_sha256)
+        require(set(games) <= set(leg['games']), 'legacy membership does not cover every scored game')
+    full = m.decision_mask(dict(label=columns['label'], legal_action_mask=columns['legal_action_mask'],
+                                censor=columns['censor']))
+    common = np.ones(n, bool)
+    for p in parts:
+        common &= ~p['skip_rows']
+    primary = np.flatnonzero(scope & full & common & ~union)
+    cells, original = _freeze_cells(columns, unit, primary, origin)
+    roster_ids = frozenset(index)
+    census = dict(
+        rows=dict(role=n, by_origin=dict(collections.Counter(origin_rows.tolist())), scope=int(scope.sum()),
+                  scope_full_label=int((scope & full).sum()),
+                  scope_partial=int((scope & np.isin(columns['censor'],
+                                                     [c.CENSORS.index(k) for k in c.PARTIAL_CENSORS])).sum()),
+                  common_full_label=int((scope & full & common).sum()), union_full_label=int((scope & full & union).sum()),
+                  primary=int(len(primary)), primary_units=int(len(np.unique(unit[primary]))) if len(primary) else 0),
+        games=dict(scored=len(games), declared_validation_of_origin=sum(
+            1 for g in declared['games'] if g['role'] == ROLE and g['origin'] == origin)),
+        annotation=dict(sha256=ann.sha256, registered=ann.registered, refused_games=ann.header['refused_games'],
+                        union=ann.census(games, roster_ids=roster_ids, legacy=leg['ids'] if leg else None)),
+        store_consistency=consistency, original_cell_counts=original, resampling_unit=RESAMPLING_UNITS[origin],
+        empty_primary=not len(primary))
+    st = dict(purpose=purpose, origin=origin, dataset_sha256=dataset_sha256, store_sha256=store_sha256,
+              binding=c.document(c.canonical(expected_binding)), directory=str(directory),
+              expected_target=expected_target, qualification=qualification,
+              columns={k: _frozen(v) for k, v in columns.items()}, unit=_frozen(unit), origin_rows=_frozen(origin_rows),
+              scope=_frozen(scope), full=_frozen(full), union=_frozen(union), primary=_frozen(primary),
+              annotation=ann, legacy=leg, participants=tuple(parts), cells=tuple(cells), census=census)
+    session = object.__new__(ScoringSession)
+    object.__setattr__(session, '_state', st)
+    object.__setattr__(session, '_identity', _session_identity(st))
+    object.__setattr__(session, '_token', _TOKEN)
+    return session
 
 
-class Plan:
-    """Supported comparison cells frozen on the primary rows before any prediction is read."""
-    __slots__ = ('digest', 'cells', 'original', 'rows_sha256', 'models', '_token')
-
-
-def _merge(labels, groups, order):
-    return m.supported_adjacent_cells(labels, groups, list(order))
-
-
-@entrance
-def freeze_plan(roster, annotation, bounds, *, origin='human'):
-    """Freeze the registered support cells on the common primary population.
-
-    Uses only which roster rows each compared model scores (its declared
-    absences), after pairing and the Struggle exclusion. No logits are read.
-    """
-    _check_roster(roster)
-    require(type(bounds) is dict and bounds, 'named bound predictions required')
-    for b in bounds.values():
-        _check_bound(roster, b)
-    pop = _primary(roster, annotation, list(bounds.values()), origin=origin)
-    take = np.flatnonzero(pop['mask'])
-    cols = roster.columns
-    groups = roster.cluster[take]
-    turn = {k: v[take] for k, v in m.turn_buckets(cols['turn']).items()}
-    band = {k: v[take] for k, v in m.rating_bands(cols['rating']).items()}
+def _freeze_cells(columns, unit, take, origin):
+    """Registered support cells on the primary rows (rating-by-turn: turn merge inside each rating cell)."""
+    groups = unit[take]
+    turn = {k: v[take] for k, v in m.turn_buckets(columns['turn']).items()}
+    band = {k: v[take] for k, v in m.rating_bands(columns['rating']).items()}
     turn_label = np.full(len(take), '', object); band_label = np.full(len(take), '', object)
     for k, v in turn.items(): turn_label[v] = k
     for k, v in band.items(): band_label[v] = k
-    rated = [k for k in m.RATING_BANDS if k != 'unrated']
     cells, original = [], {}
 
     def add(kind, labels, mask):
-        rows = int(mask.sum()); clusters = int(len(np.unique(groups[mask])))
-        cells.append(dict(kind=kind, labels=list(labels), index=take[mask], rows=rows, clusters=clusters,
+        rows = int(mask.sum()); clusters = int(len(np.unique(groups[mask]))) if rows else 0
+        cells.append(dict(kind=kind, labels=list(labels), index=_frozen(take[mask]), rows=rows, clusters=clusters,
                           sufficient=rows >= m.MIN_ROWS and clusters >= m.MIN_CLUSTERS))
-    legal = cols['legal_action_mask'][take]
-    forced = cols['forced'][take]
+    if not len(take):
+        return cells, original
+    legal = columns['legal_action_mask'][take]; forced = columns['forced'][take]
     add('all', ['all'], np.ones(len(take), bool))
     add('contested', ['contested'], legal.sum(-1) > 1)
     add('forced_switch', ['forced_switch'], forced)
-    add('ordinary', ['ordinary'], ~forced & ~cols['locked'][take])
-    merged_turn = _merge(turn_label, groups, m.TURN_BUCKETS)
+    add('ordinary', ['ordinary'], ~forced & ~columns['locked'][take])
+    merged_turn = m.supported_adjacent_cells(turn_label, groups, list(m.TURN_BUCKETS))
     original['turn'] = merged_turn['original']
     for cell in merged_turn['cells']:
         add('turn', cell['labels'], np.isin(turn_label, cell['labels']))
+    if origin != 'human':
+        return cells, original        # rating bands are a human stratum
+    rated = [k for k in m.RATING_BANDS if k != 'unrated']
     rated_mask = np.isin(band_label, rated)
-    merged_band = _merge(band_label[rated_mask], groups[rated_mask], rated)
-    original['rating'] = merged_band['original']
+    merged_band = m.supported_adjacent_cells(band_label[rated_mask], groups[rated_mask], rated)
+    original['rating'] = dict(merged_band['original'], unrated=dict(
+        rows=int((band_label == 'unrated').sum()), clusters=int(len(np.unique(groups[band_label == 'unrated'])))))
     rating_cells = [cell['labels'] for cell in merged_band['cells']] + [['unrated']]
-    original['rating']['unrated'] = dict(rows=int((band_label == 'unrated').sum()),
-                                         clusters=int(len(np.unique(groups[band_label == 'unrated']))))
     for labels in rating_cells:
         add('rating', labels, np.isin(band_label, labels))
     original['rating_by_turn'] = {}
-    for labels in rating_cells:      # turn merging repeated inside each frozen rating cell
+    for labels in rating_cells:
         inside = np.isin(band_label, labels)
-        merged = _merge(turn_label[inside], groups[inside], m.TURN_BUCKETS)
+        merged = m.supported_adjacent_cells(turn_label[inside], groups[inside], list(m.TURN_BUCKETS))
         original['rating_by_turn']['+'.join(labels)] = merged['original']
         for cell in merged['cells']:
             add('rating_by_turn', ['+'.join(labels)] + ['turn:' + t for t in cell['labels']],
                 inside & np.isin(turn_label, cell['labels']))
-    for cell in cells:
-        cell['index'].setflags(write=False)
-    described = [dict({k: v for k, v in cell.items() if k != 'index'},
-                      rows_sha256=_digest_rows(cols['row_id'][cell['index']])) for cell in cells]
-    plan = object.__new__(Plan)
-    plan.cells = tuple(cells); plan.original = original; plan.rows_sha256 = roster.rows_sha256
-    plan.models = tuple(sorted(bounds))
-    plan.digest = hashlib.sha256(c.canonical(dict(schema=PLAN_SCHEMA, roster=roster.rows_sha256,
-                                                  annotation=annotation.sha256, cells=described))).hexdigest()
-    plan._token = _TOKEN
-    return plan
+    return cells, original
 
 
-# ---- scoring -------------------------------------------------------------------------------------------------------
+def _participant(st, name):
+    for p in st['participants']:
+        if p['name'] == name:
+            return p
+    raise ScoringError('participant not declared in this session: ' + str(name))
+
+
+# ---- predictions ------------------------------------------------------------------------------------------------
+
+def _pack_predictions(header, row_id, logits):
+    buffer = io.BytesIO()
+    np.savez(buffer, header=np.frombuffer(c.canonical(header), np.uint8), row_id=np.ascontiguousarray(row_id, np.uint8),
+             logits=np.ascontiguousarray(logits, np.float32))
+    return buffer.getvalue()
+
+
+def _manifest(p):
+    return dict(name=p['name'], model_sha256=p['model_sha256'], mode=p['mode'], kind=p['kind'],
+                coverage_sha256=p['coverage_sha256'])
+
+
+@entrance
+def produce_predictions(session, *, participant, served=None, forward=None, batch_size=512):
+    """The checked producer: each batch's row identities with the model output for that same batch.
+
+    A ``v5-export`` participant is served through ``served`` (a loaded served
+    reply): its export receipt must carry the participant's served mode, and its
+    export digest is the participant's model digest. A ``synthetic``
+    participant passes a ``forward`` callable and is accepted only by synthetic
+    sessions. The store is re-read through the same validation-only route and
+    must reproduce the session's verified scalars exactly.
+    """
+    st = _check(session)
+    p = _participant(st, participant)
+    require(type(batch_size) is int and 1 <= batch_size <= 4096, 'bounded batch size required')
+    if p['kind'] == 'v5-export':
+        require(served is not None and forward is None and getattr(served, 'kind', None) == 'v5-reply',
+                'a v5-export participant is produced from its served export')
+        receipt = served.receipt
+        require(receipt['opponent_type'] == p['mode'], 'served mode differs from the participant manifest')
+        producer, run = 'served-export', served.policy_logits
+        export = dict(archive_sha256=receipt['archive_sha256'], arm=receipt['arm'], opponent_type=receipt['opponent_type'],
+                      receipt_sha256=c.sha(receipt))
+    elif p['kind'] == 'synthetic':
+        require(callable(forward) and served is None, 'a synthetic participant is produced from a forward callable')
+        producer, run, export = 'synthetic-callable', forward, None
+    else:
+        raise ScoringError('no checked producer exists yet for legacy participants')
+    from . import v5_reply_store as store
+    source = store.load_store(st['directory'], store_sha256=st['store_sha256'], dataset_sha256=st['dataset_sha256'],
+                              expected_binding=st['binding'], purpose='inspect',
+                              expected_target=st['expected_target'], qualification=st['qualification'])
+    try:
+        n = source.count(ROLE)
+        require(n == len(st['columns']['label']), 'store role differs from the session')
+        covered = np.flatnonzero(st['scope'] & ~p['skip_rows'])
+        ids, outputs, batches = [], [], []
+        for lo in range(0, len(covered), batch_size):
+            idx = covered[lo:lo + batch_size]
+            batch = source.batch(ROLE, idx)
+            for k in SCALARS:
+                require(np.array_equal(batch[k], st['columns'][k][idx]), 'store rows differ from the session: ' + k)
+            logits = np.array(run(batch), dtype=np.float32)
+            require(logits.shape == (len(idx), 9) and np.isfinite(logits).all(), 'finite batch-aligned outputs required')
+            rid = np.array(batch['row_id'], np.uint8)
+            batches.append(dict(rows=len(idx), sha256=_sha_arrays(rid, logits)))
+            ids.append(rid); outputs.append(logits)
+    finally:
+        source.close()
+    header = dict(schema=PREDICTION_SCHEMA, session=session.identity, participant=_manifest(p), producer=producer,
+                  export=export, batches=batches, rows=int(sum(b['rows'] for b in batches)))
+    return _pack_predictions(header, np.concatenate(ids) if ids else np.zeros((0, 32), np.uint8),
+                             np.concatenate(outputs) if outputs else np.zeros((0, 9), np.float32))
+
+
+@entrance
+def serialize_arrays(session, *, participant, row_id, logits):
+    """Generic array serializer for synthetic fixtures; refused by registered sessions."""
+    st = _check(session)
+    p = _participant(st, participant)
+    row_id = np.ascontiguousarray(row_id, np.uint8); logits = np.ascontiguousarray(logits, np.float32)
+    require(row_id.ndim == 2 and row_id.shape[1] == 32 and logits.shape == (len(row_id), 9), 'aligned arrays required')
+    header = dict(schema=PREDICTION_SCHEMA, session=session.identity, participant=_manifest(p), producer='array-serializer',
+                  export=None, batches=[dict(rows=len(row_id), sha256=_sha_arrays(row_id, logits))], rows=len(row_id))
+    return _pack_predictions(header, row_id, logits)
+
+
+class Bound:
+    """Predictions verified against one session; only :func:`bind` constructs it."""
+    __slots__ = ('_session', '_manifest', '_sha256', '_logits', '_producer', '_token')
+
+    def __setattr__(self, *_):
+        raise AttributeError('bound predictions are immutable')
+
+    @property
+    def manifest(self): return dict(self._manifest)
+    @property
+    def sha256(self): return self._sha256
+    @property
+    def producer(self): return self._producer
+
+    def logits(self):
+        return np.array(self._logits)
+
+
+@entrance
+def bind(session, raw, *, expected_sha256):
+    """Verify a prediction artifact against the session, its participant manifest and coverage, and its batches."""
+    st = _check(session)
+    from .v5_reply_data import read_arrays
+    require(type(raw) is bytes and len(raw) <= MAX_BYTES and hashlib.sha256(raw).hexdigest() == c.digest(expected_sha256),
+            'prediction artifact digest differs from its pin')
+    arrays = read_arrays(raw)
+    require(set(arrays) == {'header', 'row_id', 'logits'} and arrays['header'].dtype == np.uint8,
+            'complete prediction columns required')
+    header = c.document(arrays['header'].tobytes())
+    c.keys(header, ('schema', 'session', 'participant', 'producer', 'export', 'batches', 'rows'))
+    require(header['schema'] == PREDICTION_SCHEMA, 'prediction schema differs')
+    require(header['session'] == session.identity, 'predictions were produced for another scoring session')
+    p = _participant(st, header['participant'].get('name'))
+    require(header['participant'] == _manifest(p), 'prediction manifest differs from the declared participant')
+    require(header['producer'] in PRODUCERS, 'unknown prediction producer')
+    if st['purpose'] == 'registered':
+        require(header['producer'] == 'served-export' and p['kind'] == 'v5-export',
+                'registered sessions accept only checked served-export predictions')
+    row_id, logits = arrays['row_id'], arrays['logits']
+    n = header['rows']
+    require(type(n) is int and row_id.dtype == np.uint8 and row_id.shape == (n, 32) and logits.dtype == np.float32
+            and logits.shape == (n, 9) and np.isfinite(logits).all(), 'finite row-aligned predictions required')
+    lo = 0
+    for b in header['batches']:
+        c.keys(b, ('rows', 'sha256'))
+        require(type(b['rows']) is int and b['rows'] > 0, 'nonempty batches required')
+        require(_sha_arrays(row_id[lo:lo + b['rows']], logits[lo:lo + b['rows']]) == b['sha256'],
+                'prediction batch differs from its production record')
+        lo += b['rows']
+    require(lo == n, 'batch records do not cover the artifact')
+    covered = np.flatnonzero(st['scope'] & ~p['skip_rows'])
+    require(np.array_equal(row_id, st['columns']['row_id'][covered]),
+            'predicted rows differ from the participant\'s declared coverage in session order')
+    aligned = np.full((len(st['columns']['label']), 9), np.nan)
+    aligned[covered] = logits
+    out = object.__new__(Bound)
+    for name, value in (('_session', session.identity), ('_manifest', _manifest(p)), ('_sha256', expected_sha256),
+                        ('_logits', _frozen(aligned)), ('_producer', header['producer']), ('_token', _TOKEN)):
+        object.__setattr__(out, name, value)
+    return out
+
+
+def _bounds(st, session, bounds):
+    require(type(bounds) is dict and bounds, 'named bound predictions required')
+    for name, b in bounds.items():
+        require(isinstance(b, Bound) and getattr(b, '_token', None) is _TOKEN and b._session == session.identity,
+                'predictions bound to this session are required')
+        require(b._manifest == _manifest(_participant(st, name)), 'a participant was passed under another name or manifest')
+    return bounds
+
+
+# ---- temperatures -----------------------------------------------------------------------------------------------
+
+class Temperature:
+    """A validation temperature; only :func:`fit_validation_temperatures` constructs it."""
+    __slots__ = ('_value', '_manifest', '_session', '_rows', '_rows_sha256', '_token')
+
+    def __setattr__(self, *_):
+        raise AttributeError('temperatures are immutable')
+
+    @property
+    def value(self): return self._value
+    @property
+    def session(self): return self._session
+    @property
+    def rows(self): return self._rows
+    @property
+    def manifest(self): return dict(self._manifest)
+
+
+@entrance
+def fit_validation_temperatures(session, bounds):
+    """Fixed-grid temperatures for EVERY participant on the session's frozen common primary rows."""
+    st = _check(session)
+    bounds = _bounds(st, session, bounds)
+    require(sorted(bounds) == [p['name'] for p in st['participants']], 'temperatures are fitted for every participant')
+    take = st['primary']
+    require(len(take), 'no primary validation rows')
+    cols = st['columns']
+    data = dict(label=cols['label'][take], legal_action_mask=cols['legal_action_mask'][take], censor=cols['censor'][take])
+    out = {}
+    for name, b in bounds.items():
+        t = object.__new__(Temperature)
+        for key, value in (('_value', float(m._fit_temperature(b._logits[take], data))), ('_manifest', b.manifest),
+                           ('_session', session.identity), ('_rows', int(len(take))),
+                           ('_rows_sha256', _sha_arrays(cols['row_id'][take])), ('_token', _TOKEN)):
+            object.__setattr__(t, key, value)
+        out[name] = t
+    return out
+
+
+def _temperatures(st, bounds, temperatures, calibration_session):
+    if not temperatures:
+        return {name: 1. for name in bounds}
+    require(type(calibration_session) is str and re.fullmatch('[0-9a-f]{64}', calibration_session) is not None,
+            'a separately pinned calibration session identity is required')
+    require(set(temperatures) == set(bounds), 'temperatures for every participant or none')
+    out = {}
+    for name, t in temperatures.items():
+        require(isinstance(t, Temperature) and getattr(t, '_token', None) is _TOKEN,
+                'temperature must come from a verified validation fit')
+        require(t._session == calibration_session, 'temperature was fitted on another validation session')
+        man = bounds[name].manifest
+        require(t._manifest['model_sha256'] == man['model_sha256'] and t._manifest['mode'] == man['mode']
+                and t._manifest['name'] == man['name'], 'temperature was fitted for another participant')
+        out[name] = t.value
+    return out
+
+
+# ---- per-session scoring (diagnostic) ---------------------------------------------------------------------------
 
 def _describe(probs, label, groups, legal, index):
     out = m.metrics(probs[index], label[index]) if len(index) else dict(n=0)
-    out['clusters'] = int(len(np.unique(groups[index])))
-    contested = index[legal[index].sum(-1) > 1]
+    out['clusters'] = int(len(np.unique(groups[index]))) if len(index) else 0
+    contested = index[legal[index].sum(-1) > 1] if len(index) else index
     out['contested'] = m.metrics(probs[contested], label[contested]) if len(contested) else dict(n=0)
     return out
 
 
-@entrance
-def score(roster, annotation, plan, bounds, *, temperatures=None, contrasts=(), holm_family=None,
-          include_uniform=True, replicates=2000, seed=0):
-    """Every model on the same frozen cells; paired contrasts on the common primary rows.
-
-    ``bounds`` maps a name to predictions bound to this roster. ``contrasts`` is
-    a list of (candidate, reference) names; the paired value is candidate NLL
-    minus reference NLL (negative favours the candidate).
-    """
-    _check_roster(roster)
-    require(isinstance(plan, Plan) and getattr(plan, '_token', None) is _TOKEN and plan.rows_sha256 == roster.rows_sha256,
-            'a frozen plan for this roster is required')
-    require(type(bounds) is dict and bounds, 'named bound predictions required')
-    for b in bounds.values():
-        _check_bound(roster, b)
-    require(tuple(sorted(bounds)) == plan.models, 'every compared model must be the set the plan was frozen for')
-    temperatures = temperatures or {}
-    require(set(temperatures) <= set(bounds), 'temperature for an unknown model')
-    pop = _primary(roster, annotation, list(bounds.values()), origin='human')
-    take = np.flatnonzero(pop['mask'])
-    planned = np.sort(next(cell['index'] for cell in plan.cells if cell['kind'] == 'all'))
-    require(np.array_equal(planned, take), 'common primary rows differ from the frozen plan')
-    cols = roster.columns
-    label = cols['label']; legal = cols['legal_action_mask']; groups = roster.cluster
-    models = dict(bounds)
+def _probabilities(st, bounds, temps):
+    cols = st['columns']; legal = cols['legal_action_mask']
+    full_rows = np.flatnonzero(st['full'] & st['scope'])
     probs = {}
-    full_rows = np.flatnonzero(pop['full'] & pop['scope'])
-    for name, b in models.items():
-        p = np.full((len(roster), 9), np.nan)
-        rows = full_rows[b.present[full_rows]]
-        p[rows] = m.probabilities(b.logits[rows], legal[rows], _temperature_for(b, temperatures.get(name)))
+    for name, b in bounds.items():
+        p = np.full((len(cols['label']), 9), np.nan)
+        rows = full_rows[np.isfinite(b._logits[full_rows]).all(-1)]
+        p[rows] = m.probabilities(b._logits[rows], legal[rows], temps[name])
         probs[name] = p
-    if include_uniform:
-        require('uniform_legal' not in models, 'reserved control name')
-        u = np.full((len(roster), 9), np.nan)
-        u[full_rows] = m.probabilities(np.zeros((len(full_rows), 9)), legal[full_rows])
-        probs['uniform_legal'] = u
-    per_model = {}
+    u = np.full((len(cols['label']), 9), np.nan)
+    u[full_rows] = m.probabilities(np.zeros((len(full_rows), 9)), legal[full_rows])
+    probs['uniform_legal'] = u
+    return probs
+
+
+def _skips(p, rows=None):
+    causes = collections.Counter(cause for i, cause in p['skip_causes'].items() if rows is None or rows[i])
+    return dict(rows=sum(causes.values()), causes=dict(sorted(causes.items())))
+
+
+@entrance
+def score(session, bounds, *, temperatures=None, calibration_session=None):
+    """Descriptive metrics for every participant on the session's frozen cells (a diagnostic per-session table).
+
+    Registered contrasts, families and multiplicity are assembled only by
+    :func:`registered_report`.
+    """
+    st = _check(session)
+    bounds = _bounds(st, session, bounds)
+    require(sorted(bounds) == [p['name'] for p in st['participants']], 'every declared participant must be scored')
+    temps = _temperatures(st, bounds, temperatures, calibration_session)
+    cols = st['columns']; label = cols['label']; legal = cols['legal_action_mask']; groups = st['unit']
+    base = dict(schema=SESSION_SCHEMA, session=session.identity, purpose=st['purpose'], origin=st['origin'], role=ROLE,
+                dataset_sha256=st['dataset_sha256'], store_sha256=st['store_sha256'],
+                resampling_unit=RESAMPLING_UNITS[st['origin']], census=session.census(),
+                participants={p['name']: dict(_manifest(p), declared_skips=_skips(p),
+                                              prediction_sha256=bounds[p['name']].sha256, temperature=temps[p['name']])
+                              for p in st['participants']},
+                temperatures=dict(calibration_session=calibration_session) if temperatures else None,
+                primary_population='full labels every participant covers, outside the Struggle-state union')
+    if not len(st['primary']):
+        return dict(base, empty_primary=True, models=None, struggle_state=None)
+    probs = _probabilities(st, bounds, temps)
+    models = {}
     for name, p in probs.items():
-        per_model[name] = dict(
-            temperature=_temperature_for(models[name], temperatures.get(name)) if name in models else 1.,
-            prediction_sha256=models[name].sha256 if name in models else None,
-            scored_rows_sha256=hashlib.sha256(np.ascontiguousarray(cols['row_id'][take]).tobytes()
-                                              + np.ascontiguousarray(p[take]).tobytes()).hexdigest(),
-            cells=[dict(kind=cell['kind'], labels=cell['labels'], sufficient=cell['sufficient'],
-                        **_describe(p, label, groups, legal, cell['index'])) for cell in plan.cells])
-        for cell in per_model[name]['cells']:
+        cells = []
+        for cell in st['cells']:
+            d = dict(kind=cell['kind'], labels=cell['labels'], sufficient=cell['sufficient'],
+                     **_describe(p, label, groups, legal, cell['index']))
             if cell['kind'] == 'turn' and cell['sufficient']:
-                cell['switch_error_flag'] = abs(cell['switch_error_pp']) > SWITCH_FLAG_PP
-    # Struggle-state line: descriptive only, same rows for every model.
-    union = np.flatnonzero(pop['union'])
-    struggle = dict(rows=len(union), replays=int(len(np.unique(groups[union]))),
-                    annotation_census=annotation.census(pop['games']),
-                    models={name: dict(m.metrics(p[union], label[union]) if len(union) else dict(n=0),
-                                       coverage=int(np.isfinite(p[union]).all(-1).sum()))
-                            for name, p in probs.items()})
-    # paired contrasts on the primary rows and on sufficient rating cells
-    paired, pvalues = {}, []
-    for cand, ref in contrasts:
-        require(cand in probs and ref in probs and cand != ref, 'contrast names unknown')
-        ids = cols['row_id'][take]
-        primary = m.paired_cluster_difference(probs[cand][take], probs[ref][take], label[take], left_rows=ids,
-                                              right_rows=ids, clusters=groups[take], replicates=replicates, seed=seed)
-        bands = []
-        for cell in plan.cells:
-            if cell['kind'] == 'rating' and cell['sufficient'] and len(np.unique(groups[cell['index']])) >= 2:
-                i = cell['index']; rid = cols['row_id'][i]
-                d = m.paired_cluster_difference(probs[cand][i], probs[ref][i], label[i], left_rows=rid, right_rows=rid,
-                                                clusters=groups[i], replicates=replicates, seed=seed)
-                bands.append(dict(labels=cell['labels'], degradation_flag=d['mean'] > DEGRADATION_NATS, **d))
-        paired[f'{cand} - {ref}'] = dict(primary=primary, sufficient_rating_cells=bands)
-        pvalues.append(primary['p_improvement'])
-    holm = None
-    if holm_family is not None:
-        require(holm_family == [f'{a} - {b}' for a, b in contrasts], 'Holm family must be the registered contrast list')
-        holm = m.holm(pvalues) if pvalues else None
-    partial = {}
-    for name, b in models.items():
-        part = np.flatnonzero(pop['scope'] & np.isin(cols['censor'], [c.CENSORS.index(k) for k in c.PARTIAL_CENSORS])
-                              & b.present)
-        pp = m.probabilities(b.logits[part], legal[part], _temperature_for(b, temperatures.get(name))) if len(part) else None
-        partial[name] = dict(rows=len(part), nll_any_legal_move=(
-            float(-np.log(np.maximum(pp[:, :4].sum(-1), 1e-300)).mean()) if len(part) else None))
-    coverage = dict(role_rows=len(roster), scoped_rows=int(pop['scope'].sum()),
-                    full_label=int((pop['full'] & pop['scope']).sum()),
-                    common_full_label=int((pop['full'] & pop['scope'] & pop['common']).sum()),
-                    struggle_state_excluded=len(union), primary=len(take),
-                    primary_replays=int(len(np.unique(groups[take]))),
-                    absent={name: dict(rows=len(b.absent), causes=dict(sorted(
-                        {cause: list(b.absent.values()).count(cause) for cause in set(b.absent.values())}.items())))
-                            for name, b in models.items()})
-    return dict(schema=SCORING_SCHEMA, role=roster.role, dataset_sha256=roster.dataset_sha256,
-                store_sha256=roster.store_sha256, roster_rows_sha256=roster.rows_sha256,
-                annotation_sha256=annotation.sha256, plan_sha256=plan.digest, plan_original_counts=plan.original,
-                primary_population='common full-label decisions outside the Struggle-state union',
-                coverage=coverage, models=per_model, struggle_state=struggle, paired=paired, holm=holm,
-                partial_descriptive=partial, bootstrap=dict(replicates=replicates, seed=seed))
+                d['switch_error_flag'] = abs(d['switch_error_pp']) > SWITCH_FLAG_PP
+            cells.append(d)
+        part = next((q for q in st['participants'] if q['name'] == name), None)
+        models[name] = dict(cells=cells, declared_skips=_skips(part) if part else dict(rows=0, causes={}),
+                            scored_rows_sha256=_sha_arrays(cols['row_id'][st['primary']], p[st['primary']]))
+    # Struggle state: own coverage, the shared descriptive line, and the full census
+    eligible = st['scope'] & st['full'] & st['union']
+    common = np.ones(len(label), bool)
+    for q in st['participants']:
+        common &= ~q['skip_rows']
+    shared = np.flatnonzero(eligible & common)
+    own = {}
+    for q in st['participants']:
+        rows = np.flatnonzero(eligible & ~q['skip_rows'])
+        own[q['name']] = dict(covered=int(len(rows)), eligible=int(eligible.sum()), skipped=_skips(q, eligible),
+                              metrics=m.metrics(probs[q['name']][rows], label[rows]) if len(rows) else dict(n=0))
+    struggle = dict(eligible_full_label=int(eligible.sum()), own_coverage=own,
+                    shared=dict(rows=int(len(shared)), units=int(len(np.unique(groups[shared]))) if len(shared) else 0,
+                                models={k: (m.metrics(v[shared], label[shared]) if len(shared) else dict(n=0))
+                                        for k, v in probs.items()}),
+                    census=session.census()['annotation']['union'])
+    return dict(base, empty_primary=False, models=models, struggle_state=struggle)
+
+
+@entrance
+def paired_diagnostic(session, bounds, candidate, reference, *, replicates=200, seed=0):
+    """Unadjusted per-session paired difference (candidate minus reference NLL); diagnostic only."""
+    st = _check(session)
+    bounds = _bounds(st, session, bounds)
+    return _paired(st, bounds, candidate, reference, replicates=replicates, seed=seed)
+
+
+def _paired(st, bounds, candidate, reference, *, replicates, seed):
+    require(candidate in bounds and reference in bounds and candidate != reference, 'contrast names unknown')
+    require(len(st['primary']), 'empty primary intersection: no paired contrast exists')
+    probs = _probabilities(st, {k: bounds[k] for k in (candidate, reference)}, {candidate: 1., reference: 1.})
+    take = st['primary']; cols = st['columns']; ids = cols['row_id'][take]; groups = st['unit']
+    primary = m.paired_cluster_difference(probs[candidate][take], probs[reference][take], cols['label'][take],
+                                          left_rows=ids, right_rows=ids, clusters=groups[take],
+                                          replicates=replicates, seed=seed)
+    bands = []
+    for cell in st['cells']:
+        if cell['kind'] == 'rating' and cell['sufficient'] and len(np.unique(groups[cell['index']])) >= 2:
+            i = cell['index']; rid = cols['row_id'][i]
+            d = m.paired_cluster_difference(probs[candidate][i], probs[reference][i], cols['label'][i], left_rows=rid,
+                                            right_rows=rid, clusters=groups[i], replicates=replicates, seed=seed)
+            bands.append(dict(labels=cell['labels'], degradation_flag=d['mean'] > DEGRADATION_NATS, **d))
+    skips = {q['name']: _skips(q) for q in st['participants'] if q['name'] in (candidate, reference)}
+    return dict(primary=primary, sufficient_rating_cells=bands, declared_skips=skips)
+
+
+# ---- the registered report assembler ----------------------------------------------------------------------------
+
+@entrance
+def registered_report(family, tests):
+    """The registered contrast family across its test sessions, with Holm, 2,000 replicates and seed 0.
+
+    ``family='human'``: exactly two human sessions; in each, the four arms in
+    the unknown served mode minus the matched control (eight contrasts). The
+    deployed incumbent, when present, is reported beside each contrast as a
+    secondary comparison outside the family. ``family='fp'``: one Foul Play
+    session; the four arms in the Foul Play mode minus the incumbent Foul Play
+    reply (four contrasts). Synthetic sessions yield a structural report marked
+    not registered.
+    """
+    require(family in ('human', 'fp'), 'registered family required')
+    require(type(tests) is dict and len(tests) == (2 if family == 'human' else 1), 'the registered test sessions required')
+    contrasts, pvalues, sessions, registered = [], [], {}, True
+    for test, (session, bounds) in sorted(tests.items()):
+        st = _check(session)
+        bounds = _bounds(st, session, bounds)
+        require(st['origin'] == ('human' if family == 'human' else 'fp'), 'session origin differs from the family')
+        registered &= st['purpose'] == 'registered'
+        names = {p['name']: p for p in st['participants']}
+        reference = HUMAN_CONTROL if family == 'human' else FP_REFERENCE
+        mode = 'unknown' if family == 'human' else 'foulplay'
+        require(reference in names and all(a in names for a in HUMAN_ARMS), 'every registered participant required')
+        require(all(names[a]['mode'] == mode for a in HUMAN_ARMS), 'registered arms must be in the registered served mode')
+        require(set(bounds) == set(names), 'every declared participant must be scored')
+        sessions[test] = dict(session=session.identity, census=session.census(), purpose=st['purpose'])
+        for arm in HUMAN_ARMS:
+            result = _paired(st, bounds, arm, reference, replicates=REGISTERED_REPLICATES, seed=REGISTERED_SEED)
+            entry = dict(test=test, contrast=f'{arm} - {reference}', **result)
+            if family == 'human' and DEPLOYED_INCUMBENT in names:
+                entry['secondary_deployed_incumbent'] = _paired(st, bounds, arm, DEPLOYED_INCUMBENT,
+                                                                replicates=REGISTERED_REPLICATES, seed=REGISTERED_SEED)
+            contrasts.append(entry); pvalues.append(result['primary']['p_improvement'])
+    holm = m.holm(pvalues, alpha=HOLM_ALPHA)
+    for entry, adjusted, rejected in zip(contrasts, holm['adjusted'], holm['rejected']):
+        entry.update(holm_adjusted=adjusted, holm_rejected=rejected)
+    return dict(schema=REPORT_SCHEMA, family=family, registered=registered, contrasts=contrasts,
+                family_size=len(contrasts), replicates=REGISTERED_REPLICATES, seed=REGISTERED_SEED, alpha=HOLM_ALPHA,
+                sessions=sessions, resampling_unit=RESAMPLING_UNITS['human' if family == 'human' else 'fp'])

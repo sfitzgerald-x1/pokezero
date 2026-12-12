@@ -1,46 +1,77 @@
 """Struggle-state comparison annotation, keyed by the stable reply row identity.
 
-The dataset store does not record whether a decision's reconstructed request
+The dataset store does not record whether a decision's pre-decision request
 offered Struggle alone, and a single legal move lane is not evidence of it
-(Choice, Encore and other locks look the same). This module therefore rebuilds
-that fact from the same reconstruction route and inputs that produced the
-rows. The result is a separately pinned artifact. It never changes a stored
-row, a training target or the fitting population.
+(Choice, Encore and other locks look the same). This module rebuilds that fact
+from the same reconstruction evidence that produced the rows, as a separately
+pinned artifact. It never changes a stored row, a training target or the
+fitting population.
 
 Each annotated decision records:
 - availability from the pre-decision request alone: ``ordinary``,
   ``struggle_only`` or ``unknown`` (a refused request is never promoted by its
   eventual label);
-- the kind of its raw label: ``struggle``, ``switch``, ``move`` or ``censored``.
+- the kind of its raw label: ``struggle``, ``switch``, ``move`` or ``censored``;
+- its decision key (seat, turn, kind, ordinal) for membership joins.
 
 The comparison union is every decision labelled Struggle together with every
 decision whose request is established Struggle-only, including switches.
-Scoring applies the same union to every model.
+
+Registered annotations are published only from :class:`PreparedAnnotation`
+records, which only the two annotation entrances construct:
+
+- human games: the frozen reconstruction of the pre-decision request. The
+  identity of the actual source, dex and reconstruction tables is recomputed
+  against the dataset's declared binding before and after reconstruction;
+- Foul Play games: the actual server request, captured while the archive
+  replay is verified by the archive view's own route.
+
+Both entrances, and publication, refuse a declaration that has protected
+hold-out membership. Hand-authored tuples can only make a diagnostic
+annotation, which registered scoring refuses.
 """
 from __future__ import annotations
 
+from dataclasses import asdict, dataclass
 import hashlib
 import io
 import json
+import re
 
 import numpy as np
 
 from . import v5_reply_contract as c
 
-SCHEMA = 'pokezero.reply.struggle-annotation.v1'
+SCHEMA = 'pokezero.reply.struggle-annotation.v3'
+LEGACY_SCHEMA = 'pokezero.reply.legacy-cache-membership.v1'
+ORIGINS = ('human', 'fp')
 AVAILABILITY = ('ordinary', 'struggle_only', 'unknown')
 LABEL_KINDS = ('struggle', 'switch', 'move', 'censored')
+DECISION_KINDS = ('move', 'switch')
+PROTECTED_ROLES = ('holdout',)
+ANNOTATION_ROLES = ('validation',)
 MAX_ROWS = 4_000_000
+MAX_BYTES = 512 * 1024 * 1024
+COLUMNS = ('row_id', 'availability', 'label_kind', 'game', 'seat', 'turn', 'kind', 'decision')
+_TOKEN = object()
 
 
 class AnnotationError(ValueError):
-    """Malformed, incomplete or foreign Struggle-state annotation."""
+    """Malformed, incomplete, foreign or unverified Struggle-state annotation."""
 
 
 def require(ok, message):
     if not ok:
         raise AnnotationError(message)
 
+
+def refuse_protected(dataset):
+    """No annotation or registered scoring entrance may open a declaration with hold-out membership."""
+    require(not any(g['role'] in PROTECTED_ROLES for g in dataset._declared['games']),
+            'declaration has protected hold-out membership; validation-only entrance')
+
+
+# ---- classification (request evidence only) ---------------------------------------------------------------------
 
 def label_kind(raw_label):
     if raw_label is None:
@@ -55,7 +86,7 @@ def label_kind(raw_label):
 
 
 def availability(request, causes):
-    """Struggle-only availability from the request alone; ``unknown`` when refused."""
+    """Struggle-only availability of a reconstructed request; ``unknown`` when refused."""
     if causes:
         return 'unknown'
     require(isinstance(request, dict), 'reconstructed request required')
@@ -72,147 +103,426 @@ def availability(request, causes):
     return 'struggle_only' if only else 'ordinary'
 
 
+def server_request_availability(request):
+    """Struggle-only availability of an actual server request (its lanes may omit PP)."""
+    require(isinstance(request, dict), 'server request required')
+    if any(request.get('forceSwitch') or ()):
+        return 'ordinary'
+    entries = request['active'][0]['moves']
+    require(type(entries) is list and entries, 'request move lanes required')
+    for entry in entries:
+        require(type(entry.get('id')) is str and type(entry.get('disabled', False)) in (bool, str),
+                'typed request move lane required')
+    usable = [m['id'] for m in entries if not m.get('disabled', False)]
+    only = usable == ['struggle']
+    require(only or not any(m['id'] == 'struggle' for m in entries), 'mixed Struggle request')
+    return 'struggle_only' if only else 'ordinary'
+
+
+def fp_label_kind(request, action):
+    """Kind of a recorded archive choice; the request names the move in the chosen lane."""
+    require(type(action) is int and 0 <= action < 9, 'recorded action index required')
+    if action >= 4:
+        return 'switch'
+    entries = request['active'][0]['moves']
+    require(action < len(entries), 'recorded move lane absent from its request')
+    return 'struggle' if entries[action]['id'] == 'struggle' else 'move'
+
+
 def in_union(avail, kind):
     return kind == 'struggle' or avail == 'struggle_only'
 
 
-def annotate_human_game(decisions, game, raw_labels):
-    """Annotate every candidate decision of one declared human game.
+# ---- prepared records -------------------------------------------------------------------------------------------
 
-    ``decisions`` is the frozen route's candidate sequence for the game's
-    declared imputations; ``raw_labels`` maps a decision ordinal to the raw label
-    before any censoring (``None`` when the raw decision carries no choice).
-    """
-    require(game['origin'] == 'human', 'human game declaration required')
+@dataclass(frozen=True, init=False)
+class PreparedAnnotation:
+    """Immutable output of one annotation entrance for one declared game."""
+    _context: bytes
+    _entries: bytes
+    _token: object
+
+    def __init__(self, *args, **kwargs):
+        raise AnnotationError('prepared annotations come only from the annotation entrances')
+
+    @property
+    def context(self):
+        return c.document(self._context)
+
+    @property
+    def entries(self):
+        return [(bytes.fromhex(e[0]),) + tuple(e[1:]) for e in json.loads(self._entries)]
+
+
+def _seal(*, dataset, game, origin, evidence, entries, refused):
+    rows = []
+    for rid, avail, kind, seat, turn, dkind, decision in entries:
+        require(type(rid) is bytes and len(rid) == 32 and avail in AVAILABILITY and kind in LABEL_KINDS
+                and seat in (0, 1) and type(turn) is int and turn >= 0 and dkind in DECISION_KINDS
+                and type(decision) is int and decision >= 0, 'typed annotation entry required')
+        rows.append([rid.hex(), avail, kind, seat, turn, dkind, decision])
+    out = object.__new__(PreparedAnnotation)
+    entries_raw = c.canonical(rows)
+    object.__setattr__(out, '_entries', entries_raw)
+    object.__setattr__(out, '_token', _TOKEN)
+    object.__setattr__(out, '_context', c.canonical(dict(
+        token_sha256=hashlib.sha256(entries_raw).hexdigest(), dataset_sha256=dataset.sha256,
+        ordinal=game['ordinal'], game_id=game['game_id'], origin=origin, input_sha256=game['input_sha256'],
+        evidence=evidence, refused=refused, rows=len(rows))))
+    return out
+
+
+def _resource_value(value):
+    from .v5_reply_prepare import _resource_value as reduce
+    return reduce(value)
+
+
+def table_identity(tables):
+    """Recompute the actual reconstruction resources, as B's preparation identity does."""
+    source = tables.source.metadata.source_hash
+    require(type(source) is str and re.fullmatch('[0-9a-f]{16}', source) is not None,
+            'native pinned reconstruction source hash required')
+    return dict(source_sha256=c.sha({'pinned_source_hash': source}), dex_sha256=c.sha(_resource_value(tables.dex)),
+                reconstruction_sha256=c.sha(_resource_value(dict(gen=tables.gen, gender=tables.gender,
+                    universes={k: asdict(v) for k, v in tables.universes.items()},
+                    move_metadata=tables.source.move_metadata, species_metadata=tables.source.species_metadata))))
+
+
+def _check_tables(tables, binding):
+    actual = table_identity(tables)
+    declared = {k: binding['resources'][k] for k in actual}
+    require(actual == declared, 'reconstruction resources differ from the declared binding: '
+            + ', '.join(k for k in actual if actual[k] != declared[k]))
+    return actual
+
+
+def _declared_game(dataset, ordinal, origin, source_raw):
+    refuse_protected(dataset)
+    declared = dataset._declared
+    c.integer(ordinal, high=len(declared['games'])-1)
+    game = declared['games'][ordinal]
+    require(game['origin'] == origin and game['role'] in ANNOTATION_ROLES, 'validation game of this origin required')
+    require(type(source_raw) is bytes and hashlib.sha256(source_raw).hexdigest() == game['input_sha256'],
+            'consumed source metadata differs from declaration')
+    return game, c.document(source_raw, max_string=16*1024*1024)
+
+
+def human_entries(decisions, game, raw_labels):
+    """Annotation entries for every candidate decision of one human game (pure)."""
     out = []
     for d in decisions:
         require(type(d['decision']) is int and d['decision'] in raw_labels, 'raw label for every candidate required')
         require(type(d['imputation']) is int and 0 <= d['imputation'] < game['imputations'],
                 'candidate imputation outside declaration')
+        require(d['imputation'] == 0, 'annotation covers the single scored reconstruction')
         seat = int(d['seat'][1]) - 1
-        kind = label_kind(raw_labels[d['decision']]) if d['kind'] == 'move' else (
-            'switch' if raw_labels[d['decision']] is not None else 'censored')
-        avail = availability(d['request'], d['causes']) if d['kind'] == 'move' else (
-            'unknown' if d['causes'] else 'ordinary')
-        out.append((c.row_id(game['game_id'], seat, d['decision'], d['imputation']), avail, kind))
+        raw = raw_labels[d['decision']]
+        if d['kind'] == 'move':
+            kind, avail = label_kind(raw), availability(d['request'], d['causes'])
+        else:
+            kind = 'switch' if raw is not None else 'censored'
+            avail = 'unknown' if d['causes'] else 'ordinary'
+        out.append((c.row_id(game['game_id'], seat, d['decision'], 0), avail, kind, seat, int(d['turn']),
+                    d['kind'], int(d['decision'])))
     return out
 
 
 def annotate_source(tables, dataset, ordinal, source_raw):
-    """Annotate one declared human game from its pinned source bytes through the frozen route.
-
-    The source checks are the preparation's own: the consumed metadata digest,
-    native identity, source index, raw log digest and canonical content.
-    """
+    """Prepared annotation of one declared human validation game through the frozen route."""
     from . import v5_reply_views as views
-    declared = dataset._declared
-    c.integer(ordinal, high=len(declared['games'])-1)
-    game = declared['games'][ordinal]
-    require(game['origin'] == 'human', 'human game required')
-    require(type(source_raw) is bytes and hashlib.sha256(source_raw).hexdigest() == game['input_sha256'],
-            'consumed source metadata differs from declaration')
-    source = c.document(source_raw, max_string=16*1024*1024)
+    game, source = _declared_game(dataset, ordinal, 'human', source_raw)
     require(source['id'] == game['native_id'] and source['index'] == game['source_index']
             and type(source['log']) is str
             and hashlib.sha256(source['log'].encode()).hexdigest() == game['source_sha256']
             and c.human_content(source['log']) == game['canonical_sha256'], 'human replay content or identity differs')
+    binding = dataset._declared['binding']
+    before = _check_tables(tables, binding)
     try:
         decisions = views.human_decisions(tables, source, imputations=game['imputations'])
-    except views.ViewError:
-        return []          # a refused game emits no rows; nothing can be scored from it
-    points = views.human.decisions(decisions.lines)
-    raw = {i: (label if censor == 'none' else None) for i, (_e, _s, _k, label, _l, censor, _t) in enumerate(points)}
-    return annotate_human_game(decisions, game, raw)
+        refused = None
+    except views.ViewError as error:
+        decisions, refused = [], str(getattr(error, 'cause', None) or error)
+    after = _check_tables(tables, binding)
+    require(before == after, 'reconstruction resources changed during annotation')
+    entries = []
+    if decisions:
+        points = views.human.decisions(decisions.lines)
+        raw = {i: (lab if cen == 'none' else None) for i, (_e, _s, _k, lab, _l, cen, _t) in enumerate(points)}
+        entries = human_entries(decisions, game, raw)
+    return _seal(dataset=dataset, game=game, origin='human', entries=entries, refused=refused,
+                 evidence=dict(route='frozen-reconstruction', resources=before))
 
 
-def build(dataset, entries_by_ordinal, *, roles, reconstruction):
-    """Assemble the pinned artifact from per-game annotations.
+class _Recorder:
+    """Delegating replay environment that snapshots each round's requests, wire lines and log position."""
 
-    ``entries_by_ordinal`` must contain every declared human game of ``roles``,
-    and nothing else. ``reconstruction`` names the frozen route that produced
-    the evidence; it must equal the dataset binding's reconstruction pin.
+    def __init__(self, env):
+        object.__setattr__(self, '_env', env)
+        object.__setattr__(self, 'rounds', [])
+
+    def __getattr__(self, name):
+        return getattr(self._env, name)
+
+    def __setattr__(self, name, value):
+        setattr(self._env, name, value)
+
+    def requested_players(self):
+        seats = self._env.requested_players()
+        self.rounds.append(dict(
+            seats=list(seats),
+            requests={seat: json.loads(json.dumps(self._env._latest_requests[seat])) for seat in seats},
+            wires={seat: self._env.last_request.get(seat) for seat in seats},
+            log_position=len(self._env.protocol_lines), turn=int(getattr(self._env, '_latest_turn', 0) or 0)))
+        return seats
+
+
+def capture_fp_rounds(env, bundle):
+    """Verify a whole archive game by exact replay, returning every round's actual requests and the log."""
+    from . import v5_fp_archive_views as replay
+    recorder = _Recorder(env)
+    replay.verify_replay_bundle(recorder, bundle)
+    require(len(recorder.rounds) == bundle['game']['decision_rounds'], 'one captured request set per replay round')
+    return recorder.rounds, list(env.protocol_lines)
+
+
+def fp_entries(bundle, game, rounds):
+    """Annotation entries for every Foul Play decision of one archive game (pure)."""
+    foe = bundle['manifest']['fp_seat']
+    journal = {entry['round']: entry for entry in bundle['opponent_moves']}
+    out = []
+    for round_index, snap in enumerate(rounds):
+        if foe not in snap['seats']:
+            continue
+        entry = journal.get(round_index)
+        require(entry is not None, 'archive decision without a journal entry')
+        request = snap['requests'][foe]
+        forced = any(request.get('forceSwitch') or ())
+        out.append((c.row_id(game['game_id'], int(foe[1]) - 1, round_index, 0), server_request_availability(request),
+                    fp_label_kind(request, entry['action']), int(foe[1]) - 1,
+                    int(snap.get('turn', 0)), 'switch' if forced else 'move', round_index))
+    require(len(out) == len(journal), 'every journal decision must be a replayed Foul Play round')
+    return out
+
+
+def annotate_fp_source(dataset, ordinal, source_raw, make_env, *, keep_evidence=False):
+    """Prepared annotation of one declared archive validation game from its actual replay requests.
+
+    ``make_env(bundle)`` returns a fresh replay environment for the bundle's
+    pinned configuration; it is closed here. With ``keep_evidence`` the captured
+    rounds and protocol log are returned beside the record, for agreement checks.
     """
-    declared = dataset._declared
-    require(type(roles) in (list, tuple) and roles and set(roles) <= {'validation', 'holdout'}
-            and len(set(roles)) == len(roles), 'scoring roles required')
-    require(reconstruction == declared['binding']['resources']['reconstruction_sha256'],
-            'annotation must come from the dataset reconstruction route')
-    wanted = sorted(g['ordinal'] for g in declared['games'] if g['role'] in roles and g['origin'] == 'human')
-    require(sorted(entries_by_ordinal) == wanted, 'annotation must cover exactly the declared human games of its roles')
-    ids, avail, kinds, ordinals = [], [], [], []
-    for ordinal in wanted:
-        for rid, a, k in entries_by_ordinal[ordinal]:
-            ids.append(np.frombuffer(rid, np.uint8)); avail.append(AVAILABILITY.index(a)); kinds.append(LABEL_KINDS.index(k))
-            ordinals.append(ordinal)
-    require(0 < len(ids) <= MAX_ROWS, 'bounded nonempty annotation required')
-    arrays = dict(row_id=np.stack(ids), availability=np.asarray(avail, np.int8), label_kind=np.asarray(kinds, np.int8),
-                  game=np.asarray(ordinals, np.int64))
-    require(len({r.tobytes() for r in arrays['row_id']}) == len(ids), 'duplicate annotated decision')
-    header = dict(schema=SCHEMA, dataset_sha256=dataset.sha256, roles=list(roles), games=wanted,
-                  reconstruction_sha256=reconstruction, rows=len(ids))
-    buffer = io.BytesIO()
-    np.savez(buffer, header=np.frombuffer(c.canonical(header), np.uint8), **arrays)
+    from . import fp_journal_archive as archive, v5_reply_views as views
+    game, source = _declared_game(dataset, ordinal, 'fp', source_raw)
+    require(source['game_id'] == game['native_id'] and source['cluster_index'] == game['source_index']
+            and source['split'] == game['role'] and [source['battle_seed'], source['fp_seed']] == game['seed']
+            and source['journal_file_sha256'] == game['source_sha256']
+            and source.get('trajectory_sha256') == game['trajectory_sha256'], 'archive content, trajectory or seed differs')
+    bundle = archive.load_replay_bundle(source)
+    env = make_env(bundle)
+    try:
+        rounds, log = capture_fp_rounds(env, bundle)
+        refused = None
+    except views.ViewError as error:     # the archive view refuses the game: it has no rows
+        rounds, log, refused = None, None, str(getattr(error, 'cause', None) or error)
+    finally:
+        env.close()
+    entries = fp_entries(bundle, game, rounds) if rounds is not None else []
+    record = _seal(dataset=dataset, game=game, origin='fp', entries=entries, refused=refused,
+                   evidence=dict(route='archive-replay-server-request',
+                                 base_config_sha256=bundle['manifest']['base_config_sha256'],
+                                 journal_file_sha256=source['journal_file_sha256']))
+    return (record, dict(rounds=rounds, log=log, bundle=bundle)) if keep_evidence else record
+
+
+# ---- publication and loading ------------------------------------------------------------------------------------
+
+def _pack(header, rows):
+    arrays = dict(header=np.frombuffer(c.canonical(header), np.uint8),
+                  row_id=np.stack([np.frombuffer(r[0], np.uint8) for r in rows]) if rows else np.zeros((0, 32), np.uint8),
+                  availability=np.asarray([AVAILABILITY.index(r[1]) for r in rows], np.int8),
+                  label_kind=np.asarray([LABEL_KINDS.index(r[2]) for r in rows], np.int8),
+                  game=np.asarray([r[7] for r in rows], np.int64),
+                  seat=np.asarray([r[3] for r in rows], np.int8), turn=np.asarray([r[4] for r in rows], np.int64),
+                  kind=np.asarray([DECISION_KINDS.index(r[5]) for r in rows], np.int8),
+                  decision=np.asarray([r[6] for r in rows], np.int64))
+    require(0 < len(rows) <= MAX_ROWS, 'bounded nonempty annotation required')
+    require(len({r[0] for r in rows}) == len(rows), 'duplicate annotated decision')
+    buffer = io.BytesIO(); np.savez(buffer, **arrays)
     return buffer.getvalue()
 
 
+def _wanted(dataset, origin):
+    refuse_protected(dataset)
+    require(origin in ORIGINS, 'annotation origin required')
+    return sorted(g['ordinal'] for g in dataset._declared['games'] if g['role'] in ANNOTATION_ROLES and g['origin'] == origin)
+
+
+def publish(dataset, records, *, origin):
+    """The registered annotation of every declared validation game of ``origin``, from prepared records only."""
+    wanted = _wanted(dataset, origin)
+    by_ordinal = {}
+    for record in records:
+        require(isinstance(record, PreparedAnnotation) and getattr(record, '_token', None) is _TOKEN,
+                'registered annotations are published only from prepared records')
+        ctx = record.context
+        require(ctx['dataset_sha256'] == dataset.sha256 and ctx['origin'] == origin
+                and hashlib.sha256(record._entries).hexdigest() == ctx['token_sha256'],
+                'prepared record belongs to another dataset or origin')
+        game = dataset._declared['games'][ctx['ordinal']]
+        require(ctx['game_id'] == game['game_id'] and ctx['input_sha256'] == game['input_sha256'],
+                'prepared record names a foreign game')
+        require(ctx['ordinal'] not in by_ordinal, 'duplicate prepared record')
+        by_ordinal[ctx['ordinal']] = record
+    require(sorted(by_ordinal) == wanted, 'annotation must cover exactly the declared validation games of its origin')
+    rows = []
+    evidence = {}
+    for ordinal in wanted:
+        ctx = by_ordinal[ordinal].context
+        evidence.setdefault(c.canonical(ctx['evidence']).decode(), []).append(ordinal)
+        for e in by_ordinal[ordinal].entries:
+            rid, avail, kind, seat, turn, dkind, decision = e
+            game = dataset._declared['games'][ordinal]
+            require(rid == c.row_id(game['game_id'], seat, decision, 0), 'annotated row identity differs from its key')
+            rows.append((rid, avail, kind, seat, turn, dkind, decision, ordinal))
+    require(len(evidence) == 1, 'every record of one annotation must share one evidence identity')
+    header = dict(schema=SCHEMA, registered=True, origin=origin, dataset_sha256=dataset.sha256, roles=list(ANNOTATION_ROLES),
+                  games=wanted, evidence=json.loads(next(iter(evidence))), rows=len(rows),
+                  refused_games=sum(1 for r in by_ordinal.values() if r.context['refused']))
+    return _pack(header, rows)
+
+
+def diagnostic_build(dataset, entries_by_ordinal, *, origin):
+    """Hand-authored tuples for fixtures; marked diagnostic, refused by registered scoring."""
+    wanted = _wanted(dataset, origin)
+    require(sorted(entries_by_ordinal) == wanted, 'annotation must cover exactly the declared validation games of its origin')
+    rows = [tuple(e) + (o,) for o in wanted for e in entries_by_ordinal[o]]
+    header = dict(schema=SCHEMA, registered=False, origin=origin, dataset_sha256=dataset.sha256,
+                  roles=list(ANNOTATION_ROLES), games=wanted, evidence=dict(route='authored-diagnostic'),
+                  rows=len(rows), refused_games=0)
+    return _pack(header, rows)
+
+
+def _read(raw, expected_sha256, names):
+    from .v5_reply_data import read_arrays
+    require(type(raw) is bytes and len(raw) <= MAX_BYTES and hashlib.sha256(raw).hexdigest() == c.digest(expected_sha256),
+            'artifact digest differs from its pin')
+    try:
+        arrays = read_arrays(raw)
+    except c.DatasetError as error:
+        raise AnnotationError('unreadable bounded artifact') from error
+    require(set(arrays) == set(names) | {'header'}, 'complete artifact columns required')
+    try:
+        header = c.document(arrays['header'].tobytes())
+    except c.DatasetError as error:
+        raise AnnotationError('malformed artifact header') from error
+    require(arrays['header'].dtype == np.uint8 and type(header) is dict, 'artifact header required')
+    return header, arrays
+
+
 class Annotation:
-    """A verified annotation; construct only through :func:`load`."""
-    __slots__ = ('sha256', 'header', '_index', '_avail', '_kind', '_game')
+    """A verified annotation; construct only through :func:`load`. All state is private."""
+    __slots__ = ('_sha256', '_header', '_index', '_cols', '_token')
+
+    def __setattr__(self, *_):
+        raise AttributeError('annotations are immutable')
+
+    @property
+    def sha256(self): return self._sha256
+    @property
+    def header(self): return c.document(self._header)
+    @property
+    def registered(self): return c.document(self._header)['registered'] is True
 
     def lookup(self, row_ids):
-        """(availability, label kind, union) for each row; refuses an unannotated row."""
+        """(availability, label kind, union) arrays for each row; refuses an unannotated row."""
         idx = []
         for r in np.asarray(row_ids):
             i = self._index.get(r.tobytes())
             require(i is not None, 'scoring row absent from the Struggle annotation')
             idx.append(i)
         idx = np.asarray(idx, np.int64)
-        avail, kind = self._avail[idx], self._kind[idx]
+        avail, kind = self._cols['availability'][idx], self._cols['label_kind'][idx]
         union = (kind == LABEL_KINDS.index('struggle')) | (avail == AVAILABILITY.index('struggle_only'))
-        return avail, kind, union
+        return avail.copy(), kind.copy(), union
 
-    def census(self, games):
-        """Union and uncertain counts over all annotated decisions of ``games`` (admitted or not)."""
-        games = set(int(g) for g in games)
-        take = np.isin(self._game, list(games)) if games else np.zeros(len(self._avail), bool)
-        a, k = self._avail[take], self._kind[take]
-        struggle = k == LABEL_KINDS.index('struggle')
-        only = a == AVAILABILITY.index('struggle_only')
-        unknown = a == AVAILABILITY.index('unknown')
-        return dict(decisions=int(take.sum()), union=int((struggle | only).sum()), labelled_struggle=int(struggle.sum()),
-                    established_struggle_only=int(only.sum()),
-                    established_struggle_only_switch=int((only & (k == LABEL_KINDS.index('switch'))).sum()),
-                    labelled_struggle_unestablished=int((struggle & unknown).sum()),
-                    uncertain_availability=int(unknown.sum()))
+    def _select(self, games):
+        return np.isin(self._cols['game'], [int(g) for g in games])
+
+    def census(self, games, *, roster_ids=frozenset(), legacy=None):
+        """The full union census of ``games``: admitted or not, with optional legacy-cache membership."""
+        take = self._select(games)
+        a, k = self._cols['availability'][take], self._cols['label_kind'][take]
+        ids = self._cols['row_id'][take]
+        struggle = k == LABEL_KINDS.index('struggle'); only = a == AVAILABILITY.index('struggle_only')
+        unknown = a == AVAILABILITY.index('unknown'); union = struggle | only
+        in_roster = np.array([r.tobytes() in roster_ids for r in ids], bool) if len(ids) else np.zeros(0, bool)
+        out = dict(decisions=int(take.sum()), union=int(union.sum()), labelled_struggle=int(struggle.sum()),
+                   labelled_struggle_established=int((struggle & only).sum()),
+                   labelled_struggle_unestablished=int((struggle & ~only).sum()),
+                   labelled_struggle_unestablished_unknown=int((struggle & unknown).sum()),
+                   established_struggle_only=int(only.sum()),
+                   established_struggle_only_switch=int((only & (k == LABEL_KINDS.index('switch'))).sum()),
+                   established_struggle_only_not_labelled=int((only & ~struggle).sum()),
+                   uncertain_availability=int(unknown.sum()), uncertain_outside_union=int((unknown & ~struggle).sum()),
+                   union_in_roster=int((union & in_roster).sum()), union_not_in_roster=int((union & ~in_roster).sum()))
+        if legacy is not None:
+            held = np.array([r.tobytes() in legacy for r in ids], bool) if len(ids) else np.zeros(0, bool)
+            out.update(legacy_cache=dict(
+                union_held=int((union & held).sum()), union_never_held=int((union & ~held).sum()),
+                established_struggle_only_never_held=int((only & ~held).sum()),
+                uncertain_outside_union_held=int((unknown & ~struggle & held).sum())))
+        return out
 
 
-def load(raw, *, expected_sha256, dataset_sha256, role):
-    """Verify an annotation's pin, schema, dataset and role scope."""
-    require(type(raw) is bytes and hashlib.sha256(raw).hexdigest() == c.digest(expected_sha256),
-            'annotation digest differs from its pin')
-    try:
-        with np.load(io.BytesIO(raw), allow_pickle=False) as z:
-            require(set(z.files) == {'header', 'row_id', 'availability', 'label_kind', 'game'},
-                    'complete annotation columns required')
-            header = json.loads(z['header'].tobytes())
-            arrays = {k: z[k] for k in ('row_id', 'availability', 'label_kind', 'game')}
-    except (OSError, ValueError, KeyError) as error:
-        raise AnnotationError('unreadable annotation') from error
-    require(type(header) is dict and header.get('schema') == SCHEMA, 'annotation schema differs')
+def load(raw, *, expected_sha256, dataset_sha256, origin):
+    """Verify an annotation's pin, bounded layout, dataset, origin and validation scope."""
+    header, arrays = _read(raw, expected_sha256, COLUMNS)
+    require(header.get('schema') == SCHEMA and header.get('origin') == origin and type(header.get('registered')) is bool,
+            'annotation schema or origin differs')
     require(header.get('dataset_sha256') == dataset_sha256, 'annotation belongs to another dataset')
-    require(role in header.get('roles', ()), 'annotation does not cover the scoring role')
+    require(header.get('roles') == list(ANNOTATION_ROLES), 'annotation must cover the validation role only')
     n = header.get('rows')
-    require(type(n) is int and arrays['row_id'].shape == (n, 32) and arrays['row_id'].dtype == np.uint8
-            and all(arrays[k].shape == (n,) for k in ('availability', 'label_kind', 'game')),
-            'aligned annotation columns required')
+    dtypes = dict(row_id=np.uint8, availability=np.int8, label_kind=np.int8, game=np.int64, seat=np.int8,
+                  turn=np.int64, kind=np.int8, decision=np.int64)
+    require(type(n) is int and arrays['row_id'].shape == (n, 32)
+            and all(arrays[k].dtype == d for k, d in dtypes.items())
+            and all(arrays[k].shape == (n,) for k in COLUMNS if k != 'row_id'), 'aligned typed annotation columns required')
     require(((arrays['availability'] >= 0) & (arrays['availability'] < len(AVAILABILITY))).all()
-            and ((arrays['label_kind'] >= 0) & (arrays['label_kind'] < len(LABEL_KINDS))).all(),
-            'annotation codes out of range')
+            and ((arrays['label_kind'] >= 0) & (arrays['label_kind'] < len(LABEL_KINDS))).all()
+            and ((arrays['kind'] >= 0) & (arrays['kind'] < len(DECISION_KINDS))).all(), 'annotation codes out of range')
     require(set(np.unique(arrays['game']).tolist()) <= set(header['games']), 'annotated game outside header')
     index = {r.tobytes(): i for i, r in enumerate(arrays['row_id'])}
     require(len(index) == n, 'duplicate annotated decision')
     out = object.__new__(Annotation)
-    out.sha256 = expected_sha256; out.header = header; out._index = index
-    out._avail = arrays['availability'].astype(np.int64); out._kind = arrays['label_kind'].astype(np.int64)
-    out._game = arrays['game']
+    cols = {k: np.array(arrays[k]) for k in COLUMNS}
+    for v in cols.values():
+        v.setflags(write=False)
+    for name, value in (('_sha256', expected_sha256), ('_header', c.canonical(header)), ('_index', index),
+                        ('_cols', cols), ('_token', _TOKEN)):
+        object.__setattr__(out, name, value)
     return out
+
+
+# ---- legacy-cache membership (for the Struggle line's never-held count) -----------------------------------------
+
+def legacy_membership(dataset, row_ids, *, games, source):
+    """Pinned set of annotated decisions present in the incumbent's legacy cache, for ``games``."""
+    refuse_protected(dataset)
+    require(type(source) is str and 0 < len(source) <= 256, 'membership source description required')
+    games = sorted(int(g) for g in games)
+    ids = [bytes(r) for r in row_ids]
+    require(len(set(ids)) == len(ids), 'duplicate membership row')
+    header = dict(schema=LEGACY_SCHEMA, dataset_sha256=dataset.sha256, games=games, source=source, rows=len(ids))
+    buffer = io.BytesIO()
+    np.savez(buffer, header=np.frombuffer(c.canonical(header), np.uint8),
+             row_id=np.stack([np.frombuffer(r, np.uint8) for r in ids]) if ids else np.zeros((0, 32), np.uint8))
+    return buffer.getvalue()
+
+
+def load_legacy_membership(raw, *, expected_sha256, dataset_sha256):
+    header, arrays = _read(raw, expected_sha256, ('row_id',))
+    require(header.get('schema') == LEGACY_SCHEMA and header.get('dataset_sha256') == dataset_sha256,
+            'legacy membership belongs to another dataset')
+    require(arrays['row_id'].dtype == np.uint8 and arrays['row_id'].shape == (header.get('rows'), 32),
+            'typed membership rows required')
+    return dict(sha256=expected_sha256, games=tuple(header['games']), ids=frozenset(r.tobytes() for r in arrays['row_id']))

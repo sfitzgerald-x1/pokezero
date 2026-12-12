@@ -49,12 +49,13 @@ def write_checkpoint(directory, seed=19):
     return path, hashlib.sha256(path.read_bytes()).hexdigest(), base, payload
 
 
-def binding(checkpoint_sha256):
+def binding(checkpoint_sha256, resources=None):
     from pokezero.posterior_law_flag import run_declaration
     cfg = config()
+    resources = dict(dict(source_sha256='a'*64, dex_sha256='b'*64, encoder_binding='d'*64, adapter_binding='e'*64,
+                          reconstruction_sha256='c'*64), **(resources or {}))
     return dict(schema=c.VIEW_SCHEMA, view='b', source_archive_sha256='3'*64,
-        resources=dict(source_sha256='a'*64, dex_sha256='b'*64, encoder_binding='d'*64, adapter_binding='e'*64,
-                       reconstruction_sha256='c'*64),
+        resources=resources,
         checkpoint_sha256=checkpoint_sha256, category_vocabulary_sha256=cfg.category_vocabulary_sha256,
         category_vocab_size=VOCAB, label_vocabulary_sha256=cfg.label_vocabulary.sha256, self_moves=True,
         set_posterior_law=3, law_sha256=run_declaration(3)[1], law_prior_sha256='7'*64,
@@ -67,9 +68,16 @@ DEFAULT_GAMES = (('human', 'train', 12, 1300.), ('human', 'train', 10, 0.), ('fp
                  ('human', 'validation', 8, 1600.), ('fp', 'validation', 7, 0.), ('human', 'holdout', 6, 900.))
 
 
-def declaration(view, games=DEFAULT_GAMES):
+def human_source(i, rating):
+    """An authored human source document whose digests a declaration can bind (no real replay)."""
+    log = '\n'.join(['|player|p1|a|', '|player|p2|b|', '|turn|1', f'|authored|{i}'])
+    return dict(id=f'game-{i}', index=100 + i, vintage='strict', rating=rating, log=log)
+
+
+def declaration(view, games=DEFAULT_GAMES, *, sources=False):
+    """``sources=True`` binds each human game to :func:`human_source` (needed by source-checking entrances)."""
     entries, clusters = [], []
-    for i, (origin, role, _, _) in enumerate(games):
+    for i, (origin, role, _, rating) in enumerate(games):
         native = f'game-{i}'
         name = c.game_identity(origin, native)
         entry = dict(ordinal=i, origin=origin, native_id=native, game_id=name, source_index=100 + i,
@@ -78,6 +86,11 @@ def declaration(view, games=DEFAULT_GAMES):
                      canonical_sha256=None, trajectory_sha256=None, seed=None, split_group=name)
         if origin == 'human':
             entry['canonical_sha256'] = hashlib.sha256(b'canonical-%d' % i).hexdigest()
+            if sources:
+                doc = human_source(i, rating)
+                entry.update(source_sha256=hashlib.sha256(doc['log'].encode()).hexdigest(),
+                             canonical_sha256=c.human_content(doc['log']),
+                             input_sha256=hashlib.sha256(c.canonical(doc)).hexdigest())
         else:
             seeds = [[1000 + i, 2000 + i]]; group = 'seed:' + c.sha(seeds)
             entry.update(seed=seeds[0], split_group=group, trajectory_sha256=c.sha(['trajectory', i]))
@@ -138,14 +151,20 @@ def census(values):
                 partial=int(partial.sum()), causes={}, count_known=True)
 
 
-def build_store(directory, checkpoint_sha256, games=DEFAULT_GAMES):
-    """A fit-capable calculator-off store; returns its pins and expected binding."""
+def build_store(directory, checkpoint_sha256, games=DEFAULT_GAMES, *, resources=None, sources=False, mutate=None):
+    """A fit-capable calculator-off store; returns its pins and expected binding.
+
+    ``mutate(ordinal, values)`` may alter a game's authored rows before sealing
+    (for example a second store generation with the same row identities).
+    """
     directory = Path(directory)
-    view = binding(checkpoint_sha256)
-    dataset = declaration(view, games)
+    view = binding(checkpoint_sha256, resources)
+    dataset = declaration(view, games, sources=sources)
     build = directory/'build'
     for ordinal, (_, _, n, rating) in enumerate(games):
         values = rows(dataset, ordinal, n, rating, seed=ordinal)
+        if mutate is not None:
+            mutate(ordinal, values)
         execution = dict(schema='pokezero.reply.prepared-source.v1', source_archive_sha256=view['source_archive_sha256'],
                          resources_sha256=c.sha(view['resources']), target=None,
                          inputs_sha256=data.array_digest(values), outputs_sha256=data.array_digest(values))

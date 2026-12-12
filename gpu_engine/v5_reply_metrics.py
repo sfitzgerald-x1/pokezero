@@ -235,8 +235,8 @@ def holm(pvalues, *, alpha=.10):
 
 def _fit_temperature(logits, data):
     """Fixed grid primitive. Private: the only consumer is
-    ``v5_reply_scoring.fit_validation_temperature``, which accepts a verified
-    validation roster and nothing else."""
+    ``v5_reply_scoring.fit_validation_temperatures``, which accepts a verified
+    validation roster and fits every compared model on the same rows."""
     valid = decision_mask(data)
     labels = np.asarray(data['label'])[valid]
     require(len(labels) > 0, 'nonempty validation decisions required')

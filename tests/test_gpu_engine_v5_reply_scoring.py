@@ -1,7 +1,9 @@
-"""Registered scoring entrance: authored stores, synthetic predictions and mutations only."""
+"""Registered scoring session: authored stores, synthetic predictions and the reviewer's triggers as mutations."""
 import hashlib
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -9,338 +11,530 @@ from gpu_engine import v5_reply_contract as c, v5_reply_metrics as metrics
 from gpu_engine import v5_reply_scoring as scoring, v5_reply_struggle as struggle
 
 CHECKPOINT = 'f' * 64
-# 80 human validation games: 30 at 1600, 15 at 1300, 15 at 900, 20 unrated; one archive validation
-# game; training games; one human hold-out game.
+STRUGGLE_DECISION = 2      # the authored locked row of every game: established Struggle-only
+RATINGS = [1600.] * 30 + [1300.] * 15 + [900.] * 15 + [0.] * 20
 GAMES = ((('human', 'train', 12, 1300.), ('fp', 'train', 9, 0.))
-         + tuple(('human', 'validation', 12, r) for r in [1600.] * 30 + [1300.] * 15 + [900.] * 15 + [0.] * 20)
-         + (('fp', 'validation', 7, 0.), ('human', 'holdout', 12, 1600.)))
-STRUGGLE_DECISION = 2      # the authored locked row in every game: annotated established Struggle-only
+         + tuple(('human', 'validation', 12, r) for r in RATINGS) + (('fp', 'validation', 12, 0.),))
+MIXED = GAMES + (('human', 'holdout', 12, 1600.),)
 
 
-def annotation_entries(dataset, roles, *, drop_game=None, drop_row=False):
-    doc = dataset.read(); out = {}
-    for game in doc['games']:
-        if game['origin'] != 'human' or game['role'] not in roles or game['ordinal'] == drop_game:
-            continue
-        rows = []
-        n = next(g[2] for i, g in enumerate(GAMES) if i == game['ordinal'])
-        for i in range(n):
-            if drop_row and i == 0:
-                continue
-            rid = c.row_id(game['game_id'], i % 2, i, 0)
-            if i == STRUGGLE_DECISION:
-                rows.append((rid, 'struggle_only', 'switch' if game['ordinal'] % 2 else 'struggle'))
-            else:
-                rows.append((rid, 'ordinary', 'move'))
-        rows.append((c.row_id(game['game_id'], 0, 99, 0), 'unknown', 'struggle'))   # a refused, uncertain decision
-        out[game['ordinal']] = rows
+def fixtures():
+    try:
+        import v5_reply_c_fixtures as fx
+    except ImportError:
+        from tests import v5_reply_c_fixtures as fx
+    return fx
+
+
+class FakeTables:
+    """Authored reconstruction resources; their identity is what the declaration binds."""
+    def __init__(self, pp=15):
+        self.source = types.SimpleNamespace(metadata=types.SimpleNamespace(source_hash='0123456789abcdef'),
+                                            move_metadata={'surf': {'pp': pp}}, species_metadata={'abra': {'t': 1}})
+        self.dex = {'surf': {'pp': pp}}
+        self.gen = {'gen': 3}; self.gender = {'abra': 'N'}; self.universes = {}
+
+
+RESOURCES = None
+
+
+def resources():
+    global RESOURCES
+    if RESOURCES is None:
+        RESOURCES = struggle.table_identity(FakeTables())
+    return RESOURCES
+
+
+def build(tmp, games=GAMES, mutate=None):
+    fx = fixtures()
+    return fx.build_store(tmp, CHECKPOINT, games, resources=resources(), sources=True, mutate=mutate)
+
+
+def authored_route(fx, dataset, ordinal):
+    """Frozen-route stand-in for one authored game: decisions and raw points matching its stored rows."""
+    doc = dataset.read(); game = doc['games'][ordinal]
+    n, rating = GAMES[ordinal][2], GAMES[ordinal][3]
+    values = fx.rows(dataset, ordinal, n, rating, seed=ordinal)
+    decisions, points = [], []
+    for i in range(n):
+        seat = 'p%d' % (i % 2 + 1)
+        forced = bool(values['kind'][i] == 1)
+        if values['censor'][i] != 0:
+            raw, censor = 'move surf', 'cant'
+        elif values['label'][i] >= 4:
+            raw, censor = 'switch abra', 'none'
+        else:
+            raw, censor = ('move struggle' if i == STRUGGLE_DECISION else 'move surf'), 'none'
+        if forced:
+            request = {'forceSwitch': [True]}
+        elif i == STRUGGLE_DECISION:
+            request = {'active': [{'moves': [dict(id='struggle', pp=1, disabled=False)]}]}
+        else:
+            request = {'active': [{'moves': [dict(id='surf', pp=5, disabled=False)]}]}
+        decisions.append(dict(request=request, causes=(), end=0, seat=seat, kind='switch' if forced else 'move',
+                              label=raw if censor == 'none' else None, censor=censor, turn=int(values['turn'][i]),
+                              decision=i, imputation=0))
+        points.append((0, seat, 'switch' if forced else 'move', raw, False, censor, int(values['turn'][i])))
+    for j, (raw, causes) in enumerate((('move struggle', ('pressure_lane_ambiguous',)), ('move surf', ('choice_lock_uncertain',)))):
+        decisions.append(dict(request=None, causes=causes, end=0, seat='p1', kind='move', label=raw, censor='none',
+                              turn=99, decision=n + j, imputation=0))
+        points.append((0, 'p1', 'move', raw, False, 'none', 99))
+    return decisions, points, game
+
+
+def prepared(fx, dataset, ordinal, tables=None, during=None, rating=None):
+    decisions, points, game = authored_route(fx, dataset, ordinal)
+
+    class Seq(list):
+        pass
+    seq = Seq(decisions); seq.lines = ['|authored']
+
+    def fake_decisions(tables_, source, imputations):
+        if during is not None:
+            during(tables_)
+        return seq
+    source_raw = c.canonical(fx.human_source(ordinal, GAMES[ordinal][3] if rating is None else rating))
+    with mock.patch('gpu_engine.v5_reply_views.human_decisions', fake_decisions), \
+            mock.patch('gpu_engine.g3rb_views.decisions', lambda lines: points):
+        return struggle.annotate_source(tables or FakeTables(), dataset, ordinal, source_raw)
+
+
+def validation_ordinals(dataset, origin='human'):
+    return [g['ordinal'] for g in dataset.read()['games'] if g['role'] == 'validation' and g['origin'] == origin]
+
+
+def registered_annotation(fx, dataset):
+    raw = struggle.publish(dataset, [prepared(fx, dataset, o) for o in validation_ordinals(dataset)], origin='human')
+    return raw, hashlib.sha256(raw).hexdigest()
+
+
+def fp_annotation(dataset):
+    fx = fixtures(); entries = {}
+    for o in validation_ordinals(dataset, 'fp'):
+        game = dataset.read()['games'][o]; n = GAMES[o][2]
+        label = fx.rows(dataset, o, n, GAMES[o][3], seed=o)['label']
+        entries[o] = [(c.row_id(game['game_id'], i % 2, i, 0), 'struggle_only' if i == STRUGGLE_DECISION else 'ordinary',
+                       'switch' if label[i] >= 4 else ('struggle' if i == STRUGGLE_DECISION else 'move'), i % 2, 1 + 3 * i,
+                       'switch' if i % 6 == 1 else 'move', i) for i in range(n)]
+    raw = struggle.diagnostic_build(dataset, entries, origin='fp')
+    return raw, hashlib.sha256(raw).hexdigest()
+
+
+def coverage(name, *, mode='unknown', kind='synthetic', skips=()):
+    raw = scoring.coverage_declaration(name=name, model_sha256=hashlib.sha256(name.encode()).hexdigest(), mode=mode,
+                                       kind=kind, skips=list(skips))
+    return raw, hashlib.sha256(raw).hexdigest()
+
+
+def forward(batch):
+    """A row-wise synthetic predictor: the output depends only on the row's identity."""
+    return (np.asarray(batch['row_id'][:, :9], np.float32) / 64.) - 2.
+
+
+def oracle(batch):
+    legal = np.asarray(batch['legal_action_mask']); label = np.asarray(batch['label'])
+    out = np.where(legal, 0., -30.).astype(np.float32)
+    full = label >= 0
+    out[np.flatnonzero(full), label[full]] = 30.
     return out
 
 
-def pinned(raw):
-    return raw, hashlib.sha256(raw).hexdigest()
+class FakeServed:
+    kind = 'v5-reply'
+
+    def __init__(self, mode, fn=forward):
+        self.receipt = dict(opponent_type=mode, archive_sha256='9' * 64, arm='H-v5')
+        self._fn = fn
+
+    def policy_logits(self, rows):
+        return self._fn(rows)
 
 
 class Base(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        try:
-            import v5_reply_c_fixtures as fx
-        except ImportError:
-            from tests import v5_reply_c_fixtures as fx
+        cls.fx = fixtures()
         cls.tmp = tempfile.TemporaryDirectory()
-        cls.env = fx.build_store(cls.tmp.name, CHECKPOINT, GAMES)
+        cls.env = build(cls.tmp.name)
         cls.dataset = cls.env['dataset']
-        recon = cls.env['expected_binding']['resources']['reconstruction_sha256']
-        raw = struggle.build(cls.dataset, annotation_entries(cls.dataset, ('validation', 'holdout')),
-                             roles=['validation', 'holdout'], reconstruction=recon)
-        cls.annotation_raw, cls.annotation_sha = pinned(raw)
-        cls.annotation = struggle.load(raw, expected_sha256=cls.annotation_sha, dataset_sha256=cls.dataset.sha256,
-                                       role='validation')
-        cls.roster = cls.open('validation')
+        cls.annotation = registered_annotation(cls.fx, cls.dataset)
+        raw = struggle.diagnostic_build(cls.dataset, {o: [e + () for e in prepared(cls.fx, cls.dataset, o).entries]
+                                                      for o in validation_ordinals(cls.dataset)}, origin='human')
+        cls.diagnostic_annotation = (raw, hashlib.sha256(raw).hexdigest())
 
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    @classmethod
-    def open(cls, role):
-        return scoring.open_roster(cls.env['store'], store_sha256=cls.env['store_sha256'],
-                                   dataset_sha256=cls.env['dataset_sha256'],
-                                   expected_binding=cls.env['expected_binding'], role=role)
+    def open(self, participants, *, env=None, purpose='synthetic', annotation=None, origin='human', legacy=None):
+        env = env or self.env
+        return scoring.open_session(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
+                                    expected_binding=env['expected_binding'], annotation=annotation or self.annotation,
+                                    participants=participants, purpose=purpose, origin=origin, legacy=legacy)
 
-    def artifact(self, logits=None, *, roster=None, model='arm', mode='unknown', order=None, rows=None, absent=(),
-                 role=None, dataset=None, store=None, model_sha=None):
-        roster = roster or self.roster
-        ids = np.array(roster.columns['row_id'])
-        if logits is None:
-            logits = np.random.default_rng(len(model)).normal(size=(len(ids), 9))
-        idx = np.arange(len(ids)) if rows is None else np.asarray(rows)
-        if order is not None:
-            idx = idx[order]
-        raw = scoring.prediction_artifact(model=model, model_sha256=model_sha or hashlib.sha256(model.encode()).hexdigest(),
-                                          mode=mode, role=role or roster.role,
-                                          dataset_sha256=dataset or roster.dataset_sha256,
-                                          store_sha256=store or roster.store_sha256, row_id=ids[idx],
-                                          logits=np.asarray(logits)[idx], absent=absent)
-        return pinned(raw)
+    def produce(self, session, name, fn=forward, served=None):
+        raw = scoring.produce_predictions(session, participant=name, forward=None if served else fn, served=served,
+                                          batch_size=64)
+        return scoring.bind(session, raw, expected_sha256=hashlib.sha256(raw).hexdigest())
 
-    def bind(self, *args, roster=None, **kw):
-        raw, sha = self.artifact(*args, roster=roster, **kw)
-        return scoring.bind(roster or self.roster, raw, expected_sha256=sha)
+    def rows(self, session, **select):
+        r = session.rows()
+        mask = r['origin'] == 'human'
+        for k, v in select.items():
+            mask &= r[k] == v
+        return r, np.flatnonzero(mask)
 
 
-class RosterTests(Base):
-    def test_roster_derives_replay_and_deal_units(self):
-        r = self.roster
-        human = r.origin == 'human'
-        for g in np.unique(r.columns['game'][human]):
-            keys = set(r.cluster[r.columns['game'] == g])
-            self.assertEqual(keys, {'replay:' + r.game_ids[int(g)]})     # both seats of one replay: one unit
-        fp = ~human
-        self.assertTrue(all(k.startswith('deal:') for k in r.cluster[fp]))
-        self.assertEqual(len(np.unique(r.cluster[human])), 80)
-
-    def test_wrong_role_refused(self):
-        with self.assertRaises(ValueError):
-            self.open('train')
-        with self.assertRaises(ValueError):
-            self.open('excluded')
-
-    def test_cluster_spanning_two_battle_seeds_refused(self):
-        declared = self.dataset.read()
-        fp = [g for g in declared['games'] if g['origin'] == 'fp']
-        bad = dict(declared, clusters=[dict(declared['clusters'][0],
-                                            seeds=[[1, 2], [3, 4]])] + declared['clusters'][1:])
-        with self.assertRaises(ValueError):
-            scoring._deal_keys(bad)
-        self.assertTrue(fp)
-        good = scoring._deal_keys(declared)
-        self.assertEqual(good[fp[0]['ordinal']], 'deal:%d' % fp[0]['seed'][0])
-
-    def test_forged_roster_refused(self):
-        forged = object.__new__(scoring.Roster)
-        raw, sha = self.artifact()
-        with self.assertRaises(ValueError):
-            scoring.bind(forged, raw, expected_sha256=sha)
-
-
-class BindingTests(Base):
-    def test_predictions_bind_by_row_identity_not_order(self):
-        logits = np.random.default_rng(3).normal(size=(len(self.roster), 9))
-        a = self.bind(logits, model='arm')
-        shuffled = np.random.default_rng(4).permutation(len(self.roster))
-        b = self.bind(logits, model='arm', order=shuffled)
-        np.testing.assert_array_equal(a.logits, b.logits)
-
-    def test_mutations_refused(self):
-        n = len(self.roster)
-        foreign = np.array(self.roster.columns['row_id']).copy(); foreign[0, 0] ^= 1
-        raw = scoring.prediction_artifact(model='x', model_sha256='1' * 64, mode='unknown', role='validation',
-                                          dataset_sha256=self.roster.dataset_sha256, store_sha256=self.roster.store_sha256,
-                                          row_id=foreign, logits=np.zeros((n, 9)))
-        cases = dict(
-            foreign_row=pinned(raw),
-            missing_rows=self.artifact(rows=np.arange(n - 1)),
-            duplicate_row=self.artifact(rows=np.r_[np.arange(n), 0]),
-            wrong_role=self.artifact(role='holdout'),
-            wrong_dataset=self.artifact(dataset='2' * 64),
-            wrong_store=self.artifact(store='3' * 64),
-            nonfinite=self.artifact(np.full((n, 9), np.nan)),
-            absent_and_predicted=self.artifact(absent=[(np.array(self.roster.columns['row_id'][0]).tobytes().hex(), 'x')]))
-        for name, (raw, sha) in cases.items():
-            with self.subTest(name), self.assertRaises(ValueError):
-                scoring.bind(self.roster, raw, expected_sha256=sha)
-        raw, sha = self.artifact()
-        with self.assertRaises(ValueError):
-            scoring.bind(self.roster, raw, expected_sha256='0' * 64)
-
-    def test_declared_absence_is_explicit_and_leaves_common_rows(self):
-        n = len(self.roster)
-        missing = np.array(self.roster.columns['row_id'][5]).tobytes().hex()
-        part = self.bind(rows=np.r_[np.arange(5), np.arange(6, n)], absent=[(missing, 'not_reconstructed')], model='ctl')
-        full = self.bind(model='arm')
-        plan = scoring.freeze_plan(self.roster, self.annotation, dict(arm=full, ctl=part))
-        result = scoring.score(self.roster, self.annotation, plan, dict(arm=full, ctl=part))
-        self.assertEqual(result['coverage']['absent']['ctl'], dict(rows=1, causes={'not_reconstructed': 1}))
-        primary_all = next(cell for cell in plan.cells if cell['kind'] == 'all')['index']
-        self.assertNotIn(5, primary_all)
-
-
-class StruggleTests(Base):
-    def test_struggle_rows_excluded_everywhere_and_reported_on_their_own_line(self):
-        a, b = self.bind(model='a'), self.bind(model='b')
-        plan = scoring.freeze_plan(self.roster, self.annotation, dict(a=a, b=b))
-        result = scoring.score(self.roster, self.annotation, plan, dict(a=a, b=b), contrasts=[('a', 'b')])
-        decision = np.asarray(self.roster.columns['decision']); human = self.roster.origin == 'human'
-        excluded = set(np.flatnonzero(human & (decision == STRUGGLE_DECISION)))
-        for cell in plan.cells:
-            self.assertFalse(excluded & set(cell['index'].tolist()), cell['kind'])
-        line = result['struggle_state']
-        self.assertEqual(line['rows'], 80)               # one established Struggle-only full label per game
-        self.assertEqual(line['replays'], 80)
-        self.assertEqual(set(line['models']), {'a', 'b', 'uniform_legal'})
-        self.assertTrue(all(v['coverage'] == 80 for v in line['models'].values()))
-        census = line['annotation_census']
-        self.assertEqual(census['established_struggle_only_switch'], 40)
-        self.assertEqual(census['labelled_struggle_unestablished'], 80)
-        self.assertEqual(census['uncertain_availability'], 80)
-        self.assertEqual(result['coverage']['struggle_state_excluded'], 80)
-
-    def test_incomplete_or_foreign_annotation_refused(self):
-        recon = self.env['expected_binding']['resources']['reconstruction_sha256']
-        with self.assertRaises(ValueError):          # a declared game missing
-            struggle.build(self.dataset, annotation_entries(self.dataset, ('validation',), drop_game=3),
-                           roles=['validation'], reconstruction=recon)
-        with self.assertRaises(ValueError):          # from another reconstruction route
-            struggle.build(self.dataset, annotation_entries(self.dataset, ('validation',)), roles=['validation'],
-                           reconstruction='9' * 64)
-        raw = struggle.build(self.dataset, annotation_entries(self.dataset, ('validation',), drop_row=True),
-                             roles=['validation'], reconstruction=recon)
-        thin = struggle.load(raw, expected_sha256=hashlib.sha256(raw).hexdigest(), dataset_sha256=self.dataset.sha256,
-                             role='validation')
-        a = self.bind(model='a')
-        with self.assertRaises(ValueError):          # a scored row without an annotation
-            scoring.freeze_plan(self.roster, thin, dict(a=a))
-        for kw in (dict(dataset_sha256='4' * 64, role='validation'), dict(dataset_sha256=self.dataset.sha256, role='train')):
+class BoundaryTests(Base):
+    def test_holdout_membership_refused_before_the_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mixed = build(tmp, MIXED)
+            ds = mixed['dataset']
+            with mock.patch('gpu_engine.v5_reply_store.snapshot', side_effect=AssertionError('snapshot acquired')):
+                with self.assertRaises(ValueError) as caught:
+                    self.open([coverage('a')], env=mixed)
+            self.assertIn('hold-out', str(caught.exception))
+            with self.assertRaises(ValueError):      # the annotation entrances refuse it too
+                prepared(self.fx, ds, validation_ordinals(ds)[0])
             with self.assertRaises(ValueError):
-                struggle.load(self.annotation_raw, expected_sha256=self.annotation_sha, **kw)
+                struggle.diagnostic_build(ds, {}, origin='human')
+
+    def test_session_is_immutable_and_exposes_copies(self):
+        session = self.open([coverage('a')])
+        with self.assertRaises(AttributeError):
+            session.purpose = 'registered'
+        with self.assertRaises(AttributeError):
+            session._state = {}
+        identity = session.identity
+        rows = session.rows()
+        rows['unit'][:] = 'replay:other'; rows['label'][:] = 0           # reporting misuse of the copies
+        plan = session.plan(); plan[0]['index'][:] = 0; plan[0]['sufficient'] = True
+        bound = self.produce(session, 'a')
+        logits = bound.logits(); logits[:] = 0
+        result = scoring.score(session, dict(a=bound))
+        self.assertEqual(session.identity, identity)
+        self.assertEqual(result['session'], identity)
+        fresh = scoring.score(session, dict(a=self.produce(session, 'a')))
+        self.assertEqual(result['models'], fresh['models'])
+
+    def test_deal_unit_and_tested_cluster_fallback(self):
+        declared = self.dataset.read()
+        bad = dict(declared, clusters=[dict(declared['clusters'][0], seeds=[[1, 2], [3, 4]])] + declared['clusters'][1:])
         with self.assertRaises(ValueError):
-            struggle.load(self.annotation_raw + b'x', expected_sha256=self.annotation_sha,
-                          dataset_sha256=self.dataset.sha256, role='validation')
+            scoring._deal_keys(bad)                  # the active guard
+        keys = scoring._deal_keys(bad, cluster_fallback=True)
+        member = next(g for g in declared['games'] if g['split_group'] == declared['clusters'][0]['id'])
+        self.assertEqual(keys[member['ordinal']], 'cluster:' + declared['clusters'][0]['id'])
+        good = scoring._deal_keys(declared)
+        fp = next(g for g in declared['games'] if g['origin'] == 'fp')
+        self.assertEqual(good[fp['ordinal']], 'deal:%d' % fp['seed'][0])
+
+
+class PredictionTests(Base):
+    def test_registered_predictions_come_only_from_the_checked_producer(self):
+        session = self.open([coverage('H-v5', kind='v5-export')], purpose='registered')
+        r = session.rows(); covered = np.flatnonzero(r['origin'] == 'human')
+        ids = r['row_id'][covered]
+        outputs = forward(dict(row_id=ids))
+        permuted = outputs[np.random.default_rng(0).permutation(len(outputs))]   # independently permuted outputs
+        raw = scoring.serialize_arrays(session, participant='H-v5', row_id=ids, logits=permuted)
+        with self.assertRaises(ValueError):
+            scoring.bind(session, raw, expected_sha256=hashlib.sha256(raw).hexdigest())
+        raw = scoring.produce_predictions(session, participant='H-v5', served=FakeServed('unknown'), batch_size=50)
+        ok = scoring.bind(session, raw, expected_sha256=hashlib.sha256(raw).hexdigest())
+        self.assertEqual(ok.producer, 'served-export')
+        np.testing.assert_array_equal(ok.logits()[covered], outputs)
+        from gpu_engine.v5_reply_data import read_arrays
+        import io
+        arrays = read_arrays(raw); arrays['logits'] = arrays['logits'][::-1].copy()     # permuted after production
+        buffer = io.BytesIO(); np.savez(buffer, **arrays); tampered = buffer.getvalue()
+        with self.assertRaises(ValueError):
+            scoring.bind(session, tampered, expected_sha256=hashlib.sha256(tampered).hexdigest())
+        with self.assertRaises(ValueError):          # served mode differs from the manifest
+            scoring.produce_predictions(session, participant='H-v5', served=FakeServed('foulplay'))
+        with self.assertRaises(ValueError):          # a synthetic callable cannot produce a registered artifact
+            scoring.produce_predictions(session, participant='H-v5', forward=forward)
+
+    def test_legacy_participants_have_no_producer_yet_and_synthetic_ones_need_a_synthetic_session(self):
+        session = self.open([coverage('matched-control', kind='legacy-checked')], purpose='registered')
+        with self.assertRaises(ValueError):
+            scoring.produce_predictions(session, participant='matched-control', forward=forward)
+        with self.assertRaises(ValueError):
+            self.open([coverage('a')], purpose='registered')
+
+    def test_registered_session_refuses_a_diagnostic_annotation(self):
+        with self.assertRaises(ValueError):
+            self.open([coverage('H-v5', kind='v5-export')], purpose='registered', annotation=self.diagnostic_annotation)
+
+    def test_predictions_for_another_session_or_store_generation_are_refused(self):
+        a = self.open([coverage('a')])
+        raw = scoring.produce_predictions(a, participant='a', forward=forward)
+        b = self.open([coverage('a'), coverage('b')])
+        with self.assertRaises(ValueError):
+            scoring.bind(b, raw, expected_sha256=hashlib.sha256(raw).hexdigest())
+        validation = set(validation_ordinals(self.dataset))
+
+        def relabel(ordinal, values):           # same row identities, a changed legal mask
+            if ordinal == min(validation):
+                values['legal_action_mask'][0, :4] = True
+                values['locked'][0] = False
+        with tempfile.TemporaryDirectory() as tmp:
+            gen2 = build(tmp, mutate=relabel)
+            ann2 = registered_annotation(self.fx, gen2['dataset'])
+            second = self.open([coverage('a')], env=gen2, annotation=ann2)
+            self.assertTrue(np.array_equal(a.rows()['row_id'], second.rows()['row_id']))
+            self.assertNotEqual(a.identity, second.identity)
+            with self.assertRaises(ValueError):
+                scoring.bind(second, raw, expected_sha256=hashlib.sha256(raw).hexdigest())
+            bound = scoring.bind(a, raw, expected_sha256=hashlib.sha256(raw).hexdigest())
+            with self.assertRaises(ValueError):
+                scoring.score(second, dict(a=bound))
+
+    def test_participant_under_another_name_or_mode_is_refused(self):
+        session = self.open([coverage('a'), coverage('b', mode='1500_plus')])
+        a, b = self.produce(session, 'a'), self.produce(session, 'b')
+        with self.assertRaises(ValueError):
+            scoring.score(session, dict(a=b, b=a))
+        other = self.open([coverage('a', mode='1500_plus')])
+        raw = scoring.produce_predictions(session, participant='a', forward=forward)
+        with self.assertRaises(ValueError):
+            scoring.bind(other, raw, expected_sha256=hashlib.sha256(raw).hexdigest())
+
+    def test_coverage_declarations_are_strict(self):
+        r = self.open([coverage('a')]).rows()
+        rid = r['row_id'][0].tobytes().hex()
+        for skips in ([(rid, 'Not An Identifier')], [(rid, 7)], [(rid, '')], [(rid, 'x'), (rid, 'y')], [('00', 'x')]):
+            with self.subTest(skips=skips), self.assertRaises(ValueError):
+                coverage('c', skips=skips)
+        fp_row = r['row_id'][r['origin'] == 'fp'][0].tobytes().hex()
+        with self.assertRaises(ValueError):          # a skip outside the scored roster
+            self.open([coverage('c', skips=[(fp_row, 'not_reconstructed')])])
+        with self.assertRaises(ValueError):          # coverage changes the session: old predictions refused
+            self.open([coverage('a'), coverage('a')])
+
+
+class AnnotationResourceTests(Base):
+    def test_stale_dex_or_changed_tables_refused_before_and_after_reconstruction(self):
+        o = validation_ordinals(self.dataset)[0]
+        with self.assertRaises(ValueError) as caught:
+            prepared(self.fx, self.dataset, o, tables=FakeTables(pp=16))
+        self.assertIn('dex_sha256', str(caught.exception))
+
+        def mutate(tables):
+            tables.dex['surf']['pp'] = 99
+        with self.assertRaises(ValueError):
+            prepared(self.fx, self.dataset, o, during=mutate)
+
+    def test_registered_annotations_only_from_this_datasets_prepared_records(self):
+        records = [prepared(self.fx, self.dataset, o) for o in validation_ordinals(self.dataset)]
+        with tempfile.TemporaryDirectory() as tmp:
+            other = build(tmp, GAMES[:2] + tuple(('human', 'validation', 12, 900.) for _ in RATINGS) + GAMES[-1:])
+            foreign = prepared(self.fx, other['dataset'], records[0].context['ordinal'], rating=900.)
+        with self.assertRaises(ValueError):          # copied foreign-game record
+            struggle.publish(self.dataset, [foreign] + records[1:], origin='human')
+        with self.assertRaises(ValueError):          # raw tuples cannot publish a registered annotation
+            struggle.publish(self.dataset, [records[0].entries] + records[1:], origin='human')
+        with self.assertRaises(ValueError):          # one game missing
+            struggle.publish(self.dataset, records[1:], origin='human')
+        with self.assertRaises(ValueError):
+            struggle.PreparedAnnotation(b'', b'', None)
+        raw = struggle.publish(self.dataset, records, origin='human')
+        ann = struggle.load(raw, expected_sha256=hashlib.sha256(raw).hexdigest(), dataset_sha256=self.dataset.sha256,
+                            origin='human')
+        self.assertTrue(ann.registered)
+        with self.assertRaises(ValueError):
+            struggle.load(raw, expected_sha256=hashlib.sha256(raw).hexdigest(), dataset_sha256=self.dataset.sha256,
+                          origin='fp')
+
+    def test_annotation_disagreeing_with_stored_rows_is_refused(self):
+        entries = {o: [e for e in prepared(self.fx, self.dataset, o).entries] for o in validation_ordinals(self.dataset)}
+        first = validation_ordinals(self.dataset)[0]
+        entries[first] = [(e[0], 'unknown') + e[2:] if e[6] == 0 else e for e in entries[first]]   # admitted row 'unknown'
+        raw = struggle.diagnostic_build(self.dataset, entries, origin='human')
+        with self.assertRaises(ValueError) as caught:
+            self.open([coverage('a')], annotation=(raw, hashlib.sha256(raw).hexdigest()))
+        self.assertIn('admitted_unknown', str(caught.exception))
 
     def test_availability_never_uses_the_label(self):
         req = lambda *moves: {'active': [{'moves': [dict(id=i, pp=p, disabled=d) for i, p, d in moves]}]}
         self.assertEqual(struggle.availability(req(('struggle', 1, False)), ()), 'struggle_only')
-        self.assertEqual(struggle.availability(req(('tackle', 1, False)), ()), 'ordinary')
         self.assertEqual(struggle.availability(req(('tackle', 0, True), ('surf', 3, False)), ()), 'ordinary')
         self.assertEqual(struggle.availability(None, ('pressure_lane_ambiguous',)), 'unknown')
-        self.assertEqual(struggle.availability({'forceSwitch': [True]}, ()), 'ordinary')
         with self.assertRaises(ValueError):
             struggle.availability(req(('struggle', 1, False), ('tackle', 1, False)), ())
-        self.assertTrue(struggle.in_union('struggle_only', 'switch'))
-        self.assertTrue(struggle.in_union('unknown', 'struggle'))
-        self.assertFalse(struggle.in_union('ordinary', 'switch'))
-        self.assertEqual([struggle.label_kind(x) for x in (None, 'move struggle', 'switch abra', 'move surf')],
-                         ['censored', 'struggle', 'switch', 'move'])
+        server = lambda *moves: {'active': [{'moves': [dict(id=i, **({'disabled': d} if d is not None else {}))
+                                                      for i, d in moves]}]}
+        self.assertEqual(struggle.server_request_availability(server(('struggle', None))), 'struggle_only')
+        self.assertEqual(struggle.server_request_availability(server(('recharge', None))), 'ordinary')
+        self.assertEqual(struggle.server_request_availability(server(('surf', 'Disable'), ('tackle', False))), 'ordinary')
+        self.assertEqual(struggle.server_request_availability({'forceSwitch': [True]}), 'ordinary')
+        self.assertEqual(struggle.fp_label_kind(server(('struggle', None)), 0), 'struggle')
+        self.assertEqual(struggle.fp_label_kind(server(('struggle', None)), 5), 'switch')
 
-    def test_human_game_annotation_keys_match_store_row_identity(self):
-        game = self.dataset.read()['games'][2]
-        decisions = [dict(decision=0, imputation=0, seat='p1', kind='move', causes=(),
-                          request={'active': [{'moves': [dict(id='struggle', pp=1, disabled=False)]}]}),
-                     dict(decision=1, imputation=0, seat='p2', kind='move', causes=('choice_lock_uncertain',), request=None),
-                     dict(decision=2, imputation=0, seat='p1', kind='switch', causes=(), request={'forceSwitch': [True]})]
-        out = struggle.annotate_human_game(decisions, game, {0: 'switch abra', 1: 'move struggle', 2: 'switch abra'})
-        self.assertEqual(out[0], (c.row_id(game['game_id'], 0, 0, 0), 'struggle_only', 'switch'))
-        self.assertEqual(out[1][1:], ('unknown', 'struggle'))
-        self.assertEqual(out[2][1:], ('ordinary', 'switch'))
+    def test_archive_entries_keyed_like_the_store(self):
+        only = {'active': [{'moves': [dict(id='struggle')]}]}
+        ordinary = {'active': [{'moves': [dict(id='surf'), dict(id='tackle')]}]}
+        rounds = [dict(seats=['p1', 'p2'], requests=dict(p1=ordinary, p2=only), turn=1),
+                  dict(seats=['p1'], requests=dict(p1=ordinary), turn=1),
+                  dict(seats=['p1', 'p2'], requests=dict(p1=only, p2=only), turn=2)]
+        bundle = dict(manifest=dict(fp_seat='p2'), opponent_moves=[dict(round=0, action=6), dict(round=2, action=0)])
+        out = struggle.fp_entries(bundle, dict(game_id='fp:g'), rounds)
+        self.assertEqual(out, [(c.row_id('fp:g', 1, 0, 0), 'struggle_only', 'switch', 1, 1, 'move', 0),
+                               (c.row_id('fp:g', 1, 2, 0), 'struggle_only', 'struggle', 1, 2, 'move', 2)])
         with self.assertRaises(ValueError):
-            struggle.annotate_human_game(decisions, game, {0: 'switch abra'})
+            struggle.fp_entries(dict(bundle, opponent_moves=bundle['opponent_moves'][:1]), dict(game_id='fp:g'), rounds)
+
+    def test_recorder_snapshots_and_delegates(self):
+        class Fake:
+            def __init__(self):
+                self._latest_requests = dict(p1={'x': 1}); self.last_request = dict(p1='|request|{}')
+                self.protocol_lines = ['|a']; self._latest_turn = 4
+            def requested_players(self):
+                return ['p1']
+        fake = Fake(); rec = struggle._Recorder(fake)
+        rec.requested_players(); fake._latest_requests['p1']['x'] = 9
+        self.assertEqual(rec.rounds, [dict(seats=['p1'], requests=dict(p1={'x': 1}), wires=dict(p1='|request|{}'),
+                                           log_position=1, turn=4)])
+        rec.flag = True
+        self.assertTrue(fake.flag)
 
 
-class PlanAndMetricTests(Base):
-    def test_merged_cells_are_computed_on_merged_masks_for_every_arm(self):
-        a, b = self.bind(model='a'), self.bind(model='b')
-        plan = scoring.freeze_plan(self.roster, self.annotation, dict(a=a, b=b))
-        result = scoring.score(self.roster, self.annotation, plan, dict(a=a, b=b))
-        turns = [cell for cell in plan.cells if cell['kind'] == 'turn']
-        self.assertEqual([cell['labels'] for cell in turns], [['1_3', '4_9', '10_19'], ['20_plus']])
-        self.assertTrue(all(cell['sufficient'] for cell in turns))
-        self.assertEqual([cell['rows'] for cell in turns], [240, 400])
-        ratings = [cell for cell in plan.cells if cell['kind'] == 'rating']
-        self.assertEqual([cell['labels'] for cell in ratings], [['below_1200', '1200_1499'], ['1500_plus'], ['unrated']])
-        self.assertEqual([cell['sufficient'] for cell in ratings], [True, True, False])
-        self.assertEqual(plan.original['turn']['10_19'], dict(rows=80, clusters=80))
-        self.assertTrue(any(cell['kind'] == 'rating_by_turn' for cell in plan.cells))
-        # independent recomputation of the merged turn cell from roster columns
-        cols = self.roster.columns
-        human = self.roster.origin == 'human'
-        full = (np.asarray(cols['censor']) == 0) & human & (np.asarray(cols['decision']) != STRUGGLE_DECISION)
-        mask = full & (np.asarray(cols['turn']) <= 19)
+class ScoreTests(Base):
+    def test_merged_cells_are_computed_on_merged_masks_for_every_participant(self):
+        session = self.open([coverage('a'), coverage('b', mode='1500_plus')])
+        a, b = self.produce(session, 'a'), self.produce(session, 'b', fn=lambda x: -forward(x))
+        result = scoring.score(session, dict(a=a, b=b))
+        plan = session.plan()
+        turns = [x for x in plan if x['kind'] == 'turn']
+        self.assertEqual([x['labels'] for x in turns], [['1_3', '4_9', '10_19'], ['20_plus']])
+        self.assertEqual([x['rows'] for x in turns], [240, 400])
+        ratings = [x for x in plan if x['kind'] == 'rating']
+        self.assertEqual([x['labels'] for x in ratings], [['below_1200', '1200_1499'], ['1500_plus'], ['unrated']])
+        self.assertEqual([x['sufficient'] for x in ratings], [True, True, False])
+        self.assertTrue(any(x['kind'] == 'rating_by_turn' for x in plan))
+        r = session.rows()
+        mask = (r['origin'] == 'human') & (r['censor'] == 0) & (r['decision'] != STRUGGLE_DECISION) & (r['turn'] <= 19)
         for name, bound in (('a', a), ('b', b)):
-            probs = metrics.probabilities(bound.logits[mask], cols['legal_action_mask'][mask])
-            expected = metrics.metrics(probs, cols['label'][mask])
-            got = next(cell for cell in result['models'][name]['cells']
-                       if cell['kind'] == 'turn' and cell['labels'] == ['1_3', '4_9', '10_19'])
+            probs = metrics.probabilities(bound.logits()[mask], r['legal_action_mask'][mask])
+            expected = metrics.metrics(probs, r['label'][mask])
+            got = next(x for x in result['models'][name]['cells'] if x['labels'] == ['1_3', '4_9', '10_19'])
             self.assertEqual(got['n'], 240)
             self.assertAlmostEqual(got['nll'], expected['nll'], places=12)
-            self.assertAlmostEqual(got['switch_error_pp'], expected['switch_error_pp'], places=10)
             self.assertAlmostEqual(got['ece'], expected['ece'], places=12)
-        # same masks for every arm
-        for ca, cb in zip(result['models']['a']['cells'], result['models']['b']['cells']):
-            self.assertEqual((ca['kind'], ca['labels'], ca['n']), (cb['kind'], cb['labels'], cb['n']))
+            self.assertAlmostEqual(got['switch_error_pp'], expected['switch_error_pp'], places=10)
 
     def test_calibrated_synthetic_predictor_has_known_switch_frequency(self):
-        cols = self.roster.columns
-        label = np.asarray(cols['label']); legal = np.asarray(cols['legal_action_mask'])
-        logits = np.where(legal, 0., -30.)
-        logits[np.arange(len(label)), np.clip(label, 0, 8)] = 30.       # certain of the label
-        oracle = self.bind(logits, model='oracle')
-        plan = scoring.freeze_plan(self.roster, self.annotation, dict(oracle=oracle))
-        result = scoring.score(self.roster, self.annotation, plan, dict(oracle=oracle))
+        session = self.open([coverage('oracle')])
+        result = scoring.score(session, dict(oracle=self.produce(session, 'oracle', fn=oracle)))
         for cell in result['models']['oracle']['cells']:
             if cell['n']:
                 self.assertLess(abs(cell['switch_error_pp']), 1e-9)
                 self.assertLess(cell['nll'], 1e-9)
-                if cell['kind'] == 'turn':
-                    self.assertFalse(cell['switch_error_flag'])
 
-    def test_paired_contrast_uses_internal_arrays_and_replay_units(self):
-        a, b = self.bind(model='a'), self.bind(model='b')
-        plan = scoring.freeze_plan(self.roster, self.annotation, dict(a=a, b=b))
-        result = scoring.score(self.roster, self.annotation, plan, dict(a=a, b=b), contrasts=[('a', 'b')],
-                               holm_family=['a - b'], replicates=200)
-        take = next(cell for cell in plan.cells if cell['kind'] == 'all')['index']
-        cols = self.roster.columns
-        pa = metrics.probabilities(a.logits[take], cols['legal_action_mask'][take])
-        pb = metrics.probabilities(b.logits[take], cols['legal_action_mask'][take])
-        expected = metrics.paired_cluster_difference(pa, pb, cols['label'][take], left_rows=cols['row_id'][take],
-                                                     right_rows=cols['row_id'][take], clusters=self.roster.cluster[take],
-                                                     replicates=200)
-        self.assertEqual(result['paired']['a - b']['primary'], expected)
-        self.assertEqual(expected['clusters'], 80)
-        self.assertEqual(len(result['holm']['adjusted']), 1)
-        with self.assertRaises(ValueError):
-            scoring.score(self.roster, self.annotation, plan, dict(a=a, b=b), contrasts=[('a', 'b')],
-                          holm_family=['b - a'])
+    def test_skips_struggle_coverage_census_and_legacy_join(self):
+        probe = self.open([coverage('a')])
+        r, union_rows = self.rows(probe, decision=STRUGGLE_DECISION)
+        _, other = self.rows(probe, decision=0)
+        skips = [(r['row_id'][union_rows[0]].tobytes().hex(), 'absent_from_legacy_cache'),
+                 (r['row_id'][other[0]].tobytes().hex(), 'not_reconstructed')]
+        ids = [r['row_id'][i].tobytes() for i in np.flatnonzero(r['origin'] == 'human') if i != union_rows[0]]
+        raw = struggle.legacy_membership(self.dataset, ids, games=validation_ordinals(self.dataset), source='authored')
+        legacy = (raw, hashlib.sha256(raw).hexdigest())
+        session = self.open([coverage('arm'), coverage('ctl', skips=skips)], legacy=legacy)
+        arm, ctl = self.produce(session, 'arm'), self.produce(session, 'ctl')
+        result = scoring.score(session, dict(arm=arm, ctl=ctl))
+        want = dict(rows=2, causes={'absent_from_legacy_cache': 1, 'not_reconstructed': 1})
+        self.assertEqual(result['participants']['ctl']['declared_skips'], want)
+        self.assertEqual(result['models']['ctl']['declared_skips'], want)
+        line = result['struggle_state']
+        self.assertEqual(line['eligible_full_label'], 80)
+        self.assertEqual(line['own_coverage']['arm']['covered'], 80)
+        self.assertEqual(line['own_coverage']['ctl']['covered'], 79)
+        self.assertEqual(line['own_coverage']['ctl']['skipped'], dict(rows=1, causes={'absent_from_legacy_cache': 1}))
+        self.assertEqual(line['shared']['rows'], 79)
+        census = line['census']
+        self.assertEqual(census['union'], 160)                      # 80 admitted + 80 refused labelled
+        self.assertEqual(census['union_not_in_roster'], 80)
+        self.assertEqual(census['uncertain_outside_union'], 80)
+        self.assertEqual(census['established_struggle_only_switch'], int((r['label'][union_rows] >= 4).sum()))
+        self.assertEqual(census['legacy_cache']['union_never_held'], 81)   # 80 refused + the one skipped row
+        pair = scoring.paired_diagnostic(session, dict(arm=arm, ctl=ctl), 'arm', 'ctl', replicates=50)
+        self.assertEqual(pair['declared_skips']['ctl'], want)
+        self.assertEqual(result['census']['rows']['primary'], session.census()['rows']['primary'])
 
-    def test_plan_is_bound_to_model_set_and_roster(self):
-        a, b = self.bind(model='a'), self.bind(model='b')
-        plan = scoring.freeze_plan(self.roster, self.annotation, dict(a=a))
+    def test_empty_primary_intersection_is_explicit(self):
+        r = self.open([coverage('a')]).rows()
+        human = np.flatnonzero(r['origin'] == 'human')
+        skips = [(r['row_id'][i].tobytes().hex(), 'not_reconstructed') for i in human]
+        session = self.open([coverage('a'), coverage('b', skips=skips)])
+        self.assertTrue(session.empty)
+        result = scoring.score(session, dict(a=self.produce(session, 'a'), b=self.produce(session, 'b')))
+        self.assertTrue(result['empty_primary']); self.assertIsNone(result['models'])
         with self.assertRaises(ValueError):
-            scoring.score(self.roster, self.annotation, plan, dict(a=a, b=b))
-        forged = object.__new__(scoring.Plan)
-        with self.assertRaises(ValueError):
-            scoring.score(self.roster, self.annotation, forged, dict(a=a))
+            scoring.paired_diagnostic(session, dict(a=self.produce(session, 'a'), b=self.produce(session, 'b')), 'a', 'b')
 
-    def test_archive_rows_refused_without_their_own_annotation(self):
-        a = self.bind(model='a')
-        with self.assertRaises(ValueError):
-            scoring.freeze_plan(self.roster, self.annotation, dict(a=a), origin='fp')
+    def test_foul_play_session_with_its_own_annotation(self):
+        with self.assertRaises(ValueError):          # a human annotation cannot score archive rows
+            self.open([coverage('a', mode='foulplay')], origin='fp')
+        session = self.open([coverage('a', mode='foulplay'), coverage('b', mode='foulplay')], origin='fp',
+                            annotation=fp_annotation(self.dataset))
+        result = scoring.score(session, dict(a=self.produce(session, 'a'), b=self.produce(session, 'b')))
+        self.assertEqual(result['origin'], 'fp')
+        self.assertFalse(any(x['kind'] in ('rating', 'rating_by_turn') for x in session.plan()))
+        r = session.rows()
+        self.assertTrue(all(u.startswith('deal:') for u in r['unit'][r['primary']]))
+        self.assertEqual(result['struggle_state']['eligible_full_label'], 1)
 
 
 class TemperatureTests(Base):
-    def test_temperature_only_from_verified_validation(self):
-        a = self.bind(model='a')
-        t = scoring.fit_validation_temperature(self.roster, a, annotation=self.annotation)
-        self.assertTrue(.5 <= t.value <= 2.)
-        hold = self.open('holdout')
-        annotation = struggle.load(self.annotation_raw, expected_sha256=self.annotation_sha,
-                                   dataset_sha256=self.dataset.sha256, role='holdout')
-        h = self.bind(model='a', roster=hold)
-        with self.assertRaises(ValueError):                  # temperature from a non-validation input
-            scoring.fit_validation_temperature(hold, h, annotation=annotation)
-        plan = scoring.freeze_plan(hold, annotation, dict(a=h))
-        applied = scoring.score(hold, annotation, plan, dict(a=h), temperatures=dict(a=t))
-        self.assertEqual(applied['models']['a']['temperature'], t.value)
-        other = self.bind(model='other', roster=hold)
-        plan2 = scoring.freeze_plan(hold, annotation, dict(other=other))
-        with self.assertRaises(ValueError):                  # temperature of another model
-            scoring.score(hold, annotation, plan2, dict(other=other), temperatures=dict(other=t))
-        forged = object.__new__(scoring.Temperature)
+    def test_identical_rows_for_every_participant_and_bound_to_their_session(self):
+        probe = self.open([coverage('a')])
+        r, rows0 = self.rows(probe, decision=0)
+        skip = [(r['row_id'][rows0[0]].tobytes().hex(), 'absent_from_legacy_cache')]
+        session = self.open([coverage('a'), coverage('ctl', skips=skip)])
+        a, ctl = self.produce(session, 'a'), self.produce(session, 'ctl')
+        temps = scoring.fit_validation_temperatures(session, dict(a=a, ctl=ctl))
+        self.assertEqual(temps['a'].rows, temps['ctl'].rows)
+        self.assertEqual(temps['a'].rows, session.census()['rows']['primary'])
+        with self.assertRaises(ValueError):          # every participant or none
+            scoring.fit_validation_temperatures(session, dict(a=a))
+        result = scoring.score(session, dict(a=a, ctl=ctl), temperatures=temps, calibration_session=session.identity)
+        self.assertEqual(result['participants']['a']['temperature'], temps['a'].value)
+        with self.assertRaises(ValueError):          # no separately pinned calibration identity
+            scoring.score(session, dict(a=a, ctl=ctl), temperatures=temps)
+        other = self.open([coverage('a'), coverage('ctl')])  # a second legitimate validation population
+        o_temps = scoring.fit_validation_temperatures(other, dict(a=self.produce(other, 'a'), ctl=self.produce(other, 'ctl')))
         with self.assertRaises(ValueError):
-            scoring.score(hold, annotation, plan, dict(a=h), temperatures=dict(a=forged))
+            scoring.score(session, dict(a=a, ctl=ctl), temperatures=o_temps, calibration_session=session.identity)
+        with self.assertRaises(ValueError):
+            scoring.score(session, dict(a=a, ctl=ctl), temperatures=dict(a=temps['a'], ctl=object()),
+                          calibration_session=session.identity)
         self.assertFalse(hasattr(metrics, 'fit_temperature'))
+
+
+class ReportTests(Base):
+    def participants(self, mode='unknown'):
+        return [coverage(a, mode=mode) for a in scoring.HUMAN_ARMS] + [coverage(scoring.HUMAN_CONTROL),
+                                                                        coverage(scoring.DEPLOYED_INCUMBENT)]
+
+    def test_registered_human_family_lives_in_the_outer_assembler(self):
+        tests = {}
+        for name in ('human_test_1', 'human_test_2'):
+            session = self.open(self.participants())
+            tests[name] = (session, {p['name']: self.produce(session, p['name']) for p in session.participants()})
+        report = scoring.registered_report('human', tests)
+        self.assertEqual(report['family_size'], 8)
+        self.assertEqual((report['replicates'], report['seed'], report['alpha']), (2000, 0, .10))
+        self.assertFalse(report['registered'])       # synthetic sessions: structure only
+        self.assertTrue(all('holm_adjusted' in x and 'secondary_deployed_incumbent' in x for x in report['contrasts']))
+        self.assertEqual(sorted({x['contrast'] for x in report['contrasts']}),
+                         sorted(f'{a} - {scoring.HUMAN_CONTROL}' for a in scoring.HUMAN_ARMS))
+        with self.assertRaises(ValueError):          # one test is not the family
+            scoring.registered_report('human', dict(list(tests.items())[:1]))
+        wrong = self.open(self.participants(mode='1500_plus'))
+        with self.assertRaises(ValueError):          # arms not in the unknown served mode
+            scoring.registered_report('human', dict(tests, human_test_2=(wrong, {
+                p['name']: self.produce(wrong, p['name']) for p in wrong.participants()})))
 
 
 if __name__ == '__main__':

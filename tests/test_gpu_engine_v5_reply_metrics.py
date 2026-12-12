@@ -113,7 +113,7 @@ class MetricTests(unittest.TestCase):
         self.assertEqual(metrics.holm([.001, .04, .2])['rejected'], [True, True, False])
 
     def test_temperature_grid_is_private(self):
-        # The registered consumer is v5_reply_scoring.fit_validation_temperature (validation roster only).
+        # The registered consumer is v5_reply_scoring.fit_validation_temperatures (validation roster only).
         self.assertFalse(hasattr(metrics, 'fit_temperature'))
         data, logits, _ = self.fixture()
         t = metrics._fit_temperature(logits, data)
