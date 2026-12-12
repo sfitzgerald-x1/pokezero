@@ -271,6 +271,21 @@ def control_store(directory, games):
                 manifest_sha256=manifest_sha256, binding=view), sources=sources, games=doc['games'])
 
 
+def stub_require_build_head(binding, *, build_pin, build_pin_sha256):
+    """Track 1's documented require_build_head contract, used only while its head is not merged here."""
+    contract.digest(build_pin_sha256)
+    if type(build_pin) is not bytes or len(build_pin) > 4096 or hashlib.sha256(build_pin).hexdigest() != build_pin_sha256:
+        raise ValueError('build-head pin differs from its digest')
+    pin = json.loads(build_pin)
+    if set(pin) != {'schema', 'build_commit', 'build_source_archive_sha256', 'closure_table_sha256'} \
+            or pin['schema'] != 'pokezero.reply.build-pin.v1':
+        raise ValueError('malformed build-head pin')
+    if binding['source_archive_sha256'] != pin['build_source_archive_sha256']:
+        raise ValueError('store binding names a different build source archive than the pinned build head')
+    return dict(build_pin_sha256=build_pin_sha256, build_commit=pin['build_commit'],
+                build_source_archive_sha256=pin['build_source_archive_sha256'], closure_table_sha256=pin['closure_table_sha256'])
+
+
 def fake_reconstruct(tables, model, row, admitted):
     return [v4_row(int(a['decision']) * 7 + int(a['replay']), a['obs']['legal_action_mask'], a['label'], a['censor'],
                    seat=a['seat'], decision=a['decision'], replay=a['replay'], turn=a['turn'], kind=a['kind'], rating=a['rating'])
@@ -311,11 +326,14 @@ class EntranceTest(unittest.TestCase):
                                          pin_document_sha256=pin_sha),
                              extractor_sha256=hashlib.sha256(b'extractor').hexdigest(),
                              base_checkpoint_sha256=hashlib.sha256(self.base.read_bytes()).hexdigest(),
-                             source_archive_sha256=archive_sha256)
+                             source_archive_sha256=archive_sha256, build_pin_sha256=None)
         def load_encoder(extractor, pins, **kw):            # the real extractor pin check; no real tables or model
             ctl.need(ctl._file_sha256(extractor) == pins['extractor_sha256'], 'extractor differs from its pin')
             return None, None
         patches = [mock.patch.object(ctl, 'reconstruct', fake_reconstruct), mock.patch.object(ctl, 'load_encoder', load_encoder)]
+        from gpu_engine import v5_reply_train as fit
+        if not hasattr(fit, 'require_build_head'):      # until track 1's head is merged: its documented contract
+            patches.append(mock.patch.object(fit, 'require_build_head', stub_require_build_head, create=True))
         for p in patches:
             p.start(); self.addCleanup(p.stop)
 
@@ -343,6 +361,66 @@ class EntranceTest(unittest.TestCase):
 
     def out(self, name='run'):
         return Path(self.tmp.name)/name
+
+    def build_pin(self, **change):
+        """(path, digest) of an authored build-head pin naming the store binding's source archive."""
+        doc = dict(schema='pokezero.reply.build-pin.v1', build_commit='a' * 40,
+                   build_source_archive_sha256=self.env['pins']['binding']['source_archive_sha256'], closure_table_sha256='c' * 64)
+        doc.update(change)
+        path = Path(self.tmp.name)/('build-pin-%d.json' % len(list(Path(self.tmp.name).glob('build-pin-*.json'))))
+        path.write_bytes(contract.canonical(doc))
+        return path, hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def with_build(self, digest):
+        return self.pins(dict(self.pins_doc, build_pin_sha256=digest))
+
+    def test_a_correct_build_pin_passes_and_is_bound(self):
+        path, digest = self.build_pin()
+        pins, sha = self.with_build(digest)
+        report = ctl.train_control(**self.kwargs(self.out(), pins=pins, pins_sha256=sha, build_pin=path))
+        self.assertEqual(report['signature']['build'], dict(build_pin_sha256=digest, build_commit='a' * 40,
+            build_source_archive_sha256=self.env['pins']['binding']['source_archive_sha256'], closure_table_sha256='c' * 64))
+        control = self.torch.load(self.out()/'control.pt', map_location='cpu', weights_only=False)
+        self.assertEqual(control['signature']['build'], report['signature']['build'])
+
+    def test_a_diagnostic_fit_without_a_build_pin_records_it_absent(self):
+        report = ctl.train_control(**self.kwargs(self.out()))
+        self.assertIsNone(report['signature']['build'])
+        path, _ = self.build_pin()
+        with self.assertRaisesRegex(ctl.ControlError, 'requires its digest in the pinned record'):
+            ctl.train_control(**self.kwargs(self.out('x'), build_pin=path))
+        _, digest = self.build_pin(); pins, sha = self.with_build(digest)
+        with self.assertRaisesRegex(ctl.ControlError, 'its pin is required'):
+            ctl.train_control(**self.kwargs(self.out('y'), pins=pins, pins_sha256=sha))
+
+    def test_a_wrong_build_archive_refuses(self):
+        path, digest = self.build_pin(build_source_archive_sha256='0' * 64)
+        pins, sha = self.with_build(digest)
+        with self.assertRaisesRegex(ValueError, 'different build source archive'):
+            ctl.train_control(**self.kwargs(self.out(), pins=pins, pins_sha256=sha, build_pin=path))
+        self.assertFalse(self.out().exists())
+
+    def test_build_pin_bytes_that_do_not_match_the_digest_refuse(self):
+        _, digest = self.build_pin()
+        other, _ = self.build_pin(closure_table_sha256='d' * 64)
+        pins, sha = self.with_build(digest)
+        with self.assertRaisesRegex(ValueError, 'build-head pin differs from its digest'):
+            ctl.train_control(**self.kwargs(self.out(), pins=pins, pins_sha256=sha, build_pin=other))
+        self.assertFalse(self.out().exists())
+
+    def test_a_registered_fit_without_a_build_pin_refuses(self):
+        from gpu_engine import v5_reply_worker as worker
+        with mock.patch.object(worker, 'configure', side_effect=AssertionError('configured')):
+            with self.assertRaisesRegex(ctl.ControlError, 'requires the pinned build head'):
+                ctl.train_control(**self.kwargs(self.out(), mode='registered', device='cuda:0', diagnostic_overrides=None))
+        self.assertFalse(self.out().exists())
+
+    def test_resume_under_a_different_build_pin_refuses(self):
+        path, digest = self.build_pin(); pins, sha = self.with_build(digest)
+        ctl.train_control(**self.kwargs(self.out('b'), pins=pins, pins_sha256=sha, build_pin=path, stop_after=2))
+        other, other_digest = self.build_pin(closure_table_sha256='e' * 64); pins, sha = self.with_build(other_digest)
+        with self.assertRaisesRegex(ctl.ControlError, 'signature'):
+            ctl.train_control(**self.kwargs(self.out('b'), pins=pins, pins_sha256=sha, build_pin=other, resume=True))
 
     def test_no_array_route_and_one_entrance(self):
         self.assertNotIn('arrays', inspect.signature(ctl.train_control).parameters)

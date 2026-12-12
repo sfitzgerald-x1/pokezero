@@ -16,7 +16,11 @@ against bytes. The fit then runs exactly the new model's trainer boundary by cal
 check runs as in the v5 trainer), ``v5_reply_worker.SourceArchive`` and ``v5_reply_train.worker_context`` (a resume
 under another worker context refuses), and ``v5_reply_train.require_fit_roles`` BEFORE ``v5_reply_store.load_store(
 purpose='fit')`` (a declared hold-out game or a materialized non-fit role refuses before any record is decoded).
-The extractor and the base trunk are read once from their pinned bytes and loaded from a private copy.
+The extractor and the base trunk are read once from their pinned bytes and loaded from a private copy. The build
+head (``v5_reply_train.require_build_head``) is checked before any store access: the pinned record carries the build
+pin's digest, the entrance reads the pin's bytes once, and the returned build identity (pin digest, build commit,
+build source archive, closure table) is bound in the signature and ``control.pt``; a registered fit requires it, a
+diagnostic fit without one records it absent.
 
 Numerics. The control mirrors the incumbent's exact-attention setting (``human_reply_train.set_exact``), so the
 attention fast path is OFF; this is the one difference between the control's registered numerics and the v5
@@ -84,7 +88,8 @@ CONTENT_FIELDS = (('row_id', '|u1'), ('role', '<i8'), ('censor', '<i8'), ('label
                   ('attention_mask', '|b1'), ('bench_perm', '<i8'), ('band', '<i8'))
 ROW_ID_BYTES = 32           # v5_reply_contract.row_id: sha256(canonical([game, seat, decision, imputation])).digest()
 CONTENT_TRAILING = dict(row_id=(ROW_ID_BYTES,), role=(), censor=(), label=(), partial=(), legal=(9,), bench_perm=(5,), band=())
-PIN_KEYS = ('schema', 'store', 'roster', 'extractor_sha256', 'base_checkpoint_sha256', 'source_archive_sha256')
+PIN_KEYS = ('schema', 'store', 'roster', 'extractor_sha256', 'base_checkpoint_sha256', 'source_archive_sha256', 'build_pin_sha256')
+MAX_BUILD_PIN = 4096         # v5_reply_train.require_build_head takes the pin's bytes (at most 4096)
 STORE_PIN_KEYS = ('store_sha256', 'dataset_sha256', 'manifest_sha256', 'binding')
 ROSTER_PIN_KEYS = ('file_sha256', 'membership_sha256', 'games', 'pin_document_sha256')
 ROSTER_PREFIX = 'human:'     # roster ids are canonical human game ids (contract.game_identity('human', native id))
@@ -238,6 +243,8 @@ def read_pins(path, sha256):
     need(type(pins['store']['binding']) is dict, 'pinned dataset binding required')
     need(pins['store']['binding'].get('calculator') is None, 'the control reads a calculator-off store')
     need(type(pins['roster']['games']) is int and pins['roster']['games'] > 0, 'pinned roster size required')
+    if pins['build_pin_sha256'] is not None:          # absent only for a diagnostic fit
+        contract.digest(pins['build_pin_sha256'])
     return pins
 
 
@@ -545,7 +552,8 @@ def _diagnostic(mode, overrides, device):
 
 @entrance
 def train_control(*, pins, pins_sha256, store, roster, roster_pin, extractor, base_checkpoint, source_archive, showdown_root, node,
-                  sources, mode, out, resume, device, threads, stop_after=None, diagnostic_overrides=None, log=print):
+                  sources, mode, out, resume, device, threads, build_pin=None, stop_after=None, diagnostic_overrides=None,
+                  log=print):
     """The single entrance to a matched-control fit (module docstring). Every identity comes from the pinned record.
 
     The incumbent's exact settings disable the process-global attention fast path for the fit; the entrance
@@ -557,14 +565,14 @@ def train_control(*, pins, pins_sha256, store, roster, roster_pin, extractor, ba
     try:
         return _entrance(pins=pins, pins_sha256=pins_sha256, store=store, roster=roster, roster_pin=roster_pin, extractor=extractor,
                          base_checkpoint=base_checkpoint, source_archive=source_archive, showdown_root=showdown_root, node=node,
-                         sources=sources, mode=mode, out=out, resume=resume, device=device, threads=threads, stop_after=stop_after,
-                         diagnostic_overrides=diagnostic_overrides, log=log)
+                         sources=sources, mode=mode, out=out, resume=resume, device=device, threads=threads, build_pin=build_pin,
+                         stop_after=stop_after, diagnostic_overrides=diagnostic_overrides, log=log)
     finally:
         torch.backends.mha.set_fastpath_enabled(fastpath)
 
 
 def _entrance(*, pins, pins_sha256, store, roster, roster_pin, extractor, base_checkpoint, source_archive, showdown_root, node,
-              sources, mode, out, resume, device, threads, stop_after, diagnostic_overrides, log):
+              sources, mode, out, resume, device, threads, build_pin, stop_after, diagnostic_overrides, log):
     from . import v5_reply_store, v5_reply_train as fit, v5_reply_worker as worker
     import torch
     diagnostic = _diagnostic(mode, diagnostic_overrides, device)
@@ -577,6 +585,17 @@ def _entrance(*, pins, pins_sha256, store, roster, roster_pin, extractor, base_c
     else:
         need(not out.exists() or not any(out.iterdir()), 'existing run output requires explicit resume')
     p = read_pins(pins, pins_sha256)
+    # The build head (Captain 15:10): the pinned record carries the build pin's digest (one source of truth); the
+    # pin's bytes are read once here and checked by the v5 trainer's own require_build_head before any store access.
+    if mode == 'registered':
+        need(p['build_pin_sha256'] is not None and build_pin is not None, 'a registered control fit requires the pinned build head')
+    if p['build_pin_sha256'] is None:
+        need(build_pin is None, 'a build pin requires its digest in the pinned record')
+        build = None                                    # a diagnostic fit without a build head records it absent
+    else:
+        need(build_pin is not None, 'the pinned record names a build head: its pin is required')
+        build = fit.require_build_head(p['store']['binding'], build_pin=contract.read_bytes(build_pin, limit=MAX_BUILD_PIN),
+                                       build_pin_sha256=p['build_pin_sha256'])
     if mode == 'registered':
         need(all(p['roster'][k] == v for k, v in REGISTERED_ROSTER.items()),
              'a registered control fit selects on the pinned registered roster (872 human: game ids)')
@@ -601,7 +620,7 @@ def _entrance(*, pins, pins_sha256, store, roster, roster_pin, extractor, base_c
         arrays, census = materialize(snapshot, sources, tables=tables, model=model, roster=validation_roster)
     need(census['roster_sha256'] == p['roster']['membership_sha256'], 'population roster differs from its pin')
     signature = dict(schema=SIGNATURE_SCHEMA, mode=mode, registered=mode == 'registered', pins_sha256=pins_sha256,
-                     recipe=recipe, diagnostic=diagnostic or None,
+                     recipe=recipe, diagnostic=diagnostic or None, build=build,
                      rows_sha256=census['rows_sha256'], population_sha256=census['population_sha256'],
                      validation_sha256=census['validation_sha256'], roles=census['roles'],
                      archive_rows_not_consumed=census['archive_rows_not_consumed'], fitting_receipt=receipt)
