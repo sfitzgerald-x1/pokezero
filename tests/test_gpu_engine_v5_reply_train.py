@@ -290,18 +290,30 @@ class TrainerTests(unittest.TestCase):
         raw = c.canonical(record)
         return dict(build_pin=raw, build_pin_sha256=hashlib.sha256(raw).hexdigest())
 
+    def registered_pins(self, digest, **extra):
+        """The Captain's registered pins file naming ``digest``: (path, sha256) as train() arguments."""
+        import hashlib
+        from gpu_engine import v5_reply_contract as c, v5_reply_train as t
+        raw = c.canonical(dict(schema=t.REGISTERED_PINS_SCHEMA, registered_build_pin_sha256=digest, **extra))
+        path = self.root/('PINS-%s.json' % hashlib.sha256(raw).hexdigest()[:12])
+        path.write_bytes(raw)
+        return dict(registered_pins=path, registered_pins_sha256=hashlib.sha256(raw).hexdigest())
+
     def test_registered_mode_requires_calculator_accelerator_and_exact_recipe(self):
-        with self.assertRaisesRegex(ValueError, 'requires the pinned build head'):
-            self.run_fit('r0', mode='registered', diagnostic_overrides=None, device='cuda:0')
-        with self.assertRaisesRegex(ValueError, 'refuses a diagnostic-purpose build pin'):
-            self.run_fit('rd', mode='registered', diagnostic_overrides=None, device='cuda:0', **self.build_pin())
         pin = self.build_pin(purpose='registered')
+        authority = self.registered_pins(pin['build_pin_sha256'])
+        with self.assertRaisesRegex(ValueError, 'requires the pinned build head'):
+            self.run_fit('r0', mode='registered', diagnostic_overrides=None, device='cuda:0', **authority)
+        diagnostic = self.build_pin()
+        with self.assertRaisesRegex(ValueError, 'refuses a diagnostic-purpose build pin'):
+            self.run_fit('rd', mode='registered', diagnostic_overrides=None, device='cuda:0', **diagnostic,
+                         **self.registered_pins(diagnostic['build_pin_sha256']))
         with self.assertRaisesRegex(ValueError, 'exact arm recipe'):
-            self.run_fit('r1', mode='registered', **pin)
+            self.run_fit('r1', mode='registered', **pin, **authority)
         with self.assertRaisesRegex(ValueError, 'accelerator'):
-            self.run_fit('r2', mode='registered', diagnostic_overrides=None, **pin)
+            self.run_fit('r2', mode='registered', diagnostic_overrides=None, **pin, **authority)
         with self.assertRaisesRegex(ValueError, 'calculator-on'):
-            self.run_fit('r3', mode='registered', diagnostic_overrides=None, device='cuda:0', **pin)
+            self.run_fit('r3', mode='registered', diagnostic_overrides=None, device='cuda:0', **pin, **authority)
         for bad in (dict(lr=1.), dict(epochs=0), dict(batch_size=2.0), None):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 self.run_fit('r4', diagnostic_overrides=bad)
@@ -377,30 +389,48 @@ class TrainerTests(unittest.TestCase):
         self.assertFalse((self.root/'refreshed').exists())                             # nothing was signed
 
     def test_registered_build_pin_digest_comes_only_from_the_pins_file(self):
-        import hashlib
-        from gpu_engine import v5_reply_contract as c, v5_reply_train as t
-        registered = self.build_pin(purpose='registered')
-        job = self.build_pin()                                   # the job's own (diagnostic) pin and digest
-        (self.root/'job-pin.json').write_bytes(job['build_pin'])
-        pins = c.canonical(dict(schema=t.REGISTERED_PINS_SCHEMA, registered_build_pin_sha256=registered['build_pin_sha256']))
-        (self.root/'PINS.json').write_bytes(pins); pins_sha = hashlib.sha256(pins).hexdigest()
-        self.assertEqual(t.registered_build_pin_sha256(self.root/'PINS.json', pins_sha), registered['build_pin_sha256'])
-        raw, digest = t.build_pin_arguments('registered', build_pin=self.root/'job-pin.json',
-            build_pin_sha256=job['build_pin_sha256'], pins_file=self.root/'PINS.json', pins_file_sha256=pins_sha)
-        self.assertEqual((raw, digest), (job['build_pin'], registered['build_pin_sha256']))     # job digest ignored
-        with self.assertRaisesRegex(ValueError, 'pin differs from its digest'):              # so its own pin refuses
-            t.require_build_head(self.env['expected_binding'], build_pin=raw, build_pin_sha256=digest)
-        with self.assertRaisesRegex(ValueError, "Captain's pins file"):
-            t.build_pin_arguments('registered', build_pin=self.root/'job-pin.json',
-                                  build_pin_sha256=job['build_pin_sha256'], pins_file=None, pins_file_sha256=None)
-        with self.assertRaises(ValueError):
-            t.registered_build_pin_sha256(self.root/'PINS.json', '0' * 64)
+        from gpu_engine import v5_reply_train as t
+        approved = self.build_pin(purpose='registered')
+        authority = self.registered_pins(approved['build_pin_sha256'])
+        other = self.build_pin(purpose='registered', closure_table_sha256='d' * 64)    # valid, registered, not approved
+        registered = dict(mode='registered', diagnostic_overrides=None, device='cuda:0')
+        # Direct calls: missing authority refuses; so does another valid registered pin, with or without its own digest.
+        for name, extra, message in (
+                ('no-authority', dict(approved), "Captain's registered pins file"),
+                ('half-authority', dict(approved, registered_pins=authority['registered_pins']), "Captain's registered pins file"),
+                ('other-digest', dict(other, **authority), "not the Captain's registered build pin"),
+                ('other-bytes', dict(other, build_pin_sha256=None, **authority), 'pin differs from its digest'),
+                ('wrong-file', dict(approved, registered_pins=authority['registered_pins'],
+                                    registered_pins_sha256='0' * 64), 'digest')):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, message):
+                self.run_fit(name, **registered, **extra)
+            self.assertFalse((self.root/name).exists())
+        # The caller may omit the digest: train() resolves it from the file and checks the pin bytes against it.
+        with self.assertRaisesRegex(ValueError, 'calculator-on'):
+            self.run_fit('resolved', **registered, **dict(approved, build_pin_sha256=None), **authority)
         with self.assertRaisesRegex(ValueError, 'registered fits only'):
-            t.build_pin_arguments('diagnostic', build_pin=None, build_pin_sha256=None,
-                                  pins_file=self.root/'PINS.json', pins_file_sha256=pins_sha)
-        self.assertEqual(t.build_pin_arguments('diagnostic', build_pin=self.root/'job-pin.json',
-            build_pin_sha256=job['build_pin_sha256'], pins_file=None, pins_file_sha256=None),
-            (job['build_pin'], job['build_pin_sha256']))
+            self.run_fit('diagnostic-with-file', **self.build_pin(), **authority)
+        # The pins file is exactly the two adopted fields.
+        self.assertEqual(t.registered_build_pin_sha256(authority['registered_pins'], authority['registered_pins_sha256']),
+                         approved['build_pin_sha256'])
+        extended = self.registered_pins(approved['build_pin_sha256'], note='x')
+        with self.assertRaisesRegex(ValueError, "Captain's registered pins file"):
+            t.registered_build_pin_sha256(extended['registered_pins'], extended['registered_pins_sha256'])
+
+    def test_diagnostic_overrides_are_a_detached_snapshot(self):
+        from gpu_engine import v5_reply_train as t, v5_reply_worker as w
+        overrides = dict(epochs=3, batch_size=4, validate_every=4)
+        real = w.SourceArchive
+        def change(*args, **kwargs):            # after validation, while the fit starts up
+            overrides.update(epochs=1, validate_every=1)
+            return real(*args, **kwargs)
+        with patch.object(w, 'SourceArchive', side_effect=change):
+            result = self.run_fit('overrides', stop_after=3, diagnostic_overrides=overrides)
+        self.assertEqual(overrides['epochs'], 1)                                         # the caller's dict changed
+        document = self.final('overrides')[0]
+        self.assertEqual(document['signature']['overrides'], dict(epochs=3, batch_size=4, validate_every=4))
+        self.assertEqual(document['signature']['total_steps'], 24)
+        self.assertEqual(result['status'], 'interrupted')
 
     def test_holdout_is_never_requested_and_guard_refuses_it(self):
         from gpu_engine import v5_reply_store as store, v5_reply_train as t
