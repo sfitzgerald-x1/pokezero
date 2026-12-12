@@ -67,26 +67,25 @@ At the pinned commit, the same commands reproduce the existing team model byte f
 - **Mechanics:** dex data and battle mechanics come from the engine's own pinned build.
 - **Moves new since the default pin** fall outside the default vocabulary. Psybeam is not yet modeled with its
   confusion secondary in the GPU engine, so it plays as plain damage.
-- **The sampled team-context counts** used by the law-3 prior are not yet regenerated for `sets-24c80eef`.
 
 ## World tables and the search server
 
-`search_tables.world_tables(name, root)` loads everything a world is drawn from under one pin, after `load_source` has verified the checkout:
+`search_tables.world_tables(name, root)` loads everything a world would be drawn from under one pin, after `load_source` has verified the checkout:
 
 - the randbat source;
-- the exact K1 prior over that source's variants, built from the pin's own generator weights and team-context counts and checked against the pin's recorded hash;
+- the exact K1 prior over that source's variants, built from the pin's own generator weights and team-context counts (which must cover exactly its context-dependent species) and checked against the pin's recorded hash;
 - the pin's joint team model.
 
 For `pinned`, these are exactly the default objects: the same files, `K1_PRIOR_SHA256`, and the default team-model path.
 
-With `--search-tables` set to another pin, the search server builds its world source from that pin's checkout:
+**Only the default pin is served.** A server started with `--search-tables` naming another pin refuses to start, as does one given `--search-tables-root` without one. The reason: the encoder must keep the pinned source while the worlds use another, and that separation is not yet carried through prepare and sampling.
 
-- **Unchanged:** every model input (encoder catalog, vocabulary, calculator tables, belief lanes) stays on the pinned source.
-- **Identity:** the pin's identity joins the bound source's binding. The world binding, the AOT keys and the world ranges therefore never coincide with the default's.
-- **Records:** the header and every response record the pin.
-- **Backline:** the generator-weighted backline draws from the pin's K1 prior and team model.
-- **Law fold:** the owning encoder's law snapshot indexes the pinned source's variants, so it is not reused. The worlds fold the lines over their own source.
+The identity pieces are already in place and checked:
 
-Damage-evidence likelihoods, the device posterior and own-roster matching under a non-default pin are not yet adapted, so a non-default pin is for qualification runs only.
+- **Binding:** a non-default identity joins the bound source's binding, and only when it is the registered pin's own identity bound to that pin's source.
+- **Registration:** world tables are registered only for their own pin's source, K1 prior and team model, never for the default source. Re-registering an equivalent set is a no-op.
+- **Law snapshots:** a supplied encoder law snapshot is refused for registered worlds.
+- **Joint generation** is refused with registered tables.
+- **Receipts:** world-origin receipts and response identities name the pin, and the live proxy compares it across backends. Default receipts and identities are unchanged.
 
 The `sets-24c80eef` team-context counts come from 16 seeds and 64,000,032 generated sets of the unmodified generator at that commit.

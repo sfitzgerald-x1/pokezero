@@ -792,12 +792,36 @@ def _generator_backline(inputs):
 _WORLD_TABLES={}
 
 
+def _tables_identity(tables):
+    from pokezero import set_posterior_law as LAW
+    return (tables.pin.sha256,tables.source.metadata.source_hash,LAW.prior_sha256(tables.k1_prior),tables.team_model_path)
+
+
 def register_world_tables(tables):
-    """Serve `tables` (search_tables.WorldTables of a non-default pin) for worlds drawn from its source."""
+    """Serve `tables` (search_tables.WorldTables of a non-default pin) for worlds drawn from its source. The tables must be
+    the pin's own: its source hash, its K1 digest and its team model; never the default source. Registering an equivalent
+    verified set again is a no-op; a different set for the same source, or a source whose default prior or weights this
+    process already computed, is refused."""
+    from pokezero import search_tables as ST
+    from pokezero.determinization import generator_team_rules
+    pin=ST.search_table_pin(tables.pin.name)
+    if pin.name==ST.DEFAULT_SEARCH_TABLES or tables.pin!=pin:
+        raise ValueError('only a registered non-default search-table pin is registered')
     key=tables.source.metadata.source_hash
-    if tables.pin.name=='pinned':raise ValueError('the default pin is served by the default tables, not registered')
-    if key in _WORLD_TABLES and _WORLD_TABLES[key] is not tables:raise ValueError('another world table set for this source')
+    if key!=pin.source_hash or key==ST.SEARCH_TABLE_PINS[ST.DEFAULT_SEARCH_TABLES].source_hash:
+        raise ValueError('world tables must carry their own pin\'s source')
+    identity=_tables_identity(tables)
+    if identity[2]!=pin.k1_prior_sha256:raise ValueError('world tables must carry their own pin\'s K1 prior')
+    if generator_team_rules(tables.team_model_path).sha256!=ST.PACK[pin.name]['team_model'][1]:
+        raise ValueError('world tables must carry their own pin\'s team model')
+    held=_WORLD_TABLES.get(key)
+    if held is not None:
+        if _tables_identity(held)!=identity:raise ValueError('another world table set for this source')
+        return held
+    if key in _K1_PRIORS or key in _GENERATOR_WEIGHTS:
+        raise ValueError('this source\'s prior was already computed without its world tables')
     _WORLD_TABLES[key]=tables
+    return tables
 
 
 def world_tables_for(source):
@@ -812,6 +836,14 @@ def _team_rules(source):
     from pokezero.determinization import generator_team_rules
     tables=None if source is None else world_tables_for(source)
     return generator_team_rules() if tables is None else generator_team_rules(tables.team_model_path)
+
+
+def origin_document(body,source):
+    """A world's origin document: `body` unchanged for the default pin; for another pin's registered world source, the pin's
+    sha256 and the bound source's binding join it, so identical sampled teams never share an origin across pins."""
+    tables=world_tables_for(source)
+    if tables is None:return body
+    return dict(body,search_tables=tables.pin.sha256,world_source_binding=source.binding_sha256)
 
 
 def backline_record(prior,catalog,source=None):
@@ -1279,6 +1311,7 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
             public_source=catalog.source.source_hash,sampled_teams=dict(start.player_teams))
         if inputs.experimental_public_level_worlds:
             body.update(experimental_public_level_worlds=True,source_teams=dict(source_start.player_teams))
+        body=origin_document(body,inputs.source)
         digest=hashlib.sha256(json.dumps(body,sort_keys=True,separators=(',',':')).encode()).hexdigest()
         if inputs.batch_host_states and host and type(physical) is BattleState and all(
                 type(leaf) is np.ndarray and leaf.dtype in _STATE_DTYPES for leaf in physical):
@@ -1447,6 +1480,9 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
         raise ValueError('world range must satisfy 0 <= start <= stop <= count')
     if detached.source_binding_sha256!=source.binding_sha256:
         raise live.Refusal('SAME_PUBLIC_ROOT_SOURCE_BINDING_REQUIRED')
+    if law_state is not None and world_tables_for(source) is not None:
+        # An encoder snapshot indexes the encoder source's variants; another pin's worlds fold over their own source.
+        raise ValueError('a supplied law snapshot cannot serve worlds of a non-default search-table pin')
     joint_baseline = 0
     if joint_plan is not None:
         from pokezero.joint_serving import validate_plan

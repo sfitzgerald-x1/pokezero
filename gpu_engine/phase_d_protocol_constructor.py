@@ -87,6 +87,8 @@ class ProtocolConstructor:
             if self.world_prior!='law3-uncapped':
                 protocol._team_rules(source)               # and its team rules (sha256-checked; the pin's for pinned world tables)
         if world_prior=='joint':joint_generator=True
+        if (joint_generator or self.world_prior=='joint') and protocol.world_tables_for(source) is not None:
+            raise ValueError('joint generation reads the default generator tables; not supported with a non-default search-table pin')
         self.joint_generator=joint_generator
         self.allow_oracle=allow_oracle
         from pokezero.live_protocol_actor import _mask_values
@@ -338,19 +340,11 @@ def load_inputs(args):
         vocab,checkpoint_sha256=contract.checkpoint_sha256,feature_masks=encoder_masks)
     bound=device_public_worlds.compile_source(source,metadata,expected_source_hash=contract.belief_set_source_hash,
         expected_source_rows_sha256=v5_contract.source_variant_census(source)['source_rows_sha256'])
-    # Search-side set-table pin (pokezero.search_tables): the default keeps the line above, byte for byte. Another pin draws
-    # worlds from its own verified checkout (search_tables_root) while every model input stays on the pinned source above.
+    # Search-side set-table pins (pokezero.search_tables): only the default is served. Worlds from another pin need the encoder
+    # source and the world source carried separately, which this constructor does not yet do.
     name=getattr(args,'search_tables',None)
-    if name is not None and name!='pinned':
-        from pokezero import search_tables
-        from gpu_engine import phase_d_protocol_world
-        root=getattr(args,'search_tables_root',None)
-        if root is None:raise ValueError('a non-default search-table pin needs its own Showdown checkout (search_tables_root)')
-        tables=search_tables.world_tables(name,root)
-        bound=device_public_worlds.compile_source(tables.source,metadata,expected_source_hash=tables.pin.source_hash,
-            expected_source_rows_sha256=v5_contract.source_variant_census(tables.source)['source_rows_sha256'],
-            search_tables=tables.identity())
-        phase_d_protocol_world.register_world_tables(tables)
+    if name not in (None,'pinned') or getattr(args,'search_tables_root',None) is not None:
+        raise ValueError('only the default search-table pin is served; --search-tables-root needs a non-default pin')
     masks=contract.encoder_masks();masks['opponent_tendency_stats_block']=masks.pop('stats_block')
     config=LocalShowdownConfig(showdown_root=args.showdown_root,node_binary=args.node_binary,observation_spec=v5_contract.V4_SPEC,
         category_vocab=vocab,feature_masks=ObservationFeatureMasks(**masks),set_belief_source=True)

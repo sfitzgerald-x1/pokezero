@@ -454,7 +454,7 @@ def parser():
         'same fold and beliefs, without the 1-2 s first-reveal spike; the header records eager_peer_fold')
     p.add_argument('--search-tables',default='pinned',help='search-side set-table pin (pokezero.search_tables): the tables and '
         'generator the hidden worlds are drawn from. pinned (default) is the model\'s own; another pin needs --search-tables-root and '
-        'changes the worlds only, never a model input; it joins the source binding, the AOT keys, the header and every response')
+        'would change the worlds only, never a model input. Only the default is served for now: another pin refuses the start')
     p.add_argument('--search-tables-root',default=None,help='the verified built Showdown checkout of a non-default --search-tables pin')
     from gpu_engine.public_opponent_levels import WARNING as public_level_warning
     p.add_argument('--experimental-public-level-worlds',action='store_true',help='Off by default. '+public_level_warning)
@@ -638,6 +638,14 @@ def modes_on(args):
     return getattr(args,'default_reply_model',None)is not None
 
 
+def check_search_tables_arguments(p,args):
+    """Only the default search-table pin is served (pokezero.search_tables); a non-default pin or an orphan checkout refuses the
+    start before any worker launches."""
+    name=getattr(args,'search_tables','pinned');root=getattr(args,'search_tables_root',None)
+    if name!='pinned':p.error(f'--search-tables {name}: only the default pin is served (worlds from another pin are not yet supported)')
+    if root is not None:p.error('--search-tables-root is only meaningful with a non-default --search-tables pin')
+
+
 def options(argv=None):
     p=parser();args=p.parse_args(argv);evaluators.check_arguments(p,args);evaluators.check_v2_arguments(p,args);check_precision_environment(p,args)
     # V2 self_moves: the server encodes what it serves (--self-moves, a V2 archive's declaration; the champion's contract: off); an
@@ -647,7 +655,7 @@ def options(argv=None):
     except ValueError as error:p.error(str(error))
     if not args.champion_archive and not getattr(args,'v2_archive',None):
         p.error('--champion-archive (or --v2-archive) with its sha256 flags is required: the evaluator prices every root and leaf')
-    check_reply_arguments(p,args);check_mode_arguments(p,args);check_scope_arguments(p,args)
+    check_reply_arguments(p,args);check_mode_arguments(p,args);check_scope_arguments(p,args);check_search_tables_arguments(p,args)
     if args.v2_search_calc13:
         if args.leaf_layout != 'wide' or max(args.search_depths) > 2:
             p.error('--v2-search-calc13 requires --leaf-layout wide and search depths at most 2 (try --search-depths 2)')
@@ -831,8 +839,8 @@ def build_constructor(args):
 
 
 CONSTRUCTOR_ARGUMENTS=('showdown_root','node_binary','metadata','expected_metadata_sha256','vocabulary','expected_vocabulary_sha256','rung','seed',
-    'saved_root_admission','incremental_roots','eager_peer_fold','set_posterior_law','self_moves','world_prior','allow_oracle','experimental_public_level_worlds',
-    'search_tables','search_tables_root')   # the served law and self_moves (load_inputs' catalog masks)
+    'saved_root_admission','incremental_roots','eager_peer_fold','set_posterior_law','self_moves','world_prior','allow_oracle','experimental_public_level_worlds')
+SEARCH_TABLE_ARGUMENTS=('search_tables','search_tables_root')   # optional constructor arguments: absent means the default pin   # the served law and self_moves (load_inputs' catalog masks)
 
 
 def worker_constructor(payload):
@@ -861,7 +869,9 @@ def make_pool(args):
     build their constructors while this process loads the champion; run() waits for them."""
     if not args.prepare_workers:return None
     from gpu_engine.prepare_pool import PreparePool
-    payload={k:getattr(args,k)for k in CONSTRUCTOR_ARGUMENTS if k not in('world_prior','allow_oracle','experimental_public_level_worlds')}
+    payload={k:getattr(args,k)for k in CONSTRUCTOR_ARGUMENTS if k not in('world_prior','allow_oracle','experimental_public_level_worlds')+SEARCH_TABLE_ARGUMENTS}
+    # A default worker payload is the one before search-table pins existed; a non-default selection travels explicitly.
+    payload.update({k:getattr(args,k)for k in SEARCH_TABLE_ARGUMENTS if getattr(args,k,None)not in(None,'pinned')})
     payload.update(world_prior=getattr(args,'world_prior','archived'),allow_oracle=bool(getattr(args,'allow_oracle',False)),
         experimental_public_level_worlds=getattr(args,'experimental_public_level_worlds',False))
     redaction={**({'redact_private_reveals':True}if args.redact_private_reveals or args.peer_view_b else{}),**({'peer_view_b':True}if args.peer_view_b else{})}

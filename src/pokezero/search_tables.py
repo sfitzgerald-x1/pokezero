@@ -7,7 +7,8 @@ model input, training run and evaluation is built on; it stays the default every
 is selected only explicitly, and only for search-side consumers (world construction and the
 evidence that weights it); nothing here changes any model input.
 
-Nothing reads a pin at runtime yet. ``load_source`` binds a checkout to a pin in four ways and
+Only the default pin is served by the search server; another pin's world tables can be loaded and verified (world_tables)
+but no server draws from them yet. ``load_source`` binds a checkout to a pin in four ways and
 refuses otherwise: the table and generator files byte for byte; the checkout's git commit when it is
 a git checkout; the executed generator build, which is every JS/JSON file the Gen 3 generator actually
 loads, including inherited generators and dependencies (``EXECUTED_DIGEST_SCRIPT``, the same definition as
@@ -204,13 +205,19 @@ def _validate_team_model(payload: dict, what: str) -> None:
 def _validate_p1_contexts(payload: dict, what: str) -> None:
     keys = {'schema', 'showdown_commit', 'executed_sha256', 'contexts', 'counts', 'note', 'seeds', 'sets', 'teams'}
     _require(set(payload) == keys, f'{what}: fields')
-    _require(payload['schema'] == 'pokezero.set_posterior_p1_contexts.v1' and payload['contexts'] == 16, f'{what}: schema')
-    _require(type(payload['counts']) is dict and payload['counts'], f'{what}: counts')
+    _require(payload['schema'] == 'pokezero.set_posterior_p1_contexts.v1' and type(payload['contexts']) is int
+             and payload['contexts'] == 16, f'{what}: schema')
+    _require(type(payload['note']) is str and payload['note'].strip(), f'{what}: note')
+    _require(type(payload['counts']) is dict and payload['counts'] and all(type(k) is str and k for k in payload['counts']),
+             f'{what}: counts')
     for key, row in payload['counts'].items():
         _require(type(row) is list and len(row) == 16 and all(type(n) is int and n >= 0 for n in row) and sum(row) > 0,
                  f'{what}: {key} counts')
-    _require(type(payload['seeds']) is list and payload['seeds'] and all(type(x) is str for x in payload['seeds']), f'{what}: seeds')
-    _require(all(type(payload[k]) is int and payload[k] > 0 for k in ('sets', 'teams')), f'{what}: totals')
+    seeds = payload['seeds']
+    _require(type(seeds) is list and seeds and all(type(x) is str and x for x in seeds) and len(set(seeds)) == len(seeds),
+             f'{what}: seeds')
+    _require(all(type(payload[k]) is int and payload[k] > 0 for k in ('sets', 'teams')) and payload['sets'] == 6 * payload['teams'],
+             f'{what}: totals')
 
 
 VALIDATORS = {'generator_weights': _validate_weights, 'team_model': _validate_team_model, 'p1_contexts': _validate_p1_contexts}
@@ -433,6 +440,9 @@ def world_tables(name: Any, showdown_root: Any, *, cache_dir: Path | str | None 
         table = generator_weights_from_payload(source, weights, PACK[pin.name]['generator_weights'][1],
                                                showdown_commit=pin.showdown_commit, executed_sha256=pin.executed_sha256)
         contexts = pack_payload(pin.name, 'p1_contexts')
+        dependent = {key for key in source.universes if any(c != table.species[key].contexts[0] for c in table.species[key].contexts)}
+        _require(set(contexts['counts']) == dependent,
+                 f'search-table pin {pin.name}: context counts do not cover exactly the context-dependent species')
         prior = k1_prior(source, table=table, contexts=contexts, expected_sha256=pin.k1_prior_sha256)
         pack_payload(pin.name, 'team_model')   # strict read and binding check before the rules loader reads the same file
         path = None if pin.name == DEFAULT_SEARCH_TABLES else str(DATA / PACK[pin.name]['team_model'][0])

@@ -316,7 +316,10 @@ class MalformedPackTests(unittest.TestCase):
         cases = {'extra field': dict(base, extra=1), 'contexts 15': dict(base, contexts=15),
                  'short row': dict(base, counts={'altaria': [1] * 15}), 'negative': dict(base, counts={'altaria': [-1] + [1] * 15}),
                  'zero row': dict(base, counts={'altaria': [0] * 16}), 'bool count': dict(base, counts={'altaria': [True] * 16}),
-                 'no seeds': dict(base, seeds=[]), 'zero sets': dict(base, sets=0), 'wrong schema': dict(base, schema='x')}
+                 'no seeds': dict(base, seeds=[]), 'zero sets': dict(base, sets=0), 'wrong schema': dict(base, schema='x'),
+                 'float contexts': dict(base, contexts=16.0), 'note not text': dict(base, note=3), 'empty note': dict(base, note=' '),
+                 'duplicate seeds': dict(base, seeds=['a', 'a']), 'empty seed': dict(base, seeds=['']),
+                 'sets not six per team': dict(base, sets=base['sets'] + 1), 'empty species key': dict(base, counts={'': [1] * 16})}
         with tempfile.TemporaryDirectory() as directory:
             for label, payload in cases.items():
                 digest = hashlib.sha256(_json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()).hexdigest()

@@ -353,7 +353,16 @@ def identity(answer):
         **({'reply_below_root': 'on'} if answer.get('reply_below_root') is True else {}),
         **({'reply_scope': reply['scope']} if 'scope' in reply else {}),   # tree scope only: a root-scope identity is unchanged
         **({'world_prior': answer['world_prior']} if 'world_prior' in answer else {}),   # only a prior drawing other worlds than archived
-        **{k: answer[k] for k in ('backline', 'team_model_sha256') if k in answer})   # a generator-weighted prior's backline
+        **{k: answer[k] for k in ('backline', 'team_model_sha256') if k in answer},   # a generator-weighted prior's backline
+        **({'search_tables': _search_tables(answer['search_tables'])} if 'search_tables' in answer else {}))   # a non-default pin
+
+
+def _search_tables(value):
+    """A response's non-default search-table pin marker ({name, sha256}); anything else is an identity no backend shares."""
+    if (type(value) is dict and set(value) == {'name', 'sha256'} and type(value['name']) is str and value['name']
+            and type(value['sha256']) is str and len(value['sha256']) == 64):
+        return f"{value['name']}:{value['sha256']}"
+    return 'malformed'
 
 
 NEXT_ROOT = ('constructor_refused', 'depthn_refused', 'class_refused')

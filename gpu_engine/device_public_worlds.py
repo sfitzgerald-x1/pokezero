@@ -143,9 +143,15 @@ def compile_source(source, metadata, *, expected_source_hash,
     # A non-default search-table pin (pokezero.search_tables) joins the binding, so its worlds, ranges and AOT keys never
     # coincide with the default's; the default binding is unchanged.
     if search_tables is not None:
-        if type(search_tables) is not dict or not search_tables or any(type(k) is not str or type(v) is not str
-                                                                        for k, v in search_tables.items()):
-            raise ValueError('search-table identity must be a non-empty str->str mapping')
+        from pokezero import search_tables as ST
+        name = search_tables.get('name') if type(search_tables) is dict else None
+        try:
+            pin = ST.search_table_pin(name)
+        except ValueError:
+            raise ValueError('search-table identity must be a registered pin') from None
+        if (pin.name == ST.DEFAULT_SEARCH_TABLES or search_tables != pin.identity()
+                or expected_source_hash != pin.source_hash or source.metadata.source_hash != pin.source_hash):
+            raise ValueError('search-table identity must be a non-default pin\'s own, bound to that pin\'s source')
         document += (('search_tables', sorted(search_tables.items())),)
     binding = hashlib.sha256(json.dumps(document, sort_keys=True,
         separators=(',', ':')).encode()).hexdigest()
