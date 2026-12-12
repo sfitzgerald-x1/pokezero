@@ -2,19 +2,22 @@
 
 The websocket counterpart of the battle bridge's owning session: the actor and its decisions are unchanged; only the
 transport is new. It is a STRICTLY SEQUENTIAL client: one blocking websocket connection, one thread of control, no
-event loop, no receive queue of its own (frames wait in the connection's own buffer), and one helper thread used only to
-put a timeout on `decide()`.
+event loop, no receive queue of its own (frames wait in the connection's own buffer), and one helper (daemon) thread per
+decision, used only to put a timeout on `decide()`.
 
 The loop: receive one frame (with a timeout) and fold it; if that made an actionable request current,
-  (a) settle it: fold every frame already buffered (and, with the battle timer on, wait briefly for the request's own
-      timer notice); if a newer request, a wait request or a terminal arrives, the earlier request is dead and nothing
-      is ever sent for it;
+  (a) settle it: fold every frame buffered, until the connection has been quiet for a short window (and, with the
+      battle timer on, wait briefly for the request's own timer notice); if a newer request, a wait request or a
+      terminal arrives, the earlier request is dead and nothing is ever sent for it; more frames than a bound during
+      one request is a flood, and the game is refused with nothing sent;
   (b) run `decide()` for it on the helper thread and wait for it, at most until the request's deadline;
-  (c) when it returns, fold the frames buffered meanwhile, and send the choice only if that request is still current;
+  (c) when it returns, fold the frames received meanwhile (again until a quiet window), and send the choice only if
+      that request is still current;
   (d) every send is a blocking send with a short timeout; a failed or timed-out send fails the game and ends the client.
 If `decide()` has not returned by the deadline, the request's precomputed legal default is sent (after the same check),
 and the client FAILS: the cause is recorded, the actor is closed if the decision returns within a short wait, the room
-is left, and `run()` returns. No further game is played on a client whose decision thread is stuck.
+is left, and `run()` returns. No further game is played on a client whose decision thread is stuck; that thread is a
+daemon, so it cannot keep the process from exiting.
 
 What is kept from the earlier design, unchanged in substance:
 - **One dial boundary.** `run()` takes no connector. At the dial the client resolves the URL's host itself (a literal
@@ -40,19 +43,24 @@ What is kept from the earlier design, unchanged in substance:
 - **Endings.** A terminal ends the game in the same thread: the frame's lines up to and including the terminal are
   folded, then the actor is closed, then the result is recorded with the close receipt and reported. An exception in
   begin, feed, decide or close is caught in one place, fails the game with its cause, and is never swallowed.
-- **Bounds.** Message size, lines per game (dropped lines included), lines held before the players are verified,
-  frames folded per settle or drain, choices per game, control messages per game, rejects and unknown-room frames.
+- **Bounds.** Message size and the library's own frame buffer, lines per game (dropped lines included), lines held
+  before the players are verified, frames per settle or drain, choices per game, control messages per game, rejects,
+  unknown-room frames, and server silence during a running game. A close that fails (raises or returns a FAILED
+  receipt) fails the game and ends the client.
 
 What this client does NOT do (documented limits): it does not process frames while a decision is being computed (they
 wait in the connection's buffer; the drain before sending handles them); it does not survive a stuck decision (one
 default, then it exits and must be restarted); it does not reconnect; it cannot detect an update split across frames
-(it trusts the server to deliver a complete update before the request, as observed in local captures); maybe-trapped
+(it trusts the server to deliver a complete update before the request, as observed in local captures); a frame that
+arrives while the client is folding earlier ones is timed from when the client reads it, so the time it waited is not
+counted against its deadline (the reserve must cover it; the longest fold of each game is recorded); a timer notice sent
+before its request is not applied (the fixed cap is used; the pinned server sends the request first); maybe-trapped
 switches are off.
 """
 from __future__ import annotations
 
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
+from concurrent.futures import Future
 from dataclasses import dataclass, field
 import hashlib
 import ipaddress
@@ -61,16 +69,21 @@ import random
 import re
 import socket
 import struct
+import sys
+import threading
 import time
 from typing import Any, Callable
 
 from .live_protocol_actor import _actionable, _packet, _terminal
 
 FORMAT = 'gen3randombattle'
-MAX_MESSAGE_BYTES = 1 << 20      # one websocket message
+MAX_MESSAGE_BYTES = 1 << 18      # one websocket message
+MAX_LIBRARY_QUEUE = (256, 128)   # frames the websocket library buffers before it stops reading the socket (high, low)
 MAX_GAME_LINES = 50_000          # lines per game, dropped lines included
 MAX_PREFIX_LINES = 400           # lines held before the room's players are verified (folded once they are)
-MAX_DRAIN_FRAMES = 64            # frames folded in one settle or drain; the rest wait in the connection's buffer
+MAX_DRAIN_FRAMES = 512           # frames folded in one settle or drain; more is a flood (the game is refused, nothing sent)
+QUIET_SECONDS = 0.02             # a settle or drain ends only after this long with no frame (the library's reader catches up)
+GAME_SILENCE_SECONDS = 600.0     # a running game with no frame from the server for this long ends the client
 MAX_GAME_SENDS = 2_000           # choices sent per game
 MAX_UNKNOWN_FRAMES = 200         # frames for rooms this client did not join, per connection
 MAX_CONTROL_SENDS = 50           # login, challenge, accept, reject, timer, leave and forfeit messages, per game
@@ -79,7 +92,8 @@ LOGIN_SECONDS = 60.0             # the server names this client
 EXPECT_SECONDS = 120.0           # a sent challenge or accept opens its battle room
 NOTICE_GRACE_SECONDS = 0.5       # a request's own timer notice, normally the server's next frame
 DECISION_CAP_SECONDS = 60.0      # deadline without a timer notice
-DEADLINE_RESERVE_SECONDS = 5.0   # the default goes out this long before the notice's limit (more than a send timeout)
+DEADLINE_RESERVE_SECONDS = 5.0   # the default goes out this long before the notice's limit (more than a send timeout);
+                                 # with less than twice that left, at half the time left
 SEND_TIMEOUT_SECONDS = 2.0       # a blocking send that has not completed by then fails (kernel send timeout)
 CLOSE_WAIT_SECONDS = 5.0         # after a stuck decision, how long the client waits for it before giving up the close
 POLL_SECONDS = 0.25              # the longest receive wait between checks of the login and challenge deadlines
@@ -204,8 +218,8 @@ def _open_websocket(numerics: tuple, port: int, path: str):
     return connect(_uri(numeric, port, path), sock=sock, **CONNECT_OPTIONS)
 
 
-CONNECT_OPTIONS = dict(proxy=None, max_size=MAX_MESSAGE_BYTES, max_queue=16, ping_interval=None, open_timeout=10,
-                       close_timeout=2)
+CONNECT_OPTIONS = dict(proxy=None, max_size=MAX_MESSAGE_BYTES, max_queue=MAX_LIBRARY_QUEUE, ping_interval=None,
+                       open_timeout=10, close_timeout=2)
 
 
 # ----- records -----
@@ -245,6 +259,7 @@ class GameRecord:
     started_at: float = 0.
     ended_at: float | None = None
     close: str | None = None            # the actor's close receipt status (or why it was not closed)
+    max_fold_seconds: float = 0.        # the longest begin+feed of one frame (frames behind it waited that long)
 
     def to_dict(self) -> dict:
         send = [s.sent_at - s.received_at for s in self.sends]
@@ -252,6 +267,7 @@ class GameRecord:
                     terminal=self.terminal, cause=self.cause, detail=self.detail, sends=[s.to_dict() for s in self.sends],
                     dropped=dict(sorted(self.dropped.items())), counts=dict(sorted(self.counts.items())),
                     timer_lines=self.timer_lines, close=self.close, max_send_seconds=max(send) if send else None,
+                    max_fold_seconds=self.max_fold_seconds,
                     seconds=None if self.ended_at is None else self.ended_at - self.started_at)
 
 
@@ -264,6 +280,22 @@ def _turn(lines) -> int | None:
             except ValueError:
                 pass
     return turn
+
+
+def _daemon_call(fn, *args) -> Future:
+    """Run fn(*args) on a new DAEMON thread and return its future: a decision that never returns cannot keep the
+    process from exiting once the client has given up on it."""
+    future = Future()
+    future.set_running_or_notify_cancel()
+    def run():
+        try:
+            result = fn(*args)
+        except BaseException as error:
+            future.set_exception(error)
+        else:
+            future.set_result(result)
+    threading.Thread(target=run, name='websocket-owning-decide', daemon=True).start()
+    return future
 
 
 def default_choice(packet: dict) -> str:
@@ -327,8 +359,7 @@ class WebsocketOwningClient:
         self.rejects = 0
         self.game = None                         # the one joined room's state (a dict), or None
         self.conn = None
-        self.executor = None
-        self.decision = None                     # the decide() future while one runs
+        self.decision = None                     # the decide() future while one runs (or after one got stuck)
 
     @staticmethod
     def _require_no_maybe_trapped(actor):
@@ -356,7 +387,6 @@ class WebsocketOwningClient:
             self.stop_cause = ('connect_failed', f'{type(error).__name__}: {error}'[:300])
             raise Refused('connect_failed', self.stop_cause[1]) from None
         self.conn = conn
-        self.executor = ThreadPoolExecutor(1, thread_name_prefix='websocket-owning-decide')
         self.login_until = self.clock() + LOGIN_SECONDS
         try:
             while not self.finished:
@@ -371,7 +401,6 @@ class WebsocketOwningClient:
                 conn.close()
             except Exception:
                 pass
-            self.executor.shutdown(wait=False, cancel_futures=True)
 
     def _step(self):
         """One turn of the loop: deadlines and control messages (never while a decision is pending), one frame, and
@@ -399,6 +428,11 @@ class WebsocketOwningClient:
             return
         if self.expecting and self.expect_until is not None and now >= self.expect_until:
             self.stop_cause, self.finished = ('challenge_timeout', 'no battle room opened for the challenge'), True
+            return
+        if self._running() and now - self.game['last_frame_at'] >= GAME_SILENCE_SECONDS:
+            self.stop_cause = ('server_silent', 'no frame from the server for the running game')
+            self._end_game('FAILED', *self.stop_cause)
+            self.finished = True
             return
         if self.want_challenge:
             self.want_challenge = False
@@ -490,6 +524,7 @@ class WebsocketOwningClient:
         g = self.game
         if g is not None and room == g['room']:
             if g['record'].status == 'RUNNING':
+                g['last_frame_at'] = at
                 self._room_frame(lines, at)
             return
         if not self._running() and self.expecting and room.startswith('battle-') and '|init|battle' in lines:
@@ -506,7 +541,7 @@ class WebsocketOwningClient:
         self.records.append(record)
         self.game = dict(room=room, record=record, began=False, started=False, live=False, seats={}, timer_on=False,
                          timer_off=False, last_rqid=None, event_since_request=False, current=None, prefix=[],
-                         lines=0, identity_ok=False, identity_conflict=False)
+                         lines=0, identity_ok=False, identity_conflict=False, last_frame_at=at)
         if FORMAT not in room.split('-'):
             raise Refused('unsupported_format', f'room {room} is not {FORMAT}')
         if self.timer:
@@ -616,6 +651,9 @@ class WebsocketOwningClient:
         lines, g['prefix'] = tuple(g['prefix']) + tuple(lines), []
         g['record'].owner = owner
         battle_id = self._battle_id()
+        if self.decision is not None and not self.decision.done():
+            raise Refused('actor_busy', 'a decision is still running')   # never reached: a stuck decision ends the client
+        started = self.clock()
         if not g['began']:
             g['began'] = True   # a begin that raises still gets its actor closed
             self._require_no_maybe_trapped(self.actor)
@@ -623,6 +661,7 @@ class WebsocketOwningClient:
             self.actor.begin_game(battle_id=battle_id, owner=owner, seed=self._seed(), stream_id=stream_id)
         self.actor.accept_owner_stream(battle_id=battle_id, owner=owner, generation=self.actor.generation,
                                        prefix_sha256=self.actor.prefix_sha256, lines=lines, received_at=at)
+        g['record'].max_fold_seconds = max(g['record'].max_fold_seconds, self.clock() - started)
 
     def _request(self, line, at):
         """A request becomes current the moment its frame is scanned; refused before anything can be sent for it."""
@@ -663,8 +702,9 @@ class WebsocketOwningClient:
         if c is None or c['answered']:
             return
         turn, bank, grace = (int(x or 0) for x in _TIME_LEFT.fullmatch(line).groups())
+        left = min(turn, bank + grace)
         c['notice'] = True
-        c['deadline'] = min(c['deadline'], at + min(turn, bank + grace) - DEADLINE_RESERVE_SECONDS)
+        c['deadline'] = min(c['deadline'], at + max(left - DEADLINE_RESERVE_SECONDS, left / 2))
 
     def _owner_seat(self):
         g = self.game
@@ -701,22 +741,12 @@ class WebsocketOwningClient:
         return self._running(g) and g['current'] is c and not c['answered']
 
     def _settle(self, g, c):
-        """Fold the frames already buffered, waiting (briefly) for the request's own notice when one is due. False if
-        the request died meanwhile (a newer request, a wait request, a terminal, or the game ended)."""
+        """Fold the frames buffered, waiting (briefly) for the request's own notice when one is due, until the
+        connection has been quiet for QUIET_SECONDS. False if the request died meanwhile (a newer request, a wait
+        request, a terminal, or the game ended)."""
         grace_until = self.clock() + NOTICE_GRACE_SECONDS if not c['notice'] else None
-        for _ in range(MAX_DRAIN_FRAMES):
-            if not self._alive(g, c):
-                return False
-            if self.clock() >= c['deadline']:
-                break
-            timeout = 0. if c['notice'] else max(0., grace_until - self.clock())
-            got = self._recv(timeout)
-            if got is None:
-                break
-            self._process(*got)
-        else:
-            g['record'].counts['drain_capped'] += 1
-        if not self._alive(g, c):
+        if not self._fold_buffered(g, c, lambda: QUIET_SECONDS if c['notice'] else
+                                   max(QUIET_SECONDS, grace_until - self.clock())):
             return False
         if not c['notice']:
             c['notice'] = True
@@ -724,17 +754,24 @@ class WebsocketOwningClient:
         return True
 
     def _drain(self, g, c):
-        """After the decision: fold the frames buffered meanwhile (without waiting). False if the request died."""
+        """After the decision: fold the frames buffered meanwhile, until the connection has been quiet for
+        QUIET_SECONDS. False if the request died."""
+        return self._fold_buffered(g, c, lambda: QUIET_SECONDS)
+
+    def _fold_buffered(self, g, c, wait):
+        """Receive and fold frames until none arrives within `wait()` seconds (a short quiet window, so frames the
+        library has not yet queued are seen), the request dies, or its deadline passes. More than MAX_DRAIN_FRAMES in
+        one go is a flood: the game is refused and nothing is sent for the request."""
         for _ in range(MAX_DRAIN_FRAMES):
             if not self._alive(g, c):
                 return False
-            got = self._recv(0.)
+            if self.clock() >= c['deadline']:
+                return True
+            got = self._recv(min(wait(), max(0., c['deadline'] - self.clock())))
             if got is None:
-                break
+                return self._alive(g, c)
             self._process(*got)
-        else:
-            g['record'].counts['drain_capped'] += 1
-        return self._alive(g, c)
+        raise Refused('flood', 'too many frames while a request was pending')
 
     def _decide_call(self, snapshot, rng):
         if self.decide_fn is not None:
@@ -751,29 +788,40 @@ class WebsocketOwningClient:
         c['turn'] = _turn(snapshot.lines)
         rng = random.Random(f"{self._seed()}:{owner}:{c['rqid']}")
         started = self.clock()
-        self.decision = self.executor.submit(self._decide_call, snapshot, rng)
+        self.decision = decision = _daemon_call(self._decide_call, snapshot, rng)
         try:
-            choice = self.decision.result(timeout=max(0., c['deadline'] - self.clock()))
-        except FutureTimeout:
-            self._stuck(g, c)    # raises _Stop; the decision is still running
+            choice = decision.result(timeout=max(0., c['deadline'] - self.clock()))
         except BaseException:
+            if not decision.done():
+                if isinstance(sys.exc_info()[1], TimeoutError):
+                    self._stuck(g, c)    # raises _Stop; the decision is still running
+                raise                    # e.g. an interrupt: the decision still runs; the actor is not closed under it
             self.decision = None
-            raise
+            raise                        # decide() itself raised (whatever the exception): the game fails with it
         self.decision = None
         return choice, started, self.clock()
 
     def _stuck(self, g, c):
         """decide() did not return by the deadline: send the default if the request is still current (checked on the
         buffered frames without folding them, as the decision may still be using the actor), then fail the client."""
-        g['record'].counts['watchdog_defaults'] += 1
-        if not self._dead_in_buffer(g, c):
-            self._send_choice(g, c, c['default'], 'watchdog_default', None, self.clock())
         self.stop_cause = ('decision_timeout', f"the decision for rqid {c['rqid']} did not return by its deadline")
+        self.finished = True     # whatever happens below, no further game on this client
+        g['record'].counts['watchdog_defaults'] += 1
         identity = g['identity_ok']
-        self._end_game('FAILED', *self.stop_cause)
+        problem = None
+        try:
+            if not self._dead_in_buffer(g, c):
+                self._send_choice(g, c, c['default'], 'watchdog_default', None, self.clock())
+        except _Stop:
+            raise
+        except Exception as error:
+            problem = f'{type(error).__name__}: {error}'[:300]
+        finally:
+            if self._running(g):
+                detail = self.stop_cause[1] + (f'; default not sent: {problem}' if problem else '')
+                self._end_game('FAILED', 'decision_timeout', detail)
         if identity:
             self._send(f"{g['room']}|/leave")
-        self.finished = True
         raise _Stop()
 
     def _dead_in_buffer(self, g, c):
@@ -788,7 +836,7 @@ class WebsocketOwningClient:
                 self._count('ignored_while_stuck')
                 continue
             for line in lines:
-                if line.startswith('|request|') or _terminal(line) or kind(line) in ('deinit', 'expire'):
+                if line.startswith('|request|') or kind(line) in ('win', 'tie', 'deinit', 'expire'):
                     return True
         return False
 
@@ -853,8 +901,12 @@ class WebsocketOwningClient:
             receipt = self.actor.close_game()
         except Exception as error:
             record.close = 'close_failed'
+            self.stop_cause = self.stop_cause or ('actor_close_failed', 'the actor could not be closed')
             return f'close_game: {type(error).__name__}: {error}'[:500]
         record.close = str(receipt.get('status'))[:80] if isinstance(receipt, dict) else 'closed'
+        if record.close.startswith('FAILED'):   # the actor failed inside (e.g. its backend's close raised)
+            self.stop_cause = self.stop_cause or ('actor_close_failed', f'the actor closed {record.close}')
+            return f'close receipt {record.close}'
         return None
 
     # ----- global lines -----
@@ -862,7 +914,7 @@ class WebsocketOwningClient:
         parts = line.split('|')
         k = parts[1] if len(parts) > 1 else ''
         if k == 'challstr':
-            if not self.answered_challstr:   # named once per connection
+            if not self.answered_challstr and not self._running():   # named once per connection, never mid-game
                 self.answered_challstr = True
                 self._send(f'|/trn {self.username},0,')   # unsigned: a local server with login security waived
         elif k == 'updateuser' and len(parts) > 3 and parts[3] == '1' and to_id(parts[2]) == to_id(self.username):
@@ -898,7 +950,7 @@ class WebsocketOwningClient:
             self.rejects += 1
             self._count('challenge_rejected')
             self._send(f'|/reject {to_id(who)}')
-        if mine and self.mode == 'accept' and self._idle() and len(self.records) < self.games:
+        if mine and self.mode == 'accept' and self.named and self._idle() and len(self.records) < self.games:
             self.expecting, self.expect_until = True, self.clock() + EXPECT_SECONDS
             self._send('|/utm null')
             self._send(f'|/accept {to_id(mine[0][0])}')
@@ -910,4 +962,5 @@ REFUSAL_KEYS = frozenset({'not_local', 'flood', 'send_failed', 'unsupported_form
                           'actor_error', 'server_error_line', 'rqid_missing', 'rqid_not_newer', 'unsupported_request',
                           'request_without_update', 'illegal_choice', 'challenge_rejected', 'unknown_room_frames',
                           'bad_global', 'on_game_error', 'room_closed', 'challenge_ignored', 'unverified_room',
-                          'connect_failed', 'actor_not_at_request', 'ignored_while_stuck', 'decision_timeout'})
+                          'connect_failed', 'actor_not_at_request', 'ignored_while_stuck', 'decision_timeout',
+                          'actor_busy'})
