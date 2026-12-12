@@ -37,6 +37,31 @@ def probabilities(logits, legal, temperature=1.):
     return weights / weights.sum(-1, keepdims=True)
 
 
+def log_probabilities(logits, legal, temperature=1.):
+    """Stable masked log-softmax: exact log-probabilities over the legal mask for every finite logit
+    (``-inf`` off the mask). Scoring computes NLL, temperature fits and paired differences from these."""
+    logits, legal = np.asarray(logits, np.float64), np.asarray(legal, bool)
+    require(logits.shape == legal.shape and logits.ndim == 2 and logits.shape[1] == 9,
+            'aligned nine-action logits and masks required')
+    require(np.isfinite(logits).all() and legal.any(-1).all() and np.isfinite(temperature) and temperature > 0,
+            'finite logits, positive temperature, and at least one legal action required')
+    scores = np.where(legal, logits / temperature, -np.inf)
+    top = scores.max(-1, keepdims=True)
+    return scores - (top + np.log(np.exp(scores - top).sum(-1, keepdims=True)))
+
+
+CLIP_FLOOR = 1e-300      # the former probability clip; kept only to count the rows it would have bound
+
+
+def clip_bound_rows(log_probs, labels):
+    """Rows whose exact target log-probability lies below log(1e-300) (about -690.78 nats): the rows the former
+    probability clip would have changed."""
+    log_probs, labels = np.asarray(log_probs, np.float64), np.asarray(labels, np.int64)
+    if not len(labels):
+        return 0
+    return int((log_probs[np.arange(len(labels)), labels] < np.log(CLIP_FLOOR)).sum())
+
+
 def decision_mask(data):
     """All valid full labels, including forced switches and locked actions."""
     label = np.asarray(data['label'])
@@ -46,7 +71,9 @@ def decision_mask(data):
     return valid
 
 
-def metrics(probs, labels):
+def metrics(probs, labels, *, log_probs=None):
+    """Descriptive metrics. With ``log_probs`` (the scoring path) NLL is exact from the masked log-softmax.
+    Without it (the v5 trainer's validation selection, unchanged) the target probability is clipped at 1e-300."""
     probs, labels = np.asarray(probs, np.float64), np.asarray(labels, np.int64)
     if not len(labels):
         return dict(n=0)
@@ -66,7 +93,15 @@ def metrics(probs, labels):
             calibration.append(dict(bin=bucket, n=int(take.sum()), confidence=float(mean), accuracy=float(accuracy)))
     switch = float(probs[:, 4:].sum(-1).mean())
     actual = float((labels >= 4).mean())
-    return dict(n=len(labels), nll=float(-np.log(np.maximum(probs[np.arange(len(labels)), labels], 1e-300)).mean()),
+    if log_probs is not None:
+        log_probs = np.asarray(log_probs, np.float64)
+        require(log_probs.shape == probs.shape, 'aligned log-probabilities required')
+        target = log_probs[np.arange(len(labels)), labels]
+        require(np.isfinite(target).all(), 'finite target log-probabilities required')
+        nll, exact = float(-target.mean()), True
+    else:
+        nll, exact = float(-np.log(np.maximum(probs[np.arange(len(labels)), labels], CLIP_FLOOR)).mean()), False
+    return dict(n=len(labels), nll=nll, nll_exact=exact,
                 top1=float(correct.mean()), ece=float(ece), predicted_switch_share=switch,
                 actual_switch_share=actual, switch_error_pp=100 * (switch - actual), reliability=calibration)
 
@@ -120,7 +155,11 @@ def _columns(data, clusters):
 
 
 def report(logits, data, clusters, *, temperature=1.):
-    """Registered strata for one model on one set of rows.
+    """Descriptive strata for one model on caller-supplied rows.
+
+    Not the registered comparison boundary: registered comparisons and outcome
+    scoring go through ``v5_reply_scoring``, which derives rows, clusters,
+    pairing, the Struggle exclusion and the supported cells itself.
 
     Primary: all legal full labels. Contested (more than one legal action) sits
     beside every cell. Forced, ordinary, domain, rating, turn and rating-by-turn
@@ -134,6 +173,7 @@ def report(logits, data, clusters, *, temperature=1.):
     legal_all = np.asarray(data['legal_action_mask'], bool)
     take = decision_mask(data)
     probs = probabilities(logits[take], legal_all[take], temperature)
+    logp = log_probabilities(logits[take], legal_all[take], temperature)
     label = np.asarray(data['label'])[take]
     groups = clusters[take]
     forced = np.asarray(data['forced'], bool)[take]
@@ -144,9 +184,9 @@ def report(logits, data, clusters, *, temperature=1.):
     turns = {k: v[take] for k, v in turn_buckets(data['turn']).items()}
 
     def describe(mask):
-        result = metrics(probs[mask], label[mask])
+        result = metrics(probs[mask], label[mask], log_probs=logp[mask])
         result['clusters'] = int(len(np.unique(groups[mask])))
-        result['contested'] = metrics(probs[mask & contested], label[mask & contested])
+        result['contested'] = metrics(probs[mask & contested], label[mask & contested], log_probs=logp[mask & contested])
         return result
 
     everything = np.ones(len(label), bool)
@@ -184,6 +224,7 @@ def report(logits, data, clusters, *, temperature=1.):
 def paired_cluster_difference(left, right, labels, *, left_rows, right_rows, clusters, replicates=2000, seed=0):
     """Decision-weighted paired NLL difference with whole-cluster bootstrap.
 
+    ``left`` and ``right`` are LOG-probabilities (:func:`log_probabilities`), so every difference is exact.
     Both models must have scored exactly the same stable rows in the same order.
     """
     labels = np.asarray(labels)
@@ -193,9 +234,9 @@ def paired_cluster_difference(left, right, labels, *, left_rows, right_rows, clu
     require(type(seed) is int and seed >= 0, 'explicit bootstrap seed required')
     require(labels.dtype.kind in 'iu' and ((labels >= 0) & (labels < 9)).all(), 'legal labels required')
     require(left.shape == right.shape == (n, 9), 'paired nine-action probabilities required')
-    for probs in (left, right):
-        require(np.isfinite(probs).all() and (probs >= 0).all() and np.allclose(probs.sum(-1), 1),
-                'finite normalized probabilities required')
+    for logp in (left, right):
+        require(not np.isnan(logp).any() and (logp <= 1e-9).all() and np.allclose(np.exp(logp).sum(-1), 1),
+                'normalized log-probabilities required')
     left_rows, right_rows = np.asarray(left_rows), np.asarray(right_rows)
     require(left_rows.shape == right_rows.shape == (n, 32), 'stable row identities required for both models')
     require(np.array_equal(left_rows, right_rows), 'paired rows differ in identity or order')
@@ -203,7 +244,8 @@ def paired_cluster_difference(left, right, labels, *, left_rows, right_rows, clu
     clusters = np.asarray(clusters)
     require(clusters.shape == (n,), 'one cluster per paired row required')
     index = np.arange(n)
-    delta = -np.log(np.maximum(left[index, labels], 1e-300)) + np.log(np.maximum(right[index, labels], 1e-300))
+    delta = -left[index, labels] + right[index, labels]
+    require(np.isfinite(delta).all(), 'finite target log-probabilities required for both models')
     unique, inverse = np.unique(clusters, return_inverse=True)
     require(len(unique) >= 2, 'at least two independent clusters required')
     totals = np.bincount(inverse, weights=delta)
@@ -229,12 +271,14 @@ def holm(pvalues, *, alpha=.10):
     return dict(adjusted=adjusted.tolist(), rejected=(adjusted <= alpha).tolist(), alpha=alpha)
 
 
-def fit_temperature(logits, data):
-    """Fixed validation-only grid; callers must never supply held-out decisions."""
+def _fit_temperature(logits, data):
+    """Fixed grid primitive. Private: the only consumer is
+    ``v5_reply_scoring.fit_validation_temperatures``, which accepts a verified
+    validation roster and fits every compared model on the same rows."""
     valid = decision_mask(data)
     labels = np.asarray(data['label'])[valid]
     require(len(labels) > 0, 'nonempty validation decisions required')
     grid = np.exp(np.linspace(np.log(.5), np.log(2.), 41))
-    scored = [(metrics(probabilities(np.asarray(logits)[valid], np.asarray(data['legal_action_mask'])[valid], t),
-                       labels)['nll'], float(t)) for t in grid]
+    logits, legal, index = np.asarray(logits)[valid], np.asarray(data['legal_action_mask'])[valid], np.arange(len(labels))
+    scored = [(float(-log_probabilities(logits, legal, t)[index, labels].mean()), float(t)) for t in grid]
     return min(scored)[1]
