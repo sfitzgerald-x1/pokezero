@@ -331,8 +331,7 @@ class AnnotationStreamTests(unittest.TestCase):
         self.f.compare_source(lines)
         live,_=public_wire.project_lines(public_wire.WireState(),self.f.public.prefix,
             **self.f.e.wire_kwargs(self.f.catalog))
-        for initial,bad in ((host,'|-activate|p1a: Nick|move: Destiny Bond'),
-            (host,'|-activate|p2a: Unknown|move: Destiny Bond'),
+        for initial,bad in ((host,'|-activate|p2a: Unknown|move: Destiny Bond'),
             (host,line+'|extra'),(host,line+'|[of] p1a: Nick'),
             (host,'|-activate|p2a: Absol|move: Grudge')):
             with self.subTest(line=bad),self.assertRaises(ValueError):
@@ -342,6 +341,14 @@ class AnnotationStreamTests(unittest.TestCase):
         self.assertEqual(projection.events,())
         self.assertEqual(held.deferred_activation,line)
         for bad in ('|faint|p1a: Nick','|-damage|p2a: Absol|0 fnt','|',line,'|turn|2'):
+            with self.subTest(after=bad),self.assertRaisesRegex(ValueError,'held Destiny Bond activation'):
+                public_wire.project_line(held,bad,**self.f.e.wire_kwargs(self.f.catalog))
+        # The live attacker named after the user's faint is held the same way, and refuses
+        # unless its own faint follows at once.
+        held,projection=public_wire.project_line(host,'|-activate|p1a: Nick|move: Destiny Bond',
+            **self.f.e.wire_kwargs(self.f.catalog))
+        self.assertEqual(projection.events,())
+        for bad in ('|faint|p2a: Absol','|switch|p2a: Gardevoir|Gardevoir, L80|100/100'):
             with self.subTest(after=bad),self.assertRaisesRegex(ValueError,'held Destiny Bond activation'):
                 public_wire.project_line(held,bad,**self.f.e.wire_kwargs(self.f.catalog))
         # A known benched encounter is not this side's fainted active.
