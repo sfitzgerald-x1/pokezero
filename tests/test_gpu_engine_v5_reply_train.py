@@ -280,16 +280,64 @@ class TrainerTests(unittest.TestCase):
             t.train(**dict(kwargs, qualification_sha256='a' * 64))
         self.assertFalse((self.root/'pins').exists())
 
+    def build_pin(self, **changes):
+        import hashlib
+        from gpu_engine import v5_reply_contract as c, v5_reply_train as t
+        record = dict(schema=t.BUILD_PIN_SCHEMA, build_commit='a' * 40,
+                      build_source_archive_sha256=self.env['expected_binding']['source_archive_sha256'],
+                      closure_table_sha256='c' * 64)
+        record.update(changes)
+        raw = c.canonical(record)
+        return dict(build_pin=raw, build_pin_sha256=hashlib.sha256(raw).hexdigest())
+
     def test_registered_mode_requires_calculator_accelerator_and_exact_recipe(self):
+        with self.assertRaisesRegex(ValueError, 'requires the pinned build head'):
+            self.run_fit('r0', mode='registered', diagnostic_overrides=None, device='cuda:0')
+        pin = self.build_pin()
         with self.assertRaisesRegex(ValueError, 'exact arm recipe'):
-            self.run_fit('r1', mode='registered')
+            self.run_fit('r1', mode='registered', **pin)
         with self.assertRaisesRegex(ValueError, 'accelerator'):
-            self.run_fit('r2', mode='registered', diagnostic_overrides=None)
+            self.run_fit('r2', mode='registered', diagnostic_overrides=None, **pin)
         with self.assertRaisesRegex(ValueError, 'calculator-on'):
-            self.run_fit('r3', mode='registered', diagnostic_overrides=None, device='cuda:0')
+            self.run_fit('r3', mode='registered', diagnostic_overrides=None, device='cuda:0', **pin)
         for bad in (dict(lr=1.), dict(epochs=0), dict(batch_size=2.0), None):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 self.run_fit('r4', diagnostic_overrides=bad)
+
+    def test_build_head_pin_binds_the_store_preparation_archive(self):
+        import hashlib
+        from gpu_engine import v5_reply_store as store, v5_reply_train as t
+        binding = self.env['expected_binding']
+        good = self.build_pin()
+        self.assertEqual(t.require_build_head(binding, **good)['build_commit'], 'a' * 40)
+        with patch.object(store, 'load_store', side_effect=AssertionError('store opened')):
+            with self.assertRaisesRegex(ValueError, 'different build source archive'):
+                self.run_fit('wrong', **self.build_pin(build_source_archive_sha256='4' * 64))
+            tampered = dict(good, build_pin=good['build_pin'] + b' ')
+            with self.assertRaisesRegex(ValueError, 'pin differs from its digest'):
+                self.run_fit('tampered', **tampered)
+            with self.assertRaises(ValueError):
+                self.run_fit('half', build_pin=good['build_pin'], build_pin_sha256=None)
+            for bad in (dict(schema='other'), dict(build_commit='a' * 7), dict(closure_table_sha256=None)):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    t.require_build_head(binding, **self.build_pin(**bad))
+            raw = good['build_pin'][:-1] + b',"note":"x"}'
+            with self.assertRaisesRegex(ValueError, 'malformed build-head pin'):
+                t.require_build_head(binding, build_pin=raw, build_pin_sha256=hashlib.sha256(raw).hexdigest())
+        for name in ('wrong', 'tampered', 'half'):
+            self.assertFalse((self.root/name).exists())
+        result = self.run_fit('pinned', stop_after=3, **good)
+        expected = dict(build_pin_sha256=good['build_pin_sha256'], build_commit='a' * 40,
+                        build_source_archive_sha256=binding['source_archive_sha256'], closure_table_sha256='c' * 64)
+        self.assertEqual(result['build'], expected)
+        from v5_reply_c_fixtures import source_archive
+        self.assertEqual(result['fit_source_archive_sha256'], source_archive()[1])
+        self.assertEqual(self.final('pinned')[0]['signature']['build'], expected)
+        with self.assertRaisesRegex(ValueError, 'differs'):       # the build head is part of the resumed signature
+            self.run_fit('pinned', resume=True)
+        self.assertEqual(self.run_fit('pinned', resume=True, **good)['status'], 'complete')
+        unpinned = self.run_fit('unpinned', stop_after=3)
+        self.assertIsNone(unpinned['build'])                       # a diagnostic fit records the build head as absent
 
     def test_holdout_is_never_requested_and_guard_refuses_it(self):
         from gpu_engine import v5_reply_store as store, v5_reply_train as t
