@@ -177,7 +177,7 @@ def coverage_declaration(*, name, model_sha256, mode, kind, skips=()):
 def _read_coverage(raw, sha256):
     require(type(raw) is bytes and len(raw) <= MAX_BYTES and hashlib.sha256(raw).hexdigest() == c.digest(sha256),
             'coverage declaration digest differs from its pin')
-    doc = c.document(raw, max_bytes=MAX_BYTES)
+    doc = c.document(raw, max_bytes=c.MAX_INVENTORY)
     c.keys(doc, ('schema', 'name', 'model_sha256', 'mode', 'kind', 'skips'))
     require(doc['schema'] == COVERAGE_SCHEMA, 'coverage schema differs')
     require(coverage_declaration(name=doc['name'], model_sha256=doc['model_sha256'], mode=doc['mode'],

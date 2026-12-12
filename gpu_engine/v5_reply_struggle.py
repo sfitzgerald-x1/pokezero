@@ -153,6 +153,27 @@ class PreparedAnnotation:
     def entries(self):
         return [(bytes.fromhex(e[0]),) + tuple(e[1:]) for e in json.loads(self._entries)]
 
+    def __reduce__(self):
+        # Records cross process boundaries (parallel annotation) as their sealed bytes;
+        # restoration re-verifies that the context's digest binds exactly these entries.
+        return (_restore, (self._context, self._entries))
+
+
+def _restore(context_raw, entries_raw):
+    context = c.document(context_raw)
+    require(type(entries_raw) is bytes and hashlib.sha256(entries_raw).hexdigest() == context.get('token_sha256')
+            and context.get('rows') == len(json.loads(entries_raw)), 'prepared record bytes differ from their seal')
+    out = object.__new__(PreparedAnnotation)
+    object.__setattr__(out, '_entries', entries_raw)
+    object.__setattr__(out, '_token', _TOKEN)
+    object.__setattr__(out, '_context', context_raw)
+    return out
+
+
+def restore_prepared(context_raw, entries_raw):
+    """Re-open a prepared record persisted by an annotation run (bytes as sealed)."""
+    return _restore(context_raw, entries_raw)
+
 
 def _seal(*, dataset, game, origin, evidence, entries, refused):
     rows = []
