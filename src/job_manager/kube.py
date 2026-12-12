@@ -15,7 +15,8 @@ from pathlib import Path
 
 SERVICE_ACCOUNT_DIR = Path('/var/run/secrets/kubernetes.io/serviceaccount')
 MAX_RESPONSE_BYTES = 1024 * 1024
-DEFINITE_REJECTIONS = (400, 401, 403, 404, 405, 409, 410, 413, 415, 422)
+# The server did not apply a request answered with one of these (429: refused before processing).
+DEFINITE_REJECTIONS = (400, 401, 403, 404, 405, 409, 410, 413, 415, 422, 429)
 
 
 class ApiError(Exception):

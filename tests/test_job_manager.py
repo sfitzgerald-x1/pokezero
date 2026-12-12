@@ -3,9 +3,10 @@
 The fake server grants exactly the rights the manager's Role grants (create Jobs;
 get and delete only the pool names; get and update one Lease), records every
 request at a single entry point before dispatch, keeps the raw bytes of every
-create, and stands in for the Job controller through explicit test controls.
-Each test fails at teardown if any request fell outside the Role. Time is an
-injected clock; only the wrapper tests run a real shell.
+create, enforces compare-and-swap on the Lease through its resourceVersion, and
+stands in for the Job controller through explicit test controls. Each test fails
+at teardown if any request fell outside the Role. Time is an injected clock.
+All identifiers are synthetic.
 """
 from __future__ import annotations
 
@@ -13,33 +14,36 @@ import copy
 import hashlib
 import json
 import os
-import signal
-import subprocess
+import random
 import tempfile
 import threading
-import time
 import unittest
 import uuid
-from decimal import Decimal
+from fractions import Fraction
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
+from job_manager import files as files_module
 from job_manager import manager as m
 from job_manager import spec as spec_module
-from job_manager.kube import ApiError, KubeClient
-from job_manager.manager import Clock, LostLeadership, Manager, build_parser, build_policy, initialize
-from job_manager.spec import (WRAPPER, Caps, Policy, Refused, fold, load_json_bytes, parse_spec, prepare_job,
-                              quantity, scrub)
+from job_manager.cli import build_parser, build_policy, main as cli_main
+from job_manager.kube import KubeClient
+from job_manager.manager import Manager
+from job_manager.spec import (Caps, Policy, Refused, byte_count, fold, load_json_bytes, milli_cpu, parse_spec,
+                              prepare_job, quantity, scrub)
+from job_manager.state import (MAX_CLOSED_RUNS, MAX_OPEN_RUNS, STATE_KEY, STATE_MAX_BYTES, Clock, check_state,
+                               empty_state, encode_state)
 
 NAME = 'mgr'
 NAMESPACE = 'ns'
-TOKEN = 'test-token'
+TOKENS = ('token-a', 'token-b')
 T0 = 1_800_000_000.0
 JOBS = f'/apis/batch/v1/namespaces/{NAMESPACE}/jobs'
 LEASE = f'/apis/coordination.k8s.io/v1/namespaces/{NAMESPACE}/leases/{NAME}'
 IMAGE = 'registry.example/base@sha256:' + '0' * 64
 WORD = 'forbiddenword'
+GI = 2 ** 30
 
 
 def stamp(t):
@@ -67,12 +71,15 @@ class FakeApi:
         self.jobs: dict = {}
         self.lease = {'apiVersion': 'coordination.k8s.io/v1', 'kind': 'Lease',
                       'metadata': {'name': NAME, 'resourceVersion': '1'}, 'spec': {'leaseDurationSeconds': 60}}
-        self.requests: list = []
+        self.requests: list = []           # (method, path, token, lease holder at the time)
         self.raw_posts: list = []
         self.deleted: list = []
-        self.create_faults: list = []      # (status, create_anyway, body or None)
-        self.delete_faults: list = []      # (status, delete_anyway)
-        self.conflict_puts = 0             # Lease updates to refuse as if someone wrote in between
+        self.delete_conflicts = 0
+        self.create_faults: list = []      # {'status': int, 'store': bool}
+        self.delete_faults: list = []      # {'status': int, 'apply': bool}
+        self.put_faults: list = []         # 'conflict' or 'lost' (applied, then an error)
+        self.get_faults: dict = {}         # job name -> number of failing GETs
+        self.on_request = None             # called with (method, path) before dispatch
         self.lock = threading.Lock()
         api = self
 
@@ -97,8 +104,11 @@ class FakeApi:
                 length = int(self.headers.get('Content-Length') or 0)
                 raw = self.rfile.read(length) if length else b''
                 with api.lock:
-                    api.requests.append((method, self.path))
-                    if self.headers.get('Authorization') != f'Bearer {TOKEN}':
+                    token = (self.headers.get('Authorization') or '')[len('Bearer '):]
+                    api.requests.append((method, self.path, token, api.lease['spec'].get('holderIdentity')))
+                    if api.on_request:
+                        api.on_request(method, self.path)
+                    if token not in TOKENS:
                         return api.status(self, 401, 'Unauthorized')
                     if not api.allowed(method, self.path):
                         return api.status(self, 403, 'Forbidden')
@@ -129,7 +139,7 @@ class FakeApi:
             self.raw_posts.append(raw)
             name = body['metadata']['name']
             fault = self.create_faults.pop(0) if self.create_faults else None
-            if fault is None or fault[1]:
+            if fault is None or fault['store']:
                 if name in self.jobs:
                     return self.status(handler, 409, 'AlreadyExists')
                 job = copy.deepcopy(body)
@@ -137,11 +147,16 @@ class FakeApi:
                                        creationTimestamp=stamp(self.clock.wall_time))
                 job['status'] = {'active': 0, 'ready': 0}
                 self.jobs[name] = job
-                if fault is None:
-                    return handler.reply(201, job)
-            return handler.reply(fault[0], fault[2]) if fault[2] is not None else self.status(handler, fault[0], 'Injected')
+            if fault is None:
+                return handler.reply(201, self.jobs[name])
+            if fault['status'] == 201:
+                return handler.reply(201, dict(body, metadata=dict(body['metadata'], uid=str(uuid.uuid4()))))
+            return self.status(handler, fault['status'], 'Injected')
         if path.startswith(JOBS + '/'):
             name = path[len(JOBS) + 1:]
+            if method == 'GET' and self.get_faults.get(name):
+                self.get_faults[name] -= 1
+                return self.status(handler, 500, 'Injected')
             job = self.jobs.get(name)
             if job is None:
                 return self.status(handler, 404, 'NotFound')
@@ -149,23 +164,24 @@ class FakeApi:
                 return handler.reply(200, job)
             options = body or {}
             if (options.get('preconditions') or {}).get('uid') != job['metadata']['uid']:
+                self.delete_conflicts += 1
                 return self.status(handler, 409, 'Conflict', 'precondition failed: uid')
             fault = self.delete_faults.pop(0) if self.delete_faults else None
-            if fault is None or fault[1]:
+            if fault is None or fault['apply']:
                 self.deleted.append((name, job['metadata']['uid'], options.get('propagationPolicy')))
                 job['metadata']['deletionTimestamp'] = stamp(self.clock.wall_time)
                 if fault is None:
                     return handler.reply(200, job)
-            return self.status(handler, fault[0], 'Injected')
+            return self.status(handler, fault['status'], 'Injected')
         if method == 'GET':
             return handler.reply(200, self.lease)
-        if self.conflict_puts > 0:
-            self.conflict_puts -= 1
-            return self.status(handler, 409, 'Conflict')
-        if body['metadata'].get('resourceVersion') != self.lease['metadata']['resourceVersion']:
+        fault = self.put_faults.pop(0) if self.put_faults else None
+        if fault == 'conflict' or body['metadata'].get('resourceVersion') != self.lease['metadata']['resourceVersion']:
             return self.status(handler, 409, 'Conflict')
         body['metadata']['resourceVersion'] = str(int(self.lease['metadata']['resourceVersion']) + 1)
-        self.lease = body
+        self.lease = copy.deepcopy(body)
+        if fault == 'lost':
+            return self.status(handler, 500, 'Injected')
         return handler.reply(200, body)
 
     # Job-controller and garbage-collector stand-ins
@@ -174,28 +190,29 @@ class FakeApi:
         slots = job['spec']['parallelism']
         job['status'] = {'active': slots, 'ready': slots if ready is None else ready, 'succeeded': 0, 'failed': 0}
 
-    def complete(self, name, at=None):
-        self.jobs[name]['status'] = {'active': 0, 'succeeded': self.jobs[name]['spec']['completions'], 'conditions': [
-            {'type': 'Complete', 'status': 'True', 'lastTransitionTime': stamp(at or self.clock.wall_time)}]}
+    def complete(self, name):
+        job = self.jobs[name]
+        job['status'] = {'active': 0, 'succeeded': job['spec']['completions'], 'completedIndexes': '0', 'conditions': [
+            {'type': 'Complete', 'status': 'True', 'lastTransitionTime': stamp(self.clock.wall_time)}]}
 
-    def fail(self, name, reason, message='', at=None):
+    def fail(self, name, reason):
         self.jobs[name]['status'] = {'active': 0, 'failed': 1, 'conditions': [
-            {'type': 'Failed', 'status': 'True', 'reason': reason, 'message': message,
-             'lastTransitionTime': stamp(at or self.clock.wall_time)}]}
+            {'type': 'Failed', 'status': 'True', 'reason': reason, 'lastTransitionTime': stamp(self.clock.wall_time)}]}
 
     def collect(self):
         """Finish foreground deletions: the pods are gone, the Jobs disappear."""
         for name in [n for n, j in self.jobs.items() if j['metadata'].get('deletionTimestamp')]:
             del self.jobs[name]
 
-    def steal_lease(self, holder='holder-x'):
-        self.lease['spec']['holderIdentity'] = holder
-        self.lease['spec']['renewTime'] = m.iso(self.clock.wall_time)
+    def touch_lease(self):
+        """A write by someone else: the next update carrying the old resourceVersion conflicts."""
         self.lease['metadata']['resourceVersion'] = str(int(self.lease['metadata']['resourceVersion']) + 1)
 
-    def touch_lease(self):
-        """A write by someone else that leaves the holder unchanged: the next update conflicts."""
-        self.lease['metadata']['resourceVersion'] = str(int(self.lease['metadata']['resourceVersion']) + 1)
+    def set_state(self, doc_or_text, holder=None):
+        text = doc_or_text if isinstance(doc_or_text, str) else encode_state(doc_or_text)
+        self.lease['metadata']['annotations'] = {STATE_KEY: text}
+        self.lease['spec']['holderIdentity'] = holder
+        self.touch_lease()
 
 
 def template(command='echo work', claim='data'):
@@ -220,25 +237,15 @@ def template(command='echo work', claim='data'):
 
 
 def run_spec(run_id='alpha', slots=1, **overrides):
-    spec = {'version': 1, 'run_id': run_id, 'template': template(), 'slots': slots,
-            'per_pod': {'cpu': '1', 'memory': '1Gi', 'gpus': 0}, 'done_marker': f'runs/{run_id}/DONE',
-            'marker_dir': f'runs/{run_id}/markers', 'pod_shared_mount': '/shared'}
+    spec = {'version': 2, 'run_id': run_id, 'template': template(), 'slots': slots,
+            'per_pod': {'cpu': '1', 'memory': '1Gi', 'gpus': 0}, 'done_marker': f'runs/{run_id}/DONE'}
     spec.update(overrides)
     return spec
 
 
 def make_policy(pods=8, **extra):
-    return Policy(name=NAME, caps=Caps(pods=pods, cpu=quantity('64'), memory=quantity('256Gi'), gpus=0),
-                  deny_words=(fold(WORD),), data_claim=extra.pop('data_claim', 'data'),
-                  state_subpath='mgr-state', **extra)
-
-
-class Crash(Exception):
-    pass
-
-
-def crash():
-    raise Crash()
+    return Policy(name=NAME, caps=Caps(pods, 64_000, 256 * GI), deny_words=(fold(WORD),),
+                  data_claim=extra.pop('data_claim', 'data'), state_subpath='mgr-state', **extra)
 
 
 class Harness(unittest.TestCase):
@@ -246,33 +253,32 @@ class Harness(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.data = Path(self.tmp.name) / 'data'
         self.state = self.data / 'mgr-state'
-        self.state.mkdir(parents=True)
-        initialize(self.state, NAME, T0 - 100)
-        self.token = Path(self.tmp.name) / 'token'
-        self.token.write_text(TOKEN)
+        cli_main(['init', '--state', str(self.state)])
+        self.tokens = []
+        for index, token in enumerate(TOKENS):
+            path = Path(self.tmp.name) / f'token-{index}'
+            path.write_text(token)
+            self.tokens.append(path)
         self.clock = FakeClock()
         self.policy = make_policy()
         self.api = FakeApi(self.policy.pool(), self.clock)
         self.logs: list = []
-        self.points: dict = {}
-        self.expected_denied: list = []
 
     def tearDown(self):
-        stray = [r for r in self.api.requests if not self.api.allowed(*r) and r not in self.expected_denied]
+        stray = [r[:2] for r in self.api.requests if not self.api.allowed(r[0], r[1])]
         self.api.close()
         self.tmp.cleanup()
         self.assertEqual(stray, [], 'requests outside the Role')
 
-    def client(self, url=None):
-        return KubeClient(url or self.api.url, NAMESPACE, token_path=self.token, timeout=5)
+    def fresh(self):
+        """A new fake server and state directory, for a test that loops over cases."""
+        self.tearDown()
+        self.setUp()
 
-    def manager(self, holder='holder-a', pol=None):
-        def checkpoint(point):
-            action = self.points.get(point)
-            if action:
-                action()
-        return Manager(self.client(), pol or self.policy, self.state, self.data, holder=holder,
-                       clock=self.clock.clock(), log=self.logs.append, checkpoint=checkpoint)
+    def manager(self, holder='holder-a', pol=None, token=0):
+        client = KubeClient(self.api.url, NAMESPACE, token_path=self.tokens[token], timeout=5)
+        return Manager(client, pol or self.policy, self.state, self.data, holder=holder,
+                       clock=self.clock.clock(), log=self.logs.append)
 
     def at(self, manager, seconds=0):
         self.clock.advance(seconds)
@@ -280,6 +286,15 @@ class Harness(unittest.TestCase):
 
     def submit(self, spec, filename=None):
         (self.state / 'inbox' / (filename or f'{spec["run_id"]}.json')).write_text(json.dumps(spec))
+
+    def doc(self):
+        return json.loads(self.api.lease['metadata']['annotations'][STATE_KEY])
+
+    def entry(self, run_id='alpha'):
+        return self.doc()['open'].get(run_id)
+
+    def job(self, run_id='alpha'):
+        return self.api.jobs.get(self.entry(run_id)['name'])
 
     def events(self, kind):
         lines = []
@@ -290,24 +305,21 @@ class Harness(unittest.TestCase):
     def status(self):
         return json.loads((self.state / 'status.json').read_text())
 
-    def tomb(self, run_id='alpha'):
-        path = self.state / 'runs' / run_id / 'tombstone.json'
-        return json.loads(path.read_text()) if path.exists() else None
+    def posts(self):
+        return [r for r in self.api.requests if r[0] == 'POST']
 
-    def generation(self, run_id='alpha'):
-        return json.loads((self.state / 'runs' / run_id / 'generation').read_text())
+    def deletes(self):
+        return [r for r in self.api.requests if r[0] == 'DELETE']
 
     def mutations(self):
         return [r for r in self.api.requests if r[0] in ('POST', 'DELETE')]
 
-    def posts(self):
-        return [r for r in self.api.requests if r[0] == 'POST']
-
     def started(self, spec=None, manager=None):
-        """Accept a run and create its first Job; returns the manager."""
+        """Accept a run (first pass) and create its first Job (a pass 60 s later)."""
         manager = manager or self.manager()
         self.submit(spec or run_spec())
         self.at(manager)
+        self.at(manager, 60)
         return manager
 
     def write(self, relative, text=''):
@@ -315,539 +327,730 @@ class Harness(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
 
+    def control(self, run_id, name):
+        path = self.state / 'control' / (run_id or '') / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('')
+        return path
+
 
 class LifecycleTest(Harness):
-    """One test per row of the lifecycle table (DESIGN revision 4, section 4)."""
+    """One test per row of the lifecycle table (DESIGN revision 5.1, section 5)."""
 
-    def test_accept_then_create_generation_one_as_an_indexed_job(self):
-        self.started(run_spec(slots=3))
-        job = self.api.jobs['mgr-w00']
-        spec = job['spec']
-        self.assertEqual((spec['completionMode'], spec['completions'], spec['parallelism']), ('Indexed', 3, 3))
-        self.assertEqual((spec['backoffLimitPerIndex'], spec['maxFailedIndexes'], spec['ttlSecondsAfterFinished']),
-                         (6, 0, 604800))
-        self.assertEqual(spec['podFailurePolicy'], {'rules': [
-            {'action': 'Ignore', 'onPodConditions': [{'type': 'DisruptionTarget', 'status': 'True'}]}]})
-        self.assertNotIn('backoffLimit', spec)
-        notes = job['metadata']['annotations']
-        self.assertEqual((notes['job-manager/run'], notes['job-manager/generation']), ('alpha', '1'))
-        self.assertEqual(self.generation()['generation'], 1)
-        self.assertEqual((self.state / 'names' / 'mgr-w00').read_text().strip(), 'alpha')
-        accepted = json.loads((self.state / 'runs/alpha/accepted.json').read_text())
-        self.assertEqual((accepted['pool'], notes['job-manager/spec']), ('mgr-w00', accepted['digest']))
+    def test_acceptance_reserves_a_name_and_stores_the_spec_by_digest(self):
+        manager = self.manager()
+        spec = run_spec()
+        self.submit(spec)
+        self.at(manager)
+        entry = self.entry()
+        self.assertEqual((entry['phase'], entry['gen'], entry['posts'], entry['name']), ('waiting', 0, 0, f'{NAME}-w00'))
+        stored = (self.state / 'specs' / f'{entry["digest"]}.json').read_bytes()
+        self.assertEqual(hashlib.sha256(stored).hexdigest(), entry['digest'])
+        self.assertEqual(json.loads(stored), spec)
+        self.assertEqual(list((self.state / 'inbox').iterdir()), [])
+        self.assertEqual(self.posts(), [], 'accepted runs are created on a later pass')
 
-    def test_the_bytes_sent_are_the_bytes_validated(self):
-        self.started()
+    def test_waiting_to_creating_records_the_post_before_sending_the_validated_bytes(self):
+        manager = self.manager()
+        self.submit(run_spec())
+        self.at(manager)
+        recorded = []
+        self.api.on_request = lambda method, path: method == 'POST' and recorded.append(self.entry())
+        self.at(manager, 60)
+        self.assertEqual(len(self.posts()), 1)
+        self.assertEqual((recorded[0]['phase'], recorded[0]['gen'], recorded[0]['posts']), ('creating', 1, 1))
         spec, _ = parse_spec(run_spec(), self.policy)
-        expected = prepare_job(spec, self.policy, generation=1, name='mgr-w00', holder='holder-a')
-        self.assertEqual(self.api.raw_posts, [expected])
+        self.assertEqual(self.api.raw_posts[0], prepare_job(spec, self.policy, generation=1, name=f'{NAME}-w00'))
+        job = self.api.jobs[f'{NAME}-w00']
+        self.assertEqual((job['spec']['completionMode'], job['spec']['parallelism'], job['spec']['maxFailedIndexes']),
+                         ('Indexed', 1, 0))
 
-    def test_running_job_is_left_alone(self):
+    def test_creating_with_its_job_present_becomes_live_and_a_running_job_is_left_alone(self):
         manager = self.started()
-        self.api.run('mgr-w00')
-        before = len(self.mutations())
+        self.api.run(self.entry()['name'])
         for _ in range(5):
             self.at(manager, 30)
-        self.assertEqual(len(self.mutations()), before)
+        self.assertEqual(self.entry()['phase'], 'live')
+        self.assertEqual(len(self.mutations()), 1)
 
-    def test_stop_with_a_running_job_tombstones_then_deletes_in_the_foreground(self):
+    def test_complete_closes_as_done_and_deletes_in_the_foreground(self):
         manager = self.started()
-        self.api.run('mgr-w00')
-        uid = self.api.jobs['mgr-w00']['metadata']['uid']
-        (self.state / 'control/alpha').mkdir(parents=True)
-        (self.state / 'control/alpha/STOP').write_text('')
+        name, digest = self.entry()['name'], self.entry()['digest']
+        uid = self.api.jobs[name]['metadata']['uid']
+        self.api.complete(name)
         self.at(manager, 30)
-        self.assertEqual(self.tomb()['outcome'], 'stopped')
-        self.assertEqual(self.api.deleted, [('mgr-w00', uid, 'Foreground')])
+        self.assertEqual(self.entry()['outcome'], 'done')
+        self.assertEqual(self.api.deleted, [(name, uid, 'Foreground')])
         self.at(manager, 30)
-        self.assertEqual(len(self.api.deleted), 1, 'a Job being deleted is not deleted again')
+        self.assertEqual(len(self.deletes()), 1, 'a Job being deleted is not deleted again')
         self.api.collect()
         self.at(manager, 30)
-        self.assertFalse((self.state / 'names/mgr-w00').exists(), 'the name is released once the Job is gone')
+        self.assertIsNone(self.entry())
+        self.assertEqual(self.doc()['closed'][-1][:2], ['alpha', 'done'])
+        self.assertFalse((self.state / 'specs' / f'{digest}.json').exists())
 
-    def test_stop_without_a_job_only_tombstones(self):
-        (self.state / 'PAUSE').write_text('')
+    def test_a_running_job_is_left_alone_when_the_completion_marker_appears(self):
         manager = self.started()
-        (self.state / 'control/alpha').mkdir(parents=True)
-        (self.state / 'control/alpha/STOP').write_text('')
-        self.at(manager, 30)
-        self.assertEqual((self.tomb()['outcome'], self.mutations()), ('stopped', []))
-
-    def test_complete_job_is_done_and_deleted(self):
-        manager = self.started()
-        self.api.complete('mgr-w00')
-        self.at(manager, 30)
-        self.assertEqual(self.tomb()['outcome'], 'done')
-        self.assertEqual(len(self.api.deleted), 1)
-        self.api.collect()
-        self.at(manager, 300)
-        self.assertEqual(len(self.posts()), 1, 'a done run is never re-created')
-
-    def test_completion_marker_waits_for_a_running_job_then_closes(self):
-        manager = self.started()
-        self.api.run('mgr-w00')
         self.write('runs/alpha/DONE')
         self.at(manager, 30)
-        self.assertEqual((self.tomb(), self.api.deleted), (None, []), 'a running Job is left to finish')
-        self.api.fail('mgr-w00', 'DeadlineExceeded')
+        self.assertEqual(self.entry()['phase'], 'live')
+        self.api.complete(self.entry()['name'])
         self.at(manager, 30)
-        self.assertEqual(self.tomb()['outcome'], 'done')
-        self.assertEqual(len(self.api.deleted), 1)
+        self.assertEqual(self.entry()['outcome'], 'done')
 
-    def test_deadline_with_generations_left_deletes_then_creates_the_next(self):
+    def test_failed_with_the_marker_present_is_done(self):
+        manager = self.started()
+        self.write('runs/alpha/DONE')
+        self.api.fail(self.entry()['name'], 'MaxFailedIndexesExceeded')
+        self.at(manager, 30)
+        self.assertEqual(self.entry()['outcome'], 'done')
+
+    def test_deadline_with_generations_left_deletes_then_creates_the_next_after_it_is_gone(self):
         manager = self.started(run_spec(max_generations=3))
-        self.api.fail('mgr-w00', 'DeadlineExceeded')
-        self.at(manager, 9000)
-        self.assertEqual((self.tomb(), len(self.api.deleted)), (None, 1))
+        name = self.entry()['name']
+        self.clock.advance(600)
+        self.api.fail(name, 'DeadlineExceeded')
         self.at(manager, 30)
-        self.assertEqual(len(self.posts()), 1, 'the next generation waits until the Job is gone')
+        self.assertEqual((self.entry()['phase'], self.entry()['gen']), ('deleting', 1))
+        self.assertEqual(len(self.deletes()), 1)
+        self.at(manager, 30)
+        self.assertEqual(len(self.posts()), 1, 'no next generation while the Job is still being deleted')
         self.api.collect()
         self.at(manager, 30)
+        self.assertEqual((self.entry()['phase'], self.entry()['gen'], self.entry()['posts']), ('creating', 2, 1))
         self.assertEqual(len(self.posts()), 2)
-        self.assertEqual(self.api.jobs['mgr-w00']['metadata']['annotations']['job-manager/generation'], '2')
+        self.assertEqual(self.api.jobs[name]['metadata']['annotations']['job-manager/generation'], '2')
 
-    def test_deadline_with_generations_exhausted_halts_and_keeps_the_job_six_hours(self):
-        manager = self.started(run_spec(max_generations=1))
-        failed_at = self.clock.wall_time + 9000
-        self.api.fail('mgr-w00', 'DeadlineExceeded', at=failed_at)
-        self.at(manager, 9030)
-        self.assertEqual(self.tomb()['outcome'], 'halted')
-        self.assertIn('generations exhausted', self.tomb()['reason'])
-        self.at(manager, 5 * 3600)
-        self.assertEqual(self.api.deleted, [], 'kept for six hours from the condition time')
-        self.at(manager, 3600)
-        self.assertEqual(len(self.api.deleted), 1)
-        self.api.collect()
+    def test_a_deadline_failure_within_a_minute_of_creation_halts(self):
+        manager = self.started(run_spec(max_generations=3))
+        self.api.fail(self.entry()['name'], 'DeadlineExceeded')
         self.at(manager, 30)
-        self.assertFalse((self.state / 'names/mgr-w00').exists())
-        self.assertEqual(len(self.posts()), 1)
+        self.assertEqual(self.entry()['outcome'], 'halted: DeadlineExceeded')
 
-    def test_other_failures_halt_with_the_reason_and_are_never_recreated(self):
-        manager = self.started(run_spec(max_generations=5))
-        self.api.fail('mgr-w00', 'FailedIndexes', 'Job has failed indexes')
-        self.at(manager, 30)
-        self.assertEqual(self.tomb()['outcome'], 'halted')
-        self.assertIn('FailedIndexes', self.tomb()['reason'])
-        self.at(manager, 7 * 3600)
-        self.api.collect()
-        self.at(manager, 3600)
-        self.assertEqual(len(self.posts()), 1)
-
-    def test_a_job_being_deleted_is_waited_for_and_counted(self):
-        manager = self.started(run_spec(max_generations=2))
-        self.api.fail('mgr-w00', 'DeadlineExceeded')
-        self.at(manager, 9000)
-        self.assertIsNotNone(self.api.jobs['mgr-w00']['metadata'].get('deletionTimestamp'))
-        self.at(manager, 30)
-        self.assertEqual(self.status()['in_use']['pods'], 1, 'a deleting Job still holds capacity')
-        self.assertEqual(len(self.posts()), 1)
-
-    def test_no_job_and_completion_marker_closes(self):
-        (self.state / 'PAUSE').write_text('')
+    def test_deadline_with_generations_used_up_halts_and_keeps_the_job_six_hours(self):
         manager = self.started()
-        self.write('runs/alpha/DONE')
+        name = self.entry()['name']
+        self.clock.advance(600)
+        self.api.fail(name, 'DeadlineExceeded')
         self.at(manager, 30)
-        self.assertEqual((self.tomb()['outcome'], self.posts()), ('done', []))
-
-    def test_no_job_and_pause_does_nothing(self):
-        (self.state / 'PAUSE').write_text('')
-        manager = self.started()
-        self.at(manager, 300)
-        self.assertEqual((self.tomb(), self.posts()), (None, []))
-        (self.state / 'PAUSE').unlink()
-        (self.state / 'control/alpha').mkdir(parents=True)
-        (self.state / 'control/alpha/PAUSE').write_text('')
-        self.at(manager, 300)
-        self.assertEqual(self.posts(), [])
-        (self.state / 'control/alpha/PAUSE').unlink()
-        self.write('runs/alpha/PAUSE')
-        spec_paused = run_spec('beta', pause_marker='runs/beta/PAUSE')
-        self.write('runs/beta/PAUSE')
-        self.submit(spec_paused)
-        self.at(manager, 30)
-        self.assertEqual([p for p in self.api.jobs], ['mgr-w00'], 'alpha starts; beta holds on its declared marker')
-
-    def test_no_job_with_generations_used_up_halts(self):
-        manager = self.started(run_spec(max_generations=1))
-        del self.api.jobs['mgr-w00']   # gone without a trace (for example removed by someone else)
+        self.assertEqual(self.entry()['outcome'], 'halted: DeadlineExceeded')
+        self.at(manager, 6 * 3600 - 120)
+        self.assertEqual(self.deletes(), [], 'kept for inspection')
+        self.assertIn('halted Job kept for inspection', self.status()['runs']['alpha']['flags'])
         self.at(manager, 120)
-        self.assertEqual(self.tomb()['outcome'], 'halted')
-        self.assertEqual(len(self.posts()), 1)
-
-    def test_no_job_and_no_capacity_waits(self):
-        self.policy = make_policy(pods=3)
-        self.api.pool = set(self.policy.pool())
-        manager = self.started(run_spec('one', slots=2))
-        self.submit(run_spec('two', slots=2))
-        self.at(manager, 30)
-        self.assertEqual(len(self.posts()), 1)
-        self.assertEqual(self.status()['runs']['two']['waiting'], 'capacity')
-        self.assertEqual(m.holds_capacity(self.api.jobs['mgr-w00']), True)
-        self.api.complete('mgr-w00')
-        self.at(manager, 30)
-        self.assertEqual(len(self.posts()), 1, 'a Job being deleted still holds its capacity')
+        self.assertEqual(len(self.deletes()), 1)
         self.api.collect()
         self.at(manager, 30)
-        self.assertEqual(len(self.posts()), 2)
+        self.assertEqual(self.doc()['closed'][-1][:2], ['alpha', 'halted'])
+        self.assertEqual(len(self.posts()), 1)
 
-    def test_foreign_object_under_the_runs_name_holds_the_run(self):
-        manager = self.started()
-        foreign = {'apiVersion': 'batch/v1', 'kind': 'Job', 'metadata': {'name': 'mgr-w00', 'uid': 'other'}, 'status': {}}
-        self.api.jobs['mgr-w00'] = foreign
-        self.at(manager, 30)
-        self.assertIn('foreign', self.status()['runs']['alpha']['held'])
-        self.at(manager, 300)
-        self.assertEqual((self.api.deleted, len(self.posts()), self.tomb()), ([], 1, None))
-
-
-class CapacityAndSpacingTest(Harness):
-    def test_capacity_is_read_from_the_jobs_after_a_restart_with_lower_caps(self):
-        self.started(run_spec('one', slots=2))
-        self.api.run('mgr-w00')
-        lowered = make_policy(pods=2)
-        replacement = self.manager('holder-b', pol=lowered)
-        self.submit(run_spec('two', slots=1))
-        self.at(replacement, 1)
-        self.at(replacement, 75)
-        self.assertEqual(len(self.posts()), 1, 'two pods already in use under a cap of two')
-        self.assertEqual(self.status()['in_use']['pods'], 2)
-
-    def test_failed_and_complete_jobs_hold_nothing_unless_being_deleted(self):
-        job = {'metadata': {}, 'spec': {'parallelism': 2, 'template': {'spec': {'containers': [
-            {'resources': {'requests': {'cpu': '1', 'memory': '1Gi'}}}]}}}, 'status': {}}
-        self.assertTrue(m.holds_capacity(job))
-        job['status'] = {'conditions': [{'type': 'Failed', 'status': 'True'}]}
-        self.assertFalse(m.holds_capacity(job))
-        job['status'] = {'conditions': [{'type': 'FailureTarget', 'status': 'True'}]}
-        self.assertTrue(m.holds_capacity(job), 'the interim condition: pods may still be terminating')
-        job['status'] = {'conditions': [{'type': 'Complete', 'status': 'True'}]}
-        job['metadata']['deletionTimestamp'] = 'x'
-        self.assertTrue(m.holds_capacity(job))
-        self.assertEqual(m.job_load(job), Caps(pods=2, cpu=Decimal(2), memory=Decimal(2 * 1024 ** 3), gpus=0))
-
-    def test_creates_of_one_run_are_at_least_sixty_seconds_apart(self):
+    def test_other_failures_halt_and_are_never_recreated(self):
         manager = self.started(run_spec(max_generations=5))
-        del self.api.jobs['mgr-w00']
-        self.at(manager, 30)
-        self.assertEqual(len(self.posts()), 1)
-        self.at(manager, 31)
-        self.assertEqual(len(self.posts()), 2)
-
-    def test_a_future_create_time_is_measured_from_now_on_the_monotonic_clock(self):
-        manager = self.started(run_spec(max_generations=5))
-        del self.api.jobs['mgr-w00']
-        self.clock.wall_time -= 3600   # the wall clock steps back an hour
-        self.at(manager, 1)
-        self.at(manager, 30)
-        self.assertEqual(len(self.posts()), 1)
-        self.at(manager, 31)
-        self.assertEqual(len(self.posts()), 2)
-
-
-class CrashTest(Harness):
-    """One test per crash step of DESIGN revision 4, section 5."""
-
-    def test_after_claim_before_acceptance(self):
-        self.submit(run_spec())
-        self.points['claimed'] = crash
-        with self.assertRaises(Crash):
-            self.at(self.manager())
-        self.points.clear()
-        self.at(self.manager(), 1)
-        self.assertEqual(json.loads((self.state / 'runs/alpha/accepted.json').read_text())['pool'], 'mgr-w00')
-        self.assertEqual(len(self.posts()), 1)
-
-    def test_after_acceptance_before_the_inbox_file_is_removed(self):
-        self.submit(run_spec())
-        self.points['accepted'] = crash
-        with self.assertRaises(Crash):
-            self.at(self.manager())
-        self.points.clear()
-        self.at(self.manager(), 1)
-        self.assertEqual(len(self.events('ACCEPT_CONFIRMED')), 1)
-        self.assertFalse((self.state / 'refused').exists() and list((self.state / 'refused').glob('*.json')))
-        self.assertEqual(len(self.posts()), 1)
-
-    def test_after_the_generation_is_written_before_the_create(self):
-        self.submit(run_spec(max_generations=3))
-        self.points['generation-written'] = crash
-        with self.assertRaises(Crash):
-            self.at(self.manager())
-        self.points.clear()
-        manager = self.manager()
-        self.at(manager, 30)
-        self.assertEqual(self.posts(), [], 'creates of one run stay sixty seconds apart')
-        self.at(manager, 31)
-        self.assertEqual(len(self.api.jobs), 1)
-        self.assertEqual(self.api.jobs['mgr-w00']['metadata']['annotations']['job-manager/generation'], '2',
-                         'one generation number is skipped; nothing runs twice')
-
-    def test_create_response_lost(self):
-        self.submit(run_spec())
-        self.api.create_faults.append((504, True, None))
-        manager = self.manager()
-        self.at(manager)
-        self.at(manager, 120)
-        self.assertEqual((len(self.posts()), len(self.api.jobs)), (1, 1))
-        self.assertEqual(len(self.events('CREATE_FAILED')), 1)
-
-    def test_after_create_before_anything_else(self):
-        self.submit(run_spec())
-        self.points['created'] = crash
-        with self.assertRaises(Crash):
-            self.at(self.manager())
-        self.points.clear()
-        self.at(self.manager(), 120)
-        self.assertEqual(len(self.posts()), 1)
-
-    def test_after_tombstone_before_delete(self):
-        manager = self.started()
-        self.api.complete('mgr-w00')
-        self.points['tombstoned'] = crash
-        with self.assertRaises(Crash):
+        self.clock.advance(600)
+        self.api.fail(self.entry()['name'], 'MaxFailedIndexesExceeded')
+        for _ in range(4):
             self.at(manager, 30)
-        self.points.clear()
-        self.assertEqual(self.api.deleted, [])
-        self.at(self.manager(), 30)
-        self.assertEqual(len(self.api.deleted), 1, 'the closed run\'s Job is deleted by cleanup')
+        self.assertEqual(self.entry()['outcome'], 'halted: MaxFailedIndexesExceeded')
+        self.assertEqual(len(self.posts()), 1)
 
-    def test_delete_response_lost(self):
+    def test_a_vanished_job_halts_and_is_never_recreated(self):
+        manager = self.started(run_spec(max_generations=5))
+        self.at(manager, 30)
+        self.assertEqual(self.entry()['phase'], 'live')
+        del self.api.jobs[self.entry()['name']]
+        for _ in range(4):
+            self.at(manager, 60)
+        self.assertEqual(self.doc()['closed'][-1][:2], ['alpha', 'halted'])
+        self.assertEqual(len(self.posts()), 1)
+
+    def test_a_vanished_job_with_the_marker_is_done(self):
         manager = self.started()
-        self.api.complete('mgr-w00')
-        self.api.delete_faults.append((503, True))
         self.at(manager, 30)
-        self.assertEqual(len(self.events('DELETE_FAILED')), 1)
+        self.write('runs/alpha/DONE')
+        del self.api.jobs[self.entry()['name']]
         self.at(manager, 30)
-        self.assertEqual(len(self.api.deleted), 1, 'the next GET shows it being deleted')
+        self.assertEqual(self.doc()['closed'][-1][:2], ['alpha', 'done'])
+
+    def test_pause_at_deleting_waits_and_resumes(self):
+        manager = self.started(run_spec(max_generations=2))
+        self.clock.advance(600)
+        self.api.fail(self.entry()['name'], 'DeadlineExceeded')
+        self.at(manager, 30)
+        self.api.collect()
+        pause = self.control(None, 'PAUSE')
+        for _ in range(3):
+            self.at(manager, 60)
+        self.assertEqual((self.entry()['phase'], len(self.posts())), ('deleting', 1))
+        pause.unlink()
+        self.at(manager, 60)
+        self.assertEqual((self.entry()['phase'], self.entry()['gen'], len(self.posts())), ('creating', 2, 2))
+
+    def test_stop_in_every_phase_closes_and_deletes_at_once(self):
+        for phase in ('waiting', 'creating', 'live'):
+            with self.subTest(phase):
+                self.fresh()
+                if True:
+                    manager = self.manager()
+                    self.submit(run_spec())
+                    self.at(manager)
+                    if phase != 'waiting':
+                        self.api.create_faults = [{'status': 201, 'store': phase == 'live'}]
+                        self.at(manager, 60)
+                    if phase == 'live':
+                        self.api.run(self.entry()['name'])
+                        self.at(manager, 30)
+                    self.assertEqual(self.entry()['phase'], phase)
+                    self.control('alpha', 'STOP')
+                    self.at(manager, 30)
+                    if phase == 'live':
+                        self.assertEqual(self.entry()['outcome'], 'stopped')
+                        self.assertEqual(len(self.deletes()), 1)
+                        self.api.collect()
+                        self.at(manager, 30)
+                    self.assertEqual(self.doc()['closed'][-1][:2], ['alpha', 'stopped'])
+                    self.assertEqual(len(self.posts()), 0 if phase == 'waiting' else 1)
+
+    def test_pause_global_per_run_and_by_marker_stops_creates(self):
+        for kind in ('global', 'run', 'marker'):
+            with self.subTest(kind):
+                self.fresh()
+                if True:
+                    manager = self.manager()
+                    self.submit(run_spec(pause_marker='runs/alpha/PAUSE'))
+                    self.at(manager)
+                    if kind == 'global':
+                        self.control(None, 'PAUSE')
+                    elif kind == 'run':
+                        self.control('alpha', 'PAUSE')
+                    else:
+                        self.write('runs/alpha/PAUSE')
+                    for _ in range(3):
+                        self.at(manager, 60)
+                    self.assertEqual((self.entry()['phase'], self.posts()), ('waiting', []))
+
+    def test_a_create_that_does_not_stick_is_retried_three_times_sixty_seconds_apart_then_halts(self):
+        manager = self.manager()
+        self.submit(run_spec())
+        self.at(manager)
+        self.api.create_faults = [{'status': 201, 'store': False}] * 3
+        self.at(manager, 60)
+        self.at(manager, 30)
+        self.assertEqual(len(self.posts()), 1, 'spacing: no second create within 60 s')
+        self.at(manager, 30)
+        self.at(manager, 60)
+        self.assertEqual((len(self.posts()), self.entry()['posts']), (3, 3))
+        self.at(manager, 60)
+        self.assertEqual(self.doc()['closed'][-1][:2], ['alpha', 'halted'])
+        self.assertEqual(len(self.posts()), 3)
+
+    def test_a_refused_create_halts_on_the_next_pass(self):
+        manager = self.manager()
+        self.submit(run_spec())
+        self.at(manager)
+        self.api.create_faults = [{'status': 422, 'store': False}]
+        self.at(manager, 60)
+        self.at(manager, 60)
+        self.assertEqual(self.doc()['closed'][-1][:2], ['alpha', 'halted'])
+        self.assertEqual(len(self.posts()), 1)
+
+    def test_a_foreign_object_under_the_runs_name_is_held_and_never_touched(self):
+        manager = self.started()
+        name = self.entry()['name']
+        self.api.jobs[name]['metadata']['annotations']['job-manager/spec'] = '1' * 64
+        self.control('alpha', 'STOP')
+        for _ in range(3):
+            self.at(manager, 30)
+        self.assertEqual(self.deletes(), [])
+        self.assertIn('foreign object under its name', self.status()['runs']['alpha']['flags'])
+
+    def test_a_closed_run_id_is_never_reused(self):
+        manager = self.started()
+        self.api.complete(self.entry()['name'])
+        self.at(manager, 30)
         self.api.collect()
         self.at(manager, 30)
-        self.assertFalse((self.state / 'names/mgr-w00').exists())
-
-    def test_a_job_that_vanishes_without_a_marker_runs_one_more_bounded_generation(self):
-        manager = self.started(run_spec(max_generations=2))
-        del self.api.jobs['mgr-w00']   # for example removed by its TTL while the manager was away
-        self.at(manager, 120)
-        self.assertEqual(len(self.posts()), 2)
-        del self.api.jobs['mgr-w00']
-        self.at(manager, 120)
-        self.assertEqual((len(self.posts()), self.tomb()['outcome']), (2, 'halted'))
+        self.submit(run_spec(), 'again.json')
+        self.at(manager, 30)
+        self.assertIsNone(self.entry())
+        records = [json.loads(p.read_text()) for p in (self.state / 'refused').glob('*.json')]
+        self.assertTrue(any('run id already used' in r['reasons'] for r in records))
 
 
-class TwoManagersTest(Harness):
-    """Two managers, one fake API server, one state directory."""
+class UnknownTest(Harness):
+    def test_a_live_run_whose_job_cannot_be_read_does_nothing_and_is_flagged_after_fifteen_minutes(self):
+        manager = self.started()
+        self.at(manager, 30)
+        name = self.entry()['name']
+        self.api.get_faults[name] = 10 ** 6
+        for _ in range(29):
+            self.at(manager, 30)
+            self.assertEqual(self.entry()['phase'], 'live')
+        self.assertNotIn('job unknown', self.status()['runs']['alpha']['flags'])
+        self.at(manager, 60)
+        self.assertIn('job unknown', self.status()['runs']['alpha']['flags'])
+        self.assertEqual(len(self.mutations()), 1)
 
-    def stale(self, manager):
-        """A manager that has not yet noticed it lost the Lease: it believes it leads."""
-        manager.lease.leading, manager.lease.deadline = True, self.clock.mono_time + 10 ** 6
-        manager.lease.ensure = lambda: True
-
-    def test_both_accept_the_same_spec_once(self):
-        first, second = self.manager('holder-a'), self.manager('holder-b')
-        self.stale(second)
+    def test_an_unreadable_unreserved_name_blocks_admission(self):
+        manager = self.manager()
         self.submit(run_spec())
-        self.points['claimed'] = lambda: (self.points.clear(), second.run_once())
-        self.at(first)
-        self.at(first, 1)
-        self.at(second, 1)
-        self.assertEqual((len(self.api.jobs), len(self.posts())), (1, 1))
-        self.assertEqual(len(list((self.state / 'names').iterdir())), 1)
+        self.at(manager)
+        self.api.get_faults[f'{NAME}-w05'] = 3
+        for _ in range(3):
+            self.at(manager, 60)
+            self.assertEqual(self.entry()['phase'], 'waiting')
+        self.at(manager, 60)
+        self.assertEqual(self.entry()['phase'], 'creating')
 
-    def test_a_racing_create_is_adopted_or_refused_never_duplicated(self):
-        self.started(run_spec(max_generations=5))
-        second = self.manager('holder-b')
-        self.stale(second)
-        second.observe()
-        second.load_runs()
-        run = second.runs['alpha']
-        second.create(run, 1)
-        self.assertEqual(len(self.posts()), 1, 'the generation record already shows 1: no second attempt')
-        second.create(run, 2)
-        self.assertEqual(len(self.events('REFUSED')), 1, 'a different generation is refused with an alert')
-        self.assertEqual((len(self.api.jobs), self.generation()['generation']), (1, 2), 'one generation number wasted')
-        del self.api.jobs['mgr-w00']
-        spec, _ = parse_spec(run_spec(max_generations=5), self.policy)
+    def test_unknown_while_closing_waits(self):
+        manager = self.started()
+        name = self.entry()['name']
+        self.api.complete(name)
+        self.at(manager, 30)
+        self.api.collect()
+        self.api.get_faults[name] = 2
+        self.at(manager, 30)
+        self.at(manager, 30)
+        self.assertEqual(self.entry()['phase'], 'closing')
+        self.at(manager, 30)
+        self.assertIsNone(self.entry())
 
-        def plant():   # another manager creates the same generation between our record and our POST
-            job = json.loads(prepare_job(spec, self.policy, generation=3, name='mgr-w00', holder='holder-a'))
-            job['metadata']['uid'], job['status'] = 'u3', {}
-            self.api.jobs['mgr-w00'] = job
-        self.points['generation-written'] = plant
-        second.create(run, 3)
-        self.assertEqual((len(self.events('ADOPT')), len(self.api.jobs)), (1, 1))
+    def test_ready_below_slots_is_flagged_after_fifteen_minutes_and_nothing_else(self):
+        manager = self.started(run_spec(slots=2))
+        self.api.run(self.entry()['name'], ready=1)
+        for _ in range(31):
+            self.at(manager, 30)
+        self.assertIn('ready below slots', self.status()['runs']['alpha']['flags'])
+        self.assertEqual(len(self.mutations()), 1)
 
-    def test_a_stale_manager_only_deletes_what_the_leader_would(self):
-        first = self.started()
-        second = self.manager('holder-b')
-        self.stale(second)
-        self.api.complete('mgr-w00')
-        self.at(first, 30)
-        self.at(second, 1)
-        self.at(second, 1)
-        self.assertEqual(len(self.api.deleted), 1, 'the stale manager sees the deletion and does nothing')
 
-    def test_standby_takes_over_only_after_a_full_term_on_its_own_clock(self):
-        self.started()
-        standby = self.manager('holder-b')
-        self.at(standby, 1)
-        self.at(standby, 60)
-        self.assertEqual(self.api.lease['spec']['holderIdentity'], 'holder-a')
-        self.at(standby, 15)
-        self.assertEqual(self.api.lease['spec']['holderIdentity'], 'holder-b')
-        self.assertEqual(len(self.posts()), 1)
+class CapacityTest(Harness):
+    def test_an_ambiguous_create_keeps_its_reservation_so_a_second_run_waits(self):
+        manager = self.manager()
+        self.submit(run_spec('alpha', slots=6))
+        self.at(manager)
+        self.submit(run_spec('beta', slots=4))
+        self.api.create_faults = [{'status': 500, 'store': False}]
+        self.at(manager, 60)
+        self.assertEqual(self.entry('alpha')['phase'], 'creating')
+        self.assertEqual(self.entry('beta')['phase'], 'waiting')
+        for _ in range(4):
+            self.at(manager, 60)
+            self.assertEqual(self.entry('beta')['phase'], 'waiting')
+        self.assertTrue(all(json.loads(raw)['metadata']['annotations']['job-manager/run'] == 'alpha'
+                            for raw in self.api.raw_posts))
+
+    def test_an_ambiguous_create_that_was_applied_is_adopted(self):
+        manager = self.manager()
+        self.submit(run_spec())
+        self.at(manager)
+        self.api.create_faults = [{'status': 500, 'store': True}]
+        self.at(manager, 60)
+        self.assertEqual(len(self.events('CREATE_UNKNOWN')), 1)
+        self.at(manager, 30)
+        self.assertEqual((self.entry()['phase'], len(self.posts())), ('live', 1))
+
+    def test_two_runs_that_fit_together_are_both_admitted_in_one_pass(self):
+        manager = self.manager()
+        self.submit(run_spec('alpha', slots=4))
+        self.submit(run_spec('beta', slots=4))
+        self.submit(run_spec('gamma', slots=1))
+        self.at(manager)
+        self.at(manager, 60)
+        self.assertEqual([self.entry(r)['phase'] for r in ('alpha', 'beta', 'gamma')], ['creating', 'creating', 'waiting'])
+        self.assertIn('waiting for capacity', self.status()['runs']['gamma']['flags'])
+
+    def test_terminal_jobs_hold_nothing_unless_being_deleted_and_foreign_jobs_count(self):
+        manager = self.manager()
+        foreign = copy.deepcopy(template())
+        foreign['metadata'] = {'name': f'{NAME}-w31', 'uid': 'u-foreign', 'labels': {}}
+        foreign['spec']['parallelism'] = 6
+        self.api.jobs[f'{NAME}-w31'] = foreign
+        self.submit(run_spec('alpha', slots=4))
+        self.at(manager)
+        self.at(manager, 60)
+        self.assertEqual(self.entry()['phase'], 'waiting')
+        foreign['status'] = {'conditions': [{'type': 'Complete', 'status': 'True'}]}
+        self.at(manager, 60)
+        self.assertEqual(self.entry()['phase'], 'creating')
+        self.assertEqual(self.api.jobs[f'{NAME}-w31'], foreign, 'a foreign Job is never touched')
+
+    def test_lowered_caps_stop_admissions_but_not_a_live_run(self):
+        manager = self.started(run_spec('alpha', slots=6))
+        self.api.run(self.entry()['name'])
+        smaller = self.manager('holder-c', pol=make_policy(pods=4))
+        self.submit(run_spec('beta', slots=2))
+        for _ in range(6):
+            self.at(smaller, 60)
+        self.assertEqual(smaller.mode, 'leading')
+        self.assertEqual(self.entry('alpha')['phase'], 'live')
+        self.assertEqual(self.entry('beta')['phase'], 'waiting')
 
 
 class LeaseTest(Harness):
-    def test_renewal_conflict_means_not_leader_this_pass(self):
-        manager = self.started()
-        self.api.conflict_puts = 1
-        self.submit(run_spec('beta'))
-        self.at(manager, 40)
-        self.assertEqual(manager.mode, 'standby')
-        self.assertEqual(len(self.posts()), 1)
-        self.assertFalse(manager.lease.leading)
-
-    def test_conflict_during_a_slow_pass_stops_it_before_any_change(self):
-        self.submit(run_spec())
+    def test_a_conflicting_write_means_no_create_no_delete_and_no_file_write(self):
         manager = self.manager()
-
-        def slow():
-            self.clock.advance(40)
-            self.api.conflict_puts = 1
-        self.points['claimed'] = slow
-        with self.assertRaises(LostLeadership):
-            self.at(manager)
-        self.assertEqual(self.mutations(), [])
-        self.assertFalse((self.state / 'runs/alpha/accepted.json').exists())
-
-    def test_slow_pass_renews_before_mutating(self):
         self.submit(run_spec())
-        manager = self.manager()
-        self.points['claimed'] = lambda: self.clock.advance(40)
+        self.api.put_faults = ['conflict']
         self.at(manager)
-        self.assertEqual(sum(1 for r in self.api.requests if r[0] == 'PUT'), 2)
-        self.assertEqual(len(self.posts()), 1)
-
-    def test_api_outage_stops_mutation(self):
-        manager = self.started()
-        manager.client = manager.lease.client = self.client(url='http://127.0.0.1:9')
-        self.write('runs/alpha/DONE')
-        self.at(manager, 20)
-        self.at(manager, 20)
-        self.assertEqual(manager.mode, 'standby')
-        self.assertIsNone(self.tomb())
-
-
-class StatusTest(Harness):
-    def test_status_shows_the_jobs_own_counts_and_flags_a_short_run(self):
-        manager = self.started(run_spec(slots=2))
-        self.api.run('mgr-w00', ready=1)
-        self.api.jobs['mgr-w00']['status'].update(completedIndexes='', failedIndexes='')
+        self.assertTrue((self.state / 'inbox' / 'alpha.json').exists())
+        self.assertFalse((self.state / 'status.json').exists())
+        self.assertFalse((self.state / 'log.jsonl').exists())
         self.at(manager, 30)
-        job = self.status()['runs']['alpha']['job']
-        self.assertEqual((job['active'], job['ready'], job['generation']), (2, 1, 1))
-        self.assertFalse(self.status()['runs']['alpha']['under_ready'])
-        self.at(manager, 16 * 60)
-        self.assertTrue(self.status()['runs']['alpha']['under_ready'])
-        self.assertEqual(len(self.mutations()), 1, 'a display flag only')
+        self.assertEqual(self.entry()['phase'], 'waiting')
 
-    def test_not_initialised_does_nothing(self):
-        (self.state / 'INITIALIZED.json').unlink()
+    def test_someone_writing_during_the_pass_makes_it_stop_before_any_change(self):
+        manager = self.manager()
         self.submit(run_spec())
-        self.at(self.manager())
-        self.assertEqual((self.api.requests, self.status()['mode']), ([], 'not-initialized'))
-        with self.assertRaises(SystemExit):
-            initialize(self.data / 'other', NAME, T0) or initialize(self.data / 'other', NAME, T0)
+        self.at(manager)
+        self.api.on_request = lambda method, path: path.endswith('-w10') and self.api.touch_lease()
+        self.at(manager, 60)
+        self.api.on_request = None
+        self.assertEqual((self.entry()['phase'], self.posts()), ('waiting', []))
+
+    def test_a_write_applied_but_unconfirmed_sends_nothing_and_the_next_pass_continues(self):
+        manager = self.manager()
+        self.submit(run_spec())
+        self.at(manager)
+        self.api.put_faults = ['lost']
+        self.at(manager, 60)
+        self.assertEqual((self.entry()['phase'], self.entry()['posts'], self.posts()), ('creating', 1, []))
+        self.at(manager, 30)
+        self.assertEqual((self.entry()['posts'], len(self.posts())), (2, 1))
+
+    def test_a_slow_lease_write_leaves_too_little_leadership_to_create(self):
+        manager = self.manager()
+        self.submit(run_spec())
+        self.at(manager)
+        self.api.on_request = lambda method, path: method == 'PUT' and self.clock.advance(40)
+        self.at(manager, 60)
+        self.api.on_request = None
+        self.assertEqual(self.posts(), [])
+        self.assertTrue(any('leadership not assured' in line for line in self.logs))
+
+    def test_old_observations_stop_the_pass(self):
+        manager = self.manager()
+        self.submit(run_spec('alpha'))
+        self.submit(run_spec('beta'))
+        self.at(manager)
+        self.api.on_request = lambda method, path: path.endswith('-w31') and self.clock.advance(31)
+        self.at(manager, 60)
+        self.api.on_request = None
+        self.assertEqual(self.posts(), [])
+        self.assertTrue(any('observations too old' in line for line in self.logs))
+
+    def test_a_standby_takes_over_only_after_a_full_term_on_its_own_clock_and_writes_nothing(self):
+        leader = self.started()
+        standby = self.manager('holder-b', token=1)
+        before = sorted((p.name, p.stat().st_mtime_ns) for p in self.state.rglob('*'))
+        count = len(self.api.requests)
+        self.at(standby, 1)
+        self.at(standby, 68)
+        self.assertEqual(standby.mode, 'standby')
+        self.assertEqual({r[0] for r in self.api.requests[count:]}, {'GET'})
+        self.assertEqual({r[1] for r in self.api.requests[count:]}, {LEASE})
+        self.assertEqual(sorted((p.name, p.stat().st_mtime_ns) for p in self.state.rglob('*')), before)
+        self.at(standby, 2)
+        self.assertEqual((standby.mode, self.api.lease['spec']['holderIdentity']), ('leading', 'holder-b'))
+        self.at(leader, 1)
+        self.assertEqual(leader.mode, 'standby')
+
+    def test_renewal_resets_the_standby(self):
+        leader = self.started()
+        standby = self.manager('holder-b', token=1)
+        for _ in range(6):
+            self.at(standby, 15)
+            self.at(leader, 15)
+        self.assertEqual(standby.mode, 'standby')
+
+    def test_the_lease_cannot_be_read(self):
+        manager = self.manager()
+        with mock.patch.object(KubeClient, 'get_lease', side_effect=OSError('down')):
+            manager.run_once()
+        self.assertEqual((manager.mode, self.api.requests), ('lease-unreadable', []))
+
+
+class TwoManagersTest(Harness):
+    def test_a_stale_leaders_authorised_create_is_adopted_by_the_new_leader(self):
+        a = self.manager('holder-a', token=0)
+        self.submit(run_spec())
+        self.at(a)
+        b = self.manager('holder-b', token=1)
+        self.at(b, 1)
+        self.clock.advance(59)
+        self.api.create_faults = [{'status': 500, 'store': True}]
+        a.run_once()                      # a records post 1 and sends it; the reply is lost
+        self.clock.advance(75)
+        b.run_once()                      # b has seen the Lease unchanged for a full term only if a stopped
+        self.at(b, 75)
+        self.assertEqual(self.api.lease['spec']['holderIdentity'], 'holder-b')
+        self.at(b, 30)
+        self.assertEqual((self.entry()['phase'], len(self.posts())), ('live', 1))
+
+    def test_interleaved_managers_never_duplicate_a_generation_or_delete_the_wrong_job(self):
+        rng = random.Random(20261212)
+        managers = [self.manager('holder-a', token=0), self.manager('holder-b', token=1)]
+        for run_id, slots in (('alpha', 2), ('beta', 3), ('gamma', 1)):
+            self.submit(run_spec(run_id, slots=slots, max_generations=4))
+        for step in range(400):
+            self.clock.advance(rng.choice([0, 5, 20, 31, 45, 75]))
+            if rng.random() < 0.05:
+                self.api.put_faults.append(rng.choice(['conflict', 'lost']))
+            if rng.random() < 0.05:
+                self.api.create_faults.append({'status': rng.choice([201, 500]), 'store': rng.random() < 0.5})
+            if rng.random() < 0.05:
+                self.api.get_faults[rng.choice(sorted(self.api.pool))] = 1
+            rng.choice(managers).run_once()
+            for name, job in list(self.api.jobs.items()):
+                if job['metadata'].get('deletionTimestamp'):
+                    if rng.random() < 0.5:
+                        del self.api.jobs[name]
+                elif 'conditions' not in job.get('status', {}) and rng.random() < 0.1:
+                    created = m.parse_iso(job['metadata']['creationTimestamp'])
+                    if self.clock.wall_time - created >= 600 and rng.random() < 0.7:
+                        self.api.fail(name, 'DeadlineExceeded')
+                    else:
+                        self.api.complete(name)
+        self.clock.advance(7 * 3600)
+        for _ in range(40):
+            for name, job in list(self.api.jobs.items()):
+                if job['metadata'].get('deletionTimestamp'):
+                    del self.api.jobs[name]
+                elif 'conditions' not in job.get('status', {}):
+                    self.api.complete(name)
+            self.at(managers[0], 31)
+            self.at(managers[1], 31)
+        self.assertEqual(self.doc()['open'], {}, 'every run reaches an end')
+        self.assertEqual(self.api.delete_conflicts, 0, 'no delete ever named a Job that was not the one observed')
+        per_generation, last = {}, {}
+        for raw in self.api.raw_posts:
+            notes = json.loads(raw)['metadata']['annotations']
+            key = (notes['job-manager/run'], int(notes['job-manager/generation']))
+            per_generation[key] = per_generation.get(key, 0) + 1
+            self.assertGreaterEqual(key[1], last.get(key[0], 0), 'generations never go backwards')
+            last[key[0]] = key[1]
+        self.assertTrue(all(count <= 3 for count in per_generation.values()), per_generation)
+        for method, path, token, holder in self.api.requests:
+            if method in ('POST', 'DELETE'):
+                self.assertEqual(holder, {'token-a': 'holder-a', 'token-b': 'holder-b'}[token],
+                                 'only the current Lease holder creates or deletes')
+
+
+class StateDocumentTest(Harness):
+    def test_a_corrupt_document_holds_the_instance_until_an_operator_repairs_it(self):
+        for text in ('not json', json.dumps({'v': 2}), '{"v":1,"rev":0,"open":{},"closed":[],"open":{}}',
+                     'x' * (STATE_MAX_BYTES + 1)):
+            with self.subTest(text[:20]):
+                self.fresh()
+                if True:
+                    self.api.set_state(text)
+                    self.submit(run_spec())
+                    manager = self.manager()
+                    self.at(manager)
+                    self.at(manager, 30)
+                    self.assertEqual(manager.mode, 'hold')
+                    self.assertEqual({r[1] for r in self.api.requests}, {LEASE}, 'no Job is read, created or deleted')
+                    self.assertEqual(self.api.lease['metadata']['annotations'][STATE_KEY], text)
+                    self.assertEqual(self.api.lease['spec']['holderIdentity'], 'holder-a')
+                    self.assertEqual(self.status()['mode'], 'hold')
+                    self.assertTrue((self.state / 'inbox' / 'alpha.json').exists())
+                    self.api.set_state(empty_state(), holder='holder-a')
+                    self.at(manager, 30)
+                    self.assertEqual((manager.mode, self.entry()['phase']), ('leading', 'waiting'))
+
+    def test_a_missing_document_with_a_holder_holds(self):
+        manager = self.started()
+        del self.api.lease['metadata']['annotations'][STATE_KEY]
+        self.at(manager, 30)
+        self.assertEqual(manager.mode, 'hold')
+
+    def test_semantic_checks(self):
+        good = {'v': 1, 'rev': 3, 'closed': [['old-run', 'done', '2026-12-01']], 'open': {'alpha': {
+            'name': f'{NAME}-w00', 'digest': 'a' * 64, 'phase': 'live', 'gen': 1, 'posts': 1, 'max_gen': 2,
+            'slots': 1, 'mcpu': 1000, 'memory': GI, 'outcome': None, 'seq': 1}}}
+        self.assertTrue(check_state(good, self.policy))
+        cases = [('name', f'{NAME}-w99'), ('phase', 'running'), ('gen', 3), ('gen', 0), ('posts', 4), ('slots', 13),
+                 ('mcpu', 16001), ('outcome', 'done'), ('digest', 'A' * 64), ('seq', True), ('extra', 1)]
+        for key, value in cases:
+            with self.subTest(key=key, value=value):
+                bad = copy.deepcopy(good)
+                bad['open']['alpha'][key] = value
+                self.assertFalse(check_state(bad, self.policy))
+        for closed in ([['alpha', 'done', '2026-12-01']], [['old-run', 'lost', '2026-12-01']],
+                       [['old-run', 'done', '2026-12-01']] * 2):
+            bad = copy.deepcopy(good)
+            bad['closed'] = closed
+            self.assertFalse(check_state(bad, self.policy))
+        bad = copy.deepcopy(good)
+        bad['open']['alpha'].update(phase='closing', outcome='weird: x')
+        self.assertFalse(check_state(bad, self.policy))
+
+    def test_the_worst_case_document_fits_the_budget(self):
+        doc = {'v': 1, 'rev': 2 ** 53, 'closed': [], 'open': {}}
+        for i in range(MAX_OPEN_RUNS):
+            run_id = f'r{i:02d}' + 'x' * 37
+            doc['open'][run_id] = {'name': f'{NAME}-w{i:02d}', 'digest': 'f' * 64, 'phase': 'closing', 'gen': 20,
+                                   'posts': 3, 'max_gen': 20, 'slots': 12, 'mcpu': 16000, 'memory': 128 * GI,
+                                   'outcome': 'halted: ' + 'z' * 152, 'seq': 2 ** 53}
+        doc['closed'] = [[f'c{i:03d}' + 'y' * 36, 'stopped', '2026-12-12'] for i in range(MAX_CLOSED_RUNS)]
+        self.assertTrue(check_state(doc, self.policy))
+        self.assertLessEqual(len(encode_state(doc).encode()), STATE_MAX_BYTES)
+
+    def test_compaction_drops_the_oldest_closed_entries_first(self):
+        doc = empty_state()
+        doc['closed'] = [[f'old-{i:03d}', 'done', '2026-12-01'] for i in range(60)]
+        self.api.set_state(doc)
+        limit = len(encode_state(doc).encode()) + 100
+        with mock.patch.object(m, 'STATE_MAX_BYTES', limit):
+            manager = self.manager()
+            self.submit(run_spec())
+            self.at(manager)
+        closed = [c[0] for c in self.doc()['closed']]
+        self.assertEqual(self.entry()['phase'], 'waiting')
+        self.assertEqual(closed[-1], 'old-059')
+        self.assertNotIn('old-000', closed)
+        self.assertLessEqual(len(self.api.lease['metadata']['annotations'][STATE_KEY]), limit)
+
+    def test_an_acceptance_that_cannot_fit_is_deferred(self):
+        doc = empty_state()
+        self.api.set_state(doc)
+        with mock.patch.object(m, 'STATE_MAX_BYTES', len(encode_state(doc)) + 20):
+            manager = self.manager()
+            self.submit(run_spec())
+            self.at(manager)
+        self.assertEqual(self.doc()['open'], {})
+        self.assertTrue((self.state / 'inbox' / 'alpha.json').exists())
+        self.assertEqual(len(self.events('ACCEPTANCE_DEFERRED')), 1)
 
 
 class InboxTest(Harness):
     def test_hostile_entries_are_refused_and_a_neighbour_succeeds(self):
         inbox = self.state / 'inbox'
-        (inbox / 'adir.json').mkdir()
-        os.mkfifo(inbox / 'fifo.json')
-        (inbox / 'big.json').write_bytes(b' ' * (300 * 1024))
-        (inbox / 'link.json').symlink_to(self.data / 'elsewhere.json')
-        (inbox / 'deep.json').write_text('[' * 100000 + ']' * 100000)
-        (inbox / 'nan.json').write_text('{"version": NaN}')
-        (inbox / 'dup.json').write_text('{"version": 1, "version": 1}')
-        (inbox / 'bytes.json').write_bytes(b'\xff\xfe')
-        (inbox / f'{WORD}.json').write_text('{}')
-        self.submit(run_spec('good'))
-        self.at(self.manager())
-        self.assertEqual(len(self.posts()), 1)
-        refusals = {p.name.split('-2')[0]: json.loads(p.read_text()) for p in (self.state / 'refused').glob('*.json')}
-        self.assertEqual(len(refusals), 9)
-        expect = {'adir': 'not a regular file', 'fifo': 'not a regular file', 'link': 'not a regular file',
-                  'big': 'larger than', 'deep': 'invalid JSON', 'nan': 'invalid JSON', 'dup': 'invalid JSON',
-                  'bytes': 'invalid JSON', 'withheld': 'version must be'}
-        for label, fragment in expect.items():
-            with self.subTest(label):
-                self.assertTrue(any(fragment in r for r in refusals[label]['reasons']), refusals[label])
-        self.assertEqual(list(inbox.iterdir()), [])
-        everything = json.dumps(refusals) + ' '.join(self.logs)
-        self.assertNotIn(WORD, everything.lower())
-
-    def test_duplicate_run_id_is_refused(self):
-        manager = self.started()
-        self.submit(run_spec(slots=2), 'again.json')
-        self.at(manager, 30)
-        self.assertEqual(len(list((self.state / 'refused').glob('again-*.json'))), 1)
-
-    def test_a_closed_run_id_is_never_reused(self):
-        manager = self.started()
-        self.api.complete('mgr-w00')
-        self.at(manager, 30)
-        self.submit(run_spec(slots=2), 'again.json')
-        self.at(manager, 30)
-        self.assertEqual(len(self.posts()), 1)
-
-    def test_open_runs_are_bounded(self):
-        (self.state / 'PAUSE').write_text('')
+        (inbox / 'a-dir').mkdir()
+        os.mkfifo(inbox / 'a-fifo')
+        (self.data / 'target.json').write_text(json.dumps(run_spec('linked')))
+        os.symlink(self.data / 'target.json', inbox / 'a-link')
+        (inbox / 'a-big').write_bytes(b' ' * (300 * 1024))
+        (inbox / 'a-nan').write_text('{"version": NaN}')
+        (inbox / 'a-dup').write_text('{"version": 2, "version": 2}')
+        self.submit(run_spec('ok-run'), 'b-ok.json')
+        self.submit(run_spec(f'{WORD}-1'), 'a-word')
         manager = self.manager()
-        for index in range(m.MAX_OPEN_RUNS + 1):
-            self.submit(run_spec(f'run-{index:02d}'))
         self.at(manager)
-        self.assertEqual(len(list((self.state / 'refused').glob('*.json'))), 1)
+        self.assertEqual(list(self.doc()['open']), ['ok-run'])
+        records = [json.loads(p.read_text()) for p in (self.state / 'refused').glob('*.json')]
+        reasons = {r['entry']: ' '.join(r['reasons']) for r in records}
+        self.assertIn('not a regular file', reasons['a-dir'])
+        self.assertIn('not a regular file', reasons['a-fifo'])
+        self.assertIn('not a regular file', reasons['a-link'])
+        self.assertIn('too large', reasons['a-big'])
+        self.assertIn('invalid JSON', reasons['a-nan'])
+        self.assertIn('invalid JSON', reasons['a-dup'])
+        self.assertIn('deny-listed', reasons['a-word'])
+        self.assertTrue(all(WORD not in json.dumps(r) for r in records))
+        self.assertEqual(sorted(p.name for p in (self.state / 'inbox').iterdir()), [])
+
+    def test_at_most_eight_entries_a_pass_in_rotation(self):
+        for i in range(20):
+            self.submit(run_spec(f'run-{i:02d}'), f'e{i:02d}.json')
+        manager = self.manager()
+        seen = []
+        for _ in range(3):
+            before = set(p.name for p in (self.state / 'inbox').iterdir())
+            self.at(manager, 30)
+            after = set(p.name for p in (self.state / 'inbox').iterdir())
+            seen.append(len(before - after))
+        self.assertEqual(seen[:2], [8, 8])
+        self.assertEqual(len(self.doc()['open']), MAX_OPEN_RUNS, 'at most 16 open runs; the rest wait')
+        self.assertEqual(len(list((self.state / 'inbox').iterdir())), 4)
+
+    def test_an_entry_that_cannot_be_read_does_not_stop_the_others(self):
+        self.submit(run_spec('alpha'), 'a.json')
+        self.submit(run_spec('beta'), 'b.json')
+        original = files_module.Volume.read_entry
+
+        def read(volume, name):
+            if name == 'a.json':
+                raise PermissionError('no')
+            return original(volume, name)
+        with mock.patch.object(files_module.Volume, 'read_entry', read):
+            self.at(self.manager())
+        self.assertEqual(list(self.doc()['open']), ['beta'])
+        self.assertEqual(len(self.events('INBOX_ERROR')), 1)
+
+    def test_duplicates(self):
+        manager = self.manager()
+        self.submit(run_spec(), 'first.json')
+        self.at(manager)
+        self.submit(run_spec(), 'same.json')
+        self.submit(run_spec(slots=2), 'other.json')
+        self.at(manager, 30)
+        self.assertEqual(list((self.state / 'inbox').iterdir()), [])
+        reasons = [json.loads(p.read_text())['reasons'] for p in (self.state / 'refused').glob('*.json')]
+        self.assertEqual(reasons, [['run id already open with another spec']])
+
+    def test_refusal_records_are_bounded(self):
+        with mock.patch.object(files_module, 'REFUSED_KEEP', 3):
+            manager = self.manager()
+            for i in range(6):
+                (self.state / 'inbox' / f'bad-{i}').write_text('{')
+                self.at(manager, 30)
+        self.assertEqual(len(list((self.state / 'refused').glob('*.json'))), 3)
+        self.assertEqual(len(list((self.state / 'refused').glob('*.entry'))), 3)
 
 
-class PathTest(Harness):
-    def test_spec_paths_cannot_escape_or_reach_the_state_directory(self):
-        for field in ('marker_dir', 'done_marker', 'pause_marker'):
-            for path in ('mgr-state/x', 'mgr-state', '../x', '/abs', 'a/../../x', 'a//b', ''):
-                with self.subTest(field=field, path=path):
-                    spec, reasons = parse_spec(run_spec(**{field: path}), self.policy)
-                    self.assertIsNone(spec)
+class FilesTest(Harness):
+    def test_a_missing_or_altered_spec_file_holds_its_run_only(self):
+        manager = self.manager()
+        self.submit(run_spec('alpha'))
+        self.submit(run_spec('beta'))
+        self.at(manager)
+        path = self.state / 'specs' / f'{self.entry("alpha")["digest"]}.json'
+        path.write_text(path.read_text().replace('echo work', 'echo else'))
+        self.at(manager, 60)
+        self.assertEqual((self.entry('alpha')['phase'], self.entry('beta')['phase']), ('waiting', 'creating'))
+        self.assertIn('hold: spec file does not match its digest', self.status()['runs']['alpha']['flags'])
+        path.unlink()
+        self.at(manager, 60)
+        self.assertIn('hold: spec file missing', self.status()['runs']['alpha']['flags'])
+        self.submit(run_spec('alpha'), 'again.json')
+        self.at(manager, 60)
+        self.at(manager, 60)
+        self.assertEqual(self.entry('alpha')['phase'], 'creating')
 
-    def test_markers_resolving_outside_are_ignored(self):
-        (self.data / 'runs/alpha').mkdir(parents=True)
+    def test_markers_that_resolve_outside_the_shared_volume_hold_the_run(self):
         outside = Path(self.tmp.name) / 'outside'
-        outside.write_text('x')
-        (self.data / 'runs/alpha/DONE').symlink_to(self.state / 'INITIALIZED.json')
-        (self.data / 'runs/alpha/PAUSE').symlink_to(outside)
-        manager = self.started(run_spec(pause_marker='runs/alpha/PAUSE'))
-        self.assertEqual(len(self.posts()), 1, 'a pause marker resolving outside the volume is ignored')
-        del self.api.jobs['mgr-w00']
-        self.at(manager, 120)
-        self.assertNotEqual((self.tomb() or {}).get('outcome'), 'done', 'a done marker resolving into the state dir is ignored')
+        outside.mkdir()
+        (self.data / 'runs').mkdir(parents=True)
+        os.symlink(outside, self.data / 'runs' / 'alpha')
+        manager = self.manager()
+        self.submit(run_spec())
+        self.at(manager)
+        self.at(manager, 60)
+        self.assertEqual((self.entry()['phase'], self.posts()), ('waiting', []))
+        self.assertIn('control files unreadable', self.status()['runs']['alpha']['flags'])
 
-    def test_published_markers_and_logs_stay_under_the_marker_dir(self):
-        spec, _ = parse_spec(run_spec(), self.policy)
-        job = json.loads(prepare_job(spec, self.policy, generation=1, name='mgr-w00', holder='h'))
-        env = {e['name']: e for e in job['spec']['template']['spec']['containers'][0]['env']}
-        self.assertEqual(env['JOB_MARKER_DIR']['value'], '/shared/runs/alpha/markers')
+    def test_marker_paths_into_the_state_directory_are_refused(self):
+        for key in ('done_marker', 'pause_marker'):
+            reasons = parse_spec(run_spec(**{key: 'mgr-state/control/x'}), self.policy)[1]
+            self.assertTrue(any('manager state directory' in r for r in reasons), reasons)
+
+
+# ----- the validator -----
+
+DELETE = object()
 
 
 def mutate(**edits):
-    """A run spec with edits at paths: j = Job, js = Job spec, pm = pod metadata, p = pod spec, c = container."""
+    """A run spec with edits at paths: r = run spec, j = Job, js = Job spec, pm = pod metadata, p = pod spec, c = container."""
     spec = run_spec()
     roots = {'r': spec, 'j': spec['template'], 'js': spec['template']['spec'],
              'pm': spec['template']['spec']['template']['metadata'],
-             'pt': spec['template']['spec']['template'],
              'p': spec['template']['spec']['template']['spec'],
              'c': spec['template']['spec']['template']['spec']['containers'][0]}
     for key, value in edits.items():
-        root, _, field = key.partition('__')
+        root, _, path = key.partition('__')
         target = roots[root]
-        parts = field.split('__')
+        parts = path.split('__')
         for part in parts[:-1]:
             target = target[int(part)] if isinstance(target, list) else target[part]
         last = parts[-1]
@@ -860,21 +1063,39 @@ def mutate(**edits):
     return spec
 
 
-DELETE = object()
 VOLUMES = template()['spec']['template']['spec']['volumes']
 RES = {'cpu': '1', 'memory': '1Gi'}
+
+
+def node_terms(*expressions):
+    return {'nodeAffinity': {'requiredDuringSchedulingIgnoredDuringExecution': {
+        'nodeSelectorTerms': [{'matchExpressions': list(expressions)}]}}}
+
 
 ROWS = [
     # run spec
     ('run-spec unknown key', mutate(r__extra=1), 'unknown fields'),
+    ('old spec version', mutate(r__version=1), 'version must be 2'),
     ('per_pod unknown key', mutate(r__per_pod={'cpu': '1', 'memory': '1Gi', 'gpus': 0, 'x': 1}), 'per_pod must have exactly'),
     ('per_pod gpus', mutate(r__per_pod={'cpu': '1', 'memory': '1Gi', 'gpus': 1}), 'GPU jobs are not supported'),
+    ('cpu finer than 1m', mutate(r__per_pod={'cpu': '0.0001', 'memory': '1Gi', 'gpus': 0}), 'cpu finer than 1m'),
+    ('memory not whole bytes', mutate(r__per_pod={'cpu': '1', 'memory': '0.5', 'gpus': 0}), 'not a whole number of bytes'),
+    ('per_pod above ceiling', mutate(r__per_pod={'cpu': '17', 'memory': '1Gi', 'gpus': 0}), 'per-pod ceiling'),
+    ('slots above ceiling', mutate(r__slots=13), 'slots must be'),
+    ('slots above caps', mutate(r__slots=9), 'exceeds the instance caps'),
     ('placement unknown key', mutate(r__placement={'x': 1}), 'placement accepts only'),
     ('placement node name', mutate(r__placement={'only_nodes': ['Bad_Node']}), 'node names'),
+    ('placement node name too long', mutate(r__placement={'only_nodes': ['a' * 64]}), 'node names'),
+    ('placement empty node list', mutate(r__placement={'avoid_nodes': []}), 'node names'),
+    ('placement spread type', mutate(r__placement={'spread': 'yes'}), 'spread must be'),
+    ('placement avoid labels', mutate(r__placement={'avoid_pod_labels': [{}]}), 'avoid_pod_labels'),
     ('max_generations high', mutate(r__max_generations=21), 'max_generations must be'),
     ('backoff_per_index high', mutate(r__backoff_per_index=21), 'backoff_per_index must be'),
-    ('duplicate paths', mutate(r__pause_marker='runs/alpha/DONE'), 'must differ'),
-    ('pod_shared_mount root', mutate(r__pod_shared_mount='/'), 'pod_shared_mount must be'),
+    ('same markers', mutate(r__pause_marker='runs/alpha/DONE'), 'must differ'),
+    ('marker escapes', mutate(r__done_marker='../x'), 'inside the shared volume'),
+    ('marker absolute', mutate(r__done_marker='/x'), 'inside the shared volume'),
+    ('marker not normalised', mutate(r__done_marker='runs//x'), 'inside the shared volume'),
+    ('run id', mutate(r__run_id='Bad'), 'run_id must be'),
     # Job level
     ('apiVersion', mutate(j__apiVersion='batch/v2'), 'job must be a batch/v1 Job'),
     ('kind', mutate(j__kind='CronJob'), 'job must be a batch/v1 Job'),
@@ -910,7 +1131,7 @@ ROWS = [
     ('pod grace too long', mutate(p__terminationGracePeriodSeconds=121), 'terminationGracePeriodSeconds must be'),
     ('pod tolerations', mutate(p__tolerations=[{'operator': 'Exists'}]), 'tolerations must be from the allowed list'),
     ('pod nodeSelector', mutate(p__nodeSelector={'k': 5}), 'nodeSelector must be a label map'),
-    # affinity
+    # affinity and selectors
     ('affinity unknown kind', mutate(p__affinity={'x': {}}), 'pod affinity: fields not allowed'),
     ('pod term namespaces', mutate(p__affinity={'podAffinity': {'requiredDuringSchedulingIgnoredDuringExecution': [
         {'labelSelector': {}, 'topologyKey': 'kubernetes.io/hostname', 'namespaces': ['other']}]}}), 'fields not allowed'),
@@ -920,14 +1141,22 @@ ROWS = [
         {'topologyKey': 'kubernetes.io/hostname'}]}}), 'missing'),
     ('preferred weight', mutate(p__affinity={'podAffinity': {'preferredDuringSchedulingIgnoredDuringExecution': [
         {'weight': 101, 'podAffinityTerm': {'labelSelector': {}, 'topologyKey': 'kubernetes.io/hostname'}}]}}), 'weight must be'),
-    ('expression operator', mutate(p__affinity={'nodeAffinity': {'requiredDuringSchedulingIgnoredDuringExecution': {
-        'nodeSelectorTerms': [{'matchExpressions': [{'key': 'k', 'operator': 'Gt', 'values': ['1']}]}]}}}), 'invalid operator'),
-    ('expression key', mutate(p__affinity={'nodeAffinity': {'requiredDuringSchedulingIgnoredDuringExecution': {
-        'nodeSelectorTerms': [{'matchExpressions': [{'key': 'bad key', 'operator': 'In', 'values': ['1']}]}]}}}), 'invalid key'),
+    ('expression operator', mutate(p__affinity=node_terms({'key': 'k', 'operator': 'Gt', 'values': ['1']})), 'invalid operator'),
+    ('expression key', mutate(p__affinity=node_terms({'key': 'bad key', 'operator': 'In', 'values': ['1']})), 'invalid key'),
+    ('In without values', mutate(p__affinity=node_terms({'key': 'k', 'operator': 'In', 'values': []})), 'needs at least one value'),
+    ('NotIn without values', mutate(p__affinity=node_terms({'key': 'k', 'operator': 'NotIn'})), 'needs at least one value'),
+    ('Exists with values', mutate(p__affinity=node_terms({'key': 'k', 'operator': 'Exists', 'values': ['x']})), 'takes no values'),
+    ('bad selector value', mutate(p__affinity=node_terms({'key': 'k', 'operator': 'In', 'values': ['bad value!']})),
+     'label values'),
+    ('too many selector values', mutate(p__affinity=node_terms({'key': 'k', 'operator': 'In', 'values': ['v'] * 513})),
+     'label values'),
     ('nodeSelectorTerms empty', mutate(p__affinity={'nodeAffinity': {'requiredDuringSchedulingIgnoredDuringExecution': {
         'nodeSelectorTerms': []}}}), 'nodeSelectorTerms must be'),
     ('node term matchFields', mutate(p__affinity={'nodeAffinity': {'requiredDuringSchedulingIgnoredDuringExecution': {
         'nodeSelectorTerms': [{'matchExpressions': [], 'matchFields': []}]}}}), 'fields not allowed'),
+    ('pod selector values', mutate(p__affinity={'podAntiAffinity': {'requiredDuringSchedulingIgnoredDuringExecution': [
+        {'labelSelector': {'matchExpressions': [{'key': 'k', 'operator': 'In', 'values': []}]},
+         'topologyKey': 'kubernetes.io/hostname'}]}}), 'needs at least one value'),
     # volumes
     *[(f'volume {kind}', mutate(p__volumes=[*VOLUMES, {'name': 'v', kind: {}}]), 'only emptyDir, the shared claim')
       for kind in ('secret', 'configMap', 'projected', 'downwardAPI', 'csi', 'ephemeral', 'nfs', 'image', 'gitRepo', 'iscsi')],
@@ -940,6 +1169,7 @@ ROWS = [
     ('volume claim extra field', mutate(p__volumes__0__persistentVolumeClaim={'claimName': 'data', 'x': 1}), 'fields not allowed'),
     ('volume bad name', mutate(p__volumes__1__name='Bad_Name'), 'valid name'),
     ('volume duplicate name', mutate(p__volumes=[*VOLUMES, {'name': 'shm', 'emptyDir': {}}]), 'duplicate name'),
+    ('too many volumes', mutate(p__volumes=[{'name': f'v{i}', 'emptyDir': {}} for i in range(17)]), 'at most 16 volumes'),
     ('emptyDir medium', mutate(p__volumes__1__emptyDir={'medium': 'HugePages'}), 'medium must be'),
     ('emptyDir sizeLimit too large', mutate(p__volumes__1__emptyDir={'sizeLimit': '129Gi'}), 'sizeLimit above'),
     ('emptyDir sizeLimit invalid', mutate(p__volumes__1__emptyDir={'sizeLimit': '1e3'}), 'invalid quantity'),
@@ -958,36 +1188,57 @@ ROWS = [
     ('env duplicate name', mutate(c__env=[{'name': 'A', 'value': '1'}, {'name': 'A', 'value': '2'}]), 'duplicate name'),
     ('env bad name', mutate(c__env=[{'name': '1A', 'value': '1'}]), 'only literal name/value'),
     *[(f'env reserved {n}', mutate(c__env=[{'name': n, 'value': '1'}]), 'set by the manager') for n in (
-        'JOB_RUN', 'JOB_GENERATION', 'JOB_MARKER_DIR', 'JOB_NODE', 'JOB_POD', 'JOB_COMPLETION_INDEX',
-        'NVIDIA_VISIBLE_DEVICES', 'CUDA_VISIBLE_DEVICES')],
+        'JOB_RUN', 'JOB_GENERATION', 'JOB_COMPLETION_INDEX', 'NVIDIA_VISIBLE_DEVICES', 'CUDA_VISIBLE_DEVICES')],
     *[(f'resource {key}', mutate(c__resources={'requests': {**RES, key: '1'}, 'limits': {**RES, key: '1'}}),
        'resources.requests: fields not allowed') for key in ('nvidia.com/gpu', 'example.com/device', 'hugepages-2Mi')],
     ('resources.claims', mutate(c__resources__claims=[]), 'container resources: fields not allowed'),
-    ('requests differ from limits', mutate(c__resources__limits={'cpu': '2', 'memory': '1Gi'}), 'requests must equal limits'),
+    ('cpu requests differ from limits', mutate(c__resources__limits={'cpu': '2', 'memory': '1Gi'}), 'cpu: requests must equal limits'),
+    ('memory requests differ from limits', mutate(c__resources__limits={'cpu': '1', 'memory': '2Gi'}),
+     'memory: requests must equal limits'),
     ('requests and limits name different resources', mutate(
         c__resources={'requests': {**RES, 'ephemeral-storage': '1Gi'}, 'limits': dict(RES)}), 'name the same resources'),
-    ('cpu differs from per_pod', mutate(c__resources={'requests': {'cpu': '2', 'memory': '1Gi'},
-                                                       'limits': {'cpu': '2', 'memory': '1Gi'}}), 'must equal per_pod cpu'),
-    ('memory differs from per_pod', mutate(c__resources={'requests': {'cpu': '1', 'memory': '2Gi'},
-                                                          'limits': {'cpu': '1', 'memory': '2Gi'}}), 'must equal per_pod memory'),
+    ('cpu differs from per_pod', mutate(c__resources={'requests': {'cpu': '1001m', 'memory': '1Gi'},
+                                                       'limits': {'cpu': '1001m', 'memory': '1Gi'}}), 'must equal per_pod cpu'),
+    ('memory differs from per_pod', mutate(c__resources={'requests': {'cpu': '1', 'memory': '1073741823'},
+                                                          'limits': {'cpu': '1', 'memory': '1073741823'}}), 'must equal per_pod memory'),
     ('ephemeral-storage mismatch', mutate(c__resources={'requests': {**RES, 'ephemeral-storage': '1Gi'},
-                                                        'limits': {**RES, 'ephemeral-storage': '2Gi'}}), 'requests must equal limits'),
+                                                        'limits': {**RES, 'ephemeral-storage': '2Gi'}}),
+     'ephemeral-storage: requests must equal limits'),
     ('ephemeral-storage above the ceiling', mutate(c__resources={'requests': {**RES, 'ephemeral-storage': '41Gi'},
-                                                                 'limits': {**RES, 'ephemeral-storage': '41Gi'}}), 'above the ceiling'),
+                                                                 'limits': {**RES, 'ephemeral-storage': '41Gi'}}), 'within the ceiling'),
+    ('ephemeral-storage zero', mutate(c__resources={'requests': {**RES, 'ephemeral-storage': '0'},
+                                                    'limits': {**RES, 'ephemeral-storage': '0'}}), 'positive'),
     ('exponent quantity', mutate(c__resources__requests__cpu='1e3m'), 'invalid quantity'),
+    ('cpu finer than 1m in resources', mutate(c__resources={'requests': {'cpu': '1000.5m', 'memory': '1Gi'},
+                                                            'limits': {'cpu': '1000.5m', 'memory': '1Gi'}}), 'cpu finer than 1m'),
     *[(f'volumeMount {key}', mutate(**{f'c__volumeMounts__0__{key}': 'x'}), 'volumeMount 0: fields not allowed')
       for key in ('subPath', 'subPathExpr', 'mountPropagation', 'recursiveReadOnly')],
     ('volumeMount unknown volume', mutate(c__volumeMounts__1__name='nope'), 'unknown volume'),
     ('volumeMount path not normalised', mutate(c__volumeMounts__1__mountPath='/dev//shm'), 'normalised absolute path'),
+    ('volumeMount root', mutate(c__volumeMounts__1__mountPath='/'), 'other than /'),
     ('volumeMount duplicate path', mutate(c__volumeMounts__1__mountPath='/shared'), 'duplicate mountPath'),
     ('volumeMount readOnly type', mutate(c__volumeMounts__1__readOnly='yes'), 'readOnly must be a boolean'),
-    ('shared mount read-only', mutate(c__volumeMounts__0__readOnly=True), 'writable mount of the whole shared volume'),
-    ('shared mount missing', mutate(r__pod_shared_mount='/elsewhere'), 'pod_shared_mount must be exactly one'),
     # words
     ('word in command', mutate(c__command=['/bin/sh', '-c', f'run {WORD}']), 'deny-listed word'),
     ('word in a label', mutate(j__metadata__labels={'group': WORD}), 'deny-listed word'),
+    ('word in the run id', mutate(r__run_id=f'{WORD}-1'), 'deny-listed word'),
     ('word, full-width', mutate(c__env=[{'name': 'A', 'value': 'ＦＯＲＢＩＤＤＥＮＷＯＲＤ'}]), 'deny-listed word'),
 ]
+
+
+def tampered(edit):
+    """Patch the renderer so its output is edited before serialising: the validator must catch it."""
+    original = spec_module.render_job
+
+    def render(*args, **kwargs):
+        job = original(*args, **kwargs)
+        edit(job)
+        return job
+    return mock.patch.object(spec_module, 'render_job', render)
+
+
+def container_of(job):
+    return job['spec']['template']['spec']['containers'][0]
 
 
 class ConformanceTest(unittest.TestCase):
@@ -1037,30 +1288,65 @@ class ConformanceTest(unittest.TestCase):
             spec, reasons = parse_spec(run_spec(), self.policy)
         self.assertEqual((spec, reasons), (None, ['validation failed (RuntimeError)']))
 
-    def test_host_path_instance_accepts_only_the_root(self):
-        hostpath = make_policy(data_claim=None, data_hostpath='/mnt/shared/root')
-        good = run_spec()
-        good['template']['spec']['template']['spec']['volumes'][0] = {
-            'name': 'shared', 'hostPath': {'path': '/mnt/shared/root', 'type': 'Directory'}}
-        self.assertEqual(parse_spec(good, hostpath)[1], [])
-        for volume, reason in ((
-                {'name': 'shared', 'hostPath': {'path': '/mnt/shared/root/child'}}, 'exactly the shared volume root'), (
-                {'name': 'shared', 'hostPath': {'path': '/mnt/shared/root', 'type': 'DirectoryOrCreate'}}, 'type must be Directory')):
-            bad = copy.deepcopy(good)
-            bad['template']['spec']['template']['spec']['volumes'][0] = volume
-            reasons = parse_spec(bad, hostpath)[1]
-            self.assertTrue(any(reason in r for r in reasons), reasons)
+    def test_the_manager_values_are_asserted_on_the_rendered_bytes(self):
+        spec, _ = parse_spec(run_spec(placement={'only_nodes': ['node-a'], 'spread': True}), self.policy)
+        self.assertIsNotNone(spec)
+        cases = [
+            (lambda j: container_of(j)['env'][-1].update(value='9'), 'manager variables with their exact values'),
+            (lambda j: container_of(j)['env'].pop(1), 'manager variables with their exact values'),
+            (lambda j: j['spec'].update(parallelism=2), 'spec.parallelism must be 1'),
+            (lambda j: j['spec'].update(completionMode='NonIndexed'), 'completionMode must be Indexed'),
+            (lambda j: j['spec'].update(ttlSecondsAfterFinished=60), 'ttlSecondsAfterFinished must be'),
+            (lambda j: j['spec'].update(podFailurePolicy={'rules': []}), 'the manager policy'),
+            (lambda j: j['metadata']['annotations'].update({'job-manager/generation': '2'}), 'run, generation and spec'),
+            (lambda j: j['metadata']['labels'].pop('job-manager/run'), 'manager and run labels'),
+            (lambda j: j['spec']['template']['spec'].update(automountServiceAccountToken=True), 'must not mount'),
+            (lambda j: j['spec']['template']['spec']['affinity']['podAntiAffinity']
+             ['requiredDuringSchedulingIgnoredDuringExecution'].clear(), 'spread and avoid terms'),
+            (lambda j: j['spec']['template']['spec']['affinity']['nodeAffinity']['requiredDuringSchedulingIgnoredDuringExecution']
+             ['nodeSelectorTerms'][0]['matchExpressions'].clear(), 'node rules'),
+        ]
+        for index, (edit, reason) in enumerate(cases):
+            with self.subTest(index), tampered(edit), self.assertRaises(Refused) as caught:
+                prepare_job(spec, self.policy, generation=1, name=f'{NAME}-w00')
+            self.assertTrue(any(reason in r for r in caught.exception.reasons), (reason, caught.exception.reasons))
 
-    def test_ephemeral_storage_is_bounded_per_pod(self):
-        ok = mutate(c__resources={'requests': {**RES, 'ephemeral-storage': '40Gi'}, 'limits': {**RES, 'ephemeral-storage': '40Gi'}})
-        self.assertEqual(parse_spec(ok, self.policy)[1], [])
+    def test_the_generation_must_be_within_the_runs_own_range(self):
+        spec, _ = parse_spec(run_spec(max_generations=3), self.policy)
+        for generation in (0, 4, True, '1'):
+            with self.subTest(generation), self.assertRaises(Refused):
+                prepare_job(spec, self.policy, generation=generation, name=f'{NAME}-w00')
+        prepare_job(spec, self.policy, generation=3, name=f'{NAME}-w00')
+
+    def test_host_path_type_directory_is_rendered_and_only_the_root_is_accepted(self):
+        hostpath = make_policy(data_claim=None, data_hostpath='/mnt/shared/root')
+        for given in (None, 'Directory', 'DirectoryOrCreate'):
+            good = run_spec()
+            source = {'path': '/mnt/shared/root'}
+            if given:
+                source['type'] = given
+            good['template']['spec']['template']['spec']['volumes'][0] = {'name': 'shared', 'hostPath': source}
+            spec, reasons = parse_spec(good, hostpath)
+            self.assertEqual(reasons, [])
+            sent = json.loads(prepare_job(spec, hostpath, generation=1, name=f'{NAME}-w00'))
+            self.assertEqual(sent['spec']['template']['spec']['volumes'][0]['hostPath'],
+                             {'path': '/mnt/shared/root', 'type': 'Directory'})
+        bad = run_spec()
+        bad['template']['spec']['template']['spec']['volumes'][0] = {'name': 'shared', 'hostPath': {'path': '/mnt/shared/root/x'}}
+        self.assertTrue(any('exactly the shared volume root' in r for r in parse_spec(bad, hostpath)[1]))
+        spec, _ = parse_spec(good, hostpath)
+        with tampered(lambda j: j['spec']['template']['spec']['volumes'][0]['hostPath'].pop('type')), \
+                self.assertRaises(Refused) as caught:
+            prepare_job(spec, hostpath, generation=1, name=f'{NAME}-w00')
+        self.assertTrue(any("missing ['type']" in r for r in caught.exception.reasons))
 
     def test_quantities_exactly(self):
-        cases = {'0': Decimal(0), '1': Decimal(1), '9999999999999999': Decimal(9999999999999999),
-                 '0.000000001': Decimal('0.000000001'), '1.5': Decimal('1.5'), '500m': Decimal('0.5'),
-                 '1m': Decimal('0.001'), '1k': Decimal(1000), '1M': Decimal(10 ** 6), '1G': Decimal(10 ** 9),
-                 '1T': Decimal(10 ** 12), '1Ki': Decimal(1024), '1Mi': Decimal(1024 ** 2), '1Gi': Decimal(1024 ** 3),
-                 '1Ti': Decimal(1024 ** 4), '0.5Gi': Decimal(512 * 1024 ** 2), '128Gi': Decimal(128 * 1024 ** 3)}
+        cases = {'0': 0, '1': 1, '9999999999999999': 9999999999999999, '0.000000001': Fraction(1, 10 ** 9),
+                 '1.5': Fraction(3, 2), '500m': Fraction(1, 2), '1m': Fraction(1, 1000), '1k': 10 ** 3, '1M': 10 ** 6,
+                 '1G': 10 ** 9, '1T': 10 ** 12, '1Ki': 2 ** 10, '1Mi': 2 ** 20, '1Gi': 2 ** 30, '1Ti': 2 ** 40,
+                 '0.5Gi': 2 ** 29, '128Gi': 128 * 2 ** 30, '9999999999999999Ti': 9999999999999999 * 2 ** 40,
+                 '9999999999999999.999999999Ti': Fraction(9999999999999999999999999, 10 ** 9) * 2 ** 40,
+                 '0.000000001m': Fraction(1, 10 ** 12)}
         for text, value in cases.items():
             with self.subTest(text):
                 self.assertEqual(quantity(text), value)
@@ -1072,6 +1358,16 @@ class ConformanceTest(unittest.TestCase):
                     1, None, '12345678901234567', '1.0000000001', '1Gi ', '1_000'):
             with self.subTest(bad), self.assertRaises(ValueError):
                 quantity(bad)
+        self.assertEqual([milli_cpu(v) for v in ('1', '0.5', '1m', '2.5', '64', '9999999999999999')],
+                         [1000, 500, 1, 2500, 64000, 9999999999999999000])
+        self.assertEqual([byte_count(v) for v in ('1Gi', '1000m', '1k', '0.5Ki', '9999999999999999Ti')],
+                         [2 ** 30, 1, 1000, 512, 9999999999999999 * 2 ** 40])
+        for bad in ('0.0001', '1.5m', '0.000000001', '9999999999999999.999999999m'):
+            with self.subTest(cpu=bad), self.assertRaises(ValueError):
+                milli_cpu(bad)
+        for bad in ('0.5', '1m', '0.000000001k', '9999999999999999.999999999Gi'):
+            with self.subTest(memory=bad), self.assertRaises(ValueError):
+                byte_count(bad)
 
     def test_strict_json(self):
         for data in (b'{"a": NaN}', b'{"a": Infinity}', b'{"a": -Infinity}', b'{"a": 1, "a": 2}', b'[' * 100000,
@@ -1088,27 +1384,27 @@ class StartupTest(unittest.TestCase):
     def args(self, tmp, **overrides):
         words = f'{WORD}\n'.encode()
         Path(tmp, 'deny-words.txt').write_bytes(words)
-        argv = ['run', '--name=scott-job-manager', '--max-pods=8', '--max-cpu=64', '--max-memory=256Gi', '--max-gpus=0',
-                f'--state={tmp}', '--data=/data', '--data-claim=shared-nfs', '--state-subpath=jm/state',
+        argv = ['run', '--name=mgr-x', '--max-pods=8', '--max-cpu=64', '--max-memory=256Gi', '--max-gpus=0',
+                f'--state={tmp}', '--data=/data', '--data-claim=data-x', '--state-subpath=st/x',
                 f'--deny-list-sha256={hashlib.sha256(words).hexdigest()}']
         for key, value in overrides.items():
             flag = '--' + key.replace('_', '-')
             argv = [a for a in argv if not a.startswith(flag + '=')] + ([f'{flag}={value}'] if value is not None else [])
         return build_parser().parse_args(argv)
 
-    def test_documented_deployment_arguments_start(self):
+    def test_the_deployment_arguments_start(self):
         with tempfile.TemporaryDirectory() as tmp:
             built = build_policy(self.args(tmp))
-            self.assertEqual((built.name, built.caps.pods, built.data_claim), ('scott-job-manager', 8, 'shared-nfs'))
-            self.assertEqual(built.pool()[31], 'scott-job-manager-w31')
+            self.assertEqual((built.name, built.caps, built.data_claim), ('mgr-x', Caps(8, 64000, 256 * GI), 'data-x'))
+            self.assertEqual(built.pool()[31], 'mgr-x-w31')
             self.assertEqual(build_policy(self.args(tmp, max_pods='12')).caps.pods, 12)
 
     def test_refusals_at_start(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for overrides in ({'max_pods': '13'}, {'max_cpu': '65'}, {'max_memory': '257Gi'}, {'max_gpus': '1'},
-                              {'max_cpu': '1e2'}, {'deny_list_sha256': '0' * 64}, {'data_hostpath': '/'},
-                              {'data_claim': None, 'data_hostpath': '/x/../y'}, {'state_subpath': '../x'},
-                              {'name': 'Bad_Name'}):
+            for overrides in ({'max_pods': '13'}, {'max_cpu': '65'}, {'max_cpu': '0.0001'}, {'max_memory': '257Gi'},
+                              {'max_memory': '0.5'}, {'max_gpus': '1'}, {'max_cpu': '1e2'}, {'deny_list_sha256': '0' * 64},
+                              {'data_hostpath': '/'}, {'data_claim': None, 'data_hostpath': '/x/../y'},
+                              {'state_subpath': '../x'}, {'name': 'Bad_Name'}):
                 with self.subTest(overrides), self.assertRaises(SystemExit):
                     build_policy(self.args(tmp, **overrides))
             args = self.args(tmp)
@@ -1116,50 +1412,11 @@ class StartupTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 build_policy(args)
 
-
-@unittest.skipUnless(os.path.exists('/bin/sh'), 'needs a POSIX shell')
-class WrapperTest(unittest.TestCase):
-    def run_wrapper(self, inner, *, marker_dir=None, terminate_after=None):
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(subprocess.run, ['rm', '-rf', tmp])
-        markers = marker_dir(tmp) if marker_dir else tmp + '/m'
-        env = dict(os.environ, JOB_MARKER_DIR=markers, JOB_GENERATION='2', JOB_COMPLETION_INDEX='3', JOB_NODE='node-z',
-                   JOB_POD='pod-a', JOB_RUN='alpha', PROOF=tmp + '/ran')
-        process = subprocess.Popen(['/bin/sh', '-c', WRAPPER, 'job-wrap', '/bin/sh', '-c', inner], env=env,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        if terminate_after is not None:
-            time.sleep(terminate_after)
-            process.send_signal(signal.SIGTERM)
-        code = process.wait(timeout=120)
-        base = Path(markers, 'g2', 'i3')
-        read = lambda name: json.loads((base / name).read_text()) if (base / name).is_file() else None
-        return code, read('pod-a.start.json'), read('pod-a.exit.json'), Path(tmp, 'ran').exists(), base / 'pod-a.log'
-
-    def test_markers_logs_and_exit_code(self):
-        code, start, finish, ran, logs = self.run_wrapper('echo hello; touch "$PROOF"; exit 3')
-        self.assertEqual((code, ran), (3, True))
-        self.assertEqual((start['node'], start['pod']), ('node-z', 'pod-a'))
-        self.assertEqual((finish['code'], finish['signal']), (3, ''))
-        self.assertEqual(b''.join(p.read_bytes() for p in sorted(logs.iterdir())), b'hello\n')
-
-    def test_unwritable_marker_dir_still_runs_the_workload(self):
-        def blocked(tmp):
-            Path(tmp, 'file').write_text('not a directory')
-            return tmp + '/file/m'
-        code, start, finish, ran, _ = self.run_wrapper('touch "$PROOF"; exit 4', marker_dir=blocked)
-        self.assertEqual((code, start, finish, ran), (4, None, None, True))
-
-    def test_logs_keep_the_first_and_last_parts(self):
-        code, _, _, _, logs = self.run_wrapper("head -c 26214400 /dev/zero | tr '\\000' a")
-        self.assertEqual(code, 0)
-        parts = sorted(logs.iterdir())
-        self.assertEqual([p.name for p in parts], ['part-00000', 'part-00001', 'part-00005', 'part-00006'])
-        self.assertLessEqual(sum(p.stat().st_size for p in parts), 16 * 1024 * 1024)
-
-    def test_termination_is_forwarded_and_recorded(self):
-        code, _, finish, _, _ = self.run_wrapper('trap "exit 143" TERM; sleep 30 & wait', terminate_after=1.0)
-        self.assertEqual(finish['signal'], 'TERM')
-        self.assertNotEqual(code, 0)
+    def test_init_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for _ in range(2):
+                self.assertEqual(cli_main(['init', '--state', tmp]), 0)
+            self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()), ['control', 'inbox', 'refused', 'specs'])
 
 
 if __name__ == '__main__':
