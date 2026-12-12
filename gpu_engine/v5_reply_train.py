@@ -510,6 +510,7 @@ def _fit(guard, source, *, out, resume, receipt, binding, repack, checkpoint, ch
     def publish(complete=False, fitting=None):
         nonlocal previous
         archive.verify_modules()        # modules imported since the start are archive members too
+        require(worker.effective_numerics(device, threads) == numerics, 'effective numerics changed during the fit')
         state = dict(model=model.state_dict(), optimizer=optimizer.state_dict(), torch_rng=torch.get_rng_state(),
                      cuda_rng=torch.cuda.get_rng_state(torch.device(device)) if device.startswith('cuda') else torch.zeros(0, dtype=torch.uint8),
                      step=step, visits=list(visits), type_counts=type_counts.tolist(), trace=trace)
