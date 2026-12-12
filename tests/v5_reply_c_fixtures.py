@@ -52,12 +52,19 @@ def write_checkpoint(directory, seed=19):
     return path, hashlib.sha256(path.read_bytes()).hexdigest(), base, payload
 
 
+# The fixture inventory contains archive games, so its declaration binds a replay environment (B5: a new
+# fit-capable manifest for archive games requires one). Shape-valid placeholder values.
+REPLAY_ENVIRONMENT = dict(bridge={name: '1'*64 for name in c.BRIDGE_MODULES}, showdown_compiled_tree_sha256='2'*64,
+                          showdown_compiled_files=500, dependency_set_sha256='4'*64, dependency_files=12,
+                          node_version='v22.22.2')
+
+
 def binding(checkpoint_sha256):
     from pokezero.posterior_law_flag import run_declaration
     cfg = config()
     return dict(schema=c.VIEW_SCHEMA, view='b', source_archive_sha256='3'*64,
         resources=dict(source_sha256='a'*64, dex_sha256='b'*64, encoder_binding='d'*64, adapter_binding='e'*64,
-                       reconstruction_sha256='c'*64),
+                       reconstruction_sha256='c'*64, replay_environment=REPLAY_ENVIRONMENT),
         checkpoint_sha256=checkpoint_sha256, category_vocabulary_sha256=cfg.category_vocabulary_sha256,
         category_vocab_size=VOCAB, label_vocabulary_sha256=cfg.label_vocabulary.sha256, self_moves=True,
         set_posterior_law=3, law_sha256=run_declaration(3)[1], law_prior_sha256='7'*64,
