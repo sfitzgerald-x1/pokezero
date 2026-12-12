@@ -187,37 +187,37 @@ class PopulationTest(unittest.TestCase):
                      label=0, partial=False, censor=0, replay=int(a['replay']), seat=int(a['seat']), turn=0, kind=0,
                      imputation=0, decision=int(a['decision']), rating=0.) for a in admitted], {}
 
-    def run(self, roster=None, sources=None, snapshot=None):
+    def populate(self, roster=None, sources=None, snapshot=None):
         snapshot = snapshot or FakeSnapshot(self.games, self.store)
         with mock.patch.object(ctl, 'reconstruct', self.fake_reconstruct):
             return ctl.population(snapshot, self.sources if sources is None else sources, tables=None, model=None,
                                   validation_roster=frozenset({'human:h2'}) if roster is None else roster)
 
     def test_human_rows_only_with_their_identities_in_order(self):
-        rows, census = self.run()
+        rows, census = self.populate()
         self.assertEqual([r['role'] for r in rows], [0, 0, 0, 1, 1, 1])
         self.assertEqual(census['archive_rows_not_consumed'], 3)
         self.assertEqual(census['human_games'], dict(train=1, validation=1))
 
     def test_foreign_validation_game_refuses(self):
         with self.assertRaises(ctl.ControlError):
-            self.run(roster=frozenset({'human:other'}))
+            self.populate(roster=frozenset({'human:other'}))
 
     def test_wrong_source_bytes_refuse(self):
         with self.assertRaises(ctl.ControlError):
-            self.run(sources={0: b'{}', 2: self.sources[2]})
+            self.populate(sources={0: b'{}', 2: self.sources[2]})
 
     def test_inspection_snapshot_refuses(self):
         with self.assertRaises(ctl.ControlError):
-            self.run(snapshot=FakeSnapshot(self.games, self.store, purpose='inspect'))
+            self.populate(snapshot=FakeSnapshot(self.games, self.store, purpose='inspect'))
 
     def test_row_identity_and_role_mutations_refuse(self):
         bad = copy.deepcopy(self.store); bad['train']['row_id'][1] = bad['train']['row_id'][0]
         with self.assertRaises(ctl.ControlError):
-            self.run(snapshot=FakeSnapshot(self.games, bad))
+            self.populate(snapshot=FakeSnapshot(self.games, bad))
         games = copy.deepcopy(self.games); games[2]['role'] = 'train'           # a validation row from a train game
         with self.assertRaises(ctl.ControlError):
-            self.run(snapshot=FakeSnapshot(games, self.store))
+            self.populate(snapshot=FakeSnapshot(games, self.store))
 
     def test_real_reconstruct_refuses_a_foreign_or_duplicate_row(self):
         legal = np.zeros(9, bool); legal[0] = True
