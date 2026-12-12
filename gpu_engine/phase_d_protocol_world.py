@@ -802,8 +802,10 @@ def register_world_tables(tables):
 
 def world_tables_for(source):
     """The registered non-default world tables of `source` (a randbat source or a bound device Source), else None."""
+    if not _WORLD_TABLES:return None   # nothing registered: every default path is untouched, whatever the source object is
     original=getattr(source,'original',source)
-    return _WORLD_TABLES.get(original.metadata.source_hash)
+    key=getattr(getattr(original,'metadata',None),'source_hash',None)
+    return None if key is None else _WORLD_TABLES.get(key)
 
 
 def _team_rules(source):

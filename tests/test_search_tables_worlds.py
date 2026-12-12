@@ -82,6 +82,7 @@ class DispatchTests(unittest.TestCase):
         self.assertIs(protocol.world_tables_for(tables.source), tables)
         self.assertIs(protocol.world_tables_for(bound), tables)
         self.assertIsNone(protocol.world_tables_for(raw_source('another-hash')))
+        self.assertIsNone(protocol.world_tables_for(SimpleNamespace(original='authored')))   # test doubles without metadata
         self.assertEqual(protocol._k1_prior(tables.source), tables.k1_prior)
         new_rules, default_rules = protocol._team_rules(bound), protocol._team_rules(bind(raw_source('another-hash')))
         self.assertEqual(new_rules.sha256, ST.PACK[NEW]['team_model'][1])
@@ -102,9 +103,9 @@ class DispatchTests(unittest.TestCase):
 
 class ServerTests(unittest.TestCase):
     def test_header_record_and_arguments(self):
-        args = S.parser().parse_args([])
-        self.assertEqual((args.search_tables, args.search_tables_root), ('pinned', None))
-        self.assertEqual(S.search_tables_record(args), {})
+        parser = S.parser()
+        self.assertEqual((parser.get_default('search_tables'), parser.get_default('search_tables_root')), ('pinned', None))
+        self.assertEqual(S.search_tables_record(SimpleNamespace(search_tables='pinned')), {})
         self.assertEqual(S.search_tables_record(SimpleNamespace()), {})
         pin = ST.search_table_pin(NEW)
         record = S.search_tables_record(SimpleNamespace(search_tables=NEW))
