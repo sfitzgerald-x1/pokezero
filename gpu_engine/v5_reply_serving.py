@@ -149,7 +149,8 @@ def load_served(directory, *, export_sha256, purpose, opponent_type, base_checkp
     require(installed == serving, 'installed serving implementation differs from the selected one')
     program = None
     if calculator['declaration'] is not None:
-        program = _qualified_program(serving_program, calculator=calculator)    # refuses before any weights load
+        document = _route_document(route_qualification, route_qualification_sha256)    # before any program or weights
+        program = _qualified_program(serving_program, calculator=calculator)
     evaluator = ev.load_v2(directory/'reply.npz', expected_archive_sha256=receipt['archive_sha256'],
         expected_checkpoint_sha256=receipt['checkpoint_sha256'],
         expected_category_vocabulary_sha256=receipt['category_vocabulary_sha256'],
@@ -164,7 +165,7 @@ def load_served(directory, *, export_sha256, purpose, opponent_type, base_checkp
     if program is not None:
         program = _bind_program(program, evaluator.params)
         route = route_identity(program, calculator=calculator, serving=serving)
-        _require_route(route, route_qualification, route_qualification_sha256)
+        require(document['route'] == route, 'installed serving route differs from its qualification')
         program = dict(program, route_sha256=c.sha(route))
     return _qualified_reply(evaluator, receipt, program) if program is not None else ServedReply(evaluator, receipt)
 
@@ -266,6 +267,13 @@ def route_identity(program, *, calculator, serving):
 
 def _require_route(route, raw, pin):
     """An externally pinned, reviewed route qualification must name exactly this route."""
+    document = _route_document(raw, pin)
+    require(document['route'] == route, 'installed serving route differs from its qualification')
+    return document
+
+
+def _route_document(raw, pin):
+    """The externally pinned, reviewed route qualification document."""
     c.digest(pin)
     require(type(raw) is bytes and len(raw) <= 1024 * 1024 and model_io.sha_bytes(raw) == pin,
             'pinned serving-route qualification required')
@@ -273,7 +281,6 @@ def _require_route(route, raw, pin):
     c.keys(document, ROUTE_QUALIFICATION_KEYS)
     require(document['schema'] == ROUTE_QUALIFICATION_SCHEMA and document['passed'] is True
             and document['route_sha256'] == c.sha(document['route']), 'serving-route qualification malformed')
-    require(document['route'] == route, 'installed serving route differs from its qualification')
     return document
 
 
