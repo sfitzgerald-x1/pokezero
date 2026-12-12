@@ -250,7 +250,9 @@ class IdentityMutationTests(unittest.TestCase):
                     canonical_sha256=None, trajectory_sha256=c.trajectory(first), source_sha256=row['journal_file_sha256'])
             doc['clusters'] = [dict(id=group, seeds=seeds, members=sorted(g['game_id'] for g in doc['games']))]
             with self.assertRaisesRegex(c.DatasetError, 'trajectory'): self.declare(doc)
-            doc['games'][1]['trajectory_sha256'] = 'd'*64
+            doc['games'][1]['role'] = 'excluded'
+            self.declare(doc)  # already-excluded wrapped copy cannot become eligible
+            doc['games'][1].update(role='train', trajectory_sha256='d'*64)
             self.declare(doc)  # distinct trajectories, explicitly frozen same-seed membership
             doc['clusters'][0]['members'].pop()
             with self.assertRaisesRegex(c.DatasetError, 'membership'): self.declare(doc)

@@ -258,7 +258,10 @@ def declaration(raw, *, expected_sha256, expected_binding):
                 require(trace not in trajectories, 'duplicate eligible archive trajectory')
                 trajectories.add(trace)
             elif trace is not None: digest(trace)
-        require(group_roles.setdefault(group, role) == role, 'replay or seed cluster crosses dataset roles')
+        # Explicitly excluded copies may share an eligible cluster, but can never
+        # produce rows. Every consumable member of a cluster has one role.
+        if role not in ('excluded', 'retired', 'unused'):
+            require(group_roles.setdefault(group, role) == role, 'replay or seed cluster crosses dataset roles')
         games.add(name)
     for cluster in obj['clusters']:
         require(sorted(cluster_members[cluster['id']]) == cluster['members'], 'frozen cluster membership differs')

@@ -42,9 +42,11 @@ class SourceSession:
 def resource_identity(tables, factory):
     """Hash the actual reconstruction objects, including dex trapping callbacks."""
     source = tables.source.metadata.source_hash
-    c.digest(source)
+    import re
+    c.require(type(source) is str and re.fullmatch('[0-9a-f]{16}', source) is not None,
+              'native pinned reconstruction source hash required')
     c.require(factory.catalog.source.source_hash == source, 'encoder and reconstruction source differ')
-    return dict(source_sha256=source, dex_sha256=c.sha(asdict(tables.dex)),
+    return dict(source_sha256=c.sha({'pinned_source_hash': source}), dex_sha256=c.sha(asdict(tables.dex)),
         reconstruction_sha256=c.sha(dict(gen=tables.gen, gender=tables.gender,
             universes={k: asdict(v) for k, v in tables.universes.items()},
             move_metadata=tables.source.move_metadata, species_metadata=tables.source.species_metadata)))

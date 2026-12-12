@@ -94,11 +94,11 @@ class PreparationTests(unittest.TestCase):
         from pokezero.dex import ShowdownDex, SpeciesInfo
         from pokezero.randbat import Gen3RandbatSpeciesUniverse
         import copy
-        tables = NS(source=NS(metadata=NS(source_hash='a'*64), move_metadata={}, species_metadata={}),
+        tables = NS(source=NS(metadata=NS(source_hash='a'*16), move_metadata={}, species_metadata={}),
             dex=ShowdownDex({}, {'fixture': SpeciesInfo('fixture', 'Fixture', ('Normal',), {'hp': 10},
                 maybe_trap_abilities=('arenatrap',))}, {}), gen={'hp_ivs': {}}, gender={'fixture': {'base': 'fixture'}},
             universes={'fixture': Gen3RandbatSpeciesUniverse('fixture', 80, ())})
-        factory = NS(catalog=NS(source=NS(source_hash='a'*64)))
+        factory = NS(catalog=NS(source=NS(source_hash='a'*16)))
         identity = prep.resource_identity(tables, factory)
         mutations = [lambda t: t.gender['fixture'].update(base='changed'),
             lambda t: t.gen['hp_ivs'].update(ice={'hp': 30}),
@@ -123,7 +123,7 @@ class PreparationTests(unittest.TestCase):
                 prep.prepare_source(self.root/'changed-during', dataset=self.ds, ordinal=0, source_raw=self.raw,
                     factory=factory, tables=tables, session=object())
         self.assertFalse((self.root/'changed-during').exists())
-        tables.source.metadata.source_hash = 'b'*64
+        tables.source.metadata.source_hash = 'b'*16
         with self.assertRaisesRegex(c.DatasetError, 'source differ'): prep.resource_identity(tables, factory)
 
     def test_entire_source_archive_pin_not_a_selected_module_list(self):
