@@ -357,6 +357,10 @@ class TrainerTests(unittest.TestCase):
                           numerics['cudnn_deterministic']), (False, False, False, True))
         self.assertEqual(numerics['autocast'], dict(cpu=False, cuda=False))
         self.assertIsNone(numerics['cublas_workspace_config'])        # recorded for accelerator fits only
+        import torch
+        self.assertEqual(numerics['blas'], dict(preferred_blas=str(torch._C._BlasBackend.Default), mha_fastpath=True,
+                         blas_environment=dict(TORCH_BLAS_PREFER_CUBLASLT=None, CUBLASLT_WORKSPACE_SIZE=None),
+                         cublas_workspace_bytes=None, cublaslt_workspace_bytes=None))
         self.assertEqual(numerics['threads'], 1)
 
     def archive(self, name, members):
@@ -465,6 +469,64 @@ class TrainerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'autocast'):
                 w.configure('cpu', 1, 0)
         w.configure('cpu', 1, 0)
+
+    def test_blas_workspace_and_attention_dispatch_are_bound_and_refused_when_changed(self):
+        import os
+        import torch
+        from gpu_engine import v5_reply_worker as w
+        cuda_api = torch.backends.cuda
+        with patch.dict(os.environ, {'CUBLAS_WORKSPACE_CONFIG': ':4096:8'}), \
+                patch.object(torch.cuda, 'is_initialized', return_value=True):
+            with self.assertRaisesRegex(ValueError, 'before CUDA initializes'):
+                w.configure('cuda:0', 1, 0)                 # an already-initialized CUDA never enters
+        with patch.dict(os.environ, {'CUBLAS_WORKSPACE_CONFIG': ':4096:8'}), \
+                patch.object(cuda_api, 'cublaslt_workspace_size', return_value=1 << 20):
+            with patch.object(cuda_api, 'cublas_workspace_size', return_value=4096 * 1024 * 8):
+                state = w.blas_state(True)
+                self.assertEqual((state['cublas_workspace_bytes'], state['cublaslt_workspace_bytes']), (4096 * 1024 * 8, 1 << 20))
+            with patch.object(cuda_api, 'cublas_workspace_size', return_value=1 << 20):      # a setter overrode the env
+                with self.assertRaisesRegex(ValueError, 'effective cuBLAS workspace differs'):
+                    w.blas_state(True)
+        with patch.dict(os.environ, {'CUBLAS_WORKSPACE_CONFIG': ':4096:8'}), \
+                patch.object(cuda_api, 'cublas_workspace_size', return_value=4096 * 1024 * 8), \
+                patch.object(cuda_api, 'cublaslt_workspace_size', None):
+            with self.assertRaisesRegex(ValueError, 'unsupported runtime: required read-back cublaslt_workspace_size'):
+                w.blas_state(True)
+        with patch.object(cuda_api, 'preferred_blas_library', return_value=torch._C._BlasBackend.Cublaslt):
+            with self.assertRaisesRegex(ValueError, 'default BLAS library'):
+                self.run_fit('blas')
+        with patch.object(cuda_api, 'preferred_blas_library', None):
+            with self.assertRaisesRegex(ValueError, 'unsupported runtime: required read-back preferred_blas_library'):
+                self.run_fit('blas-unsupported')
+        with patch.object(torch.backends.mha, 'get_fastpath_enabled', None):
+            with self.assertRaisesRegex(ValueError, 'unsupported runtime: required read-back get_fastpath_enabled'):
+                self.run_fit('mha-unsupported')
+        with patch.dict(os.environ, {'TORCH_BLAS_PREFER_CUBLASLT': '1'}):
+            with self.assertRaisesRegex(ValueError, 'environment overrides'):
+                self.run_fit('blas-env')
+        torch.backends.mha.set_fastpath_enabled(False)
+        try:
+            with self.assertRaisesRegex(ValueError, 'attention fast path'):
+                self.run_fit('mha')
+        finally:
+            torch.backends.mha.set_fastpath_enabled(True)
+        for name in ('blas', 'blas-unsupported', 'mha-unsupported', 'blas-env', 'mha'):
+            self.assertFalse((self.root/name).exists())
+        # A setting changed during the fit refuses at the next publication.
+        from gpu_engine import v5_reply_train as t
+        original = t.publish_generation
+        calls = []
+        def flip(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                torch.backends.mha.set_fastpath_enabled(False)
+            return original(*args, **kwargs)
+        try:
+            with patch.object(t, 'publish_generation', flip):
+                with self.assertRaisesRegex(ValueError, 'attention fast path'):
+                    self.run_fit('flip')
+        finally:
+            torch.backends.mha.set_fastpath_enabled(True)
 
     def test_domain_membership_and_arm_typing(self):
         result = self.run_fit('human', arm_name='H-v5')
