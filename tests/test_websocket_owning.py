@@ -2260,5 +2260,33 @@ class PublishedCountersTests(unittest.TestCase):
         self.check(snaps[0], 1, 0)
 
 
+class CapturedTrappedFramesTests(unittest.TestCase):
+    """The exact frames a local server (April pinned checkout) sent when a maybe-trapped switch was refused (an Arena
+    Trap Dugtrio): the request, the refusal, the re-sent request. The same was observed on the December checkout."""
+
+    @classmethod
+    def setUpClass(cls):
+        path = Path(__file__).resolve().parent / 'data' / 'websocket_owning_trapped_frames.json'
+        cls.data = json.loads(path.read_text())
+
+    def test_the_captured_refusal_is_the_literal_the_client_expects(self):
+        self.assertEqual(self.data['error'], ws.TRAPPED_SWITCH_ERROR)
+        first, resent = json.loads(self.data['request'][9:]), json.loads(self.data['resent'][9:])
+        self.assertIs(first['active'][0].get('maybeTrapped'), True)
+        self.assertGreater(resent['rqid'], first['rqid'])
+        self.assertIs(resent['update'], True)
+        self.assertIs(resent['active'][0].get('trapped'), True)
+        self.assertNotIn('maybeTrapped', resent['active'][0])
+
+    def test_the_client_answers_the_captured_refusal_with_a_move_for_the_re_sent_rqid(self):
+        first, resent = json.loads(self.data['request'][9:])['rqid'], json.loads(self.data['resent'][9:])['rqid']
+        d = Driver(a=actor(action=4, trapped=True))
+        d.run(*opened(d, frame(self.data['request']), d.after(1, frame(self.data['error']), frame(self.data['resent'])),
+                      d.after(2, frame(*WIN))))
+        r = d.record()
+        self.assertEqual(d.socket.chooses(), [choose('switch 2', first), choose('move 1', resent)])
+        self.assertEqual((r.status, r.counts['trapped_rejections'], r.counts['trapped_retries']), ('COMPLETE', 1, 1))
+
+
 if __name__ == '__main__':
     unittest.main()
