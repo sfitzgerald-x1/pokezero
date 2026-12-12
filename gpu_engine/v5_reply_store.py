@@ -90,6 +90,7 @@ class Snapshot:
 
     def fitting_receipt(self):
         """Only fit identities; audit/reconciliation ledgers stay in the store."""
+        c.require(getattr(self, 'purpose', None) == 'fit', 'inspection is not a fitting receipt')
         return dict(dataset_sha256=self.dataset.sha256, manifest_sha256=self.manifest_sha256,
                     row_counts={r: self.count(r) for r in ('train', 'validation')})
 
@@ -190,9 +191,13 @@ def load_store(directory, *, store_sha256, dataset_sha256, expected_binding,
               'store dataset binding differs')
     dataset = data.load_dataset(directory/'dataset.json', expected_sha256=dataset_sha256,
                                 expected_binding=expected_binding)
-    if purpose == 'fit' and expected_binding['preparation'] is not None:
-        from .v5_reply_calculator import require_fit_target
-        require_fit_target(expected_binding['preparation'], expected_target=expected_target, qualification=qualification)
+    if purpose == 'fit':
+        c.require(all(game['imputations'] == 1 for game in dataset._declared['games']
+                      if game['role'] in ('train', 'validation')),
+                  'replicated audit imputations cannot be fitted')
+        if expected_binding['preparation'] is not None:
+            from .v5_reply_calculator import require_fit_target
+            require_fit_target(expected_binding['preparation'], expected_target=expected_target, qualification=qualification)
     source = snapshot(directory/'manifest.json', dataset=dataset, expected_sha256=record['manifest_sha256'])
     try:
         identity = c.read_bytes(directory/'row-identity.npy', limit=c.MAX_ARRAY_BYTES,

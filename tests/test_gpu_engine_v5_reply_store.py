@@ -128,6 +128,7 @@ class StoreTests(unittest.TestCase):
         self.populate(calculator=True); self.materialize()
         with self.load(purpose='inspect') as inspected:
             self.assertEqual(inspected.batch('train', np.array([0]))['v5_calc.mine'].shape, (1, 6, 4, 6, 44))
+            with self.assertRaises(c.DatasetError): inspected.fitting_receipt()
         with self.assertRaises(c.DatasetError):
             self.load(expected_target=self.dataset.expected_binding['preparation'], qualification=b'{}')
 
@@ -145,6 +146,16 @@ class StoreTests(unittest.TestCase):
         self.manifest_sha = data.publish_manifest(self.build, dataset=self.dataset)
         self.materialize()
         with self.load() as result: self.assertEqual(result.count('holdout'), 0)
+
+    def test_replicated_audit_population_cannot_be_loaded_for_fitting(self):
+        doc = self.dataset.read(); doc['games'][0]['imputations'] = 4
+        raw = c.canonical(doc)
+        self.dataset = data.Dataset(raw, hashlib.sha256(raw).hexdigest(), doc['binding'])
+        self.populate(); self.materialize()
+        with self.load(purpose='inspect') as inspected:
+            self.assertEqual(inspected.count('train'), 4)
+            with self.assertRaises(c.DatasetError): inspected.fitting_receipt()
+        with self.assertRaisesRegex(c.DatasetError, 'audit imputations'): self.load()
 
     def test_inventory_limits_are_independent_of_bounded_record_limits(self):
         for i in range(3):
