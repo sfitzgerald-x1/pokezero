@@ -691,7 +691,7 @@ class DecemberPortOracleTests(unittest.TestCase):
     def test_weights_and_prior_match_the_december_pin_by_set_identity(self):
         table = ST.pack_payload('sets-24c80eef', 'generator_weights')['species']
         source, port_prior = self.tables.source, self.tables.k1_prior
-        self.assertEqual(list(source.universes), list(table))
+        self.assertEqual(set(source.universes), set(table))   # the pin's table is keyed alphabetically, the source in dex order
         self.assertEqual(set(source.universes), set(self.built.sets))
         cases = sets = 0
         for key, universe in source.universes.items():
