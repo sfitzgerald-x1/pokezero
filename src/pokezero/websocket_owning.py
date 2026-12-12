@@ -5,7 +5,8 @@ foulplay_bridge's decision loop). The actor and its decisions are unchanged; onl
 
 - **Lines.** Each websocket frame of a battle room is split into lines. Room-only messages, which the simulator's own
   player stream never carries (ROOM_ONLY: room init and title, joins and leaves, chat, raw and html), are dropped
-  before the actor and counted per kind in the game record. Every other line reaches the actor in order, as one chunk
+  before the actor and counted per kind in the game record, as is any `|player|` line after `|start|` (the server's
+  bookkeeping when a player leaves, rejoins or renames; the simulator names each seat once, before the start). Every other line reaches the actor in order, as one chunk
   per frame, stamped with its receipt time. Timer notices (`|inactive|`, `|inactiveoff|`) are kept: they anchor the
   deadline fallback's timer bank (depthn_deadline.TimerState through the backend's observe_timer_receipt).
 - **Decision boundary.** The simulator sends a turn's battle update first and the players' requests after it, and
@@ -126,6 +127,7 @@ class OwningRoom:
         self.decide = decide if decide is not None else self._decide
         self.allow_trapped = bool(getattr(actor, 'allow_maybe_trapped_switches', False))
         self.began = False
+        self.battle_started = False
         self.held: list[tuple[tuple[str, ...], float]] = []   # frames before the owner is known
         self.pending = None          # (packet, received_at) of the latest actionable request not yet decided
         self.pending_line = None
@@ -154,6 +156,13 @@ class OwningRoom:
             if not line.startswith('|') or k in ROOM_ONLY:
                 self.record.dropped[k or '(text)'] += 1
                 continue
+            if k == 'player' and self.battle_started:
+                # The simulator names each seat once, before |start|. A later |player| line is the server's room bookkeeping
+                # (a player leaving, rejoining or renaming), never a battle event.
+                self.record.dropped['player(after start)'] += 1
+                continue
+            if line == '|start':
+                self.battle_started = True
             if k in TIMER or (k == '-message' and 'inactiv' in line):
                 self.record.timer_lines.append(line)
             kept.append(line)
