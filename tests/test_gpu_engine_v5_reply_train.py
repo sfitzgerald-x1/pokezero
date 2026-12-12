@@ -49,6 +49,23 @@ class ScheduleTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             m.ARMS['X'] = fp
 
+    def test_calculator_identity_carries_qualified_executable_and_repack(self):
+        import json
+        from gpu_engine.v5_reply_train import calculator_identity
+        off = dict(calculator=None, preparation=None)
+        self.assertTrue(all(v is None for v in calculator_identity(off, None, None).values()))
+        with self.assertRaises(ValueError):
+            calculator_identity(off, None, b'{}')
+        proof = json.dumps(dict(executable_sha256='b' * 64, executable_identity_sha256='c' * 64,
+                                serving_sha256='d' * 64)).encode()
+        on = dict(calculator={'version': 'x'}, preparation={'mode': 'production'})
+        with self.assertRaises(ValueError):
+            calculator_identity(on, None, proof)
+        got = calculator_identity(on, {'schema': 'repack'}, proof)
+        self.assertEqual((got['executable_sha256'], got['executable_identity_sha256'], got['qualified_serving_sha256']),
+                         ('b' * 64, 'c' * 64, 'd' * 64))
+        self.assertEqual(got['repack'], {'schema': 'repack'})
+
     def test_epoch_order_visits_once_and_is_seeded(self):
         from gpu_engine.v5_reply_train import epoch_order
         eligible = np.array([3, 5, 7, 11, 13])
@@ -148,7 +165,8 @@ class TrainerTests(unittest.TestCase):
         signature = document['signature']
         self.assertEqual(set(signature['fit']), {'dataset_sha256', 'manifest_sha256', 'row_counts', 'store_sha256'})
         self.assertEqual(signature['fit']['store_sha256'], self.env['store_sha256'])
-        self.assertEqual(signature['calculator'], dict(declaration=None, preparation=None, qualification_sha256=None))
+        from gpu_engine.v5_reply_serving import CALCULATOR_KEYS
+        self.assertEqual(signature['calculator'], {key: None for key in CALCULATOR_KEYS})
         self.assertFalse(signature['base']['calculator_attached'])
         # applied optimizer rates are exactly the registered schedule at each update index
         from gpu_engine.v5_reply_train import learning_rate_scale
