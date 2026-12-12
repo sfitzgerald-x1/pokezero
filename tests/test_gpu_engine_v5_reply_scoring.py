@@ -185,17 +185,23 @@ def oracle(batch):
 FIT_RUNS = {}
 
 
-def fit_run(mode='registered', arm='H-v5'):
-    """A completed fit run directory (trainer's own generation publisher) whose signature has ``mode`` and ``arm``:
-    what ``v5_reply_train.selected_state`` verifies. Returns (directory, generation digest)."""
-    key = (mode, arm)
+FIT_IDENTITY = {}      # the session heads a genuine fit carries: its BUILD record and FIT source archive digest
+
+
+def fit_run(mode='registered', arm='H-v5', build=None, archive=None):
+    """A completed fit run directory (trainer's own generation publisher) whose signature has ``mode``, ``arm``,
+    its BUILD record and its worker's FIT source archive: what the producer verifies. Returns (directory, digest)."""
+    build = FIT_IDENTITY.get('build') if build is None else build
+    archive = FIT_IDENTITY.get('archive') if archive is None else archive
+    key = (mode, arm, c.sha(build), archive)
     if key not in FIT_RUNS:
         import io as _io
         from gpu_engine import v5_reply_train as fit
         directory = tempfile.mkdtemp(prefix='fit-run-')
         buffer = _io.BytesIO(); np.save(buffer, np.zeros((2, 9), np.float32), allow_pickle=False)
-        document = dict(schema=fit.GENERATION_SCHEMA, signature=dict(mode=mode, arm=dict(name=arm)), step=4, complete=True,
-                        best=dict(step=2, score=1.5))
+        document = dict(schema=fit.GENERATION_SCHEMA, signature=dict(mode=mode, arm=dict(name=arm), build=build,
+                                                                     worker=dict(source_archive_sha256=archive)),
+                        step=4, complete=True, best=dict(step=2, score=1.5))
         digest = fit.publish_generation(directory, document, {
             'state.pt': fit._torch_bytes(dict()), 'selected.pt': fit._torch_bytes(dict(model={}, step=2, score=1.5)),
             'predictions.npy': buffer.getvalue()})
@@ -232,6 +238,12 @@ class Base(unittest.TestCase):
         raw = struggle.diagnostic_build(cls.dataset, {o: [e + () for e in prepared(cls.fx, cls.dataset, o).entries]
                                                       for o in validation_ordinals(cls.dataset)}, origin='human')
         cls.diagnostic_annotation = (raw, hashlib.sha256(raw).hexdigest())
+        from gpu_engine import v5_reply_train as fit
+        cls.FIT_ARCHIVE = cls.fx.source_archive()
+        cls.FIT_HEAD = dict(commit='b' * 40, source_archive_sha256=cls.FIT_ARCHIVE[1])
+        pin = cls.build_pin(cls.env)
+        FIT_IDENTITY.update(build=fit.require_build_head(cls.env['expected_binding'], build_pin=pin[0], build_pin_sha256=pin[1]),
+                            archive=cls.FIT_ARCHIVE[1])
 
     @classmethod
     def tearDownClass(cls):
@@ -245,7 +257,6 @@ class Base(unittest.TestCase):
                                closure_table_sha256='e' * 64))
         return raw, hashlib.sha256(raw).hexdigest()
 
-    FIT_HEAD = dict(commit='b' * 40, source_archive_sha256='f' * 64)
 
     @classmethod
     def pins_file(cls, pin_sha256):
@@ -262,7 +273,8 @@ class Base(unittest.TestCase):
         kw = dict(build_pin=pin[0], build_pin_sha256=pin[1])
         if heads and purpose == 'registered':
             pins = self.pins_file(pin[1])
-            kw = dict(build_pin=pin[0], registered_pins=pins[0], registered_pins_sha256=pins[1])
+            kw = dict(build_pin=pin[0], registered_pins=pins[0], registered_pins_sha256=pins[1],
+                      fit_source_archive=self.FIT_ARCHIVE)
         return scoring.open_session(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
                                     expected_binding=env['expected_binding'], annotation=annotation or self.annotation,
                                     participants=participants, purpose=purpose, origin=origin, legacy=legacy,
@@ -345,11 +357,12 @@ class BoundaryTests(Base):
 
         def registered(pin, pins=None, **kw):
             pins = pins or self.pins_file(pin[1])
-            args = dict(build_pin=pin[0], registered_pins=pins[0], registered_pins_sha256=pins[1])
+            args = dict(build_pin=pin[0], registered_pins=pins[0], registered_pins_sha256=pins[1],
+                        fit_source_archive=self.FIT_ARCHIVE, fit_head=self.FIT_HEAD)
             args.update(kw)
             return scoring.open_session(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
                                         expected_binding=env['expected_binding'], annotation=self.annotation, participants=part,
-                                        purpose='registered', fit_head=self.FIT_HEAD, **args)
+                                        purpose='registered', **args)
         import os
         before = sorted(os.walk(env['store']))
         with mock.patch('gpu_engine.v5_reply_store.snapshot', side_effect=AssertionError('snapshot acquired')):
@@ -395,7 +408,13 @@ class BoundaryTests(Base):
         self.assertEqual(heads['build']['purpose'], 'registered')
         self.assertEqual(heads['build']['build_commit'], 'a' * 40)
         self.assertEqual(heads['build']['closure_table_sha256'], 'e' * 64)
-        self.assertEqual(heads['fit'], self.FIT_HEAD)
+        self.assertEqual(heads['fit'], dict(self.FIT_HEAD, verified=True))
+        with self.assertRaises(ValueError) as caught:          # FIT is a checked value: no verified archive
+            registered(pin, fit_source_archive=None)
+        self.assertIn('verifies its FIT source archive', str(caught.exception))
+        with self.assertRaises(ValueError) as caught:          # the FIT head names another archive than the verified one
+            registered(pin, fit_head=dict(self.FIT_HEAD, source_archive_sha256='f' * 64))
+        self.assertIn('another source archive', str(caught.exception))
         from gpu_engine import v5_reply_train as fit             # the record is track 1's require_build_head's own
         raw, sha = self.build_pin(env)
         self.assertEqual(heads['build'], fit.require_build_head(env['expected_binding'], build_pin=raw, build_pin_sha256=sha))
@@ -715,19 +734,23 @@ class ScoreTests(Base):
         self.assertEqual(census['established_struggle_only_switch'], int((r['label'][union_rows] >= 4).sum()))
         self.assertEqual(census['legacy_cache']['union_never_held'], 81)   # 80 refused + the one skipped row
         pair = scoring.paired_diagnostic(session, dict(arm=arm, ctl=ctl), 'arm', 'ctl', replicates=50)
-        self.assertEqual(pair['declared_skips']['ctl'], want)
-        self.assertEqual(result['census']['rows']['primary'], session.census()['rows']['primary'])
+        self.assertEqual(pair['declared_skips']['ctl'], dict(rows=1, causes={'not_reconstructed': 1}))   # eligible rows
+        self.assertEqual(result['participants']['ctl']['eligible_skips'], dict(rows=1, causes={'not_reconstructed': 1}))
+        self.assertEqual(result['census']['rows']['eligible'], session.census()['rows']['eligible'])
 
     def test_empty_primary_intersection_is_explicit(self):
         r = self.open([coverage('a')]).rows()
         human = np.flatnonzero(r['origin'] == 'human')
         skips = [(r['row_id'][i].tobytes().hex(), 'not_reconstructed') for i in human]
         session = self.open([coverage('a'), coverage('b', skips=skips)])
-        self.assertTrue(session.empty)
-        result = scoring.score(session, dict(a=self.produce(session, 'a'), b=self.produce(session, 'b')))
-        self.assertTrue(result['empty_primary']); self.assertIsNone(result['models'])
-        with self.assertRaises(ValueError):
-            scoring.paired_diagnostic(session, dict(a=self.produce(session, 'a'), b=self.produce(session, 'b')), 'a', 'b')
+        self.assertFalse(session.empty)                 # the eligible base never depends on any participant's skips
+        bounds = dict(a=self.produce(session, 'a'), b=self.produce(session, 'b'))
+        result = scoring.score(session, bounds)
+        self.assertEqual(result['models']['b']['rows'], 0)
+        self.assertEqual(result['models']['a']['rows'], session.census()['rows']['eligible'])
+        with self.assertRaises(ValueError) as caught:  # the a - b contrast is empty: explicit refusal
+            scoring.paired_diagnostic(session, bounds, 'a', 'b')
+        self.assertIn('empty contrast rows', str(caught.exception))
 
     def test_foul_play_session_with_its_own_annotation(self):
         with self.assertRaises(ValueError):          # a human annotation cannot score archive rows
@@ -747,13 +770,20 @@ class TemperatureTests(Base):
         probe = self.open([coverage('a')])
         r, rows0 = self.rows(probe, decision=0)
         skip = [(r['row_id'][rows0[0]].tobytes().hex(), 'absent_from_legacy_cache')]
-        session = self.open([coverage('a'), coverage('ctl', skips=skip)])
+        partial = self.open([coverage('a'), coverage('ctl', skips=skip)])
+        with self.assertRaises(ValueError) as caught:        # calibration requires complete coverage of its rows
+            scoring.fit_validation_temperatures(partial, dict(a=self.produce(partial, 'a'), ctl=self.produce(partial, 'ctl')))
+        self.assertIn('complete coverage', str(caught.exception))
+        session = self.open([coverage('a'), coverage('ctl')])
         a, ctl = self.produce(session, 'a'), self.produce(session, 'ctl')
         temps = scoring.fit_validation_temperatures(session, dict(a=a, ctl=ctl))
         self.assertNotIn('incumbent', temps)                 # no deployed incumbent: one family only
         prim = temps['primary']
         self.assertEqual(prim['a'].rows, prim['ctl'].rows)
-        self.assertEqual(prim['a'].rows, session.census()['rows']['primary'])
+        self.assertEqual(prim['a'].rows, session.census()['rows']['eligible'])
+        with self.assertRaises(AttributeError):              # the set and its temperatures are immutable
+            temps._families = {}
+        self.assertEqual(temps.report()['flags'], [])
         self.assertEqual(prim['a'].family, 'primary')
         with self.assertRaises(ValueError):          # every participant or none
             scoring.fit_validation_temperatures(session, dict(a=a))
@@ -761,8 +791,9 @@ class TemperatureTests(Base):
         self.assertEqual(result['participants']['a']['temperature'], prim['a'].value)
         with self.assertRaises(ValueError):          # no separately pinned calibration identity
             scoring.score(session, dict(a=a, ctl=ctl), temperatures=temps)
-        other = self.open([coverage('a'), coverage('ctl')])  # a second legitimate validation population
-        o_temps = scoring.fit_validation_temperatures(other, dict(a=self.produce(other, 'a'), ctl=self.produce(other, 'ctl')))
+        other = self.open([coverage('a'), coverage('ctl'), coverage('z')])  # a second legitimate validation session
+        o_temps = scoring.fit_validation_temperatures(other, dict(a=self.produce(other, 'a'), ctl=self.produce(other, 'ctl'),
+                                                                  z=self.produce(other, 'z')))
         with self.assertRaises(ValueError):
             scoring.score(session, dict(a=a, ctl=ctl), temperatures=o_temps, calibration_session=session.identity)
         with self.assertRaises(ValueError):
@@ -793,6 +824,176 @@ class CalibrationTests(Base):
         result = scoring.score(reg, rb, temperatures=own, calibration_session=reg.identity)
         self.assertEqual(result['participants']['H-v5']['temperature'], own['primary']['H-v5'].value)
         self.assertEqual(own['primary']['H-v5'].purpose, 'registered')
+
+
+class CoverageTests(Base):
+    """Rule (b), PREREG 11:49 entry, item 11: coverage, STOP and support per contrast from the eligible base."""
+
+    def incumbent_bound(self, session, name=scoring.DEPLOYED_INCUMBENT):
+        r = session.rows(); p = next(q for q in session._state['participants'] if q['name'] == name)
+        covered = np.flatnonzero(session._state['scope'] & ~p['skip_rows'])
+        raw = scoring.serialize_arrays(session, participant=name, row_id=r['row_id'][covered],
+                                       logits=np.zeros((len(covered), 9), np.float32))
+        return scoring.bind(session, raw, expected_sha256=hashlib.sha256(raw).hexdigest())
+
+    def test_an_unrelated_participant_never_changes_a_contrast_or_its_stop(self):
+        r = self.open([coverage('a')]).rows()
+        elig = [int(i) for i in r['primary']]
+        hexid = lambda i: r['row_id'][i].tobytes().hex()
+        k = int(len(elig) * scoring.STOP_FRACTION) + 1                 # just over 0.5% of the base
+        outside, b_row = elig[:k], elig[k]
+        out_row = outside[0]
+        inc = coverage(scoring.DEPLOYED_INCUMBENT, kind='legacy-incumbent',
+                       skips=[(hexid(i), scoring.LABEL_OUTSIDE) for i in outside])
+        session = self.open([coverage('A'), coverage('B', skips=[(hexid(b_row), 'not_reconstructed')]),
+                             coverage('Z', skips=[(hexid(i), 'not_reconstructed') for i in outside + [b_row]]), inc])
+        st = session._state
+        rows_ab, record = scoring._contrast(st, 'A', 'B')
+        self.assertIsNone(record)
+        self.assertEqual(len(rows_ab), len(elig) - 1)          # only B's own skip: Z's never touches A - B
+        self.assertIn(out_row, rows_ab.tolist()); self.assertNotIn(b_row, rows_ab.tolist())
+        self.assertEqual(session.census()['rows']['eligible'], len(elig))   # the base ignores every skip
+        with self.assertRaises(ValueError) as caught:          # A - incumbent: k outside of len(elig) > 0.5%
+            scoring._contrast(st, 'A', scoring.DEPLOYED_INCUMBENT)
+        self.assertIn('STOP', str(caught.exception))
+        _, a_inc = scoring._contrast(st, 'A', scoring.DEPLOYED_INCUMBENT, stop=False)
+        self.assertEqual((a_inc['label_outside'], a_inc['otherwise_common']), (k, len(elig)))
+        rows_z, z_inc = scoring._contrast(st, 'Z', scoring.DEPLOYED_INCUMBENT)   # Z covers none of those rows
+        # the denominator is Z's own coverage of the base: Z also skips b_row, which the incumbent covers
+        self.assertEqual((z_inc['label_outside'], z_inc['otherwise_common'], z_inc['stop']), (0, len(elig) - k - 1, False))
+        self.assertEqual(len(rows_z), len(elig) - k - 1)
+        with self.assertRaises(ValueError):                    # with only the incumbent, its own skips count
+            scoring.incumbent_population(session)
+        bounds = {n: self.produce(session, n) for n in ('A', 'B', 'Z')}
+        bounds[scoring.DEPLOYED_INCUMBENT] = self.incumbent_bound(session)
+        with self.assertRaises(ValueError) as caught:          # score enforces every incumbent STOP first
+            scoring.score(session, bounds)
+        self.assertIn('STOP', str(caught.exception))
+        pair = scoring.paired_diagnostic(session, bounds, 'A', 'B', replicates=50)
+        self.assertEqual(pair['rows'], len(elig) - 1)
+        lone = self.open([coverage('A'), inc])
+        lone_bounds = dict(A=self.produce(lone, 'A'), **{scoring.DEPLOYED_INCUMBENT: self.incumbent_bound(lone)})
+        with self.assertRaises(ValueError) as caught:          # and temperature fitting enforces it too
+            scoring.fit_validation_temperatures(lone, lone_bounds)
+        self.assertIn('STOP', str(caught.exception))
+
+    def test_support_is_rechecked_after_each_contrasts_filtering(self):
+        probe = self.open([coverage('a')])
+        r = probe.rows()
+        n = len(r['primary'])
+        with mock.patch.object(metrics, 'MIN_ROWS', n), mock.patch.object(metrics, 'MIN_CLUSTERS', 1):
+            plain = self.open([coverage('A'), coverage('C')])
+            frozen = {tuple(x['labels']): x for x in plain.plan() if x['kind'] == 'rating'}
+            skips = [(r['row_id'][int(x['index'][0])].tobytes().hex(), 'not_reconstructed')
+                     for x in self.open([coverage('A')]).plan() if x['kind'] == 'rating']
+            skips = sorted(set(skips))
+            session = self.open([coverage('A'), coverage('B', skips=skips)])
+            self.assertTrue(next(x for x in session.plan() if x['kind'] == 'all')['sufficient'])   # n rows frozen
+            bounds = dict(A=self.produce(session, 'A'), B=self.produce(session, 'B'))
+            result = scoring.score(session, bounds)
+            b_all = next(x for x in result['models']['B']['cells'] if x['kind'] == 'all')
+            a_all = next(x for x in result['models']['A']['cells'] if x['kind'] == 'all')
+            self.assertTrue(b_all['frozen_sufficient']); self.assertFalse(b_all['sufficient'])
+            self.assertTrue(a_all['sufficient'])
+            pair = scoring.paired_diagnostic(session, bounds, 'A', 'B', replicates=50)
+            self.assertFalse(pair['primary']['support']['sufficient'])
+        largest = max(frozen.values(), key=lambda x: (x['rows'], x['clusters']))
+        self.assertGreaterEqual(largest['clusters'], 2)
+        with mock.patch.object(metrics, 'MIN_ROWS', largest['rows']), mock.patch.object(metrics, 'MIN_CLUSTERS', 1):
+            session = self.open([coverage('A'), coverage('B', skips=skips)])
+            cells = {tuple(x['labels']): x for x in session.plan() if x['kind'] == 'rating'}
+            self.assertTrue(cells[tuple(largest['labels'])]['sufficient'])   # frozen sufficient ...
+            bounds = dict(A=self.produce(session, 'A'), B=self.produce(session, 'B'))
+            pair = scoring.paired_diagnostic(session, bounds, 'A', 'B', replicates=50)
+            self.assertEqual(pair['sufficient_rating_cells'], [])          # ... insufficient after B's filtering
+            again = next(x for x in pair['insufficient_rating_cells'] if x['labels'] == largest['labels'])
+            self.assertTrue(again['frozen_sufficient']); self.assertEqual(again['rows'], largest['rows'] - 1)
+            plain_pair = scoring.paired_diagnostic(plain_session := self.open([coverage('A'), coverage('C')]),
+                                                   dict(A=self.produce(plain_session, 'A'), C=self.produce(plain_session, 'C')),
+                                                   'A', 'C', replicates=50)
+            self.assertIn(largest['labels'], [x['labels'] for x in plain_pair['sufficient_rating_cells']])
+
+
+class BindingTests(Base):
+    """Rule (f): snapshots of the caller's values, the loaded declaration and the fits' own heads."""
+
+    def test_the_binding_is_a_snapshot_taken_before_any_check(self):
+        from gpu_engine import v5_reply_train as fit
+        import json as _json
+        env = self.env
+        caller = _json.loads(_json.dumps(env['expected_binding']))
+        real = fit.require_build_head
+
+        def racing(binding, **kw):
+            out = real(binding, **kw)
+            caller['source_archive_sha256'] = '0' * 64      # the caller's dict changes after the BUILD check
+            return out
+        pin = self.build_pin(env)
+        with mock.patch.object(fit, 'require_build_head', racing):
+            try:
+                session = scoring.open_session(env['store'], store_sha256=env['store_sha256'],
+                                               dataset_sha256=env['dataset_sha256'], expected_binding=caller,
+                                               annotation=self.annotation, participants=[coverage('a')],
+                                               purpose='synthetic', build_pin=pin[0], build_pin_sha256=pin[1])
+            except ValueError as error:
+                self.fail(f'the session read the caller\'s changed binding instead of its snapshot: {error}')
+        self.assertEqual(session._state['binding'], env['expected_binding'])
+        self.assertEqual(caller['source_archive_sha256'], '0' * 64)
+        real_read = scoring._read_scalars
+
+        def other_view(*a, **k):
+            dataset, declared, columns = real_read(*a, **k)
+            declared = dict(declared, binding=dict(declared['binding'], source_archive_sha256='0' * 64))
+            return dataset, declared, columns
+        with mock.patch.object(scoring, '_read_scalars', other_view):
+            with self.assertRaises(ValueError) as caught:
+                self.open([coverage('a')], heads=True)
+        self.assertIn('loaded declaration', str(caught.exception))
+        with self.assertRaises(ValueError) as caught:          # qualification evidence stays raw bytes
+            scoring.open_session(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
+                                 expected_binding=env['expected_binding'], annotation=self.annotation,
+                                 participants=[coverage('a')], purpose='synthetic', qualification='not bytes')
+        self.assertIn('raw bytes', str(caught.exception))
+
+    def test_a_registered_fit_must_carry_the_sessions_build_and_fit_heads(self):
+        served = FakeServed('unknown')
+        session = self.open([coverage('H-v5', kind='v5-export', model_sha256=served.sha256)], purpose='registered')
+        for change, message in ((dict(build=dict(FIT_IDENTITY['build'], build_commit='c' * 40)), 'another BUILD head'),
+                                (dict(archive='0' * 64), 'another FIT source archive')):
+            run, digest = fit_run('registered', 'H-v5', **change)
+            other = FakeServed('unknown', generation=digest)
+            s2 = self.open([coverage('H-v5', kind='v5-export', model_sha256=other.sha256)], purpose='registered')
+            with self.assertRaises(ValueError) as caught:
+                scoring.produce_predictions(s2, participant='H-v5', served=other, batch_size=50, fit_run=run)
+            self.assertIn(message, str(caught.exception))
+        self.produce(session, 'H-v5', served=served)            # the matching fit is produced
+
+
+class FoulPlayDisabledTests(Base):
+    """PREREG 11:49 entry, item 12: genuine Foul Play scoring is disabled until the B6 rebuild; synthetic excepted."""
+
+    def test_genuine_foul_play_is_refused_everywhere_and_synthetic_runs(self):
+        with self.assertRaises(ValueError) as caught:
+            self.open([coverage('a', mode='foulplay', kind='v5-export')], origin='fp', purpose='registered',
+                      annotation=fp_annotation(self.dataset))
+        self.assertIn('Foul Play', str(caught.exception))
+        with self.assertRaises(ValueError):                    # publishing from persisted records
+            struggle.publish(self.dataset, [], origin='fp')
+        header = dict(schema=struggle.SCHEMA, registered=True, origin='fp', dataset_sha256=self.dataset.sha256,
+                      roles=list(struggle.ANNOTATION_ROLES), games=validation_ordinals(self.dataset, 'fp'),
+                      evidence=dict(route='persisted'), rows=1, refused_games=0)
+        game = self.dataset.read()['games'][validation_ordinals(self.dataset, 'fp')[0]]
+        raw = struggle._pack(header, [(c.row_id(game['game_id'], 0, 0, 0), 'ordinary', 'move', 0, 1, 'move', 0,
+                                       game['ordinal'])])
+        with self.assertRaises(ValueError):                    # loading a persisted registered Foul Play annotation
+            struggle.load(raw, expected_sha256=hashlib.sha256(raw).hexdigest(), dataset_sha256=self.dataset.sha256,
+                          origin='fp')
+        context = c.canonical(dict(token_sha256=hashlib.sha256(b'[]').hexdigest(), origin='fp', rows=0))
+        with self.assertRaises(ValueError):                    # restoring a persisted Foul Play record
+            struggle.restore_prepared(context, b'[]')
+        session = self.open([coverage('a', mode='foulplay'), coverage('b', mode='foulplay')], origin='fp',
+                            annotation=fp_annotation(self.dataset))
+        self.assertEqual(scoring.score(session, dict(a=self.produce(session, 'a'), b=self.produce(session, 'b')))['origin'], 'fp')
 
 
 class ReportTests(Base):
@@ -890,6 +1091,38 @@ class ReportTests(Base):
                                       test_pins=dict(human_test_1=self.pin(a[0]), human_test_2=self.pin(b[0])))
         self.assertIn('matched-control participant', str(caught.exception))
         self.assertEqual(scoring.REFERENCE_KIND['fp'], None)     # no Foul Play reference producer: fails closed
+
+    def test_reference_and_incumbent_must_be_in_the_registered_served_mode(self):
+        """Residual (review item 6): a known-band reference beside generic arms."""
+        def with_mode(env, annotation, who):
+            parts = ([coverage(a) for a in scoring.HUMAN_ARMS]
+                     + [coverage(scoring.HUMAN_CONTROL, mode='1500_plus' if who == 'control' else 'unknown'),
+                        coverage(scoring.DEPLOYED_INCUMBENT, mode='1500_plus' if who == 'incumbent' else 'unknown')])
+            session = self.open(parts, env=env, annotation=annotation)
+            return session, {p['name']: self.produce(session, p['name']) for p in session.participants()}
+        for who in ('control', 'incumbent'):
+            a = with_mode(None, None, who); b = with_mode(self.env_b, self.annotation_b, who)
+            with self.assertRaises(ValueError) as caught:
+                scoring.registered_report('human', dict(human_test_1=a, human_test_2=b),
+                                          test_pins=dict(human_test_1=self.pin(a[0]), human_test_2=self.pin(b[0])))
+            self.assertIn('registered served mode', str(caught.exception))
+
+    def test_one_calibration_policy_and_pin_per_family(self):
+        tests, pins = self.two_tests()
+        a_session, a_bounds = tests['human_test_1']
+        tset = scoring.fit_validation_temperatures(a_session, a_bounds)
+        mixed = dict(tests, human_test_1=(a_session, a_bounds, tset, a_session.identity))
+        with self.assertRaises(ValueError) as caught:          # calibrated beside uncalibrated
+            scoring.registered_report('human', mixed, test_pins=pins)
+        self.assertIn('calibration policy', str(caught.exception))
+        b_session, b_bounds = tests['human_test_2']
+        other = scoring.fit_validation_temperatures(b_session, b_bounds)
+        with self.assertRaises(ValueError):                    # two different pins
+            scoring.registered_report('human', dict(mixed, human_test_2=(b_session, b_bounds, other, b_session.identity)),
+                                      test_pins=pins)
+        report = scoring.registered_report('human', tests, test_pins=pins)
+        self.assertEqual(report['calibration_policy'], ['uncalibrated', None])
+        self.assertIn('never compared', report['calibration_note'])
 
 
 if __name__ == '__main__':

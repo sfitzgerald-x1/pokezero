@@ -27,11 +27,15 @@ Scope and rules (pre-registration, 09:10 UTC):
 - Validation only. Any declaration with protected hold-out membership is
   refused before the store's snapshot is acquired. The hold-out loader is
   deferred.
-- Primary rows are the full labels every participant covers, outside the
-  Struggle-state union, the same for every participant. Every table carries
-  each participant's declared skips by cause.
-- Temperatures are fitted on those primary validation rows identically for
-  every participant, and are bound to the session they were fitted on.
+- The eligible base is the scored origin's full labels outside the
+  Struggle-state union, frozen with its cells before any coverage is read.
+  Each contrast's rows, its 0.5% STOP denominator and its support are built
+  from that base and the two sides' own declared coverage only (PREREG 11:49
+  entry, item 11). Every table carries each participant's skips by cause.
+- Temperatures: one frozen policy and pin per contrast family; calibration
+  requires complete coverage of the family's frozen rows by every member.
+- Genuine Foul Play scoring is disabled until its Struggle annotation is
+  rebuilt through the B6 child entrance (item 12).
 - Registered predictions come only from the checked producer, which pairs each
   batch's row identities with the served export's outputs for that same batch.
   The array serializer is for synthetic sessions only.
@@ -84,6 +88,7 @@ REGISTERED_SEED = 0
 HOLM_ALPHA = .10
 HUMAN_ARMS = ('FP-v5', 'H-v5', 'U-v5', 'U6-v5')
 HUMAN_CONTROL = 'matched-control'
+CONTROL_FRESH_ORDER = 'matched-control-fresh-order'   # the validation-only bench-order sensitivity participant
 DEPLOYED_INCUMBENT = 'deployed-incumbent'
 FP_REFERENCE = 'incumbent-fp'
 RESAMPLING_UNITS = dict(
@@ -200,11 +205,25 @@ def _selected_state(out, *, generation_sha256, mode):
 FIT_HEAD_KEYS = ('commit', 'source_archive_sha256')
 
 
-def _fit_head(value):
+def _fit_head(value, source_archive, purpose):
+    """The FIT head as a checked value. ``source_archive`` is ``(path, sha256)`` of the code that fits and scores;
+    ``v5_reply_worker.SourceArchive`` verifies the archive's bytes, every member against the executing tree and
+    every imported project module. A registered session requires it; the caller's ``{commit,
+    source_archive_sha256}`` must name the verified archive. A synthetic session may record an unverified head."""
+    if value is None and source_archive is None and purpose != 'registered':
+        return None
     require(type(value) is dict and set(value) == set(FIT_HEAD_KEYS) and type(value['commit']) is str
             and re.fullmatch('[0-9a-f]{40}', value['commit']) is not None, 'FIT head: its commit and source archive')
     c.digest(value['source_archive_sha256'])
-    return dict(value)
+    verified = False
+    if source_archive is not None:
+        require(type(source_archive) in (tuple, list) and len(source_archive) == 2, 'FIT source archive is (path, sha256)')
+        from . import v5_reply_worker as worker
+        archive = worker.SourceArchive(source_archive[0], c.digest(source_archive[1]))
+        require(archive.sha256 == value['source_archive_sha256'], 'the FIT head names another source archive than the verified one')
+        verified = True
+    require(verified or purpose != 'registered', 'a registered session verifies its FIT source archive')
+    return dict(commit=value['commit'], source_archive_sha256=value['source_archive_sha256'], verified=verified)
 
 
 # ---- coverage declarations --------------------------------------------------------------------------------------
@@ -294,8 +313,10 @@ def _session_identity(st):
                dataset_sha256=st['dataset_sha256'], store_sha256=st['store_sha256'],
                binding_sha256=c.sha(st['binding']), directory=st['directory'], heads=st['heads'],
                declared_sha256=hashlib.sha256(st['declared_raw']).hexdigest(),
-               expected_target=st['expected_target'], qualification=st['qualification'],
-               scope=_sha_arrays(st['scope']), full=_sha_arrays(st['full']), population_sha256=st['population_sha256'],
+               expected_target=st['expected_target'],
+               qualification_sha256=None if st['qualification'] is None else hashlib.sha256(st['qualification']).hexdigest(),
+               scope=_sha_arrays(st['scope']), full=_sha_arrays(st['full']), eligible=_sha_arrays(st['eligible']),
+               population_sha256=st['population_sha256'],
                columns={k: _sha_arrays(cols[k]) for k in sorted(cols)},
                unit=hashlib.sha256('\n'.join(st['unit'].tolist()).encode()).hexdigest(),
                origin_rows=hashlib.sha256('\n'.join(st['origin_rows'].tolist()).encode()).hexdigest(),
@@ -350,7 +371,8 @@ def _read_scalars(directory, *, store_sha256, dataset_sha256, expected_binding, 
 @entrance
 def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, annotation, participants,
                  purpose='registered', origin='human', legacy=None, expected_target=None, qualification=None,
-                 build_pin=None, build_pin_sha256=None, registered_pins=None, registered_pins_sha256=None, fit_head=None):
+                 build_pin=None, build_pin_sha256=None, registered_pins=None, registered_pins_sha256=None, fit_head=None,
+                 fit_source_archive=None):
     """The checked entrance: verified rows, units, annotation, coverage and the frozen cell plan.
 
     Two heads (Captain's ruling, 15:09 UTC). BUILD: ``build_pin`` (bytes, at most 4 KiB) with its digest is
@@ -359,15 +381,37 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
     diagnostic-purpose pin, and resolves its expected pin digest ONLY from the Captain's registered pins file
     (``registered_pins`` with ``registered_pins_sha256``, read once by ``v5_reply_train.registered_build_pin_sha256``):
     a caller digest may only repeat it. A synthetic session that passes a pins file is refused. FIT: ``fit_head``
-    ``{commit, source_archive_sha256}`` names the code that fits and scores (as the launcher records it). Both are
-    required for registered sessions, recorded when present for synthetic ones, and enter the session identity
-    and every report with the closure-table digest.
+    ``{commit, source_archive_sha256}`` names the code that fits and scores; ``fit_source_archive`` ``(path,
+    sha256)`` is verified against the executing tree (:func:`_fit_head`). Both heads are required (FIT verified)
+    for registered sessions, recorded when present for synthetic ones, and enter the session identity and every
+    report with the closure-table digest. Producers check each fitted model's own BUILD and FIT identities
+    against these heads.
+
+    Binding (rule f): ``expected_binding`` and ``expected_target`` are copied once, before any check, and only the
+    copies are used; the LOADED declaration's binding must equal the copy and name the BUILD head's archive.
+    ``qualification`` is raw evidence bytes, kept as bytes; the identity holds their digest.
+
+    Genuine Foul Play scoring is disabled (PREREG 11:49 entry, item 12) until the Foul Play Struggle annotation is
+    rebuilt through the B6 child entrance and pinned: a registered Foul Play session is refused.
+
+    Coverage (rule b, PREREG item 11): the session freezes the eligible base (full labels of the scored origin
+    outside the Struggle-state union) and its cells. Coverage, the 0.5% STOP and support are then built per
+    contrast from that base and each side's declared coverage; no participant's skips touch another contrast.
 
     ``annotation`` and each of ``participants`` (and optional ``legacy``) are
     ``(raw bytes, pinned sha256)`` pairs. ``participants`` are coverage
     declarations; no prediction is read here.
     """
     require(purpose in PURPOSES and origin in ORIGINS, 'explicit session purpose and scored origin required')
+    require(not (purpose == 'registered' and origin == 'fp'),
+            'genuine Foul Play scoring is disabled until the Foul Play Struggle annotation is rebuilt through the B6 '
+            'child entrance and pinned')
+    # one detached snapshot of each caller value, before any check; only the snapshots are used from here on
+    binding = c.document(c.canonical(expected_binding))
+    target = None if expected_target is None else c.document(c.canonical(expected_target))
+    require(qualification is None or type(qualification) is bytes, 'qualification evidence is raw bytes')
+    qualification = None if qualification is None else bytes(qualification)
+    del expected_binding, expected_target
     build = None
     if purpose == 'registered':
         require(registered_pins is not None and registered_pins_sha256 is not None,
@@ -381,14 +425,16 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
                 'the registered pins file is for registered sessions only')
     if build_pin is not None or build_pin_sha256 is not None or purpose == 'registered':
         require(build_pin is not None and build_pin_sha256 is not None, 'registered sessions require the BUILD-head pin')
-        build = _require_build_head(expected_binding, build_pin=build_pin, build_pin_sha256=build_pin_sha256,
+        build = _require_build_head(binding, build_pin=build_pin, build_pin_sha256=build_pin_sha256,
                                     purpose=purpose)
-    fit = None
-    if fit_head is not None or purpose == 'registered':
-        fit = _fit_head(fit_head)
+    fit = _fit_head(fit_head, fit_source_archive, purpose)
     dataset, declared, columns = _read_scalars(directory, store_sha256=store_sha256, dataset_sha256=dataset_sha256,
-                                               expected_binding=expected_binding, expected_target=expected_target,
+                                               expected_binding=binding, expected_target=target,
                                                qualification=qualification)
+    require(c.canonical(declared['binding']) == c.canonical(binding), 'the loaded declaration binds another view')
+    if build is not None:
+        require(declared['binding']['source_archive_sha256'] == build['build_source_archive_sha256'],
+                'the loaded declaration was built from another source archive than the BUILD head')
     n = len(columns['label'])
     require(len({r.tobytes() for r in columns['row_id']}) == n, 'duplicate roster row')
     for ordinal in np.unique(columns['game']):
@@ -404,10 +450,7 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
     raw, sha = annotation
     ann = s.load(raw, expected_sha256=sha, dataset_sha256=dataset_sha256, origin=origin)
     require(ann.registered or purpose == 'synthetic', 'registered sessions need a registered (prepared) annotation')
-    if ann.registered and origin == 'fp':
-        require(ann.header['evidence'].get('replay_environment') is not None
-                and ann.header['evidence']['replay_environment'] == declared['binding']['resources'].get('replay_environment'),
-                'a Foul Play annotation must record the replay environment the dataset binds')
+    require(not (ann.registered and origin == 'fp'), s.FP_DISABLED)
     games = sorted({int(g) for g in columns['game'][scope]})
     require(set(games) <= set(ann.header['games']), 'Struggle annotation does not cover every scored game')
     avail, kind, union_scope = ann.lookup(columns['row_id'][scope])
@@ -444,11 +487,9 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
         require(set(games) <= set(leg['games']), 'legacy membership does not cover every scored game')
     full = m.decision_mask(dict(label=columns['label'], legal_action_mask=columns['legal_action_mask'],
                                 censor=columns['censor']))
-    common = np.ones(n, bool)
-    shapers = [p for p in parts if not p['secondary']] or parts   # the deployed incumbent never shrinks the primary rows
-    for p in shapers:
-        common &= ~p['skip_rows']
-    primary = np.flatnonzero(scope & full & common & ~union)
+    # the eligible base: frozen before, and independent of, any participant's coverage
+    eligible = scope & full & ~union
+    primary = np.flatnonzero(eligible)
     cells, original = _freeze_cells(columns, unit, primary, origin)
     roster_ids = frozenset(index)
     census = dict(
@@ -456,8 +497,9 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
                   scope_full_label=int((scope & full).sum()),
                   scope_partial=int((scope & np.isin(columns['censor'],
                                                      [c.CENSORS.index(k) for k in c.PARTIAL_CENSORS])).sum()),
-                  common_full_label=int((scope & full & common).sum()), union_full_label=int((scope & full & union).sum()),
-                  primary=int(len(primary)), primary_units=int(len(np.unique(unit[primary]))) if len(primary) else 0),
+                  union_full_label=int((scope & full & union).sum()),
+                  eligible=int(len(primary)), eligible_units=int(len(np.unique(unit[primary]))) if len(primary) else 0,
+                  coverage={p['name']: int((eligible & ~p['skip_rows']).sum()) for p in parts}),
         games=dict(scored=len(games), declared_validation_of_origin=sum(
             1 for g in declared['games'] if g['role'] == ROLE and g['origin'] == origin)),
         annotation=dict(sha256=ann.sha256, registered=ann.registered, refused_games=ann.header['refused_games'],
@@ -467,11 +509,12 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
     st = dict(purpose=purpose, origin=origin, dataset_sha256=dataset_sha256, store_sha256=store_sha256,
               heads=dict(build=build, fit=fit),
               population_sha256=_sha_arrays(columns['row_id'][scope]),
-              binding=c.document(c.canonical(expected_binding)), directory=str(directory),
+              binding=binding, directory=str(directory),
               declared_raw=c.canonical(declared),
-              expected_target=expected_target, qualification=qualification,
+              expected_target=target, qualification=qualification,
               columns={k: _frozen(v) for k, v in columns.items()}, unit=_frozen(unit), origin_rows=_frozen(origin_rows),
-              scope=_frozen(scope), full=_frozen(full), union=_frozen(union), primary=_frozen(primary),
+              scope=_frozen(scope), full=_frozen(full), union=_frozen(union), eligible=_frozen(eligible),
+              primary=_frozen(primary),
               annotation=ann, legacy=leg, participants=tuple(parts), cells=tuple(cells), census=census)
     session = object.__new__(ScoringSession)
     object.__setattr__(session, '_state', st)
@@ -581,7 +624,14 @@ def produce_predictions(session, *, participant, served=None, forward=None, batc
             require(fit_run is not None, 'a registered v5 participant needs its fit run for the mode check')
             document, _selected, _predictions = _selected_state(fit_run, generation_sha256=receipt['generation_sha256'],
                                                                 mode='registered')
-            require(document['signature']['arm']['name'] == p['name'], 'the verified fit is another arm')
+            signature = document['signature']
+            require(signature['arm']['name'] == p['name'], 'the verified fit is another arm')
+            # the fit's own BUILD and FIT identities, from the verified generation, against the session's heads
+            require(c.canonical(signature.get('build')) == c.canonical(st['heads']['build']),
+                    'the verified fit was built on another BUILD head than the session\'s')
+            require(type(signature.get('worker')) is dict
+                    and signature['worker'].get('source_archive_sha256') == st['heads']['fit']['source_archive_sha256'],
+                    'the verified fit ran from another FIT source archive than the session\'s')
             export['generation_sha256'] = receipt['generation_sha256']
         _check_export(st, p, 'served-export', export)
         producer, run = 'served-export', served.policy_logits
@@ -662,7 +712,8 @@ def serialize_arrays(session, *, participant, row_id, logits):
 
 class Bound:
     """Predictions verified against one session; only :func:`bind` constructs it."""
-    __slots__ = ('_session', '_manifest', '_sha256', '_logits', '_producer', '_legal', '_mask_cause', '_device', '_token')
+    __slots__ = ('_session', '_manifest', '_sha256', '_logits', '_producer', '_legal', '_mask_cause', '_device',
+                 '_tolerance', '_token')
 
     def __setattr__(self, *_):
         raise AttributeError('bound predictions are immutable')
@@ -682,6 +733,10 @@ class Bound:
     def producer(self): return self._producer
     @property
     def device(self): return self._device
+    @property
+    def tolerance(self):
+        """The served-tolerance maxima of a recomputed participant (the matched control), carried from production."""
+        return None if self._tolerance is None else dict(self._tolerance)
 
     def logits(self):
         return np.array(self._logits)
@@ -745,13 +800,39 @@ def bind(session, raw, *, expected_sha256):
         own_legal = np.zeros((len(st['columns']['label']), 9), bool); own_legal[covered] = legal
         own_cause = np.full(len(st['columns']['label']), -1, np.int8); own_cause[covered] = cause
         own_legal, own_cause = _frozen(own_legal), _frozen(own_cause)
+    tolerance = None
+    if header['producer'] == 'matched-control-population':
+        tolerance = _check_tolerance(st, header['export'].get('served_tolerance'), p['name'])
     out = object.__new__(Bound)
     for name, value in (('_session', session.identity), ('_manifest', _manifest(p)), ('_sha256', expected_sha256),
                         ('_logits', _frozen(aligned)), ('_producer', header['producer']), ('_legal', own_legal),
-                        ('_mask_cause', own_cause),
+                        ('_mask_cause', own_cause), ('_tolerance', tolerance),
                         ('_device', str(header['export']['device'])), ('_token', _TOKEN)):
         object.__setattr__(out, name, value)
     return out
+
+
+TOLERANCE_KEYS = ('rows', 'max_legal_log_probability_difference', 'max_legal_probability_difference',
+                  'legal_argmax_disagreements', 'underflow_rows', 'bounds', 'passed', 'scored_forward', 'logit_bound',
+                  'stored', 'band')
+SERVED_TOLERANCE = dict(max_legal_log_probability_difference=1e-4, max_legal_probability_difference=1e-5,
+                        legal_argmax_disagreements=0)
+
+
+def _check_tolerance(st, record, participant):
+    """The control's served-tolerance record (PREREG 11:49 entry, item 9) as carried by its artifact: the three
+    maxima, the registered bounds, and whether they bound the predictions actually scored."""
+    require(type(record) is dict and set(record) == set(TOLERANCE_KEYS), 'served-tolerance record required')
+    require(record['bounds'] == SERVED_TOLERANCE, 'served tolerance bounds differ from the registered ones')
+    ok = (record['underflow_rows'] == 0 and record['legal_argmax_disagreements'] == 0
+          and record['max_legal_log_probability_difference'] <= SERVED_TOLERANCE['max_legal_log_probability_difference']
+          and record['max_legal_probability_difference'] <= SERVED_TOLERANCE['max_legal_probability_difference'])
+    require(record['passed'] is ok and ok, 'the control is outside the registered served tolerance')
+    require(record['logit_bound'] is None, 'no logit bound is claimed: the trainer stores probabilities')
+    if st['purpose'] == 'registered' and participant != CONTROL_FRESH_ORDER:
+        require(record['scored_forward'] is True and record['stored'] == 'served_predictions.npy',
+                'a registered session needs the bound on the scored predictions (the band-0 stored predictions)')
+    return c.document(c.canonical(record))
 
 
 def _bounds(st, session, bounds):
@@ -761,6 +842,90 @@ def _bounds(st, session, bounds):
                 'predictions bound to this session are required')
         require(b._manifest == _manifest(_participant(st, name)), 'a participant was passed under another name or manifest')
     return bounds
+
+
+# ---- coverage per contrast (rule b, PREREG 11:49 entry, item 11) ------------------------------------------------
+
+def _cause_mask(st, p, cause):
+    out = np.zeros(len(st['columns']['label']), bool)
+    for i, cc in p['skip_causes'].items():
+        if cc == cause:
+            out[i] = True
+    return out
+
+
+def _secondary_participant(st):
+    found = [p for p in st['participants'] if p['secondary']]
+    require(len(found) <= 1, 'at most one secondary (deployed incumbent) participant')
+    return found[0] if found else None
+
+
+def _incumbent_record(st, inc, base):
+    """The deployed incumbent over ``base`` (the other side's coverage of the eligible base). A row whose label lies
+    outside the incumbent's served mask is excluded for BOTH sides with a counted cause; the STOP denominator is the
+    rows of ``base`` otherwise common to the contrast (rule of 11:48 UTC)."""
+    outside = base & _cause_mask(st, inc, LABEL_OUTSIDE)
+    otherwise = base & (~inc['skip_rows'] | outside)
+    n_out, n_other = int(outside.sum()), int(otherwise.sum())
+    fraction = n_out / n_other if n_other else 0.
+    other_skips = collections.Counter(inc['skip_causes'][int(i)] for i in np.flatnonzero(base & inc['skip_rows'] & ~outside))
+    return dict(rows=int((base & ~inc['skip_rows']).sum()), otherwise_common=n_other, label_outside=n_out,
+                label_outside_fraction=fraction, stop=fraction > STOP_FRACTION,
+                excluded_both_sides={LABEL_OUTSIDE: n_out}, other_incumbent_skips=dict(sorted(other_skips.items())))
+
+
+def _require_no_stop(record, where):
+    require(not record['stop'], f'STOP ({where}): {record["label_outside"]} of {record["otherwise_common"]} rows '
+            f'({record["label_outside_fraction"]:.4%}) have a label outside the incumbent\'s served mask, above '
+            f'{STOP_FRACTION:.1%}; no comparison computed')
+
+
+def _contrast(st, a, b, *, stop=True):
+    """Rows of one contrast: the eligible base minus the two sides' own declared skips (and, with the deployed
+    incumbent, its label rule), with the contrast's own STOP record. No other participant changes them."""
+    require(a != b, 'a contrast compares two participants')
+    pa, pb = _participant(st, a), _participant(st, b)
+    secondary = [p for p in (pa, pb) if p['secondary']]
+    require(len(secondary) <= 1, 'a contrast between two secondary participants is not registered')
+    base = st['eligible']
+    if not secondary:
+        return np.flatnonzero(base & ~pa['skip_rows'] & ~pb['skip_rows']), None
+    inc = secondary[0]
+    other = pb if inc is pa else pa
+    cover = base & ~other['skip_rows']
+    record = dict(_incumbent_record(st, inc, cover), other_side_skips=_skips(other, base))
+    if stop:
+        _require_no_stop(record, f'{a} - {b}')
+    return np.flatnonzero(cover & ~inc['skip_rows']), record
+
+
+def _support(groups, index):
+    rows = int(len(index)); clusters = int(len(np.unique(groups[index]))) if rows else 0
+    return dict(rows=rows, clusters=clusters, sufficient=rows >= m.MIN_ROWS and clusters >= m.MIN_CLUSTERS)
+
+
+def incumbent_population(session, name=None, *, other=None):
+    """The deployed incumbent's contrast population and exclusions against ``other`` (default: the incumbent alone
+    on the eligible base); raises STOP above the 0.5% bound."""
+    st = _check(session)
+    p = _participant(st, name or DEPLOYED_INCUMBENT)
+    require(p['secondary'], 'not a secondary (deployed incumbent) participant')
+    if other is None:
+        record = _incumbent_record(st, p, st['eligible'])
+        _require_no_stop(record, p['name'])
+        return record
+    return _contrast(st, other, p['name'])[1]
+
+
+def _require_no_incumbent_stop(st):
+    """Every incumbent contrast the session can form, checked before anything is computed."""
+    inc = _secondary_participant(st)
+    if inc is None:
+        return
+    _require_no_stop(_incumbent_record(st, inc, st['eligible']), inc['name'])
+    for q in st['participants']:
+        if not q['secondary']:
+            _contrast(st, q['name'], inc['name'])
 
 
 # ---- temperatures -----------------------------------------------------------------------------------------------
@@ -790,23 +955,83 @@ class Temperature:
 
 TEMPERATURE_FAMILIES = ('primary', 'incumbent')
 TEMPERATURE_FLAG_RELATIVE = .02
+CALIBRATION_NOTE = ('each contrast is calibrated within its own family; the two families are fitted on different '
+                    'frozen rows, so contrasts of different families are not identically calibrated and are never '
+                    'compared as if they were')
 
 
-def _secondary_participant(st):
-    found = [p for p in st['participants'] if p['secondary']]
-    require(len(found) <= 1, 'at most one secondary (deployed incumbent) participant')
-    return found[0] if found else None
+def _tset_identity(families, session):
+    return c.sha(dict(session=session, families={f: {k: [t._value, t._manifest, t._rows, t._rows_sha256, t._family,
+                                                         t._session, t._purpose, t._origin]
+                                                     for k, t in sorted(v.items())} for f, v in sorted(families.items())}))
+
+
+class TemperatureSet:
+    """Every temperature of one calibration session: one frozen policy and pin for each family. Only
+    :func:`fit_validation_temperatures` constructs it; comparisons and flags are derived from its checked values."""
+    __slots__ = ('_families', '_session', '_identity', '_token')
+
+    def __setattr__(self, *_):
+        raise AttributeError('temperature sets are immutable')
+
+    @property
+    def session(self): return self._session
+    @property
+    def identity(self): return self._identity
+
+    def families(self):
+        return tuple(sorted(self._families))
+
+    def family(self, name):
+        return dict(self._families.get(name, {}))
+
+    def comparison(self):
+        return temperature_comparison({k: t._value for k, t in self._families.get('primary', {}).items()},
+                                      {k: t._value for k, t in self._families.get('incumbent', {}).items()})
+
+    def flags(self):
+        return sorted(k for k, v in self.comparison().items() if v['flag'])
+
+    # read-only mapping view: 'primary' / 'incumbent' (copies), and the derived 'comparison' and 'flags'
+    def keys(self):
+        return tuple(sorted(self._families)) + ('comparison', 'flags')
+
+    def __contains__(self, key):
+        return key in self.keys()
+
+    def __getitem__(self, key):
+        if key == 'comparison':
+            return self.comparison()
+        if key == 'flags':
+            return self.flags()
+        require(key in self._families, 'no such temperature family: ' + str(key))
+        return self.family(key)
+
+    def report(self):
+        return dict(policy='calibrated', calibration_session=self._session, temperature_set=self._identity,
+                    families={f: {k: dict(value=t._value, rows=t._rows, rows_sha256=t._rows_sha256)
+                                  for k, t in sorted(self._families.get(f, {}).items())} for f in TEMPERATURE_FAMILIES},
+                    comparison=self.comparison(), flags=self.flags(), note=CALIBRATION_NOTE)
+
+
+def _checked_tset(tset):
+    require(isinstance(tset, TemperatureSet) and getattr(tset, '_token', None) is _TOKEN,
+            'temperatures must come from a verified validation fit')
+    require(_tset_identity(tset._families, tset._session) == tset._identity, 'temperature set differs from its identity')
+    return tset
 
 
 def _family_rows(st, family):
-    """Calibration rows of a contrast family (rule of 12:21 UTC): ``primary`` is the full frozen primary rows;
-    ``incumbent`` is the frozen rows the deployed incumbent covers after the label rule."""
+    """Frozen calibration rows of a contrast family (rule of 12:21 UTC): ``primary`` is the eligible base;
+    ``incumbent`` is the eligible rows the deployed incumbent covers after the label rule, with the 0.5% STOP
+    enforced on that base."""
     require(family in TEMPERATURE_FAMILIES, 'temperature family required')
     if family == 'primary':
         return st['primary']
     inc = _secondary_participant(st)
     require(inc is not None, 'no deployed incumbent in this session')
-    return _secondary_population(st, inc)[1]
+    _require_no_stop(_incumbent_record(st, inc, st['eligible']), 'incumbent-family calibration')
+    return np.flatnonzero(st['eligible'] & ~inc['skip_rows'])
 
 
 def _family_members(st, family):
@@ -814,7 +1039,8 @@ def _family_members(st, family):
 
 
 def temperature_comparison(primary, incumbent):
-    """Per model with both: the two values, their difference and relative difference; flagged above 2%."""
+    """Per model with both: the two values, their difference and relative difference; flagged above 2%.
+    Descriptive: the families are fitted on different frozen rows."""
     out = {}
     for name in sorted(set(primary) & set(incumbent)):
         a, b = float(primary[name]), float(incumbent[name])
@@ -825,34 +1051,36 @@ def temperature_comparison(primary, incumbent):
 
 @entrance
 def fit_validation_temperatures(session, bounds):
-    """Fixed-grid temperatures per contrast family, each model over its own mask.
+    """Fixed-grid temperatures per contrast family, each model over its own mask, as one :class:`TemperatureSet`.
 
-    ``primary``: every participant except the deployed incumbent, on the full frozen primary rows.
-    ``incumbent`` (when the session has one): every participant, incumbent included, on the same rows, the
-    frozen rows the incumbent covers after the label rule. Each temperature is bound to the session (and so to
-    its verified calibration population), its purpose and origin, the participant's full manifest (name, model
-    digest, served mode, kind) and the digest of its row set; using it checks all of these.
+    ``primary``: every participant except the deployed incumbent, on the eligible base. ``incumbent`` (when the
+    session has one): every participant, incumbent included, on the eligible rows the incumbent covers after the
+    label rule (its 0.5% STOP enforced here). Calibration requires COMPLETE coverage of the family's frozen rows by
+    every member; a member that skips one of them is refused, never fitted on fewer rows. Each temperature is bound
+    to the session, its purpose and origin, the participant's full manifest and the digest of its row set.
 
-    The original common-row rule (one temperature per model, fitted on the identical frozen common primary
-    validation rows) is exactly the primary family: under the 12:21 UTC ruling it applies to every contrast not
-    involving the deployed incumbent, and the incumbent never shrinks those rows. The ruling adds the incumbent
-    family, the same rule restricted to the rows the incumbent covers, used only for contrasts with the incumbent.
-    Returns ``{'primary': {...}, 'incumbent': {...}, 'comparison': {...}, 'flags': [...]}``.
+    The original common-row rule (one temperature per model on identical frozen validation rows) is exactly the
+    primary family; the 12:21 UTC ruling adds the incumbent family, the same rule on the incumbent-covered rows,
+    used only for contrasts with the incumbent.
     """
     st = _check(session)
     bounds = _bounds(st, session, bounds)
     require(sorted(bounds) == [p['name'] for p in st['participants']], 'temperatures are fitted for every participant')
-    require(len(st['primary']), 'no primary validation rows')
+    require(len(st['primary']), 'no eligible validation rows')
     cols = st['columns']
-    out = {}
-    families = ['primary'] + (['incumbent'] if _secondary_participant(st) is not None else [])
-    for family in families:
+    families = {}
+    for family in ['primary'] + (['incumbent'] if _secondary_participant(st) is not None else []):
         take = _family_rows(st, family)
         require(len(take), f'no {family}-family calibration rows')
         digest = _sha_arrays(cols['row_id'][take])
-        out[family] = {}
+        families[family] = {}
         for name in _family_members(st, family):
+            p = _participant(st, name)
+            require(not p['skip_rows'][take].any(),
+                    f'calibration requires complete coverage of the {family}-family frozen rows: {name} skips '
+                    f'{int(p["skip_rows"][take].sum())} of them')
             b = bounds[name]
+            require(np.isfinite(b._logits[take]).all(), f'{name} has no prediction on a calibration row')
             own = cols['legal_action_mask'] if b._legal is None else b._legal
             data = dict(label=cols['label'][take], legal_action_mask=own[take], censor=cols['censor'][take])
             t = object.__new__(Temperature)
@@ -861,30 +1089,32 @@ def fit_validation_temperatures(session, bounds):
                                ('_family', family), ('_rows', int(len(take))),
                                ('_rows_sha256', digest), ('_token', _TOKEN)):
                 object.__setattr__(t, key, value)
-            out[family][name] = t
-    comparison = temperature_comparison({k: t.value for k, t in out['primary'].items()},
-                                        {k: t.value for k, t in out.get('incumbent', {}).items()})
-    out['comparison'] = comparison
-    out['flags'] = sorted(k for k, v in comparison.items() if v['flag'])
+            families[family][name] = t
+    out = object.__new__(TemperatureSet)
+    for key, value in (('_families', families), ('_session', session.identity),
+                       ('_identity', _tset_identity(families, session.identity)), ('_token', _TOKEN)):
+        object.__setattr__(out, key, value)
     return out
 
 
 def _family_temperatures(st, session, bounds, temperatures, calibration_session, family, names):
-    """Values for ``names`` from ``temperatures[family]``, checked: verified fit, this family, the pinned
-    calibration session, the participant's manifest and, on the calibration session itself, the row-set digest."""
-    if not temperatures:
+    """Values for ``names`` from the ``family`` of a verified :class:`TemperatureSet`: this family, the separately
+    pinned calibration session, the participant's manifest and, on the calibration session itself, the row-set
+    digest. Without temperatures every value is 1 (the uncalibrated policy)."""
+    if temperatures is None:
+        require(calibration_session is None, 'a calibration pin without temperatures')
         return {name: 1. for name in names}
-    require(type(calibration_session) is str and re.fullmatch('[0-9a-f]{64}', calibration_session) is not None,
-            'a separately pinned calibration session identity is required')
-    require(type(temperatures) is dict and family in temperatures, f'{family}-family temperatures required')
-    tset = temperatures[family]
-    require(type(tset) is dict and set(names) <= set(tset), f'{family}-family temperatures for every model required')
+    tset = _checked_tset(temperatures)
+    require(type(calibration_session) is str and re.fullmatch('[0-9a-f]{64}', calibration_session) is not None
+            and calibration_session == tset._session, 'a separately pinned calibration session identity is required')
+    fam = tset._families.get(family)
+    require(type(fam) is dict and set(names) <= set(fam), f'{family}-family temperatures for every model required')
     digest = None
     if calibration_session == session.identity:
         digest = _sha_arrays(st['columns']['row_id'][_family_rows(st, family)])
     out = {}
     for name in names:
-        t = tset[name]
+        t = fam[name]
         require(isinstance(t, Temperature) and getattr(t, '_token', None) is _TOKEN,
                 'temperature must come from a verified validation fit')
         require(t._family == family, 'a temperature from another contrast family is refused')
@@ -895,17 +1125,21 @@ def _family_temperatures(st, session, bounds, temperatures, calibration_session,
         man = bounds[name].manifest
         require(all(t._manifest[k] == man[k] for k in ('name', 'model_sha256', 'mode', 'kind')),
                 'temperature was fitted for another participant')
-        out[name] = t.value
+        out[name] = t._value
     return out
 
 
 def _temperature_report(temperatures, calibration_session):
-    if not temperatures:
-        return None
-    return dict(calibration_session=calibration_session,
-                families={f: {k: dict(value=t.value, rows=t.rows, rows_sha256=t.rows_sha256)
-                              for k, t in temperatures.get(f, {}).items()} for f in TEMPERATURE_FAMILIES},
-                comparison=temperatures.get('comparison', {}), flags=temperatures.get('flags', []))
+    if temperatures is None:
+        return dict(policy='uncalibrated', calibration_session=None, note=CALIBRATION_NOTE)
+    return _checked_tset(temperatures).report()
+
+
+def _policy(temperatures, calibration_session):
+    """The calibration policy and pin a family must share across its tests."""
+    if temperatures is None:
+        return ('uncalibrated', None)
+    return ('calibrated', _checked_tset(temperatures).identity, calibration_session)
 
 
 # ---- per-session scoring (diagnostic) ---------------------------------------------------------------------------
@@ -954,53 +1188,65 @@ def _skips(p, rows=None):
     return dict(rows=sum(causes.values()), causes=dict(sorted(causes.items())))
 
 
-@entrance
-def score(session, bounds, *, temperatures=None, calibration_session=None):
-    """Descriptive metrics for every participant on the session's frozen cells (a diagnostic per-session table).
-
-    Registered contrasts, families and multiplicity are assembled only by
-    :func:`registered_report`.
-    """
-    st = _check(session)
-    bounds = _bounds(st, session, bounds)
-    require(sorted(bounds) == [p['name'] for p in st['participants']], 'every declared participant must be scored')
+def _session_temperatures(st, session, bounds, temperatures, calibration_session):
     primary_names = [p['name'] for p in st['participants'] if not p['secondary']]
     secondary_names = [p['name'] for p in st['participants'] if p['secondary']]
     temps = _family_temperatures(st, session, bounds, temperatures, calibration_session, 'primary', primary_names)
     if secondary_names:
         temps.update(_family_temperatures(st, session, bounds, temperatures, calibration_session, 'incumbent',
                                           secondary_names))
+    return temps
+
+
+@entrance
+def score(session, bounds, *, temperatures=None, calibration_session=None):
+    """Descriptive metrics for every participant on the session's frozen cells, each on its OWN coverage of the
+    eligible base, with support rechecked after that filtering (a diagnostic per-session table). Every incumbent
+    contrast's 0.5% STOP is checked before anything is computed.
+
+    Registered contrasts, families and multiplicity are assembled only by :func:`registered_report`.
+    """
+    st = _check(session)
+    bounds = _bounds(st, session, bounds)
+    require(sorted(bounds) == [p['name'] for p in st['participants']], 'every declared participant must be scored')
+    _require_no_incumbent_stop(st)
+    temps = _session_temperatures(st, session, bounds, temperatures, calibration_session)
     report_t = _temperature_report(temperatures, calibration_session)
     cols = st['columns']; label = cols['label']; legal = cols['legal_action_mask']; groups = st['unit']
-    base = dict(temperature_flags=report_t['flags'] if report_t else [],
+    base = dict(temperature_flags=report_t.get('flags', []),
                 heads=session.heads,
-                devices={name: b.device for name, b in sorted(bounds.items())}, schema=SESSION_SCHEMA, session=session.identity, purpose=st['purpose'], origin=st['origin'], role=ROLE,
+                devices={name: b.device for name, b in sorted(bounds.items())},
+                served_tolerance={name: b.tolerance for name, b in sorted(bounds.items()) if b.tolerance is not None},
+                schema=SESSION_SCHEMA, session=session.identity, purpose=st['purpose'], origin=st['origin'], role=ROLE,
                 dataset_sha256=st['dataset_sha256'], store_sha256=st['store_sha256'],
                 resampling_unit=RESAMPLING_UNITS[st['origin']], census=session.census(),
                 participants={p['name']: dict(_manifest(p), declared_skips=_skips(p),
+                                              eligible_skips=_skips(p, st['eligible']),
                                               prediction_sha256=bounds[p['name']].sha256, temperature=temps[p['name']])
                               for p in st['participants']},
                 temperatures=report_t,
-                primary_population='full labels every participant covers, outside the Struggle-state union')
+                eligible_population='full labels of the scored origin outside the Struggle-state union; each '
+                                    'participant scored on its own coverage of it')
     if not len(st['primary']):
         return dict(base, empty_primary=True, models=None, struggle_state=None)
     probs, logps = _probabilities(st, bounds, temps)
     models = {}
     for name, p in probs.items():
-        cells = []
         part = next((q for q in st['participants'] if q['name'] == name), None)
-        own_rows = ~part['skip_rows'] if part is not None and part['secondary'] else np.ones(len(label), bool)
+        cover = st['eligible'] & ~part['skip_rows'] if part is not None else np.array(st['eligible'])
+        cells = []
         for cell in st['cells']:
-            index = cell['index'][own_rows[cell['index']]]
-            d = dict(kind=cell['kind'], labels=list(cell['labels']), sufficient=cell['sufficient'],
+            index = cell['index'][cover[cell['index']]]
+            support = _support(groups, index)
+            d = dict(kind=cell['kind'], labels=list(cell['labels']), frozen_sufficient=cell['sufficient'],
+                     sufficient=bool(cell['sufficient'] and support['sufficient']),
                      **_describe(p, logps[name], label, groups, legal, index))
-            if cell['kind'] == 'turn' and cell['sufficient']:
+            if cell['kind'] == 'turn' and d['sufficient']:
                 d['switch_error_flag'] = abs(d['switch_error_pp']) > SWITCH_FLAG_PP
             cells.append(d)
-        scored = st['primary'][own_rows[st['primary']]]
+        scored = np.flatnonzero(cover)
         models[name] = dict(cells=cells, declared_skips=_skips(part) if part else dict(rows=0, causes={}),
-                            secondary=bool(part['secondary']) if part else False,
-                            population=_secondary_population(st, part)[0] if part is not None and part['secondary'] else None,
+                            secondary=bool(part['secondary']) if part else False, rows=int(len(scored)),
                             scored_rows_sha256=_sha_arrays(cols['row_id'][scored], p[scored]))
     # Struggle state: own coverage, the shared descriptive line, and the full census
     eligible = st['scope'] & st['full'] & st['union']
@@ -1015,6 +1261,7 @@ def score(session, bounds, *, temperatures=None, calibration_session=None):
                               metrics=_metrics(probs[q['name']], logps[q['name']], label, rows))
     struggle = dict(eligible_full_label=int(eligible.sum()), own_coverage=own,
                     shared=dict(rows=int(len(shared)), units=int(len(np.unique(groups[shared]))) if len(shared) else 0,
+                                line='descriptive: Struggle-state rows every participant covers',
                                 models={k: _metrics(v, logps[k], label, shared) for k, v in probs.items()}),
                     census=session.census()['annotation']['union'])
     return dict(base, empty_primary=False, models=models, struggle_state=struggle)
@@ -1037,47 +1284,13 @@ def _contrast_temperatures(st, session, bounds, candidate, reference, temperatur
     return dict(values, family=family)
 
 
-def _secondary_population(st, p, *, stop=False):
-    """Rows of a contrast with the deployed incumbent: the primary rows it covers. A row whose label lies outside
-    its served mask is excluded for BOTH sides with a counted cause; above 0.5% of the rows otherwise common to the
-    contrast, the report stops before any comparison (rule of 11:48 UTC)."""
-    primary = st['primary']
-    skipped = p['skip_rows'][primary]
-    outside = np.array([p['skip_causes'].get(int(i)) == LABEL_OUTSIDE for i in primary], bool) if len(primary) \
-        else np.zeros(0, bool)
-    otherwise_common = int((~skipped | outside).sum())
-    fraction = float(outside.sum()) / otherwise_common if otherwise_common else 0.
-    out = dict(rows=int((~skipped).sum()), otherwise_common=otherwise_common, label_outside=int(outside.sum()),
-               label_outside_fraction=fraction, stop=fraction > STOP_FRACTION,
-               excluded_both_sides={LABEL_OUTSIDE: int(outside.sum())},
-               other_incumbent_skips=dict(collections.Counter(p['skip_causes'][int(i)] for i in primary[skipped & ~outside])))
-    if stop:
-        require(not out['stop'], f'STOP: {out["label_outside"]} of {otherwise_common} rows ({fraction:.4%}) have a label '
-                                 f'outside the incumbent\'s served mask, above {STOP_FRACTION:.1%}; no comparison computed')
-    return out, primary[~skipped]
-
-
-def incumbent_population(session, name=None):
-    """The deployed incumbent's contrast population and exclusions; raises STOP above the 0.5% bound."""
-    st = _check(session)
-    p = _participant(st, name or DEPLOYED_INCUMBENT)
-    require(p['secondary'], 'not a secondary (deployed incumbent) participant')
-    return _secondary_population(st, p, stop=True)[0]
-
-
-def _contrast_rows(st, candidate, reference):
-    secondary = [_participant(st, n) for n in (candidate, reference) if _participant(st, n)['secondary']]
-    require(len(secondary) <= 1, 'a contrast between two secondary participants is not registered')
-    if not secondary:
-        return st['primary'], None
-    population, rows = _secondary_population(st, secondary[0], stop=True)
-    return rows, population
+INCUMBENT_EFFECT = ('total served-system and builder effect: each model on its own served inputs and legal mask; '
+                    'not model-only skill')
 
 
 def _paired(st, bounds, candidate, reference, *, replicates, seed, rows=None, temps=None):
     require(candidate in bounds and reference in bounds and candidate != reference, 'contrast names unknown')
-    require(len(st['primary']), 'empty primary intersection: no paired contrast exists')
-    take, population = _contrast_rows(st, candidate, reference)
+    take, population = _contrast(st, candidate, reference)
     if rows is not None:
         take = rows
     require(len(take), 'empty contrast rows: no paired contrast exists')
@@ -1088,21 +1301,31 @@ def _paired(st, bounds, candidate, reference, *, replicates, seed, rows=None, te
     primary = m.paired_cluster_difference(logps[candidate][take], logps[reference][take], cols['label'][take],
                                           left_rows=ids, right_rows=ids, clusters=groups[take],
                                           replicates=replicates, seed=seed)
-    bands = []
+    primary['support'] = _support(groups, take)
+    bands, unsupported = [], []
     inside = np.zeros(len(cols['label']), bool); inside[take] = True
     for cell in st['cells']:
+        if cell['kind'] != 'rating':
+            continue
         i = cell['index'][inside[cell['index']]]
-        if cell['kind'] == 'rating' and cell['sufficient'] and len(np.unique(groups[i])) >= 2:
+        support = _support(groups, i)          # rechecked after the contrast's own filtering
+        if cell['sufficient'] and support['sufficient']:
             rid = cols['row_id'][i]
             d = m.paired_cluster_difference(logps[candidate][i], logps[reference][i], cols['label'][i], left_rows=rid,
                                             right_rows=rid, clusters=groups[i], replicates=replicates, seed=seed)
-            bands.append(dict(labels=list(cell['labels']), degradation_flag=d['mean'] > DEGRADATION_NATS, **d))
-    skips = {q['name']: _skips(q) for q in st['participants'] if q['name'] in (candidate, reference)}
+            bands.append(dict(labels=list(cell['labels']), degradation_flag=d['mean'] > DEGRADATION_NATS,
+                              support=support, **d))
+        else:
+            unsupported.append(dict(labels=list(cell['labels']), frozen_sufficient=cell['sufficient'], **support))
+    skips = {q['name']: _skips(q, st['eligible']) for q in st['participants'] if q['name'] in (candidate, reference)}
     clip = {k: m.clip_bound_rows(logps[k][take], cols['label'][take]) for k in (candidate, reference)}
-    return dict(primary=primary, sufficient_rating_cells=bands, declared_skips=skips, rows=int(len(take)),
-                clip_bound_rows=clip,
-                incumbent_population=population, temperature_family=temps['family'],
-                temperatures={candidate: temps[candidate], reference: temps[reference]})
+    out = dict(primary=primary, sufficient_rating_cells=bands, insufficient_rating_cells=unsupported,
+               declared_skips=skips, rows=int(len(take)), clip_bound_rows=clip,
+               incumbent_population=population, temperature_family=temps['family'],
+               temperatures={candidate: temps[candidate], reference: temps[reference]})
+    if population is not None:
+        out['effect'] = INCUMBENT_EFFECT
+    return out
 
 
 @entrance
@@ -1116,7 +1339,7 @@ def incumbent_sensitivity(session, bounds, other, *, incumbent=None, replicates=
     incumbent = incumbent or DEPLOYED_INCUMBENT
     require(_participant(st, incumbent)['secondary'] and bounds[incumbent]._mask_cause is not None,
             'checked incumbent predictions required')
-    rows, population = _contrast_rows(st, other, incumbent)
+    rows, population = _contrast(st, other, incumbent)
     cause = bounds[incumbent]._mask_cause
     strict = rows[cause[rows] == 0]
     temps = _contrast_temperatures(st, session, bounds, other, incumbent, temperatures, calibration_session)
@@ -1212,6 +1435,9 @@ def registered_report(family, tests, *, test_pins):
                 require(bounds[name].producer == CHECKED_PRODUCER[p['kind']],
                         f'{name} must come from the {CHECKED_PRODUCER[p["kind"]]} producer')
         require(all(names[a]['mode'] == mode for a in HUMAN_ARMS), 'registered arms must be in the registered served mode')
+        require(names[reference]['mode'] == mode, 'the family reference must be in the registered served mode')
+        if DEPLOYED_INCUMBENT in names:
+            require(names[DEPLOYED_INCUMBENT]['mode'] == mode, 'the deployed incumbent must be in the registered served mode')
         if st['purpose'] != 'registered':
             structural.add('synthetic sessions')
         if ROLE != 'holdout':
@@ -1220,15 +1446,20 @@ def registered_report(family, tests, *, test_pins):
             structural.add('no checked producer for the Foul Play reference')
         if st['heads']['build'] is None or st['heads']['fit'] is None:
             structural.add('no BUILD/FIT heads recorded')
-        if family == 'human' and DEPLOYED_INCUMBENT in names and names[DEPLOYED_INCUMBENT]['secondary']:
-            _secondary_population(st, names[DEPLOYED_INCUMBENT], stop=True)
+        # every contrast's own rows and STOP, before anything is compared
+        for arm in HUMAN_ARMS:
+            _contrast(st, arm, reference)
+        _require_no_incumbent_stop(st)
+    policies = {_policy(v[2], v[3]) for v in tests.values()}
+    require(len(policies) == 1, 'the family\'s tests must share one frozen calibration policy and pin '
+                                '(no mixed pins; no calibrated beside uncalibrated tests)')
     contrasts, pvalues, sessions, flags = [], [], {}, {}
     for test, (session, bounds, temperatures, calibration) in sorted(tests.items()):
         st = _check(session)
         bounds = _bounds(st, session, bounds)
         tkw = dict(temperatures=temperatures, calibration_session=calibration)
-        if temperatures:
-            flags[test] = list(temperatures.get('flags', []))
+        if temperatures is not None:
+            flags[test] = _checked_tset(temperatures).flags()
         names = {p['name']: p for p in st['participants']}
         sessions[test] = dict(session=session.identity, pin=dict(test_pins[test]), heads=session.heads,
                               census=session.census(),
@@ -1257,7 +1488,9 @@ def registered_report(family, tests, *, test_pins):
     status = 'registered' if not structural else 'STRUCTURAL-ONLY'
     heads = {c.canonical(_check(v[0])['heads']).decode() for v in tests.values()}
     require(len(heads) == 1, 'the family\'s tests were built or scored at different heads')
-    return dict(status=status, structural_only_reasons=sorted(structural), heads=json.loads(next(iter(heads))), temperature_flags=flags, schema=REPORT_SCHEMA,
+    return dict(status=status, structural_only_reasons=sorted(structural), heads=json.loads(next(iter(heads))),
+                temperature_flags=flags, calibration_policy=list(next(iter(policies))), calibration_note=CALIBRATION_NOTE,
+                schema=REPORT_SCHEMA,
                 family=family, registered=not structural, contrasts=contrasts, family_size=len(contrasts),
                 replicates=REGISTERED_REPLICATES, seed=REGISTERED_SEED, alpha=HOLM_ALPHA, sessions=sessions,
                 resampling_unit=RESAMPLING_UNITS[family])
