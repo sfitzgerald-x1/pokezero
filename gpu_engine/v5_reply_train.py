@@ -123,7 +123,19 @@ def atomic_save(path, payload):
     temporary.replace(path)
 
 
-def train(args):
+def train(args, *, store_validator=None, store_validator_identity=None):
+    """Fit with an optional pinned store validator at reads/publication boundaries.
+
+    The caller supplies a zero-argument validator returning a JSON-compatible
+    dict with ``store_sha256``. Its identity binds the implementation and input
+    contract across resume. No storage-specific mechanism is selected here.
+    """
+    if (store_validator is None) != (store_validator_identity is None):
+        raise ValueError('store validator and identity must be supplied together')
+    if store_validator is not None and (not callable(store_validator)
+            or not isinstance(store_validator_identity, str) or not store_validator_identity
+            or not getattr(args, 'store', None)):
+        raise ValueError('store validator requires a prepared store and a nonempty identity')
     import torch
     torch.set_num_threads(args.cpu_threads)
     torch.backends.cuda.matmul.allow_tf32 = False
@@ -133,18 +145,42 @@ def train(args):
     torch.use_deterministic_algorithms(True)
     digest = hashlib.sha256(Path(args.manifest).read_bytes()).hexdigest()
     store_sha256 = None
+
+    def validate_store(phase):
+        if not getattr(args, 'store', None):
+            return None
+        failure = Path(args.out) / 'STORE_VALIDATION_FAILED.json'
+        if failure.exists():
+            raise ValueError('a previous store validation refusal requires a new output directory')
+        try:
+            checked = check_store(args.store, manifest_sha256=digest,
+                verification=verification, expected_sha256=verification_sha)
+            if store_sha256 is not None and checked != store_sha256:
+                raise ValueError('prepared store changed after loading')
+            extra = None
+            if store_validator is not None:
+                extra = store_validator()
+                if not isinstance(extra, dict) or extra.get('store_sha256') != checked:
+                    raise ValueError('store validator returned a different declaration')
+                extra = json.loads(json.dumps(extra, allow_nan=False))
+            return dict(phase=phase, store_sha256=checked,
+                        validator_identity=store_validator_identity, details=extra)
+        except Exception as error:
+            failure.parent.mkdir(parents=True, exist_ok=True)
+            temporary = failure.with_suffix('.json.partial')
+            temporary.write_text(json.dumps(dict(phase=phase, error=repr(error)), indent=2))
+            temporary.replace(failure)
+            raise
+
     if getattr(args, 'store', None):
         from .v5_reply_store_verify import check as check_store
         verification = getattr(args, 'store_verification', None)
         verification_sha = getattr(args, 'store_verification_sha256', None)
         if not verification or not verification_sha:
             raise ValueError('CPU store verification receipt and expected digest required')
-        store_sha256 = check_store(args.store, manifest_sha256=digest,
-            verification=verification, expected_sha256=verification_sha)
+        store_sha256 = validate_store('before_load')['store_sha256']
         sets, binding = data_io.load_store(args.store, manifest_sha256=digest)
-        if check_store(args.store, manifest_sha256=digest,
-                verification=verification, expected_sha256=verification_sha) != store_sha256:
-            raise ValueError('prepared store changed during loading')
+        validate_store('after_load')
     else:
         sets, binding = data_io.load_manifest(args.manifest)
     if binding.get('checkpoint_sha256') != args.checkpoint_sha256:
@@ -171,6 +207,7 @@ def train(args):
     per_epoch = math.ceil(len(eligible) / args.batch_size)
     total_steps = per_epoch * args.epochs
     signature = dict(manifest_sha256=digest, store_sha256=store_sha256,
+                     store_validator_identity=store_validator_identity,
                      binding=binding, checkpoint_sha256=args.checkpoint_sha256,
                      seed=args.seed, epochs=args.epochs, batch_size=args.batch_size, lr=args.lr,
                      type_lr=args.type_lr, type_dropout=args.type_dropout, width=base.config.width, layers=base.config.layers,
@@ -204,7 +241,9 @@ def train(args):
         raise ValueError('existing run requires explicit resume')
 
     def snapshot():
-        atomic_save(out / 'resume.pt', dict(signature=signature, model=model.state_dict(), optimizer=optimizer.state_dict(),
+        validation = validate_store('checkpoint')
+        atomic_save(out / 'resume.pt', dict(signature=signature, store_validation=validation,
+            model=model.state_dict(), optimizer=optimizer.state_dict(),
             step=step, best=best, visits=visits, type_counts=type_counts,
             rng=torch.get_rng_state(),
             cuda_rng=torch.cuda.get_rng_state_all() if args.device.startswith('cuda') else []))
@@ -252,8 +291,10 @@ def train(args):
                 if step % args.validate_every == 0 or step == total_steps:
                     score, predictions = evaluate(model, sets['validation'], args.device, args.batch_size, domain=domain)
                     if is_better(score, best):
+                        validation = validate_store('selected_checkpoint')
                         best = score
-                        atomic_save(out / 'best.pt', dict(model=model.state_dict(), step=step, score=score, signature=signature))
+                        atomic_save(out / 'best.pt', dict(model=model.state_dict(), step=step, score=score,
+                            signature=signature, store_validation=validation))
                         np.save(out / 'validation-logits.npy', predictions)
                     snapshot()
                     with (out / 'progress.jsonl').open('a') as f:
@@ -272,8 +313,10 @@ def train(args):
     for name, value in model.named_parameters():
         if name in frozen and not torch.equal(value.detach(), frozen[name]):
             raise ValueError('frozen auxiliary parameter changed: ' + name)
+    validation = validate_store('end_of_fit')
     counts = type_counts.cpu().tolist()
-    fitting = dict(signature=signature, steps=step, bench_shuffle_updates=step, best_validation_nll=best,
+    fitting = dict(signature=signature, store_validation=validation,
+                   steps=step, bench_shuffle_updates=step, best_validation_nll=best,
                    rows_visited_per_epoch=visits, original_type_counts=counts[:6], effective_type_counts=counts[6:12],
                    type_dropout_rows=counts[12], frozen_auxiliary_parameters_unchanged=True,
                    frozen_auxiliary_parameter_names=sorted(frozen),
@@ -292,6 +335,12 @@ def export_selected(args):
     out = Path(args.out)
     fitting = json.loads((out / 'TRAINING_DONE.json').read_text())
     signature = fitting['signature']
+    if signature.get('store_sha256') is not None:
+        validation = fitting.get('store_validation')
+        if (not isinstance(validation, dict) or validation.get('phase') != 'end_of_fit'
+                or validation.get('store_sha256') != signature['store_sha256']
+                or validation.get('validator_identity') != signature.get('store_validator_identity')):
+            raise ValueError('completed training lacks its final store validation')
     if (signature.get('bench_augmentation') != augmentation.POLICY
             or fitting.get('bench_shuffle_updates') != fitting['steps'] or fitting['steps'] <= 0
             or signature.get('model_sha256') != data_io.file_digest(model_io.__file__)

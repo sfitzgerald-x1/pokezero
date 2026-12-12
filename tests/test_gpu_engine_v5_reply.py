@@ -260,6 +260,54 @@ class ReplyTests(unittest.TestCase):
                 training.train(SimpleNamespace(**args))
                 saved = self.torch.load(root / 'fit/resume.pt', weights_only=False)
                 self.assertEqual(saved['signature']['store_sha256'], proof['store_sha256'])
+                self.assertEqual(saved['store_validation']['phase'], 'checkpoint')
+                complete = json.loads((root / 'fit/TRAINING_DONE.json').read_text())
+                self.assertEqual(complete['store_validation']['phase'], 'end_of_fit')
+                checks = []
+                def validator():
+                    checks.append(len(checks) + 1)
+                    return dict(store_sha256=proof['store_sha256'], checked=True)
+                checked_args = SimpleNamespace(**dict(args, out=str(root / 'checked')))
+                training.train(checked_args, store_validator=validator, store_validator_identity='fixture-v1')
+                self.assertEqual(len(checks), 7)  # before/after load, three snapshots, selected, end
+                complete = json.loads((root / 'checked/TRAINING_DONE.json').read_text())
+                self.assertEqual(complete['store_validation']['details']['checked'], True)
+                self.assertEqual(complete['signature']['store_validator_identity'], 'fixture-v1')
+                best = self.torch.load(root / 'checked/best.pt', weights_only=False)
+                self.assertEqual(best['store_validation']['phase'], 'selected_checkpoint')
+                with self.assertRaisesRegex(ValueError, 'resume recipe/data differs'):
+                    training.train(SimpleNamespace(**dict(args, out=str(root / 'checked'), resume=True)),
+                                   store_validator=validator, store_validator_identity='fixture-v2')
+                with self.assertRaisesRegex(ValueError, 'resume recipe/data differs'):
+                    training.train(SimpleNamespace(**dict(args, out=str(root / 'checked'), resume=True)))
+                complete.pop('store_validation')
+                (root / 'checked/TRAINING_DONE.json').write_text(json.dumps(complete))
+                with self.assertRaisesRegex(ValueError, 'final store validation'):
+                    training.export_selected(checked_args)
+                for fail_at, phase in ((1, 'before_load'), (5, 'selected_checkpoint'), (7, 'end_of_fit')):
+                    calls = [0]; failure_out = root / ('refused-' + str(fail_at))
+                    def refuse():
+                        calls[0] += 1
+                        if calls[0] == fail_at:
+                            raise ValueError('injected store mutation')
+                        return dict(store_sha256=proof['store_sha256'])
+                    failed_args = SimpleNamespace(**dict(args, out=str(failure_out)))
+                    with self.subTest(phase=phase), self.assertRaisesRegex(ValueError, 'injected store mutation'):
+                        training.train(failed_args, store_validator=refuse, store_validator_identity='fixture-v1')
+                    self.assertFalse((failure_out / 'TRAINING_DONE.json').exists())
+                    self.assertFalse((failure_out / 'DONE.json').exists())
+                    refusal = json.loads((failure_out / 'STORE_VALIDATION_FAILED.json').read_text())
+                    self.assertEqual(refusal['phase'], phase)
+                    if fail_at <= 5:
+                        self.assertFalse((failure_out / 'best.pt').exists())
+                        self.assertFalse((failure_out / 'validation-logits.npy').exists())
+                    with self.assertRaisesRegex(ValueError, 'previous store validation refusal'):
+                        training.train(failed_args, store_validator=validator, store_validator_identity='fixture-v1')
+                wrong_out = root / 'wrong-declaration'
+                with self.assertRaisesRegex(ValueError, 'different declaration'):
+                    training.train(SimpleNamespace(**dict(args, out=str(wrong_out))),
+                        store_validator=lambda: dict(store_sha256='wrong'), store_validator_identity='fixture-v1')
+                self.assertFalse((wrong_out / 'resume.pt').exists())
                 declaration = store / 'store.json'; declaration.chmod(0o644)
                 record = json.loads(declaration.read_text()); record['fixture_revision'] = 2
                 declaration.write_text(json.dumps(record, sort_keys=True))
