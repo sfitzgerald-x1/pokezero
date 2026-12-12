@@ -19,6 +19,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import hashlib
 import logging
+import operator
+from types import MappingProxyType
 from typing import Iterable, Mapping
 
 logger = logging.getLogger("pokezero.category_vocab")
@@ -27,6 +29,54 @@ logger = logging.getLogger("pokezero.category_vocab")
 def normalize_category_value(value: str | None) -> str:
     """Match the encoder's normalization: stripped, lowercased."""
     return str(value or "").strip().lower()
+
+
+# Showdown names Return and Frustration with their resolved power in some request fields (``return102``,
+# ``frustration1``; 1..102 at any happiness). The default vocabulary aliases these strings onto the plain move for the
+# moves it enumerates (randbat_vocab.DYNAMIC_POWER_MOVE_ALIASES); an extended vocabulary applies the same collapse to
+# the extension's moves (ExtendedCategoryVocabulary). Families and range mirror randbat_vocab.gen3_category_string_aliases.
+DYNAMIC_POWER_MOVES = ("return", "frustration")
+DYNAMIC_POWER_FAMILIES = ("move:", "tt2_move:")
+DYNAMIC_POWER_RANGE = range(1, 103)
+
+
+def category_token_at(vocabulary: "CategoryVocabulary", row: int) -> str | None:
+    """The enumerated token that owns embedding row ``row``, or None for padding, a spare (hashed) row or a row
+    outside the vocabulary. The inverse of :meth:`CategoryVocabulary.encode` on enumerated tokens: base rows
+    ``1..len(tokens)`` and, for an extended vocabulary, extension rows ``base_size..size-1``.
+
+    ``row`` must be an integer (``int``, ``bool`` or a numpy integer scalar): a fractional or otherwise non-integer value
+    raises TypeError, as the reverse lookups did when they indexed ``tokens`` directly, instead of being truncated
+    onto a valid row."""
+    row = operator.index(row)
+    if 1 <= row <= len(vocabulary.tokens):
+        return vocabulary.tokens[row - 1]
+    extension = vocabulary.extension
+    offset = 1 + len(vocabulary.tokens) + vocabulary.oov_buckets
+    if extension and offset <= row < offset + len(extension):
+        return extension[row - offset]
+    return None
+
+
+# An extended vocabulary refuses every non-empty string-to-row lookup, unconditionally. The Gen 3 universe latch gives
+# public observation coverage, not battle-mechanics support: an extended vocabulary has rows for names (Rain Dish, Chesto
+# Berry, ...) whose effects the device engine does not implement. So encode, is_enumerated and the row index the device
+# catalogs read all raise for an ExtendedCategoryVocabulary, and no encoder, catalog or observation can be built from
+# one. Its rows are read only through _extended_row_index, for the inspection builders in vocab_extension_inspection.py.
+# A plain CategoryVocabulary is not affected: its class and every consumer's code are unchanged.
+EXTENDED_VOCABULARY_REFUSAL = (
+    "extended category vocabulary refused: the Gen 3 universe latch gives public observation coverage, not "
+    "battle-mechanics support, so no encoder, catalog or observation is built from it; inspect its rows with "
+    "pokezero.vocab_extension_inspection"
+)
+
+
+def _extended_row_index(vocabulary: "ExtendedCategoryVocabulary") -> Mapping[str, int]:
+    """PRIVATE. The resolved string-to-row index of an extended vocabulary, read-only. Its only caller outside the tests
+    is pokezero.vocab_extension_inspection; a test checks that no other source file names it."""
+    if type(vocabulary) is not ExtendedCategoryVocabulary:
+        raise ValueError("_extended_row_index takes an ExtendedCategoryVocabulary")
+    return MappingProxyType(vocabulary.__dict__["_rows"])
 
 
 @dataclass(frozen=True)
@@ -150,18 +200,30 @@ class ExtendedCategoryVocabulary(CategoryVocabulary):
     Resolution is layered so that no string the base vocabulary resolves can change row: the base index (tokens and the
     base alias resolution) is built by the unchanged base constructor; extension tokens then take rows
     ``base_size .. base_size + len(extension) - 1`` in the given order; finally an alias whose key the base left
-    unresolved (so it hashed into a spare row) and whose target is an extension token resolves to that row. An
-    extension token that the base already resolves, or that is an alias key, is refused.
+    unresolved (so it hashed into a spare row) and whose target is an extension token resolves to that row; so does a
+    dynamic-power string of an extension move (``move:frustration102`` when ``move:frustration`` is an extension token
+    and the base leaves the suffixed string unresolved). An extension token that the base already resolves, or that is
+    an alias key, is refused.
     """
 
     extension: tuple[str, ...] = ()
+
+    # Every read of the row index (encode, is_enumerated, the device catalogs' _static_category, ...) raises, always.
+    # The base constructor's write lands in _rows, which only _extended_row_index reads.
+    @property
+    def _index(self) -> dict[str, int]:
+        raise ValueError(EXTENDED_VOCABULARY_REFUSAL)
+
+    @_index.setter
+    def _index(self, value: Mapping[str, int]) -> None:
+        self.__dict__["_rows"] = value
 
     def __post_init__(self) -> None:
         super().__post_init__()
         object.__setattr__(self, "extension", tuple(self.extension))
         if not self.extension:
             raise ValueError("an extended category vocabulary needs at least one extension token; use CategoryVocabulary.")
-        index: dict[str, int] = dict(self._index)  # type: ignore[attr-defined]
+        index: dict[str, int] = dict(self.__dict__["_rows"])
         alias_keys = {normalize_category_value(alias) for alias in self.aliases}
         offset = 1 + len(self.tokens) + self.oov_buckets
         extension_rows: dict[str, int] = {}
@@ -180,6 +242,19 @@ class ExtendedCategoryVocabulary(CategoryVocabulary):
             row = extension_rows.get(normalize_category_value(target))
             if row is not None and key not in index:
                 index[key] = row
+        # Dynamic-power move strings (``move:frustration102``): the base aliases them only for its own moves, so an
+        # extension move of this kind gets the same collapse here, under the same rule as an alias onto an extension
+        # token (only keys the base left unresolved). A rule, not data: it is a function of the extension, which every
+        # identity already hashes.
+        for family in DYNAMIC_POWER_FAMILIES:
+            for move in DYNAMIC_POWER_MOVES:
+                row = extension_rows.get(f"{family}{move}")
+                if row is None:
+                    continue
+                for power in DYNAMIC_POWER_RANGE:
+                    key = f"{family}{move}{power}"
+                    if key not in index and key not in extension_rows:
+                        index[key] = row
         index.update(extension_rows)
         object.__setattr__(self, "_index", index)
 

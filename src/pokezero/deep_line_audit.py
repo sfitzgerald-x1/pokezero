@@ -19,6 +19,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from math import isfinite
+import operator
 from typing import Any, Mapping, Sequence
 
 from .actions import ACTION_COUNT, MOVE_ACTION_COUNT
@@ -1937,7 +1938,8 @@ def _active_pokemon_token(observation: PokeZeroObservationV0, offset: int) -> in
 
 
 def _categorical(observation: PokeZeroObservationV0, token: int, slot: int) -> int:
-    return int(observation.categorical_ids[token][slot])
+    # Integer-only read: a fractional category (501.75) raises TypeError instead of truncating onto a valid row.
+    return operator.index(observation.categorical_ids[token][slot])
 
 
 def _reverse_lookup(vocab: CategoryVocabulary, encoded: int) -> str | None:
