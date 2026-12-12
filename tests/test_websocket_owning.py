@@ -2211,5 +2211,54 @@ class MaybeTrappedTests(unittest.TestCase):
         self.assertNotIn('confirmed_choices', d.record().counts)
 
 
+class PublishedCountersTests(unittest.TestCase):
+    """The watchdog counters a record carries when on_game publishes it are final (attempted = sent + suppressed),
+    including when the game ends during the default's own path: a room closed, or the default's send failing."""
+
+    def published(self, d):
+        snaps = []
+        d.client.on_game = lambda record: (snaps.append(dict(record.counts)), d.records.append(record))
+        return snaps
+
+    def check(self, counts, sent, suppressed):
+        self.assertEqual(counts.get('watchdog_defaults_attempted'), 1, counts)
+        self.assertEqual((counts.get('watchdog_defaults_sent', 0), counts.get('watchdog_defaults_suppressed', 0)),
+                         (sent, suppressed), counts)
+
+    def test_a_room_closed_during_a_stuck_decision_publishes_the_suppressed_default(self):
+        d = Driver(cap=.3, decider=dict(block={1}))
+        snaps = self.published(d)
+        with mock.patch.object(ws, 'CLOSE_WAIT_SECONDS', .1):
+            d.run(*opened(d, frame(request(1)), d.when(d.decider.started, frame('|deinit'))), limit=6)
+        self.assertEqual(d.record().cause, 'room_closed')
+        self.check(snaps[0], 0, 1)
+
+    def test_a_failed_default_send_publishes_the_suppressed_default(self):
+        def reset(text):
+            if '/choose' in text:
+                raise ConnectionResetError('reset')
+        d = Driver(cap=.3, decider=dict(block={1}))   # the stuck path
+        snaps = self.published(d)
+        d.socket.send_hook = reset
+        with mock.patch.object(ws, 'CLOSE_WAIT_SECONDS', .1):
+            d.run(*opened(d, frame(request(1)), d.when(d.decider.started)), limit=6)
+        self.assertEqual(d.record().cause, 'send_failed')
+        self.check(snaps[0], 0, 1)
+        slow = lambda lines: time.sleep(.12) if any(l.startswith('|request|') for l in lines) else None
+        d = Driver(cap=.075, fail_feed=lambda lines: slow(lines) and False)   # the expired path
+        snaps = self.published(d)
+        d.socket.send_hook = reset
+        d.run(*opened(d, frame(request(1))), Gate(lambda: False, '|never'), limit=4)
+        self.assertEqual(d.record().cause, 'send_failed')
+        self.check(snaps[0], 0, 1)
+
+    def test_a_sent_default_publishes_as_sent(self):
+        d = Driver(cap=.3, decider=dict(block={1}))
+        snaps = self.published(d)
+        with mock.patch.object(ws, 'CLOSE_WAIT_SECONDS', .1):
+            d.run(*opened(d, frame(request(1)), d.when(d.decider.started)), limit=6)
+        self.check(snaps[0], 1, 0)
+
+
 if __name__ == '__main__':
     unittest.main()

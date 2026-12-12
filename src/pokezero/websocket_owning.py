@@ -956,16 +956,28 @@ class WebsocketOwningClient:
             return
         self._default(g, c, reason)
 
-    def _default(self, g, c, reason):
-        """The request's precomputed legal default, counted as attempted and then sent or suppressed."""
-        counts = g['record'].counts
+    @staticmethod
+    def _default_attempted(counts):
+        """Counted before anything can end the game: attempted, and suppressed until its send succeeds, so a record
+        published while the game ends (a failed send, a room closed) already carries its final counters."""
         counts['watchdog_defaults_attempted'] += 1
+        counts['watchdog_defaults_suppressed'] += 1
+
+    @staticmethod
+    def _default_sent(counts):
+        counts['watchdog_defaults_suppressed'] -= 1
+        if not counts['watchdog_defaults_suppressed']:
+            del counts['watchdog_defaults_suppressed']
+        counts['watchdog_defaults_sent'] += 1
+
+    def _default(self, g, c, reason):
+        """The request's precomputed legal default: attempted, then sent or suppressed (attempted = sent + suppressed
+        in every record, including one published by a failure during the send)."""
+        counts = g['record'].counts
         counts[reason] += 1
-        sent = False
-        try:
-            sent = self._send_choice(g, c, c['default'], 'watchdog_default', None, self.clock())
-        finally:
-            counts['watchdog_defaults_sent' if sent else 'watchdog_defaults_suppressed'] += 1
+        self._default_attempted(counts)
+        if self._send_choice(g, c, c['default'], 'watchdog_default', None, self.clock()):
+            self._default_sent(counts)
 
     def _alive(self, g, c):
         return self._running(g) and g['current'] is c and not c['answered']
@@ -1066,7 +1078,7 @@ class WebsocketOwningClient:
         self.stop_cause = ('decision_timeout', f"the decision for rqid {c['rqid']} did not return by its deadline")
         self.finished = True     # whatever happens below, no further game on this client
         counts = g['record'].counts
-        counts['watchdog_defaults_attempted'] += 1
+        self._default_attempted(counts)
         identity = g['identity_ok']
         problem = refused = None
         sent = timed_out = False
@@ -1082,12 +1094,13 @@ class WebsocketOwningClient:
             if not dead:
                 try:
                     sent = self._send_choice(g, c, c['default'], 'watchdog_default', None, self.clock())
+                    if sent:
+                        self._default_sent(counts)
                 except _Stop:
                     raise
                 except Exception as error:   # the outbox refused the default (e.g. the choice cap)
                     problem = f'{type(error).__name__}: {error}'[:300]
-        finally:   # attempted == sent + suppressed, whatever happened (a failed send, the end of the connection)
-            counts['watchdog_defaults_sent' if sent else 'watchdog_defaults_suppressed'] += 1
+        finally:   # attempted == sent + suppressed already holds (counted before anything could end the game)
             if refused is not None and self._running(g):
                 self._refuse(refused.cause, str(refused))   # forfeits (if verified) and leaves
             elif self._running(g):
