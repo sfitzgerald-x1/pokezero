@@ -48,7 +48,12 @@ class Turn500LexicalTests(unittest.TestCase):
                      '|c| Census One|'+warning,'|chat|Census One|'+message,'|raw|'+message,'|html|'+message,
                      TURN_LIMIT_MESSAGE.replace('!',''),TURN_LIMIT_MESSAGE+' ',TURN_LIMIT_MESSAGE.replace('. ','.  '),
                      TURN_LIMIT_MESSAGE.replace('It is','it is'),TURN_LIMIT_MESSAGE+'|[from] ability: Pressure',
-                     TURN_LIMIT_MESSAGE.replace('1000','1001'),TURN_LIMIT_MESSAGE.replace('!','.')):
+                     TURN_LIMIT_MESSAGE.replace('1000','1001'),TURN_LIMIT_MESSAGE.replace('!','.'),
+                     TURN_500_WARNING.replace('500 turns','901 turns'),TURN_500_WARNING.replace('500 turns','90 seconds'),
+                     TURN_500_WARNING.replace('500 turns','400 turns')+' Good luck.',TURN_LIMIT_MESSAGE+'!',
+                     '|message|'+warning.replace('500 turns','400 turns'),
+                     '|c|Census One|'+TURN_500_WARNING.replace('500 turns','400 turns'),
+                     '|c:|1797055361|Census One|'+TURN_LIMIT_MESSAGE,TURN_500_WARNING.replace('500 turns','010 turns')):
             with self.subTest(line=line):self.assertIsNone(classify(line))
         for line in ('|bigerror|', '|bigerror|arbitrary fatal error',
             "|bigerror|Warning: One player isn't adhering to a 510 EV limit, and the other player is.",
