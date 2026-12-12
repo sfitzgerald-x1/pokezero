@@ -1,0 +1,154 @@
+"""Real bytes through publication, recovery, mutation refusal and fit loading."""
+import copy
+import hashlib
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+
+from gpu_engine import v5_reply_contract as c, v5_reply_data as data, v5_reply_store as store
+from test_gpu_engine_v5_reply_contract import fixture, arrays, census
+
+
+class StoreTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name); self.build = self.root/'build'; self.dest = self.root/'store'
+        self.dataset = fixture()
+
+    def populate(self, *, calculator=False):
+        if calculator: self.dataset = fixture(calculator=True)
+        for i in range(len(self.dataset.read()['games'])):
+            values = arrays(self.dataset, i, n=4)
+            for j, name in enumerate(c.PARTIAL_CENSORS, 1):
+                values['label'][j] = -1; values['censor'][j] = c.CENSORS.index(name)
+            data.save_shard(self.build, values, dataset=self.dataset, ordinal=i, census=census(values))
+        self.manifest_sha = data.publish_manifest(self.build, dataset=self.dataset)
+
+    def materialize(self):
+        self.store_sha = store.materialize(self.build/'manifest.json', self.dest,
+            dataset=self.dataset, manifest_sha256=self.manifest_sha)
+
+    def load(self, *, purpose='fit', **extra):
+        return store.load_store(self.dest, store_sha256=self.store_sha, dataset_sha256=self.dataset.sha256,
+            expected_binding=self.dataset.expected_binding, purpose=purpose, **extra)
+
+    def test_complete_roundtrip_three_partial_classes_and_paired_row_identity(self):
+        self.populate(); self.materialize()
+        with self.load() as loaded:
+            result = loaded.batch('train', np.array([3, 0, 2, 1, 1]))
+            self.assertEqual(result['label'].tolist(), [-1, 0, -1, -1, -1])
+            self.assertEqual(result['censor'].tolist(), [c.CENSORS.index('executed_move_substituted'),
+                0, c.CENSORS.index('fainted_before_acting'), c.CENSORS.index('cant'), c.CENSORS.index('cant')])
+            self.assertEqual(result['row_id'][3].tobytes(), result['row_id'][4].tobytes())
+            self.assertEqual(set(loaded.fitting_receipt()), {'dataset_sha256', 'manifest_sha256', 'row_counts'})
+            self.assertEqual(loaded.count('holdout'), 4)
+            self.assertEqual(loaded.purpose, 'fit')
+            with self.assertRaises(c.DatasetError): loaded.batch('holdout', np.array([0]))
+
+    def test_recovery_uses_same_verifier_and_stable_source_order(self):
+        for i in (2, 0, 1):
+            values = arrays(self.dataset, i)
+            first = data.save_shard(self.build, values, dataset=self.dataset, ordinal=i, census=census(values))
+            self.assertEqual(first, data.save_shard(self.build, values, dataset=self.dataset, ordinal=i, census=census(values)))
+        recovered = data.recover_manifest(self.build, dataset=self.dataset, complete=True)
+        self.assertEqual([r['ordinal'] for r in recovered], [0, 1, 2])
+        first = data.publish_manifest(self.build, dataset=self.dataset)
+        self.assertEqual(first, data.publish_manifest(self.build, dataset=self.dataset))
+
+    def test_manifest_mutations_cannot_reinterpret_committed_bytes(self):
+        self.populate(); original = (self.build/'manifest.json').read_bytes()
+        for field, value in (('split', 'train'), ('binding', {}), ('source_groups', []),
+                              ('census', {}), ('rows', 3)):
+            obj = c.document(original); obj['records'][2][field] = value
+            raw = c.canonical(obj); (self.build/'manifest.json').write_bytes(raw)
+            with self.subTest(field=field), self.assertRaises(c.DatasetError):
+                store.snapshot(self.build/'manifest.json', dataset=self.dataset,
+                    expected_sha256=hashlib.sha256(raw).hexdigest())
+        (self.build/'manifest.json').write_bytes(original)
+        obj = c.document(original); obj['records'][1] = obj['records'][0]
+        raw = c.canonical(obj); (self.build/'manifest.json').write_bytes(raw)
+        with self.assertRaises(c.DatasetError):
+            store.snapshot(self.build/'manifest.json', dataset=self.dataset, expected_sha256=hashlib.sha256(raw).hexdigest())
+
+    def test_committed_metadata_mutations_are_recomputed_not_just_hashed_npz(self):
+        self.populate()
+        record_path = self.build/'00000000.bundle'/'record.json'; original = record_path.read_bytes()
+        for change in ('census', 'binding', 'source_groups', 'content_sha256'):
+            record = c.document(original)
+            if change == 'census': record[change]['causes']['invented'] = 1
+            elif change == 'binding': record[change]['bench_order'] = 'sorted'
+            elif change == 'source_groups': record[change] = ['another']
+            else: record[change] = 'f'*64
+            record_path.write_bytes(c.canonical(record))
+            with self.subTest(change=change), self.assertRaises(c.DatasetError):
+                data.recover_manifest(self.build, dataset=self.dataset)
+        record_path.write_bytes(original)
+
+    def test_mutated_arrays_with_updated_npz_hash_still_fail_content_digest(self):
+        self.populate(); root = self.build/'00000000.bundle'
+        record = c.document((root/'record.json').read_bytes())
+        values = {k: v.copy() for k, v in data.read_arrays((root/'rows.npz').read_bytes()).items()}
+        values['numeric_features'][0, 0, 0] = 1
+        with (root/'rows.npz').open('wb') as stream: np.savez_compressed(stream, **values)
+        record['arrays_sha256'] = hashlib.sha256((root/'rows.npz').read_bytes()).hexdigest()
+        (root/'record.json').write_bytes(c.canonical(record))
+        with self.assertRaisesRegex(c.DatasetError, 'content digest'):
+            data.recover_manifest(self.build, dataset=self.dataset)
+
+    def test_source_replacement_after_snapshot_cannot_change_consumed_rows(self):
+        self.populate()
+        with store.snapshot(self.build/'manifest.json', dataset=self.dataset, expected_sha256=self.manifest_sha) as snap:
+            (self.build/'manifest.json').write_text('{}')
+            (self.build/'00000000.bundle'/'rows.npz').write_bytes(b'changed')
+            self.assertEqual(snap.manifest_sha256, self.manifest_sha)
+            self.assertEqual(snap.batch('train', np.array([0]))['label'].tolist(), [0])
+
+    def test_interrupted_materialization_never_publishes_partial_store(self):
+        self.populate()
+        with patch.object(store, '_sidecar', side_effect=OSError('injected disk error')):
+            with self.assertRaises(OSError): self.materialize()
+        self.assertFalse(self.dest.exists())
+        self.materialize()
+        with self.load() as result: self.assertEqual(result.count('validation'), 4)
+
+    def test_sidecar_and_actual_store_arrays_are_checked_by_trainer_loader(self):
+        self.populate(); self.materialize()
+        path = self.dest/'row-identity.npy'; raw = path.read_bytes()
+        path.write_bytes(raw[:-1]+bytes([raw[-1]^1]))
+        with self.assertRaises(c.DatasetError): self.load()
+        path.write_bytes(raw)
+        path = self.dest/'00000000.bundle'/'rows.npz'; raw = path.read_bytes()
+        path.write_bytes(raw[:-1]+bytes([raw[-1]^1]))
+        with self.assertRaises(c.DatasetError): self.load()
+
+    def test_cpu_diagnostic_store_readback_is_not_permission_to_fit(self):
+        self.populate(calculator=True); self.materialize()
+        with self.load(purpose='inspect') as inspected:
+            self.assertEqual(inspected.batch('train', np.array([0]))['v5_calc.mine'].shape, (1, 6, 4, 6, 44))
+        with self.assertRaises(c.DatasetError):
+            self.load(expected_target=self.dataset.expected_binding['preparation'], qualification=b'{}')
+
+    def test_zero_row_refusal_retains_identity_and_all_role_accounting(self):
+        values = arrays(self.dataset, 0)
+        data.save_shard(self.build, values, dataset=self.dataset, ordinal=0, census=census(values))
+        with self.assertRaises(c.DatasetError): data.publish_manifest(self.build, dataset=self.dataset)
+        values = arrays(self.dataset, 1)
+        data.save_shard(self.build, values, dataset=self.dataset, ordinal=1, census=census(values))
+        empty = arrays(self.dataset, 2, n=0); stats = census(empty)
+        stats.update(attempted=10, discarded=10, causes={'source_refused': 10})
+        record = data.save_shard(self.build, empty, dataset=self.dataset, ordinal=2,
+                                census=stats, status='refused')
+        self.assertEqual(record['source_groups'], ['human:game-2'])
+        self.manifest_sha = data.publish_manifest(self.build, dataset=self.dataset)
+        self.materialize()
+        with self.load() as result: self.assertEqual(result.count('holdout'), 0)
+
+    def test_orphan_bundle_without_input_identity_is_not_adopted(self):
+        self.build.mkdir(); (self.build/'00000000.bundle').mkdir()
+        with self.assertRaises(c.DatasetError): data.recover_manifest(self.build, dataset=self.dataset)
+
+
+if __name__ == '__main__': unittest.main()

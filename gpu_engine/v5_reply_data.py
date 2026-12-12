@@ -1,0 +1,227 @@
+"""Atomic reply bundles and the single committed-record verification boundary.
+
+All loaders, recovery and store construction consume this verifier. A digest
+covers actual arrays and the declared role, binding, census and source groups;
+a manifest entry must also equal its committed record, not merely its NPZ hash.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import hashlib
+import io
+import math
+import os
+from pathlib import Path
+import tempfile
+import zipfile
+import zlib
+
+import numpy as np
+
+from . import v5_reply_contract as c
+
+RECORD_SCHEMA = 'pokezero.reply.record.v2'
+MANIFEST_SCHEMA = 'pokezero.reply.manifest.v2'
+RECORD_KEYS = ('schema', 'ordinal', 'split', 'dataset_sha256', 'binding', 'source_groups',
+               'census', 'status', 'rows', 'content_sha256', 'arrays_sha256', 'shard_key')
+
+
+@dataclass(frozen=True)
+class Dataset:
+    raw: bytes
+    sha256: str
+    expected_binding: dict
+
+    def __post_init__(self):
+        c.declaration(self.raw, expected_sha256=self.sha256, expected_binding=self.expected_binding)
+
+    def read(self):
+        return c.declaration(self.raw, expected_sha256=self.sha256, expected_binding=self.expected_binding)
+
+
+@c.entrance
+def load_dataset(path, *, expected_sha256, expected_binding):
+    return Dataset(c.read_bytes(path, limit=c.MAX_DOCUMENT, expected=expected_sha256),
+                   expected_sha256, c.document(c.canonical(expected_binding)))
+
+
+@c.entrance
+def read_arrays(raw):
+    """Bound NPY headers and expanded sizes before numpy allocates anything."""
+    c.require(type(raw) is bytes and len(raw) <= c.MAX_ARRAY_BYTES, 'bounded array snapshot required')
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(raw))
+        with archive:
+            entries = archive.infolist()
+            c.require(0 < len(entries) <= 128 and len({x.filename for x in entries}) == len(entries),
+                      'unique bounded NPZ inventory required')
+            c.require(sum(x.file_size for x in entries) <= c.MAX_ARRAY_BYTES, 'expanded NPZ size limit')
+            arrays = {}
+            for entry in entries:
+                name = entry.filename
+                c.require(name.endswith('.npy') and '/' not in name and '\\' not in name
+                    and entry.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED), 'plain NPZ array required')
+                with archive.open(entry) as stream:
+                    magic = np.lib.format.read_magic(stream)
+                    c.require(magic in ((1, 0), (2, 0)), 'supported NPY header required')
+                    reader = (np.lib.format.read_array_header_1_0 if magic == (1, 0)
+                              else np.lib.format.read_array_header_2_0)
+                    shape, fortran, dtype = reader(stream, max_header_size=4096)
+                    c.require(not fortran and dtype.kind in 'bifu' and len(shape) <= 6
+                        and all(type(x) is int and 0 <= x <= 2**31-1 for x in shape), 'bounded numeric NPY layout required')
+                    size = math.prod(shape) * dtype.itemsize
+                    c.require(size <= c.MAX_ARRAY_BYTES and size == entry.file_size-stream.tell(), 'NPY extent differs')
+                    data = stream.read(size+1)
+                    c.require(len(data) == size, 'truncated NPY data')
+                    value = np.frombuffer(data, dtype=dtype).reshape(shape)
+                    arrays[name[:-4]] = value
+            return arrays
+    except (zipfile.BadZipFile, EOFError, RuntimeError, zlib.error) as error:
+        raise c.DatasetError('invalid array archive') from error
+
+
+def content_digest(arrays, record):
+    header = {k: v for k, v in record.items() if k not in ('arrays_sha256', 'content_sha256')}
+    result = hashlib.sha256(c.canonical(header))
+    for key, value in sorted(arrays.items()):
+        result.update(c.canonical([key, value.dtype.str, list(value.shape)]))
+        result.update(np.ascontiguousarray(value).tobytes())
+    return result.hexdigest()
+
+
+@c.entrance
+def verify_committed_record(record_raw, arrays_raw, *, dataset, manifest_entry=None):
+    """One verifier for recovery, direct loading, materialization and training."""
+    declared = dataset.read()
+    record = c.document(record_raw); c.keys(record, RECORD_KEYS)
+    if manifest_entry is not None:
+        c.require(record == manifest_entry, 'manifest entry differs from committed record')
+    c.require(record['schema'] == RECORD_SCHEMA and record['dataset_sha256'] == dataset.sha256,
+              'committed dataset binding differs')
+    ordinal = c.integer(record['ordinal'], high=len(declared['games'])-1)
+    game = declared['games'][ordinal]
+    c.require(record['shard_key'] == f'{ordinal:08d}.bundle' and record['split'] == game['role']
+        and record['source_groups'] == [game['split_group']], 'committed source, ordinal or role differs')
+    c.binding(record['binding'], expected=declared['binding'])
+    c.require(hashlib.sha256(arrays_raw).hexdigest() == c.digest(record['arrays_sha256']), 'committed array bytes differ')
+    arrays = read_arrays(arrays_raw)
+    fitting, partial = c.rows(arrays, dataset=declared, source_ordinals=[ordinal], role=record['split'])
+    n = c.integer(record['rows'], high=c.MAX_ROWS)
+    c.require(n == len(arrays['label']) and fitting.all(), 'stored rows must be exactly fitting targets')
+    census = record['census']
+    c.keys(census, ('attempted', 'encoded', 'discarded', 'filtered', 'fitting', 'full', 'partial', 'causes'))
+    for name, value in census.items():
+        if name != 'causes': c.integer(value)
+    c.require(type(census['causes']) is dict and all(type(k) is str and 0 < len(k) <= 160
+        and type(v) is int and 0 <= v <= census['attempted'] for k, v in census['causes'].items()),
+        'bounded cause census required')
+    c.require(census['attempted'] == census['encoded'] + census['discarded']
+        and census['encoded'] == census['filtered'] + n
+        and census['fitting'] == n == census['full'] + census['partial']
+        and census['partial'] == int(partial.sum()), 'committed admission census does not reconcile')
+    c.require(record['status'] in ('accepted', 'refused', 'excluded'), 'explicit source status required')
+    if record['status'] != 'accepted':
+        c.require(n == 0 and census['encoded'] == 0, 'refused or excluded source has retained rows')
+    c.require(content_digest(arrays, record) == c.digest(record['content_sha256']),
+              'committed arrays or metadata content digest differs')
+    return record, arrays
+
+
+def atomic_bytes(path, raw):
+    path = Path(path)
+    with tempfile.NamedTemporaryFile(prefix='.publish-', dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(raw); stream.flush(); os.fsync(stream.fileno())
+            os.link(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+@c.entrance
+def initialize(directory, *, dataset):
+    directory = Path(directory)
+    identity = c.canonical(dict(schema=MANIFEST_SCHEMA, dataset_sha256=dataset.sha256))
+    if directory.exists():
+        c.require((directory/'input.json').is_file(), 'existing build lacks its dataset identity')
+        c.require(c.read_bytes(directory/'input.json', limit=1024) == identity, 'resumed dataset differs')
+    else:
+        directory.mkdir(parents=True)
+        atomic_bytes(directory/'input.json', identity)
+    return directory
+
+
+@c.entrance
+def save_shard(directory, arrays, *, dataset, ordinal, census, status='accepted'):
+    directory = initialize(directory, dataset=dataset)
+    declared = dataset.read(); c.integer(ordinal, high=len(declared['games'])-1)
+    game = declared['games'][ordinal]
+    c.rows(arrays, dataset=declared, source_ordinals=[ordinal], role=game['role'])
+    buffer = io.BytesIO(); np.savez_compressed(buffer, **arrays); raw = buffer.getvalue()
+    record = dict(schema=RECORD_SCHEMA, ordinal=ordinal, split=game['role'], dataset_sha256=dataset.sha256,
+        binding=declared['binding'], source_groups=[game['split_group']], census=census,
+        status=status, rows=len(arrays['label']), shard_key=f'{ordinal:08d}.bundle',
+        arrays_sha256=hashlib.sha256(raw).hexdigest())
+    record['content_sha256'] = content_digest(arrays, record)
+    record_raw = c.canonical(record)
+    verify_committed_record(record_raw, raw, dataset=dataset)
+    target = directory/record['shard_key']
+    if target.exists():
+        old, _ = verify_committed_record(c.read_bytes(target/'record.json', limit=c.MAX_DOCUMENT),
+            c.read_bytes(target/'rows.npz', limit=c.MAX_ARRAY_BYTES), dataset=dataset)
+        c.require(old == record, 'resumed committed source differs')
+        return old
+    with tempfile.TemporaryDirectory(prefix='.stage-', dir=directory) as tmp:
+        staged = Path(tmp)/'bundle'; staged.mkdir()
+        atomic_bytes(staged/'rows.npz', raw); atomic_bytes(staged/'record.json', record_raw)
+        staged.rename(target)
+    return record
+
+
+@c.entrance
+def recover_manifest(directory, *, dataset, complete=False):
+    directory = initialize(directory, dataset=dataset)
+    records = []
+    for bundle in sorted(directory.glob('*.bundle')):
+        record, _ = verify_committed_record(c.read_bytes(bundle/'record.json', limit=c.MAX_DOCUMENT),
+            c.read_bytes(bundle/'rows.npz', limit=c.MAX_ARRAY_BYTES), dataset=dataset)
+        c.require(bundle.name == record['shard_key'], 'bundle ordinal differs')
+        records.append(record)
+    c.require(len({r['ordinal'] for r in records}) == len(records), 'duplicate committed game')
+    if complete:
+        c.require([r['ordinal'] for r in records] == list(range(len(dataset.read()['games']))),
+                  'dataset roles are not completely accounted for')
+    return records
+
+
+@c.entrance
+def publish_manifest(directory, *, dataset):
+    records = recover_manifest(directory, dataset=dataset, complete=True)
+    raw = c.canonical(dict(schema=MANIFEST_SCHEMA, dataset_sha256=dataset.sha256, records=records))
+    path = Path(directory)/'manifest.json'
+    if path.exists():
+        c.require(c.read_bytes(path, limit=c.MAX_DOCUMENT) == raw, 'published manifest differs')
+    else:
+        atomic_bytes(path, raw)
+    return hashlib.sha256(raw).hexdigest()
+
+
+@c.entrance
+def columns(rows, *, dataset, ordinal):
+    """Normalize encoder output once. Verification never coerces loaded dtypes."""
+    declared = dataset.read(); game = declared['games'][ordinal]
+    view = declared['binding']; layout = c.row_layout(dict(view, calculator=None, preparation=None))
+    arrays = {k: np.empty((len(rows),)+shape, dtype) for k, (shape, dtype) in layout.items()}
+    for i, row in enumerate(rows):
+        for key in c.OBSERVATIONS: arrays[key][i] = row['obs'][key]
+        for key in c.SCALARS:
+            if key not in ('game', 'opponent_type'): arrays[key][i] = row[key]
+        rating = float(row['rating'])
+        arrays['opponent_type'][i] = 5 if game['origin'] == 'fp' else (1 if rating <= 0 else 2 if rating < 1200 else 3 if rating < 1500 else 4)
+        arrays['game'][i] = ordinal
+        arrays['row_id'][i] = np.frombuffer(c.row_id(game['game_id'], row['seat'], row['decision'], row['imputation']), np.uint8)
+    arrays['numeric_features'][:, :23, 34:36] = 0
+    # The calculator is added only after this cheap population selection.
+    raw_declaration = dict(declared, binding=dict(view, calculator=None, preparation=None))
+    fitting, _ = c.rows(arrays, dataset=raw_declaration, source_ordinals=[ordinal], role=game['role'])
+    return {k: value[fitting] for k, value in arrays.items()}, fitting

@@ -1,0 +1,186 @@
+"""Source-level contracts and mutations; no serving qualification is asserted."""
+import copy
+import hashlib
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from gpu_engine import v5_reply_contract as c, v5_reply_data as data
+from gpu_engine import v5_reply_calculator as calc
+
+
+def fixture(*, calculator=False, roles=('train', 'validation', 'holdout')):
+    target = dict(recipe=calc.RECIPE, mode='diagnostic', platform='cpu', device_class='cpu',
+        precision='float32', matmul_precision='highest', chunk=64, tail_padding='repeat-first-row',
+        zero_policy=calc.ZERO_POLICY, jax='fixture', jaxlib='fixture', kernel_sha256='1'*64,
+        tables_sha256='2'*64, qualification_sha256=None)
+    view = dict(schema=c.VIEW_SCHEMA, view='b', builder_sha256='3'*64,
+        checkpoint_sha256='4'*64, category_vocabulary_sha256='5'*64, category_vocab_size=100,
+        label_vocabulary_sha256='6'*64, self_moves=True, set_posterior_law=3,
+        law_sha256='7'*64, law_evidence='protocol-root-peer', gender_blind=True,
+        bench_order='reconstructed-request', calculator={'calc': {'rung': {'M': 10}}} if calculator else None,
+        preparation=target if calculator else None, fitting_population=c.FITTING_POPULATION, censors=list(c.CENSORS))
+    games = [dict(ordinal=i, origin='human', native_id=f'game-{i}', game_id=f'human:game-{i}',
+        source_index=i, source_sha256=hashlib.sha256(str(i).encode()).hexdigest(), role=role,
+        seed=None, split_group=f'human:game-{i}') for i, role in enumerate(roles)]
+    doc = dict(schema=c.SCHEMA, binding=view, roles=list(c.ROLES), clusters=[], games=games)
+    raw = c.canonical(doc)
+    return data.Dataset(raw, hashlib.sha256(raw).hexdigest(), view)
+
+
+def arrays(dataset, ordinal=0, n=3):
+    from pokezero.v5_model import TOKEN_ROLES
+    doc = dataset.read(); view = doc['binding']
+    result = {key: np.zeros((n,)+shape, dtype) for key, (shape, dtype) in c.row_layout(view).items()}
+    result['token_type_ids'][:] = TOKEN_ROLES
+    result['attention_mask'][:] = True
+    result['legal_action_mask'][:, :2] = True
+    result['switch_targets'][:] = -1
+    result['decision'][:] = np.arange(n)
+    result['game'][:] = ordinal
+    result['replay'][:] = doc['games'][ordinal]['source_index']
+    result['opponent_type'][:] = 1
+    for i in range(n):
+        result['row_id'][i] = np.frombuffer(c.row_id(doc['games'][ordinal]['game_id'], 0, i, 0), np.uint8)
+    return result
+
+
+def census(values):
+    partial = np.isin(values['censor'], [c.CENSORS.index(k) for k in c.PARTIAL_CENSORS])
+    n = len(partial)
+    return dict(attempted=n, encoded=n, discarded=0, filtered=0, fitting=n,
+                full=n-int(partial.sum()), partial=int(partial.sum()), causes={})
+
+
+class DeclarationTests(unittest.TestCase):
+    def test_complete_namespace_and_binding(self):
+        ds = fixture()
+        self.assertEqual(ds.read()['roles'], list(c.ROLES))
+        for key in ds.expected_binding:
+            if key == 'calculator': value = {'changed': True}
+            elif key == 'preparation': value = {}
+            else: value = None
+            wrong = ds.read(); wrong['binding'][key] = value
+            raw = c.canonical(wrong)
+            with self.subTest(key=key), self.assertRaises(c.DatasetError):
+                c.declaration(raw, expected_sha256=hashlib.sha256(raw).hexdigest(), expected_binding=ds.expected_binding)
+
+    def test_duplicate_game_index_content_or_noncanonical_group_refuses(self):
+        ds = fixture()
+        for key in ('game_id', 'source_index', 'source_sha256', 'split_group'):
+            doc = ds.read(); doc['games'][1][key] = doc['games'][0][key]
+            raw = c.canonical(doc)
+            with self.subTest(key=key), self.assertRaises(c.DatasetError):
+                data.Dataset(raw, hashlib.sha256(raw).hexdigest(), ds.expected_binding)
+
+    def test_seed_cluster_roles_are_checked_before_any_rows(self):
+        ds = fixture(); doc = ds.read()
+        seeds = [[1, 2, 3, 4], [1, 2, 3, 5]]; group = 'seed:'+c.sha(seeds)
+        doc['clusters'] = [dict(id=group, seeds=seeds)]
+        for i in (0, 1):
+            doc['games'][i].update(origin='fp', game_id='fp:game-'+str(i), seed=seeds[i], split_group=group)
+        raw = c.canonical(doc)
+        with self.assertRaisesRegex(c.DatasetError, 'crosses'):
+            data.Dataset(raw, hashlib.sha256(raw).hexdigest(), ds.expected_binding)
+        doc['games'][1]['role'] = 'train'; raw = c.canonical(doc)
+        self.assertEqual(data.Dataset(raw, hashlib.sha256(raw).hexdigest(), ds.expected_binding).read(), doc)
+        doc['clusters'][0]['seeds'][1] = seeds[0]; raw = c.canonical(doc)
+        with self.assertRaises(c.DatasetError): data.Dataset(raw, hashlib.sha256(raw).hexdigest(), ds.expected_binding)
+
+    def test_raw_digest_and_bounded_json(self):
+        ds = fixture()
+        with self.assertRaises(c.DatasetError): data.Dataset(ds.raw, 'a'*64, ds.expected_binding)
+        for raw in (b'{"a":1,"a":2}', b'{"a":NaN}', b'['*18+b'0'+b']'*18, b'\xff', b'{'):
+            with self.subTest(raw=raw), self.assertRaises(c.DatasetError): c.document(raw)
+        with self.assertRaises(c.DatasetError): c.document(b' '*(c.MAX_DOCUMENT+1))
+
+
+class RowTests(unittest.TestCase):
+    def check(self, values, ds=None):
+        ds = ds or fixture()
+        return c.rows(values, dataset=ds.read(), source_ordinals=[0], role='train')
+
+    def test_three_partial_targets_and_full_label_have_one_vocabulary(self):
+        ds = fixture(); values = arrays(ds, n=4)
+        for i, name in enumerate(c.PARTIAL_CENSORS, 1):
+            values['censor'][i] = c.CENSORS.index(name); values['label'][i] = -1
+        fit, partial = self.check(values, ds)
+        self.assertTrue(fit.all()); self.assertEqual(partial.tolist(), [False, True, True, True])
+        for i in range(1, 4):
+            wrong = copy.deepcopy(values); wrong['kind'][i] = 1; wrong['forced'][i] = True
+            wrong['legal_action_mask'][i] = [False]*4 + [True]*5
+            with self.assertRaises(c.DatasetError): self.check(wrong, ds)
+
+    def test_shape_dtype_role_category_sentinel_and_duplicate_identity_mutations(self):
+        values = arrays(fixture())
+        changes = [dict(numeric_features=values['numeric_features'][:1]),
+            dict(label=np.full(3, -2, np.int64)), dict(censor=np.full(3, 99, np.int64)),
+            dict(token_type_ids=np.zeros((3, 29), np.int32)),
+            dict(attention_mask=np.zeros((3, 29), bool)),
+            dict(categorical_ids=np.full((3, 29, 41), 100, np.int32)),
+            dict(label=np.ones(3, np.float32)), dict(row_id=np.zeros((3, 32), np.uint8)),
+            dict(numeric_features=np.full((3, 29, 132), np.nan, np.float32))]
+        for changeset in changes:
+            with self.subTest(keys=list(changeset)), self.assertRaises(c.DatasetError):
+                self.check(dict(values, **changeset))
+        wrong = copy.deepcopy(values)
+        for key in wrong: wrong[key][1] = wrong[key][0]
+        with self.assertRaisesRegex(c.DatasetError, 'duplicate'): self.check(wrong)
+
+    def test_calculator_complete_declared_axes(self):
+        ds = fixture(calculator=True); values = arrays(ds)
+        self.assertEqual(len([k for k in values if k.startswith('v5_calc.')]), 18)
+        self.check(values, ds)
+        for key in list(values):
+            if not key.startswith('v5_calc.'): continue
+            wrong = dict(values); del wrong[key]
+            with self.subTest(missing=key), self.assertRaises(c.DatasetError): self.check(wrong, ds)
+        wrong = dict(values); wrong['v5_calc.index.own_active'] = np.full(3, 6, np.int32)
+        with self.assertRaises(c.DatasetError): self.check(wrong, ds)
+
+    def test_npz_headers_are_bounded_before_allocation(self):
+        import zipfile
+        header = io.BytesIO()
+        np.lib.format.write_array_header_1_0(header, dict(descr='<f4', fortran_order=False, shape=(2**40,)))
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, 'w') as archive: archive.writestr('bad.npy', header.getvalue())
+        with self.assertRaises(c.DatasetError): data.read_arrays(buffer.getvalue())
+        with self.assertRaises(c.DatasetError): data.read_arrays(b'not a zip')
+
+
+class TargetTests(unittest.TestCase):
+    def test_correctly_hashed_cpu_recipe_is_never_gpu_qualification(self):
+        target = fixture(calculator=True).expected_binding['preparation']
+        calc.validate_target(target)
+        proof = c.canonical(dict(target=target, passed=True))
+        with self.assertRaises(calc.CalculatorError):
+            calc.require_fit_target(target, expected_target=target, qualification=proof)
+        wrong = dict(target, mode='production', qualification_sha256=hashlib.sha256(proof).hexdigest())
+        with self.assertRaises(calc.CalculatorError): calc.validate_target(wrong)
+
+    def test_production_target_requires_full_serving_scope_not_a_small_recipe(self):
+        from unittest.mock import patch
+        target = fixture(calculator=True).expected_binding['preparation']
+        target = dict(target, mode='production', platform='cuda', device_class='test-accelerator')
+        proof = dict(schema='pokezero.reply.calculator-qualification.v2',
+            target={k: v for k, v in target.items() if k != 'qualification_sha256'},
+            scope='public-jit-preparer/full-server', passed=True, evidence_sha256='9'*64,
+            preparer_sha256=hashlib.sha256(Path(calc.__file__).read_bytes()).hexdigest(), serving_sha256='8'*64)
+        raw = c.canonical(proof); target['qualification_sha256'] = hashlib.sha256(raw).hexdigest()
+        # No accelerator discovery is performed by the consumption boundary.
+        with patch('jax.devices', side_effect=AssertionError('device discovery')):
+            calc.require_fit_target(target, expected_target=target, qualification=raw)
+        proof['scope'] = 'small-aot-function'; raw = c.canonical(proof)
+        target['qualification_sha256'] = hashlib.sha256(raw).hexdigest()
+        with self.assertRaises(calc.CalculatorError):
+            calc.require_fit_target(target, expected_target=target, qualification=raw)
+
+    def test_no_implicit_execution_platform(self):
+        with self.assertRaises(calc.CalculatorError): calc.Calculator({})
+
+
+if __name__ == '__main__': unittest.main()
