@@ -1720,5 +1720,200 @@ class FourthReviewTests(unittest.TestCase):
         self.assertEqual(fed[-1], '|tie')
 
 
+TOO_LATE = '|error|[Invalid choice] Sorry, too late to make a different move; the next turn has already started'
+NOTHING = "|error|[Invalid choice] There's nothing to choose"
+
+
+def racing(late):
+    """The decision completes, but its wait reports a timeout `late` seconds later (the deadline has then passed)."""
+    original = ws._daemon_call
+    def call(fn, *args):
+        future = original(fn, *args)
+        class Racing:
+            first = [True]
+            def result(self, timeout=None):
+                if self.first and self.first.pop():
+                    future.result(5)
+                    time.sleep(late)
+                    raise TimeoutError()
+                return future.result(timeout)
+            def done(self): return future.done()
+            def exception(self): return future.exception()
+        return Racing()
+    return mock.patch.object(ws, '_daemon_call', call)
+
+
+class FinalHeadMutationTests(unittest.TestCase):
+    """One test per behaviour-changing survivor of the mutation pass on the fourth-review head (ids from its report)."""
+
+    def test_N03_an_expired_request_folds_the_buffer_before_its_default(self):
+        slow = lambda lines: time.sleep(.12) if any(l.startswith('|request|') and '"rqid": 1' in l for l in lines) else None
+        for behind in ((frame(*TURN(2)), frame(request(2))), (frame(*WIN),), (frame('|', '|move|p2a: Foe|Tackle|p1a: Mon0'), frame(request(2, wait=True)))):
+            d = Driver(cap=.075, fail_feed=lambda lines: slow(lines) and False)
+            d.run(*opened(d, frame(request(1)), *behind), d.later(.5, EOF))
+            self.assertNotIn(choose('move 1', 1), d.socket.chooses(), behind)
+
+    def test_H13_H37_a_late_decision_folds_the_buffer_before_its_default(self):
+        d = Driver(decider=dict(choices={1: 'switch 2', 2: 'move 1'}))
+        d.client.decision_cap = .3
+        with racing(.35):
+            d.run(*opened(d, frame(request(1)), d.when(d.decider.started, frame(*TURN(2)), frame(request(2))),
+                          Gate(lambda: any(t.endswith('|2') for t in d.socket.chooses()), frame(*WIN))))
+        self.assertEqual(d.socket.chooses(), [choose('move 1', 2)])
+
+    def test_H38_a_time_capped_drain_can_send_for_an_old_request_whose_rqid_then_protects_the_game(self):
+        slow = lambda lines: time.sleep(.04) if any(l.startswith('|-message|') for l in lines) else None
+        d = Driver(decider=dict(choices={1: 'switch 2', 2: 'move 1'}, sleep=.15), fail_feed=lambda lines: slow(lines) and False)
+        d.run(*opened(d, frame(request(1)),
+                      d.when(d.decider.started, *[frame(f'|-message|m{i}') for i in range(10)], frame(*TURN(2)), frame(request(2))),
+                      Gate(lambda: any(t.endswith('|2') for t in d.socket.chooses()), frame(TOO_LATE), frame(*WIN))))
+        self.assertEqual(d.socket.chooses(), [choose('switch 2', 1), choose('move 1', 2)])   # the old one carries rqid 1
+        r = d.record()
+        self.assertLess(r.sends[0].sent_at - r.sends[0].ready_at, .25)
+        self.assertGreaterEqual(r.counts['drain_time_capped'], 1)
+        self.assertEqual((r.status, r.counts['stale_choice_replies']), ('COMPLETE', 1))
+
+    def test_H59_the_stuck_scan_is_bounded_in_time(self):
+        d = Driver(cap=.3, decider=dict(block={1}))
+        chain = [d.later(.01, frame('|c|☆Beta|tick')) for _ in range(60)]
+        with mock.patch.object(ws, 'CLOSE_WAIT_SECONDS', .15):
+            d.run(*opened(d, frame(request(1)), d.when(d.decider.started, *chain)), limit=10)
+        s = d.record().sends[0]
+        self.assertEqual(s.kind, 'watchdog_default')
+        self.assertLess(s.sent_at - s.received_at, .6)
+
+    def test_R16_timer_off_after_a_long_notice_brings_the_cap_back(self):
+        d = Driver(timer=True, cap=.4, decider=dict(block={1}))
+        with mock.patch.object(ws, 'CLOSE_WAIT_SECONDS', .1):
+            d.run(*opened(d, frame(request(1)), frame(NOTICE), frame('|inactiveoff|Battle timer is now OFF.')), limit=6)
+        s = d.record().sends[0]
+        self.assertLess(s.sent_at - s.received_at, .9)
+
+    def test_H47_one_frame_over_the_bound_is_a_flood_at_the_drain_too(self):
+        d = Driver(decider=dict(sleep=.2))
+        chatter = [frame('|c|☆Beta|hi') for _ in range(ws.MAX_DRAIN_FRAMES + 1)]
+        d.run(*opened(d, frame(request(1)), d.when(d.decider.started, *chatter)))
+        self.assertEqual((d.record().cause, d.socket.chooses()), ('flood', []))
+        d = Driver()
+        d.run(*opened(d, frame(request(1)), *[frame('|c|☆Beta|hi') for _ in range(ws.MAX_DRAIN_FRAMES + 1)]))
+        self.assertEqual((d.record().cause, d.socket.chooses()), ('flood', []))
+
+    def test_H71_H74_H75_post_start_seat_lines(self):
+        for line, refused in (('|player|p3|Mallory|3|', True), ('|player|p1|Beta|2|', True), ('|player|p1|ALPHA|1|', False)):
+            d = Driver()
+            d.run(*opened(d, frame(request(1)), d.after(1, frame(line), frame(*TURN(2)), frame(request(2))), d.after(2, frame(*WIN))))
+            r = d.record()
+            if refused:
+                self.assertEqual((r.status, r.cause), ('REFUSED', 'identity_changed'), line)
+            else:
+                self.assertEqual((r.status, r.dropped['player(departure or rejoin)']), ('COMPLETE', 1), line)
+
+    def test_H84_a_stale_reply_sharing_a_frame_with_the_update_keeps_the_update(self):
+        d = Driver()
+        d.run(*opened(d, frame(request(1)), d.after(1, frame(TOO_LATE, NOTHING), frame(TOO_LATE, *TURN(2)), frame(request(2))),
+                      d.after(2, frame(NOTHING, *WIN))))
+        r = d.record()
+        self.assertEqual((r.status, r.counts['stale_choice_replies']), ('COMPLETE', 4))
+        self.assertEqual(d.socket.chooses(), [choose('move 1', 1), choose('move 1', 2)])
+
+    def test_H94_a_notice_deadline_runs_from_when_the_notice_is_read(self):
+        d = Driver(timer=True, cap=5., decider=dict(block={1}))
+        with mock.patch.object(ws, 'CLOSE_WAIT_SECONDS', .1):
+            d.run(*opened(d, frame(request(1)), d.later(.3, frame('|inactive|Time left: 2 sec this turn | 2 sec total'))), limit=6)
+        s = d.record().sends[0]
+        self.assertTrue(1.15 < s.sent_at - s.received_at < 1.7, s.sent_at - s.received_at)
+
+    def test_H95_grace_seconds_count_as_time_left(self):
+        d = Driver(timer=True, decider=dict(sleep=.1, choices={1: 'switch 2'}))
+        d.run(*opened(d, frame(request(1)), frame('|inactive|Time left: 4 sec this turn | 0 sec total | 4 sec grace'),
+                      d.after(1, frame(*WIN))))
+        self.assertEqual(d.socket.chooses(), [choose('switch 2', 1)])
+
+    def test_N34_frames_keep_refreshing_the_silence_bound(self):
+        d = Driver()
+        step = lambda: (d.clock.advance(ws.GAME_SILENCE_SECONDS * .7), True)[1]
+        d.run(*opened(d, frame(request(1)), d.after(1), Gate(step, frame('|c|☆Beta|1')), d.later(.2), Gate(step, frame('|c|☆Beta|2')),
+                      d.later(.2, frame(*WIN))))
+        self.assertEqual(d.record().status, 'COMPLETE')
+
+    def test_H54_an_interrupt_after_the_decision_completed_propagates_and_nothing_is_sent(self):
+        d = Driver(decider=dict(choices={1: 'switch 2'}))
+        original = ws._daemon_call
+        def call(fn, *args):
+            future = original(fn, *args)
+            class Interrupting:
+                first = [True]
+                def result(self, timeout=None):
+                    if self.first and self.first.pop():
+                        future.result(5)
+                        raise KeyboardInterrupt()
+                    return future.result(timeout)
+                def done(self): return future.done()
+                def exception(self): return future.exception()
+            return Interrupting()
+        with mock.patch.object(ws, '_daemon_call', call):
+            d.run(*opened(d, frame(request(1))))
+        self.assertIsInstance(d.error, KeyboardInterrupt)
+        self.assertEqual(d.socket.chooses(), [])
+
+    def test_H29_a_failed_stuck_default_send_sends_nothing_more_and_is_counted(self):
+        d = Driver(cap=.3, decider=dict(block={1}))
+        def hook(text):
+            if '/choose' in text:
+                raise ConnectionResetError('reset')
+        d.socket.send_hook = hook
+        with mock.patch.object(ws, 'CLOSE_WAIT_SECONDS', .1):
+            d.run(*opened(d, frame(request(1))))
+        self.assertFalse([t for t in d.socket.texts() if '/leave' in t])
+        c = d.record().counts
+        self.assertEqual((c['watchdog_defaults_attempted'], c['watchdog_defaults_sent'], c['watchdog_defaults_suppressed']), (1, 0, 1))
+
+    def test_H109_the_connection_is_closed_even_after_an_interrupted_close_wait(self):
+        d = Driver(decider=dict(sleep=.6))
+        original = ws._daemon_call
+        def interrupted(fn, *args):
+            future = original(fn, *args)
+            class Interrupting:
+                def result(self, timeout=None):
+                    raise KeyboardInterrupt()
+                def done(self): return future.done()
+                def exception(self): return future.exception()
+            return Interrupting()
+        with mock.patch.object(ws, '_daemon_call', interrupted):
+            d.run(*opened(d, frame(request(1))))
+        self.assertTrue(d.socket.closed_by_client)
+
+    def test_H15_H97_H99_counters_on_every_path(self):
+        d = Driver()
+        d.run(*opened(d, frame(request(1)), d.after(1, frame(*WIN))))
+        c = d.record().counts
+        for key in ('late_sends', 'notices_after_decision_start', 'watchdog_defaults_attempted', 'late_decisions'):
+            self.assertNotIn(key, c, key)
+        slow = lambda lines: time.sleep(.12) if any(l.startswith('|request|') for l in lines) else None
+        d = Driver(cap=.075, fail_feed=lambda lines: slow(lines) and False)
+        d.run(*opened(d, frame(request(1)), d.after(1, frame(*WIN))))
+        c = d.record().counts
+        self.assertEqual((c['watchdog_defaults_attempted'], c['watchdog_defaults_sent'], c['expired_before_decision']), (1, 1, 1))
+        d = Driver(decider=dict(choices={1: 'switch 2'}))
+        d.client.decision_cap = .3
+        with racing(.35):
+            d.run(*opened(d, frame(request(1)), d.after(1, frame(*WIN))))
+        c = d.record().counts
+        self.assertEqual((c['watchdog_defaults_attempted'], c['watchdog_defaults_sent'], c['late_decisions']), (1, 1, 1))
+
+    def test_H66_the_stuck_scan_applies_a_notice_it_finds(self):
+        d = Driver(cap=.3, decider=dict(block={1}))
+        with mock.patch.object(ws, 'CLOSE_WAIT_SECONDS', .1):
+            d.run(*opened(d, frame(request(1)), d.when(d.decider.started, frame(NOTICE7))))
+        self.assertEqual(d.record().counts['notices_after_decision_start'], 1)
+
+    def test_D16_the_stuck_path_records_its_stop_cause(self):
+        d = Driver(cap=.3, decider=dict(block={1}))
+        with mock.patch.object(ws, 'CLOSE_WAIT_SECONDS', .1):
+            d.run(*opened(d, frame(request(1))))
+        self.assertIsNotNone(d.client.stop_cause)
+        self.assertEqual(d.client.stop_cause[0], 'decision_timeout')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -410,13 +410,15 @@ class WebsocketOwningClient:
         except _Stop:
             pass
         finally:
-            if self._running():
-                cause, detail = self.stop_cause or ('disconnect', 'the client stopped')
-                self._end_game('FAILED', cause, detail)
             try:
-                conn.close()
-            except Exception:
-                pass
+                if self._running():
+                    cause, detail = self.stop_cause or ('disconnect', 'the client stopped')
+                    self._end_game('FAILED', cause, detail)
+            finally:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
 
     def _step(self):
         """One turn of the loop: deadlines and control messages (never while a decision is pending), one frame, and
@@ -766,6 +768,10 @@ class WebsocketOwningClient:
             if not self._settle(g, c):
                 continue                          # it died while settling; a newer one may be current
             if self.clock() >= c['deadline']:     # never start a decision after the deadline
+                if not self._drain(g, c):         # nothing runs on the actor: fold what is buffered first
+                    if self._running(g):
+                        g['record'].counts['superseded'] += 1
+                    continue
                 self._default(g, c, 'expired_before_decision')
                 continue
             choice, started, ready = self._decide(g, c)
@@ -785,10 +791,11 @@ class WebsocketOwningClient:
         counts = g['record'].counts
         counts['watchdog_defaults_attempted'] += 1
         counts[reason] += 1
-        if self._send_choice(g, c, c['default'], 'watchdog_default', None, self.clock()):
-            counts['watchdog_defaults_sent'] += 1
-        else:
-            counts['watchdog_defaults_suppressed'] += 1
+        sent = False
+        try:
+            sent = self._send_choice(g, c, c['default'], 'watchdog_default', None, self.clock())
+        finally:
+            counts['watchdog_defaults_sent' if sent else 'watchdog_defaults_suppressed'] += 1
 
     def _alive(self, g, c):
         return self._running(g) and g['current'] is c and not c['answered']
@@ -832,6 +839,8 @@ class WebsocketOwningClient:
                 timeout = min(timeout, max(0., c['deadline'] - self.clock()))
             got = self._recv(max(0., timeout))
             if got is None:
+                if self.clock() >= until:
+                    g['record'].counts['drain_time_capped'] += 1
                 return self._alive(g, c)
             if count == MAX_DRAIN_FRAMES:
                 break
@@ -881,19 +890,16 @@ class WebsocketOwningClient:
         counts['watchdog_defaults_attempted'] += 1
         identity = g['identity_ok']
         problem = None
+        sent = False
         try:
-            if self._dead_in_buffer(g, c):
-                counts['watchdog_defaults_suppressed'] += 1
-            elif self._send_choice(g, c, c['default'], 'watchdog_default', None, self.clock()):
-                counts['watchdog_defaults_sent'] += 1
-            else:
-                counts['watchdog_defaults_suppressed'] += 1
+            if not self._dead_in_buffer(g, c):
+                sent = self._send_choice(g, c, c['default'], 'watchdog_default', None, self.clock())
         except _Stop:
             raise
         except Exception as error:
-            counts['watchdog_defaults_suppressed'] += 1
             problem = f'{type(error).__name__}: {error}'[:300]
-        finally:
+        finally:   # attempted == sent + suppressed, whatever happened (a failed send, the end of the connection)
+            counts['watchdog_defaults_sent' if sent else 'watchdog_defaults_suppressed'] += 1
             if self._running(g):
                 detail = self.stop_cause[1] + (f'; default not sent: {problem}' if problem else '')
                 self._end_game('FAILED', 'decision_timeout', detail)
@@ -914,6 +920,8 @@ class WebsocketOwningClient:
                 return False
             got = self._recv(min(QUIET_SECONDS, max(0., until - self.clock())))
             if got is None:
+                if self.clock() >= until:
+                    g['record'].counts['drain_time_capped'] += 1
                 return False
             if count == MAX_DRAIN_FRAMES:
                 return True
