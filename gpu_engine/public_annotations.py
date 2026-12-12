@@ -14,13 +14,14 @@ import re
 TURN_500_WARNING = ("|bigerror|You will auto-tie if the battle doesn't end in "
                     "500 turns (on turn 1000).")
 # The same emitter repeats the warning every 100 turns from turn 500, every 10
-# turns from 900 and every turn from 990 (turns left: 500..100, 90..10, 9..1;
-# '1 turn' singular). At turn 1000 the battle prints the limit message and then
-# ties. Each is an exact public text line with no state assignment.
+# turns from 900 and every turn from 990 through 1000 (turns left: 500..100,
+# 90..10, 9..0; '1 turn' singular, '0 turns' at turn 1000). On the next turn the
+# battle prints the limit message and then ties. Each is an exact public text
+# line with no state assignment.
 TURN_LIMIT_WARNINGS = frozenset(
     "|bigerror|You will auto-tie if the battle doesn't end in "
     + (f'{left} turns' if left != 1 else '1 turn') + ' (on turn 1000).'
-    for left in (*range(100, 501, 100), *range(10, 91, 10), *range(1, 10)))
+    for left in (*range(100, 501, 100), *range(10, 91, 10), *range(0, 10)))
 TURN_LIMIT_MESSAGE = '|message|It is turn 1000. You have hit the turn limit!'
 
 # Pinned Gen3 Custom Game with the single Sleep Clause Mod override emits

@@ -29,8 +29,10 @@ class Turn500LexicalTests(unittest.TestCase):
         self.assertIn('(this.turn >= 900 && this.turn % 10 === 0)',body)
         self.assertIn('this.turn >= 990',body)
         self.assertEqual(classify(TURN_500_WARNING),'text')
-        # Every warning the schedule above can print (turns left 500..100, 90..10, 9..1), and the turn-1000 message.
-        lefts=[*range(500,99,-100),*range(90,9,-10),*range(9,0,-1)]
+        # Every warning the schedule above can print (turns left 500..100, 90..10, 9..0: the turn-1000 warning says
+        # '0 turns', since the limit check is `this.turn > 1000`), and the limit message one turn later.
+        self.assertIn('if (this.turn > 1000) {',body)
+        lefts=[*range(500,99,-100),*range(90,9,-10),*range(9,-1,-1)]
         self.assertEqual(len(TURN_LIMIT_WARNINGS),len(lefts))
         for left in lefts:
             line=TURN_500_WARNING.replace('500 turns',f'{left} turns' if left!=1 else '1 turn')
@@ -102,7 +104,7 @@ class Turn500ConsumerTests(unittest.TestCase):
         _,reference=public_wire.project_line(host,TURN_500_WARNING,**f.e.wire_kwargs(f.catalog))
         kinds=[event.kind for event in reference.events]
         for line in (TURN_500_WARNING.replace('500 turns','400 turns'),TURN_500_WARNING.replace('500 turns','1 turn'),
-                     TURN_LIMIT_MESSAGE):
+                     TURN_500_WARNING.replace('500 turns','0 turns'),TURN_LIMIT_MESSAGE):
             with self.subTest(line=line):
                 after,packet=public_wire.project_line(host,line,**f.e.wire_kwargs(f.catalog))
                 self.assertEqual([event.kind for event in packet.events],kinds)
