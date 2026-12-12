@@ -22,8 +22,8 @@ class ExportServingTests(unittest.TestCase):
         cls.root = Path(cls.tmp.name)
         cls.checkpoint, cls.checkpoint_sha256, _, _ = write_checkpoint(cls.root)
         cls.env = build_store(cls.root/'data', cls.checkpoint_sha256)
-        cls.run = cls.root/'run'
-        cls.result = t.train(**train_kwargs(cls.env, cls.checkpoint, cls.checkpoint_sha256, cls.run,
+        cls.run_dir = cls.root/'run'
+        cls.result = t.train(**train_kwargs(cls.env, cls.checkpoint, cls.checkpoint_sha256, cls.run_dir,
                                             diagnostic_overrides=dict(epochs=2, batch_size=4, validate_every=3)))
         cls.calculator = dict(declaration=None, preparation=None, qualification_sha256=None)
         cls.serving = s.declaration(precision='float32', calculator_executable_sha256=None)
@@ -39,7 +39,7 @@ class ExportServingTests(unittest.TestCase):
                   store_sha256=self.env['store_sha256'], manifest_sha256=self.env['manifest_sha256'],
                   calculator=self.calculator, serving=self.serving, opponent_type='unknown', purpose='diagnostic')
         kw.update(overrides)
-        return e.export(self.run, self.root/name, **kw)
+        return e.export(self.run_dir, self.root/name, **kw)
 
     def load(self, name, exported, **overrides):
         from gpu_engine import v5_reply_serving as s
@@ -60,7 +60,7 @@ class ExportServingTests(unittest.TestCase):
     def trainer_logits(self, rows, kind):
         import torch
         from gpu_engine import v5_reply_model as m, v5_reply_train as t
-        _, selected, predictions = t.selected_state(self.run, generation_sha256=self.result['generation_sha256'])
+        _, selected, predictions = t.selected_state(self.run_dir, generation_sha256=self.result['generation_sha256'])
         base, _, _ = m.load_base(self.checkpoint, expected_sha256=self.checkpoint_sha256, arm_name='U-v5',
                                  calculator=None, mode='diagnostic')
         model = m.build(base, typed=True); model.load_state_dict(selected['model']); model.eval()

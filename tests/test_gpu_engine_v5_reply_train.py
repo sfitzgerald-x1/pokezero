@@ -205,7 +205,7 @@ class TrainerTests(unittest.TestCase):
     def test_stale_best_or_state_substitution_is_refused(self):
         from gpu_engine import v5_reply_train as t
         self.run_fit('a', stop_after=9)
-        self.run_fit('b', stop_after=5)
+        self.run_fit('b', stop_after=9, arm_name='H-v5')    # a different, internally valid selection
         pointer = c_document(self.root/'a'/t.POINTER)
         directory = self.root/'a'/t.GENERATIONS/pointer['generation']
         other = c_document(self.root/'b'/t.POINTER)
@@ -213,6 +213,7 @@ class TrainerTests(unittest.TestCase):
         for name in ('selected.pt', 'state.pt', 'predictions.npy'):
             with self.subTest(name=name):
                 original = (directory/name).read_bytes()
+                self.assertNotEqual(original, (foreign/name).read_bytes())
                 (directory/name).write_bytes((foreign/name).read_bytes())
                 with self.assertRaises(ValueError):
                     t.read_generation(self.root/'a')
