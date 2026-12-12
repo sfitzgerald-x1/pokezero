@@ -83,6 +83,8 @@ class Source:
     original: Gen3RandbatSource
     # The declared law (LawSource), None when off: revealed variants are then drawn uniformly as before.
     law: object = None
+    # The verified pin of another search table's world source (search_world_source.WorldPin), None for the default.
+    pin: object = None
 
 
 def law_of_tables(observation_tables):
@@ -93,7 +95,7 @@ def law_of_tables(observation_tables):
 
 
 def compile_source(source, metadata, *, expected_source_hash,
-                   expected_source_rows_sha256, set_posterior_law=None, law_prior=None):
+                   expected_source_rows_sha256, set_posterior_law=None, law_prior=None, world_pin=None):
     """Freeze the genuine original source once, independently of any game pool.
 
     The existing source census binds the ordered variant axis; a copied source
@@ -102,8 +104,12 @@ def compile_source(source, metadata, *, expected_source_hash,
 
     set_posterior_law (2 or 3; None off): revealed variants are drawn from the law's weights over its support, with
     the frozen K1 prior (set_posterior_tables.k1_prior; `law_prior` replaces it only for a literal test source). The
-    law joins the binding when declared, so an off binding is unchanged.
+    law joins the binding when declared, so an off binding is unchanged. world_pin (a search_world_source.WorldPin claim,
+    from search_world_source.bind) joins it the same way and is sealed onto the source (search_world_source.seal); a known
+    non-default pin's source without it is refused.
     """
+    from .search_world_source import check_compile
+    check_compile(source, expected_source_hash, world_pin)
     census = contract.source_variant_census(source)
     if (source.metadata.source_hash != expected_source_hash or
             census['source_rows_sha256'] != expected_source_rows_sha256 or
@@ -139,10 +145,19 @@ def compile_source(source, metadata, *, expected_source_hash,
     document = (SCHEMA, expected_source_hash, expected_source_rows_sha256, namespaces)
     if law is not None:
         document += (('set_posterior_law', law.version, law.prior_sha256),)
+    # A non-default search-table pin joins the binding, so its worlds, ranges and AOT keys never coincide with the default's;
+    # the default binding is unchanged.
+    if world_pin is not None:
+        if law is not None or census['source_rows_sha256'] != world_pin.source_rows_sha256:
+            raise ValueError('a world pin binds its own verified source rows, without a compiled device law')
+        document += (('search_tables', sorted(world_pin.identity().items())),)
     binding = hashlib.sha256(json.dumps(document, sort_keys=True,
         separators=(',', ':')).encode()).hexdigest()
+    if world_pin is not None:   # sealed against trusted values; it records this binding and holds this frozen original
+        from .search_world_source import seal
+        world_pin = seal(world_pin, original=copied, census=census, binding_sha256=binding)
     return Source(expected_source_hash, expected_source_rows_sha256, binding,
-        _freeze(namespaces), copied, law)
+        _freeze(namespaces), copied, law, world_pin)
 
 
 @dataclass(frozen=True)
@@ -224,6 +239,8 @@ def detach_root(context, source, *, row, owner, enable_device_worlds=False):
     Indexing happens BEFORE host conversion. Both later worlds share this
     root-public clone; neither may initialize trackers from sampled private data.
     """
+    from .search_world_source import refuse_device
+    refuse_device(source)
     from .v5_device_rollout import RootContext
     if (enable_device_worlds is not True or type(context) is not RootContext
             or type(source) is not Source):
@@ -315,6 +332,8 @@ def detach_roots(context, source, *, rows, owners, enable_device_worlds=False):
     for the host preparation path (FramePricer(host_prep=True), states.materialize_host), not the
     serial teacher. This replaces thousands of one-row dispatches and transfers per frame.
     """
+    from .search_world_source import refuse_device
+    refuse_device(source)
     import jax
     from .v5_device_rollout import RootContext
     if (enable_device_worlds is not True or type(context) is not RootContext
@@ -552,6 +571,8 @@ def plan_starts(root, source, recipe, *, joint_plan=None, public_root=None,
     a validated equivalent likelihood), with uniform draws preserving this
     RNG call. Missing history must not be recovered from private opponent data.
     """
+    from .search_world_source import refuse_device
+    refuse_device(source)   # this sampler reads B2 masks by position: never another pin's worlds
     if type(root) is not Root or type(source) is not Source or type(recipe) is not Recipe:
         raise ValueError('typed detached root, bound public source and original recipe required')
     if root.source_binding_sha256 != source.binding_sha256:

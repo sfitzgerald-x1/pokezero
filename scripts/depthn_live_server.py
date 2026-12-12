@@ -452,10 +452,10 @@ def parser():
     p.add_argument('--eager-peer-fold',action='store_true',help='advance each battle\'s peer wire fold on every root (with the redaction '
         'on), so the first private reveal folds only the new lines instead of the whole battle (constructor_worlds.advance_peer_fold): the '
         'same fold and beliefs, without the 1-2 s first-reveal spike; the header records eager_peer_fold')
-    p.add_argument('--search-tables',default='pinned',help='search-side set-table pin (pokezero.search_tables). Only the default '
-        '(pinned, the model\'s own tables) is served: any other value refuses the start')
-    p.add_argument('--search-tables-root',default=None,help='reserved for a non-default --search-tables pin; refuses the start while '
-        'only the default is served')
+    p.add_argument('--search-tables',default='pinned',help='search-side set-table pin (pokezero.search_tables): the tables and '
+        'generator the hidden worlds are drawn from. pinned (default) is the model\'s own; another pin needs --search-tables-root and '
+        'changes the hidden worlds only (the root encoder stays on pinned), and serves law 3 only (see check_search_tables_arguments)')
+    p.add_argument('--search-tables-root',default=None,help='the verified built Showdown checkout of a non-default --search-tables pin')
     from gpu_engine.public_opponent_levels import WARNING as public_level_warning
     p.add_argument('--experimental-public-level-worlds',action='store_true',help='Off by default. '+public_level_warning)
     p.add_argument('--world-prior',choices=('model','legacy','law3','law3-uncapped','joint','archived'),default='model',help='the belief the opponent\'s '
@@ -639,11 +639,34 @@ def modes_on(args):
 
 
 def check_search_tables_arguments(p,args):
-    """Only the default search-table pin is served (pokezero.search_tables): a non-default pin, or a checkout for one, refuses the
-    start before any worker launches. Nothing else in the server reads either argument."""
+    """A non-default search-table pin needs its own checkout, and a checkout needs a non-default pin. The pin serves law 3 only
+    (a law-3 archive, the model, law3 or law3-uncapped world prior), without joint generation, oracle requests or public-level
+    worlds; everything else refuses the start before any worker launches."""
     name=getattr(args,'search_tables','pinned');root=getattr(args,'search_tables_root',None)
-    if name!='pinned':p.error(f'--search-tables {name}: only the default pin is served (worlds from another pin are not yet supported)')
-    if root is not None:p.error('--search-tables-root is not accepted while only the default --search-tables pin is served')
+    if name=='pinned':
+        if root is not None:p.error('--search-tables-root needs a non-default --search-tables pin')
+        return
+    from pokezero import search_tables
+    try:search_tables.search_table_pin(name)
+    except ValueError as error:p.error(str(error))
+    if root is None:p.error(f'--search-tables {name} needs --search-tables-root')
+    if (getattr(args,'set_posterior_law',None)!=3 or getattr(args,'world_prior','model') not in ('model','law3','law3-uncapped')
+            or getattr(args,'allow_oracle',False) or getattr(args,'experimental_public_level_worlds',False)):
+        p.error(f'--search-tables {name} serves law 3 only: --set-posterior-law 3 and the model, law3 or law3-uncapped world prior, '
+                'without --allow-oracle or --experimental-public-level-worlds')
+    if inherited_compilation_cache(args):
+        p.error(f'--search-tables {name}: a persistent compilation cache configured only through the environment would be shared '
+                'with the default pin; pass --compilation-cache (a pin-specific subdirectory is used) or unset it')
+
+
+def inherited_compilation_cache(args,config=None):
+    """A persistent JAX compilation directory the process would inherit without --compilation-cache (the environment, or an
+    already configured JAX), else None."""
+    if getattr(args,'compilation_cache',None):return None
+    import os
+    inherited=os.environ.get('JAX_COMPILATION_CACHE_DIR')
+    if config is not None:inherited=inherited or getattr(config,'jax_compilation_cache_dir',None)
+    return inherited or None
 
 
 def options(argv=None):
@@ -749,9 +772,11 @@ def build(args):
         raise ValueError(f'JAX default matmul precision {matmul_precision()!r} differs from the pinned {args.matmul_precision!r}')
     if not atomic_compilation_cache.install()and args.compilation_cache:   # whole entries only, for every process sharing the cache
         raise ValueError(f'--compilation-cache needs whole-entry cache writes: {atomic_compilation_cache.STATUS["reason"]}')
+    if getattr(args,'search_tables','pinned')!='pinned' and inherited_compilation_cache(args,jax.config):
+        raise ValueError('a non-default --search-tables pin refuses an inherited persistent compilation cache; pass --compilation-cache')
     if args.compilation_cache:
         from pokezero.owning_worker_runtime import configure_compilation_cache
-        configure_compilation_cache(args.compilation_cache)
+        configure_compilation_cache(compilation_cache_dir(args))
     if len(jax.devices())!=1 or jax.devices()[0].platform!='gpu':raise ValueError('ONE visible GPU required')
     from pokezero import v5_gumbel
     from gpu_engine import constructor_worlds as cw
@@ -831,9 +856,10 @@ def build(args):
 def build_constructor(args):
     """The ProtocolConstructor the arguments name (Codex's pinned inputs, W from the rung, sessions keyed by the rung): build()'s,
     and every prepare worker's (worker_constructor)."""
-    from gpu_engine.phase_d_protocol_constructor import ProtocolConstructor,load_inputs
-    catalog,source,metadata,config=load_inputs(args)
+    from gpu_engine.phase_d_protocol_constructor import ProtocolConstructor,load_inputs_separated
+    catalog,source,encoder,metadata,config=load_inputs_separated(args)
     return ProtocolConstructor(catalog=catalog,source=source,metadata=metadata,owning_config=config,count=live.RUNGS[args.rung],seed=args.seed,rung=args.rung,
+        **({} if encoder is source else dict(encoder_source=encoder)),
         saved_root_admission=args.saved_root_admission,incremental_roots=bool(getattr(args,'incremental_roots',False)),
         eager_peer_fold=bool(getattr(args,'eager_peer_fold',False)),allow_oracle=bool(getattr(args,'allow_oracle',False)),
         world_prior=getattr(args,'world_prior','archived'),
@@ -841,7 +867,8 @@ def build_constructor(args):
 
 
 CONSTRUCTOR_ARGUMENTS=('showdown_root','node_binary','metadata','expected_metadata_sha256','vocabulary','expected_vocabulary_sha256','rung','seed',
-    'saved_root_admission','incremental_roots','eager_peer_fold','set_posterior_law','self_moves','world_prior','allow_oracle','experimental_public_level_worlds')   # the served law and self_moves (load_inputs' catalog masks)
+    'saved_root_admission','incremental_roots','eager_peer_fold','set_posterior_law','self_moves','world_prior','allow_oracle','experimental_public_level_worlds')
+SEARCH_TABLE_ARGUMENTS=('search_tables','search_tables_root')   # optional constructor arguments: absent means the default pin   # the served law and self_moves (load_inputs' catalog masks)
 
 
 def worker_constructor(payload):
@@ -870,15 +897,37 @@ def make_pool(args):
     build their constructors while this process loads the champion; run() waits for them."""
     if not args.prepare_workers:return None
     from gpu_engine.prepare_pool import PreparePool
-    payload={k:getattr(args,k)for k in CONSTRUCTOR_ARGUMENTS if k not in('world_prior','allow_oracle','experimental_public_level_worlds')}
+    payload={k:getattr(args,k)for k in CONSTRUCTOR_ARGUMENTS if k not in('world_prior','allow_oracle','experimental_public_level_worlds')+SEARCH_TABLE_ARGUMENTS}
+    # A default worker payload is the one before search-table pins existed; a non-default selection travels explicitly.
+    if getattr(args,'search_tables','pinned')!='pinned':   # name and checkout travel together, the checkout whatever its path
+        payload.update(search_tables=args.search_tables,search_tables_root=args.search_tables_root)
     payload.update(world_prior=getattr(args,'world_prior','archived'),allow_oracle=bool(getattr(args,'allow_oracle',False)),
         experimental_public_level_worlds=getattr(args,'experimental_public_level_worlds',False))
     redaction={**({'redact_private_reveals':True}if args.redact_private_reveals or args.peer_view_b else{}),**({'peer_view_b':True}if args.peer_view_b else{})}
-    cache={}if not args.compilation_cache else dict(jax_enable_compilation_cache=True,jax_compilation_cache_dir=str(Path(args.compilation_cache).resolve()),
+    cache={}if not args.compilation_cache else dict(jax_enable_compilation_cache=True,jax_compilation_cache_dir=str(Path(compilation_cache_dir(args)).resolve()),
         jax_persistent_cache_min_compile_time_secs=0.)   # the workers' prepare uses the server's persistent cache (written whole, as the server)
     return PreparePool('scripts.depthn_live_server:worker_constructor',payload,workers=args.prepare_workers,device='cpu',redaction=redaction,
         cpus=prepare_cpu_sets(args.prepare_cpus,args.prepare_workers)if args.prepare_cpus else None,
         timeout_seconds=args.prepare_timeout_seconds,warm_in=warm_in_requests(args),jax_config=cache).start(wait=False)
+
+
+def search_tables_pin_field(args):
+    """The request field naming a non-default --search-tables pin, {} for the default."""
+    name=getattr(args,'search_tables','pinned')
+    if name=='pinned':return {}
+    from gpu_engine.search_world_source import compact_identity
+    return {'search_tables':compact_identity(name)}
+
+
+def compilation_cache_dir(args):
+    """The persistent JAX compilation directory: --compilation-cache for the default search tables, unchanged; a pin-specific
+    subdirectory of it for another pin, so no compiled entry is shared across pins."""
+    if not args.compilation_cache:return None
+    name=getattr(args,'search_tables','pinned')
+    if name=='pinned':return args.compilation_cache
+    from pokezero import search_tables
+    pin=search_tables.search_table_pin(name)
+    return str(Path(args.compilation_cache)/f'search-tables-{pin.name}-{pin.sha256[:16]}')
 
 
 def warm_in_requests(args):
@@ -886,8 +935,9 @@ def warm_in_requests(args):
     go back in a battle): the warmup requests, then --prepare-warm-in's (its bytes held to the sha256), as protocol requests
     (warm-in-<j> request ids)."""
     keys=live.PROTOCOL_KEYS[2:];passes=(read_requests(args.warmup_requests),list(read_warm_in(args)));out=[];j=0
+    pin=search_tables_pin_field(args)   # a non-default server's requests name its pin (search_world_source.request_problem)
     for rows in passes:
-        if rows:out.append(tuple(dict({k:r[k]for k in keys},schema=original.SCHEMA,request_id=f'warm-in-{j+i}')for i,r in enumerate(rows)));j+=len(rows)
+        if rows:out.append(tuple(dict({k:r[k]for k in keys},schema=original.SCHEMA,request_id=f'warm-in-{j+i}',**pin)for i,r in enumerate(rows)));j+=len(rows)
     return tuple(out)
 
 
@@ -898,7 +948,17 @@ def world_prior_record(args,search):
     from gpu_engine import phase_d_protocol_world as protocol
     prior=getattr(args,'world_prior','archived')
     catalog=getattr(getattr(search,'constructor',None),'catalog',None)
-    return {}if protocol.draws_as_archived(prior,catalog)else dict(world_prior=prior,**protocol.backline_record(prior,catalog))
+    source=getattr(getattr(search,'constructor',None),'source',None)
+    return {}if protocol.draws_as_archived(prior,catalog)else dict(world_prior=prior,**protocol.backline_record(prior,catalog,source))
+
+
+def search_tables_record(args):
+    """The header's search_tables: the compact {name, sha256} identity of a non-default pin, the same object requests and
+    responses carry; absent for the default so a default run keeps its header byte for byte."""
+    name=getattr(args,'search_tables','pinned')
+    if name in (None,'pinned'):return {}
+    from gpu_engine.search_world_source import compact_identity
+    return dict(search_tables=compact_identity(name))
 
 
 def header(args,search):
@@ -913,6 +973,7 @@ def header(args,search):
         recipe_seed=args.recipe_seed,saved_root_admission=args.saved_root_admission,**({'incremental_roots':True}if getattr(args,'incremental_roots',False)else{}),
         **({'eager_peer_fold':True}if getattr(args,'eager_peer_fold',False)else{}),**world_prior_record(args,search),
         **({'experimental_public_level_worlds':True}if getattr(args,'experimental_public_level_worlds',False)else{}),
+        **search_tables_record(args),
         **({'allow_oracle':True}if getattr(args,'allow_oracle',False)else{}),
         **({}if not getattr(search,'ability_guard',False)else dict(ability_guard=dict(arms={f:list(a)for f,a in effect_guard.ABILITY_ARMS.items()},
             pinch_root=effect_guard.PINCH_ROOT,families=dict(effect_guard.ABILITY_FAMILIES)))),

@@ -123,10 +123,18 @@ class ProtocolInputs:
     experimental_public_level_worlds:bool=False
 
 
+def _memo_scope(inputs):
+    """What a memoised root fact also depends on beyond the root: the world source's binding, the world prior, the catalog
+    and the supplied law snapshot (by identity), so a memo shared across inputs never returns another source's or prior's fact."""
+    pin=getattr(inputs.source,'pin',None)
+    return (getattr(inputs.source,'binding_sha256',None),getattr(pin,'sha256',None),inputs.world_prior,id(inputs.catalog),
+            id(inputs.law_state))
+
+
 def _once(inputs,root,name,compute,*,shared=False):
     """compute() once per (inputs, root) for every world of one sample(): the same value (a deep copy per world unless shared,
     for read-only results) or the same exception re-raised at the same call site, exactly as computing it in every world."""
-    key=(name,id(root))
+    key=(name,id(root))+_memo_scope(inputs)
     if inputs.experimental_public_level_worlds:key+=('experimental_public_level_worlds',)
     if key not in inputs.memo:
         try:inputs.memo[key]=(True,compute())
@@ -787,7 +795,45 @@ def _generator_backline(inputs):
     return inputs.world_prior in LAW3_PRIORS+('model',) and _law(inputs)==3
 
 
-def backline_record(prior,catalog):
+# Search-table pins: another pin's world source carries its verified pin (search_world_source.pin_of); a default source
+# carries none, so every default lookup below takes exactly the path it took before pins existed.
+from .search_world_source import pin_of,admit as admit_search_tables,PinRefusal
+
+
+def _team_rules(source):
+    from pokezero.determinization import generator_team_rules
+    pin=None if source is None else pin_of(source)
+    return generator_team_rules() if pin is None else generator_team_rules(pin.team_model_path)
+
+
+def _world_axis(detached,source):
+    """The detached root as the world sampler reads it. Default pin: unchanged. Another pin's registered world source: the B2
+    belief mask indexes the ENCODER source's variants, so it is never read by position here; each revealed slot's world support
+    is rebuilt as every variant of that species in the world source, and _revealed then keeps only those consistent with the
+    public facts (revealed moves, ability, item, level). The law-3 posterior over that source supplies the weights."""
+    if pin_of(source) is None:return detached
+    view=dict(detached.view)
+    species=np.asarray(view['species'])[0];present=np.asarray(view['present'])[0]
+    mask=np.zeros((1,6,2),np.uint32)
+    for slot in range(6):
+        if not present[slot] or not 0<int(species[slot])<len(source.vocabulary['species']):continue
+        universe=source.original.universe_for(source.vocabulary['species'][int(species[slot])])
+        if universe is None or not universe.variants or len(universe.variants)>64:continue
+        bits=(1<<len(universe.variants))-1
+        mask[0,slot,0]=bits&0xffffffff;mask[0,slot,1]=bits>>32
+    view['belief_mask']=mask
+    return replace(detached,view=view)
+
+
+def origin_document(body,source):
+    """A world's origin document: `body` unchanged for the default pin; for another pin's registered world source, the pin's
+    sha256 and the bound source's binding join it, so identical sampled teams never share an origin across pins."""
+    pin=pin_of(source)
+    if pin is None:return body
+    return dict(body,search_tables=pin.sha256,world_source_binding=source.binding_sha256)
+
+
+def backline_record(prior,catalog,source=None):
     """The random backline a run draws under `prior` for `catalog`, for its records (the server header, each response): {}
     unless the backline is generator-weighted (law3, law3-uncapped, model under a law-3 catalog); then backline 'capped' (the
     generator's team rules, with the pinned team model's sha256 as team_model_sha256) or 'uncapped'. law3 and model (law 3)
@@ -795,25 +841,25 @@ def backline_record(prior,catalog):
     declared=getattr(getattr(catalog,'masks',None),'set_posterior_law',None)
     if not(prior in LAW3_PRIORS or(prior=='model'and declared==3)):return{}
     if prior=='law3-uncapped':return dict(backline='uncapped')
-    from pokezero.determinization import generator_team_rules
-    return dict(backline='capped',team_model_sha256=generator_team_rules().sha256)
+    return dict(backline='capped',team_model_sha256=_team_rules(source).sha256)
 
 
 def _backline(inputs,source):
     """The random backline's sampler arguments (determinization._sample_hidden_backline): the generator's draw under its
     team rules (law3, model under law 3), its weights alone (law3-uncapped), or the uniform draw ({})."""
     if not _generator_backline(inputs):return {}
-    from pokezero.determinization import generator_team_rules
-    weights=dict(hidden_weights=_generator_weights(source.original))
-    return weights if inputs.world_prior=='law3-uncapped' else dict(weights,hidden_rules=generator_team_rules())
+    weights=dict(hidden_weights=_generator_weights(source if pin_of(source) is not None else source.original))
+    return weights if inputs.world_prior=='law3-uncapped' else dict(weights,hidden_rules=_team_rules(source))
 
 
 _GENERATOR_WEIGHTS={}
 
 
 def _generator_weights(source):
-    """The generator weights of every source species in source order (the K1 prior as floats), once per process."""
-    key=source.metadata.source_hash
+    """The generator weights of every species of a bound source in source order (its K1 prior as floats), once per process
+    and prior: the default source's by source hash, another pin's by its verified pin."""
+    pin=pin_of(source)
+    key=('pin',pin.sha256,pin.k1_prior_sha256) if pin is not None else ('default',getattr(source,'original',source).metadata.source_hash)
     if key not in _GENERATOR_WEIGHTS:
         _GENERATOR_WEIGHTS[key]={species:tuple(float(w) for w in row) for species,row in _k1_prior(source).items()}
     return _GENERATOR_WEIGHTS[key]
@@ -823,12 +869,41 @@ _K1_PRIORS={}
 
 
 def _k1_prior(source):
-    """The frozen K1 prior of a bound source (set_posterior_tables.k1_prior, hash-pinned), once per process."""
-    key=source.metadata.source_hash
+    """The frozen K1 prior of a bound source: another pin's verified, immutable prior (search_world_source.bind); else the
+    default source's (set_posterior_tables.k1_prior, hash-pinned), once per process."""
+    pin=pin_of(source)   # a raw or unpinned source of a known non-default hash is refused here
+    if pin is not None:return pin.k1_prior
+    original=getattr(source,'original',source)   # a bound source, or (callers before pins) the randbat source itself
+    key=original.metadata.source_hash
     if key not in _K1_PRIORS:
         from pokezero.set_posterior_tables import k1_prior
-        _K1_PRIORS[key]=k1_prior(source)
+        _K1_PRIORS[key]=k1_prior(original)
     return _K1_PRIORS[key]
+
+
+_PRIOR_DIGESTS={}
+
+
+def _expected_law_digests(inputs):
+    """(prior_sha256, law_sha256) a law snapshot for these inputs must carry: the world source's K1 prior and the law it
+    is drawn under, bound to that source (set_posterior_law.law_sha256, as HostFold computes it)."""
+    from pokezero import set_posterior_law as LAW
+    pin=pin_of(inputs.source)
+    key=('pin',pin.sha256) if pin is not None else ('default',inputs.source.original.metadata.source_hash)
+    if key not in _PRIOR_DIGESTS:_PRIOR_DIGESTS[key]=LAW.prior_sha256(_k1_prior(inputs.source))
+    prior=_PRIOR_DIGESTS[key]
+    return prior,LAW.law_sha256(law=_law(inputs),prior_sha256=prior,source_binding=inputs.source.original.metadata.source_hash)
+
+
+def check_law_state(inputs,state,owner):
+    """A supplied owning law snapshot is admitted only for these worlds: the same owner, law and owning lines, and folded
+    over exactly the world source's prior and law (prior_sha256 and law_sha256, both ways: neither pin's snapshot serves
+    the other's worlds)."""
+    if (state.get('owner')!=owner or state.get('law')!=_law(inputs)
+            or state.get('game_sha256')!=game_lines_sha256(inputs.lines)):
+        raise ValueError('the owning law snapshot belongs to a different world request')
+    if (state.get('prior_sha256'),state.get('law_sha256'))!=_expected_law_digests(inputs):
+        raise ValueError('the owning law snapshot was folded over another prior or law than these worlds')
 
 
 def _law_posteriors(inputs,root):
@@ -844,12 +919,10 @@ def _law_posteriors(inputs,root):
         if view is None:raise ValueError('PUBLIC_SET_POSTERIOR_BELIEF_UNAVAILABLE')
         state=json.loads(inputs.law_state) if inputs.law_state is not None else None
         if state is None:
-            fold=HostFold(source=inputs.source.original,dex=inputs.catalog.dex,prior=_k1_prior(inputs.source.original),
+            fold=HostFold(source=inputs.source.original,dex=inputs.catalog.dex,prior=_k1_prior(inputs.source),
                 owner=view.self_slot,law=_law(inputs),format_id=context.format_id)
             state=fold.state(inputs.lines)
-        elif (state['owner']!=view.self_slot or state['law']!=_law(inputs)
-              or state['game_sha256']!=game_lines_sha256(inputs.lines)):
-            raise ValueError('the owning law snapshot belongs to a different world request')
+        else:check_law_state(inputs,state,view.self_slot)
         notes=inputs.law_notes
         posts={}
         for belief in view.opponent_pokemon:
@@ -1018,7 +1091,7 @@ def _range_fact(inputs, root, compute, *args):
     """Each producer here reads only this capture and has one argument set per range."""
     if not inputs.reuse_materialization_facts:
         return compute(*args)
-    key = (compute, id(root))
+    key = (compute, id(root)) + _memo_scope(inputs)
     if inputs.experimental_public_level_worlds:key+=('experimental_public_level_worlds',)
     if key not in inputs.memo:
         # Publish only a successful result. A refused slot leaves later slots free to retry.
@@ -1041,6 +1114,12 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
     """Typed mapping of the owning root and either a sampled start or an explicit oracle roster."""
     if type(root)is not PublicRoot or type(start)is not BattleStartOverride or type(inputs)is not ProtocolInputs:
         raise ValueError('typed genuine public root/start/protocol inputs required')
+    held=getattr(inputs.root,'source_binding_sha256',None);bound=getattr(inputs.source,'binding_sha256',None)
+    if (held is not None and bound is not None and held!=bound) or (pin_of(inputs.source) is not None and (held is None or held!=bound)):
+        raise live.Refusal('SAME_PUBLIC_ROOT_SOURCE_BINDING_REQUIRED')
+    admit_search_tables(inputs.source,catalog=inputs.catalog,world_prior=inputs.world_prior,joint_plan=inputs.joint_plan,
+        law_state=inputs.law_state,truth=inputs.truth,condition=inputs.condition,
+        experimental_public_level_worlds=inputs.experimental_public_level_worlds)
     detached=inputs.root;catalog=inputs.catalog;metadata=inputs.metadata;owner=detached.address.owner;foe=1-owner
     diagnostics=[]
     try:
@@ -1065,7 +1144,7 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
         # law-emptied legacy mask): _revealed keeps its view checks without the legacy refusals (device_public_worlds #9).
         foes=unpack_team(start.player_teams[f'p{foe+1}'])
         if inputs.truth is None:
-            rows=_once(inputs,root,'revealed',lambda:tuple(public_worlds._revealed(detached,inputs.source,law=law is not None,
+            rows=_once(inputs,root,'revealed',lambda:tuple(public_worlds._revealed(_world_axis(detached,inputs.source),inputs.source,law=law is not None,
                 **(dict(experimental_public_level_worlds=True) if inputs.experimental_public_level_worlds else {}))),shared=True)
         if inputs.truth is not None:
             if start!=inputs.truth.start:raise ValueError('ORACLE_TEAM_START_MISMATCH')
@@ -1250,6 +1329,7 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
             public_source=catalog.source.source_hash,sampled_teams=dict(start.player_teams))
         if inputs.experimental_public_level_worlds:
             body.update(experimental_public_level_worlds=True,source_teams=dict(source_start.player_teams))
+        body=origin_document(body,inputs.source)
         digest=hashlib.sha256(json.dumps(body,sort_keys=True,separators=(',',':')).encode()).hexdigest()
         if inputs.batch_host_states and host and type(physical) is BattleState and all(
                 type(leaf) is np.ndarray and leaf.dtype in _STATE_DTYPES for leaf in physical):
@@ -1336,7 +1416,9 @@ def world_seeds(root,detached,game_lines,seed,index):
 
 
 def sample(root,detached,*,lines,catalog,source,metadata,config,battle_id,seed,count,experimental_public_level_worlds=False):
-    """Same public posterior draws and their prefix at all ladder budgets."""
+    """Same public posterior draws and their prefix at all ladder budgets. The default search tables only: this seam names no
+    world prior, and another pin's worlds need one (search_world_source.admit)."""
+    if pin_of(source) is not None:raise PinRefusal('protocol.sample serves the default search tables only (it names no world prior)')
     from .public_opponent_levels import check_mode
     check_mode(experimental_public_level_worlds)
     if count not in (2,8,16,32,64):raise ValueError('declared2/8/16/32/64 world budget required')
@@ -1418,6 +1500,9 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
         raise ValueError('world range must satisfy 0 <= start <= stop <= count')
     if detached.source_binding_sha256!=source.binding_sha256:
         raise live.Refusal('SAME_PUBLIC_ROOT_SOURCE_BINDING_REQUIRED')
+    # Another pin's worlds: law 3 under a supported prior only, with no joint plan, encoder snapshot, oracle or level mode.
+    admit_search_tables(source,catalog=catalog,world_prior=world_prior,joint_plan=joint_plan,law_state=law_state,truth=truth,
+        condition=condition,experimental_public_level_worlds=experimental_public_level_worlds)
     joint_baseline = 0
     if joint_plan is not None:
         from pokezero.joint_serving import validate_plan

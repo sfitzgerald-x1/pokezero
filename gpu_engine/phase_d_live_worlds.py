@@ -350,7 +350,7 @@ def _law_seed(adapter, species, v, owner, own_fresh):
 
 
 def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, protocol_facts=None, lines=(),
-            bind_joint_root=False):
+            bind_joint_root=False, encoder_source=None):
     """One original owning fold plus own request; no engine donor accepted."""
     from pokezero.recorded_encoder_runner import JaxRecordedAdapter
     from . import v4_encoder
@@ -358,8 +358,22 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
             or type(address) is not DecisionAddress or adapter.owner_side != address.owner):
         raise Refusal('ORIGINAL_OWNING_B2_ADAPTER_REQUIRED')
     catalog, state, owner = adapter.catalog, adapter.state, address.owner
-    if catalog.source.source_hash != source.source_hash:
+    # B2 admission is against the encoder's own source. A world source of another search-table pin (a verified bound source,
+    # search_world_source.bind) only binds the detached root; its world eligibility is rebuilt at materialization, never read
+    # from B2 masks. A pinned world source needs the separate default encoder source; a default world source needs none.
+    from .search_world_source import pin_of, PinRefusal, admit_encoder
+    admitted = source if encoder_source is None else encoder_source
+    if type(admitted) is not original.Source or catalog.source.source_hash != admitted.source_hash:
         raise Refusal('PUBLIC_SOURCE_BINDING_DIFFERS')
+    try:
+        world_pin, encoder_pin = pin_of(source), pin_of(admitted)
+    except PinRefusal:
+        raise Refusal('PUBLIC_SOURCE_BINDING_DIFFERS') from None
+    if encoder_pin is not None or (admitted is source) != (world_pin is None) or (world_pin is not None and bind_joint_root):
+        raise Refusal('PUBLIC_SOURCE_BINDING_DIFFERS')
+    if world_pin is not None:   # the encoder axis: the genuine default encoder source, its own compiled catalog, law 3
+        problems = admit_encoder(catalog, admitted)
+        if problems:raise Refusal('PUBLIC_SOURCE_BINDING_DIFFERS', '; '.join(problems))
     owning_wire = None
     if bind_joint_root:
         if not lines or tuple(lines) != adapter.own_lines or adapter.stream_ids.tolist() != [address.stream]:
@@ -636,6 +650,8 @@ def sample_worlds(root, source, tables, *, count, seed):
     domain-derived two-world recipe supplies each draw's existing world0 slot;
     no training quarter-selection or repeated two-world pair is used here.
     """
+    from .search_world_source import refuse_device
+    refuse_device(source)   # B2 masks by position: never another pin's worlds
     if (count not in (16,32) or type(seed) is not int or not 0<=seed<2**64
             or type(root) is not original.Root or type(source) is not original.Source
             or type(tables) is not materializer.Tables or tables.source is not source):

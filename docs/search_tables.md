@@ -5,9 +5,9 @@ A search-table pin (`src/pokezero/search_tables.py`) names one Showdown commit. 
 commit. The pin also names the rules version of this repository's Python port of the generator
 (`randbat.GEN3_RULES`).
 
-- `pinned` is the commit that every model input, training run and evaluation uses. It remains the default
-  everywhere.
-- `sets-24c80eef` is a later commit. Its tables can be loaded and verified offline, but nothing in this repository serves them yet: the search server serves only `pinned`.
+- `pinned` is the commit the model's encoder, training runs and evaluations use. It remains the default everywhere.
+- `sets-24c80eef` is a later commit. The search server can draw its hidden worlds from it (law 3 only, below); the root
+  encoder stays on `pinned`.
 
 ## Rules versions
 
@@ -77,12 +77,57 @@ At the pinned commit, the same commands reproduce the existing team model byte f
 
 For `pinned`, these are exactly the default objects: the same files, `K1_PRIOR_SHA256`, and the default team-model path.
 
-**Only the default pin is served.**
+**Serving another pin's worlds** (`--search-tables NAME --search-tables-root ROOT`):
 
-- The search server refuses to start with `--search-tables` naming any other pin, or with `--search-tables-root` at all.
-- No repository code path draws worlds from another pin. The only route to a non-default world source is to build one by hand from the offline loader above, which nothing serves.
-- Serving another pin needs the encoder source and the world source carried separately through prepare and sampling. That work, and the identity plumbing it needs, comes in a later change.
+- **The pin is part of the bound source.** `gpu_engine/search_world_source.bind` is the only way to obtain a non-default
+  world source. It loads the pin's tables through the verified loader above, checks the source's ordered variant census
+  and species coverage against the pin's authenticated generator manifest, freezes the K1 prior and team model into a
+  sealed pin, and compiles the source with it. The pin joins the binding, so bindings, ranges, compile keys and world
+  origins never coincide with the default's. There is no registry. A source whose hash is a known non-default pin's but
+  which carries no verified pin is refused wherever it is met.
+- **Two sources.** The encoder-bound source is always `pinned`: B2 admits the root against it, and the network's
+  encoder inputs come from it.
+- **One admission check** (`search_world_source.admit`), at the constructor, at `world_range` and at
+  `materialize_protocol`. It requires a default-bound catalog and encoder source, `--set-posterior-law 3` and the
+  `model`, `law3` or `law3-uncapped` world prior. It refuses joint plans or generation, a supplied law snapshot, oracle
+  requests and public-level worlds. `protocol.sample` names no world prior and serves the default only. Device
+  public-world samplers and detach paths refuse any pinned source. With no pin none of this runs.
+- **World support.** The B2 belief mask indexes the encoder source's variants and is never read on the world axis. Each
+  revealed opponent's candidate support is every variant of the species in the world source. Under law 3 the variant is
+  drawn from the law posterior folded over the owning lines with the pin's own K1 prior. That fold applies the law's own
+  rules for revealed facts, including its contradiction fallback; it is not a separate intersection with every listed
+  fact.
+- **Own team.** The owner's own team is matched against the world source. An own set the pin's tables cannot express
+  refuses the root (`OWN_STATIC_IV_FACTS_UNAVAILABLE_OR_AMBIGUOUS`).
+- **Law snapshots and memos.** A supplied law snapshot is admitted only if its prior and law digests are those of the
+  world source and law, in both directions. Memoised root facts are keyed by source binding, world prior, catalog and
+  snapshot.
+- **Request contract.** A non-default server serves only requests that carry its exact pin identity (`search_tables`:
+  name and sha256). A default server refuses a request naming another pin. Existing clients send no such field, so
+  default serving is unchanged. Warm-in and worker requests of a non-default server carry its pin.
+- **Compilation cache.** A non-default server uses a pin-specific subdirectory of `--compilation-cache`; the default
+  directory is unchanged. A non-default server refuses to start when a persistent cache is configured only through the
+  environment.
+- **Records.** Response and header records carry the pin's name and digest; the default records are unchanged. Prepare
+  workers receive the pin and its checkout explicitly; a default worker payload is exactly the historical one.
 
-**Live proxy.** With `--probe-requests`, the proxy refuses any backend whose COMPLETE probe answer carries a `search_tables` marker, whatever its value: at start-up it exits, and on recovery or reload it quarantines the backend. Without `--probe-requests` the proxy is transparent and inspects no answer, so it cannot detect such a backend.
+**What changes for the network.**
+- **Invariant by design:** B2's encoding of the root, which the root encoder produces from the owning lines and own request.
+- **Measured, not guaranteed by design:** in the December-generator qualification, the complete post-splice root-forward
+  input and the pricer's root input were identical across the two pins on all 56 roots both pins completed.
+- **World-dependent:** the simulated child observations below the root, which come from the sampled worlds (the point of
+  the refresh).
+
+Not yet adapted under another pin: the damage-evidence likelihoods and the device posterior keep their default
+behaviour, and the network's own calculator and belief inputs stay on `pinned`.
+
+**Live proxy.** With `--probe-requests`, the proxy refuses any backend whose COMPLETE probe answer carries a `search_tables` marker, whatever its value: at start-up it exits, and on recovery or reload it quarantines the backend. Without `--probe-requests` the proxy is transparent and inspects no answer. The guarantee is the request contract: the wrong pin can never complete a request. A transparent pool mixing pins is an operator error; it fails loudly, with pin-mismatch refusals on the requests routed to the other pin.
+
+**Threat model.** These checks protect against accidental misuse through the public constructors and entry points with honestly constructed objects. The verification mark of a sealed pin is not an init field, so a pin rebuilt with replaced fields (`dataclasses.replace`) is unverified. `pin_of` re-checks the pin's descriptor, prior digest and team-model identity against the registry, the source's binding against the digest the pin recorded, and that the source's original is the very object the pin verified. Admission checks the catalog's compiled source binding against the genuine default encoder source's. Deliberate in-process forgery is out of scope and not fixed:
+- rewriting fields of verified objects beyond what these checks catch (for example `object.__setattr__` on a frozen record);
+- relabelling hashes before compilation;
+- private attribute writes;
+- long-lived shared memos with recycled object ids;
+- hand-edited law snapshot rows.
 
 The `sets-24c80eef` team-context counts come from 16 seeds and 64,000,032 generated sets of the unmodified generator at that commit.

@@ -15,6 +15,7 @@ from pokezero.joint_budget import defer_joint_gc,new_joint_deadline
 from pokezero.live_protocol_actor import ActorContract,_packet
 from pokezero.recorded_encoder_runner import JaxRecordedAdapter,literal_history
 from pokezero.live_protocol_runtime import CompiledEncoderFunctions
+from . import search_world_source
 from pokezero.phase_d_search_server import SCHEMA
 from pokezero.v5_contract import DecisionAddress
 from collections import OrderedDict
@@ -53,7 +54,7 @@ class ProtocolConstructor:
     def __init__(self,*,catalog,source,metadata,owning_config,count,seed=20261103,
                  rung='R1',saved_root_admission=True,functions=None,seen=None,sessions=None,incremental_roots=False,eager_peer_fold=False,
                  team_producer='shared-battle',joint_generator=False,allow_oracle=False,world_prior='archived',
-                 experimental_public_level_worlds=False):
+                 experimental_public_level_worlds=False,encoder_source=None):
         if count not in (2,8,16,32,64)or type(seed)is not int or type(saved_root_admission)is not bool:
             raise ValueError('original fixed world budget, seed and saved-root mode required')
         if type(incremental_roots)is not bool or(incremental_roots and saved_root_admission):
@@ -64,6 +65,14 @@ class ProtocolConstructor:
         if experimental_public_level_worlds and allow_oracle:
             raise ValueError('experimental public level worlds do not support oracle requests')
         self.catalog,self.source,self.metadata=catalog,source,metadata
+        # The encoder-bound source B2 admits against (default: the world source itself, as before search-table pins). Another
+        # pin's world source (a verified bound source) is admitted once here (search_world_source.admit): a separate default
+        # encoder source and catalog, law 3, a supported world prior, and no joint, oracle or public-level mode.
+        self.encoder_source=source if encoder_source is None else encoder_source
+        self.search_pin=protocol.admit_search_tables(source,catalog=catalog,world_prior=world_prior,encoder_source=self.encoder_source,
+            joint_generator=joint_generator,allow_oracle=allow_oracle,experimental_public_level_worlds=experimental_public_level_worlds)
+        if self.search_pin is None and self.encoder_source is not source:
+            raise ValueError('a separate encoder source serves only a verified non-default world source')
         self.owning_config,self.count,self.seed,self.rung=owning_config,count,seed,rung
         self.saved_root_admission=saved_root_admission
         self.functions=CompiledEncoderFunctions(catalog)if functions is None else functions
@@ -83,10 +92,9 @@ class ProtocolConstructor:
         # The world prior (phase_d_protocol_world.WORLD_PRIORS) changes the worlds only; 'joint' is the joint generator.
         self.world_prior=protocol.check_world_prior(world_prior,catalog)
         if self.world_prior in protocol.LAW3_PRIORS or (self.world_prior=='model' and not protocol.draws_as_archived('model',catalog)):
-            protocol._generator_weights(source.original)   # the generator-weighted backline's K1 prior, checked here once
+            protocol._generator_weights(source if self.search_pin is not None else source.original)   # the backline's K1 prior, checked once
             if self.world_prior!='law3-uncapped':
-                from pokezero.determinization import generator_team_rules
-                generator_team_rules()                     # and its team rules (sha256-checked)
+                protocol._team_rules(source)               # and its team rules (sha256-checked; the pin's for pinned world tables)
         if world_prior=='joint':joint_generator=True
         self.joint_generator=joint_generator
         self.allow_oracle=allow_oracle
@@ -106,8 +114,11 @@ class ProtocolConstructor:
         """Capture, fold B2 and carry one decision, once, before sampling ranges."""
         required={'schema','request_id','battle_id','owner','stream_id','decision_index','generation','prefix_sha256','lines','own_request_line'}
         optional={'oracle'} if getattr(self,'allow_oracle',False) else set()
+        optional.add(search_world_source.REQUEST_KEY)
         if set(request)-optional!=required or request['schema']!=SCHEMA or request['owner']not in ('p1','p2'):
             raise worlds.Refusal('MALFORMED_SEARCH_REQUEST')
+        problem=search_world_source.request_problem(request,self.source)   # the request names exactly the tables served
+        if problem is not None:raise worlds.Refusal(*problem.split(': ',1))
         if 'oracle' in request:
             phase_d_oracle.validate(request['oracle'],request['owner'])
         if (type(request['stream_id'])is not int or not 0<request['stream_id']<2**31
@@ -160,6 +171,7 @@ class ProtocolConstructor:
                     if joint_plan is None:raise ValueError('joint feature producer required')
                     adapter.bind_set_posterior(joint_plan.feature_payload,game_sha256=joint_plan.game_sha256)
                 detached=worlds.from_b2(adapter,packet,self.source,self.metadata,address=public.address,
+                    **({} if self.encoder_source is self.source else dict(encoder_source=self.encoder_source)),
                     defer_sleep=True,protocol_facts=facts,lines=lines,bind_joint_root=joint_plan is not None)
                 if detached.source_binding_sha256!=self.source.binding_sha256:
                     raise worlds.Refusal('SAME_PUBLIC_ROOT_SOURCE_BINDING_REQUIRED')
@@ -181,8 +193,11 @@ class ProtocolConstructor:
                 law_state=None
                 declared=getattr(getattr(self.catalog,'masks',None),'set_posterior_law',None)
                 # The owner's fold snapshot serves worlds drawn under the catalog's own law; another world law folds the lines.
+                # Only when the worlds are drawn from the encoder's own source: the snapshot's rows index that source's variants,
+                # so worlds from another search-table pin fold the lines over their own source instead.
                 if (declared is not None and adapter.law_prior is None and public.context.format_id=='gen3randombattle'
-                        and (self.world_prior not in protocol.LAW3_PRIORS or declared==3)):
+                        and (self.world_prior not in protocol.LAW3_PRIORS or declared==3)
+                        and self.search_pin is None):
                     law_state=json.dumps(adapter.last_law_state,separators=(',',':'),allow_nan=False).encode()
                 truth=condition=None
                 team=request.get('oracle',{}).get('team')
@@ -266,8 +281,10 @@ class ProtocolConstructor:
         for address in[a for a in self.roots if battles is None or a[0][1]in battles]:del self.roots[address]
 
     def construct(self,request,index=0):
-        """Same full-world test as Search's constructor-only path; no evaluator."""
+        """Same full-world test as Search's constructor-only path; no evaluator. Its receipts are OFFLINE constructor
+        diagnostics, never server responses; a non-default search-table pin's receipts name it (search_tables)."""
         started=time.monotonic();made=None
+        pin={}if getattr(self,'search_pin',None)is None else{search_world_source.REQUEST_KEY:self.search_pin.identity()}
         try:
             detached,made,legal=self.prepare(request,index)
             if not made.fully_constructed:
@@ -276,14 +293,14 @@ class ProtocolConstructor:
                 action_index=None,q_values=None,refusal=None,requested_worlds=self.count,
                 constructed_worlds=self.count,decision_seconds=None,constructor_seconds=time.monotonic()-started,
                 mapper_diagnostics=list(getattr(made,'mapper_diagnostics',())),
-                scope='HOST_CONSTRUCTOR_ONLY_NO_MODEL_FORWARD_SEARCH_TIME_OR_GPU_CLAIM')
+                scope='HOST_CONSTRUCTOR_ONLY_NO_MODEL_FORWARD_SEARCH_TIME_OR_GPU_CLAIM',**pin)
         except (ValueError,KeyError,TypeError,IndexError,AttributeError)as error:
             return dict(schema=SCHEMA,request_id=request.get('request_id'),status='REFUSED',
                 action_index=None,q_values=None,refusal=str(error),requested_worlds=self.count,
                 constructed_worlds=0 if made is None else sum(w.state is not None for w in made.worlds),decision_seconds=None,
                 mapper_diagnostics=[] if made is None else list(getattr(made,'mapper_diagnostics',())),
                 world_refusals=[]if made is None else[dict(world=w.index,kinds=list(w.refusals))for w in made.worlds if w.refusals],
-                scope='HOST_CONSTRUCTOR_ONLY_NO_MODEL_FORWARD_SEARCH_TIME_OR_GPU_CLAIM')
+                scope='HOST_CONSTRUCTOR_ONLY_NO_MODEL_FORWARD_SEARCH_TIME_OR_GPU_CLAIM',**pin)
 
 
 def read_bound(path,digest):
@@ -311,6 +328,10 @@ def vocabulary_from_document(document,contract):
 
 def load_inputs(args):
     """Same pinned static catalog/source/config for host coverage and GPU search."""
+    # Search-side set-table pins: load_inputs serves the default only; load_inputs_separated serves another pin's worlds.
+    name=getattr(args,'search_tables',None)
+    if name not in (None,'pinned') or getattr(args,'search_tables_root',None) is not None:
+        raise ValueError('load_inputs serves the default search-table pin only; use load_inputs_separated for another pin')
     import subprocess
     from pokezero.live_protocol_actor import ActorContract
     from pokezero.dex import load_showdown_dex_cached
@@ -340,3 +361,20 @@ def load_inputs(args):
     config=LocalShowdownConfig(showdown_root=args.showdown_root,node_binary=args.node_binary,observation_spec=v5_contract.V4_SPEC,
         category_vocab=vocab,feature_masks=ObservationFeatureMasks(**masks),set_belief_source=True)
     return catalog,bound,metadata,config
+
+
+def load_inputs_separated(args):
+    """(catalog, world source, encoder source, metadata, config). Every encoder input is load_inputs' (the default pin). The
+    world source is the default bound source for the default pin (load_inputs itself, unchanged); else the verified bound
+    source of args.search_tables from args.search_tables_root (search_world_source.bind, the only way to obtain one)."""
+    from types import SimpleNamespace
+    name=getattr(args,'search_tables',None);root=getattr(args,'search_tables_root',None)
+    if name in (None,'pinned'):
+        if root is not None:raise ValueError('a search-table checkout needs a non-default search-table pin')
+        catalog,source,metadata,config=load_inputs(args)
+        return catalog,source,source,metadata,config
+    if root is None:raise ValueError('a non-default search-table pin needs its own Showdown checkout (search_tables_root)')
+    default=SimpleNamespace(**{k:v for k,v in vars(args).items() if k not in ('search_tables','search_tables_root')})
+    catalog,encoder,metadata,config=load_inputs(default)
+    world=search_world_source.bind(name,root,metadata)
+    return catalog,world,encoder,metadata,config
