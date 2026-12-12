@@ -311,7 +311,7 @@ class EntranceTest(unittest.TestCase):
                                          pin_document_sha256=pin_sha),
                              extractor_sha256=hashlib.sha256(b'extractor').hexdigest(),
                              base_checkpoint_sha256=hashlib.sha256(self.base.read_bytes()).hexdigest(),
-                             source_archive_sha256=archive_sha256)
+                             source_archive_sha256=archive_sha256, build_pin_sha256=None)
         def load_encoder(extractor, pins, **kw):            # the real extractor pin check; no real tables or model
             ctl.need(ctl._file_sha256(extractor) == pins['extractor_sha256'], 'extractor differs from its pin')
             return None, None
@@ -343,6 +343,67 @@ class EntranceTest(unittest.TestCase):
 
     def out(self, name='run'):
         return Path(self.tmp.name)/name
+
+    def build_pin(self, **change):
+        """(path, digest) of an authored build-head pin naming the store binding's source archive."""
+        from gpu_engine import v5_reply_train as fit
+        doc = dict(schema=fit.BUILD_PIN_SCHEMA, build_commit='a' * 40,
+                   build_source_archive_sha256=self.env['pins']['binding']['source_archive_sha256'], closure_table_sha256='c' * 64)
+        doc.update(change)
+        path = Path(self.tmp.name)/('build-pin-%d.json' % len(list(Path(self.tmp.name).glob('build-pin-*.json'))))
+        path.write_bytes(contract.canonical(doc))
+        return path, hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def with_build(self, digest):
+        return self.pins(dict(self.pins_doc, build_pin_sha256=digest))
+
+    def test_a_correct_build_pin_passes_and_is_bound(self):
+        path, digest = self.build_pin()
+        pins, sha = self.with_build(digest)
+        report = ctl.train_control(**self.kwargs(self.out(), pins=pins, pins_sha256=sha, build_pin=path))
+        self.assertEqual(report['signature']['build'], dict(build_pin_sha256=digest, build_commit='a' * 40,
+            build_source_archive_sha256=self.env['pins']['binding']['source_archive_sha256'], closure_table_sha256='c' * 64))
+        control = self.torch.load(self.out()/'control.pt', map_location='cpu', weights_only=False)
+        self.assertEqual(control['signature']['build'], report['signature']['build'])
+
+    def test_a_diagnostic_fit_without_a_build_pin_records_it_absent(self):
+        report = ctl.train_control(**self.kwargs(self.out()))
+        self.assertIsNone(report['signature']['build'])
+        path, _ = self.build_pin()
+        with self.assertRaisesRegex(ctl.ControlError, 'requires its digest in the pinned record'):
+            ctl.train_control(**self.kwargs(self.out('x'), build_pin=path))
+        _, digest = self.build_pin(); pins, sha = self.with_build(digest)
+        with self.assertRaisesRegex(ctl.ControlError, 'its pin is required'):
+            ctl.train_control(**self.kwargs(self.out('y'), pins=pins, pins_sha256=sha))
+
+    def test_a_wrong_build_archive_refuses(self):
+        path, digest = self.build_pin(build_source_archive_sha256='0' * 64)
+        pins, sha = self.with_build(digest)
+        with self.assertRaisesRegex(ValueError, 'different build source archive'):
+            ctl.train_control(**self.kwargs(self.out(), pins=pins, pins_sha256=sha, build_pin=path))
+        self.assertFalse(self.out().exists())
+
+    def test_build_pin_bytes_that_do_not_match_the_digest_refuse(self):
+        _, digest = self.build_pin()
+        other, _ = self.build_pin(closure_table_sha256='d' * 64)
+        pins, sha = self.with_build(digest)
+        with self.assertRaisesRegex(ValueError, 'build-head pin differs from its digest'):
+            ctl.train_control(**self.kwargs(self.out(), pins=pins, pins_sha256=sha, build_pin=other))
+        self.assertFalse(self.out().exists())
+
+    def test_a_registered_fit_without_a_build_pin_refuses(self):
+        from gpu_engine import v5_reply_worker as worker
+        with mock.patch.object(worker, 'configure', side_effect=AssertionError('configured')):
+            with self.assertRaisesRegex(ctl.ControlError, 'requires the pinned build head'):
+                ctl.train_control(**self.kwargs(self.out(), mode='registered', device='cuda:0', diagnostic_overrides=None))
+        self.assertFalse(self.out().exists())
+
+    def test_resume_under_a_different_build_pin_refuses(self):
+        path, digest = self.build_pin(); pins, sha = self.with_build(digest)
+        ctl.train_control(**self.kwargs(self.out('b'), pins=pins, pins_sha256=sha, build_pin=path, stop_after=2))
+        other, other_digest = self.build_pin(closure_table_sha256='e' * 64); pins, sha = self.with_build(other_digest)
+        with self.assertRaisesRegex(ctl.ControlError, 'signature'):
+            ctl.train_control(**self.kwargs(self.out('b'), pins=pins, pins_sha256=sha, build_pin=other, resume=True))
 
     def test_no_array_route_and_one_entrance(self):
         self.assertNotIn('arrays', inspect.signature(ctl.train_control).parameters)
@@ -521,9 +582,11 @@ class EntranceTest(unittest.TestCase):
         self.assertEqual(dict(ctl.REGISTERED_ROSTER), dict(membership_sha256='5c667db16ab5ff96a04667af8fe8fd094c844569775f9d119f061b4c35636b66',
                          games=872, pin_document_sha256='e5c925e20e82a46dea2183d547d80c5b6146070c0003d8357bc3174cb7bc5999'))
         from gpu_engine import v5_reply_worker as worker
+        path, digest = self.build_pin(); pins, sha = self.with_build(digest)      # past the build-head requirement
         with mock.patch.object(worker, 'configure', side_effect=AssertionError('configured')):
             with self.assertRaisesRegex(ctl.ControlError, 'registered roster'):
-                ctl.train_control(**self.kwargs(self.out('r'), mode='registered', device='cuda:0', diagnostic_overrides=None))
+                ctl.train_control(**self.kwargs(self.out('r'), mode='registered', device='cuda:0', diagnostic_overrides=None,
+                                                pins=pins, pins_sha256=sha, build_pin=path))
         self.assertFalse(self.out('r').exists())
 
     def test_a_declared_holdout_game_refuses_before_any_snapshot(self):
