@@ -90,6 +90,22 @@ NO_STAB = frozenset(
 # teams.ts). Every other Bug-type species (Scyther, Scizor, Venomoth, Beedrill, ...) does NOT
 # hard-require a Bug move, which is why the old blanket per-type STAB rule over-pruned them.
 BUG_ENFORCE_SPECIES = frozenset({"armaldo", "heracross", "parasect"})
+# Versions of the Gen 3 generator rules this module ports. The default reproduces Showdown
+# f76228a1 byte for byte; a later version is selected only explicitly (see search_tables).
+# 24c80eef differs only where its teams.ts differs: the Poison checker no longer waives itself for
+# a Bug move, Unown always takes its whole movepool (one Hidden Power survives), and getItem drops
+# the Bulk Up + Substitute Salac Berry rule and moves Shedinja's Lum Berry below the Choice Band
+# rules and Farfetch'd's Stick below the Berry Sweeper rules.
+GEN3_RULES_F76228A1 = "f76228a1"
+GEN3_RULES_24C80EEF = "24c80eef"
+GEN3_RULES = (GEN3_RULES_F76228A1, GEN3_RULES_24C80EEF)
+DEFAULT_GEN3_RULES = GEN3_RULES_F76228A1
+
+
+def _check_rules(rules: str) -> str:
+    if rules not in GEN3_RULES:
+        raise ValueError(f"unknown Gen 3 generator rules version: {rules!r}")
+    return rules
 # The exact set of types that have a moveEnforcementChecker in gen3 teams.ts. A species type NOT
 # in this set (GRASS and DRAGON are the two gen3 types with no checker) is never STAB-enforced
 # through the per-type checker loop.
@@ -321,7 +337,9 @@ class Gen3RandbatSource:
         *,
         cache_dir: Path | str | None = None,
         use_cache: bool = True,
+        rules: str = DEFAULT_GEN3_RULES,
     ) -> "Gen3RandbatSource":
+        _check_rules(rules)
         root = Path(showdown_root).expanduser().resolve()
         sets_path = root / "data" / "random-battles" / "gen3" / "sets.json"
         source_generator_path = root / "data" / "random-battles" / "gen3" / "teams.ts"
@@ -341,6 +359,7 @@ class Gen3RandbatSource:
                 (sets_path, source_generator_path, dist_generator_path),
             ),
             resolved_metadata={"moves": move_metadata, "species": species_metadata},
+            rules=rules,
         )
         metadata = RandbatSourceMetadata(
             format_id="gen3randombattle",
@@ -369,6 +388,7 @@ class Gen3RandbatSource:
             metadata=metadata,
             move_metadata=move_metadata,
             species_metadata=species_metadata,
+            rules=rules,
         )
         if use_cache:
             cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -383,14 +403,16 @@ class Gen3RandbatSource:
         metadata: RandbatSourceMetadata | None = None,
         move_metadata: Mapping[str, Mapping[str, Any]] | None = None,
         species_metadata: Mapping[str, Mapping[str, Any]] | None = None,
+        rules: str = DEFAULT_GEN3_RULES,
     ) -> "Gen3RandbatSource":
+        _check_rules(rules)
         source_metadata = metadata or RandbatSourceMetadata(
             format_id="gen3randombattle",
             generation=3,
             showdown_root=None,
             sets_path=None,
             generator_path=None,
-            source_hash=_payload_hash(data),
+            source_hash=_payload_hash(data) if rules == DEFAULT_GEN3_RULES else _payload_hash({"rules": rules, "sets": data}),
         )
         universes: dict[str, Gen3RandbatSpeciesUniverse] = {}
         for raw_species, raw_entry in data.items():
@@ -409,6 +431,7 @@ class Gen3RandbatSource:
                 raw_sets=raw_sets,
                 move_metadata=move_metadata or {},
                 species_metadata=species_metadata or {},
+                rules=rules,
             )
             universes[_normalize_species(species)] = Gen3RandbatSpeciesUniverse(
                 species=species,
@@ -570,6 +593,7 @@ def _build_variants_for_species(
     raw_sets: Sequence[Any],
     move_metadata: Mapping[str, Mapping[str, Any]],
     species_metadata: Mapping[str, Mapping[str, Any]],
+    rules: str = DEFAULT_GEN3_RULES,
 ) -> tuple[Gen3RandbatVariant, ...]:
     species_id = _normalize_species(species)
     variants: list[Gen3RandbatVariant] = []
@@ -597,6 +621,7 @@ def _build_variants_for_species(
             preferred_types=preferred_types,
             move_metadata=move_metadata,
             species_metadata=species_metadata,
+            rules=rules,
         ):
             counters = _move_counters(moves, move_metadata)
             possible_abilities = _possible_abilities(
@@ -613,6 +638,7 @@ def _build_variants_for_species(
                     ability=ability,
                     counters=counters,
                     species_metadata=species_metadata,
+                    rules=rules,
                 ):
                     key = (source_set_id, tuple(sorted(moves)), ability, item, role)
                     if key in seen:
@@ -659,8 +685,12 @@ def _enumerate_move_sets(
     preferred_types: Sequence[str] = (),
     move_metadata: Mapping[str, Mapping[str, Any]],
     species_metadata: Mapping[str, Mapping[str, Any]],
+    rules: str = DEFAULT_GEN3_RULES,
 ) -> tuple[tuple[str, ...], ...]:
     unique_pool = tuple(_stable_unique(movepool))
+    if rules == GEN3_RULES_24C80EEF and _normalize_species(species) == "unown":
+        # 24c80eef randomMoveset: Unown adds its whole movepool; cullMovePool keeps one Hidden Power.
+        return _hidden_power_alternatives(unique_pool)
     if len(unique_pool) <= 4:
         # A pool that already fits in four slots is the set — but "fits" is not
         # the same as "legal". Showdown's cullMovePool keeps at most ONE Hidden
@@ -683,6 +713,7 @@ def _enumerate_move_sets(
             full_movepool=unique_pool,
             move_metadata=move_metadata,
             species_metadata=species_metadata,
+            rules=rules,
         )
     ]
     if not candidates:
@@ -700,6 +731,7 @@ def _valid_gen3_move_combo(
     full_movepool: Sequence[str],
     move_metadata: Mapping[str, Mapping[str, Any]],
     species_metadata: Mapping[str, Mapping[str, Any]],
+    rules: str = DEFAULT_GEN3_RULES,
 ) -> bool:
     normalized_moves = {_normalize_move(move) for move in moves}
     if sum(1 for move in normalized_moves if move.startswith("hiddenpower")) > 1:
@@ -727,6 +759,7 @@ def _valid_gen3_move_combo(
         full_movepool=full_movepool,
         move_metadata=move_metadata,
         species_metadata=species_metadata,
+        rules=rules,
     ):
         if _moves_have_stab_eligible(normalized_moves, required_type, move_metadata):
             continue
@@ -769,6 +802,7 @@ def _required_stab_types(
     full_movepool: Sequence[str],
     move_metadata: Mapping[str, Mapping[str, Any]],
     species_metadata: Mapping[str, Mapping[str, Any]],
+    rules: str = DEFAULT_GEN3_RULES,
 ) -> set[str]:
     """Types for which this movepool forces a STAB-eligible move, per Showdown's gen3 generator.
 
@@ -826,7 +860,8 @@ def _required_stab_types(
             if spa >= 100:
                 required.add(type_name)
         elif type_name == "Poison":
-            if not bug_forced:
+            # 24c80eef's Poison checker no longer waives itself when a Bug move is present.
+            if not bug_forced or rules == GEN3_RULES_24C80EEF:
                 required.add(type_name)
         else:
             required.add(type_name)
@@ -869,7 +904,11 @@ def _possible_items(
     ability: str,
     counters: Mapping[str, int],
     species_metadata: Mapping[str, Mapping[str, Any]],
+    rules: str = DEFAULT_GEN3_RULES,
 ) -> tuple[str, ...]:
+    if rules == GEN3_RULES_24C80EEF:
+        return _possible_items_24c80eef(species=species, role=role, moves=moves, ability=ability, counters=counters,
+                                        species_metadata=species_metadata)
     species_id = _normalize_species(species)
     normalized_moves = {_normalize_move(move) for move in moves}
     speed = _base_stat(species, "spe", species_metadata)
@@ -913,6 +952,73 @@ def _possible_items(
     salac_reqs = 60 <= speed <= 100 and not counters.get("priority", 0)
     if "bulkup" in normalized_moves and "substitute" in normalized_moves and counters.get("Status", 0) == 2 and salac_reqs:
         return ("Salac Berry",)
+    if "swordsdance" in normalized_moves and "substitute" in normalized_moves and counters.get("Status", 0) == 2:
+        if salac_reqs:
+            return ("Salac Berry",)
+        if speed > 100 and counters.get("Physical", 0) >= 2:
+            return ("Liechi Berry",)
+    if "swordsdance" in normalized_moves and counters.get("Status", 0) == 1:
+        if salac_reqs:
+            return ("Salac Berry",)
+        if speed > 100:
+            items = ["Lum Berry"]
+            if counters.get("Physical", 0) >= 3:
+                items.append("Liechi Berry")
+            return tuple(items)
+    return ("Leftovers",)
+
+
+def _possible_items_24c80eef(
+    *,
+    species: str,
+    role: str,
+    moves: Sequence[str],
+    ability: str,
+    counters: Mapping[str, int],
+    species_metadata: Mapping[str, Mapping[str, Any]],
+) -> tuple[str, ...]:
+    """getItem of Showdown 24c80eef data/random-battles/gen3/teams.ts, in its order."""
+    species_id = _normalize_species(species)
+    normalized_moves = {_normalize_move(move) for move in moves}
+    speed = _base_stat(species, "spe", species_metadata)
+    if species_id in {"latias", "latios"}:
+        return ("Soul Dew",)
+    if species_id == "linoone" and role == "Setup Sweeper":
+        return ("Silk Scarf",)
+    if species_id == "marowak":
+        return ("Thick Club",)
+    if species_id == "pikachu":
+        return ("Light Ball",)
+    if species_id == "unown":
+        return ("Choice Band",) if counters.get("Physical", 0) else ("Twisted Spoon",)
+    if species_id in {"deoxys", "deoxysattack"}:
+        return ("White Herb",)
+    if "trick" in normalized_moves:
+        return ("Choice Band",)
+    if counters.get("Physical", 0) >= 4:
+        return ("Choice Band",)
+    if counters.get("Physical", 0) >= 3 and ("batonpass" in normalized_moves or (role == "Wallbreaker" and counters.get("Special", 0))):
+        return ("Choice Band",)
+    if species_id == "shedinja":
+        return ("Lum Berry",)
+    if "dragondance" in normalized_moves and ability != "Natural Cure" and "healbell" not in normalized_moves and "substitute" not in normalized_moves:
+        return ("Lum Berry",)
+    if "bellydrum" in normalized_moves:
+        return ("Salac Berry",) if "substitute" in normalized_moves else ("Lum Berry",)
+    if "raindance" in normalized_moves and counters.get("Special", 0) >= 3:
+        return ("Petaya Berry",)
+    if role == "Berry Sweeper":
+        if "endure" in normalized_moves:
+            return ("Salac Berry",)
+        if "flail" in normalized_moves or "reversal" in normalized_moves:
+            return ("Liechi Berry",) if speed >= 90 else ("Salac Berry",)
+        if "substitute" in normalized_moves and counters.get("Physical", 0) >= 3:
+            return ("Liechi Berry",)
+        if "substitute" in normalized_moves and counters.get("Special", 0) >= 3:
+            return ("Petaya Berry",)
+    if species_id == "farfetchd":
+        return ("Stick",)
+    salac_reqs = 60 <= speed <= 100 and not counters.get("priority", 0)
     if "swordsdance" in normalized_moves and "substitute" in normalized_moves and counters.get("Status", 0) == 2:
         if salac_reqs:
             return ("Salac Berry",)
@@ -1154,11 +1260,17 @@ def _source_hash(
     paths: Iterable[Path],
     *,
     resolved_metadata: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None,
+    rules: str = DEFAULT_GEN3_RULES,
 ) -> str:
-    """Hash every input that can change the materialized randbat variant universe."""
+    """Hash every input that can change the materialized randbat variant universe. The default
+    rules version leaves the digest unchanged; any other version enters it, so a universe built
+    under other rules never shares an identity or a disk cache with the default."""
 
     digest = hashlib.sha256()
     digest.update(_SOURCE_CACHE_SCHEMA.encode("utf-8"))
+    if rules != DEFAULT_GEN3_RULES:
+        digest.update(b"generator-rules")
+        digest.update(_check_rules(rules).encode("utf-8"))
     for path in sorted(paths, key=lambda item: str(item)):
         digest.update(str(path.name).encode("utf-8"))
         digest.update(path.read_bytes())
@@ -1228,7 +1340,7 @@ _SOURCE_CACHE: dict[tuple[Path, tuple[tuple[str, int, int], ...]], "Gen3RandbatS
 _SOURCE_CACHE_LOCK = threading.Lock()
 
 
-def load_gen3_randbat_source_cached(showdown_root: Path | str) -> "Gen3RandbatSource":
+def load_gen3_randbat_source_cached(showdown_root: Path | str, *, rules: str = DEFAULT_GEN3_RULES) -> "Gen3RandbatSource":
     """Process-wide cached ``Gen3RandbatSource``.
 
     The source is immutable and heavy to build (it enumerates every species' candidate set
@@ -1239,12 +1351,14 @@ def load_gen3_randbat_source_cached(showdown_root: Path | str) -> "Gen3RandbatSo
     the resolved Gen 3 Dex metadata, so rebuilding the same checkout cannot reuse an old
     materialized universe or provenance hash within a long-lived worker process."""
     root = Path(showdown_root).expanduser().resolve()
-    cache_key = (root, _showdown_runtime_input_stamp(root))
+    _check_rules(rules)
+    cache_key = (root, _showdown_runtime_input_stamp(root)) if rules == DEFAULT_GEN3_RULES else (
+        root, _showdown_runtime_input_stamp(root), rules)
     with _SOURCE_CACHE_LOCK:
         cached = _SOURCE_CACHE.get(cache_key)
         if cached is not None:
             return cached
-    loaded = Gen3RandbatSource.from_showdown_root(root, use_cache=True)
+    loaded = Gen3RandbatSource.from_showdown_root(root, use_cache=True, rules=rules)
     with _SOURCE_CACHE_LOCK:
         return _SOURCE_CACHE.setdefault(cache_key, loaded)
 
