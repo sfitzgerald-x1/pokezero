@@ -165,39 +165,47 @@ def _deal_keys(declared, *, cluster_fallback=False):
 
 # ---- the BUILD head (Captain's two-head ruling, 15:09 UTC) --------------------------------------------------------
 
-BUILD_PIN_SCHEMA = 'pokezero.reply.build-pin.v1'      # v5_reply_train.BUILD_PIN_SCHEMA (track 1, 232049f5)
-BUILD_PIN_KEYS = ('schema', 'build_commit', 'build_source_archive_sha256', 'closure_table_sha256')
-BUILD_HEAD_KEYS = ('build_pin_sha256', 'build_commit', 'build_source_archive_sha256', 'closure_table_sha256')
+BUILD_PIN_SCHEMA = 'pokezero.reply.build-pin.v2'      # track 1's v2 contract (purpose field), announced 16:05 UTC
+BUILD_PIN_KEYS = ('schema', 'purpose', 'build_commit', 'build_source_archive_sha256', 'closure_table_sha256')
+BUILD_PIN_PURPOSES = ('registered', 'diagnostic')
+BUILD_HEAD_KEYS = ('build_pin_sha256', 'purpose', 'build_commit', 'build_source_archive_sha256', 'closure_table_sha256')
 MAX_BUILD_PIN = 4096
 
 
 def _require_build_head_stub(binding, *, build_pin, build_pin_sha256):
-    """Exactly track 1's ``v5_reply_train.require_build_head`` (232049f5): same signature, schema, size bound,
-    checks and return value. Used only where this tree predates that function; on the FIT line, which carries
-    it, the real function is called and this stand-in is never reached."""
+    """Stand-in for track 1's ``v5_reply_train.require_build_head`` under its v2 pin contract (schema
+    ``pokezero.reply.build-pin.v2`` with ``purpose`` registered | diagnostic): same signature, size bound and
+    checks; returns ``{build_pin_sha256, purpose, build_commit, build_source_archive_sha256,
+    closure_table_sha256}``. Used only where this tree predates that function; on the FIT line the real
+    function is called and this stand-in is never reached."""
     c.digest(build_pin_sha256)
     require(type(build_pin) is bytes and len(build_pin) <= MAX_BUILD_PIN, 'bounded build-head pin bytes required')
     require(hashlib.sha256(build_pin).hexdigest() == build_pin_sha256, 'build-head pin differs from its digest')
     pin = c.document(build_pin, max_bytes=MAX_BUILD_PIN)
-    require(type(pin) is dict and set(pin) == set(BUILD_PIN_KEYS) and pin['schema'] == BUILD_PIN_SCHEMA,
-            'malformed build-head pin')
+    require(type(pin) is dict and set(pin) == set(BUILD_PIN_KEYS) and pin['schema'] == BUILD_PIN_SCHEMA
+            and pin['purpose'] in BUILD_PIN_PURPOSES, 'malformed build-head pin')
     require(type(pin['build_commit']) is str and re.fullmatch('[0-9a-f]{40}', pin['build_commit']) is not None,
             'build-head pin requires a full build commit')
     c.digest(pin['build_source_archive_sha256']); c.digest(pin['closure_table_sha256'])
     require(type(binding) is dict and binding.get('source_archive_sha256') == pin['build_source_archive_sha256'],
             'store binding names a different build source archive than the pinned BUILD head')
-    return dict(build_pin_sha256=build_pin_sha256, build_commit=pin['build_commit'],
+    return dict(build_pin_sha256=build_pin_sha256, purpose=pin['purpose'], build_commit=pin['build_commit'],
                 build_source_archive_sha256=pin['build_source_archive_sha256'],
                 closure_table_sha256=pin['closure_table_sha256'])
 
 
-def _require_build_head(binding, *, build_pin, build_pin_sha256):
+def _require_build_head(binding, *, build_pin, build_pin_sha256, purpose):
+    """The BUILD-head check before any snapshot. A registered session refuses a diagnostic-purpose pin, and a
+    check that reports no purpose (a v1 pin) fails closed for registered sessions."""
     from . import v5_reply_train as fit
     real = getattr(fit, 'require_build_head', None)
     head = (real or _require_build_head_stub)(binding, build_pin=build_pin, build_pin_sha256=build_pin_sha256)
-    require(type(head) is dict and set(head) == set(BUILD_HEAD_KEYS) and head['build_pin_sha256'] == build_pin_sha256,
-            'build-head check returned an unexpected record')
-    return dict(head, checked_by='v5_reply_train.require_build_head' if real else 'local stand-in (identical contract)')
+    require(type(head) is dict and set(head) <= set(BUILD_HEAD_KEYS) and head.get('build_pin_sha256') == build_pin_sha256
+            and set(BUILD_HEAD_KEYS) - {'purpose'} <= set(head), 'build-head check returned an unexpected record')
+    if purpose == 'registered':
+        require(head.get('purpose') == 'registered', 'a registered session refuses a diagnostic (or purpose-less) BUILD pin')
+    return dict(head, purpose=head.get('purpose'),
+                checked_by='v5_reply_train.require_build_head' if real else 'local stand-in (track 1 v2 contract)')
 
 
 FIT_HEAD_KEYS = ('commit', 'source_archive_sha256')
@@ -358,7 +366,8 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
 
     Two heads (Captain's ruling, 15:09 UTC). BUILD: ``build_pin`` (bytes or path) with ``build_pin_sha256`` is
     checked by ``v5_reply_train.require_build_head`` (a local stub of the same signature until it exists) BEFORE
-    the store snapshot is taken: the store's binding must name the pinned build source archive. FIT: ``fit_head``
+    the store snapshot is taken: the store's binding must name the pinned build source archive. A registered session refuses a
+    diagnostic-purpose pin; its pin digest must come from the Captain's record, never from the job. FIT: ``fit_head``
     ``{commit, source_archive_sha256}`` names the code that fits and scores (as the launcher records it). Both are
     required for registered sessions, recorded when present for synthetic ones, and enter the session identity
     and every report with the closure-table digest.
@@ -371,7 +380,8 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
     build = None
     if build_pin is not None or build_pin_sha256 is not None or purpose == 'registered':
         require(build_pin is not None and build_pin_sha256 is not None, 'registered sessions require the BUILD-head pin')
-        build = _require_build_head(expected_binding, build_pin=build_pin, build_pin_sha256=build_pin_sha256)
+        build = _require_build_head(expected_binding, build_pin=build_pin, build_pin_sha256=build_pin_sha256,
+                                    purpose=purpose)
     fit = None
     if fit_head is not None or purpose == 'registered':
         fit = _fit_head(fit_head)
