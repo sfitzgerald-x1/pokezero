@@ -343,10 +343,12 @@ class EntranceTest(unittest.TestCase):
         self.assertEqual(control['signature']['validation_sha256'], signature['validation_sha256'])
 
     def test_registered_mode_requires_an_accelerator_and_no_overrides(self):
-        for kw in (dict(mode='registered'), dict(mode='registered', diagnostic_overrides=None),
-                   dict(mode='registered', device='cuda:0'), dict(mode='diagnostic', diagnostic_overrides=None),
-                   dict(mode='diagnostic', diagnostic_overrides=dict(warmup=10)), dict(mode='other')):
-            with self.subTest(kw), self.assertRaises(ctl.ControlError):
+        cases = ((dict(mode='registered'), 'exact recipe'), (dict(mode='registered', diagnostic_overrides=None), 'accelerator'),
+                 (dict(mode='registered', device='cuda:0'), 'exact recipe'),
+                 (dict(mode='diagnostic', diagnostic_overrides=None), 'diagnostic overrides'),
+                 (dict(mode='diagnostic', diagnostic_overrides=dict(warmup=10)), 'diagnostic overrides'), (dict(mode='other'), 'mode'))
+        for kw, message in cases:
+            with self.subTest(kw), self.assertRaisesRegex(ctl.ControlError, message):
                 ctl.train_control(**self.kwargs(self.out('r'), **kw))
             self.assertFalse(self.out('r').exists())
 
@@ -368,32 +370,45 @@ class EntranceTest(unittest.TestCase):
                 ctl.train_control(**self.kwargs(self.out(), pins=pins, pins_sha256=sha, store=env['store'], sources=env['sources'].get))
             load.assert_not_called()
 
+    def test_the_entrance_restores_the_attention_fast_path(self):
+        self.assertTrue(self.torch.backends.mha.get_fastpath_enabled())
+        ctl.train_control(**self.kwargs(self.out()))
+        self.assertTrue(self.torch.backends.mha.get_fastpath_enabled())
+        with self.assertRaisesRegex(ctl.ControlError, 'explicit resume'):
+            ctl.train_control(**self.kwargs(self.out()))                       # refused: existing output
+        self.assertTrue(self.torch.backends.mha.get_fastpath_enabled())
+
     def test_a_smaller_genuine_store_refuses_against_the_pins(self):
         env = control_store(Path(self.tmp.name)/'small', self.fx.DEFAULT_GAMES[:1] + self.fx.DEFAULT_GAMES[3:])
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'snapshot digest differs'):
             ctl.train_control(**self.kwargs(self.out(), store=env['store'], sources=env['sources'].get))
         self.assertFalse(self.out().exists())
 
     def test_a_modified_store_record_refuses(self):
         record = sorted((self.env['store']).rglob('rows.npz'))[0]
         raw = bytearray(record.read_bytes()); raw[len(raw) // 2] ^= 1; record.write_bytes(bytes(raw))
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'differ'):
             ctl.train_control(**self.kwargs(self.out()))
 
     def test_pin_record_and_identity_refusals(self):
         _, sha = self.pins()
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'snapshot digest differs'):
             ctl.train_control(**self.kwargs(self.out(), pins_sha256='0' * 64))                     # record digest
-        cases = dict(roster_file=dict(roster=dict(self.pins_doc['roster'], file_sha256='1' * 64)),
-                     roster_membership=dict(roster=dict(self.pins_doc['roster'], membership_sha256='2' * 64)),
-                     roster_size=dict(roster=dict(self.pins_doc['roster'], games=1)),
-                     roster_unbound=dict(roster={k: v for k, v in self.pins_doc['roster'].items() if k != 'pin_document_sha256'}),
-                     extractor=dict(extractor_sha256='3' * 64), base=dict(base_checkpoint_sha256='4' * 64),
-                     archive=dict(source_archive_sha256='5' * 64), calculator=dict(store=dict(self.env['pins'], binding=dict(
-                         self.env['pins']['binding'], calculator={'x': 1}))), extra=dict(extra='x'))
-        for name, change in cases.items():
+        cases = dict(roster_file=(dict(roster=dict(self.pins_doc['roster'], file_sha256='1' * 64)), 'snapshot digest differs'),
+                     roster_membership=(dict(roster=dict(self.pins_doc['roster'], membership_sha256='2' * 64)), 'pinned registered roster'),
+                     roster_size=(dict(roster=dict(self.pins_doc['roster'], games=1)), 'pinned registered roster'),
+                     roster_unbound=(dict(roster={k: v for k, v in self.pins_doc['roster'].items() if k != 'pin_document_sha256'}),
+                                     'roster pins required'),
+                     extractor=(dict(extractor_sha256='3' * 64), 'extractor differs'),
+                     base=(dict(base_checkpoint_sha256='4' * 64), 'base trunk differs'),
+                     archive=(dict(source_archive_sha256='5' * 64), 'snapshot digest differs'),
+                     calculator=(dict(store=dict(self.env['pins'], binding=dict(self.env['pins']['binding'], calculator={'x': 1}))),
+                                 'calculator-off'),
+                     store=(dict(store=dict(self.env['pins'], store_sha256='6' * 64)), 'snapshot digest differs'),
+                     extra=(dict(extra='x'), 'pin record required'))
+        for name, (change, message) in cases.items():
             pins, sha = self.pins(dict(self.pins_doc, **change))
-            with self.subTest(name), self.assertRaises(ValueError):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, message):
                 ctl.train_control(**self.kwargs(self.out(), pins=pins, pins_sha256=sha))
             self.assertFalse(self.out().exists())
 
@@ -407,7 +422,7 @@ class EntranceTest(unittest.TestCase):
 
     def test_wrong_source_bytes_refuse(self):
         sources = dict(self.env['sources']); first = min(sources); sources[first] = sources[first] + b' '
-        with self.assertRaises(ctl.ControlError):
+        with self.assertRaisesRegex(ctl.ControlError, 'source bytes'):
             ctl.train_control(**self.kwargs(self.out(), sources=sources.get))
 
     def test_a_roster_game_in_training_refuses(self):
@@ -456,7 +471,7 @@ class EntranceTest(unittest.TestCase):
         straight = ctl.train_control(**self.kwargs(self.out('a')))
         stopped = ctl.train_control(**self.kwargs(self.out('b'), stop_after=2))
         self.assertEqual(stopped['stopped_at'], 2)
-        with self.assertRaises(ctl.ControlError):          # an existing run requires an explicit resume
+        with self.assertRaisesRegex(ctl.ControlError, 'explicit resume'):     # an existing run requires an explicit resume
             ctl.train_control(**self.kwargs(self.out('b')))
         with self.assertRaisesRegex(ctl.ControlError, 'worker context'):
             ctl.train_control(**self.kwargs(self.out('b'), resume=True, threads=2))
