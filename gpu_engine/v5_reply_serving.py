@@ -13,6 +13,7 @@ import copy
 import hashlib
 import importlib
 from pathlib import Path
+from types import MappingProxyType
 
 import numpy as np
 
@@ -165,7 +166,7 @@ def load_served(directory, *, export_sha256, purpose, opponent_type, base_checkp
         route = route_identity(program, calculator=calculator, serving=serving)
         _require_route(route, route_qualification, route_qualification_sha256)
         program = dict(program, route_sha256=c.sha(route))
-    return ServedReply(evaluator, receipt, program)
+    return _qualified_reply(evaluator, receipt, program) if program is not None else ServedReply(evaluator, receipt)
 
 
 MAX_EXECUTABLE_BYTES = 1024 * 1024 * 1024
@@ -214,9 +215,21 @@ def _qualified_program(serving_program, *, calculator):
 
 
 def _bind_program(program, params):
-    """The program's argument signature must equal these weights and served observation layout."""
-    avals = program['identity']['signature'][1]
+    """The program's argument signature must equal these weights and served observation layout.
+
+    The parameter NAMES must equal the signature's key structure exactly (not only
+    sorted shapes and dtypes). Returns the program with a private, verified
+    mapping of exactly those leaves; it is the only mapping ever executed.
+    """
+    tree, avals = program['identity']['signature']
     names = sorted(params)
+    def node(value, keys):
+        return (type(value) is list and len(value) == 4 and value[:2] == ['builtins', 'dict']
+                and value[2] == list(keys) and value[3] == [None] * len(keys))
+    require(type(tree) is list and len(tree) == 4 and tree[:3] == ['builtins', 'tuple', None]
+            and type(tree[3]) is list and len(tree[3]) == 2, 'serving program argument structure differs')
+    require(node(tree[3][0], names), 'serving program parameter names differ from the export')
+    require(node(tree[3][1], OBSERVATION_KEYS), 'serving program observation names differ')
     require(len(avals) == len(names) + len(OBSERVATION_KEYS), 'serving program signature differs from the export')
     for name, aval in zip(names, avals[:len(names)]):
         value = params[name]
@@ -228,7 +241,7 @@ def _bind_program(program, params):
                              'history_mask': ((batch, 1), 'bool'), 'numeric_features': ((batch, 1, 29, 132), 'float32'),
                              'token_type_ids': ((batch, 1, 29), 'int32')},
             'serving program observation layout differs')
-    return dict(program, batch=batch)
+    return dict(program, batch=batch, params=MappingProxyType({name: params[name] for name in names}))
 
 
 ROUTE_SCHEMA = 'pokezero.reply.serving-route.v1'
@@ -265,8 +278,10 @@ def _require_route(route, raw, pin):
 
 
 def in_process_programs(evaluator):
-    """The in-process served computations: production logits, and the same view
-    feeding explicitly returned calculator features (diagnostic instrumentation)."""
+    """DIAGNOSTIC ONLY: the in-process served computations as plain functions
+    (production logits, and the same view feeding explicitly returned calculator
+    features) for compiling and comparing programs. They are never a serving
+    object: calculator-on serving exists only through load_served."""
     from . import v5_model
 
     def production(params, observations):
@@ -288,23 +303,37 @@ class ServedReply:
 
     The belief tail reuses numeric columns 34-35 as posterior probabilities, so
     only the 23 prefix tokens' gender cells are zeroed, before the calculator
-    and trunk read them. A calculator-on reply runs the loaded qualified
-    serving program (which contains this same view) in fixed-size batches,
-    padding a short tail by repeating its first row.
+    and trunk read them.
+
+    The public constructor builds only calculator-off (diagnostic) replies; it
+    refuses a calculator-attached archive and a registered receipt. A
+    calculator-on reply comes only from load_served: it executes the loaded
+    qualified serving program (which contains this same view) on its private
+    verified weights, in fixed-size batches, padding a short tail by repeating
+    its first row. It never runs caller-supplied weights and exposes no
+    parameter mapping.
     """
     kind = 'v5-reply'
-    __slots__ = ('_evaluator', '_receipt', '_program')
+    __slots__ = ('_evaluator', '_receipt', '_program', '_params')
 
-    def __init__(self, evaluator, receipt, program=None):
+    def __init__(self, evaluator, receipt):
+        require(type(receipt) is dict and receipt.get('purpose') != 'registered',
+                'registered serving comes only from load_served')
+        require(evaluator.meta.get('v5_calc') is None,
+                'a calculator-attached reply is served only through load_served')
         object.__setattr__(self, '_evaluator', evaluator)
         object.__setattr__(self, '_receipt', c.canonical(receipt))
-        object.__setattr__(self, '_program', program)
+        object.__setattr__(self, '_program', None)
+        object.__setattr__(self, '_params', MappingProxyType(dict(evaluator.params)))
 
     def __setattr__(self, *_):
         raise AttributeError('served reply is immutable')
 
     @property
-    def params(self): return self._evaluator.params
+    def params(self):
+        """Calculator-off only: a detached copy (changing it never changes this reply's outputs)."""
+        require(self._program is None, 'calculator-on serving exposes no parameter mapping')
+        return dict(self._params)
     @property
     def config(self): return self._evaluator.config
     @property
@@ -326,16 +355,17 @@ class ServedReply:
         return dict(inputs, numeric_features=numeric.at[..., :model_io.PREFIX_TOKENS, 34:36].set(0))
 
     def __call__(self, params, inputs):
-        if self._program is not None:
-            from .v5_model import Output
-            out = self._program['executable'](params, {k: inputs[k] for k in OBSERVATION_KEYS})
-            return Output(out['policy_logits'], None, None, out['valid'])
+        """Calculator-off functional forward (diagnostic). Calculator-on refuses: use policy_logits."""
+        require(self._program is None, 'calculator-on serving executes only its verified weights')
         return self._evaluator(params, self.view(inputs))
 
     def policy_logits(self, rows):
         """Detached host logits for store rows, refusing any invalid row."""
         import jax.numpy as j
         n = len(rows['label'])
+        if n == 0:
+            empty = np.zeros((0, 9), np.float32); empty.setflags(write=False)
+            return empty
         def observations(index):
             return dict(categorical_ids=np.ascontiguousarray(rows['categorical_ids'][index][:, None], dtype=np.int32),
                         numeric_features=np.ascontiguousarray(rows['numeric_features'][index][:, None], dtype=np.float32),
@@ -343,7 +373,7 @@ class ServedReply:
                         attention_mask=np.ascontiguousarray(rows['attention_mask'][index][:, None], dtype=bool),
                         history_mask=np.ones((len(index), 1), dtype=bool))
         if self._program is None:
-            output = self(self.params, {k: j.asarray(v) for k, v in observations(np.arange(n)).items()})
+            output = self._evaluator(self._params, self.view({k: j.asarray(v) for k, v in observations(np.arange(n)).items()}))
             require(bool(np.asarray(output.valid).all()), 'served forward refused a row')
             logits = np.array(output.policy_logits, dtype=np.float32, copy=True)
         else:
@@ -355,9 +385,20 @@ class ServedReply:
                     index = np.concatenate((index, np.repeat(index[:1], batch - len(index))))
                 count = min(batch, n - start)
                 inputs = {k: jax.device_put(v, device) for k, v in observations(index).items()}
-                output = self(self.params, inputs)
-                require(bool(np.asarray(output.valid)[:count].all()), 'served forward refused a row')
-                parts.append(np.asarray(output.policy_logits)[:count])
+                output = self._program['executable'](self._program['params'], inputs)
+                require(bool(np.asarray(output['valid'])[:count].all()), 'served forward refused a row')
+                parts.append(np.asarray(output['policy_logits'])[:count])
             logits = np.array(np.concatenate(parts), dtype=np.float32, copy=True)
         logits.setflags(write=False)
         return logits
+
+
+def _qualified_reply(evaluator, receipt, program):
+    """Private factory: the only way to build a calculator-on reply (called by load_served)."""
+    require(type(program) is dict and type(program.get('params')) is MappingProxyType, 'verified serving program required')
+    reply = object.__new__(ServedReply)
+    object.__setattr__(reply, '_evaluator', evaluator)
+    object.__setattr__(reply, '_receipt', c.canonical(receipt))
+    object.__setattr__(reply, '_program', MappingProxyType(dict(program)))
+    object.__setattr__(reply, '_params', None)
+    return reply
