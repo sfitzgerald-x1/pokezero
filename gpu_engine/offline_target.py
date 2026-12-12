@@ -25,12 +25,12 @@ from gpu_engine import depthn_aot
 
 
 SUPPORTED_JAX = ('0.12.0',)
-SCHEMA = 2
+SCHEMA = 3
 COMPLETE_STATES = ('compiled_unqualified', 'qualified')
 IDENTITY_FIELDS = frozenset({'schema', 'source', 'program', 'target_sha256', 'runtime', 'signature', 'config'})
 MANIFEST_REQUIRED = frozenset({'identity', 'key', 'state', 'executable_sha256'})
 MANIFEST_OPTIONAL = frozenset({'lower_seconds', 'compile_seconds'})
-TARGET_FIELDS = frozenset({'schema', 'runtime', 'topology_sha256'})
+TARGET_FIELDS = frozenset({'schema', 'runtime', 'topology_sha256', 'target_identity_sha256'})
 _HEX = frozenset('0123456789abcdef')
 
 
@@ -115,6 +115,124 @@ def _require_cpu_only():
 
 def _digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+# Target identity. The pinned runtime serializes the attached GPU topology with the entries of
+# two protocol-buffer map fields in varying order (observed between captures in one process).
+# Map entries are unordered by definition, so the identity sorts exactly those entries by key and
+# keeps every other field, byte for byte and in order: device model, architecture, compute
+# capability, limits and every other recorded property. Any retained difference still refuses.
+TOPOLOGY_TYPE = b'type.googleapis.com/xla.GpuTopologyProto'
+TOPOLOGY_MAP_PATHS = frozenset({(9, 2, 8, 1, 20, 1), (9, 2, 8, 1, 21, 1)})
+_TOPOLOGY_PREFIXES = frozenset(path[:index] for path in TOPOLOGY_MAP_PATHS for index in range(1, len(path)))
+_TARGET_DOMAIN = b'offline-target-identity-v1\0'
+
+
+def _read_varint(data, index):
+    result = shift = 0
+    while True:
+        if index >= len(data) or shift > 63:
+            raise ValueError('truncated or oversized varint')
+        byte = data[index]
+        index += 1
+        result |= (byte & 0x7f) << shift
+        shift += 7
+        if byte < 0x80:
+            return result, index
+
+
+def _encode_varint(value):
+    out = bytearray()
+    while True:
+        byte = value & 0x7f
+        value >>= 7
+        out.append(byte | (0x80 if value else 0))
+        if not value:
+            return bytes(out)
+
+
+def _wire_fields(data):
+    """Split one serialized message into (number, wire type, raw field bytes, length payload or None)."""
+    fields, index = [], 0
+    while index < len(data):
+        start = index
+        key, index = _read_varint(data, index)
+        number, wire = key >> 3, key & 7
+        if number == 0:
+            raise ValueError('field number zero')
+        payload = None
+        if wire == 0:
+            _, index = _read_varint(data, index)
+        elif wire == 1:
+            index += 8
+        elif wire == 5:
+            index += 4
+        elif wire == 2:
+            size, index = _read_varint(data, index)
+            payload = bytes(data[index:index + size])
+            index += size
+        else:
+            raise ValueError('unsupported wire type')
+        if index > len(data):
+            raise ValueError('truncated field')
+        fields.append((number, wire, bytes(data[start:index]), payload))
+    return fields
+
+
+def _map_key(entry):
+    fields = _wire_fields(entry)
+    keys = [raw for number, wire, raw, _ in fields if number == 1]
+    if (len(keys) != 1 or any(number not in (1, 2) for number, _, _, _ in fields)
+            or [wire for number, wire, _, _ in fields if number == 1] != [0]
+            or sum(number == 2 for number, _, _, _ in fields) > 1):
+        raise ValueError('malformed map entry')
+    _, index = _read_varint(keys[0], 0)
+    value, end = _read_varint(keys[0], index)
+    if end != len(keys[0]):
+        raise ValueError('malformed map key')
+    return value
+
+
+def _canonical_message(data, path):
+    parts, entries, slot = [], [], None
+    for number, wire, raw, payload in _wire_fields(data):
+        here = path + (number,)
+        if here in TOPOLOGY_MAP_PATHS:
+            if wire != 2:
+                raise ValueError('map entry is not a message')
+            entries.append((_map_key(payload), raw))
+            if slot is None:
+                slot = len(parts)
+                parts.append(b'')
+        elif here in _TOPOLOGY_PREFIXES and wire == 2:
+            inner = _canonical_message(payload, here)
+            parts.append(_encode_varint(number << 3 | 2) + _encode_varint(len(inner)) + inner)
+        else:
+            parts.append(raw)
+    if entries:
+        keys = [key for key, _ in entries]
+        if len(set(keys)) != len(keys):
+            raise ValueError('duplicate map key')
+        parts[slot] = b''.join(raw for _, raw in sorted(entries))
+    return b''.join(parts)
+
+
+def target_identity(binary):
+    """Allocation-independent identity of a serialized GPU topology (sha256 hex).
+
+    Raises OfflineTargetError (code ``target``) for anything but a well-formed GPU topology.
+    """
+    with _validation_phase('target', 'target topology is malformed'):
+        if type(binary) is not bytes or not binary:
+            raise OfflineTargetError('target topology is malformed', code='target')
+        top = _wire_fields(binary)
+        anys = [payload for number, wire, _, payload in top if number == 9 and wire == 2]
+        if len(anys) != 1:
+            raise OfflineTargetError('target topology is malformed', code='target')
+        urls = [payload for number, wire, _, payload in _wire_fields(anys[0]) if number == 1 and wire == 2]
+        if urls != [TOPOLOGY_TYPE]:
+            raise OfflineTargetError('target is not a GPU topology', code='target')
+        return hashlib.sha256(_TARGET_DOMAIN + _canonical_message(binary, ())).hexdigest()
 
 
 def _json(value):
@@ -268,9 +386,10 @@ def _attached_target_digest(device):
         raise OfflineTargetError('exactly one selected GPU is required', code='policy')
     try:
         from jax.experimental import topologies
-        return _digest(topologies.get_attached_topology('cuda').serialize())
+        binary = topologies.get_attached_topology('cuda').serialize()
     except Exception as error:
         raise OfflineTargetError('the execution target could not be described', code='policy') from error
+    return target_identity(binary)
 
 
 def capture(directory):
@@ -282,7 +401,8 @@ def capture(directory):
     from jax.experimental import topologies
     binary = topologies.get_attached_topology('cuda').serialize()
     directory = Path(directory)
-    manifest = dict(schema=SCHEMA, runtime=_runtime(), topology_sha256=_digest(binary))
+    manifest = dict(schema=SCHEMA, runtime=_runtime(), topology_sha256=_digest(binary),
+                    target_identity_sha256=target_identity(binary))
     _atomic(directory / 'topology.bin', binary)
     _atomic(directory / 'target.json', _json(manifest))
     return manifest
@@ -314,6 +434,9 @@ def load(directory):
             raise OfflineTargetError('target runtime differs', code='runtime')
         if manifest['topology_sha256'] != _digest(binary):
             raise OfflineTargetError('target checksum differs', code='target')
+        identity = target_identity(binary)
+        if manifest['target_identity_sha256'] != identity:
+            raise OfflineTargetError('target identity differs', code='target')
     try:
         from jax._src import xla_bridge
         from jax.experimental import topologies
@@ -330,7 +453,7 @@ def load(directory):
         sharding = jax.sharding.NamedSharding(mesh, jax.sharding.PartitionSpec())
     except Exception as error:
         raise OfflineTargetError('target topology is malformed', code='target') from error
-    return Target(topology, sharding, _digest(binary))
+    return Target(topology, sharding, identity)
 
 
 def _identity(target, args, source, program):

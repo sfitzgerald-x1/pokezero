@@ -32,6 +32,20 @@ and individually published atomically. A process interruption before final
 manifest publication causes rebuilding on retry. Power-loss durability of the
 whole directory tree is not claimed.
 
+## Target identity
+
+The runtime serializes the attached GPU topology with the entries of two
+protocol-buffer map fields in a varying order, even between two calls in one
+process, so raw bytes cannot identify a target. `target_identity(binary)` sorts
+exactly those map entries by key and hashes the result. Every other field, and
+the order of every non-map field, is kept: device model, architecture, compute
+capability, limits and any other recorded property. Any retained difference
+changes the identity, and the reader refuses. Malformed or foreign topologies
+are refused. `capture()` records both the raw checksum (file integrity) and the
+identity; artifacts and the reader compare identities. The map-field paths
+are specific to the pinned runtime; upgrading the runtime requires
+re-establishing them.
+
 ## Qualify and consume
 
 Use `read_executable(output_dir, expected_identity=expected, device=device,

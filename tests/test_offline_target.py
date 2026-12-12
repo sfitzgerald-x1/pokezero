@@ -25,6 +25,47 @@ def trees():
     return jax.tree.structure((0,)), jax.tree.structure(0)
 
 
+# Synthetic protocol-buffer topology with the pinned runtime's shape: an Any (field 9) holding a GPU
+# topology whose device description (path 9.2.8.1) carries two maps (fields 20 and 21). No real
+# hardware description is used in the repository.
+def varint(value):
+    out = bytearray()
+    while True:
+        byte = value & 0x7f
+        value >>= 7
+        out.append(byte | (0x80 if value else 0))
+        if not value:
+            return bytes(out)
+
+
+def scalar(number, value):
+    return varint(number << 3) + varint(value)
+
+
+def nested(number, payload):
+    return varint(number << 3 | 2) + varint(len(payload)) + payload
+
+
+def fixed32(number, raw):
+    return varint(number << 3 | 5) + raw
+
+
+def entry(key, a, b):
+    return nested(1, scalar(1, key) + nested(2, fixed32(1, bytes([key % 7, 0, 0x80, 0x3f])) + scalar(2, a) + scalar(3, b)))
+
+
+def topology(map20=((4, 64, 1), (8, 64, 1), (10, 128, 1)), map21=((2, 4, 2048), (6, 8, 1024)), order20=None, order21=None,
+             kind=b'SYNTHETIC GPU', limit=1024, cores=32, type_url=b'type.googleapis.com/xla.GpuTopologyProto', extra=b''):
+    order20 = range(len(map20)) if order20 is None else order20
+    order21 = range(len(map21)) if order21 is None else order21
+    device = (scalar(1, limit) + scalar(2, cores) + fixed32(13, b'\x01\x02\x03\x04')
+              + nested(16, scalar(1, 10) + scalar(2, 3))
+              + nested(20, b''.join(entry(*map20[i]) for i in order20))
+              + nested(21, b''.join(entry(*map21[i]) for i in order21)) + extra)
+    proto = nested(3, kind) + scalar(4, 1) + scalar(5, 1) + scalar(6, 1) + nested(8, nested(1, device))
+    return scalar(1, 99) + nested(2, b'cuda') + nested(3, kind) + nested(9, nested(1, type_url) + nested(2, proto))
+
+
 class TargetTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(mock.patch.dict(os.environ, JAX_PLATFORMS='cpu', CUDA_VISIBLE_DEVICES='', NVIDIA_VISIBLE_DEVICES='void'))
@@ -109,10 +150,13 @@ class TargetTests(unittest.TestCase):
             with self.assertRaisesRegex(ERROR, 'checksum differs'):
                 target.load(root)
 
-    def target_files(self, root, binary=b'trusted target', **extra):
+    def target_files(self, root, binary=None, **extra):
         root = Path(root)
+        binary = topology() if binary is None else binary
         (root/'topology.bin').write_bytes(binary)
-        manifest = dict(schema=target.SCHEMA, runtime=target._runtime(), topology_sha256=target._digest(binary), **extra)
+        identity = target.target_identity(binary) if binary else '0' * 64
+        manifest = dict(schema=target.SCHEMA, runtime=target._runtime(), topology_sha256=target._digest(binary),
+                        target_identity_sha256=identity, **extra)
         (root/'target.json').write_bytes(target._json(manifest))
         return root, manifest
 
@@ -123,11 +167,12 @@ class TargetTests(unittest.TestCase):
         for case in cases:
             with self.subTest(case=case), tempfile.TemporaryDirectory() as root, mock.patch.object(xla_bridge, '_discover_and_register_pjrt_plugins'), \
                     mock.patch.object(topologies, 'TopologyDescription') as description:
-                root, manifest = self.target_files(root, b'' if case == 'empty-binary' else b'trusted target', **(cases[case] or {}))
+                root, manifest = self.target_files(root, b'' if case == 'empty-binary' else None, **(cases[case] or {}))
                 text = target._json(manifest).decode()
-                if case == 'bool-schema': text = text.replace('"schema":2', '"schema":true')
-                if case == 'float-schema': text = text.replace('"schema":2', '"schema":2.0')
-                if case == 'duplicate': text = text[:-1] + ',"schema":2}'
+                schema = f'"schema":{target.SCHEMA}'
+                if case == 'bool-schema': text = text.replace(schema, '"schema":true')
+                if case == 'float-schema': text = text.replace(schema, f'"schema":{target.SCHEMA}.0')
+                if case == 'duplicate': text = text[:-1] + ',' + schema + '}'
                 if case == 'nan': text = text[:-1] + ',"x":NaN}'
                 (root/'target.json').write_text(text)
                 if case == 'missing-file': (root/'topology.bin').unlink()
@@ -147,11 +192,84 @@ class TargetTests(unittest.TestCase):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as root, mock.patch.object(xla_bridge, '_discover_and_register_pjrt_plugins'), \
                     mock.patch.object(topologies, 'TopologyDescription') as description:
                 description.deserialize.configure_mock(**behavior)
-                root, _ = self.target_files(root, b'not a topology')
+                root, _ = self.target_files(root)
                 with self.assertRaises(ERROR) as caught:
                     target.load(root)
-                description.deserialize.assert_called_once_with(b'not a topology')
+                description.deserialize.assert_called_once_with(topology())
                 if case == 'native': self.assertIs(caught.exception.__cause__, native)
+
+    def test_target_identity_ignores_only_map_entry_order(self):
+        base = target.target_identity(topology())
+        for order20, order21 in (((2, 0, 1), (1, 0)), ((1, 2, 0), (0, 1)), ((0, 1, 2), (1, 0))):
+            with self.subTest(order20=order20, order21=order21):
+                shuffled = topology(order20=order20, order21=order21)
+                self.assertNotEqual(shuffled, topology())
+                self.assertEqual(target.target_identity(shuffled), base)
+        self.assertRegex(base, '^[0-9a-f]{64}$')
+
+    def test_target_identity_changes_for_every_retained_field(self):
+        base = target.target_identity(topology())
+        variants = {
+            'device-kind': topology(kind=b'OTHER GPU'), 'limit': topology(limit=2048), 'cores': topology(cores=33),
+            'map-value': topology(map20=((4, 64, 1), (8, 64, 1), (10, 256, 1))), 'map-key': topology(map20=((4, 64, 1), (8, 64, 1), (11, 128, 1))),
+            'map-entry-added': topology(map21=((2, 4, 2048), (6, 8, 1024), (9, 1, 1))), 'map-entry-removed': topology(map21=((2, 4, 2048),)),
+            'unknown-field-added': topology(extra=scalar(40, 1)),
+            'non-map-order': topology(extra=scalar(41, 1) + scalar(41, 2)),
+            'top-level-field': topology()[:1] + varint(98) + topology()[2:],
+        }
+        reordered = topology(extra=scalar(41, 2) + scalar(41, 1))
+        self.assertNotEqual(target.target_identity(reordered), target.target_identity(variants['non-map-order']))
+        for name, binary in variants.items():
+            with self.subTest(field=name):
+                self.assertNotEqual(binary, topology())
+                self.assertNotEqual(target.target_identity(binary), base)
+
+    def test_target_identity_refuses_malformed_or_foreign_topologies(self):
+        good = topology()
+        cases = {'empty': b'', 'not-bytes': bytearray(good), 'truncated-varint': good + b'\x80',
+                 'truncated-length': good[:-3], 'bad-wire-type': good + varint(50 << 3 | 3),
+                 'field-zero': varint(0) + good, 'no-any': scalar(1, 99) + nested(2, b'cuda'),
+                 'two-any': good + nested(9, nested(1, b'type.googleapis.com/xla.GpuTopologyProto')),
+                 'foreign-type': topology(type_url=b'type.googleapis.com/xla.TpuTopologyProto'),
+                 'duplicate-map-key': topology(map20=((4, 64, 1), (4, 128, 1))),
+                 'map-entry-extra-field': topology(extra=nested(20, nested(1, scalar(1, 3) + scalar(5, 1)))),
+                 'map-key-not-varint': topology(extra=nested(21, nested(1, nested(1, b'k'))))}
+        for name, binary in cases.items():
+            with self.subTest(case=name):
+                with self.assertRaises(ERROR) as caught:
+                    target.target_identity(binary)
+                self.assertEqual(caught.exception.code, 'target')
+
+    def test_load_requires_the_recorded_identity_and_returns_it(self):
+        from jax._src import xla_bridge
+        import jax.experimental.topologies as topologies
+        device = mock.Mock(platform='gpu')
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(xla_bridge, '_discover_and_register_pjrt_plugins'), \
+                mock.patch.object(topologies, 'TopologyDescription') as description, mock.patch.object(jax.sharding, 'Mesh'), \
+                mock.patch.object(jax.sharding, 'NamedSharding', return_value='sharding'):
+            description.deserialize.return_value = mock.Mock(devices=[device])
+            root, manifest = self.target_files(root)
+            self.assertEqual(target.load(root).digest, target.target_identity(topology()))
+            (root/'target.json').write_bytes(target._json(dict(manifest, target_identity_sha256='1' * 64)))
+            description.deserialize.reset_mock()
+            with self.assertRaisesRegex(ERROR, 'identity differs'):
+                target.load(root)
+            description.deserialize.assert_not_called()
+
+    def test_attached_identity_is_stable_across_reserialisations_and_sensitive_to_change(self):
+        import jax.experimental.topologies as topologies
+        device = mock.Mock(platform='gpu')
+        captures = [topology(order20=(2, 0, 1)), topology(order21=(1, 0)), topology()]
+        with mock.patch.object(jax, 'devices', return_value=[device]), mock.patch.object(topologies, 'get_attached_topology') as attached:
+            attached.return_value.serialize.side_effect = captures
+            digests = {target._attached_target_digest(device) for _ in captures}
+            self.assertEqual(digests, {target.target_identity(topology())})
+            attached.return_value.serialize.side_effect = [topology(kind=b'OTHER GPU')]
+            self.assertNotEqual(target._attached_target_digest(device), target.target_identity(topology()))
+            attached.return_value.serialize.side_effect = [b'not a topology']
+            with self.assertRaises(ERROR) as caught:
+                target._attached_target_digest(device)
+            self.assertEqual(caught.exception.code, 'target')
 
     def test_exact_identity_required(self):
         with self.assertRaisesRegex(ERROR, 'exact source'):
