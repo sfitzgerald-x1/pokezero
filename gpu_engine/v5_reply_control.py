@@ -343,7 +343,8 @@ def census_of(arrays):
 # ---- trainer ----------------------------------------------------------------------------------------------------------------------
 
 @entrance
-def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnostic=None, census=None, log=print):
+def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnostic=None, census=None,
+          pinned_roster_sha256=None, log=print):
     """The incumbent's loop (hrs_entry.run_arm at the incumbent's commit) on the control population.
 
     ``binding`` (base/encoder checkpoint digests, source commit, store/dataset digests) is merged with
@@ -359,10 +360,11 @@ def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnosti
              'a registered control run must bind ' + ', '.join(REGISTERED_BINDING))
         # The binding must describe these arrays: compare it with the census that produced them, and the census with the arrays.
         need(isinstance(census, dict), 'a registered control run requires its population census')
-        receipt = census['fitting_receipt']
-        need(binding['roster_sha256'] == census['roster_sha256'] and binding['rows_sha256'] == census['rows_sha256']
-             and binding['dataset_sha256'] == receipt['dataset_sha256'] and binding['manifest_sha256'] == receipt['manifest_sha256'],
-             'binding differs from the population census and store fitting receipt')
+        need(pinned_roster_sha256 is not None, 'a registered control run requires the roster pinned before the fit')
+        # Rebuild the binding from the census and the pin; the caller's binding must equal it exactly.
+        derived = registered_binding(census, pinned_roster_sha256=pinned_roster_sha256,
+                                     **{k: binding[k] for k in REGISTERED_BINDING if k not in DERIVED_BINDING})
+        need(derived == binding, 'binding differs from the population census, store fitting receipt or roster pin')
         need(census['rows_sha256'] == rows_sha256(arrays['row_id'], arrays['role']), 'census does not describe these arrays')
     out = Path(out); out.mkdir(parents=True, exist_ok=True)
     need(not (out/'report.json').exists(), 'control run already complete')
@@ -381,6 +383,7 @@ def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnosti
     torch.manual_seed(recipe['seed']); rng = np.random.default_rng(recipe['seed'])
     computation = {k: v for k, v in diagnostic.items() if k != 'stop_at'}   # an operational stop is not part of the computation
     full_binding = dict(binding, schema=SCHEMA, recipe=recipe, population_sha256=population_sha256(arrays),
+                        pinned_roster_sha256=pinned_roster_sha256,
                         diagnostic=computation or None, deterministic_algorithms=deterministic, device=str(device),
                         torch_version=str(torch.__version__), threads=int(torch.get_num_threads()),
                         cublas_workspace=os.environ.get('CUBLAS_WORKSPACE_CONFIG'))

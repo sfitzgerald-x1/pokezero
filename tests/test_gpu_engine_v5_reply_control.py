@@ -319,11 +319,21 @@ class TrainTest(unittest.TestCase):
             for name in ctl.DERIVED_BINDING:                                       # caller digests that do not describe the census
                 with self.subTest(name), self.assertRaises(ctl.ControlError):
                     ctl.train(self.arrays, self.base(), torch=self.torch, device='cpu', out=d,
-                              binding=dict(binding, **{name: 'f' * 64}), census=census, log=lambda *_: None)
+                              binding=dict(binding, **{name: 'f' * 64}), census=census, pinned_roster_sha256='c' * 64,
+                              log=lambda *_: None)
             lying = dict(census, rows_sha256='0' * 64)                             # a census that does not describe the arrays
             with self.assertRaises(ctl.ControlError):
                 ctl.train(self.arrays, self.base(), torch=self.torch, device='cpu', out=d,
-                          binding=dict(binding, rows_sha256='0' * 64), census=lying, log=lambda *_: None)
+                          binding=dict(binding, rows_sha256='0' * 64), census=lying, pinned_roster_sha256='c' * 64,
+                          log=lambda *_: None)
+            consistent = self.census('9' * 64)                                      # consistent pair, roster not the pin
+            other = dict(binding, roster_sha256='9' * 64)
+            with self.assertRaises(ctl.ControlError):
+                ctl.train(self.arrays, self.base(), torch=self.torch, device='cpu', out=d, binding=other, census=consistent,
+                          pinned_roster_sha256='c' * 64, log=lambda *_: None)
+            with self.assertRaises(ctl.ControlError):                             # no pin at all
+                ctl.train(self.arrays, self.base(), torch=self.torch, device='cpu', out=d, binding=binding, census=census,
+                          log=lambda *_: None)
             with self.assertRaises(ctl.ControlError):                             # no census at all
                 ctl.train(self.arrays, self.base(), torch=self.torch, device='cpu', out=d, binding=binding, log=lambda *_: None)
             self.assertFalse(any(Path(d).iterdir()))
@@ -332,7 +342,8 @@ class TrainTest(unittest.TestCase):
         census = self.census()
         with tempfile.TemporaryDirectory() as d:
             report = ctl.train(self.arrays, self.base(), torch=self.torch, device='cpu', out=d, binding=self.registered(census),
-                               census=census, log=lambda *_: None)
+                               census=census, pinned_roster_sha256='c' * 64, log=lambda *_: None)
+            self.assertEqual(report['binding']['pinned_roster_sha256'], 'c' * 64)
             self.assertTrue(report['registered'])
             self.assertEqual(report['total_steps'], 24)
             self.assertEqual(report['binding']['rows_sha256'], census['rows_sha256'])
