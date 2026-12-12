@@ -11,6 +11,72 @@ import numpy as np
 from gpu_engine import v5_reply_data as data, v5_reply_metrics as metrics, v5_reply_views as views
 
 
+class CalculatorPreparationTests(unittest.TestCase):
+    def test_positive_zero_is_exact_and_preserves_nonzero_values(self):
+        from gpu_engine.v5_reply_calculator import positive_zero
+        original = np.array([-0., 0., -1., np.finfo(np.float16).smallest_subnormal], np.float32)
+        result = positive_zero(original)
+        np.testing.assert_array_equal(result, original)
+        self.assertFalse(np.signbit(result[:2]).any())
+        self.assertTrue(np.signbit(original[0]))
+        np.testing.assert_array_equal(result[2:].view(np.uint32), original[2:].view(np.uint32))
+        ints = np.array([0, 1], np.int32)
+        self.assertIs(positive_zero(ints), ints)
+        for bad in (np.nan, np.inf, -np.inf):
+            with self.assertRaisesRegex(ValueError, 'nonfinite'):
+                positive_zero(np.array([bad]))
+
+    def test_canonical_jax_kernel_reused_with_padding_and_frozen_tables(self):
+        import jax
+        import jax.numpy as jnp
+        from pokezero import v5_calc_model as calc
+        from gpu_engine.v5_reply_calculator import Calculator, validate_binding
+        numeric = np.zeros((3, 29, 132), np.float32)
+        numeric[:, 0, 0] = [1, 2, 3]
+        numeric[:, :23, 34:36] = 9
+        numeric[:, 23:, 34:36] = 7
+        cats = np.zeros((3, 29, 4), np.int32); cats[:, 0, 0] = [4, 5, 6]
+        packet = dict(label=np.arange(3), categorical_ids=cats, numeric_features=numeric)
+        tables = {'scale': np.array(2, np.float32)}; traces = []
+        def features(c, n, t, ops):
+            traces.append((c.shape[0], ops.name))
+            return dict(mine=jnp.stack((n[:, 0, 0]*t['scale'], n[:, 0, 34], n[:, 23, 34]), axis=1)
+                        .astype(jnp.float16).astype(jnp.float32),
+                        mask=c[:, 0, 0] > 4, index={'slot': c[:, 0, 0]})
+        with jax.default_matmul_precision('highest'), jax.enable_x64(False), patch.object(calc, 'features_of', side_effect=features):
+            prepare = Calculator(tables, chunk=2)
+            validate_binding(prepare.binding)
+            tables['scale'][...] = 100
+            result = prepare(packet)
+            again = prepare({k: v[:1] for k, v in packet.items()})
+        self.assertEqual(traces, [(2, 'jax')])
+        np.testing.assert_array_equal(result[calc.STORE_PREFIX+'mine'], [[2, 0, 7], [4, 0, 7], [6, 0, 7]])
+        np.testing.assert_array_equal(again[calc.STORE_PREFIX+'mine'], [[2, 0, 7]])
+        np.testing.assert_array_equal(result[calc.STORE_PREFIX+calc.INDEX_PREFIX+'slot'], [4, 5, 6])
+        self.assertEqual(result[calc.STORE_PREFIX+'mask'].dtype, np.bool_)
+        self.assertTrue((numeric[:, :23, 34:36] == 9).all())
+        self.assertTrue((numeric[:, 23:, 34:36] == 7).all())
+        self.assertIs(result['label'], packet['label'])
+
+    def test_recipe_refuses_legacy_numpy_and_ambiguous_configuration(self):
+        from gpu_engine.v5_reply_calculator import Calculator, RECIPE, ZERO_POLICY, validate_binding
+        good = dict(recipe=RECIPE, zero_policy=ZERO_POLICY, platform='cpu', chunk=64,
+                    tail_padding='repeat-first-row', jax='fixture', jaxlib='fixture', kernel_sha256='a'*64)
+        validate_binding(good)
+        for change in ({'recipe': 'numpy'}, {'zero_policy': None}, {'chunk': True}, {'chunk': 1},
+                       {'platform': 'default'}, {'kernel_sha256': ''}, {'tail_padding': None}):
+            with self.assertRaisesRegex(ValueError, 'recipe differs'):
+                validate_binding(dict(good, **change))
+        for value in (None, {}, []):
+            with self.assertRaisesRegex(ValueError, 'recipe differs'):
+                validate_binding(value)
+        for chunk in (0, 1, True, 2.0):
+            with self.assertRaisesRegex(ValueError, 'chunk'):
+                Calculator({}, chunk=chunk)
+        with self.assertRaisesRegex(ValueError, 'platform'):
+            Calculator({}, platform='default')
+
+
 class DataTests(unittest.TestCase):
     def human_seat_fixture(self, unsupported=(), fail_seat=None, fail_imputation=None, fail_request=False):
         from contextlib import ExitStack

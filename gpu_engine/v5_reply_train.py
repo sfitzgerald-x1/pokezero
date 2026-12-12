@@ -189,8 +189,11 @@ def train(args, *, store_validator=None, store_validator_identity=None):
         raise ValueError('prepared fitting population differs')
     base, payload = model_io.load_base(args.checkpoint, expected_sha256=args.checkpoint_sha256,
                                       layers=args.layers, expert_width=args.expert_width)
-    if hasattr(base, 'v5_calc') and not any(k.startswith('v5_calc.') for k in sets['train']):
-        raise ValueError('calculator preparation must finish before fitting')
+    if hasattr(base, 'v5_calc'):
+        from .v5_reply_calculator import validate_binding
+        validate_binding(binding.get('calculator_preparation'))
+        if not any(k.startswith('v5_calc.') for k in sets['train']):
+            raise ValueError('calculator preparation must finish before fitting')
     model = model_io.build(base, typed=True).to(args.device)
     frozen = {name: value.detach().clone() for name, value in model.named_parameters() if not value.requires_grad}
     optimizer = torch.optim.AdamW([

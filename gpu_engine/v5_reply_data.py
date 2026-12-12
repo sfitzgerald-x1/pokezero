@@ -60,28 +60,10 @@ def select_fitting_rows(data):
     return {key: value[take] for key, value in data.items()}
 
 
-def prepare_calculator(data, tables, *, chunk=16):
-    from pokezero import v5_calc_model as calc
-    from pokezero.damage_calc import NumpyOps
-    if chunk <= 0:
-        raise ValueError('positive CPU preparation chunk required')
-    out = {}
-    for start in range(0, len(data['label']), chunk):
-        numeric = data['numeric_features'][start:start+chunk].copy()
-        numeric[:, :23, 34:36] = 0
-        features = calc.features_of(data['categorical_ids'][start:start+chunk], numeric, tables, NumpyOps())
-        index = features.pop('index')
-        flat = {calc.STORE_PREFIX + k: v for k, v in features.items()}
-        flat.update({calc.STORE_PREFIX + calc.INDEX_PREFIX + k: v for k, v in index.items()})
-        for key, value in flat.items():
-            array = np.asarray(value)
-            # Retain fp32; fp16 preparation would fail the served/calculated gate.
-            if array.dtype.kind == 'f':
-                array = array.astype(np.float32)
-                if not np.isfinite(array).all():
-                    raise ValueError('nonfinite prepared calculator inputs')
-            out.setdefault(key, []).append(array)
-    return dict(data, **{k: np.concatenate(v) for k, v in out.items()})
+def prepare_calculator(data, tables, *, chunk=64):
+    """One-shot CPU preparation; builders reuse a Calculator across shards."""
+    from .v5_reply_calculator import Calculator
+    return Calculator(tables, chunk=chunk, platform='cpu')(data)
 
 
 def replay_census(raw, stored_rows):

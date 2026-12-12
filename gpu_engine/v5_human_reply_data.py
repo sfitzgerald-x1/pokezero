@@ -40,12 +40,15 @@ def build(args):
                                     self_moves=payload['metadata']['self_moves'], law=payload['metadata']['set_posterior_law'])
     tables = legacy.Tables(args.showdown_root, args.node_binary)
     calc_tables = v5_calc_model.tables_from_payload(payload) if hasattr(base, 'v5_calc') else None
+    from .v5_reply_calculator import Calculator
+    calculator = Calculator(calc_tables, chunk=args.calc_chunk, platform='cpu') if calc_tables is not None else None
     binding = dict(schema=v5_reply_views.SCHEMA, checkpoint_sha256=args.checkpoint_sha256,
                    category_vocabulary_sha256=base.config.category_vocabulary_sha256,
                    label_vocabulary_sha256=base.config.label_vocabulary.sha256,
                    self_moves=payload['metadata']['self_moves'], set_posterior_law=payload['metadata']['set_posterior_law'],
                    view='b', law_evidence='protocol-root-peer', gender_blind=True, bench_order='reconstructed-request',
                    calculator=payload['metadata'].get(v5_calc_model.METADATA_KEY),
+                   calculator_preparation=calculator.binding if calculator is not None else None,
                    fit_only=bool(getattr(args, 'fit_only', False)), fitting_population=packing.FITTING_POPULATION)
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     records, counts, groups = [], collections.Counter(), {}
@@ -82,8 +85,8 @@ def build(args):
             raw = packing.columns(rows)
             arrays = packing.select_fitting_rows(raw) if binding['fit_only'] else raw
             census = dict(packing.replay_census(raw, len(arrays['label'])), **admission)
-            if calc_tables is not None and len(arrays['label']):
-                arrays = packing.prepare_calculator(arrays, calc_tables, chunk=args.calc_chunk)
+            if calculator is not None and len(arrays['label']):
+                arrays = calculator(arrays)
             record = packing.save_shard(out / name, arrays, split=split,
                                         groups=[group] * len(arrays['label']), binding=binding,
                                         census=census, source_groups=[group])
@@ -113,7 +116,7 @@ def main():
     p.add_argument('--imputations', type=int, default=1)
     p.add_argument('--shard', type=int, default=0)
     p.add_argument('--shards', type=int, default=1)
-    p.add_argument('--calc-chunk', type=int, default=16)
+    p.add_argument('--calc-chunk', type=int, default=64)
     p.add_argument('--max-errors', type=int, default=10)
     p.add_argument('--fit-only', action='store_true', help='store only exact fitting-population rows; forbidden for hold-outs')
     build(p.parse_args())
