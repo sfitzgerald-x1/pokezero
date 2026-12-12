@@ -185,9 +185,11 @@ def binding(value, *, expected):
     for name in fields:
         if name.endswith('_sha256'): digest(value[name])
     # The compiled encoder and observation-adapter bindings are 256-bit digests too.
-    keys(value['resources'], ('source_sha256', 'dex_sha256', 'encoder_binding', 'adapter_binding',
-                              'reconstruction_sha256'))
-    for pin in value['resources'].values(): digest(pin)
+    resources = value['resources']
+    pins = ('source_sha256', 'dex_sha256', 'encoder_binding', 'adapter_binding', 'reconstruction_sha256')
+    keys(resources, pins + (('replay_environment',) if type(resources) is dict and 'replay_environment' in resources else ()))
+    for name in pins: digest(resources[name])
+    if 'replay_environment' in resources: replay_environment(resources['replay_environment'])
     require((value['calculator'] is None) == (value['preparation'] is None),
             'calculator and preparation declarations must agree')
     if value['calculator'] is not None:
@@ -202,6 +204,23 @@ def binding(value, *, expected):
         validate_target(value['preparation'])
         require(declared_calc['tables_sha256'] == value['preparation']['tables_sha256'],
                 'calculator and preparation tables differ')
+    return value
+
+
+# The archive replay simulator: the bridge entry script and every local module it imports.
+BRIDGE_MODULES = ('battle_bridge.mjs', 'battle_bridge_boundary_requests.mjs', 'battle_bridge_reference_rest.mjs',
+                  'battle_bridge_reference_sleep.mjs', 'battle_bridge_reference_trace.mjs', 'battle_bridge_witness_port.mjs')
+
+
+def replay_environment(value):
+    """Bridge file digests, the compiled Showdown tree the env loads and the node version."""
+    import re
+    keys(value, ('bridge', 'showdown_compiled_tree_sha256', 'showdown_compiled_files', 'node_version'))
+    keys(value['bridge'], BRIDGE_MODULES)
+    for pin in value['bridge'].values(): digest(pin)
+    digest(value['showdown_compiled_tree_sha256']); integer(value['showdown_compiled_files'], low=1, high=10**6)
+    require(type(value['node_version']) is str and re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', value['node_version']) is not None,
+            'node version required')
     return value
 
 
