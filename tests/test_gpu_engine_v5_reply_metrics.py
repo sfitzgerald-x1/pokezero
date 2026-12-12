@@ -95,6 +95,8 @@ class MetricTests(unittest.TestCase):
         left = np.zeros((400, 9)); left[:, 0] = .75; left[:, 4] = .25
         right = np.zeros((400, 9)); right[:, 0] = .5; right[:, 4] = .5
         ids = row_ids(400); groups = np.repeat(np.arange(40), 10)
+        with np.errstate(divide='ignore'):
+            left, right = np.log(left), np.log(right)
         compared = metrics.paired_cluster_difference(left, right, labels, left_rows=ids, right_rows=ids,
                                                      clusters=groups, replicates=200)
         self.assertAlmostEqual(compared['mean'], np.log(2/3))
@@ -112,11 +114,29 @@ class MetricTests(unittest.TestCase):
                 metrics.paired_cluster_difference(kw.pop('left'), kw.pop('right'), kw.pop('labels'), **kw)
         self.assertEqual(metrics.holm([.001, .04, .2])['rejected'], [True, True, False])
 
-    def test_temperature_is_validation_only_fixed_grid(self):
-        data, logits, _ = self.fixture()
-        t = metrics.fit_temperature(logits, data)
-        self.assertTrue(.5 <= t <= 2.)
+    def test_nll_is_exact_for_extreme_finite_logits(self):
+        # A legal target 800 logits below another legal action: about 800 nats, never the former 690.78 clip.
+        logits = np.zeros((1, 9)); logits[0, 1] = 800.
+        legal = np.zeros((1, 9), bool); legal[0, :2] = True
+        logp = metrics.log_probabilities(logits, legal)
+        self.assertAlmostEqual(-logp[0, 0], 800., places=9)
+        probs = metrics.probabilities(logits, legal)
+        got = metrics.metrics(probs, np.array([0]), log_probs=logp)
+        self.assertAlmostEqual(got['nll'], 800., places=9); self.assertTrue(got['nll_exact'])
+        self.assertAlmostEqual(metrics.metrics(probs, np.array([0]))['nll'], -np.log(1e-300), places=6)   # the clip
+        self.assertEqual(metrics.clip_bound_rows(logp, np.array([0])), 1)
+        self.assertEqual(metrics.clip_bound_rows(logp, np.array([1])), 0)
+        ids = row_ids(4); other = metrics.log_probabilities(np.zeros((4, 9)), np.repeat(legal, 4, 0))
+        d = metrics.paired_cluster_difference(np.repeat(logp, 4, 0), other, np.zeros(4, int), left_rows=ids, right_rows=ids,
+                                              clusters=np.arange(4), replicates=20)
+        self.assertAlmostEqual(d['mean'], 800. - np.log(2.), places=9)
 
+    def test_temperature_grid_is_private(self):
+        # The registered consumer is v5_reply_scoring.fit_validation_temperatures (validation roster only).
+        self.assertFalse(hasattr(metrics, 'fit_temperature'))
+        data, logits, _ = self.fixture()
+        t = metrics._fit_temperature(logits, data)
+        self.assertTrue(.5 <= t <= 2.)
 
 if __name__ == '__main__':
     unittest.main()
