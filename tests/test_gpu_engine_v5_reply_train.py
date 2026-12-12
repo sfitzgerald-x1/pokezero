@@ -422,8 +422,10 @@ class TrainerTests(unittest.TestCase):
 
     def test_resume_refuses_a_different_worker_context(self):
         self.run_fit('ctx', stop_after=3)
-        members = self.source_members(); members['pyproject.toml'] = (Path(__file__).resolve().parents[1]/'pyproject.toml').read_bytes()
-        other, other_sha = self.archive('other.tgz', members)
+        # The same members repacked: every file still matches the tree, but the archive is another one.
+        other, other_sha = self.archive('other.tgz', self.source_members())
+        from v5_reply_c_fixtures import source_archive
+        self.assertNotEqual(other_sha, source_archive()[1])
         with self.assertRaisesRegex(ValueError, 'worker context differs from the checkpoint: source_archive_sha256'):
             self.run_fit('ctx', resume=True, source_archive=other, source_archive_sha256=other_sha)
         with self.assertRaisesRegex(ValueError, 'worker context differs from the checkpoint: numerics.threads'):
