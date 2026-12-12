@@ -792,6 +792,8 @@ class TwoManagersTest(Harness):
         for run_id, slots in (('alpha', 2), ('beta', 3), ('gamma', 1)):
             self.submit(run_spec(run_id, slots=slots, max_generations=4))
         for step in range(400):
+            if step % 25 == 0:   # keep work arriving so that every leader has something to do
+                self.submit(run_spec(f'run-{step:03d}', slots=rng.choice([1, 2, 3]), max_generations=4))
             self.clock.advance(rng.choice([0, 5, 20, 31, 45, 75]))
             if rng.random() < 0.05:
                 self.api.put_faults.append(rng.choice(['conflict', 'lost']))
@@ -804,14 +806,14 @@ class TwoManagersTest(Harness):
                 if job['metadata'].get('deletionTimestamp'):
                     if rng.random() < 0.5:
                         del self.api.jobs[name]
-                elif 'conditions' not in job.get('status', {}) and rng.random() < 0.1:
+                elif 'conditions' not in job.get('status', {}) and rng.random() < 0.05:
                     created = m.parse_iso(job['metadata']['creationTimestamp'])
                     if self.clock.wall_time - created >= 600 and rng.random() < 0.7:
                         self.api.fail(name, 'DeadlineExceeded')
                     else:
                         self.api.complete(name)
         self.clock.advance(7 * 3600)
-        for _ in range(40):
+        for _ in range(80):
             for name, job in list(self.api.jobs.items()):
                 if job['metadata'].get('deletionTimestamp'):
                     del self.api.jobs[name]
