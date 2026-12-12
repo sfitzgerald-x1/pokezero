@@ -159,8 +159,13 @@ class PreparedAnnotation:
         return (_restore, (self._context, self._entries))
 
 
+FP_DISABLED = ('genuine Foul Play Struggle annotations are disabled until rebuilt through the B6 child entrance and '
+               'pinned (PREREG 11:49 entry, item 12)')
+
+
 def _restore(context_raw, entries_raw):
     context = c.document(context_raw)
+    require(context.get('origin') != 'fp', FP_DISABLED)
     require(type(entries_raw) is bytes and hashlib.sha256(entries_raw).hexdigest() == context.get('token_sha256')
             and context.get('rows') == len(json.loads(entries_raw)), 'prepared record bytes differ from their seal')
     out = object.__new__(PreparedAnnotation)
@@ -340,7 +345,9 @@ def _wanted(dataset, origin):
 
 
 def publish(dataset, records, *, origin):
-    """The registered annotation of every declared validation game of ``origin``, from prepared records only."""
+    """The registered annotation of every declared validation game of ``origin``, from prepared records only.
+    Foul Play is refused until its records come from the B6 child entrance (item 12)."""
+    require(origin != 'fp', FP_DISABLED)
     wanted = _wanted(dataset, origin)
     by_ordinal = {}
     for record in records:
@@ -367,10 +374,6 @@ def publish(dataset, records, *, origin):
             require(rid == c.row_id(game['game_id'], seat, decision, 0), 'annotated row identity differs from its key')
             rows.append((rid, avail, kind, seat, turn, dkind, decision, ordinal))
     require(len(evidence) == 1, 'every record of one annotation must share one evidence identity')
-    if origin == 'fp':
-        bound = dataset._declared['binding']['resources'].get('replay_environment')
-        require(bound is not None and json.loads(next(iter(evidence))).get('replay_environment') == bound,
-                'a Foul Play annotation must record the replay environment its dataset binds')
     header = dict(schema=SCHEMA, registered=True, origin=origin, dataset_sha256=dataset.sha256, roles=list(ANNOTATION_ROLES),
                   games=wanted, evidence=json.loads(next(iter(evidence))), rows=len(rows),
                   refused_games=sum(1 for r in by_ordinal.values() if r.context['refused']))
@@ -466,6 +469,7 @@ def load(raw, *, expected_sha256, dataset_sha256, origin):
     require(header.get('schema') == SCHEMA and header.get('origin') == origin and type(header.get('registered')) is bool,
             'annotation schema or origin differs')
     require(header.get('dataset_sha256') == dataset_sha256, 'annotation belongs to another dataset')
+    require(not (header['registered'] and origin == 'fp'), FP_DISABLED)
     require(header.get('roles') == list(ANNOTATION_ROLES), 'annotation must cover the validation role only')
     n = header.get('rows')
     dtypes = dict(row_id=np.uint8, availability=np.int8, label_kind=np.int8, game=np.int64, seat=np.int8,

@@ -36,7 +36,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import v5_reply_contract as c, v5_reply_scoring as sc
+from . import v5_reply_contract as c, v5_reply_metrics as m, v5_reply_scoring as sc
 
 KEYMAP_SCHEMA = 'pokezero.reply.legacy-keymap.v1'
 CACHE_COLUMNS = ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask', 'legal', 'label', 'partial',
@@ -47,7 +47,7 @@ CACHE_COLUMNS = ('categorical_ids', 'numeric_features', 'token_type_ids', 'atten
 # until the hold-out release, so the 'holdout' code is unreachable here and must be rechecked at that release.
 SPLIT_CODE = {'validation': 1, 'holdout': 2}
 CONTROL_ORDERS = ('population', 'fresh')
-CONTROL_FRESH_ORDER = 'matched-control-fresh-order'   # the validation-only bench-order sensitivity participant
+CONTROL_FRESH_ORDER = sc.CONTROL_FRESH_ORDER   # the validation-only bench-order sensitivity participant
 MOVES, SLOTS = 4, 5
 CAUSES = ('absent_from_legacy_cache', 'legacy_key_ambiguous', 'legacy_split_differs', 'legacy_label_differs',
           sc.LABEL_OUTSIDE)
@@ -398,51 +398,83 @@ class _exact:
         return False
 
 
-SERVED_TOLERANCE = dict(max_legal_logit_difference=1e-4, max_legal_probability_difference=1e-5,
-                        legal_argmax_disagreements=0)
+SERVED_TOLERANCE = dict(sc.SERVED_TOLERANCE)
+SERVED_STORED = 'served_predictions.npy'   # carried in the complete generation's selected.pt
+CONTROL_V4_KEYS = ('schema', 'signature', 'registered', 'state_dict', 'generation_sha256', 'predictions_sha256',
+                   'wrapper', 'served_predictions_sha256')
 
 
-def _validation_probabilities(net, torch, arrays, batch_size):
-    """``human_reply_train.predict`` of the selected model over the block's validation rows, in block order, each
-    row with its own band, on CPU: the recompute of what the trainer stored as its validation predictions."""
+def _block_probabilities(net, torch, arrays, band):
+    """The selected model's validation probabilities over the control block, by track 4's ONE implementation:
+    ``v5_reply_control.served_predictions`` (``human_reply_train.predict(..., band=0, size=2048)`` over one
+    ``hr.Store`` of the whole finalized block, validation rows in block order) -- the routine whose output the trainer
+    stored. A band other than the served band 0 is diagnostic only (never bounded as scored) and uses the same
+    ``predict`` with that band. Returns (validation positions, float32 probabilities in the block's lane order)."""
     from . import human_reply_train as hr, v5_reply_control as vc
     val = np.flatnonzero(np.asarray(arrays['role']) == vc.ROLE_CODES.index('validation'))
-    sub = {k: np.asarray(arrays[k])[val] for k in ('categorical_ids', 'numeric_features', 'token_type_ids',
-                                                   'attention_mask', 'legal', 'label', 'partial', 'band')}
     _, embed_tokens = hr.build(torch)
-    prob = hr.predict(net, hr.Store(sub, torch, 'cpu'), np.arange(len(val)), torch, embed_tokens, size=batch_size)
-    return np.asarray(prob, np.float32), np.asarray(sub['legal'], bool)
+    store = hr.Store(arrays, torch, 'cpu')
+    if band == vc.SERVED_BAND:
+        probs = vc.served_predictions(net, store, val, torch, embed_tokens)
+    else:
+        probs = hr.predict(net, store, val, torch, embed_tokens, band=band, size=vc.SERVED_PREDICT_SIZE)
+    return val, np.ascontiguousarray(np.asarray(probs, np.float32))
 
 
-def served_tolerance(recomputed, stored, legal):
-    """The registered served tolerance (PREREG 11:49 entry, item 8) between the CPU recompute and the trainer's stored
-    validation probabilities, over the true legal mask: the maxima and whether all three bounds hold.
+def _npy(array):
+    buffer = io.BytesIO(); np.save(buffer, np.ascontiguousarray(array, np.float32), allow_pickle=False)
+    return buffer.getvalue()
 
-    The trainer stores probabilities, not logits; the logit difference is taken on normalized logits (log-softmax
-    over the legal mask), i.e. the logit difference with each row's additive constant removed."""
-    recomputed, stored, legal = np.asarray(recomputed, np.float64), np.asarray(stored, np.float64), np.asarray(legal, bool)
-    require(recomputed.shape == stored.shape == legal.shape and recomputed.ndim == 2 and recomputed.shape[1] == 9,
-            'stored validation predictions differ in shape from the recompute')
-    require(np.isfinite(stored).all() and legal.any(-1).all(), 'finite stored predictions over a legal mask required')
+
+def _scored_logits(probs, legal):
+    """The scored outputs ARE the routine's probabilities: their logs on the legal lanes (the session's masked
+    log-softmax of these returns the same probabilities); illegal lanes carry a finite placeholder never scored."""
     with np.errstate(divide='ignore'):
-        log_r, log_s = np.log(recomputed), np.log(stored)
-    both_zero = (recomputed == 0) & (stored == 0)
-    logit = np.where(legal & ~both_zero, np.abs(log_r - log_s), 0.)
-    prob = np.where(legal, np.abs(recomputed - stored), 0.)
+        return np.where(legal, np.log(np.asarray(probs, np.float64)), -1e4)
+
+
+def served_tolerance(logits, probs, stored, legal, *, scored_forward, band):
+    """The registered served tolerance (PREREG 11:49 entry, item 9) between ONE forward's predictions and the
+    trainer's stored served-mode validation predictions, over the true legal mask:
+
+    - max |legal log-probability difference| (the forward's exact masked log-softmax against log of the stored
+      float32 probabilities) <= 1e-4;
+    - max |legal probability difference| (the forward's softmax against the stored) <= 1e-5;
+    - zero legal-argmax disagreements.
+
+    A row where either side underflows on a legal lane (below float32's smallest normal) is refused, never
+    counted equal. No logit bound is claimed: the trainer stores probabilities, not logits. ``scored_forward``
+    records whether these are the predictions actually scored (same forward, band and order)."""
+    logits, probs = np.asarray(logits, np.float64), np.asarray(probs, np.float64)
+    stored, legal = np.asarray(stored, np.float64), np.asarray(legal, bool)
+    require(logits.shape == probs.shape == stored.shape == legal.shape and logits.ndim == 2 and logits.shape[1] == 9,
+            'stored validation predictions differ in shape from the forward')
+    require(np.isfinite(stored).all() and np.isfinite(logits).all() and legal.any(-1).all(),
+            'finite stored predictions and logits over a legal mask required')
+    tiny = float(np.finfo(np.float32).tiny)
+    logp = m.log_probabilities(logits, legal) if len(logits) else np.zeros((0, 9))
+    with np.errstate(divide='ignore'):
+        logs = np.log(stored)
+    under = legal & ((stored < tiny) | (probs < tiny) | (logp < np.log(tiny)))
+    underflow_rows = int(under.any(-1).sum())
+    lanes = legal & ~under
+    dlog = np.where(lanes, np.abs(logp - logs), 0.)
+    dprob = np.where(legal, np.abs(probs - stored), 0.)
     masked = lambda p: np.where(legal, p, -np.inf)
-    disagree = int((np.argmax(masked(recomputed), -1) != np.argmax(masked(stored), -1)).sum())
-    out = dict(rows=int(len(stored)), max_legal_logit_difference=float(logit.max()) if logit.size else 0.,
-               max_legal_probability_difference=float(prob.max()) if prob.size else 0., legal_argmax_disagreements=disagree)
-    out['passed'] = bool(out['max_legal_logit_difference'] <= SERVED_TOLERANCE['max_legal_logit_difference']
-                         and out['max_legal_probability_difference'] <= SERVED_TOLERANCE['max_legal_probability_difference']
-                         and disagree <= SERVED_TOLERANCE['legal_argmax_disagreements'])
-    out['bounds'] = dict(SERVED_TOLERANCE)
+    disagree = int((np.argmax(masked(logp), -1) != np.argmax(masked(stored), -1)).sum()) if len(logp) else 0
+    out = dict(rows=int(len(stored)), max_legal_log_probability_difference=float(dlog.max()) if dlog.size else 0.,
+               max_legal_probability_difference=float(dprob.max()) if dprob.size else 0.,
+               legal_argmax_disagreements=disagree, underflow_rows=underflow_rows, bounds=dict(SERVED_TOLERANCE),
+               scored_forward=bool(scored_forward), logit_bound=None, stored=SERVED_STORED, band=int(band))
+    out['passed'] = bool(underflow_rows == 0 and disagree == 0
+                         and out['max_legal_log_probability_difference'] <= SERVED_TOLERANCE['max_legal_log_probability_difference']
+                         and out['max_legal_probability_difference'] <= SERVED_TOLERANCE['max_legal_probability_difference'])
     return out
 
 
 def read_selected_generation(run, saved, torch):
-    """The trainer's final generation for this control.pt: its digest, completion, signature, selected model and
-    stored validation predictions, each checked against control.pt."""
+    """The trainer's final generation for this control.pt: its digest, completion, signature and selected model,
+    and its stored SERVED-mode (band 0) validation predictions, each checked against control.pt v4."""
     from . import v5_reply_train as fit
     require(isinstance(run, (str, Path)) and (Path(run)/fit.POINTER).is_file(), 'the control run directory is required')
     try:
@@ -452,9 +484,17 @@ def read_selected_generation(run, saved, torch):
     require(digest == saved['generation_sha256'], 'control run generation differs from control.pt')
     require(document.get('complete') is True and document.get('best') is not None, 'control run is not complete')
     require(c.canonical(document['signature']) == c.canonical(saved['signature']), 'generation signature differs from control.pt')
-    raw = files['predictions.npy']
-    require(hashlib.sha256(raw).hexdigest() == saved['predictions_sha256'], 'stored predictions differ from control.pt')
+    require(hashlib.sha256(files['predictions.npy']).hexdigest() == saved['predictions_sha256'],
+            'stored predictions differ from control.pt')
     selected = torch.load(io.BytesIO(files['selected.pt']), map_location='cpu', weights_only=False)
+    # the complete generation's selected.pt carries the exact .npy bytes of the served-mode predictions as a uint8
+    # tensor; the generation document carries their digest (track 4, control.pt v4)
+    require(type(selected) is dict and 'served_predictions' in selected
+            and document.get('served_predictions_sha256') == saved['served_predictions_sha256'],
+            'the complete generation does not bind the served-mode predictions of control.pt')
+    raw = bytes(selected['served_predictions'].cpu().numpy().tobytes())
+    require(hashlib.sha256(raw).hexdigest() == saved['served_predictions_sha256'],
+            'the generation\'s stored served-mode predictions differ from control.pt')
     state = saved['state_dict']
     require(set(selected['model']) == set(state) and all(torch.equal(selected['model'][k].cpu(), state[k].cpu()) for k in state),
             'the selected model in the generation differs from control.pt')
@@ -675,9 +715,10 @@ def produce_control(session, *, participant, control_pt, run, pins, pins_sha256,
     require((order == 'fresh') == (participant == CONTROL_FRESH_ORDER),
             'the fresh bench order is produced only for the sensitivity participant, the population order otherwise')
     saved = torch.load(io.BytesIO(raw), map_location='cpu', weights_only=False)
-    require(type(saved) is dict and set(saved) == {'schema', 'signature', 'registered', 'state_dict', 'generation_sha256',
-                                                   'predictions_sha256', 'wrapper'}
-            and saved['schema'] == vc.SCHEMA, 'not a v3 matched-control checkpoint')
+    require(type(saved) is dict and set(saved) == set(CONTROL_V4_KEYS) and saved['schema'] == vc.SCHEMA
+            and saved['schema'].endswith('.v4'),
+            'not a v4 matched-control checkpoint (the band-0 served-mode predictions digest is required)')
+    c.digest(saved['served_predictions_sha256'])
     signature = saved['signature']
     require(type(signature) is dict and signature.get('schema') == vc.SIGNATURE_SCHEMA, 'control signature required')
     require(signature['pins_sha256'] == c.digest(pins_sha256), 'control was fitted under another pinned record')
@@ -686,11 +727,13 @@ def produce_control(session, *, participant, control_pt, run, pins, pins_sha256,
     record = vc.read_pins(pins, pins_sha256)
     if st['purpose'] == 'registered':
         require(signature['mode'] == 'registered', 'a registered session scores only the registered control')
-        head = st['heads']['build']
+        head, head_fit = st['heads']['build'], st['heads']['fit']
         require(type(signature.get('build')) is dict and signature['build'].get('purpose') == 'registered'
                 and signature['build'].get('build_pin_sha256') == head['build_pin_sha256']
                 and record['build_pin_sha256'] == head['build_pin_sha256'],
                 'the control was fitted on a store of another BUILD head than the session\'s')
+        require(record['source_archive_sha256'] == head_fit['source_archive_sha256'],
+                'the control was fitted from another FIT source archive than the session\'s')
     s_pins = record['store']
     require(s_pins['store_sha256'] == st['store_sha256'] and s_pins['dataset_sha256'] == st['dataset_sha256']
             and s_pins['binding'] == st['binding'], 'the control was fitted on another store')
@@ -751,14 +794,28 @@ def produce_control(session, *, participant, control_pt, run, pins, pins_sha256,
     base = vc.load_base(base_checkpoint, record)
     band = _served_band(saved['wrapper'], mode)
     stored = read_selected_generation(run, saved, torch)
+    served_band = vc.SERVED_BAND
     with _exact(torch):
         net = _build_on(torch, base, saved['wrapper'], saved['state_dict'])
-        recomputed, true_legal = _validation_probabilities(net, torch, arrays, batch_size)
-        tolerance = served_tolerance(recomputed, stored, true_legal)
-        require(tolerance['passed'], 'control recompute outside the registered served tolerance: '
-                + json.dumps({k: tolerance[k] for k in ('max_legal_logit_difference', 'max_legal_probability_difference',
-                                                        'legal_argmax_disagreements', 'rows')}))
-        logits = _forward(net, torch, inputs, band, batch_size) if rows_in else np.zeros((0, 9), np.float32)
+        # ONE call of track 4's routine in the scored band; the bound is on its output when that is the stored band
+        val, block_probs = _block_probabilities(net, torch, arrays, band)
+        block_legal = np.asarray(arrays['legal'], bool)[val]
+        scored_forward = order == 'population' and band == served_band
+        bound_probs = block_probs if band == served_band else _block_probabilities(net, torch, arrays, served_band)[1]
+        require(len(stored) == len(val), 'stored served-mode predictions differ in rows from the validation block')
+        reproduced = hashlib.sha256(_npy(bound_probs)).hexdigest() == saved['served_predictions_sha256']
+        tolerance = served_tolerance(_scored_logits(bound_probs, block_legal), bound_probs, stored, block_legal,
+                                     scored_forward=scored_forward, band=served_band)
+        require(tolerance['passed'], 'control outside the registered served tolerance: '
+                + json.dumps({k: tolerance[k] for k in ('max_legal_log_probability_difference',
+                                                        'max_legal_probability_difference', 'legal_argmax_disagreements',
+                                                        'underflow_rows', 'rows')}))
+        if order == 'population':
+            position = np.searchsorted(val, np.asarray(sel, np.int64))
+            require(np.array_equal(val[position], np.asarray(sel, np.int64)), 'scored rows outside the validation block')
+            logits = np.array(_scored_logits(block_probs[position], block_legal[position]), np.float32)
+        else:
+            logits = _forward(net, torch, inputs, band, batch_size) if rows_in else np.zeros((0, 9), np.float32)
     perms = np.stack([r['perm'] for r in rows_in]).astype(np.int64) if rows_in else np.zeros((0, SLOTS), np.int64)
     logits = unpermute_logits(logits, perms) if rows_in else logits
     require(np.isfinite(logits).all(), 'nonfinite control output')
@@ -767,8 +824,9 @@ def produce_control(session, *, participant, control_pt, run, pins, pins_sha256,
                   pins_sha256=signature['pins_sha256'], mode=signature['mode'], rows_sha256=signature['rows_sha256'],
                   population_sha256=signature['population_sha256'], validation_sha256=signature['validation_sha256'],
                   band=band, order=order, order_record=order_record, generation_sha256=saved['generation_sha256'],
-                  predictions_sha256=saved['predictions_sha256'],
-                  served_tolerance=tolerance, served_tolerance_scope='validation rows only (no hold-out predictions stored)',
+                  predictions_sha256=saved['predictions_sha256'], served_predictions_sha256=saved['served_predictions_sha256'],
+                  served_tolerance=tolerance, served_predictions_reproduced_bytes=bool(reproduced),
+                  served_tolerance_scope='validation rows only (the trainer stores no hold-out predictions)',
                   device='cpu: recompute of the selected model',
                   bench_perm_sha256=hashlib.sha256(np.ascontiguousarray(perms).tobytes()).hexdigest(),
                   inputs='control block rebuilt through v5_reply_control.materialize; '

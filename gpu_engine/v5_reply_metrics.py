@@ -45,9 +45,11 @@ def log_probabilities(logits, legal, temperature=1.):
             'aligned nine-action logits and masks required')
     require(np.isfinite(logits).all() and legal.any(-1).all() and np.isfinite(temperature) and temperature > 0,
             'finite logits, positive temperature, and at least one legal action required')
-    scores = np.where(legal, logits / temperature, -np.inf)
-    top = scores.max(-1, keepdims=True)
-    return scores - (top + np.log(np.exp(scores - top).sum(-1, keepdims=True)))
+    # the maximum is removed from the RAW logits first and the shifted scores are kept through normalization, so
+    # large finite logits (ties at 1e20 included) keep their exact log-probabilities
+    scores = np.where(legal, logits, -np.inf)
+    shifted = (scores - scores.max(-1, keepdims=True)) / temperature
+    return shifted - np.log(np.exp(shifted).sum(-1, keepdims=True))
 
 
 CLIP_FLOOR = 1e-300      # the former probability clip; kept only to count the rows it would have bound
@@ -196,15 +198,16 @@ def report(logits, data, clusters, *, temperature=1.):
     for k, v in turns.items(): turn_labels[v] = k
     rated = [k for k in RATING_BANDS if k != 'unrated']
     partial = {}
-    full_probs = probabilities(logits, legal_all, temperature)
+    full_logp = log_probabilities(logits, legal_all, temperature)
     for name in PARTIAL_CENSORS:
         rows = np.asarray(data['censor']) == CENSORS.index(name)
-        any_move = full_probs[rows][:, :4].sum(-1)
-        partial[name] = dict(n=int(rows.sum()),
-                             nll_any_legal_move=float(-np.log(np.maximum(any_move, 1e-300)).mean()) if rows.any() else None)
+        any_move = np.logaddexp.reduce(full_logp[rows][:, :4], axis=-1) if rows.any() else np.zeros(0)
+        require(np.isfinite(any_move).all(), 'a partial target needs a legal move')
+        partial[name] = dict(n=int(rows.sum()), nll_any_legal_move=float(-any_move.mean()) if rows.any() else None)
     return dict(primary_population='all legal full-label decisions', temperature=temperature,
                 rows=dict(total=n, full_label=int(take.sum()), partial=int(sum(v['n'] for v in partial.values()))),
-                all=describe(everything), contested_only=metrics(probs[contested], label[contested]),
+                all=describe(everything),
+                contested_only=metrics(probs[contested], label[contested], log_probs=logp[contested]),
                 forced_switch=describe(forced), ordinary=describe(ordinary),
                 domain=dict(human=describe(human), foulplay=describe(foulplay)),
                 rating={k: describe(v) for k, v in bands.items()},

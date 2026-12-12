@@ -14,7 +14,7 @@ from unittest import mock
 import numpy as np
 
 from gpu_engine import human_reply_train as hr, v5_reply_contract as c, v5_reply_control as vc
-from gpu_engine import v5_reply_legacy as legacy, v5_reply_scoring as scoring, v5_reply_views as views
+from gpu_engine import v5_reply_legacy as legacy, v5_reply_metrics as metrics, v5_reply_scoring as scoring, v5_reply_views as views
 
 try:
     import test_gpu_engine_v5_reply_scoring as base_tests
@@ -338,8 +338,9 @@ class IncumbentTest(LegacyBase):
         self.assertIn(scoring.LABEL_OUTSIDE, pair['declared_skips'][scoring.DEPLOYED_INCUMBENT]['causes'])
         plain = scoring.paired_diagnostic(session, bounds, 'cand', 'ctl', replicates=20)
         self.assertEqual(plain['rows'], len(primary))  # new model vs control keeps every primary row
+        self.assertEqual(scoring.incumbent_population(session, other='cand')['label_outside'], 1)
         result = scoring.score(session, bounds)
-        self.assertEqual(result['models'][scoring.DEPLOYED_INCUMBENT]['population']['label_outside'], 1)
+        self.assertEqual(result['models'][scoring.DEPLOYED_INCUMBENT]['rows'], len(primary) - len(skipped))
 
     def test_stop_above_half_a_percent(self):
         doc = legacy.read_keymap(self.keymap[0], expected_sha256=self.keymap[1])
@@ -449,8 +450,7 @@ class IncumbentTest(LegacyBase):
         temps = scoring.fit_validation_temperatures(session, bounds)
         r = session.rows()
         primary = r['primary']
-        inc_rows = scoring._secondary_population(session._state, session._state['participants'][[
-            p['name'] for p in session._state['participants']].index(scoring.DEPLOYED_INCUMBENT)])[1]
+        inc_rows = scoring._family_rows(session._state, 'incumbent')
         self.assertEqual(sorted(temps['primary']), ['cand', 'ctl'])          # the incumbent plays no part
         self.assertEqual(sorted(temps['incumbent']), sorted(['cand', 'ctl', scoring.DEPLOYED_INCUMBENT]))
         digest = lambda rows: scoring._sha_arrays(r['row_id'][rows])
@@ -468,10 +468,24 @@ class IncumbentTest(LegacyBase):
         self.assertEqual(b['temperature_family'], 'incumbent')
         self.assertEqual(b['temperatures']['cand'], temps['incumbent']['cand'].value)
         swapped = dict(temps, primary=temps['incumbent'])            # a temperature from the wrong family
-        with self.assertRaises(ValueError) as caught:
+        with self.assertRaises(ValueError) as caught:               # only a verified set is accepted at all
             scoring.paired_diagnostic(session, bounds, 'cand', 'ctl', replicates=20, temperatures=swapped,
                                       calibration_session=session.identity)
+        self.assertIn('verified validation fit', str(caught.exception))
+        forged = object.__new__(scoring.TemperatureSet)               # a set whose family holds another family's values
+        fams = dict(temps._families, primary=dict(temps._families['incumbent']))
+        for key, value in (('_families', fams), ('_session', temps.session),
+                           ('_identity', scoring._tset_identity(fams, temps.session)), ('_token', temps._token)):
+            object.__setattr__(forged, key, value)
+        with self.assertRaises(ValueError) as caught:
+            scoring.paired_diagnostic(session, bounds, 'cand', 'ctl', replicates=20, temperatures=forged,
+                                      calibration_session=session.identity)
         self.assertIn('another contrast family', str(caught.exception))
+        object.__setattr__(forged, '_identity', temps.identity)        # an altered set under the original identity
+        with self.assertRaises(ValueError) as caught:
+            scoring.paired_diagnostic(session, bounds, 'cand', 'ctl', replicates=20, temperatures=forged,
+                                      calibration_session=session.identity)
+        self.assertIn('differs from its identity', str(caught.exception))
         swapped = dict(temps, incumbent=dict(temps['incumbent'], cand=temps['primary']['cand']))
         with self.assertRaises(ValueError):
             scoring.paired_diagnostic(session, bounds, 'cand', scoring.DEPLOYED_INCUMBENT, replicates=20,
@@ -581,8 +595,9 @@ class ControlTest(LegacyBase):
         HumanReply, embed_tokens = hr.build(torch)
         net = HumanReply(copy.deepcopy(cls.base_model), bands=True, history=False, events=32, ignore_gender=True)
         net.load_state_dict(cls.state)
-        with legacy._exact(torch):         # the trainer's stored validation predictions of the selected model
-            cls.stored, cls.true_legal = legacy._validation_probabilities(net, torch, cls.arrays, 64)
+        with legacy._exact(torch):         # the trainer's stored served-mode (band 0) predictions, agreed routine
+            cls.val, cls.stored = legacy._block_probabilities(net, torch, cls.arrays, 0)
+        cls.true_legal = np.asarray(cls.arrays['legal'])[cls.val]
         cls.runs = {}
         cls.control_raw = cls.control(cls.signature, cls.state)
         cls.control_sha = hashlib.sha256(cls.control_raw).hexdigest()
@@ -596,7 +611,7 @@ class ControlTest(LegacyBase):
                                membership_sha256=vc.roster_sha256(roster), games=len(roster),
                                pin_document_sha256=hashlib.sha256(cls.roster_pin.read_bytes()).hexdigest()),
                    extractor_sha256=hashlib.sha256(cls.extractor.read_bytes()).hexdigest(),
-                   base_checkpoint_sha256=cls.base_sha, source_archive_sha256='5' * 64,
+                   base_checkpoint_sha256=cls.base_sha, source_archive_sha256=cls.FIT_ARCHIVE[1],
                    build_pin_sha256=cls.build_head[1])
         doc.update(change)
         path.write_bytes(json.dumps(doc).encode())
@@ -604,8 +619,9 @@ class ControlTest(LegacyBase):
 
     @classmethod
     def control(cls, signature, state, registered=True, schema=None, predictions=None):
-        """control.pt and its run directory: a complete generation holding the selected model and its stored
-        validation predictions (default: the exact CPU recompute), published with the trainer's own publisher."""
+        """control.pt v4 and its run directory: a complete generation holding the selected model, its own-band
+        validation predictions and (in selected.pt, digest in the document) its served-mode predictions (default: the
+        exact CPU forward), published with the trainer's own publisher."""
         import io
         import tempfile as tf
         import torch
@@ -614,14 +630,18 @@ class ControlTest(LegacyBase):
         buffer = io.BytesIO(); np.save(buffer, np.ascontiguousarray(predictions, np.float32), allow_pickle=False)
         npy = buffer.getvalue()
         run = Path(tf.mkdtemp(dir=cls.dir.name, prefix='run-'))
+        served_sha = hashlib.sha256(npy).hexdigest()
         document = dict(schema=fit.GENERATION_SCHEMA, signature=signature, signature_sha256=c.sha(signature), step=6,
-                        complete=True, best=dict(step=0, val_nll=1.0), history=[], applied_lr={}, previous=None)
+                        complete=True, best=dict(step=0, val_nll=1.0), history=[], applied_lr={}, previous=None,
+                        served_predictions_sha256=served_sha)
+        selected = dict(model=state, step=0, served_predictions=torch.from_numpy(np.frombuffer(npy, np.uint8).copy()))
         digest = fit.publish_generation(run, document, {'state.pt': fit._torch_bytes(dict()),
-                                                        'selected.pt': fit._torch_bytes(dict(model=state, step=0)),
+                                                        'selected.pt': fit._torch_bytes(selected),
                                                         'predictions.npy': npy})
         buffer = io.BytesIO()
         torch.save(dict(schema=schema or vc.SCHEMA, signature=signature, registered=registered, state_dict=state,
                         generation_sha256=digest, predictions_sha256=hashlib.sha256(npy).hexdigest(),
+                        served_predictions_sha256=served_sha,
                         wrapper=dict(bands=True, history=False, events=32, ignore_gender=True)), buffer)
         raw = buffer.getvalue()
         cls.runs[hashlib.sha256(raw).hexdigest()] = run
@@ -691,11 +711,18 @@ class ControlTest(LegacyBase):
         expected = model.copy()
         for row, j in enumerate(sel):
             expected[row, 4 + self.arrays['bench_perm'][j]] = model[row, 4:]
-        np.testing.assert_array_equal(bound.logits()[human], expected)
+        legal = r['legal_action_mask'][human]                         # scored = track 4's routine's probabilities
+        np.testing.assert_allclose(metrics.log_probabilities(bound.logits()[human], legal),
+                                   metrics.log_probabilities(expected, legal), rtol=0, atol=1e-5)
+        self.assertTrue(header['export']['served_predictions_reproduced_bytes'])   # the stored bytes, reproduced
         tol = header['export']['served_tolerance']
-        self.assertTrue(tol['passed'])
-        self.assertEqual((tol['max_legal_logit_difference'], tol['max_legal_probability_difference'],
-                          tol['legal_argmax_disagreements']), (0., 0., 0))
+        self.assertTrue(tol['passed'] and tol['scored_forward'])
+        self.assertLessEqual(tol['max_legal_log_probability_difference'], 1e-6)
+        self.assertEqual((tol['max_legal_probability_difference'], tol['legal_argmax_disagreements'], tol['underflow_rows'],
+                          tol['logit_bound']), (0., 0, 0, None))
+        self.assertEqual(bound.tolerance, tol)                         # carried through binding
+        result = scoring.score(session, {scoring.HUMAN_CONTROL: bound})
+        self.assertEqual(result['served_tolerance'][scoring.HUMAN_CONTROL], tol)   # and into the score
         self.assertEqual(header['export']['device'], 'cpu: recompute of the selected model')
         self.assertEqual(bound.device, 'cpu: recompute of the selected model')
 
@@ -719,12 +746,12 @@ class ControlTest(LegacyBase):
         self.assertIn('served tolerance', str(caught.exception))
         return json.loads(str(caught.exception).split('tolerance: ', 1)[1])
 
-    def test_served_tolerance_refuses_just_over_the_logit_bound(self):
+    def test_served_tolerance_refuses_just_over_the_log_probability_bound(self):
         r, k = self.lane(smallest=True)
         p = float(self.stored[r, k]); self.assertLess(p * (np.exp(2e-4) - 1), 1e-5)
         def change(x): x[r, k] = np.float32(p * np.exp(2e-4))
-        got = self.assert_served(change, exceeds='logit')
-        self.assertGreater(got['max_legal_logit_difference'], 1e-4)
+        got = self.assert_served(change, exceeds='log-probability')
+        self.assertGreater(got['max_legal_log_probability_difference'], 1e-4)
         self.assertLessEqual(got['max_legal_probability_difference'], 1e-5)
         self.assertEqual(got['legal_argmax_disagreements'], 0)
 
@@ -734,7 +761,7 @@ class ControlTest(LegacyBase):
         def change(x): x[r, k] = np.float32(p + 1.5e-5)
         got = self.assert_served(change, exceeds='probability')
         self.assertGreater(got['max_legal_probability_difference'], 1e-5)
-        self.assertLessEqual(got['max_legal_logit_difference'], 1e-4)
+        self.assertLessEqual(got['max_legal_log_probability_difference'], 1e-4)
 
     def test_served_tolerance_refuses_one_legal_argmax_disagreement(self):
         # The smallest flip: the row whose two most likely legal lanes are closest, moved just past their midpoint.
@@ -755,7 +782,8 @@ class ControlTest(LegacyBase):
             x[rs, ks] = np.float32(ps * np.exp(5e-5)); x[rl, kl] = np.float32(pl + 5e-6)
         got = self.assert_served(change, exceeds=None)
         self.assertTrue(got['passed'])
-        self.assertGreater(got['max_legal_logit_difference'], 0.); self.assertLessEqual(got['max_legal_logit_difference'], 1e-4)
+        self.assertGreater(got['max_legal_log_probability_difference'], 0.)
+        self.assertLessEqual(got['max_legal_log_probability_difference'], 1e-4)
         self.assertGreater(got['max_legal_probability_difference'], 0.)
         self.assertLessEqual(got['max_legal_probability_difference'], 1e-5)
 
@@ -768,19 +796,34 @@ class ControlTest(LegacyBase):
         with self.assertRaises(ValueError):             # no run directory at all
             self.produce(self.session(), run=Path(self.dir.name)/'missing-run')
 
+    @staticmethod
+    def tolerance(probs, stored, legal):
+        logits = np.log(np.where(legal, probs, 1.))                    # a forward whose softmax is ``probs``
+        return legacy.served_tolerance(logits, probs, stored, legal, scored_forward=True, band=0)
+
     def test_served_tolerance_function(self):
         legal = np.array([[1, 1, 0, 0, 1, 0, 0, 0, 0]], bool)
         a = np.array([[.5, .3, 0, 0, .2, 0, 0, 0, 0]]); b = a.copy(); b[0, 2] = .9     # illegal lanes never count
-        self.assertTrue(legacy.served_tolerance(a, b, legal)['passed'])
+        self.assertTrue(self.tolerance(a, b, legal)['passed'])
         b = a.copy(); b[0, 0] = .5 + 2e-5
-        out = legacy.served_tolerance(a, b, legal)
+        out = self.tolerance(a, b, legal)
         self.assertFalse(out['passed']); self.assertAlmostEqual(out['max_legal_probability_difference'], 2e-5)
         a = np.array([[.5000004, .4999996, 0, 0, 0, 0, 0, 0, 0]]); b = a[:, [1, 0, 2, 3, 4, 5, 6, 7, 8]]
-        out = legacy.served_tolerance(a, b, legal)              # a near-tie: only the argmax bound is exceeded
+        legal2 = np.array([[1, 1, 0, 0, 0, 0, 0, 0, 0]], bool)
+        out = self.tolerance(a, b, legal2)                        # a near-tie: only the argmax bound is exceeded
         self.assertFalse(out['passed']); self.assertEqual(out['legal_argmax_disagreements'], 1)
-        self.assertLess(out['max_legal_probability_difference'], 1e-5); self.assertLess(out['max_legal_logit_difference'], 1e-4)
-        self.assertEqual(out['bounds'], dict(max_legal_logit_difference=1e-4, max_legal_probability_difference=1e-5,
-                                             legal_argmax_disagreements=0))
+        self.assertLess(out['max_legal_probability_difference'], 1e-5)
+        self.assertLess(out['max_legal_log_probability_difference'], 1e-4)
+        self.assertEqual(out['bounds'], dict(max_legal_log_probability_difference=1e-4,
+                                             max_legal_probability_difference=1e-5, legal_argmax_disagreements=0))
+        self.assertIsNone(out['logit_bound'])                     # the trainer stores probabilities, not logits
+        a = np.array([[.5, .3, 0, 0, .2, 0, 0, 0, 0]]); b = a.copy(); b[0, 4] = 0.; b[0, 0] = .7
+        under = self.tolerance(a, b, legal)                       # the stored side underflows on a legal lane
+        self.assertFalse(under['passed']); self.assertEqual(under['underflow_rows'], 1)
+        tiny = np.array([[1 - 1e-40, 1e-40, 0, 0, 0, 0, 0, 0, 0]])
+        logits = np.array([[0., -100., 0, 0, 0, 0, 0, 0, 0]])     # the forward's side underflows (e^-100)
+        out = legacy.served_tolerance(logits, tiny, tiny, legal2, scored_forward=True, band=0)
+        self.assertFalse(out['passed']); self.assertEqual(out['underflow_rows'], 1)   # never counted equal
 
     def test_wrong_validation_digest_is_refused(self):
         raw, sha = self.signed(validation_sha256='0' * 64)
@@ -810,6 +853,24 @@ class ControlTest(LegacyBase):
         with self.assertRaises(ValueError):
             self.produce(self.session(sha=sha), control_pt=(raw, sha))
 
+    def test_control_from_another_fit_source_archive_is_refused(self):
+        other, other_sha = self.write_pins(Path(self.dir.name)/'fit-pins.json', self.env, self.signature['fitting_receipt'],
+                                           json.loads(self.roster.read_bytes()), source_archive_sha256='6' * 64)
+        raw, sha = self.signed(pins_sha256=other_sha)
+        with self.assertRaises(ValueError) as caught:
+            self.produce(self.session(sha=sha), control_pt=(raw, sha), pins=other, pins_sha256=other_sha)
+        self.assertIn('FIT source archive', str(caught.exception))
+
+    def test_a_registered_session_needs_the_bound_on_the_scored_predictions(self):
+        raw = self.produce(self.session(mode='1500_plus', purpose='synthetic'), mode='1500_plus')
+        tol = json.loads(np.load(__import__('io').BytesIO(raw))['header'].tobytes())['export']['served_tolerance']
+        self.assertFalse(tol['scored_forward']); self.assertTrue(tol['passed'])  # bounded on the band-0 forward only
+        session = self.session(mode='1500_plus')
+        raw = self.produce(session, mode='1500_plus')
+        with self.assertRaises(ValueError) as caught:
+            scoring.bind(session, raw, expected_sha256=hashlib.sha256(raw).hexdigest())
+        self.assertIn('scored predictions', str(caught.exception))
+
     def test_sixteen_byte_row_ids_are_refused(self):
         with self.assertRaises(ValueError):
             legacy.check_row_ids(np.zeros((3, 16), np.uint8))
@@ -827,9 +888,9 @@ class ControlTest(LegacyBase):
     def test_foreign_control_checkpoint_is_refused(self):
         with self.assertRaises(ValueError):             # another checkpoint than the declared participant
             self.produce(self.session(sha=hashlib.sha256(b'another control').hexdigest()))
-        raw = self.control(self.signature, self.state, schema='pokezero.reply.matched-control.v2')
+        raw = self.control(self.signature, self.state, schema='pokezero.reply.matched-control.v3')
         sha = hashlib.sha256(raw).hexdigest()
-        with self.assertRaises(ValueError):             # not the v2 contract
+        with self.assertRaises(ValueError):             # not the v4 contract (no band-0 served predictions)
             self.produce(self.session(sha=sha), control_pt=(raw, sha))
         raw, sha = self.signed(fitting_receipt=dict(self.signature['fitting_receipt'], dataset_sha256='0' * 64))
         with self.assertRaises(ValueError):             # fitted on another store
