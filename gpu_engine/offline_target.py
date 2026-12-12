@@ -117,122 +117,152 @@ def _digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-# Target identity. The pinned runtime serializes the attached GPU topology with the entries of
-# two protocol-buffer map fields in varying order (observed between captures in one process).
-# Map entries are unordered by definition, so the identity sorts exactly those entries by key and
-# keeps every other field, byte for byte and in order: device model, architecture, compute
-# capability, limits and every other recorded property. Any retained difference still refuses.
+# Target identity.
+#
+# The pinned runtime serializes the attached GPU topology with the entries of two
+# protocol-buffer maps in varying order (observed between two calls in one process). Upstream
+# definition (xla/stream_executor/device_description.proto): GpuDeviceInfoProto fields 20 and
+# 21 are ExecutionUnitDescriptionProto { map<int32, RateInfoProto> rate_infos = 1; } with
+# RateInfoProto { float clock_rate_ghz = 1; int32 units_per_core = 2; int32 ops_per_clock = 3; }.
+#
+# Two rules make the identity sound:
+#   (A) Validate strictly. Only the exact shape the pinned runtime emits is accepted: minimal,
+#       64-bit-bounded varints; legal tags; strictly increasing field numbers in every message on
+#       the path to the maps (no repeats, no reordering); exactly one type URL and one non-empty
+#       value; each map wrapper holding only its entries as one contiguous run; each entry exactly
+#       one minimal non-negative int32 key and one well-framed RateInfoProto value; no duplicate
+#       keys; bounded size, field count and entry count. Anything else is refused.
+#   (B) Permute, never re-encode. The identity hashes the ORIGINAL bytes with only each map's
+#       contiguous run of raw entries rearranged into key order. No header, length or scalar is
+#       re-serialized; enclosing lengths are unchanged.
 TOPOLOGY_TYPE = b'type.googleapis.com/xla.GpuTopologyProto'
-TOPOLOGY_MAP_PATHS = frozenset({(9, 2, 8, 1, 20, 1), (9, 2, 8, 1, 21, 1)})
-_TOPOLOGY_PREFIXES = frozenset(path[:index] for path in TOPOLOGY_MAP_PATHS for index in range(1, len(path)))
+MAX_TOPOLOGY_BYTES = 1 << 16
+MAX_MESSAGE_FIELDS = 1024
+MAX_MAP_ENTRIES = 256
+_MAX_FIELD_NUMBER = (1 << 29) - 1
+_INT32_MAX = (1 << 31) - 1
+_RATE_INFO_FIELDS = ((1, 5), (2, 0), (3, 0))
 _TARGET_DOMAIN = b'offline-target-identity-v1\0'
 
 
-def _read_varint(data, index):
-    result = shift = 0
-    while True:
-        if index >= len(data) or shift > 63:
-            raise ValueError('truncated or oversized varint')
+def _strict_varint(data, index, end):
+    value = 0
+    for count in range(10):
+        if index >= end:
+            raise ValueError('truncated varint')
         byte = data[index]
         index += 1
-        result |= (byte & 0x7f) << shift
-        shift += 7
+        if count == 9 and byte > 1:
+            raise ValueError('varint exceeds 64 bits')
+        value |= (byte & 0x7f) << (7 * count)
         if byte < 0x80:
-            return result, index
+            if count and byte == 0:
+                raise ValueError('non-minimal varint')
+            return value, index
+    raise ValueError('varint exceeds ten bytes')
 
 
-def _encode_varint(value):
-    out = bytearray()
-    while True:
-        byte = value & 0x7f
-        value >>= 7
-        out.append(byte | (0x80 if value else 0))
-        if not value:
-            return bytes(out)
-
-
-def _wire_fields(data):
-    """Split one serialized message into (number, wire type, raw field bytes, length payload or None)."""
-    fields, index = [], 0
-    while index < len(data):
-        start = index
-        key, index = _read_varint(data, index)
+def _framed_fields(data, start, end):
+    """Strictly framed fields of data[start:end] as (number, wire, field start, value start, value end, scalar)."""
+    fields, index = [], start
+    while index < end:
+        if len(fields) >= MAX_MESSAGE_FIELDS:
+            raise ValueError('too many fields')
+        field_start = index
+        key, index = _strict_varint(data, index, end)
         number, wire = key >> 3, key & 7
-        if number == 0:
-            raise ValueError('field number zero')
-        payload = None
+        if not 1 <= number <= _MAX_FIELD_NUMBER or wire not in (0, 1, 2, 5):
+            raise ValueError('illegal tag')
+        scalar = None
         if wire == 0:
-            _, index = _read_varint(data, index)
-        elif wire == 1:
-            index += 8
-        elif wire == 5:
-            index += 4
+            value_start = index
+            scalar, index = _strict_varint(data, index, end)
         elif wire == 2:
-            size, index = _read_varint(data, index)
-            payload = bytes(data[index:index + size])
-            index += size
+            size, value_start = _strict_varint(data, index, end)
+            index = value_start + size
         else:
-            raise ValueError('unsupported wire type')
-        if index > len(data):
+            value_start = index
+            index += 8 if wire == 1 else 4
+        if index > end:
             raise ValueError('truncated field')
-        fields.append((number, wire, bytes(data[start:index]), payload))
+        fields.append((number, wire, field_start, value_start, index, scalar))
     return fields
 
 
-def _map_key(entry):
-    fields = _wire_fields(entry)
-    keys = [raw for number, wire, raw, _ in fields if number == 1]
-    if (len(keys) != 1 or any(number not in (1, 2) for number, _, _, _ in fields)
-            or [wire for number, wire, _, _ in fields if number == 1] != [0]
-            or sum(number == 2 for number, _, _, _ in fields) > 1):
-        raise ValueError('malformed map entry')
-    _, index = _read_varint(keys[0], 0)
-    value, end = _read_varint(keys[0], index)
-    if end != len(keys[0]):
-        raise ValueError('malformed map key')
-    return value
+def _increasing(fields):
+    numbers = [field[0] for field in fields]
+    if any(a >= b for a, b in zip(numbers, numbers[1:])):
+        raise ValueError('fields are repeated or out of order')
+    return fields
 
 
-def _canonical_message(data, path):
-    parts, entries, slot = [], [], None
-    for number, wire, raw, payload in _wire_fields(data):
-        here = path + (number,)
-        if here in TOPOLOGY_MAP_PATHS:
-            if wire != 2:
-                raise ValueError('map entry is not a message')
-            entries.append((_map_key(payload), raw))
-            if slot is None:
-                slot = len(parts)
-                parts.append(b'')
-        elif here in _TOPOLOGY_PREFIXES and wire == 2:
-            inner = _canonical_message(payload, here)
-            parts.append(_encode_varint(number << 3 | 2) + _encode_varint(len(inner)) + inner)
-        else:
-            parts.append(raw)
-    if entries:
-        keys = [key for key, _ in entries]
-        if len(set(keys)) != len(keys):
-            raise ValueError('duplicate map key')
-        parts[slot] = b''.join(raw for _, raw in sorted(entries))
-    return b''.join(parts)
+def _only(fields, number, wire=2):
+    found = [field for field in fields if field[0] == number]
+    if len(found) != 1 or found[0][1] != wire:
+        raise ValueError(f'field {number} must occur exactly once with wire type {wire}')
+    return found[0]
+
+
+def _sorted_map_run(data, start, end):
+    """The wrapper's entries (its only content) as raw bytes in key order; validates every entry."""
+    entries = _framed_fields(data, start, end)
+    if not 1 <= len(entries) <= MAX_MAP_ENTRIES or any(entry[:2] != (1, 2) for entry in entries):
+        raise ValueError('map wrapper must hold only its entries')
+    keyed = []
+    for _, _, entry_start, value_start, value_end, _ in entries:
+        parts = _framed_fields(data, value_start, value_end)
+        if [part[:2] for part in parts] != [(1, 0), (2, 2)]:
+            raise ValueError('map entry must be exactly one key and one value')
+        key = parts[0][5]
+        if key > _INT32_MAX:
+            raise ValueError('map key outside the supported int32 range')
+        rate = _increasing(_framed_fields(data, parts[1][3], parts[1][4]))
+        if any(field[:2] not in _RATE_INFO_FIELDS or field[1] == 0 and field[5] > _INT32_MAX for field in rate):
+            raise ValueError('malformed map value')
+        keyed.append((key, bytes(data[entry_start:value_end])))
+    keys = [key for key, _ in keyed]
+    if len(set(keys)) != len(keys):
+        raise ValueError('duplicate map key')
+    return b''.join(raw for _, raw in sorted(keyed))
 
 
 def target_identity(binary):
     """Allocation-independent identity of a serialized GPU topology (sha256 hex).
 
-    Raises OfflineTargetError (code ``target``) for anything but a well-formed GPU topology.
+    Accepts only the pinned runtime's exact topology shape; anything else raises
+    OfflineTargetError with code ``target``.
     """
     with _validation_phase('target', 'target topology is malformed'):
-        if type(binary) is not bytes or not binary:
-            raise OfflineTargetError('target topology is malformed', code='target')
-        top = _wire_fields(binary)
-        anys = [payload for number, wire, _, payload in top if number == 9 and wire == 2]
-        if len(anys) != 1:
-            raise OfflineTargetError('target topology is malformed', code='target')
-        urls = [payload for number, wire, _, payload in _wire_fields(anys[0]) if number == 1 and wire == 2]
-        if urls != [TOPOLOGY_TYPE]:
+        if type(binary) is not bytes or not 0 < len(binary) <= MAX_TOPOLOGY_BYTES:
+            raise OfflineTargetError('target topology is missing, not bytes or too large', code='target')
+        data = binary
+        top = _increasing(_framed_fields(data, 0, len(data)))
+        envelope = _only(top, 9)
+        any_fields = _framed_fields(data, envelope[3], envelope[4])
+        if [field[:2] for field in any_fields] != [(1, 2), (2, 2)]:
+            raise ValueError('topology envelope must be exactly one type URL and one value')
+        if data[any_fields[0][3]:any_fields[0][4]] != TOPOLOGY_TYPE:
             raise OfflineTargetError('target is not a GPU topology', code='target')
-        return hashlib.sha256(_TARGET_DOMAIN + _canonical_message(binary, ())).hexdigest()
+        if any_fields[1][3] == any_fields[1][4]:
+            raise ValueError('empty topology value')
+        topology_fields = _increasing(_framed_fields(data, any_fields[1][3], any_fields[1][4]))
+        config = _only(topology_fields, 8)
+        config_fields = _increasing(_framed_fields(data, config[3], config[4]))
+        device = _only(config_fields, 1)
+        device_fields = _increasing(_framed_fields(data, device[3], device[4]))
+        permuted = bytearray(data)
+        for number in (20, 21):
+            wrapper = _only(device_fields, number)
+            permuted[wrapper[3]:wrapper[4]] = _sorted_map_run(data, wrapper[3], wrapper[4])
+        return hashlib.sha256(_TARGET_DOMAIN + bytes(permuted)).hexdigest()
+
+
+def _bounded_read(path, limit):
+    with path.open('rb') as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise OfflineTargetError(f'{path.name} exceeds the supported size', code='target')
+    return data
 
 
 def _json(value):
@@ -395,14 +425,22 @@ def _attached_target_digest(device):
 def capture(directory):
     """Capture the attached target without compiling; keep its directory private."""
     _validate_runtime()
-    devices = jax.devices('cuda')
-    if len(devices) != 1 or devices[0].platform != 'gpu':
+    try:
+        devices = jax.devices('cuda')
+        single = len(devices) == 1 and devices[0].platform == 'gpu'
+    except Exception as error:
+        raise OfflineTargetError('the capture GPU could not be enumerated', code='policy') from error
+    if not single:
         raise OfflineTargetError('capture requires exactly one visible GPU', code='policy')
-    from jax.experimental import topologies
-    binary = topologies.get_attached_topology('cuda').serialize()
+    try:
+        from jax.experimental import topologies
+        binary = topologies.get_attached_topology('cuda').serialize()
+    except Exception as error:
+        raise OfflineTargetError('the attached target could not be serialized', code='policy') from error
+    identity = target_identity(binary)  # validates before anything else touches the bytes
     directory = Path(directory)
     manifest = dict(schema=SCHEMA, runtime=_runtime(), topology_sha256=_digest(binary),
-                    target_identity_sha256=target_identity(binary))
+                    target_identity_sha256=identity)
     _atomic(directory / 'topology.bin', binary)
     _atomic(directory / 'target.json', _json(manifest))
     return manifest
@@ -421,8 +459,8 @@ def load(directory):
     _require_cpu_only()
     directory = Path(directory)
     try:
-        manifest_bytes = (directory / 'target.json').read_bytes()
-        binary = (directory / 'topology.bin').read_bytes()
+        manifest_bytes = _bounded_read(directory / 'target.json', MAX_TOPOLOGY_BYTES)
+        binary = _bounded_read(directory / 'topology.bin', MAX_TOPOLOGY_BYTES)
     except OSError as error:
         raise OfflineTargetError('target files are unavailable', code='unavailable') from error
     with _validation_phase('target', 'target manifest is malformed'):

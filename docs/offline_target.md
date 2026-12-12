@@ -35,16 +35,32 @@ whole directory tree is not claimed.
 ## Target identity
 
 The runtime serializes the attached GPU topology with the entries of two
-protocol-buffer map fields in a varying order, even between two calls in one
-process, so raw bytes cannot identify a target. `target_identity(binary)` sorts
-exactly those map entries by key and hashes the result. Every other field, and
-the order of every non-map field, is kept: device model, architecture, compute
-capability, limits and any other recorded property. Any retained difference
-changes the identity, and the reader refuses. Malformed or foreign topologies
-are refused. `capture()` records both the raw checksum (file integrity) and the
-identity; artifacts and the reader compare identities. The map-field paths
-are specific to the pinned runtime; upgrading the runtime requires
-re-establishing them.
+protocol-buffer maps (the int32-keyed rate tables of the device description) in a
+varying order, even between two calls in one process, so raw bytes cannot identify a
+target. `target_identity(binary)` is a strict validator plus one in-place permutation:
+
+- It accepts only the exact shape the pinned runtime emits. That means minimal
+  64-bit-bounded varints, legal tags, and strictly increasing field numbers in every
+  message on the path to the maps. It also means exactly one type URL and one
+  non-empty value, each map holding only its entries as one contiguous run, and each
+  entry being exactly one minimal non-negative int32 key and one well-framed value.
+  Duplicate keys are refused, and size, field count and entry count are bounded.
+  Anything else raises `OfflineTargetError` with code `target`.
+- It hashes the original bytes with only each map's run of raw entries rearranged
+  into key order. Nothing is re-encoded, so every other byte, including any
+  non-minimal encoding inside fields it does not interpret, is preserved.
+
+Two checks are kept separate:
+
+- **File integrity:** `target.json` records the raw `topology_sha256` of its own
+  `topology.bin`. A file whose bytes differ from its recorded checksum is refused,
+  even if its identity would match.
+- **Cross-capture identity:** two captures of the same target, each consistent with
+  its own checksum, have the same `target_identity_sha256`. Artifacts and the
+  reader's attached-device check compare identities.
+
+The map paths and value shapes are specific to the pinned runtime; upgrading it
+requires re-establishing them.
 
 ## Qualify and consume
 
