@@ -728,10 +728,14 @@ class ControlTest(LegacyBase):
         self.assertLessEqual(got['max_legal_logit_difference'], 1e-4)
 
     def test_served_tolerance_refuses_one_legal_argmax_disagreement(self):
-        r = int(np.argmax(self.true_legal.sum(-1)))
-        legal = np.flatnonzero(self.true_legal[r])
-        top, runner = legal[np.argsort(-self.stored[r, legal])[:2]]
-        def change(x): x[r, top], x[r, runner] = x[r, runner], x[r, top]
+        # The smallest flip: the row whose two most likely legal lanes are closest, moved just past their midpoint.
+        gaps = []
+        for r in np.flatnonzero(self.true_legal.sum(-1) >= 2):
+            legal = np.flatnonzero(self.true_legal[r]); top, runner = legal[np.argsort(-self.stored[r, legal])[:2]]
+            gaps.append((float(self.stored[r, top] - self.stored[r, runner]), int(r), int(top), int(runner)))
+        _, r, top, runner = min(gaps)
+        mid = (float(self.stored[r, top]) + float(self.stored[r, runner])) / 2
+        def change(x): x[r, top], x[r, runner] = np.float32(mid - 1e-6), np.float32(mid + 1e-6)
         got = self.assert_served(change, exceeds='argmax')
         self.assertEqual(got['legal_argmax_disagreements'], 1)
 
@@ -762,6 +766,10 @@ class ControlTest(LegacyBase):
         b = a.copy(); b[0, 0] = .5 + 2e-5
         out = legacy.served_tolerance(a, b, legal)
         self.assertFalse(out['passed']); self.assertAlmostEqual(out['max_legal_probability_difference'], 2e-5)
+        a = np.array([[.5000004, .4999996, 0, 0, 0, 0, 0, 0, 0]]); b = a[:, [1, 0, 2, 3, 4, 5, 6, 7, 8]]
+        out = legacy.served_tolerance(a, b, legal)              # a near-tie: only the argmax bound is exceeded
+        self.assertFalse(out['passed']); self.assertEqual(out['legal_argmax_disagreements'], 1)
+        self.assertLess(out['max_legal_probability_difference'], 1e-5); self.assertLess(out['max_legal_logit_difference'], 1e-4)
         self.assertEqual(out['bounds'], dict(max_legal_logit_difference=1e-4, max_legal_probability_difference=1e-5,
                                              legal_argmax_disagreements=0))
 
