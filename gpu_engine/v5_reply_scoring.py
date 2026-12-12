@@ -759,7 +759,7 @@ def score(session, bounds, *, temperatures=None, calibration_session=None):
         scored = st['primary'][own_rows[st['primary']]]
         models[name] = dict(cells=cells, declared_skips=_skips(part) if part else dict(rows=0, causes={}),
                             secondary=bool(part['secondary']) if part else False,
-                            population=_secondary_population(st, part) if part is not None and part['secondary'] else None,
+                            population=_secondary_population(st, part)[0] if part is not None and part['secondary'] else None,
                             scored_rows_sha256=_sha_arrays(cols['row_id'][scored], p[scored]))
     # Struggle state: own coverage, the shared descriptive line, and the full census
     eligible = st['scope'] & st['full'] & st['union']
@@ -901,7 +901,11 @@ def registered_report(family, tests):
     for test, (session, bounds) in sorted(tests.items()):      # every STOP is checked before any comparison
         st = _check(session)
         if family == 'human' and any(p['name'] == DEPLOYED_INCUMBENT for p in st['participants']):
-            _secondary_population(st, _participant(st, DEPLOYED_INCUMBENT), stop=True)
+            inc = _participant(st, DEPLOYED_INCUMBENT)
+            require(inc['secondary'] or st['purpose'] == 'synthetic',
+                    'a registered deployed incumbent is produced from its own cached inputs')
+            if inc['secondary']:
+                _secondary_population(st, inc, stop=True)
     for test, (session, bounds) in sorted(tests.items()):
         st = _check(session)
         bounds = _bounds(st, session, bounds)
@@ -917,14 +921,16 @@ def registered_report(family, tests):
         if family == 'human' and DEPLOYED_INCUMBENT in names:
             sessions[test]['control_minus_incumbent'] = _paired(
                 st, bounds, reference, DEPLOYED_INCUMBENT, replicates=REGISTERED_REPLICATES, seed=REGISTERED_SEED)
-            sessions[test]['control_minus_incumbent_sensitivity'] = incumbent_sensitivity(session, bounds, reference)
+            sessions[test]['control_minus_incumbent_sensitivity'] = (
+                incumbent_sensitivity(session, bounds, reference) if names[DEPLOYED_INCUMBENT]['secondary'] else None)
         for arm in HUMAN_ARMS:
             result = _paired(st, bounds, arm, reference, replicates=REGISTERED_REPLICATES, seed=REGISTERED_SEED)
             entry = dict(test=test, contrast=f'{arm} - {reference}', **result)
             if family == 'human' and DEPLOYED_INCUMBENT in names:
                 entry['secondary_deployed_incumbent'] = _paired(st, bounds, arm, DEPLOYED_INCUMBENT,
                                                                 replicates=REGISTERED_REPLICATES, seed=REGISTERED_SEED)
-                entry['secondary_deployed_incumbent_sensitivity'] = incumbent_sensitivity(session, bounds, arm)
+                entry['secondary_deployed_incumbent_sensitivity'] = (
+                    incumbent_sensitivity(session, bounds, arm) if names[DEPLOYED_INCUMBENT]['secondary'] else None)
             contrasts.append(entry); pvalues.append(result['primary']['p_improvement'])
     holm = m.holm(pvalues, alpha=HOLM_ALPHA)
     for entry, adjusted, rejected in zip(contrasts, holm['adjusted'], holm['rejected']):
