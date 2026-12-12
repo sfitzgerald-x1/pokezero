@@ -10,7 +10,7 @@ import string
 import unittest
 from pathlib import Path
 
-from pokezero.category_vocab import observation_only
+from pokezero import vocab_extension_inspection
 from _showdown_root import showdown_root
 from test_category_vocab_extension import legacy_row, _normalize
 from test_gen3_universe import EXPECTED_BATTLE_ITEMS
@@ -26,10 +26,17 @@ def _random_strings(n, seed=0):
     return ['x' + ''.join(rng.choice(alphabet) for _ in range(rng.randint(1, 24))) for _ in range(n)]
 
 
-def setUpModule():
-    # These tests read rows of, and encode observations with, the latched vocabularies: observation-only use
-    # (category_vocab.observation_only).
-    unittest.enterModuleContext(observation_only())
+def encode(vocabulary, value):
+    """A latched vocabulary's row for ``value``, through the inspection builder: its own lookups always refuse."""
+    return vocabulary_rows(vocabulary, (value,))[0]
+
+
+def vocabulary_rows(vocabulary, values):
+    return vocab_extension_inspection.rows(vocabulary, values)
+
+
+def enumerated(vocabulary, value):
+    return vocab_extension_inspection.enumerated(vocabulary, (value,))[0]
 
 
 @unittest.skipUnless((ROOT / 'dist' / 'sim' / 'index.js').exists(), f'needs a built Showdown checkout under {ROOT}')
@@ -59,7 +66,7 @@ class Gen3UniverseLatchTests(unittest.TestCase):
             for value in probes:
                 if _normalize(value) in extension:
                     continue
-                self.assertEqual(full.encode(value), legacy_row(base.tokens, aliases, base.oov_buckets, value),
+                self.assertEqual(encode(full, value), legacy_row(base.tokens, aliases, base.oov_buckets, value),
                                  (key, value))
 
     def test_default_is_unchanged(self):
@@ -82,11 +89,11 @@ class Gen3UniverseLatchTests(unittest.TestCase):
             base = copy_category_vocabulary(self.base[key])
             full = copy_category_vocabulary(self.full[key])
             for token in (*base.tokens, *base.aliases):
-                self.assertEqual(full.encode(token), base.encode(token), (key, token))
+                self.assertEqual(encode(full, token), base.encode(token), (key, token))
             extension = set(full.extension)
             for value in _random_strings(3000):
                 if value not in extension:
-                    self.assertEqual(full.encode(value), base.encode(value), (key, value))
+                    self.assertEqual(encode(full, value), base.encode(value), (key, value))
 
     def test_extension_is_sorted_new_and_after_the_spare_block(self):
         for key in LATCHES:
@@ -94,7 +101,7 @@ class Gen3UniverseLatchTests(unittest.TestCase):
             self.assertEqual(list(full.extension), sorted(set(full.extension)))
             for position, token in enumerate(full.extension):
                 self.assertFalse(base.is_enumerated(token), token)
-                self.assertEqual(full.encode(token), base.size + position)
+                self.assertEqual(encode(full, token), base.size + position)
 
     def test_whole_universe_is_enumerated(self):
         from pokezero.gen3_universe import load_gen3_universe
@@ -102,21 +109,21 @@ class Gen3UniverseLatchTests(unittest.TestCase):
         for key in LATCHES:
             v = self.full[key]
             for move in (*u.moves, *u.hidden_power_types):
-                self.assertTrue(v.is_enumerated(f'move:{move}'), move)
-                self.assertTrue(v.is_enumerated(f'move:{u.names[move]}'), move)
-                self.assertTrue(v.is_enumerated(f'belief:possible_move:{move}'), move)
+                self.assertTrue(enumerated(v, f'move:{move}'), move)
+                self.assertTrue(enumerated(v, f'move:{u.names[move]}'), move)
+                self.assertTrue(enumerated(v, f'belief:possible_move:{move}'), move)
                 if key[0]:
-                    self.assertTrue(v.is_enumerated(f'tt2_move:{move}'), move)
+                    self.assertTrue(enumerated(v, f'tt2_move:{move}'), move)
             for ability in u.abilities:
-                self.assertTrue(v.is_enumerated(f'belief:possible_ability:{ability}'), ability)
+                self.assertTrue(enumerated(v, f'belief:possible_ability:{ability}'), ability)
                 if key[1]:
-                    self.assertTrue(v.is_enumerated(f'ability:{ability}'), ability)
+                    self.assertTrue(enumerated(v, f'ability:{ability}'), ability)
             for item in u.battle_items:
-                self.assertTrue(v.is_enumerated(f'belief:possible_item:{item}'), item)
+                self.assertTrue(enumerated(v, f'belief:possible_item:{item}'), item)
             for species in u.species:
-                self.assertTrue(v.is_enumerated(f'species:{u.names[species]}'), species)
+                self.assertTrue(enumerated(v, f'species:{u.names[species]}'), species)
                 if key[0]:
-                    self.assertTrue(v.is_enumerated(f'tt2_species:{u.names[species]}'), (key, species))
+                    self.assertTrue(enumerated(v, f'tt2_species:{u.names[species]}'), (key, species))
             self.assertEqual(v.observed_oov_tokens, frozenset())
 
     def test_new_label_families_are_complete(self):
@@ -133,7 +140,7 @@ class Gen3UniverseLatchTests(unittest.TestCase):
         for key in LATCHES:
             v = self.full[key]
             for priority in priorities:
-                self.assertTrue(v.is_enumerated(f'move_priority:{priority}'), (key, priority))
+                self.assertTrue(enumerated(v, f'move_priority:{priority}'), (key, priority))
             new = [t for t in v.extension if t.startswith('move_effect:')]
             self.assertEqual(len(new), 34, key)
             self.assertEqual(len([t for t in v.extension if t.startswith('move_priority:')]), 3, key)
@@ -158,13 +165,13 @@ class Gen3UniverseLatchTests(unittest.TestCase):
                               f'move_category:{info.gen3_category}', f'move_priority:{info.priority}']
                     if effect:
                         labels.append(f'move_effect:{effect}')
-                    missing |= {(key, label) for label in labels if not v.is_enumerated(label)}
+                    missing |= {(key, label) for label in labels if not enumerated(v, label)}
         self.assertEqual(missing, set())
 
     def test_every_battle_item_has_a_row(self):
         for key in LATCHES:
             for item in EXPECTED_BATTLE_ITEMS:
-                self.assertTrue(self.full[key].is_enumerated(f'belief:possible_item:{item}'), (key, item))
+                self.assertTrue(enumerated(self.full[key], f'belief:possible_item:{item}'), (key, item))
         for item in ('mail', 'quickclaw'):
             self.assertIn(f'belief:possible_item:{item}', self.full[(False, False)].extension)
 
@@ -182,10 +189,12 @@ class Gen3UniverseLatchTests(unittest.TestCase):
             self.assertNotEqual(category_binding(self.full[key]), category_binding(self.base[key]))
 
     def test_april_corpus_encodes_bit_identically(self):
-        """Five recorded April-format games, both seats, every turn boundary, v2, v2.1 and v2.2 schemas: the categorical
-        rows (and every other tensor) with the whole-Gen-3 vocabulary equal those with the default vocabulary."""
-        import numpy as np
+        """Five recorded April-format games, both seats, every turn boundary, v2, v2.1 and v2.2 schemas: 810 observations
+        encoded with the default vocabulary. Every category string those encodings looked up has the same row in the
+        whole-Gen-3 vocabulary (read through the inspection builder), and the whole-Gen-3 vocabulary refuses to encode
+        every one of these states: the latched observation path is closed."""
         from pokezero.belief import PublicBattleBeliefEngine
+        from pokezero.category_vocab import CategoryVocabulary
         from pokezero.dex import load_showdown_dex_cached
         from pokezero.randbat import load_gen3_randbat_source_cached
         from pokezero.showdown import (
@@ -196,14 +205,31 @@ class Gen3UniverseLatchTests(unittest.TestCase):
             normalize_for_player,
             observation_from_player_state,
         )
+
+        class Recording(CategoryVocabulary):
+            """The default vocabulary, unchanged, recording every non-empty string the encoder looks up."""
+            def seen(self):
+                return self.__dict__.setdefault('_seen', set())
+
+            def encode(self, value):
+                if _normalize(value):
+                    self.seen().add(_normalize(value))
+                return super().encode(value)
+
+            def is_enumerated(self, value):
+                if _normalize(value):
+                    self.seen().add(_normalize(value))
+                return super().is_enumerated(value)
+
         dex = load_showdown_dex_cached(ROOT)
         source = load_gen3_randbat_source_cached(ROOT)
         paths = sorted(CAPTURE_ROOT.glob('lines-*.log'))
         self.assertEqual(len(paths), 5)
-        compared = 0
+        compared = refused = 0
         for turn_merged, specs in ((False, (V2_REPLAY_OBSERVATION_SPEC, V2_1_REPLAY_OBSERVATION_SPEC)),
                                    (True, (V2_2_REPLAY_OBSERVATION_SPEC,))):
             base, full = self.base[(turn_merged, False)], self.full[(turn_merged, False)]
+            plain = Recording(tokens=base.tokens, oov_buckets=base.oov_buckets, aliases=dict(base.aliases))
             for path in paths:
                 lines = [line for line in path.read_text(encoding='utf-8').splitlines() if line]
                 engines = {slot: PublicBattleBeliefEngine(format_id='gen3randombattle', set_source=source)
@@ -224,16 +250,19 @@ class Gen3UniverseLatchTests(unittest.TestCase):
                                                      format_id='gen3randombattle', belief_engine=engines[slot],
                                                      include_turn_merged=turn_merged)
                         for spec in specs:
-                            a = observation_from_player_state(state, category_vocab=base, spec=spec, dex=dex)
-                            b = observation_from_player_state(state, category_vocab=full, spec=spec, dex=dex)
-                            for name in ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask',
-                                         'legal_action_mask'):
-                                x, y = np.asarray(getattr(a, name)), np.asarray(getattr(b, name))
-                                self.assertEqual(x.dtype, y.dtype)
-                                self.assertEqual(x.tobytes(), y.tobytes(), (path.name, slot, spec.schema_version, name))
+                            observation = observation_from_player_state(state, category_vocab=plain, spec=spec, dex=dex)
+                            self.assertEqual(len(observation.categorical_ids), spec.token_count)
                             compared += 1
+                            with self.assertRaisesRegex(ValueError, 'extended category vocabulary refused'):
+                                observation_from_player_state(state, category_vocab=full, spec=spec, dex=dex)
+                            refused += 1
+            seen = sorted(plain.seen())
+            self.assertGreater(len(seen), 100, turn_merged)
+            self.assertEqual(list(vocabulary_rows(full, seen)), [base.encode(value) for value in seen], turn_merged)
+            self.assertEqual([value for value in seen if enumerated(full, value) != base.is_enumerated(value)], [])
         self.assertEqual(compared, 810)   # 5 games x every turn boundary x 2 seats x 3 schemas, as recorded
-        print(f'april-corpus parity: {compared} observations bit-identical')
+        self.assertEqual(refused, 810)
+        print(f'april-corpus parity: {compared} plain observations; every looked-up string keeps its row with the latch')
 
 
 if __name__ == '__main__':

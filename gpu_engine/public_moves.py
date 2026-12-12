@@ -256,17 +256,3 @@ def last_move_categories(state: MoveState, tables: MoveTables, arrived_by_baton)
                   tables.last_category[jnp.clip(state.last_id, 0, tables.last_category.shape[0] - 1)], 0))
     bound = jnp.all(state.binding == tables.binding, axis=-1) & jnp.all(valid, axis=-1)
     return jnp.where(bound[:, None], value, 0), bound
-
-
-# Appended at the end of the module so that no existing line moves (traced functions keep their source locations).
-def _enumerated_names(vocabulary, *prefixes):
-    """Ids an EXTENDED vocabulary enumerates under ``prefixes`` (base and extension rows alike).
-
-    A plain vocabulary gives the empty set, so every catalog compiled from it keeps its pre-extension name space and
-    binding: the ability and item catalogs add these names to their name spaces only under the Gen 3 universe latch,
-    where this is every Gen 3 ability (``belief:possible_ability:``) or battle item (``belief:possible_item:``).
-    """
-    if not vocabulary.extension:
-        return frozenset()
-    return frozenset(normalize_id(token[len(prefix):]) for token in (*vocabulary.tokens, *vocabulary.extension)
-                     for prefix in prefixes if token.startswith(prefix)) - {""}

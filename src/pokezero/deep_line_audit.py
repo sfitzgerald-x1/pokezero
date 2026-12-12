@@ -19,10 +19,11 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from math import isfinite
+import operator
 from typing import Any, Mapping, Sequence
 
 from .actions import ACTION_COUNT, MOVE_ACTION_COUNT
-from .category_vocab import CategoryVocabulary, category_token_at
+from .category_vocab import CategoryVocabulary
 from .dex import load_showdown_dex_cached
 from .local_showdown import LocalShowdownEnv, LocalShowdownSnapshot
 from .observation import (
@@ -1937,11 +1938,14 @@ def _active_pokemon_token(observation: PokeZeroObservationV0, offset: int) -> in
 
 
 def _categorical(observation: PokeZeroObservationV0, token: int, slot: int) -> int:
-    return int(observation.categorical_ids[token][slot])
+    # Integer-only read: a fractional category (501.75) raises TypeError instead of truncating onto a valid row.
+    return operator.index(observation.categorical_ids[token][slot])
 
 
 def _reverse_lookup(vocab: CategoryVocabulary, encoded: int) -> str | None:
-    return category_token_at(vocab, encoded)
+    if encoded <= 0 or encoded > len(vocab.tokens):
+        return None
+    return vocab.tokens[encoded - 1]
 
 
 def _compare(

@@ -12,7 +12,6 @@ import json
 import random
 
 from . import v5_contract as c
-from .category_vocab import category_token_at
 from .dex import normalize_id
 from .env import BattleStartOverride
 from .local_showdown import LocalShowdownEnv
@@ -170,8 +169,8 @@ def _physical(old,birth,owner,vocabulary):
         for token in range(offset,offset+6):
             if not old.attention_mask[token]:result.append(-1);continue
             row=old.categorical_ids[token][0]
-            label=category_token_at(vocabulary,row)   # base or extension row; None for padding/spare rows
-            if label is None:raise ValueError('public species category is not enumerated')
+            if not 1<=row<=len(vocabulary.tokens):raise ValueError('public species category is not enumerated')
+            label=vocabulary.tokens[row-1]
             if not label.startswith('species:'):raise ValueError('public Pokemon identity category missing')
             name=canonical_gen3_randbat_species_id(label.split(':',1)[1])
             if name not in by_species:raise ValueError('public species has no unambiguous original physical slot')

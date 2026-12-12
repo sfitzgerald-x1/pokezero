@@ -19,7 +19,7 @@ import numpy as np
 
 from pokezero.dex import normalize_id
 from . import public_mon_state as mon
-from .public_moves import _bool, _enumerated_names, _static_category
+from .public_moves import _bool, _static_category
 
 
 SCHEMA = "pokezero.public_abilities.v1"
@@ -54,7 +54,7 @@ def compile_abilities(source, vocabulary, *, ability_names=()):
     """
     names = ("",) + tuple(sorted(({normalize_id(n) for n in ability_names} |
         {normalize_id(v.ability) for rows in source.variants for v in rows if v.ability} |
-        {"pressure", "trace"} | _enumerated_names(vocabulary, "belief:possible_ability:", "ability:")) - {""}))
+        {"pressure", "trace"}) - {""}))
     ids = {name: i for i, name in enumerate(names) if i}
     predicate = [source.predicate_id("ability", name) if name else 0 for name in names]
     category = [_static_category(vocabulary, f"ability:{name}") if name else 0 for name in names]

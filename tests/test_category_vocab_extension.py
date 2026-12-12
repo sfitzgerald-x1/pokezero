@@ -18,14 +18,17 @@ from pokezero.category_vocab import (
     build_category_vocabulary,
     category_identity_payload,
     copy_category_vocabulary,
-    observation_only,
 )
+from pokezero import vocab_extension_inspection
 from _showdown_root import requires_showdown, showdown_root
 
 
-def setUpModule():
-    # These tests read rows of extended vocabularies, which is observation-only use (category_vocab.observation_only).
-    unittest.enterModuleContext(observation_only())
+def row(vocabulary, value):
+    """The row of ``value``: a plain vocabulary's own lookup; an extended vocabulary's through the inspection builder
+    (its own string-to-row lookups always refuse)."""
+    if vocabulary.extension:
+        return vocab_extension_inspection.rows(vocabulary, (value,))[0]
+    return vocabulary.encode(value)
 
 TOKENS = ('move:psychic', 'move:surf', 'species:mr. mime', 'species:unown', 'status:par', 'type:water')
 ALIASES = {'species:Unown-B': 'species:Unown', 'species:unown-c': 'species:unown-b', 'move:surf': 'move:psybeam',
@@ -120,23 +123,23 @@ class ExtendedVocabularyTests(unittest.TestCase):
         extension = set(EXTENSION) | {'move:psybeam2'}   # strings that, by design, get extension rows
         for value in _probe_strings(TOKENS, ALIASES):
             if _normalize(value) not in extension:
-                self.assertEqual(self.ext.encode(value), legacy_row(TOKENS, ALIASES, 16, value), value)
+                self.assertEqual(row(self.ext, value), legacy_row(TOKENS, ALIASES, 16, value), value)
 
     def test_extension_rows_follow_the_spare_block_in_order(self):
         offset = 1 + len(TOKENS) + 16
         self.assertIs(type(self.ext), ExtendedCategoryVocabulary)
         for position, token in enumerate(EXTENSION):
-            self.assertEqual(self.ext.encode(token), offset + position)
+            self.assertEqual(row(self.ext, token), offset + position)
         self.assertEqual(self.ext.size, offset + len(EXTENSION))
         self.assertEqual(self.ext.base_size, offset)
 
     def test_a_base_token_alias_is_never_redirected_into_the_extension(self):
         # 'move:surf' is a base token with an (unresolved) alias onto an extension token: it must keep row 2.
-        self.assertEqual(self.ext.encode('move:surf'), legacy_row(TOKENS, ALIASES, 16, 'move:surf'))
-        self.assertEqual(self.ext.encode('move:surf'), 2)
+        self.assertEqual(row(self.ext, 'move:surf'), legacy_row(TOKENS, ALIASES, 16, 'move:surf'))
+        self.assertEqual(row(self.ext, 'move:surf'), 2)
 
     def test_an_unresolved_alias_onto_an_extension_token_gets_that_row(self):
-        self.assertEqual(self.ext.encode('move:psybeam2'), self.ext.encode('move:psybeam'))
+        self.assertEqual(row(self.ext, 'move:psybeam2'), row(self.ext, 'move:psybeam'))
         self.assertEqual(self.base.encode('move:psybeam2'), legacy_row(TOKENS, ALIASES, 16, 'move:psybeam2'))
 
     def test_conflicting_extensions_refuse(self):
@@ -167,7 +170,7 @@ class ExtendedVocabularyTests(unittest.TestCase):
             self.assertIs(type(c), type(v))
             self.assertEqual(c, v)
             for value in _probe_strings(TOKENS, ALIASES, EXTENSION)[:200]:
-                self.assertEqual(c.encode(value), v.encode(value))
+                self.assertEqual(row(c, value), row(v, value))
 
 
 class IdentityTests(unittest.TestCase):
@@ -271,7 +274,7 @@ class PinnedVocabularyIdentityTests(unittest.TestCase):
             extended = ExtendedCategoryVocabulary(v.tokens, v.oov_buckets, aliases, extension)
             for value in _probe_strings(v.tokens, aliases)[:len(v.tokens) + len(aliases) * 2 + 500]:
                 if _normalize(value) not in extension:
-                    self.assertEqual(extended.encode(value), legacy_row(v.tokens, aliases, v.oov_buckets, value),
+                    self.assertEqual(row(extended, value), legacy_row(v.tokens, aliases, v.oov_buckets, value),
                                      (key, value))
             self.assertEqual(extended.size, v.size + 3)
 
