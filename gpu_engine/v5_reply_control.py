@@ -461,7 +461,25 @@ def _diagnostic(mode, overrides, device):
 @entrance
 def train_control(*, pins, pins_sha256, store, roster, extractor, base_checkpoint, source_archive, showdown_root, node,
                   sources, mode, out, resume, device, threads, stop_after=None, diagnostic_overrides=None, log=print):
-    """The single entrance to a matched-control fit (module docstring). Every identity comes from the pinned record."""
+    """The single entrance to a matched-control fit (module docstring). Every identity comes from the pinned record.
+
+    The incumbent's exact settings disable the process-global attention fast path for the fit; the entrance
+    restores the caller's setting when it returns or refuses, so the worker's own configuration check (which
+    requires the default fast path) holds for the next fit in the same process.
+    """
+    import torch
+    fastpath = torch.backends.mha.get_fastpath_enabled()
+    try:
+        return _entrance(pins=pins, pins_sha256=pins_sha256, store=store, roster=roster, extractor=extractor,
+                         base_checkpoint=base_checkpoint, source_archive=source_archive, showdown_root=showdown_root, node=node,
+                         sources=sources, mode=mode, out=out, resume=resume, device=device, threads=threads, stop_after=stop_after,
+                         diagnostic_overrides=diagnostic_overrides, log=log)
+    finally:
+        torch.backends.mha.set_fastpath_enabled(fastpath)
+
+
+def _entrance(*, pins, pins_sha256, store, roster, extractor, base_checkpoint, source_archive, showdown_root, node,
+              sources, mode, out, resume, device, threads, stop_after, diagnostic_overrides, log):
     from . import v5_reply_store, v5_reply_train as fit, v5_reply_worker as worker
     import torch
     diagnostic = _diagnostic(mode, diagnostic_overrides, device)
