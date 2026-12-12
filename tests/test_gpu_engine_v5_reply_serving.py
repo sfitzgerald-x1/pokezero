@@ -1,0 +1,181 @@
+"""Atomic export bound to fit identity, and the pinned serving loader's refusals."""
+import copy
+import importlib.util
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+
+
+@unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('jax'), 'Torch and JAX runtimes')
+class ExportServingTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import torch
+        from v5_reply_c_fixtures import build_store, train_kwargs, write_checkpoint
+        from gpu_engine import v5_reply_train as t, v5_reply_serving as s
+        torch.set_num_threads(1)
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.tmp.name)
+        cls.checkpoint, cls.checkpoint_sha256, _, _ = write_checkpoint(cls.root)
+        cls.env = build_store(cls.root/'data', cls.checkpoint_sha256)
+        cls.run = cls.root/'run'
+        cls.result = t.train(**train_kwargs(cls.env, cls.checkpoint, cls.checkpoint_sha256, cls.run,
+                                            diagnostic_overrides=dict(epochs=2, batch_size=4, validate_every=3)))
+        cls.calculator = dict(declaration=None, preparation=None, qualification_sha256=None)
+        cls.serving = s.declaration(precision='float32', calculator_executable_sha256=None)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def export(self, name, **overrides):
+        from gpu_engine import v5_reply_export as e
+        kw = dict(generation_sha256=self.result['generation_sha256'], checkpoint=self.checkpoint,
+                  checkpoint_sha256=self.checkpoint_sha256, dataset_sha256=self.env['dataset_sha256'],
+                  store_sha256=self.env['store_sha256'], manifest_sha256=self.env['manifest_sha256'],
+                  calculator=self.calculator, serving=self.serving, opponent_type='unknown', purpose='diagnostic')
+        kw.update(overrides)
+        return e.export(self.run, self.root/name, **kw)
+
+    def load(self, name, exported, **overrides):
+        from gpu_engine import v5_reply_serving as s
+        kw = dict(export_sha256=exported['export_sha256'], purpose='diagnostic', opponent_type='unknown',
+                  base_checkpoint_sha256=self.checkpoint_sha256, dataset_sha256=self.env['dataset_sha256'],
+                  store_sha256=self.env['store_sha256'], manifest_sha256=self.env['manifest_sha256'],
+                  calculator=self.calculator, serving=self.serving)
+        kw.update(overrides)
+        return s.load_served(self.root/name, **kw)
+
+    def validation_rows(self):
+        from gpu_engine import v5_reply_store as store
+        with store.load_store(self.env['store'], store_sha256=self.env['store_sha256'],
+                dataset_sha256=self.env['dataset_sha256'], expected_binding=self.env['expected_binding'],
+                purpose='fit', expected_target=None, qualification=None) as source:
+            return source.batch('validation', np.arange(source.count('validation')))
+
+    def trainer_logits(self, rows, kind):
+        import torch
+        from gpu_engine import v5_reply_model as m, v5_reply_train as t
+        _, selected, predictions = t.selected_state(self.run, generation_sha256=self.result['generation_sha256'])
+        base, _, _ = m.load_base(self.checkpoint, expected_sha256=self.checkpoint_sha256, arm_name='U-v5',
+                                 calculator=None, mode='diagnostic')
+        model = m.build(base, typed=True); model.load_state_dict(selected['model']); model.eval()
+        with torch.no_grad():
+            logits = model(t.tensor_batch(rows, 'cpu'), torch.full((len(rows['label']),), kind)).numpy()
+            own = model(t.tensor_batch(rows, 'cpu'), torch.as_tensor(rows['opponent_type'])).numpy()
+        return logits, own, predictions
+
+    def test_served_predictions_equal_trainer_predictions(self):
+        rows = self.validation_rows()
+        for name, kind in (('unknown', 0), ('foulplay', 5)):
+            exported = self.export('export-' + name, opponent_type=name)
+            served = self.load('export-' + name, exported, opponent_type=name)
+            actual = served.policy_logits(rows)
+            expected, own, predictions = self.trainer_logits(rows, kind)
+            np.testing.assert_allclose(own, predictions, rtol=0, atol=1e-5)    # stored selection predictions are the trainer's
+            legal = rows['legal_action_mask']
+            np.testing.assert_allclose(actual[legal], expected[legal], rtol=0, atol=1e-4)
+            np.testing.assert_array_equal(np.where(legal, actual, -np.inf).argmax(-1),
+                                          np.where(legal, expected, -np.inf).argmax(-1))
+            self.assertFalse(actual.flags.writeable)
+            receipt = served.receipt; receipt['purpose'] = 'registered'
+            self.assertEqual(served.receipt['purpose'], 'diagnostic')
+            with self.assertRaises(AttributeError):
+                served.anything = 1
+            self.assertEqual(exported['receipt']['fit']['store_sha256'], self.env['store_sha256'])
+            self.assertEqual(exported['receipt']['generation_sha256'], self.result['generation_sha256'])
+            self.assertEqual(exported['receipt']['selected'], self.result['best'])
+
+    def test_loader_refuses_every_mismatch(self):
+        from gpu_engine import v5_reply_serving as s
+        exported = self.export('pinned')
+        other = self.export('other-type', opponent_type='1500_plus')
+        self.load('pinned', exported)
+        changed_calc = dict(self.calculator, declaration={'version': 'other'})
+        changed_serving = dict(self.serving, implementation_sha256='0' * 64)
+        cases = {
+            'store pin': dict(store_sha256='f' * 64),
+            'dataset pin': dict(dataset_sha256='f' * 64),
+            'manifest pin': dict(manifest_sha256='f' * 64),
+            'base pin': dict(base_checkpoint_sha256='f' * 64),
+            'calculator declaration': dict(calculator=changed_calc),
+            'serving implementation': dict(serving=changed_serving),
+            'serving precision': dict(serving=dict(self.serving, precision='bfloat16')),
+            'opponent type': dict(opponent_type='foulplay'),
+            'registered purpose': dict(purpose='registered'),
+            'foreign export pin': dict(export_sha256=other['export_sha256']),
+            'null pin': dict(export_sha256=None),
+        }
+        for name, change in cases.items():
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.load('pinned', exported, **change)
+        with self.assertRaises(ValueError):          # foreign export directory under the first pin
+            self.load('other-type', exported)
+        # A foreign archive placed in the pinned export directory.
+        archive = self.root/'pinned'/'reply.npz'; original = archive.read_bytes()
+        archive.write_bytes((self.root/'other-type'/'reply.npz').read_bytes())
+        with self.assertRaises(ValueError):
+            self.load('pinned', exported)
+        archive.write_bytes(original)
+        # The installed serving implementation differs from the selected one.
+        with patch.object(s, 'implementation_sha256', return_value='1' * 64):
+            with self.assertRaisesRegex(ValueError, 'installed serving'):
+                self.load('pinned', exported)
+        self.load('pinned', exported)
+        with self.assertRaises(TypeError):
+            s.load_served(self.root/'pinned', export_sha256=exported['export_sha256'])
+
+    def test_export_refuses_unbound_or_overclaimed_routes(self):
+        from gpu_engine import v5_reply_serving as s
+        cases = {
+            'registered from diagnostic': dict(purpose='registered'),
+            'generation pin': dict(generation_sha256='f' * 64),
+            'store pin': dict(store_sha256='f' * 64),
+            'calculator': dict(calculator=dict(self.calculator, qualification_sha256='a' * 64)),
+            'serving': dict(serving=dict(self.serving, implementation_sha256='0' * 64)),
+            'calculator executable for calc-off': dict(serving=dict(self.serving, calculator_executable_sha256='a' * 64)),
+            'opponent type': dict(opponent_type='nobody'),
+        }
+        for name, change in cases.items():
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.export('bad-' + name.replace(' ', '-'), **change)
+            self.assertFalse((self.root/('bad-' + name.replace(' ', '-'))).exists())
+        self.export('once')
+        with self.assertRaisesRegex(ValueError, 'already exists'):
+            self.export('once')
+
+    def test_incomplete_or_tampered_fit_cannot_export(self):
+        from v5_reply_c_fixtures import train_kwargs
+        from gpu_engine import v5_reply_train as t
+        partial = t.train(**train_kwargs(self.env, self.checkpoint, self.checkpoint_sha256, self.root/'partial',
+                                         diagnostic_overrides=dict(epochs=2, batch_size=4, validate_every=3),
+                                         stop_after=5))
+        from gpu_engine import v5_reply_export as e
+        with self.assertRaisesRegex(ValueError, 'completed fit'):
+            e.export(self.root/'partial', self.root/'partial-export', generation_sha256=partial['generation_sha256'],
+                     checkpoint=self.checkpoint, checkpoint_sha256=self.checkpoint_sha256,
+                     dataset_sha256=self.env['dataset_sha256'], store_sha256=self.env['store_sha256'],
+                     manifest_sha256=self.env['manifest_sha256'], calculator=self.calculator, serving=self.serving,
+                     opponent_type='unknown', purpose='diagnostic')
+
+    def test_registered_serving_requires_calculator_qualification_and_executable(self):
+        from gpu_engine import v5_reply_serving as s
+        with self.assertRaisesRegex(ValueError, 'calculator-on declaration'):
+            s.check_calculator(self.calculator, self.serving, 'registered')
+        on = dict(declaration={'version': 'x'}, preparation=dict(mode='diagnostic'), qualification_sha256='a' * 64)
+        with self.assertRaisesRegex(ValueError, 'production'):
+            s.check_calculator(on, dict(self.serving, calculator_executable_sha256='b' * 64), 'registered')
+        on['preparation'] = dict(mode='production')
+        with self.assertRaises(ValueError):
+            s.check_calculator(on, self.serving, 'registered')
+        s.check_calculator(on, dict(self.serving, calculator_executable_sha256='b' * 64), 'registered')
+        with self.assertRaisesRegex(ValueError, 'float32'):
+            s.declaration(precision='bfloat16', calculator_executable_sha256='b' * 64)
+
+
+if __name__ == '__main__':
+    unittest.main()
