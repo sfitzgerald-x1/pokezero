@@ -43,9 +43,9 @@ const root = process.argv[1];
 const {Moves} = require(root + '/dist/data/moves.js');
 const {Dex} = require(root + '/dist/sim');
 const gen3 = Dex.forGen(3);
-// Item objects carry every handler key, most of them undefined; count only the defined ones.
-const handlers = obj => Object.keys(obj).filter(k => /^on[A-Z]/.test(k) && !/(Priority|Order|SubOrder)$/.test(k)
-  && obj[k] !== undefined).sort();
+// Item objects carry every handler key, most of them undefined; count only the handler functions (this drops the
+// numeric ...Priority/...Order companions but keeps e.g. Quick Claw's onFractionalPriority).
+const handlers = obj => Object.keys(obj).filter(k => /^on[A-Z]/.test(k) && typeof obj[k] === 'function').sort();
 const out = {moves: [], abilities: [], items: [], species: []};
 // Iterate the base move keys and resolve each through gen3: .all() collapses Hidden Power's typed forms onto one id.
 for (const key of Object.keys(Moves).sort()) {
