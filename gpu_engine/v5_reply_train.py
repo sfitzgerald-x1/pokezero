@@ -1,0 +1,603 @@
+"""Resumable registered reply fitting that reads data only through the verified store.
+
+The single data entrance is ``v5_reply_store.load_store(..., purpose='fit')``:
+every pin is mandatory and validated before any file is opened, and only the
+train and validation roles are ever requested. Training state, the selected
+checkpoint, its validation predictions and the validation history form one
+integrity-bound generation behind an atomically replaced pointer, so a crash at
+any publication step leaves the previous complete generation in force.
+Resumption happens only at a completed optimizer boundary and restores data
+order, RNG, optimizer, schedule and counters exactly.
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import io
+import json
+import math
+import os
+from pathlib import Path
+import platform
+import sys
+import tempfile
+
+import numpy as np
+
+from . import v5_reply_augmentation as augmentation
+from . import v5_reply_contract as c
+from . import v5_reply_metrics as metrics
+from . import v5_reply_model as model_io
+
+GENERATION_SCHEMA = 'pokezero.reply.generation.v1'
+SIGNATURE_SCHEMA = 'pokezero.reply.fit-signature.v1'
+POINTER_SCHEMA = 'pokezero.reply.pointer.v1'
+POINTER = 'CURRENT.json'
+GENERATIONS = 'generations'
+INTERRUPTED_EXIT_CODE = 75
+VALIDATION_CHUNK = 256
+MAX_POINTER = 4096
+MAX_GENERATION_DOCUMENT = 64 * 1024 * 1024
+OVERRIDE_KEYS = frozenset(('epochs', 'batch_size', 'validate_every'))
+STATE_FILES = ('state.pt', 'selected.pt', 'predictions.npy')
+require = model_io.require
+ReplyError = model_io.ReplyError
+
+
+# ---------------------------------------------------------------- recipe helpers
+
+def learning_rate_scale(update, total):
+    """Multiplier for 0-based optimizer update ``update`` of ``total`` updates.
+
+    Warm-up covers the first ceil(5%) updates linearly, ending at 1.0. Cosine
+    decay then runs over the remaining updates so the LAST APPLIED update
+    (index total-1) uses exactly the registered final scale 0.1.
+    """
+    require(type(update) is int and type(total) is int and 0 <= update < total, 'bounded update index required')
+    warm = max(1, math.ceil(model_io.RECIPE['warmup_fraction'] * total))
+    if update < warm:
+        return (update + 1) / warm
+    span = total - 1 - warm
+    progress = 1.0 if span <= 0 else (update - warm) / span
+    final = model_io.RECIPE['final_scale']
+    return final + (1 - final) * (1 + math.cos(math.pi * progress)) / 2
+
+
+def epoch_order(eligible, seed, epoch):
+    """Visit every eligible combined-domain row exactly once in each epoch."""
+    return np.random.default_rng([seed, epoch]).permutation(np.asarray(eligible, dtype=np.int64))
+
+
+def apply_type_dropout(kinds, probability):
+    import torch
+    require(0 <= probability <= 1, 'type dropout must be in [0, 1]')
+    dropped = torch.rand(len(kinds), device=kinds.device) < probability
+    return torch.where(dropped, torch.zeros_like(kinds), kinds), dropped
+
+
+def is_better(score, best):
+    """Strictly lower wins, so a tie keeps the earlier checkpoint; nonfinite refuses."""
+    if not math.isfinite(score):
+        raise FloatingPointError('nonfinite validation score')
+    return score < best
+
+
+def loss(logits, legal, labels, partial):
+    """Full labels: masked NLL. Partial labels: -log P(any legal move lane)."""
+    import torch
+    logp = torch.log_softmax(logits.masked_fill(~legal, -torch.inf), -1)
+    full = -logp.gather(1, labels.clamp(0, 8)[:, None]).squeeze(1)
+    # Do not backpropagate through logsumexp over lanes a full-label row never uses.
+    move = -torch.logsumexp(torch.where(partial[:, None], logp[:, :4], torch.zeros_like(logp[:, :4])), -1)
+    return torch.where(partial, move, full).mean()
+
+
+def domain_mask(opponent_type, domain):
+    foulplay = np.asarray(opponent_type) == model_io.FOULPLAY
+    if domain == 'foulplay':
+        return foulplay
+    if domain == 'human':
+        return ~foulplay
+    require(domain == 'unified', 'unknown reply domain')
+    return np.ones(len(foulplay), bool)
+
+
+def selection_score(by_domain, domain):
+    """Full-label validation NLL; unified is the equal-weight domain mean."""
+    if domain == 'unified':
+        require(set(by_domain) == {'human', 'foulplay'}, 'unified selection requires both validation domains')
+        return float((by_domain['human'] + by_domain['foulplay']) / 2)
+    require(domain in by_domain, 'empty validation domain')
+    return float(by_domain[domain])
+
+
+def partial_mask(censor):
+    return np.isin(np.asarray(censor), [c.CENSORS.index(k) for k in c.PARTIAL_CENSORS])
+
+
+def tensor_batch(arrays, device):
+    import torch
+    result = {}
+    for key in ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask'):
+        dtype = torch.float32 if key == 'numeric_features' else torch.bool if key == 'attention_mask' else torch.long
+        result[key] = torch.as_tensor(np.ascontiguousarray(arrays[key][:, None]), device=device, dtype=dtype)
+    for key, value in arrays.items():
+        if key.startswith('v5_calc.'):
+            dtype = torch.float32 if value.dtype.kind == 'f' else torch.bool if value.dtype.kind == 'b' else torch.long
+            result[key] = torch.as_tensor(np.ascontiguousarray(value), device=device, dtype=dtype)
+    return result
+
+
+def source_identity():
+    from . import v5_reply_data, v5_reply_store, v5_reply_calculator
+    modules = (model_io, augmentation, metrics, c, v5_reply_data, v5_reply_store, v5_reply_calculator)
+    result = {Path(m.__file__).name: model_io.file_sha256(m.__file__) for m in modules}
+    result[Path(__file__).name] = model_io.file_sha256(__file__)
+    return result
+
+
+def runtime_identity(device, threads):
+    import torch
+    name = 'cpu' if device == 'cpu' else torch.cuda.get_device_name(torch.device(device))
+    return dict(python=platform.python_version(), machine=platform.machine(), torch=torch.__version__,
+                numpy=np.__version__, device=device, device_name=name, threads=threads,
+                deterministic=True, tf32=False, matmul_precision='highest')
+
+
+def _configure(device, threads, seed):
+    import torch
+    torch.set_num_threads(threads)
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
+    torch.backends.cudnn.benchmark = False
+    torch.set_float32_matmul_precision('highest')
+    torch.use_deterministic_algorithms(True)
+    if device.startswith('cuda'):
+        os.environ.setdefault('CUBLAS_WORKSPACE_CONFIG', ':4096:8')
+    torch.manual_seed(seed)
+
+
+# ---------------------------------------------------------------- generations
+
+def _fsync_directory(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _publish_hook(stage):
+    """Named publication boundaries; tests inject failures here."""
+
+
+def _write_new(path, raw):
+    with open(path, 'xb') as stream:
+        stream.write(raw); stream.flush(); os.fsync(stream.fileno())
+
+
+def _torch_bytes(value):
+    import torch
+    buffer = io.BytesIO(); torch.save(value, buffer)
+    return buffer.getvalue()
+
+
+def _npy_bytes(array):
+    buffer = io.BytesIO(); np.save(buffer, np.ascontiguousarray(array), allow_pickle=False)
+    return buffer.getvalue()
+
+
+def publish_generation(out, document, files):
+    """Stage a complete generation, rename it, then atomically move the pointer.
+
+    ``files`` maps each name to bytes. The document records every file digest
+    and the previous generation; the pointer names the generation and pins the
+    digest of its document bytes.
+    """
+    out = Path(out); root = out/GENERATIONS; root.mkdir(parents=True, exist_ok=True)
+    document = dict(document, files={name: model_io.sha_bytes(raw) for name, raw in sorted(files.items())})
+    raw = model_io.canonical(document)
+    digest = model_io.sha_bytes(raw)
+    name = f"g{document['step']:010d}-{digest[:16]}-{os.urandom(4).hex()}"
+    staged = Path(tempfile.mkdtemp(prefix='.stage-', dir=root))
+    try:
+        for file_name, content in sorted(files.items()):
+            _write_new(staged/file_name, content)
+            _publish_hook('file:' + file_name)
+        _write_new(staged/'generation.json', raw)
+        _publish_hook('document')
+        _fsync_directory(staged)
+        target = root/name
+        require(not target.exists(), 'generation already published')
+        staged.rename(target); _fsync_directory(root)
+        _publish_hook('renamed')
+        pointer = model_io.canonical(dict(schema=POINTER_SCHEMA, generation=name, sha256=digest))
+        temporary = out/('.' + POINTER + '.partial')
+        temporary.unlink(missing_ok=True)
+        _write_new(temporary, pointer)
+        _publish_hook('pointer-staged')
+        os.replace(temporary, out/POINTER); _fsync_directory(out)
+        _publish_hook('pointer')
+    except BaseException:
+        if staged.exists():
+            for child in staged.iterdir():
+                child.unlink()
+            staged.rmdir()
+        raise
+    for old in sorted(root.glob('g*')):
+        if old.name != name:
+            for child in old.iterdir():
+                child.unlink()
+            old.rmdir()
+    return digest
+
+
+def read_generation(out):
+    """Verified current generation: (document, {file: bytes}, digest). No reopen gap."""
+    out = Path(out)
+    pointer = c.document(c.read_bytes(out/POINTER, limit=MAX_POINTER))
+    c.keys(pointer, ('schema', 'generation', 'sha256'))
+    require(pointer['schema'] == POINTER_SCHEMA and type(pointer['generation']) is str
+            and pointer['generation'].startswith('g') and '/' not in pointer['generation'], 'malformed pointer')
+    directory = out/GENERATIONS/pointer['generation']
+    raw = c.pinned_bytes(directory/'generation.json', limit=MAX_GENERATION_DOCUMENT, expected=pointer['sha256'])
+    document = c.document(raw, max_bytes=MAX_GENERATION_DOCUMENT)
+    require(type(document) is dict and document.get('schema') == GENERATION_SCHEMA, 'generation schema differs')
+    inventory = set(STATE_FILES) if document['best'] is not None else {'state.pt'}
+    require(type(document['files']) is dict and set(document['files']) == inventory, 'generation file inventory differs')
+    files = {}
+    for name, digest in document['files'].items():
+        files[name] = c.pinned_bytes(directory/name, limit=c.MAX_ARRAY_BYTES * 8, expected=digest)
+    return document, files, pointer['sha256']
+
+
+def _load_torch(raw):
+    import torch
+    return torch.load(io.BytesIO(raw), map_location='cpu', weights_only=True)
+
+
+# ---------------------------------------------------------------- store access
+
+class _RoleGuard:
+    """Only train and validation are ever requested; every request is counted."""
+    def __init__(self, source):
+        self._source = source
+        self.reads = {role: 0 for role in c.ROLES}
+
+    def batch(self, role, indices):
+        require(role in ('train', 'validation'), 'trainer requested a non-fitting role')
+        self.reads[role] += 1
+        return self._source.batch(role, indices)
+
+
+def _scalars(guard, role, count, names):
+    """Small per-row columns of one role, read in bounded chunks."""
+    out = {name: [] for name in names}
+    for start in range(0, count, VALIDATION_CHUNK):
+        rows = guard.batch(role, np.arange(start, min(count, start + VALIDATION_CHUNK)))
+        for name in names:
+            out[name].append(rows[name])
+    return {name: np.concatenate(values) if values else np.empty(0) for name, values in out.items()}
+
+
+def evaluate(model, guard, count, *, device, batch_size):
+    """Validation logits in role order, each row under its own opponent type."""
+    import torch
+    model.eval(); logits = []
+    with torch.no_grad():
+        for start in range(0, count, batch_size):
+            rows = guard.batch('validation', np.arange(start, min(count, start + batch_size)))
+            types = torch.as_tensor(rows['opponent_type'], device=device, dtype=torch.long)
+            logits.append(model(tensor_batch(rows, device), types).float().cpu().numpy())
+    return np.concatenate(logits)
+
+
+def validation_nll(logits, scalars):
+    """Full-label NLL by validation domain, over all legal full labels."""
+    take = metrics.decision_mask(scalars)
+    result = {}
+    for name, flag in (('human', False), ('foulplay', True)):
+        rows = take & ((scalars['opponent_type'] == model_io.FOULPLAY) == flag)
+        if rows.any():
+            probs = metrics.probabilities(logits[rows], scalars['legal_action_mask'][rows])
+            result[name] = metrics.metrics(probs, scalars['label'][rows])['nll']
+    return result
+
+
+# ---------------------------------------------------------------- public entrance
+
+def _validate_entrance(**kw):
+    for name in ('store_sha256', 'dataset_sha256', 'manifest_sha256', 'checkpoint_sha256'):
+        c.digest(kw[name])
+    model_io.arm(kw['arm_name'])
+    require(kw['mode'] in model_io.MODES, 'explicit fit mode required')
+    require(type(kw['resume']) is bool, 'explicit resume decision required')
+    require(type(kw['threads']) is int and 1 <= kw['threads'] <= 256, 'explicit bounded thread count required')
+    device = kw['device']
+    require(type(device) is str and (device == 'cpu' or (device.startswith('cuda:') and device[5:].isdigit())),
+            'explicit device required')
+    require(type(kw['checkpoint_every']) is int and kw['checkpoint_every'] > 0, 'explicit checkpoint cadence required')
+    stop = kw['stop_after']
+    require(stop is None or (type(stop) is int and stop > 0), 'stop_after must be None or a positive update count')
+    overrides = kw['diagnostic_overrides']
+    if kw['mode'] == 'registered':
+        require(overrides is None, 'registered fits use the exact arm recipe')
+        require(device.startswith('cuda:'), 'registered fits require an explicit accelerator')
+    else:
+        require(type(overrides) is dict and set(overrides) <= OVERRIDE_KEYS
+                and all(type(v) is int and v > 0 for v in overrides.values()), 'explicit bounded diagnostic overrides required')
+    require(type(kw['expected_binding']) is dict, 'independently selected binding required')
+    calculator_on = kw['expected_binding'].get('calculator') is not None
+    if calculator_on:
+        require(type(kw['qualification']) is bytes and type(kw['expected_target']) is dict,
+                'calculator-on fit requires its pinned target and qualification')
+    else:
+        require(kw['qualification'] is None and kw['expected_target'] is None,
+                'calculator-off fit cannot carry a calculator qualification')
+    if kw['mode'] == 'registered':
+        require(calculator_on, 'registered fits are calculator-on')
+
+
+def train(*, store, store_sha256, dataset_sha256, manifest_sha256, expected_binding, checkpoint,
+          checkpoint_sha256, arm_name, mode, out, resume, expected_target, qualification,
+          diagnostic_overrides, device, threads, checkpoint_every, stop_after):
+    """Fit one arm; returns a detached receipt. Every parameter is required.
+
+    ``stop_after`` (or SIGTERM) ends at a completed optimizer boundary with a
+    published generation and status ``interrupted``. ``resume`` must be stated:
+    True continues the pointed generation, False refuses an existing run.
+    """
+    _validate_entrance(**{k: v for k, v in locals().items()})
+    from . import v5_reply_store
+    out = Path(out)
+    if resume:
+        require((out/POINTER).is_file(), 'explicit resume requires a published generation')
+    else:
+        require(not out.exists() or not any(out.iterdir()), 'existing run output requires explicit resume')
+    recipe = model_io.arm(arm_name)
+    resolved = recipe.document()
+    if diagnostic_overrides:
+        resolved.update(diagnostic_overrides)
+    validate_every = (diagnostic_overrides or {}).get('validate_every', model_io.RECIPE['validate_every'])
+    seed = model_io.RECIPE['seed']
+    _configure(device, threads, seed)
+    with v5_reply_store.load_store(store, store_sha256=store_sha256, dataset_sha256=dataset_sha256,
+            expected_binding=expected_binding, purpose='fit', expected_target=expected_target,
+            qualification=qualification) as source:
+        require(source.purpose == 'fit' and source.allowed_roles == frozenset(('train', 'validation')),
+                'trainer requires a fit-purpose store')
+        receipt = source.fitting_receipt()
+        require(receipt['dataset_sha256'] == dataset_sha256 and receipt['manifest_sha256'] == manifest_sha256,
+                'store manifest differs from its pin')
+        binding = source.dataset.read()['binding']
+        require(binding == expected_binding and binding['checkpoint_sha256'] == checkpoint_sha256,
+                'store binding names a different base checkpoint')
+        guard = _RoleGuard(source)
+        return _fit(guard, source, out=out, resume=resume, receipt=receipt, binding=binding,
+                    checkpoint=checkpoint, checkpoint_sha256=checkpoint_sha256, store_sha256=store_sha256,
+                    recipe=recipe, resolved=resolved, mode=mode, overrides=diagnostic_overrides,
+                    validate_every=validate_every, seed=seed, qualification=qualification, device=device,
+                    threads=threads, checkpoint_every=checkpoint_every, stop_after=stop_after)
+
+
+def _fit(guard, source, *, out, resume, receipt, binding, checkpoint, checkpoint_sha256, store_sha256,
+         recipe, resolved, mode, overrides, validate_every, seed, qualification, device, threads,
+         checkpoint_every, stop_after):
+    import signal
+    import torch
+    base, payload, description = model_io.load_base(checkpoint, expected_sha256=checkpoint_sha256,
+        arm_name=recipe.name, calculator=binding['calculator'], mode=mode)
+    for key in ('category_vocabulary_sha256', 'category_vocab_size', 'label_vocabulary_sha256',
+                'self_moves', 'set_posterior_law'):
+        require(description[key] == binding[key], 'base checkpoint differs from dataset binding: ' + key)
+    require(description['set_posterior_law_sha256'] == binding['law_sha256'], 'posterior law hash differs')
+    typed = recipe.type_lr is not None
+    model = model_io.build(base, typed=typed).to(device)
+    frozen = {name: value.detach().clone() for name, value in model.named_parameters() if not value.requires_grad}
+    groups = [dict(params=[p for p in model.base.parameters() if p.requires_grad], lr=recipe.lr)]
+    if typed:
+        groups.append(dict(params=[model.type_embedding], lr=recipe.type_lr))
+    optimizer = torch.optim.AdamW(groups, betas=model_io.RECIPE['betas'], eps=model_io.RECIPE['eps'],
+                                  weight_decay=resolved['weight_decay'])
+    rates = [recipe.lr] + ([recipe.type_lr] if typed else [])
+
+    counts = {role: source.count(role) for role in ('train', 'validation')}
+    train_scalars = _scalars(guard, 'train', counts['train'], ('opponent_type', 'censor', 'row_id'))
+    val_scalars = _scalars(guard, 'validation', counts['validation'],
+                           ('opponent_type', 'censor', 'label', 'legal_action_mask', 'row_id'))
+    eligible = np.flatnonzero(domain_mask(train_scalars['opponent_type'], recipe.domain))
+    require(len(eligible) > 0, 'empty eligible training domain')
+    if recipe.domain == 'unified':
+        for flag in (False, True):
+            require(((train_scalars['opponent_type'][eligible] == model_io.FOULPLAY) == flag).any(),
+                    'unified training requires both domains')
+    partial = partial_mask(train_scalars['censor'])
+    val_domains = validation_nll(np.zeros((counts['validation'], 9), np.float32), val_scalars)
+    selection_score(val_domains, recipe.domain)    # refuses an empty selection domain before fitting
+    batch_size = resolved['batch_size']; epochs = resolved['epochs']
+    per_epoch = math.ceil(len(eligible) / batch_size); total = per_epoch * epochs
+    calculator = dict(declaration=binding['calculator'], preparation=binding['preparation'],
+                      qualification_sha256=None if qualification is None else model_io.sha_bytes(qualification))
+    signature = dict(schema=SIGNATURE_SCHEMA, mode=mode, arm=resolved, recipe=dict(model_io.RECIPE),
+        overrides=overrides, typed=typed, validate_every=validate_every, total_steps=total, per_epoch=per_epoch,
+        fit=dict(receipt, store_sha256=store_sha256), binding_sha256=c.sha(binding), calculator=calculator,
+        base=description, runtime=runtime_identity(device, threads), sources=source_identity(),
+        bench_augmentation=augmentation.POLICY, censors=list(c.CENSORS), partial_censors=list(c.PARTIAL_CENSORS),
+        row_identity=dict(train=hashlib.sha256(train_scalars['row_id'].tobytes()).hexdigest(),
+                          validation=hashlib.sha256(val_scalars['row_id'].tobytes()).hexdigest()),
+        eligible=dict(rows=int(len(eligible)), partial=int(partial[eligible].sum()),
+            foulplay=int((train_scalars['opponent_type'][eligible] == model_io.FOULPLAY).sum())))
+    signature = c.document(model_io.canonical(signature))
+    signature_sha256 = c.sha(signature)
+
+    step, best, validations, previous = 0, None, [], None
+    visits = [0] * epochs
+    type_counts = np.zeros(13, np.int64)
+    trace = []
+    selected_raw = predictions_raw = None
+    if resume:
+        document, files, previous = read_generation(out)
+        require(document['signature_sha256'] == signature_sha256 and document['signature'] == signature,
+                'resume recipe, data, runtime or source differs')
+        require(not document['complete'], 'completed fit cannot be resumed')
+        state = _load_torch(files['state.pt'])
+        model.load_state_dict(state['model'])
+        optimizer.load_state_dict(state['optimizer'])
+        torch.set_rng_state(state['torch_rng'])
+        if device.startswith('cuda'):
+            torch.cuda.set_rng_state(state['cuda_rng'], torch.device(device))
+        step = document['step']; best = document['best']; validations = document['validations']
+        visits = list(state['visits']); type_counts = np.asarray(state['type_counts'], np.int64)
+        trace = [list(x) for x in state['trace']]
+        require(state['step'] == step and len(trace) == step, 'generation state differs from its document')
+        selected_raw = files.get('selected.pt'); predictions_raw = files.get('predictions.npy')
+        if best is not None:
+            selected = _load_torch(selected_raw)
+            require(selected['step'] == best['step'] and selected['score'] == best['score'],
+                    'selected checkpoint differs from the generation record')
+
+    def publish(complete=False, fitting=None):
+        nonlocal previous
+        state = dict(model=model.state_dict(), optimizer=optimizer.state_dict(), torch_rng=torch.get_rng_state(),
+                     cuda_rng=torch.cuda.get_rng_state(torch.device(device)) if device.startswith('cuda') else torch.zeros(0, dtype=torch.uint8),
+                     step=step, visits=list(visits), type_counts=type_counts.tolist(), trace=trace)
+        files = {'state.pt': _torch_bytes(state)}
+        if best is not None:
+            files.update({'selected.pt': selected_raw, 'predictions.npy': predictions_raw})
+        document = dict(schema=GENERATION_SCHEMA, signature=signature, signature_sha256=signature_sha256,
+                        step=step, complete=complete, best=best, validations=validations,
+                        previous=previous, fitting=fitting)
+        previous = publish_generation(out, document, files)
+        return previous
+
+    stopping = [False]
+    handler = None
+    try:
+        handler = signal.signal(signal.SIGTERM, lambda *_: stopping.__setitem__(0, True))
+    except ValueError:      # not the main thread; stop_after remains available
+        handler = None
+    try:
+        if not resume:
+            publish()
+        orders = {}
+        while step < total:
+            update = step
+            epoch, position = divmod(update, per_epoch)
+            if epoch not in orders:
+                orders = {epoch: epoch_order(eligible, seed, epoch)}
+            selected = orders[epoch][position*batch_size:(position+1)*batch_size]
+            rows = guard.batch('train', selected)
+            model.train()
+            original = torch.as_tensor(rows['opponent_type'], device=device, dtype=torch.long)
+            if typed:
+                kinds, dropped = apply_type_dropout(original, resolved['type_dropout'])
+            else:
+                kinds, dropped = original, torch.zeros(len(original), dtype=torch.bool, device=device)
+            scale = learning_rate_scale(update, total)
+            for group, rate in zip(optimizer.param_groups, rates):
+                group['lr'] = rate * scale
+            inputs, legal, labels = augmentation.shuffle_bench(
+                tensor_batch(rows, device),
+                torch.as_tensor(rows['legal_action_mask'], device=device, dtype=torch.bool),
+                torch.as_tensor(rows['label'], device=device, dtype=torch.long))
+            logits = model(inputs, kinds)
+            objective = loss(logits, legal, labels, torch.as_tensor(partial_mask(rows['censor']), device=device))
+            if not torch.isfinite(objective):
+                raise FloatingPointError('nonfinite reply loss')
+            optimizer.zero_grad(set_to_none=True)
+            objective.backward()
+            norm = torch.nn.utils.clip_grad_norm_(model.parameters(), model_io.RECIPE['clip_grad_norm'],
+                                                  error_if_nonfinite=True)
+            optimizer.step()
+            step = update + 1
+            visits[epoch] += len(selected)
+            type_counts[:6] += np.bincount(original.cpu().numpy(), minlength=6)
+            type_counts[6:12] += np.bincount(kinds.cpu().numpy(), minlength=6)
+            type_counts[12] += int(dropped.sum())
+            trace.append([update, float(objective.detach()), scale, float(norm), optimizer.param_groups[0]['lr']])
+            published = False
+            if step % validate_every == 0 or step == total:
+                logits_val = evaluate(model, guard, counts['validation'], device=device, batch_size=batch_size)
+                by_domain = validation_nll(logits_val, val_scalars)
+                score = selection_score(by_domain, recipe.domain)
+                better = is_better(score, math.inf if best is None else best['score'])
+                validations.append(dict(step=step, score=score, by_domain=by_domain, selected=better))
+                if better:
+                    best = dict(step=step, score=score)
+                    selected_raw = _torch_bytes(dict(model=model.state_dict(), step=step, score=score))
+                    predictions_raw = _npy_bytes(logits_val.astype(np.float32))
+                if step < total:
+                    publish(); published = True
+            elif step % checkpoint_every == 0:
+                publish(); published = True
+            if step < total and (stopping[0] or stop_after == step):
+                if not published:
+                    publish()
+                return _result(out, 'interrupted', guard)
+        require(visits == [len(eligible)] * epochs, 'training did not visit each eligible row once per epoch')
+        for name, value in model.named_parameters():
+            require(name not in frozen or torch.equal(value.detach(), frozen[name]), 'frozen parameter changed: ' + name)
+        fitting = dict(steps=step, bench_shuffle_updates=step, best=best, visits_per_epoch=visits,
+                       original_type_counts=type_counts[:6].tolist(), effective_type_counts=type_counts[6:12].tolist(),
+                       type_dropout_rows=int(type_counts[12]), frozen_parameters_unchanged=sorted(frozen),
+                       final_learning_rate_scale=trace[-1][2] if trace else None)
+        publish(complete=True, fitting=fitting)
+        return _result(out, 'complete', guard)
+    finally:
+        if handler is not None:
+            signal.signal(signal.SIGTERM, handler)
+
+
+def _result(out, status, guard):
+    document, _, digest = read_generation(out)
+    return c.document(model_io.canonical(dict(status=status, generation_sha256=digest, step=document['step'],
+        complete=document['complete'], best=document['best'], validations=document['validations'],
+        roles_read=dict(guard.reads), fitting=document['fitting'])))
+
+
+def selected_state(out, *, generation_sha256):
+    """The completed generation's verified selected checkpoint and predictions."""
+    c.digest(generation_sha256)
+    document, files, digest = read_generation(out)
+    require(digest == generation_sha256, 'current generation differs from its pin')
+    require(document['complete'] is True and document['best'] is not None, 'completed fit with a selection required')
+    selected = _load_torch(files['selected.pt'])
+    require(selected['step'] == document['best']['step'] and selected['score'] == document['best']['score'],
+            'selected checkpoint differs from the generation record')
+    predictions = np.load(io.BytesIO(files['predictions.npy']), allow_pickle=False)
+    predictions.setflags(write=False)
+    return copy.deepcopy(document), selected, predictions
+
+
+def main(argv=None):
+    import argparse
+    p = argparse.ArgumentParser(description=__doc__)
+    for name in ('store', 'store-sha256', 'dataset-sha256', 'manifest-sha256', 'binding', 'binding-sha256',
+                 'checkpoint', 'checkpoint-sha256', 'arm', 'mode', 'out', 'device'):
+        p.add_argument('--' + name, required=True)
+    p.add_argument('--threads', type=int, required=True)
+    p.add_argument('--checkpoint-every', type=int, required=True)
+    p.add_argument('--resume', choices=('yes', 'no'), required=True)
+    p.add_argument('--target', help='independently selected calculator target JSON (calculator-on only)')
+    p.add_argument('--target-sha256')
+    p.add_argument('--qualification', help='pinned calculator qualification (calculator-on only)')
+    p.add_argument('--qualification-sha256')
+    p.add_argument('--overrides', help='diagnostic-only JSON overrides')
+    args = p.parse_args(argv)
+    binding = c.document(c.pinned_bytes(args.binding, limit=c.MAX_DOCUMENT, expected=args.binding_sha256))
+    target = qualification = None
+    if args.target is not None:
+        target = c.document(c.pinned_bytes(args.target, limit=c.MAX_DOCUMENT, expected=args.target_sha256))
+        qualification = c.pinned_bytes(args.qualification, limit=c.MAX_DOCUMENT, expected=args.qualification_sha256)
+    result = train(store=args.store, store_sha256=args.store_sha256, dataset_sha256=args.dataset_sha256,
+        manifest_sha256=args.manifest_sha256, expected_binding=binding, checkpoint=args.checkpoint,
+        checkpoint_sha256=args.checkpoint_sha256, arm_name=args.arm, mode=args.mode, out=args.out,
+        resume=args.resume == 'yes', expected_target=target, qualification=qualification,
+        diagnostic_overrides=None if args.overrides is None else json.loads(args.overrides),
+        device=args.device, threads=args.threads, checkpoint_every=args.checkpoint_every, stop_after=None)
+    print(json.dumps(result, sort_keys=True), flush=True)
+    return INTERRUPTED_EXIT_CODE if result['status'] == 'interrupted' else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
