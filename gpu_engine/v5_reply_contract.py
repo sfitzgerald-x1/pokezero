@@ -210,9 +210,18 @@ def seed(value):
     return tuple(integer(x, high=2**32-1) for x in value)
 
 
+NATIVE_ID = '[A-Za-z0-9][A-Za-z0-9_.:/+-]{0,255}'
+
+
 def game_identity(origin, native_id):
+    """Exactly the characters observed in the frozen native inventories.
+
+    The identity is used only inside canonical JSON (declarations, cluster
+    membership) and SHA-256 row identities, and as an opaque encoder battle id;
+    never as a file name (bundles are keyed by ordinal).
+    """
     require(origin in ('human', 'fp') and type(native_id) is str
-        and re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.:/-]{0,255}', native_id) is not None,
+        and re.fullmatch(NATIVE_ID, native_id) is not None,
         'canonical native game identity required')
     return origin + ':' + native_id
 

@@ -92,6 +92,26 @@ class DeclarationTests(unittest.TestCase):
         for bad in ('', 'bad\nidentity', '../escape', 'native?query'):
             with self.assertRaises(c.DatasetError): c.game_identity('fp', bad)
 
+    def test_widened_native_identity_keeps_every_previously_accepted_identity(self):
+        import random, re
+        old = '[A-Za-z0-9][A-Za-z0-9_.:/-]{0,255}'
+        alphabet = 'Aa0_.:/-+?# \n\\%@'
+        rng = random.Random(0)
+        samples = ['capture/arm:STAGE:0001.a0', 'gen3randombattle-1234567890', 'v2f-5af1dd1c7b:E_D1h:0000.a0',
+                   'archive/v2e-cpu-r2-20261111/screen-r2:x', 'a'*256]
+        samples += [rng.choice('Aa0') + ''.join(rng.choice(alphabet) for _ in range(rng.randrange(0, 12)))
+                    for _ in range(20000)]
+        for native in samples:
+            if re.fullmatch(old, native):  # accepted on 2be24ec0: byte-identical identity now
+                self.assertEqual(c.game_identity('fp', native), 'fp:' + native)
+                self.assertEqual(c.game_identity('human', native), 'human:' + native)
+        plus = 'v2c-14106444bf:S+M+T:0001.a0'
+        self.assertIsNone(re.fullmatch(old, plus))
+        self.assertEqual(c.game_identity('fp', plus), 'fp:' + plus)
+        self.assertNotEqual(c.game_identity('fp', plus), c.game_identity('fp', plus.replace('+', '-')))
+        for bad in ('+leading', 'a'*257, 'with space', 'tab\there', 'q?x', 'h#x', 'back\\slash', 'pct%20', 'at@x', '../escape', ''):
+            with self.subTest(bad=bad), self.assertRaises(c.DatasetError): c.game_identity('fp', bad)
+
     def test_legacy_cache_index_is_not_a_game_identity(self):
         ds = fixture(); doc = ds.read()
         doc['games'][1]['source_index'] = doc['games'][0]['source_index']
