@@ -12,12 +12,21 @@ It takes no arrays. Its identities come from ONE pinned record (``read_pins``; t
 a parameter): the store, dataset, manifest and dataset binding, the validation roster (file and
 membership digests), the incumbent extractor, the base trunk and the source archive. Each is verified
 against bytes. The fit then runs exactly the new model's trainer boundary by calling its code:
-``v5_reply_worker.configure`` (fatal deterministic float32 numerics, clean accelerator entrance),
-``v5_reply_worker.SourceArchive`` and ``v5_reply_train.worker_context`` (a resume under another worker
-context refuses), then the incumbent's own ``human_reply_train.set_exact`` (its run disabled the attention
-fast path, which the worker records enabled at configuration; the effective settings are read back and
-bound separately as ``incumbent_exact``), and ``v5_reply_train.require_fit_roles`` BEFORE ``v5_reply_store.load_store(purpose=
-'fit')`` (a declared hold-out game or a materialized non-fit role refuses before any record is decoded).
+``v5_reply_worker.configure`` (fatal deterministic float32 numerics, clean accelerator entrance; its own entry
+check runs as in the v5 trainer), ``v5_reply_worker.SourceArchive`` and ``v5_reply_train.worker_context`` (a resume
+under another worker context refuses), and ``v5_reply_train.require_fit_roles`` BEFORE ``v5_reply_store.load_store(
+purpose='fit')`` (a declared hold-out game or a materialized non-fit role refuses before any record is decoded).
+The extractor and the base trunk are read once from their pinned bytes and loaded from a private copy.
+
+Numerics. The control mirrors the incumbent's exact-attention setting (``human_reply_train.set_exact``), so the
+attention fast path is OFF; its registered numerics are their own expected set, ``CONTROL_EXPECTED``, which differs
+from the v5 trainer's on that switch. A control fit has exactly ONE numerics record: the effective values read back
+from the process inside the fit (``control_numerics``), required to equal ``CONTROL_EXPECTED`` before the first
+update, re-read and required unchanged at every published generation and before ``control.pt`` is written, and
+compared on resume through the worker context. Track 1's publication-time recheck
+(``worker.effective_numerics`` inside ``v5_reply_train``'s own publish) is not called on this path by design: it
+requires the fast path ON, which the control's registered set forbids; the control's recheck takes its place at
+the same points, together with ``SourceArchive.verify_modules``.
 
 Population. Everything the store does not carry is derived inside the entrance from verified rows,
 streamed one game at a time into preallocated arrays: each human train/validation game's declared source
@@ -27,9 +36,11 @@ every admitted row must be reconstructed, or the fit refuses. Then the incumbent
 own-credit redaction, the seed-0 whole-block bench permutation (train rows, then validation rows, each
 in store order). Validation games must be in the pinned roster and training games outside it.
 ``content_sha256`` binds the finalized population (every fitting input and target with its dtype and
-shape) and its validation subset; both are written to the run before the first update, rechecked against
-the arrays the loop receives, required equal on resume, and carried in ``control.pt`` for the scoring
-producer.
+shape) and its validation subset; both are bound in the first published generation (step 0, before any
+update), rechecked against the arrays the loop receives, required equal on resume, and carried in
+``control.pt`` for the scoring producer. State is published as the v5 trainer's digest-bound generations
+(``v5_reply_train.publish_generation`` / ``read_generation``); ``control.pt`` records the final generation's
+digest and the selected model's validation-prediction digest.
 
 Training. ``RECIPE`` is immutable and checked against an independent reference: seed 0, 8 epochs,
 batch 512, trunk 6e-5, new 3e-4, AdamW weight decay 0.01, gradient clip 1, band dropout 0.15, FIXED
@@ -54,7 +65,7 @@ from . import human_reply_train as hr
 from . import v5_reply_contract as contract
 from . import v5_reply_views as frozen
 
-SCHEMA = 'pokezero.reply.matched-control.v2'
+SCHEMA = 'pokezero.reply.matched-control.v3'
 PINS_SCHEMA = 'pokezero.reply.matched-control.pins.v1'
 CONTENT_SCHEMA = 'pokezero.reply.matched-control.content.v1'
 SIGNATURE_SCHEMA = 'pokezero.reply.matched-control.signature.v1'
@@ -255,23 +266,56 @@ def tables_identity(tables):
                     move_metadata=tables.source.move_metadata, species_metadata=tables.source.species_metadata))))
 
 
+MAX_MODEL_FILE = 2 * 1024 * 1024 * 1024
+
+
+class _PinnedFile:
+    """The pinned bytes of a model file, read once, verified, and exposed only as a private copy of those bytes.
+
+    The loaders take paths; they load the private copy, so the caller's path is never reopened after hashing.
+    """
+    def __init__(self, path, sha256):
+        self.raw = contract.pinned_bytes(path, limit=MAX_MODEL_FILE, expected=sha256)
+
+    def __enter__(self):
+        import tempfile
+        self._directory = tempfile.TemporaryDirectory(prefix='control-pinned-')
+        path = Path(self._directory.name)/'pinned.pt'
+        with open(path, 'xb') as stream:
+            stream.write(self.raw)
+        return path
+
+    def __exit__(self, *_):
+        self._directory.cleanup()
+
+
 @entrance
 def load_encoder(extractor, pins, *, showdown_root, node):
-    """The incumbent extractor (pinned bytes) and the reconstruction tables (equal to the store's declared resources)."""
+    """The incumbent extractor (read once from its pinned bytes) and the reconstruction tables (equal to the store's
+    declared resources)."""
     from . import g3rb_views as old
-    need(_file_sha256(extractor) == pins['extractor_sha256'], 'extractor differs from its pin')
+    try:
+        pinned = _PinnedFile(extractor, pins['extractor_sha256'])
+    except ValueError as error:
+        raise ControlError('extractor differs from its pin') from error
     tables = old.Tables(showdown_root, node)
     declared = pins['store']['binding']['resources']
     identity = tables_identity(tables)
     need(all(identity[k] == declared[k] for k in identity), 'reconstruction tables differ from the store binding')
-    return tables, old.load_model(str(extractor), showdown_root)
+    with pinned as path:
+        return tables, old.load_model(str(path), showdown_root)
 
 
 @entrance
 def load_base(path, pins):
+    """The base trunk, read once from its pinned bytes."""
     from pokezero.neural_policy import load_transformer_checkpoint
-    need(_file_sha256(path) == pins['base_checkpoint_sha256'], 'base trunk differs from its pin')
-    base, _ = load_transformer_checkpoint(path, map_location='cpu')
+    try:
+        pinned = _PinnedFile(path, pins['base_checkpoint_sha256'])
+    except ValueError as error:
+        raise ControlError('base trunk differs from its pin') from error
+    with pinned as copy:
+        base, _ = load_transformer_checkpoint(copy, map_location='cpu')
     return base.eval()
 
 
@@ -462,6 +506,77 @@ def census_of(arrays):
     return out
 
 
+# ---- the control's numerics ----------------------------------------------------------------------------------------------------
+
+# The registered control numerics: the v5 trainer's fp32 deterministic settings (``v5_reply_worker.configure``)
+# with the incumbent's exact-attention setting on top (``human_reply_train.set_exact``), so the attention fast
+# path is OFF. These values must hold during every update; anything else refuses.
+CONTROL_EXPECTED = types.MappingProxyType(dict(
+    default_dtype='torch.float32', deterministic_algorithms=True, deterministic_warn_only=False,
+    float32_matmul_precision='highest', matmul_tf32=False, cudnn_tf32=False, cudnn_benchmark=False,
+    cudnn_deterministic=True, mha_fastpath=False))
+
+
+def control_numerics(device, threads):
+    """The numerics in force, read back from the process (the control fit's one numerics record)."""
+    import platform
+    import torch
+    from . import v5_reply_worker as worker
+    cuda = device.startswith('cuda')
+    precision = {}
+    for scope, owner in (('matmul', torch.backends.cuda.matmul), ('cudnn', torch.backends.cudnn)):
+        try:
+            value = getattr(owner, 'fp32_precision', None)
+        except RuntimeError:
+            value = 'unreadable'
+        precision[scope] = None if value is None else str(value)
+    sdpa = {}
+    for name in ('flash', 'mem_efficient', 'math', 'cudnn'):
+        probe = getattr(torch.backends.cuda, name + '_sdp_enabled', None)
+        sdpa[name] = None if probe is None else bool(probe())
+    record = dict(
+        python=platform.python_version(), machine=platform.machine(), torch=torch.__version__, numpy=np.__version__,
+        cuda_runtime=torch.version.cuda if cuda else None, cudnn=torch.backends.cudnn.version() if cuda else None,
+        device=device, device_name=torch.cuda.get_device_name(torch.device(device)) if cuda else 'cpu',
+        capability=list(torch.cuda.get_device_capability(torch.device(device))) if cuda else None,
+        threads=torch.get_num_threads(), requested_threads=threads, default_dtype=str(torch.get_default_dtype()),
+        deterministic_algorithms=torch.are_deterministic_algorithms_enabled(),
+        deterministic_warn_only=torch.is_deterministic_algorithms_warn_only_enabled(),
+        float32_matmul_precision=torch.get_float32_matmul_precision(),
+        matmul_tf32=bool(torch.backends.cuda.matmul.allow_tf32), cudnn_tf32=bool(torch.backends.cudnn.allow_tf32),
+        fp32_precision=precision,
+        reduced_precision_reduction=dict(fp16=bool(torch.backends.cuda.matmul.allow_fp16_reduced_precision_reduction),
+                                         bf16=bool(torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction)),
+        cudnn_enabled=bool(torch.backends.cudnn.enabled), cudnn_benchmark=bool(torch.backends.cudnn.benchmark),
+        cudnn_deterministic=bool(torch.backends.cudnn.deterministic), sdpa=sdpa, autocast=worker.autocast_state(),
+        mha_fastpath=bool(worker._readback(torch.backends.mha, 'get_fastpath_enabled')),
+        preferred_blas=str(worker._readback(torch.backends.cuda, 'preferred_blas_library')),
+        blas_environment={name: os.environ.get(name) for name in worker.BLAS_ENVIRONMENT},
+        cublas_workspace_config=os.environ.get('CUBLAS_WORKSPACE_CONFIG') if cuda else None,
+        cublas_workspace_bytes=worker._readback(torch.backends.cuda, 'cublas_workspace_size') if cuda else None)
+    return record
+
+
+@entrance
+def require_control_numerics(record, device, threads):
+    """The registered control numerics (``CONTROL_EXPECTED``), with the v5 trainer's other runtime requirements."""
+    import torch
+    from . import v5_reply_worker as worker
+    need(type(record) is dict, 'control numerics record required')
+    differs = sorted(k for k, v in CONTROL_EXPECTED.items() if record.get(k) != v)
+    need(not differs, 'control numerics differ from the registered set: ' + ', '.join(differs))
+    need(record['threads'] == threads == record['requested_threads'], 'effective thread count differs from the request')
+    need(all(v is None or 'tf32' not in v.lower() for v in record['fp32_precision'].values()), 'TF32 must be off')
+    need(not any(record['autocast'].values()), 'an autocast context is refused; the control fits in float32')
+    need(record['preferred_blas'] == str(torch._C._BlasBackend.Cublas), 'the default BLAS library selection (cuBLAS) is required')
+    need(all(v is None for v in record['blas_environment'].values()), 'BLAS environment overrides are refused')
+    if device.startswith('cuda'):
+        setting = record['cublas_workspace_config']
+        need(setting in worker.CUBLAS_DETERMINISTIC and record['cublas_workspace_bytes'] == worker.CUBLAS_DETERMINISTIC[setting],
+             'the effective cuBLAS workspace differs from the deterministic setting')
+    return record
+
+
 # ---- the entrance -------------------------------------------------------------------------------------------------------------------
 
 def _diagnostic(mode, overrides, device):
@@ -481,8 +596,8 @@ def train_control(*, pins, pins_sha256, store, roster, extractor, base_checkpoin
     """The single entrance to a matched-control fit (module docstring). Every identity comes from the pinned record.
 
     The incumbent's exact settings disable the process-global attention fast path for the fit; the entrance
-    restores the caller's setting when it returns or refuses, so the worker's own configuration check (which
-    requires the default fast path) holds for the next fit in the same process.
+    restores the caller's setting when it returns or refuses, so the worker's configuration (which requires
+    the default fast path at entry) holds for the next fit in the same process.
     """
     import torch
     fastpath = torch.backends.mha.get_fastpath_enabled()
@@ -505,7 +620,7 @@ def _entrance(*, pins, pins_sha256, store, roster, extractor, base_checkpoint, s
     need(callable(sources), 'a source reader is required')
     out = Path(out)
     if resume:
-        need((out/'population.json').is_file(), 'explicit resume requires a started control run')
+        need((out/fit.POINTER).is_file(), 'explicit resume requires a published control generation')
     else:
         need(not out.exists() or not any(out.iterdir()), 'existing run output requires explicit resume')
     p = read_pins(pins, pins_sha256)
@@ -513,14 +628,10 @@ def _entrance(*, pins, pins_sha256, store, roster, extractor, base_checkpoint, s
         need(all(p['roster'][k] == v for k, v in REGISTERED_ROSTER.items()),
              'a registered control fit selects on the pinned registered roster (872 human: game ids)')
     recipe = registered_recipe()
-    numerics = worker.configure(device, threads, recipe['seed'])
-    # The incumbent's own exact settings on top (its run disabled the attention fast path); read back and bound.
+    # Track 1's entry configuration and its own check (which requires the default attention fast path), then the
+    # incumbent's exact-attention setting on top. Configure's record is not kept: the fit reads back its own.
+    worker.configure(device, threads, recipe['seed'])
     hr.set_exact(torch)
-    incumbent_exact = dict(mha_fastpath=bool(torch.backends.mha.get_fastpath_enabled()),
-                           matmul_tf32=bool(torch.backends.cuda.matmul.allow_tf32), cudnn_tf32=bool(torch.backends.cudnn.allow_tf32),
-                           float32_matmul_precision=torch.get_float32_matmul_precision())
-    need(incumbent_exact == dict(mha_fastpath=False, matmul_tf32=False, cudnn_tf32=False, float32_matmul_precision='highest'),
-         'the incumbent exact numerics are not in force')
     archive = worker.SourceArchive(source_archive, p['source_archive_sha256'])
     validation_roster = read_roster(roster, p)
     tables, model = load_encoder(extractor, p, showdown_root=showdown_root, node=node)
@@ -537,12 +648,12 @@ def _entrance(*, pins, pins_sha256, store, roster, extractor, base_checkpoint, s
         arrays, census = materialize(snapshot, sources, tables=tables, model=model, roster=validation_roster)
     need(census['roster_sha256'] == p['roster']['membership_sha256'], 'population roster differs from its pin')
     signature = dict(schema=SIGNATURE_SCHEMA, mode=mode, registered=mode == 'registered', pins_sha256=pins_sha256,
-                     recipe=recipe, diagnostic=diagnostic or None, worker=fit.worker_context(archive, numerics),
-                     incumbent_exact=incumbent_exact,
+                     recipe=recipe, diagnostic=diagnostic or None,
                      rows_sha256=census['rows_sha256'], population_sha256=census['population_sha256'],
                      validation_sha256=census['validation_sha256'], roles=census['roles'],
                      archive_rows_not_consumed=census['archive_rows_not_consumed'], fitting_receipt=receipt)
-    return _fit(arrays, base, torch=torch, device=device, out=out, signature=signature, stop_after=stop_after, log=log)
+    return _fit(arrays, base, torch=torch, device=device, threads=threads, out=out, resume=resume, signature=signature,
+                archive=archive, stop_after=stop_after, log=log)
 
 
 # ---- the incumbent's loop (private) ----------------------------------------------------------------------------------------------
@@ -551,9 +662,15 @@ def _write(path, raw):
     tmp = path.with_name(path.name + '.tmp'); tmp.write_bytes(raw); os.replace(tmp, path)
 
 
-def _fit(arrays, base, *, torch, device, out, signature, stop_after, log):
-    """hrs_entry.run_arm at the incumbent's commit, on the bound control population."""
-    from . import v5_reply_worker as worker
+def _fit(arrays, base, *, torch, device, threads, out, resume, signature, archive, stop_after, log):
+    """hrs_entry.run_arm at the incumbent's commit, on the bound control population.
+
+    State is published as the v5 trainer's digest-bound generations (``v5_reply_train.publish_generation`` /
+    ``read_generation``): state.pt (training state), selected.pt (the selected model) and predictions.npy (its
+    validation probabilities), under a document that carries the signature. The first generation (step 0,
+    before any update) binds the population and the numerics record.
+    """
+    from . import v5_reply_train as fit, v5_reply_worker as worker
     recipe = check_recipe(signature['recipe'])
     diagnostic = dict(signature['diagnostic'] or {})
     registered = signature['registered']
@@ -562,16 +679,17 @@ def _fit(arrays, base, *, torch, device, out, signature, stop_after, log):
     need(content_sha256(arrays) == signature['population_sha256'] and validation_sha256(arrays) == signature['validation_sha256'],
          'population differs from its bound content digest')
     need(rows_sha256(arrays['row_id'], arrays['role']) == signature['rows_sha256'], 'population order differs from its binding')
-    out.mkdir(parents=True, exist_ok=True)
-    bound = contract.canonical(signature)
-    if (out/'population.json').exists():
-        recorded = json.loads((out/'population.json').read_bytes())
-        differences = worker.context_differences(recorded.get('worker'), signature['worker'])
-        need(not differences, 'resume under a different worker context: ' + ', '.join(differences))
-        need(recorded == json.loads(bound), 'control signature differs from the started run: refusing to resume')
-    else:
-        _write(out/'population.json', bound)
-    need(not (out/'report.json').exists(), 'control run already complete')
+    # The ONE numerics record: read back here, in the fit, and required to be the registered control set.
+    numerics = require_control_numerics(control_numerics(device, threads), device, threads)
+    signature = contract.document(contract.canonical(dict(signature, worker=fit.worker_context(archive, numerics))))
+    signature_sha256 = contract.sha(signature)
+
+    def recheck():
+        archive.verify_modules()
+        current = control_numerics(device, threads)
+        differs = sorted(k for k in set(current) | set(numerics) if current.get(k) != numerics.get(k))
+        need(not differs, 'effective control numerics changed during the fit: ' + ', '.join(differs))
+
     rows = dict(train=np.flatnonzero(arrays['role'] == 0), val=np.flatnonzero(arrays['role'] == 1))
     need(len(rows['train']) and len(rows['val']) and len(rows['train']) + len(rows['val']) == len(arrays['role']),
          'train and validation roles only')
@@ -596,7 +714,7 @@ def _fit(arrays, base, *, torch, device, out, signature, stop_after, log):
     spe, total, epochs = schedule(int(len(rows['train'])), recipe, diagnostic.get('max_steps'), batch)
     warmup, eval_every, floor = recipe['warmup'], recipe['eval_every'], recipe['final_lr_fraction']
     ckpt_every = diagnostic.get('ckpt_every', recipe['ckpt_every'])
-    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda s: lr_factor(s, warmup, total, floor))
+    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda q: lr_factor(q, warmup, total, floor))
     generator = torch.Generator(device=device); generator.manual_seed(recipe['seed'])
     cuda = str(device).startswith('cuda')
 
@@ -606,40 +724,63 @@ def _fit(arrays, base, *, torch, device, out, signature, stop_after, log):
         result = dict(val_nll=float(nl[~v].mean()), val_partial_nll=float(nl[v].mean()) if v.any() else None)
         need(math.isfinite(result['val_nll']) and (result['val_partial_nll'] is None or math.isfinite(result['val_partial_nll'])),
              'validation NLL is not finite: selection refused')
-        return result
+        return result, prob
+
+    def npy(array):
+        import io
+        buffer = io.BytesIO(); np.save(buffer, np.ascontiguousarray(array, np.float32), allow_pickle=False)
+        return buffer.getvalue()
 
     cpu_state = lambda: {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
-    step = 0; losses = []; epoch0 = 0; lo0 = 0; order = None; resumed_from = None
+    step = 0; losses = []; epoch0 = 0; lo0 = 0; order = None; resumed_from = None; previous = None
     traced = {1, warmup, warmup + 1, eval_every, total}; applied_lr = {}
-    checkpoints = sorted(out.glob('ckpt-*.pt'), key=lambda q: int(q.stem.split('-')[1]), reverse=True)
-    state = torch.load(checkpoints[0], map_location='cpu', weights_only=False) if checkpoints else None
-    if state is not None:
-        need(state['signature'] == signature, 'checkpoint signature differs: refusing to resume')
+    if resume:
+        document, files, previous = fit.read_generation(out)
+        recorded = document['signature'].get('worker') if type(document.get('signature')) is dict else None
+        differs = worker.context_differences(recorded, signature['worker'])
+        need(not differs, 'resume under a different worker context: ' + ', '.join(differs))
+        need(document['signature_sha256'] == signature_sha256 and document['signature'] == signature,
+             'control signature differs from the started run: refusing to resume')
+        need(not document['complete'], 'a completed control fit cannot be resumed')
+        state = fit._load_torch(files['state.pt'])
         model.load_state_dict(state['model']); optimizer.load_state_dict(state['optimizer']); scheduler.load_state_dict(state['scheduler'])
         rng.bit_generator.state = state['numpy_rng']; torch.set_rng_state(state['torch_rng'])
         if cuda:
             torch.cuda.set_rng_state(state['cuda_rng'], device)
         generator.set_state(state['generator'])
-        step, losses, epoch0, lo0, order = state['step'], list(state['losses']), state['epoch'], state['lo'], state['order']
-        best, best_state, history = state['best'], state['best_state'], state['history']; resumed_from = step
-        applied_lr = dict(state['applied_lr'])
+        step, losses, epoch0, lo0 = state['step'], list(state['losses']), state['epoch'], state['lo']
+        order = None if state['order'] is None else state['order'].numpy()
+        need(step == document['step'], 'generation state differs from its document')
+        best, history = document['best'], document['history']; resumed_from = step
+        applied_lr = {int(k): v for k, v in document['applied_lr'].items()}
+        selected = fit._load_torch(files['selected.pt'])
+        need(selected['step'] == best['step'], 'selected model differs from the generation record')
+        best_state = selected['model']; predictions_raw = files['predictions.npy']
         log(dict(event='RESUMED', step=step))
     else:
-        best = dict(step=0, **validate()); best_state = cpu_state()   # step 0 is eligible
-        history = [dict(step=0, epoch=0., **{k: best[k] for k in ('val_nll', 'val_partial_nll')})]
+        v, prob = validate()
+        best = dict(step=0, **v); best_state = cpu_state(); predictions_raw = npy(prob)   # step 0 is eligible
+        history = [dict(step=0, epoch=0., **v)]
         log(dict(event='EVAL', **history[-1]))
 
-    def checkpoint(epoch, lo):
-        path = out/f'ckpt-{step}.pt'; tmp = out/f'ckpt-{step}.pt.tmp'
-        torch.save(dict(signature=signature, model=cpu_state(), optimizer=optimizer.state_dict(), scheduler=scheduler.state_dict(),
-                        numpy_rng=rng.bit_generator.state, torch_rng=torch.get_rng_state(),
-                        cuda_rng=torch.cuda.get_rng_state(device) if cuda else None, generator=generator.get_state(),
-                        step=step, losses=losses, epoch=epoch, lo=lo, order=order, best=best, best_state=best_state,
-                        history=history, applied_lr=applied_lr), tmp)
-        os.replace(tmp, path)
-        for stale in sorted(out.glob('ckpt-*.pt'), key=lambda q: int(q.stem.split('-')[1]), reverse=True)[2:]:
-            stale.unlink()
+    def publish(epoch, lo, complete=False):
+        nonlocal previous
+        recheck()
+        state = dict(model=cpu_state(), optimizer=optimizer.state_dict(), scheduler=scheduler.state_dict(),
+                     numpy_rng=rng.bit_generator.state, torch_rng=torch.get_rng_state(),
+                     cuda_rng=torch.cuda.get_rng_state(device) if cuda else None, generator=generator.get_state(),
+                     step=step, losses=losses, epoch=epoch, lo=lo, order=None if order is None else torch.as_tensor(order))
+        files = {'state.pt': fit._torch_bytes(state), 'selected.pt': fit._torch_bytes(dict(model=best_state, step=best['step'])),
+                 'predictions.npy': predictions_raw}
+        document = dict(schema=fit.GENERATION_SCHEMA, signature=signature, signature_sha256=signature_sha256, step=step,
+                        complete=complete, best=best, history=history, applied_lr={str(k): w for k, w in sorted(applied_lr.items())},
+                        previous=previous)
+        previous = fit.publish_generation(out, document, files)
+        return previous
 
+    if not resume:
+        out.mkdir(parents=True, exist_ok=True)
+        publish(0, 0)          # binds the population and numerics before the first update
     done = step >= total
     for epoch in range(epoch0, epochs):
         if done:
@@ -658,30 +799,34 @@ def _fit(arrays, base, *, torch, device, out, signature, stop_after, log):
             optimizer.step(); scheduler.step()
             losses.append(float(loss.detach())); step += 1
             if step % eval_every == 0 or step == total:
-                v = validate(); history.append(dict(step=step, epoch=round(step / spe, 3), train_loss=float(np.mean(losses)), **v))
+                v, prob = validate()
+                history.append(dict(step=step, epoch=round(step / spe, 3), train_loss=float(np.mean(losses)), **v))
                 losses = []; log(dict(event='EVAL', **history[-1]))
                 if improves(best, v):
-                    best = dict(step=step, **v); best_state = cpu_state()
-            if step % ckpt_every == 0 and step < total:
-                checkpoint(epoch, lo + batch)
+                    best = dict(step=step, **v); best_state = cpu_state(); predictions_raw = npy(prob)
+            if step < total and (step % ckpt_every == 0 or (stop_after is not None and step == stop_after)):
+                publish(epoch, lo + batch)
             if stop_after is not None and step == stop_after and step < total:
-                checkpoint(epoch, lo + batch)
-                return dict(stopped_at=step, registered=registered)
+                return dict(stopped_at=step, registered=registered, generation_sha256=previous)
             if step >= total:
                 done = True; break
         lo0 = 0; order = None if not done else order
     final_sha = hashlib.sha256(b''.join(v.detach().cpu().numpy().tobytes() for v in model.state_dict().values())).hexdigest()
+    generation = publish(epoch, 0, complete=True)
     model.load_state_dict(best_state)
     need(hr.gender_columns_zero(model), 'gender-blind run: the gender projection columns are not zero')
     best_sha = hashlib.sha256(b''.join(v.numpy().tobytes() for v in best_state.values())).hexdigest()
+    recheck()                  # the source modules and numerics, again, before the export is written
     tmp = out/'control.pt.tmp'
     torch.save(dict(schema=SCHEMA, signature=signature, registered=registered, state_dict=best_state,
+                    generation_sha256=generation, predictions_sha256=hashlib.sha256(predictions_raw).hexdigest(),
                     wrapper=dict(bands=recipe['bands'], history=recipe['history'], events=recipe['events'],
                                  ignore_gender=recipe['ignore_gender'])), tmp)
     os.replace(tmp, out/'control.pt')
     report = dict(schema=SCHEMA, registered=registered, signature=signature, identity=identity,
                   gender_blind_change=gender_blind_change, history=history, best=best, steps_per_epoch=spe, total_steps=total,
                   resumed_from_step=resumed_from, final_train_state_sha256=final_sha, best_state_sha256=best_sha,
-                  applied_lr={str(k): v for k, v in sorted(applied_lr.items())})
+                  generation_sha256=generation, predictions_sha256=hashlib.sha256(predictions_raw).hexdigest(),
+                  applied_lr={str(k): w for k, w in sorted(applied_lr.items())})
     _write(out/'report.json', json.dumps(report, sort_keys=True, indent=1).encode())
     return report
