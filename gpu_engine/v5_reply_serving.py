@@ -115,6 +115,12 @@ def load_served(directory, *, export_sha256, purpose, opponent_type, base_checkp
     invocation batch and tail policy, parameter signature, calculator tables
     and the installed loader/dispatch code; load_served recomputes that identity
     from what it actually loads and fails closed on any difference.
+
+    A route qualification of the base schema admits only the calculator
+    qualification's own serving program. An extension route qualification
+    (another architecture's program, for example the capacity arm) admits the
+    program its route names only when it is bound to this calculator
+    qualification and names the qualified serving program it extends.
     """
     from . import champion_evaluator as ev
     for pin in (export_sha256, base_checkpoint_sha256, dataset_sha256, store_sha256, manifest_sha256,
@@ -149,9 +155,10 @@ def load_served(directory, *, export_sha256, purpose, opponent_type, base_checkp
     require(installed == serving, 'installed serving implementation differs from the selected one')
     program = None
     if calculator['declaration'] is not None:
-        document = _route_document(route_qualification, route_qualification_sha256)    # before any program or weights
+        document, allowed = _route_document(route_qualification, route_qualification_sha256, calculator=calculator)
         _preload_route(document['route'], serving_program, calculator=calculator, serving=serving)
-        program = _qualified_program(serving_program, calculator=calculator)
+        program = _qualified_program(serving_program, calculator=calculator,
+                                     allowed_sha256=allowed)    # route document checked before any program or weights
     evaluator = ev.load_v2(directory/'reply.npz', expected_archive_sha256=receipt['archive_sha256'],
         expected_checkpoint_sha256=receipt['checkpoint_sha256'],
         expected_category_vocabulary_sha256=receipt['category_vocabulary_sha256'],
@@ -175,7 +182,7 @@ MAX_EXECUTABLE_BYTES = 1024 * 1024 * 1024
 OBSERVATION_KEYS = ('attention_mask', 'categorical_ids', 'history_mask', 'numeric_features', 'token_type_ids')
 
 
-def _qualified_program(serving_program, *, calculator):
+def _qualified_program(serving_program, *, calculator, allowed_sha256):
     """Read the qualified serving executable once, recompute its digest, load that byte copy."""
     import hashlib
     import tempfile
@@ -194,8 +201,7 @@ def _qualified_program(serving_program, *, calculator):
     manifest_raw = c.read_bytes(artifact/'manifest.json', limit=1024 * 1024)
     executable_raw = c.read_bytes(artifact/'executable.jax', limit=MAX_EXECUTABLE_BYTES)
     recomputed = hashlib.sha256(executable_raw).hexdigest()
-    require(recomputed == calculator['qualified_serving_sha256'],
-            'serving program digest differs from the qualified serving program')
+    require(recomputed == c.digest(allowed_sha256), 'serving program digest differs from the qualified serving program')
     manifest = c.document(manifest_raw)
     require(type(manifest) is dict and manifest.get('key') == key and manifest.get('executable_sha256') == recomputed,
             'serving program manifest differs from its identity or bytes')
@@ -249,6 +255,8 @@ def _bind_program(program, params):
 ROUTE_SCHEMA = 'pokezero.reply.serving-route.v1'
 ROUTE_QUALIFICATION_SCHEMA = 'pokezero.reply.serving-route-qualification.v1'
 ROUTE_QUALIFICATION_KEYS = ('schema', 'route', 'route_sha256', 'scope', 'evidence', 'passed')
+ROUTE_EXTENSION_SCHEMA = 'pokezero.reply.serving-route-qualification.v2'
+ROUTE_EXTENSION_KEYS = ROUTE_QUALIFICATION_KEYS + ('calculator_qualification_sha256', 'extends_serving_sha256', 'reference')
 TAIL_POLICY = 'repeat-first-row'
 
 
@@ -282,22 +290,30 @@ def _preload_route(route, serving_program, *, calculator, serving):
             'pinned serving route names another program, adapter or implementation')
 
 
-def _require_route(route, raw, pin):
-    """An externally pinned, reviewed route qualification must name exactly this route."""
-    document = _route_document(raw, pin)
-    require(document['route'] == route, 'installed serving route differs from its qualification')
-    return document
-
-
-def _route_document(raw, pin):
-    """The externally pinned, reviewed route qualification document."""
+def _route_document(raw, pin, *, calculator):
+    """The externally pinned, reviewed route qualification and the one program digest it admits."""
     c.digest(pin)
     require(type(raw) is bytes and len(raw) <= 1024 * 1024 and model_io.sha_bytes(raw) == pin,
             'pinned serving-route qualification required')
     document = c.document(raw)
-    c.keys(document, ROUTE_QUALIFICATION_KEYS)
-    require(document['schema'] == ROUTE_QUALIFICATION_SCHEMA and document['passed'] is True
+    schema = document.get('schema') if type(document) is dict else None
+    require(schema in (ROUTE_QUALIFICATION_SCHEMA, ROUTE_EXTENSION_SCHEMA), 'serving-route qualification malformed')
+    c.keys(document, ROUTE_QUALIFICATION_KEYS if schema == ROUTE_QUALIFICATION_SCHEMA else ROUTE_EXTENSION_KEYS)
+    require(document['passed'] is True and type(document['route']) is dict
             and document['route_sha256'] == c.sha(document['route']), 'serving-route qualification malformed')
+    if schema == ROUTE_QUALIFICATION_SCHEMA:
+        return document, c.digest(calculator['qualified_serving_sha256'])
+    require(document['calculator_qualification_sha256'] == calculator['qualification_sha256']
+            and document['extends_serving_sha256'] == calculator['qualified_serving_sha256'],
+            'serving-route extension is not bound to this calculator qualification')
+    return document, c.digest(document['route'].get('serving_program_sha256'))
+
+
+def _require_route(route, raw, pin, *, calculator):
+    """An externally pinned, reviewed route qualification must name exactly this route."""
+    document, allowed = _route_document(raw, pin, calculator=calculator)
+    require(route['serving_program_sha256'] == allowed and document['route'] == route,
+            'installed serving route differs from its qualification')
     return document
 
 

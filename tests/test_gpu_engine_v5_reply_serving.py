@@ -204,16 +204,20 @@ class ExportServingTests(unittest.TestCase):
         calculator = dict(preparation=preparation, qualified_serving_sha256=digest)
         program = dict(directory=str(root), identity=identity)
         with self.assertRaisesRegex(ValueError, 'accelerator'):       # right bytes, but no qualified device here
-            s._qualified_program(program, calculator=calculator)
+            s._qualified_program(program, calculator=calculator, allowed_sha256=digest)
         with self.assertRaisesRegex(ValueError, 'digest differs'):
-            s._qualified_program(program, calculator=dict(calculator, qualified_serving_sha256='a' * 64))
+            s._qualified_program(program, calculator=calculator, allowed_sha256='a' * 64)
+        with self.assertRaises(ValueError):
+            s._qualified_program(program, calculator=calculator, allowed_sha256=None)
         with self.assertRaises((ValueError, OSError)):                # identity not the artifact's key
-            s._qualified_program(dict(program, identity=dict(identity, program='other')), calculator=calculator)
+            s._qualified_program(dict(program, identity=dict(identity, program='other')), calculator=calculator,
+                                 allowed_sha256=digest)
         with self.assertRaisesRegex(ValueError, 'runtime'):
-            s._qualified_program(program, calculator=dict(calculator, preparation=dict(preparation, jax='0.0.0')))
+            s._qualified_program(program, calculator=dict(calculator, preparation=dict(preparation, jax='0.0.0')),
+                                 allowed_sha256=digest)
         (root/key/'manifest.json').write_bytes(json.dumps(dict(key=key, executable_sha256='b' * 64)).encode())
         with self.assertRaisesRegex(ValueError, 'manifest'):
-            s._qualified_program(program, calculator=calculator)
+            s._qualified_program(program, calculator=calculator, allowed_sha256=digest)
 
     def test_route_qualification_is_recomputed_and_fails_closed(self):
         import hashlib
@@ -221,27 +225,65 @@ class ExportServingTests(unittest.TestCase):
         from gpu_engine import v5_reply_contract as c, v5_reply_serving as s
         identity = dict(target_sha256='1' * 64, runtime=dict(jax='0.12.0'), signature=[None, []])
         program = dict(identity=identity, digest='2' * 64, device=SimpleNamespace(device_kind='NVIDIA GB300'), batch=64)
-        calculator = dict(declaration=dict(calc=dict(tables_sha256='3' * 64)))
+        calculator = dict(declaration=dict(calc=dict(tables_sha256='3' * 64)), qualification_sha256='7' * 64,
+                          qualified_serving_sha256='2' * 64)
         route = s.route_identity(program, calculator=calculator, serving=self.serving)
         document = dict(schema=s.ROUTE_QUALIFICATION_SCHEMA, route=route, route_sha256=c.sha(route), scope='fixture',
                         evidence=[], passed=True)
         raw = c.canonical(document); pin = hashlib.sha256(raw).hexdigest()
-        self.assertEqual(s._require_route(route, raw, pin)['route'], route)
+        self.assertEqual(s._require_route(route, raw, pin, calculator=calculator)['route'], route)
         changes = dict(device=dict(program, device=SimpleNamespace(device_kind='NVIDIA H100')), batch=dict(program, batch=16),
                        bytes=dict(program, digest='4' * 64), target=dict(program, identity=dict(identity, target_sha256='5' * 64)))
         for name, other in changes.items():
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'differs'):
-                s._require_route(s.route_identity(other, calculator=calculator, serving=self.serving), raw, pin)
+                s._require_route(s.route_identity(other, calculator=calculator, serving=self.serving), raw, pin, calculator=calculator)
         with self.assertRaisesRegex(ValueError, 'differs'):
             s._require_route(s.route_identity(program, calculator=calculator,
-                                              serving=dict(self.serving, implementation_sha256='6' * 64)), raw, pin)
+                                              serving=dict(self.serving, implementation_sha256='6' * 64)), raw, pin,
+                              calculator=calculator)
         for bad_raw, bad_pin in ((raw, 'f' * 64), (None, pin), (raw + b' ', pin)):
             with self.assertRaises(ValueError):
-                s._require_route(route, bad_raw, bad_pin)
+                s._require_route(route, bad_raw, bad_pin, calculator=calculator)
         for field, value in (('passed', False), ('route_sha256', '0' * 64), ('schema', 'other')):
             doc = dict(document, **{field: value}); r = c.canonical(doc)
             with self.subTest(field=field), self.assertRaises(ValueError):
-                s._require_route(route, r, hashlib.sha256(r).hexdigest())
+                s._require_route(route, r, hashlib.sha256(r).hexdigest(), calculator=calculator)
+
+    def test_route_extension_admits_only_its_program_bound_to_this_qualification(self):
+        import hashlib
+        from types import SimpleNamespace
+        from gpu_engine import v5_reply_contract as c, v5_reply_serving as s
+        identity = dict(target_sha256='1' * 64, runtime=dict(jax='0.12.0'), signature=[None, ['capacity-arm']])
+        program = dict(identity=identity, digest='8' * 64, device=SimpleNamespace(device_kind='NVIDIA GB300'), batch=64)
+        calculator = dict(declaration=dict(calc=dict(tables_sha256='3' * 64)), qualification_sha256='7' * 64,
+                          qualified_serving_sha256='2' * 64)
+        route = s.route_identity(program, calculator=calculator, serving=self.serving)
+        def doc(**kw):
+            value = dict(schema=s.ROUTE_EXTENSION_SCHEMA, route=route, route_sha256=c.sha(route), scope='fixture',
+                         evidence=[], passed=True, calculator_qualification_sha256='7' * 64,
+                         extends_serving_sha256='2' * 64, reference='fixture'); value.update(kw)
+            raw = c.canonical(value); return raw, hashlib.sha256(raw).hexdigest()
+        raw, pin = doc()
+        document, allowed = s._route_document(raw, pin, calculator=calculator)
+        self.assertEqual(allowed, '8' * 64)
+        self.assertEqual(s._require_route(route, raw, pin, calculator=calculator)['route'], route)
+        # The base schema never admits another program, even with the same route.
+        base = dict(schema=s.ROUTE_QUALIFICATION_SCHEMA, route=route, route_sha256=c.sha(route), scope='fixture',
+                    evidence=[], passed=True)
+        base_raw = c.canonical(base)
+        self.assertEqual(s._route_document(base_raw, hashlib.sha256(base_raw).hexdigest(), calculator=calculator)[1], '2' * 64)
+        with self.assertRaisesRegex(ValueError, 'differs'):
+            s._require_route(route, base_raw, hashlib.sha256(base_raw).hexdigest(), calculator=calculator)
+        for field, value in (('calculator_qualification_sha256', '9' * 64), ('extends_serving_sha256', '9' * 64)):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'not bound'):
+                s._route_document(*doc(**{field: value}), calculator=calculator)
+        with self.assertRaises(ValueError):                           # extension keys are mandatory
+            value = dict(schema=s.ROUTE_EXTENSION_SCHEMA, route=route, route_sha256=c.sha(route), scope='fixture',
+                         evidence=[], passed=True); r = c.canonical(value)
+            s._route_document(r, hashlib.sha256(r).hexdigest(), calculator=calculator)
+        other = s.route_identity(dict(program, digest='9' * 64), calculator=calculator, serving=self.serving)
+        with self.assertRaisesRegex(ValueError, 'differs'):
+            s._require_route(other, raw, pin, calculator=calculator)
 
     def test_program_signature_must_equal_export_weights_and_observation_layout(self):
         from gpu_engine import v5_reply_serving as s
