@@ -361,7 +361,7 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
     # B2 admission is against the encoder's own source. A world source of another search-table pin (a verified bound source,
     # search_world_source.bind) only binds the detached root; its world eligibility is rebuilt at materialization, never read
     # from B2 masks. A pinned world source needs the separate default encoder source; a default world source needs none.
-    from .search_world_source import pin_of, PinRefusal
+    from .search_world_source import pin_of, PinRefusal, admit_encoder
     admitted = source if encoder_source is None else encoder_source
     if type(admitted) is not original.Source or catalog.source.source_hash != admitted.source_hash:
         raise Refusal('PUBLIC_SOURCE_BINDING_DIFFERS')
@@ -371,6 +371,9 @@ def from_b2(adapter, request, source, metadata, *, address, defer_sleep=False, p
         raise Refusal('PUBLIC_SOURCE_BINDING_DIFFERS') from None
     if encoder_pin is not None or (admitted is source) != (world_pin is None) or (world_pin is not None and bind_joint_root):
         raise Refusal('PUBLIC_SOURCE_BINDING_DIFFERS')
+    if world_pin is not None:   # the encoder axis: the genuine default encoder source, its own compiled catalog, law 3
+        problems = admit_encoder(catalog, admitted)
+        if problems:raise Refusal('PUBLIC_SOURCE_BINDING_DIFFERS', '; '.join(problems))
     owning_wire = None
     if bind_joint_root:
         if not lines or tuple(lines) != adapter.own_lines or adapter.stream_ids.tolist() != [address.stream]:

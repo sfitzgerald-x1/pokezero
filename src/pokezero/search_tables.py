@@ -2,13 +2,13 @@
 
 A search-table pin names one Showdown commit whose Gen 3 random-battle tables (``sets.json``) and
 generator (``teams.ts`` and its built ``teams.js``) move together, plus the version of this
-repository's port of that generator's rules (``randbat.GEN3_RULES``). ``pinned`` is the commit every
-model input, training run and evaluation is built on; it stays the default everywhere. Another pin
-is selected only explicitly, and only for search-side consumers (world construction and the
-evidence that weights it); nothing here changes any model input.
+repository's port of that generator's rules (``randbat.GEN3_RULES``). ``pinned`` is the commit the model's
+encoder, training runs and evaluations are built on; it stays the default everywhere. Another pin
+is selected only explicitly, and only for search-side world construction.
 
-The search server can draw its hidden worlds from another pin under law 3 only, with every model input on the default
-(docs/search_tables.md); world_tables loads and verifies a pin's world tables. ``load_source`` binds a checkout to a pin in four ways and
+The search server can draw its hidden worlds from another pin under law 3 only, with the root encoder on the default tables
+(docs/search_tables.md: what stays invariant and what is world-dependent); world_tables loads and verifies a pin's world
+tables. ``load_source`` binds a checkout to a pin in four ways and
 refuses otherwise: the table and generator files byte for byte; the checkout's git commit when it is
 a git checkout; the executed generator build, which is every JS/JSON file the Gen 3 generator actually
 loads, including inherited generators and dependencies (``EXECUTED_DIGEST_SCRIPT``, the same definition as

@@ -454,7 +454,7 @@ def parser():
         'same fold and beliefs, without the 1-2 s first-reveal spike; the header records eager_peer_fold')
     p.add_argument('--search-tables',default='pinned',help='search-side set-table pin (pokezero.search_tables): the tables and '
         'generator the hidden worlds are drawn from. pinned (default) is the model\'s own; another pin needs --search-tables-root and '
-        'changes the worlds only, never a model input, and serves law 3 only (see check_search_tables_arguments)')
+        'changes the hidden worlds only (the root encoder stays on pinned), and serves law 3 only (see check_search_tables_arguments)')
     p.add_argument('--search-tables-root',default=None,help='the verified built Showdown checkout of a non-default --search-tables pin')
     from gpu_engine.public_opponent_levels import WARNING as public_level_warning
     p.add_argument('--experimental-public-level-worlds',action='store_true',help='Off by default. '+public_level_warning)
@@ -654,6 +654,19 @@ def check_search_tables_arguments(p,args):
             or getattr(args,'allow_oracle',False) or getattr(args,'experimental_public_level_worlds',False)):
         p.error(f'--search-tables {name} serves law 3 only: --set-posterior-law 3 and the model, law3 or law3-uncapped world prior, '
                 'without --allow-oracle or --experimental-public-level-worlds')
+    if inherited_compilation_cache(args):
+        p.error(f'--search-tables {name}: a persistent compilation cache configured only through the environment would be shared '
+                'with the default pin; pass --compilation-cache (a pin-specific subdirectory is used) or unset it')
+
+
+def inherited_compilation_cache(args,config=None):
+    """A persistent JAX compilation directory the process would inherit without --compilation-cache (the environment, or an
+    already configured JAX), else None."""
+    if getattr(args,'compilation_cache',None):return None
+    import os
+    inherited=os.environ.get('JAX_COMPILATION_CACHE_DIR')
+    if config is not None:inherited=inherited or getattr(config,'jax_compilation_cache_dir',None)
+    return inherited or None
 
 
 def options(argv=None):
@@ -757,6 +770,8 @@ def build(args):
         raise ValueError(f'JAX default matmul precision {matmul_precision()!r} differs from the pinned {args.matmul_precision!r}')
     if not atomic_compilation_cache.install()and args.compilation_cache:   # whole entries only, for every process sharing the cache
         raise ValueError(f'--compilation-cache needs whole-entry cache writes: {atomic_compilation_cache.STATUS["reason"]}')
+    if getattr(args,'search_tables','pinned')!='pinned' and inherited_compilation_cache(args,jax.config):
+        raise ValueError('a non-default --search-tables pin refuses an inherited persistent compilation cache; pass --compilation-cache')
     if args.compilation_cache:
         from pokezero.owning_worker_runtime import configure_compilation_cache
         configure_compilation_cache(compilation_cache_dir(args))
@@ -898,9 +913,8 @@ def search_tables_pin_field(args):
     """The request field naming a non-default --search-tables pin, {} for the default."""
     name=getattr(args,'search_tables','pinned')
     if name=='pinned':return {}
-    from pokezero import search_tables
-    pin=search_tables.search_table_pin(name)
-    return {'search_tables':dict(name=pin.name,sha256=pin.sha256)}
+    from gpu_engine.search_world_source import compact_identity
+    return {'search_tables':compact_identity(name)}
 
 
 def compilation_cache_dir(args):
@@ -937,13 +951,12 @@ def world_prior_record(args,search):
 
 
 def search_tables_record(args):
-    """The header's search_tables: the full identity of a non-default pin (pokezero.search_tables), absent for the default so
-    a default run keeps its header byte for byte."""
+    """The header's search_tables: the compact {name, sha256} identity of a non-default pin, the same object requests and
+    responses carry; absent for the default so a default run keeps its header byte for byte."""
     name=getattr(args,'search_tables','pinned')
     if name in (None,'pinned'):return {}
-    from pokezero import search_tables
-    pin=search_tables.search_table_pin(name)
-    return dict(search_tables=dict(pin.identity(),sha256=pin.sha256))
+    from gpu_engine.search_world_source import compact_identity
+    return dict(search_tables=compact_identity(name))
 
 
 def header(args,search):

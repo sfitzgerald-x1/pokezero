@@ -126,7 +126,9 @@ class ProtocolInputs:
 def _memo_scope(inputs):
     """What a memoised root fact also depends on beyond the root: the world source's binding, the world prior, the catalog
     and the supplied law snapshot (by identity), so a memo shared across inputs never returns another source's or prior's fact."""
-    return (getattr(inputs.source,'binding_sha256',None),inputs.world_prior,id(inputs.catalog),id(inputs.law_state))
+    pin=getattr(inputs.source,'pin',None)
+    return (getattr(inputs.source,'binding_sha256',None),getattr(pin,'sha256',None),inputs.world_prior,id(inputs.catalog),
+            id(inputs.law_state))
 
 
 def _once(inputs,root,name,compute,*,shared=False):

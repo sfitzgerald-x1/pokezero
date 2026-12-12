@@ -3,6 +3,7 @@ literal production golden), the server's argument rules, the prepare-worker payl
 and the separation of the encoder-bound source from another pin's world source (law 3 only; every other mode refused)."""
 import dataclasses
 import json
+from types import MappingProxyType
 import os
 import subprocess
 import unittest
@@ -115,10 +116,28 @@ class ServerPinTests(unittest.TestCase):
             with self.subTest(args=vars(args)), self.assertRaises(ValueError):
                 load_inputs(args)
 
-    def test_a_world_pin_cannot_be_made_by_hand(self):
-        from gpu_engine.search_world_source import WorldPin, PinRefusal
-        with self.assertRaises(PinRefusal):
-            WorldPin(NEW, PIN.sha256, PIN.source_hash, 'r', {}, PIN.k1_prior_sha256, 'p', 't')
+    def test_a_hand_made_world_pin_is_never_verified(self):
+        from gpu_engine import search_world_source as W
+        pin = W.WorldPin(NEW, PIN.sha256, PIN.source_hash, 'r', {}, PIN.k1_prior_sha256, 'p', 't')
+        self.assertIsNone(pin.verified)
+        source = NS(pin=pin, source_hash=PIN.source_hash, source_rows_sha256='r', binding_sha256=None, original=None)
+        with self.assertRaises(W.PinRefusal):W.pin_of(source)
+
+    def test_inherited_compilation_cache_refuses_a_non_default_start(self):
+        parser = S.parser()
+        args = dict(search_tables=NEW, search_tables_root='/c', set_posterior_law=3, world_prior='model')
+        with mock.patch.dict(os.environ, {'JAX_COMPILATION_CACHE_DIR': '/inherited'}):
+            with mock.patch('sys.stderr'), self.assertRaises(SystemExit):
+                S.check_search_tables_arguments(parser, NS(**args, compilation_cache=None))
+            S.check_search_tables_arguments(parser, NS(**args, compilation_cache='/explicit'))
+            S.check_search_tables_arguments(parser, NS(search_tables='pinned', search_tables_root=None, compilation_cache=None))
+        self.assertIsNone(S.inherited_compilation_cache(NS(compilation_cache='/explicit')))
+
+    def test_ready_requests_and_responses_share_one_compact_identity(self):
+        from gpu_engine.search_world_source import compact_identity
+        self.assertEqual(S.search_tables_record(NS(search_tables=NEW)), {'search_tables': dict(name=NEW, sha256=PIN.sha256)})
+        self.assertEqual(S.search_tables_record(NS(search_tables='pinned')), {})
+        self.assertEqual(compact_identity(NEW), dict(name=NEW, sha256=PIN.sha256))
 
     def test_known_non_default_hashes_refuse_without_a_verified_pin(self):
         from gpu_engine import search_world_source as W
@@ -193,7 +212,11 @@ class RealBoundSourceTests(unittest.TestCase):
                                            expected_source_rows_sha256=DEFAULT_ROWS_SHA256)
         cls.new = W.bind(NEW, NEW_ROOT, cls.metadata)
         cls.W = W
-        cls.law3 = NS(source=cls.default.original, masks=NS(set_posterior_law=3))
+        from gpu_engine import public_belief
+        cls.law3 = NS(source=public_belief.compile_source(cls.default.original), masks=NS(set_posterior_law=3))
+        # A catalog source compiled from the refreshed rows but relabelled with the default hash before compilation.
+        cls.relabelled = NS(source=dataclasses.replace(public_belief.compile_source(ST.load_source(NEW, NEW_ROOT)),
+                                                       source_hash=DEFAULT.source_hash), masks=NS(set_posterior_law=3))
 
     def test_bind_carries_the_verified_pin_into_the_source_and_its_binding(self):
         W = self.W
@@ -208,11 +231,21 @@ class RealBoundSourceTests(unittest.TestCase):
         self.assertIs(protocol._k1_prior(self.new), pin.k1_prior)
 
     def test_a_pin_never_moves_to_another_source_or_off_its_own(self):
-        W = self.W
-        for source in (dataclasses.replace(self.default, pin=self.new.pin), dataclasses.replace(self.new, pin=None),
-                       dataclasses.replace(self.new, source_rows_sha256='0' * 64)):
-            with self.subTest(source=source.binding_sha256), self.assertRaises(W.PinRefusal):
+        W, pin = self.W, self.new.pin
+        altered = [dataclasses.replace(pin), dataclasses.replace(pin, team_model_path=None),
+                   dataclasses.replace(pin, k1_prior=dict(pin.k1_prior)), dataclasses.replace(pin, k1_prior_sha256='0' * 64),
+                   dataclasses.replace(pin, team_model_sha256='0' * 64), dataclasses.replace(pin, name='pinned'),
+                   dataclasses.replace(pin, sha256=DEFAULT.sha256), dataclasses.replace(pin, binding_sha256=self.default.binding_sha256),
+                   dataclasses.replace(pin, original=self.default.original)]
+        sources = [dataclasses.replace(self.new, pin=p) for p in altered] + [
+            dataclasses.replace(self.default, pin=pin), dataclasses.replace(self.new, pin=None),
+            dataclasses.replace(self.new, source_rows_sha256='0' * 64),
+            dataclasses.replace(self.new, binding_sha256=self.default.binding_sha256),
+            dataclasses.replace(self.new, original=ST.load_source(NEW, NEW_ROOT))]
+        for i, source in enumerate(sources):
+            with self.subTest(case=i), self.assertRaises(W.PinRefusal):
                 W.pin_of(source)
+        self.assertIs(W.pin_of(dataclasses.replace(self.new)), pin)   # an unchanged copy of the source keeps its own pin
 
     def test_substituted_source_rows_never_bind_under_the_pin(self):
         src = ST.load_source(NEW, NEW_ROOT)   # the loader's own (unfrozen) source, as bind receives it
@@ -222,10 +255,15 @@ class RealBoundSourceTests(unittest.TestCase):
         mutated = dataclasses.replace(src, universes=universes)
         rows = source_variant_census(mutated)['source_rows_sha256']
         self.assertNotEqual(rows, self.new.source_rows_sha256)
-        for pin in (self.new.pin, None):
-            with self.subTest(pin=pin), self.assertRaises(ValueError):
+        claim = dataclasses.replace(self.new.pin, source_rows_sha256=rows)   # a claim matching the mutated rows' census
+        for pin in (self.new.pin, claim, None):
+            with self.subTest(pin=pin is None), self.assertRaises(ValueError):
                 plans.compile_source(mutated, self.metadata, expected_source_hash=PIN.source_hash,
                                      expected_source_rows_sha256=rows, world_pin=pin)
+        bad_prior = dataclasses.replace(self.new.pin, k1_prior=MappingProxyType({k: tuple(reversed(v)) for k, v in self.new.pin.k1_prior.items()}))
+        with self.assertRaises(ValueError):
+            plans.compile_source(src, self.metadata, expected_source_hash=PIN.source_hash,
+                                 expected_source_rows_sha256=self.new.source_rows_sha256, world_pin=bad_prior)
         with self.assertRaises(ValueError):   # a pin only onto its own source hash
             plans.compile_source(self.default.original, self.metadata, expected_source_hash=DEFAULT.source_hash,
                                  expected_source_rows_sha256=DEFAULT_ROWS_SHA256, world_pin=self.new.pin)
@@ -243,7 +281,10 @@ class RealBoundSourceTests(unittest.TestCase):
         for prior in W.SUPPORTED_PRIORS:
             self.assertIs(W.admit(new, catalog=law3, world_prior=prior, encoder_source=default), new.pin)
             self.assertIs(W.admit(new, catalog=law3, world_prior=prior), new.pin)
-        bad = [dict(encoder_source=new), dict(encoder_source=object()),
+        self.assertEqual(W.admit_encoder(law3, default), [])
+        self.assertTrue(W.admit_encoder(self.relabelled, default))
+        bad = [dict(encoder_source=new), dict(encoder_source=object()), dict(catalog=self.relabelled, encoder_source=default),
+               dict(encoder_source=dataclasses.replace(default, source_rows_sha256='0' * 64)),
                dict(catalog=NS(source=default.original, masks=NS(set_posterior_law=2))),
                dict(catalog=NS(source=new.original, masks=NS(set_posterior_law=3))),
                dict(world_prior='archived'), dict(world_prior='joint'), dict(world_prior='legacy'), dict(world_prior=None),

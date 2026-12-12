@@ -281,8 +281,10 @@ class ProtocolConstructor:
         for address in[a for a in self.roots if battles is None or a[0][1]in battles]:del self.roots[address]
 
     def construct(self,request,index=0):
-        """Same full-world test as Search's constructor-only path; no evaluator."""
+        """Same full-world test as Search's constructor-only path; no evaluator. Its receipts are OFFLINE constructor
+        diagnostics, never server responses; a non-default search-table pin's receipts name it (search_tables)."""
         started=time.monotonic();made=None
+        pin={}if getattr(self,'search_pin',None)is None else{search_world_source.REQUEST_KEY:self.search_pin.identity()}
         try:
             detached,made,legal=self.prepare(request,index)
             if not made.fully_constructed:
@@ -291,14 +293,14 @@ class ProtocolConstructor:
                 action_index=None,q_values=None,refusal=None,requested_worlds=self.count,
                 constructed_worlds=self.count,decision_seconds=None,constructor_seconds=time.monotonic()-started,
                 mapper_diagnostics=list(getattr(made,'mapper_diagnostics',())),
-                scope='HOST_CONSTRUCTOR_ONLY_NO_MODEL_FORWARD_SEARCH_TIME_OR_GPU_CLAIM')
+                scope='HOST_CONSTRUCTOR_ONLY_NO_MODEL_FORWARD_SEARCH_TIME_OR_GPU_CLAIM',**pin)
         except (ValueError,KeyError,TypeError,IndexError,AttributeError)as error:
             return dict(schema=SCHEMA,request_id=request.get('request_id'),status='REFUSED',
                 action_index=None,q_values=None,refusal=str(error),requested_worlds=self.count,
                 constructed_worlds=0 if made is None else sum(w.state is not None for w in made.worlds),decision_seconds=None,
                 mapper_diagnostics=[] if made is None else list(getattr(made,'mapper_diagnostics',())),
                 world_refusals=[]if made is None else[dict(world=w.index,kinds=list(w.refusals))for w in made.worlds if w.refusals],
-                scope='HOST_CONSTRUCTOR_ONLY_NO_MODEL_FORWARD_SEARCH_TIME_OR_GPU_CLAIM')
+                scope='HOST_CONSTRUCTOR_ONLY_NO_MODEL_FORWARD_SEARCH_TIME_OR_GPU_CLAIM',**pin)
 
 
 def read_bound(path,digest):

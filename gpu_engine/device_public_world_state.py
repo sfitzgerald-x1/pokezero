@@ -31,7 +31,9 @@ class Tables:
 
 
 def compile_tables(source, metadata):
-    """Startup-only names/PP from the same real engine metadata as the source."""
+    """Startup-only names/PP from the same real engine metadata as the source. The default search tables only."""
+    from .search_world_source import refuse_device
+    refuse_device(source)
     if type(source) is not plans.Source:
         raise ValueError('original bound device public source required')
     vocabulary = metadata['vocabulary']
@@ -278,6 +280,8 @@ def _materialize(root, start, tables, recipe, host_keys=None, transform_mapper=N
     induced-sleep/temporary volatile durations without an original supported
     treatment are refused, rather than copied from the live opposing party.
     """
+    from .search_world_source import refuse_device
+    refuse_device(getattr(tables, 'source', None))
     if (type(root) is not plans.Root or type(start) is not plans.Start or
             type(tables) is not Tables or type(recipe) is not Recipe or
             root.source_binding_sha256 != tables.source.binding_sha256 or

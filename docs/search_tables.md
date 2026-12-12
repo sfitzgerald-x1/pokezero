@@ -5,10 +5,9 @@ A search-table pin (`src/pokezero/search_tables.py`) names one Showdown commit. 
 commit. The pin also names the rules version of this repository's Python port of the generator
 (`randbat.GEN3_RULES`).
 
-- `pinned` is the commit that every model input, training run and evaluation uses. It remains the default
-  everywhere.
-- `sets-24c80eef` is a later commit. The search server can draw its hidden worlds from it (law 3 only, below); every model
-  input stays on `pinned`.
+- `pinned` is the commit the model's encoder, training runs and evaluations use. It remains the default everywhere.
+- `sets-24c80eef` is a later commit. The search server can draw its hidden worlds from it (law 3 only, below); the root
+  encoder stays on `pinned`.
 
 ## Rules versions
 
@@ -107,7 +106,8 @@ For `pinned`, these are exactly the default objects: the same files, `K1_PRIOR_S
   name and sha256). A default server refuses a request naming another pin. Existing clients send no such field, so
   default serving is unchanged. Warm-in and worker requests of a non-default server carry its pin.
 - **Compilation cache.** A non-default server uses a pin-specific subdirectory of `--compilation-cache`; the default
-  directory is unchanged.
+  directory is unchanged. A non-default server refuses to start when a persistent cache is configured only through the
+  environment.
 - **Records.** Response and header records carry the pin's name and digest; the default records are unchanged. Prepare
   workers receive the pin and its checkout explicitly; a default worker payload is exactly the historical one.
 
@@ -120,6 +120,13 @@ For `pinned`, these are exactly the default objects: the same files, `K1_PRIOR_S
 Not yet adapted under another pin: the damage-evidence likelihoods and the device posterior keep their default
 behaviour, and the network's own calculator and belief inputs stay on `pinned`.
 
-**Live proxy.** A pinned backend is served directly, not behind the live proxy. With `--probe-requests`, the proxy refuses any backend whose COMPLETE probe answer carries a `search_tables` marker, whatever its value: at start-up it exits, and on recovery or reload it quarantines the backend. Without `--probe-requests` the proxy is transparent and inspects no answer, so it cannot detect such a backend.
+**Live proxy.** With `--probe-requests`, the proxy refuses any backend whose COMPLETE probe answer carries a `search_tables` marker, whatever its value: at start-up it exits, and on recovery or reload it quarantines the backend. Without `--probe-requests` the proxy is transparent and inspects no answer. The guarantee is the request contract: the wrong pin can never complete a request. A transparent pool mixing pins is an operator error; it fails loudly, with pin-mismatch refusals on the requests routed to the other pin.
+
+**Threat model.** These checks protect against accidental misuse through the public constructors and entry points with honestly constructed objects. The verification mark of a sealed pin is not an init field, so a copy or `dataclasses.replace` of a pin is unverified. `pin_of` re-checks the pin's descriptor, prior digest and team-model identity against the registry, the source's binding against the digest the pin recorded, and that the source's original is the very object the pin verified. Admission checks the catalog's compiled source binding against the genuine default encoder source's. Deliberate in-process forgery is out of scope and not fixed:
+- rewriting fields of verified objects beyond what these checks catch (for example `object.__setattr__` on a frozen record);
+- relabelling hashes before compilation;
+- private attribute writes;
+- long-lived shared memos with recycled object ids;
+- hand-edited law snapshot rows.
 
 The `sets-24c80eef` team-context counts come from 16 seeds and 64,000,032 generated sets of the unmodified generator at that commit.
