@@ -2,8 +2,8 @@
 hit knocked out (secondary.apply_chance_effects: `get(state.hp) > 0`; Showdown's addVolatile fails on a fainted target).
 
 The two-engine probes signalbeam_blocks / psybeam_blocks end on a KO of a level-5 Smeargle, which also has Own Tempo, so they do
-not isolate this gate. Here every target has no ability that refuses confusion, the roll always triggers, and only the target's
-HP differs between lanes. The probes gpu_engine/effect_probes/{signalbeam,psybeam}_ko.json are the Showdown side (a susceptible
+not isolate this gate. Here the roll always triggers. For each move's susceptible pair, only target HP differs; separate zero-HP
+Own Tempo controls exercise both blocks. The probes gpu_engine/effect_probes/{signalbeam,psybeam}_ko.json are the Showdown side (a susceptible
 level-5 Zigzagoon knocked out by the hit). Light by design: the secondary call only, no step compile.
 """
 import importlib.util
