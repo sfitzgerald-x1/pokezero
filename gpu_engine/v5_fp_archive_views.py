@@ -10,10 +10,17 @@ import functools
 import hashlib
 import json
 
-from .fp_reply_data import Mismatch
+from .fp_reply_data import Mismatch as ReplayMismatch
 from .g3rb_views import CENSORS, KINDS
-from .v5_reply_views import decode_choice
+from .v5_reply_views import AdmissionRows, ViewError, decode_choice, reject_game
 from .v5_reply_prefix import locked as prefix_locked
+
+
+class Mismatch(ReplayMismatch, ViewError):
+    """Archive-specific evidence refusal, with stable cause and decision census."""
+
+    def __init__(self, message, *, cause=None):
+        ViewError.__init__(self, message, cause=cause)
 
 
 def make_env(config, **observation_options):
@@ -63,33 +70,39 @@ def require(condition, detail):
 def _checked(function):
     @functools.wraps(function)
     def checked(*args, **kwargs):
+        ledger = {}
         try:
-            return function(*args, **kwargs)
-        except Mismatch:
-            raise
-        except (ValueError, KeyError, IndexError, TypeError, AttributeError, OverflowError):
-            raise Mismatch('invalid archive replay evidence') from None
+            return function(*args, **kwargs, _admission=ledger)
+        except (Mismatch, ValueError, KeyError, IndexError, TypeError, AttributeError, OverflowError) as error:
+            refusal = error if isinstance(error, Mismatch) else Mismatch('invalid archive replay evidence')
+            bundle = args[1] if len(args) > 1 else kwargs.get('bundle')
+            entries = bundle.get('opponent_moves') if type(bundle) is dict else None
+            known = type(entries) is list and len(entries) <= 100000
+            if refusal.admission is None:
+                reject_game(refusal, ledger, attempted=len(entries) if known else 0, count_known=known,
+                            encoded=ledger.get('decision_encoded', 0))
+            raise refusal from None
     return checked
 
 
 @_checked
-def replay_bundle(env, bundle, factory):
+def replay_bundle(env, bundle, factory, *, _admission=None):
     """Return fitting rows only when every captured entry is explicitly eligible."""
-    return _replay_bundle(env, bundle, factory, collect_labels=True)
+    return _replay_bundle(env, bundle, factory, collect_labels=True, admission=_admission)
 
 
 @_checked
-def verify_replay_bundle(env, bundle, factory=None):
+def verify_replay_bundle(env, bundle, factory=None, *, _admission=None):
     """Verify an entire captured game without extracting any supervision.
 
     Excluded games may be checked for reconstruction integrity, but their
     eligibility is never changed and this boundary returns no labels. No model
     view is built; the optional factory is accepted only for caller compatibility.
     """
-    _replay_bundle(env, bundle, None, collect_labels=False)
+    _replay_bundle(env, bundle, None, collect_labels=False, admission=_admission)
 
 
-def _replay_bundle(env, bundle, factory, *, collect_labels):
+def _replay_bundle(env, bundle, factory, *, collect_labels, admission):
     from pokezero.teacher_capture import action_index_from_choice_string
     from pokezero.showdown import _legal_action_mask, showdown_choice_for_action
     require(isinstance(bundle, dict), 'archive bundle object required')
@@ -142,7 +155,9 @@ def _replay_bundle(env, bundle, factory, *, collect_labels):
     journal = {entry['round']: entry for entry in bundle['opponent_moves']}
     require(len(journal) == len(bundle['opponent_moves']) == row['decision_count'], 'journal count differs')
     own_actions = bundle['own_actions']
-    own_index, records = 0, []
+    own_index = 0
+    admission.update(decision_attempted=len(bundle['opponent_moves']), decision_discarded=0, decision_count_known=True)
+    records = AdmissionRows(admission)
     session = factory.session(foe, row['game_id']) if collect_labels else None
     allow_maybe_trapped = row.get('actor_definition', {}).get('allow_maybe_trapped_switches')
     if allow_maybe_trapped is None:
@@ -180,6 +195,7 @@ def _replay_bundle(env, bundle, factory, *, collect_labels):
                         turn=env._latest_turn, kind=KINDS.index('switch' if forced else 'move'), seat=int(foe[1])-1,
                         replay=int(row['cluster_index']), decision=round_index, vintage=1, rating=0.,
                         imputation=0, censor=CENSORS.index('none')))
+                    admission['decision_encoded'] = len(records)
             else:
                 require(own_index < len(own_actions), 'extra owner decision')
                 saved = own_actions[own_index]
@@ -227,4 +243,5 @@ def _replay_bundle(env, bundle, factory, *, collect_labels):
         for lines in (env.protocol_lines, env.player_lines[own]):
             endings = {line for line in lines if line.startswith(('|win|', '|tie|')) or line == '|tie'}
             require(endings == {witness['public_terminal_line']}, 'public/owner terminal witness differs')
+    records.admission['decision_encoded'] = len(records)
     return records

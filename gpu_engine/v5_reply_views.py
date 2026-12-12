@@ -30,7 +30,12 @@ SCHEMA = 'pokezero.reply.views.v5'
 
 
 class ViewError(ValueError):
-    """Malformed or unsupported replay evidence; no operational details exposed."""
+    """Malformed evidence, with a stable cause and whole-game admission ledger."""
+
+    def __init__(self, message, *, cause=None):
+        self.cause = cause or re.sub(r'[^a-z0-9]+', '_', message.lower()).strip('_')
+        self.admission = None
+        super().__init__(message)
 
 
 class AvailabilityError(ViewError):
@@ -58,6 +63,64 @@ def _checked(function):
         except (ValueError, KeyError, IndexError, TypeError, AttributeError, OverflowError):
             raise ViewError('invalid reply view evidence') from None
     return checked
+
+
+def _raw_candidate_count(row, imputations):
+    """Count a rejected source without trusting metadata or encoding anything.
+
+    An unparseable/unbounded source reports count_known=False, not a fictional
+    complete zero-row census. For a bounded protocol log the same decision parser
+    supplies both the admitted and rejected game's attempted count.
+    """
+    if (type(row) is not dict or type(row.get('log')) is not str
+            or len(row['log']) > 16 * 1024 * 1024
+            or type(imputations) is not int or not 1 <= imputations <= 64):
+        return 0, False
+    raw = row['log'].splitlines()
+    if len(raw) > 100000 or any(len(line) > 65536 for line in raw):
+        return 0, False
+    try:
+        points = human.decisions([x for x in raw if x.startswith('|') and not x.startswith('|request|')])
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError, OverflowError):
+        return 0, False
+    return len(points) * imputations, True
+
+
+def reject_game(error, admission, *, attempted, count_known, encoded=0):
+    """Shared accounting contract for discarded games at both view entrances.
+
+    decision_discarded counts absent input rows; censor:<cause> counts specific
+    causes, including retained partial-label rows. On game refusal every known
+    candidate is discarded, including already encoded rows. Operational failures
+    are not passed here and remain fatal to the caller.
+    """
+    admission.update(game_refused=1, rejection_cause=error.cause,
+        decision_attempted=attempted, decision_discarded=attempted,
+        decision_count_known=count_known, encoded_rows_discarded=encoded)
+    admission['censor:game_refused:' + error.cause] = attempted
+    error.admission = dict(admission)
+
+
+def _human_boundary(function):
+    @functools.wraps(function)
+    def counted(*args, **kwargs):
+        admission = kwargs.get('admission')
+        if admission is None:
+            admission = {}; kwargs['admission'] = admission
+        try:
+            return function(*args, **kwargs)
+        except ViewError as error:
+            # human_rows calls the same admission route. Preserve its complete
+            # refusal rather than counting a nested error a second time.
+            if error.admission is None:
+                row = args[2] if function.__name__ == 'human_rows' and len(args) > 2 else (
+                    args[1] if function.__name__ == 'human_decisions' and len(args) > 1 else kwargs.get('row'))
+                attempted, known = _raw_candidate_count(row, kwargs.get('imputations', 1))
+                ledger = admission if type(admission) is dict else {}
+                reject_game(error, ledger, attempted=attempted, count_known=known,
+                            encoded=ledger.get('decision_encoded', 0))
+            raise
+    return counted
 
 
 @_checked
@@ -281,6 +344,7 @@ def _rating(row):
     return float(value)
 
 
+@_human_boundary
 @_checked
 def human_decisions(tables, row, *, imputations=1, admission=None):
     """One admission route, available without an encoder for cause censuses.
@@ -310,13 +374,12 @@ def human_decisions(tables, row, *, imputations=1, admission=None):
     try:
         lines = prefix_rules.normalize_lines(raw)
     except prefix_rules.PrefixError as error:
-        failure = ViewError(error.cause); failure.cause = error.cause
-        failure.admission = dict(admission, game_refused=1, decision_attempted=0, decision_discarded=0)
-        raise failure from None
+        raise ViewError(error.cause) from None
     lines = [x for x in lines if x.startswith('|') and not x.startswith('|request|')]
     facts, lead = human.facts(prefix_rules.original_team_lines(lines))
     refusals = prefix_rules.original_team_refusals(lines)
     points = human.decisions(lines)
+    admission['decision_count_known'] = True
     result = AdmissionRows(admission)
     result.lines = lines
     for imputation in range(imputations):
@@ -352,6 +415,7 @@ def human_decisions(tables, row, *, imputations=1, admission=None):
     return result
 
 
+@_human_boundary
 @_checked
 def human_rows(tables, factory, row, *, imputations=1, admission=None):
     decisions = human_decisions(tables, row, imputations=imputations, admission=admission)
@@ -379,8 +443,6 @@ def human_rows(tables, factory, row, *, imputations=1, admission=None):
                 decision=decision['decision'], replay=row['index'], vintage=human.VINTAGES.index(row['vintage']),
                 rating=_rating(row), imputation=imputation, censor=human.CENSORS.index(censor)))
     except ViewError as error:
-        result.admission['game_refused'] = 1
-        result.admission['encoded_rows_discarded'] = len(result)
-        error.admission = result.admission
+        reject_game(error, result.admission, attempted=len(decisions), count_known=True, encoded=len(result))
         raise
     return result

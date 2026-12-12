@@ -16,6 +16,8 @@ from gpu_engine.fp_reply_data import Mismatch
 @dataclass(frozen=True)
 class State:
     legal_action_mask: tuple = (True,) * 9
+    self_team: tuple = ()
+    request_kind: str = 'move'
 
 
 class Env:
@@ -91,15 +93,38 @@ class ReplayTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(Mismatch):
                 views.replay_bundle(Env(), bad, self.factory)
 
-    def test_locked_status_comes_from_request_not_realized_choice(self):
-        class SingleMove(Env):
-            def begin(self, *args):
-                super().begin(*args)
-                self._latest_requests['p2']['active'] = [dict(moves=[dict(id='struggle', pp=1, disabled=False)])]
-                self.last_request['p2'] = '|request|' + json.dumps(self._latest_requests['p2'])
-        env = SingleMove(); env.begin(10, dict(p1='one', p2='two'), 'gen3randombattle')
-        self.bundle['opponent_moves'][0]['request_sha256'] = hashlib.sha256(env.last_request['p2'].encode()).hexdigest()
-        self.assertTrue(self.run_replay(env=env)[0]['locked'])
+    def test_locked_status_uses_real_mask_and_real_choice_decoder(self):
+        from pokezero.showdown import _legal_action_mask, _self_team_from_request
+        cases = [([dict(id='struggle', pp=1, disabled=False)], False, True),
+                 ([dict(id='surf', pp=0, disabled=False)], False, True),
+                 ([dict(id='surf', disabled=False)], False, True),
+                 ([dict(id='surf', pp=1), dict(id='icebeam', pp=0)], False, False),
+                 ([dict(id='surf', pp=1)], True, False)]
+        for moves, forced, expected in cases:
+            class MaskEnv(Env):
+                def begin(self, *args):
+                    super().begin(*args)
+                    for seat, req in self._latest_requests.items():
+                        req['side']['pokemon'] = [dict(ident=seat+': '+name, details=name+', L80',
+                            condition='100/100', active=i == 0) for i, name in enumerate(
+                                ('Starmie', 'Gengar', 'Snorlax', 'Ditto', 'Jynx', 'Blissey'))]
+                        req['active'] = [dict(moves=moves)]
+                        req['forceSwitch'] = [forced]
+                        self.last_request[seat] = '|request|' + json.dumps(req)
+                def _state_for_player(self, seat):
+                    req = self._latest_requests[seat]
+                    return State(_legal_action_mask(req), tuple(_self_team_from_request(req, seat)))
+            env = MaskEnv(); env.begin(10, dict(p1='one', p2='two'), 'gen3randombattle')
+            legal = _legal_action_mask(env._latest_requests['p2'])
+            self.observation['legal_action_mask'] = np.asarray(legal, bool)
+            self.bundle['opponent_moves'][0]['request_sha256'] = hashlib.sha256(env.last_request['p2'].encode()).hexdigest()
+            self.bundle['own_actions'][0]['action'] = 4 if forced else 0
+            for action in (4,) if forced else (0, 4):
+                self.bundle['opponent_moves'][0].update(action=action, choice='move 1' if action == 0 else 'switch 2')
+                with self.subTest(moves=moves, forced=forced, action=action):
+                    rows = views.replay_bundle(env, self.bundle, self.factory)
+                    self.assertEqual(rows[0]['locked'], expected)
+                    self.assertEqual(rows[0]['label'], action)
 
     def test_non_captured_choices_never_supervise(self):
         entry = self.bundle['opponent_moves'][0]
@@ -223,6 +248,21 @@ class ReplayTests(unittest.TestCase):
         bad['game']['terminal_witness']['winner_player'] = 'p2'
         with self.assertRaisesRegex(Mismatch, 'terminal winner'):
             self.run_replay(bad)
+
+    def test_admission_ledger_survives_return_and_whole_game_failure(self):
+        rows = self.run_replay()
+        self.assertEqual(rows.admission['decision_attempted'], 1)
+        self.assertEqual(rows.admission['decision_encoded'], 1)
+        self.assertEqual(rows.admission['decision_discarded'], 0)
+        bad = copy.deepcopy(self.bundle)
+        bad['game']['terminal_witness']['winner_player'] = 'p2'
+        with self.assertRaises(views.Mismatch) as caught:
+            self.run_replay(bad)
+        ledger = caught.exception.admission
+        self.assertEqual(ledger['decision_attempted'], 1)
+        self.assertEqual(ledger['decision_discarded'], 1)
+        self.assertEqual(ledger['encoded_rows_discarded'], 1)
+        self.assertEqual(ledger['rejection_cause'], 'terminal_winner_differs')
 
     def test_no_current_policy_can_fill_missing_owner_actions(self):
         bad = copy.deepcopy(self.bundle); bad['own_actions'] = []

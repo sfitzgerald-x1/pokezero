@@ -20,7 +20,10 @@ class RequestBoundaryTests(unittest.TestCase):
     def setUp(self):
         self.tables = fixtures.RequestTests().tables()
         self.team = fixtures.RequestTests().team()
-        self.prefix = ['|start', '|switch|p1a: Gengar|Gengar, L80|230/230', '|turn|1']
+        for name in ('Snorlax', 'Jynx', 'Blissey'):
+            self.team.append(dict(self.team[1], nick=name, species=name.lower(), details=f'{name}, L80'))
+        self.prefix = ['|start', '|switch|p1a: Gengar|Gengar, L80|230/230',
+            '|switch|p2a: X|Aerodactyl, L80|230/230', '|turn|1']
 
     def test_pp_and_disabled_state_alone_select_struggle(self):
         prefix = self.prefix[:-1]
@@ -59,11 +62,12 @@ class RequestBoundaryTests(unittest.TestCase):
         for suffix in ('|move|p1a: Gengar|Struggle|p2a: X', '|switch|p1a: Starmie|Starmie, L80|200/200'):
             admission = {}
             row = dict(id='uncertain', index=1, vintage='strict', log='\n'.join(prefix+[suffix]))
-            with patch.object(human, 'draw_team', return_value=self.team):
+            with patch.object(human, 'draw_team', side_effect=[self.team, None]):
                 rows = views.human_rows(self.tables, factory, row, admission=admission)
             self.assertEqual(rows, [])
             self.assertEqual(admission['request_availability_unestablished'], 1)
-            self.assertEqual(admission['decision_attempted'], 1)
+            self.assertEqual(admission['decision_attempted'], 2)
+            self.assertEqual(admission['censor:seat_team_unmatched:p2'], 1)
             self.assertNotIn('decision_encoded', admission)
 
     def test_all_disabled_is_not_only_zero_pp(self):
@@ -125,6 +129,55 @@ class RequestBoundaryTests(unittest.TestCase):
         for count in (0, -1, True, 65):
             with self.assertRaises(views.ViewError):
                 views.human_rows(self.tables, None, {}, imputations=count)
+
+
+class AdmissionLedgerTests(unittest.TestCase):
+    setUp = RequestBoundaryTests.setUp
+
+    def test_raw_refusal_reports_all_discarded_candidates(self):
+        for change in ({'rating': True}, {'id': ''}, {'log': '\n'.join(self.prefix+['|split|p1'])}):
+            row = dict(id='ledger', index=1, vintage='strict', log='\n'.join(self.prefix))
+            row.update(change)
+            with self.subTest(change=change), self.assertRaises(views.ViewError) as caught:
+                views.human_decisions(self.tables, row)
+            counts = caught.exception.admission
+            self.assertEqual(counts['decision_attempted'], 2)
+            self.assertEqual(counts['decision_discarded'], 2)
+            self.assertTrue(counts['decision_count_known'])
+            self.assertEqual(counts['game_refused'], 1)
+            self.assertTrue(caught.exception.cause)
+        with self.assertRaises(views.ViewError) as caught:
+            views.human_decisions(self.tables, {'log': []})
+        self.assertFalse(caught.exception.admission['decision_count_known'])
+
+    def test_retained_censor_and_unmatched_decision_are_both_counted(self):
+        from unittest.mock import patch
+        row = dict(id='ledger', index=1, vintage='strict',
+                   log='\n'.join(self.prefix+['|cant|p1a: Gengar|par']))
+        obs = dict(legal_action_mask=np.ones(9, bool), switch_targets=np.arange(1, 6))
+        factory = SimpleNamespace(session=lambda *_: SimpleNamespace(encode=lambda *_: obs))
+        with patch.object(human, 'draw_team', side_effect=[self.team, None]):
+            rows = views.human_rows(self.tables, factory, row)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows.admission['censor:cant'], 1)
+        self.assertEqual(rows.admission['censor:seat_team_unmatched'], 1)
+        self.assertEqual(rows.admission['decision_discarded'], 1)
+        self.assertEqual(rows.admission['decision_attempted'], 2)
+
+    def test_encoder_refusal_discards_prior_rows_and_all_remaining_candidates(self):
+        from unittest.mock import Mock, patch
+        row = dict(id='ledger', index=1, vintage='strict',
+            log='\n'.join(self.prefix+['|cant|p1a: Gengar|par', '|turn|2', '|cant|p1a: Gengar|par']))
+        obs = dict(legal_action_mask=np.ones(9, bool), switch_targets=np.arange(1, 6))
+        factory = SimpleNamespace(session=lambda *_: SimpleNamespace(
+            encode=Mock(side_effect=[obs, views.ViewError('fixture_refusal')])))
+        with patch.object(human, 'draw_team', side_effect=[self.team, None]), self.assertRaises(views.ViewError) as caught:
+            views.human_rows(self.tables, factory, row)
+        counts = caught.exception.admission
+        self.assertEqual(counts['decision_attempted'], 4)
+        self.assertEqual(counts['decision_discarded'], 4)
+        self.assertEqual(counts['encoded_rows_discarded'], 1)
+        self.assertEqual(counts['rejection_cause'], 'fixture_refusal')
 
 
 class RetrospectiveTeamTests(unittest.TestCase):
@@ -209,7 +262,7 @@ class RealEncoderSuffixTests(unittest.TestCase):
         self.assert_observation_equal(a[(0,1,0)]['obs'], b[(0,1,0)]['obs'])
         self.assertEqual(a[(0,1,0)]['label'], -1)
         self.assertEqual(a[(0,1,0)]['censor'], human.CENSORS.index('label_undecodable'))
-        self.assertEqual(counts['struggle_availability_unestablished'], 1)
+        self.assertEqual(counts['censor:label_undecodable'], 1)
         self.assertEqual(counts['decision_attempted'], counts['decision_encoded'])
         self.assertNotEqual(a[(0,1,0)]['decision'], a[(1,1,0)]['decision'])
         self.assertEqual(a[(0,1,0)]['locked'], b[(0,1,0)]['locked'])
@@ -272,6 +325,53 @@ class RealEncoderSuffixTests(unittest.TestCase):
         self.assertFalse(np.array_equal(np.asarray(public.weights), np.asarray(adapter.last_law_inputs.weights)))
         after = session.encode(self.prefix, req)
         self.assert_observation_equal(before, after)
+
+    def test_real_transform_attribution_and_seat_requests(self):
+        from gpu_engine import v5_reply_prefix as rules
+        start = self.prefix + ['|switch|p1a: Ditto|Ditto, L80|200/200',
+            '|move|p2a: Snorlax|Body Slam|p1a: Ditto', '|turn|2',
+            '|move|p1a: Ditto|Transform|p2a: Snorlax', '|-transform|p1a: Ditto|p2a: Snorlax',
+            '|turn|3']
+        logs = [start + [copied, '|turn|4', '|switch|p1a: Gengar|Gengar, L80|230/230',
+            '|turn|5', '|move|p1a: Gengar|Thunderbolt|p2a: Snorlax'] for copied in (
+                '|move|p1a: Ditto|Body Slam|p2a: Snorlax',
+                '|move|p1a: Ditto|Ice Beam|p2a: Snorlax')]
+        decisions, outputs = [], []
+        for log in logs:
+            row = dict(id='transform-source-fixture', index=1, vintage='strict', log='\n'.join(log))
+            ds = views.human_decisions(self.tables, row)
+            self.assertEqual(ds.admission.get('seat_team_unmatched', 0), 0)
+            decisions.append({(d['seat'], d['turn'], d['kind']):d for d in ds})
+            outputs.append({(r['seat'], r['turn']):r for r in views.human_rows(self.tables, self.factory, row)})
+        for turn in (1, 5):
+            a, b = (d[('p1', turn, 'move')] for d in decisions)
+            self.assertEqual(a['causes'], ()); self.assertEqual(a['request'], b['request'])
+        for side in (0, 1):
+            self.assert_observation_equal(outputs[0][(side, 1)]['obs'], outputs[1][(side, 1)]['obs'])
+        for ds in decisions:
+            self.assertEqual(ds[('p1', 3, 'move')]['causes'], ('active_transformed',))
+        # Vary this decision's action itself, not a request helper's unused argument.
+        for action in ('|move|p1a: Ditto|Body Slam|p2a: Snorlax',
+                       '|switch|p1a: Gengar|Gengar, L80|230/230'):
+            row = dict(id='transform-label-fixture', index=1, vintage='strict', log='\n'.join(start+[action]))
+            mine = next(d for d in views.human_decisions(self.tables, row) if d['seat'] == 'p1' and d['turn'] == 3)
+            self.assertEqual(mine['causes'], ('active_transformed',))
+        facts, _ = human.facts(rules.original_team_lines(logs[0]))
+        self.assertEqual(facts['p1']['Ditto']['moves'], ['transform'])
+
+    def test_unsupported_seat_does_not_change_supported_real_session(self):
+        from unittest.mock import patch
+        suffix = ['|move|p1a: Gengar|Thunderbolt|p2a: Snorlax',
+                  '|move|p2a: Snorlax|Body Slam|p1a: Gengar']
+        baseline, _ = self.run_rows(suffix)
+        real_draw = human.draw_team
+        def one_seat(tables, facts, lead, rng):
+            return None if lead == 'Gengar' else real_draw(tables, facts, lead, rng)
+        with patch.object(human, 'draw_team', side_effect=one_seat):
+            retained, counts = self.run_rows(suffix)
+        self.assertEqual(set(retained), {(1, 1, 0)})
+        self.assert_observation_equal(retained[(1, 1, 0)]['obs'], baseline[(1, 1, 0)]['obs'])
+        self.assertEqual(counts['censor:seat_team_unmatched:p1'], 1)
 
     def test_unknown_metadata_is_rejected_by_real_parser(self):
         # Not a projection-helper assertion: the session must really refuse it.
