@@ -198,6 +198,13 @@ class TargetTests(unittest.TestCase):
         with self.assertRaises(calc.CalculatorError):
             calc.require_fit_target(target, expected_target=target, qualification=raw)
 
+    def test_gpu_qualification_probe_is_not_a_fitting_capability(self):
+        target = fixture(calculator=True).expected_binding['preparation']
+        target = dict(target, platform='cuda', device_class='test-accelerator')
+        calc.validate_target(target)
+        with self.assertRaises(calc.CalculatorError):
+            calc.require_fit_target(target, expected_target=target, qualification=b'{}')
+
     def test_no_implicit_execution_platform(self):
         with self.assertRaises(calc.CalculatorError): calc.Calculator({})
 

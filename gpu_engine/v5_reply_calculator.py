@@ -1,6 +1,6 @@
 """Explicit execution and serving target for prepared reply calculator inputs.
 
-A CPU diagnostic has no fitting or export capability. Production requires an
+An unqualified diagnostic has no fitting or export capability. Production requires an
 independently pinned qualification of this preparer and the serving entry point,
 not just a hash of a plausible-looking CPU recipe.
 """
@@ -46,8 +46,11 @@ def validate_target(target):
         contract.require(type(target[key]) is str and 0 < len(target[key]) <= 128, 'explicit runtime and device class required')
     for key in ('kernel_sha256', 'tables_sha256'): contract.digest(target[key])
     if target['mode'] == 'diagnostic':
-        contract.require(target['platform'] == 'cpu' and target['device_class'] == 'cpu'
-            and target['qualification_sha256'] is None, 'CPU diagnostics cannot claim qualification')
+        # GPU diagnostics permit measuring the real preparer before a production
+        # qualification exists. Neither CPU nor GPU diagnostics confer fit rights.
+        contract.require(target['platform'] in ('cpu', 'cuda')
+            and (target['device_class'] == 'cpu') == (target['platform'] == 'cpu')
+            and target['qualification_sha256'] is None, 'diagnostics cannot claim qualification')
     else:
         contract.require(target['mode'] == 'production' and target['platform'] == 'cuda'
             and target['device_class'] != 'cpu', 'explicit serving accelerator target required')

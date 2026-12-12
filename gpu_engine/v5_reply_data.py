@@ -23,7 +23,7 @@ from . import v5_reply_contract as c
 
 RECORD_SCHEMA = 'pokezero.reply.record.v2'
 MANIFEST_SCHEMA = 'pokezero.reply.manifest.v2'
-RECORD_KEYS = ('schema', 'ordinal', 'split', 'dataset_sha256', 'binding', 'source_groups',
+RECORD_KEYS = ('schema', 'ordinal', 'split', 'dataset_sha256', 'binding_sha256', 'source_groups',
                'census', 'status', 'rows', 'content_sha256', 'arrays_sha256', 'shard_key')
 
 
@@ -38,6 +38,7 @@ class Dataset:
         # Validate the all-role inventory once, not once per shard or minibatch.
         # The cached tree is private; public inspection returns an owned copy.
         object.__setattr__(self, '_declared', declared)
+        object.__setattr__(self, 'binding_sha256', c.sha(declared['binding']))
         object.__setattr__(self, 'expected_binding', copy.deepcopy(self.expected_binding))
 
     def read(self):
@@ -46,7 +47,7 @@ class Dataset:
 
 @c.entrance
 def load_dataset(path, *, expected_sha256, expected_binding):
-    return Dataset(c.read_bytes(path, limit=c.MAX_DOCUMENT, expected=expected_sha256),
+    return Dataset(c.read_bytes(path, limit=c.MAX_INVENTORY, expected=expected_sha256),
                    expected_sha256, c.document(c.canonical(expected_binding)))
 
 
@@ -107,7 +108,7 @@ def verify_committed_record(record_raw, arrays_raw, *, dataset, manifest_entry=N
     game = declared['games'][ordinal]
     c.require(record['shard_key'] == f'{ordinal:08d}.bundle' and record['split'] == game['role']
         and record['source_groups'] == [game['split_group']], 'committed source, ordinal or role differs')
-    c.binding(record['binding'], expected=declared['binding'])
+    c.require(record['binding_sha256'] == dataset.binding_sha256, 'committed view binding differs')
     c.require(hashlib.sha256(arrays_raw).hexdigest() == c.digest(record['arrays_sha256']), 'committed array bytes differ')
     arrays = read_arrays(arrays_raw)
     fitting, partial = c.rows(arrays, dataset=declared, source_ordinals=[ordinal], role=record['split'])
@@ -167,7 +168,7 @@ def save_shard(directory, arrays, *, dataset, ordinal, census, status='accepted'
     c.rows(arrays, dataset=declared, source_ordinals=[ordinal], role=game['role'])
     buffer = io.BytesIO(); np.savez_compressed(buffer, **arrays); raw = buffer.getvalue()
     record = dict(schema=RECORD_SCHEMA, ordinal=ordinal, split=game['role'], dataset_sha256=dataset.sha256,
-        binding=declared['binding'], source_groups=[game['split_group']], census=census,
+        binding_sha256=dataset.binding_sha256, source_groups=[game['split_group']], census=census,
         status=status, rows=len(arrays['label']), shard_key=f'{ordinal:08d}.bundle',
         arrays_sha256=hashlib.sha256(raw).hexdigest())
     record['content_sha256'] = content_digest(arrays, record)
@@ -206,9 +207,10 @@ def recover_manifest(directory, *, dataset, complete=False):
 def publish_manifest(directory, *, dataset):
     records = recover_manifest(directory, dataset=dataset, complete=True)
     raw = c.canonical(dict(schema=MANIFEST_SCHEMA, dataset_sha256=dataset.sha256, records=records))
+    c.require(len(raw) <= c.MAX_INVENTORY, 'published inventory exceeds bounded size')
     path = Path(directory)/'manifest.json'
     if path.exists():
-        c.require(c.read_bytes(path, limit=c.MAX_DOCUMENT) == raw, 'published manifest differs')
+        c.require(c.read_bytes(path, limit=c.MAX_INVENTORY) == raw, 'published manifest differs')
     else:
         atomic_bytes(path, raw)
     return hashlib.sha256(raw).hexdigest()

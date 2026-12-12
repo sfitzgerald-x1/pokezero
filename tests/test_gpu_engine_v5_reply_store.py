@@ -60,7 +60,7 @@ class StoreTests(unittest.TestCase):
 
     def test_manifest_mutations_cannot_reinterpret_committed_bytes(self):
         self.populate(); original = (self.build/'manifest.json').read_bytes()
-        for field, value in (('split', 'train'), ('binding', {}), ('source_groups', []),
+        for field, value in (('split', 'train'), ('binding_sha256', '0'*64), ('source_groups', []),
                               ('census', {}), ('rows', 3)):
             obj = c.document(original); obj['records'][2][field] = value
             raw = c.canonical(obj); (self.build/'manifest.json').write_bytes(raw)
@@ -76,10 +76,10 @@ class StoreTests(unittest.TestCase):
     def test_committed_metadata_mutations_are_recomputed_not_just_hashed_npz(self):
         self.populate()
         record_path = self.build/'00000000.bundle'/'record.json'; original = record_path.read_bytes()
-        for change in ('census', 'binding', 'source_groups', 'content_sha256'):
+        for change in ('census', 'binding_sha256', 'source_groups', 'content_sha256'):
             record = c.document(original)
             if change == 'census': record[change]['causes']['invented'] = 1
-            elif change == 'binding': record[change]['bench_order'] = 'sorted'
+            elif change == 'binding_sha256': record[change] = '0'*64
             elif change == 'source_groups': record[change] = ['another']
             else: record[change] = 'f'*64
             record_path.write_bytes(c.canonical(record))
@@ -145,6 +145,22 @@ class StoreTests(unittest.TestCase):
         self.manifest_sha = data.publish_manifest(self.build, dataset=self.dataset)
         self.materialize()
         with self.load() as result: self.assertEqual(result.count('holdout'), 0)
+
+    def test_inventory_limits_are_independent_of_bounded_record_limits(self):
+        for i in range(3):
+            values = arrays(self.dataset, i); stats = census(values)
+            stats['causes'] = {str(k)+'x'*140: 0 for k in range(12)}
+            data.save_shard(self.build, values, dataset=self.dataset, ordinal=i, census=stats)
+        self.manifest_sha = data.publish_manifest(self.build, dataset=self.dataset)
+        manifest = self.build/'manifest.json'
+        self.assertGreater(manifest.stat().st_size, 4096)
+        self.assertNotIn(b'"builder_sha256"', manifest.read_bytes())
+        with patch.object(c, 'MAX_DOCUMENT', 4096):
+            # Each committed record fits; the aggregate inventory is larger.
+            with store.snapshot(manifest, dataset=self.dataset, expected_sha256=self.manifest_sha) as snap:
+                self.assertEqual(snap.count('validation'), 4)
+        with patch.object(c, 'MAX_INVENTORY', 128):
+            with self.assertRaises(c.DatasetError): data.publish_manifest(self.build, dataset=self.dataset)
 
     def test_orphan_bundle_without_input_identity_is_not_adopted(self):
         self.build.mkdir(); (self.build/'00000000.bundle').mkdir()

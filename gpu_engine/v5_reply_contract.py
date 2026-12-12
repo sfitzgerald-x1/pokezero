@@ -19,6 +19,8 @@ from .v5_reply_views import CENSORS, PARTIAL_CENSORS, SCHEMA as VIEW_SCHEMA
 SCHEMA = 'pokezero.reply.dataset.v2'
 ROLES = ('train', 'validation', 'holdout', 'retired', 'unused', 'excluded')
 MAX_DOCUMENT = 32 * 1024 * 1024
+MAX_INVENTORY = 256 * 1024 * 1024
+MAX_GAMES = 250000
 MAX_ROWS = 65536
 MAX_ARRAY_BYTES = 512 * 1024 * 1024
 FITTING_POPULATION = 'legal-full-or-move-partial-v2'
@@ -74,9 +76,10 @@ def sha(obj):
 
 
 @entrance
-def document(raw, *, max_string=4096):
+def document(raw, *, max_string=4096, max_bytes=MAX_DOCUMENT):
     integer(max_string, low=1, high=MAX_DOCUMENT)
-    require(type(raw) is bytes and len(raw) <= MAX_DOCUMENT, 'bounded JSON bytes required')
+    integer(max_bytes, low=1, high=MAX_INVENTORY)
+    require(type(raw) is bytes and len(raw) <= max_bytes, 'bounded JSON bytes required')
     def pairs(items):
         out = {}
         for key, value in items:
@@ -169,12 +172,13 @@ def game_identity(origin, native_id):
 @entrance
 def declaration(raw, *, expected_sha256, expected_binding):
     require(hashlib.sha256(raw).hexdigest() == digest(expected_sha256), 'dataset declaration digest differs')
-    obj = document(raw)
+    obj = document(raw, max_bytes=MAX_INVENTORY)
     keys(obj, ('schema', 'binding', 'roles', 'clusters', 'games'))
     require(obj['schema'] == SCHEMA and obj['roles'] == list(ROLES), 'complete role namespace required')
     binding(obj['binding'], expected=expected_binding)
-    require(type(obj['clusters']) is list and type(obj['games']) is list and obj['games'],
-            'explicit cluster and game inventories required')
+    require(type(obj['clusters']) is list and type(obj['games']) is list
+            and 0 < len(obj['games']) <= MAX_GAMES and len(obj['clusters']) <= MAX_GAMES,
+            'bounded explicit cluster and game inventories required')
     clusters, used_seeds, used_battle, used_opponent = {}, set(), set(), set()
     for cluster in obj['clusters']:
         keys(cluster, ('id', 'seeds'))

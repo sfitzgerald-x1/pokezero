@@ -98,8 +98,8 @@ class Snapshot:
 def snapshot(manifest, *, dataset, expected_sha256):
     """Consume each manifest and shard once, validating every declared role."""
     manifest = Path(manifest)
-    raw = c.read_bytes(manifest, limit=c.MAX_DOCUMENT, expected=expected_sha256)
-    obj = c.document(raw)
+    raw = c.read_bytes(manifest, limit=c.MAX_INVENTORY, expected=expected_sha256)
+    obj = c.document(raw, max_bytes=c.MAX_INVENTORY)
     c.keys(obj, ('schema', 'dataset_sha256', 'records'))
     c.require(obj['schema'] == data.MANIFEST_SCHEMA and obj['dataset_sha256'] == dataset.sha256
         and type(obj['records']) is list, 'manifest dataset differs')
