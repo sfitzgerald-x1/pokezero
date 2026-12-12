@@ -161,6 +161,7 @@ jobs:
           tests.test_gen3_universe
           tests.test_randbat_vocab_gen3_universe
           tests.test_vocab_device_catalogs
+          tests.test_gen3_generator_items_table
 
   mark-tested:
     needs: [source, light, extended, depthn, search-serving, learner-and-adapters]
