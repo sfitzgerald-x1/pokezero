@@ -182,7 +182,7 @@ def load_base(checkpoint, *, expected_sha256, arm_name, calculator, mode):
     else:
         require(layer.TABLES_KEY not in payload, 'undeclared calculator tables in base')
     source = payload['state_dict']
-    require(type(source) is dict and set(source) == set(expected), 'base checkpoint tensor inventory differs')
+    require(isinstance(source, dict) and set(source) == set(expected), 'base checkpoint tensor inventory differs')
     for name, shape in expected.items():
         value = source[name]
         require(torch.is_tensor(value) and value.dtype == torch.float32 and tuple(value.shape) == tuple(shape)
