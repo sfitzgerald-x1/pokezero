@@ -29,6 +29,29 @@ def normalize_category_value(value: str | None) -> str:
     return str(value or "").strip().lower()
 
 
+# Showdown names Return and Frustration with their resolved power in some request fields (``return102``,
+# ``frustration1``; 1..102 at any happiness). The default vocabulary aliases these strings onto the plain move for the
+# moves it enumerates (randbat_vocab.DYNAMIC_POWER_MOVE_ALIASES); an extended vocabulary applies the same collapse to
+# the extension's moves (ExtendedCategoryVocabulary). Families and range mirror randbat_vocab.gen3_category_string_aliases.
+DYNAMIC_POWER_MOVES = ("return", "frustration")
+DYNAMIC_POWER_FAMILIES = ("move:", "tt2_move:")
+DYNAMIC_POWER_RANGE = range(1, 103)
+
+
+def category_token_at(vocabulary: "CategoryVocabulary", row: int) -> str | None:
+    """The enumerated token that owns embedding row ``row``, or None for padding, a spare (hashed) row or a row
+    outside the vocabulary. The inverse of :meth:`CategoryVocabulary.encode` on enumerated tokens: base rows
+    ``1..len(tokens)`` and, for an extended vocabulary, extension rows ``base_size..size-1``."""
+    row = int(row)
+    if 1 <= row <= len(vocabulary.tokens):
+        return vocabulary.tokens[row - 1]
+    extension = vocabulary.extension
+    offset = 1 + len(vocabulary.tokens) + vocabulary.oov_buckets
+    if extension and offset <= row < offset + len(extension):
+        return extension[row - offset]
+    return None
+
+
 @dataclass(frozen=True)
 class CategoryVocabulary:
     """Maps normalized category strings to compact embedding rows."""
@@ -150,8 +173,10 @@ class ExtendedCategoryVocabulary(CategoryVocabulary):
     Resolution is layered so that no string the base vocabulary resolves can change row: the base index (tokens and the
     base alias resolution) is built by the unchanged base constructor; extension tokens then take rows
     ``base_size .. base_size + len(extension) - 1`` in the given order; finally an alias whose key the base left
-    unresolved (so it hashed into a spare row) and whose target is an extension token resolves to that row. An
-    extension token that the base already resolves, or that is an alias key, is refused.
+    unresolved (so it hashed into a spare row) and whose target is an extension token resolves to that row; so does a
+    dynamic-power string of an extension move (``move:frustration102`` when ``move:frustration`` is an extension token
+    and the base leaves the suffixed string unresolved). An extension token that the base already resolves, or that is
+    an alias key, is refused.
     """
 
     extension: tuple[str, ...] = ()
@@ -180,6 +205,19 @@ class ExtendedCategoryVocabulary(CategoryVocabulary):
             row = extension_rows.get(normalize_category_value(target))
             if row is not None and key not in index:
                 index[key] = row
+        # Dynamic-power move strings (``move:frustration102``): the base aliases them only for its own moves, so an
+        # extension move of this kind gets the same collapse here, under the same rule as an alias onto an extension
+        # token (only keys the base left unresolved). A rule, not data: it is a function of the extension, which every
+        # identity already hashes.
+        for family in DYNAMIC_POWER_FAMILIES:
+            for move in DYNAMIC_POWER_MOVES:
+                row = extension_rows.get(f"{family}{move}")
+                if row is None:
+                    continue
+                for power in DYNAMIC_POWER_RANGE:
+                    key = f"{family}{move}{power}"
+                    if key not in index and key not in extension_rows:
+                        index[key] = row
         index.update(extension_rows)
         object.__setattr__(self, "_index", index)
 

@@ -94,6 +94,19 @@ def _static_category(vocabulary, label):
     return 1 + len(vocabulary.tokens) + value % vocabulary.oov_buckets
 
 
+def _enumerated_names(vocabulary, *prefixes):
+    """Ids an EXTENDED vocabulary enumerates under ``prefixes`` (base and extension rows alike).
+
+    A plain vocabulary gives the empty set, so every catalog compiled from it keeps its pre-extension name space and
+    binding. Under the Gen 3 universe latch this is every Gen 3 ability (``belief:possible_ability:``) or battle item
+    (``belief:possible_item:``), so a wire name the vocabulary has a row for is never refused by the catalog.
+    """
+    if not vocabulary.extension:
+        return frozenset()
+    return frozenset(normalize_id(token[len(prefix):]) for token in (*vocabulary.tokens, *vocabulary.extension)
+                     for prefix in prefixes if token.startswith(prefix)) - {""}
+
+
 def compile_moves(source, dex, vocabulary) -> MoveCatalog:
     """Freeze one move-ID namespace, derived source predicates and policy rows."""
     names = ("",) + tuple(sorted(({normalize_id(name) for name in dex.moves} |

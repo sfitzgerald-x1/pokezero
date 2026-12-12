@@ -11,6 +11,8 @@ import json
 
 import numpy as np
 
+from pokezero.category_vocab import category_token_at
+
 from . import engine_retained_encoder_driver as driver, public_inputs, public_wire, v4_encoder
 from . import private_actions, private_requests
 
@@ -43,6 +45,15 @@ class History:
     frames: tuple[Frame, ...]
 
 
+def _category_text(vocabulary, index, prefix):
+    """The name an own-request category row encodes: its enumerated token (a base row or, for an extended vocabulary,
+    an extension row) without ``prefix``. Padding, spare rows and another family refuse."""
+    text = category_token_at(vocabulary, int(index))
+    if text is None:raise ValueError('own-request-unknown-category')
+    if not text.startswith(prefix):raise ValueError('own-request-category-namespace')
+    return text[len(prefix):]
+
+
 def _request(core, row, owner, catalog, metadata):
     """Exact source-fact inverse, accepted only after ORIGINAL parser roundtrip.
 
@@ -62,10 +73,7 @@ def _request(core, row, owner, catalog, metadata):
         if key not in cache:cache[key]=np.asarray(value[row])
         return cache[key]
     def token(index, prefix):
-        if not 0 < int(index) <= len(catalog.vocabulary.tokens):raise ValueError('own-request-unknown-category')
-        text = catalog.vocabulary.tokens[int(index)-1]
-        if not text.startswith(prefix):raise ValueError('own-request-category-namespace')
-        return text[len(prefix):]
+        return _category_text(catalog.vocabulary, index, prefix)
     mapping = at(core.orders[owner].request_to_physical)
     original = core.originals[owner]
     engine_moves = metadata['vocabulary']['moves']

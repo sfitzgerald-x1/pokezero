@@ -20,7 +20,7 @@ from pokezero.belief import _TRICK_EFFECT
 from pokezero.dex import normalize_id
 from . import public_mon_state as mon
 from .public_abilities import _bool
-from .public_moves import _static_category
+from .public_moves import _enumerated_names, _static_category
 
 
 SCHEMA = 'pokezero.public_items.v1'
@@ -47,8 +47,11 @@ class ItemCatalog:
 
 
 def compile_items(source, vocabulary, *, item_names=()):
+    """Freeze the public item namespace: source items, ``item_names``, and, for an extended vocabulary (the Gen 3
+    universe latch), every item it enumerates. Other names refuse lookup."""
     names = ('',) + tuple(sorted(({normalize_id(v.item) for rows in source.variants for v in rows if v.item}
-                                 | {normalize_id(name) for name in item_names}) - {''}))
+                                 | {normalize_id(name) for name in item_names}
+                                 | _enumerated_names(vocabulary, 'belief:possible_item:')) - {''}))
     predicate = [source.predicate_id('item', name) if name else 0 for name in names]
     category = [_static_category(vocabulary, 'belief:possible_item:'+name) if name else 0 for name in names]
     payload = dict(schema=SCHEMA,names=names,predicate=predicate,category=category,

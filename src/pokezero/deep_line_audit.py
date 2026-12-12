@@ -22,7 +22,7 @@ from math import isfinite
 from typing import Any, Mapping, Sequence
 
 from .actions import ACTION_COUNT, MOVE_ACTION_COUNT
-from .category_vocab import CategoryVocabulary
+from .category_vocab import CategoryVocabulary, category_token_at
 from .dex import load_showdown_dex_cached
 from .local_showdown import LocalShowdownEnv, LocalShowdownSnapshot
 from .observation import (
@@ -1941,9 +1941,7 @@ def _categorical(observation: PokeZeroObservationV0, token: int, slot: int) -> i
 
 
 def _reverse_lookup(vocab: CategoryVocabulary, encoded: int) -> str | None:
-    if encoded <= 0 or encoded > len(vocab.tokens):
-        return None
-    return vocab.tokens[encoded - 1]
+    return category_token_at(vocab, encoded)
 
 
 def _compare(
