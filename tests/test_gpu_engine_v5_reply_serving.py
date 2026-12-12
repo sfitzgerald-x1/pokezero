@@ -293,11 +293,11 @@ class ExportServingTests(unittest.TestCase):
         a, b = unknown.policy_logits(rows), foulplay.policy_logits(rows)
         np.testing.assert_array_equal(a, rows['numeric_features'][:, 0, :9] + 3.)      # the correct export runs
         np.testing.assert_array_equal(b, rows['numeric_features'][:, 0, :9] + 6.)
-        # Crossed weights are refused: no caller-supplied weights, no exposed mapping.
+        # Crossed weights cannot be expressed: the call takes no parameters and no mapping is exposed.
         for params in (foulplay_params, unknown_params):
-            with self.assertRaisesRegex(ValueError, 'verified weights'):
+            with self.assertRaises(TypeError):
                 unknown(params, {})
-        with self.assertRaisesRegex(ValueError, 'no parameter mapping'):
+        with self.assertRaises(AttributeError):
             unknown.params
         unknown_params['w'] = foulplay_params['w']                 # the caller's own dict changes later
         np.testing.assert_array_equal(unknown.policy_logits(rows), a)
@@ -306,18 +306,58 @@ class ExportServingTests(unittest.TestCase):
         empty = unknown.policy_logits(served_rows(0))
         self.assertEqual(empty.shape, (0, 9)); self.assertFalse(empty.flags.writeable)
 
-    def test_public_constructor_is_calculator_off_and_diagnostic_only(self):
+    def test_replies_come_only_from_the_loader_and_off_means_no_calculator_keys(self):
         from types import SimpleNamespace
         from gpu_engine import v5_reply_serving as s
+        with self.assertRaisesRegex(ValueError, 'only from load_served'):
+            s.ServedReply(SimpleNamespace(meta={}, params={}), dict(purpose='diagnostic'))
         on = SimpleNamespace(meta={'v5_calc': {'version': 'x'}}, params={}, identity=('fixture',))
-        with self.assertRaisesRegex(ValueError, 'only through load_served'):
-            s.ServedReply(on, dict(purpose='diagnostic'))
-        off = SimpleNamespace(meta={}, params={}, identity=('fixture',))
-        with self.assertRaisesRegex(ValueError, 'registered'):
-            s.ServedReply(off, dict(purpose='registered'))
-        self.assertIsNone(s.ServedReply(off, dict(purpose='diagnostic')).serving_program_sha256)
+        with self.assertRaisesRegex(ValueError, 'calculator-attached'):
+            s._calculator_off_reply(on, dict(purpose='diagnostic'))
+        # Metadata saying "off" does not decide it: calculator parameter KEYS do.
+        forged = SimpleNamespace(meta={}, identity=('fixture',), params={
+            'v5_calc.blocks.0.weight': np.zeros(2, np.float32), 'v5_calc.tables.x': np.zeros(2, np.float32)})
+        with self.assertRaises(ValueError):
+            s._calculator_off_reply(forged, dict(purpose='diagnostic'))
         with self.assertRaises(ValueError):
             s._qualified_reply(on, dict(purpose='diagnostic'), dict(digest='1' * 64))   # unverified program
+
+    def test_real_export_reply_takes_no_caller_parameters(self):
+        import jax.numpy as j
+        rows = self.validation_rows()
+        exported = self.export('export-noparams')
+        served = self.load('export-noparams', exported)
+        other = self.export('export-noparams-foulplay', opponent_type='foulplay')
+        crossed = self.load('export-noparams-foulplay', other, opponent_type='foulplay')
+        inputs = {k: j.asarray(np.ascontiguousarray(rows[k][:, None])) for k in
+                  ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask')}
+        inputs['history_mask'] = j.ones((len(rows['label']), 1), bool)
+        before = served.policy_logits(rows)
+        np.testing.assert_array_equal(np.asarray(served(inputs).policy_logits)[rows['legal_action_mask']],
+                                      before[rows['legal_action_mask']])
+        self.assertFalse(np.array_equal(before, crossed.policy_logits(rows)))
+        for reply in (served, crossed):
+            self.assertFalse(hasattr(reply, 'params'))
+            with self.assertRaises(TypeError):        # the crossed call cannot be expressed
+                reply({}, inputs)
+        self.assertEqual(served.policy_logits(rows).tobytes(), before.tobytes())
+
+    def test_pinned_route_is_checked_before_any_program_bytes_are_read(self):
+        from gpu_engine import v5_reply_serving as s
+        identity = dict(target_sha256='1' * 64, runtime=dict(jax='0.12.0'), signature=[None, []])
+        calculator = dict(declaration=dict(calc=dict(tables_sha256='3' * 64)))
+        route = dict(s._route_static(identity, calculator=calculator, serving=self.serving),
+                     serving_program_sha256='2' * 64, device_kind='NVIDIA GB300', batch=64)
+        program = dict(directory=str(self.root/'does-not-exist'), identity=identity)
+        s._preload_route(route, program, calculator=calculator, serving=self.serving)      # reads no file
+        for field, value in (('offline_target_sha256', '0' * 64), ('program_identity_sha256', '0' * 64),
+                             ('implementation_sha256', '0' * 64), ('signature_sha256', '0' * 64),
+                             ('calculator_tables_sha256', '0' * 64)):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'another program'):
+                s._preload_route(dict(route, **{field: value}), program, calculator=calculator, serving=self.serving)
+        with self.assertRaisesRegex(ValueError, 'another program'):
+            s._preload_route(route, dict(program, identity=dict(identity, target_sha256='9' * 64)),
+                             calculator=calculator, serving=self.serving)
 
     def test_registered_serving_requires_calculator_qualification_and_executable(self):
         from gpu_engine import v5_reply_contract as c, v5_reply_serving as s
