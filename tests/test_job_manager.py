@@ -274,8 +274,8 @@ class Harness(unittest.TestCase):
     def status(self):
         return json.loads((self.state / 'status.json').read_text())
 
-    def marker(self, run_id, slot, attempt, kind, **body):
-        path = self.data / 'runs' / run_id / 'markers' / f's{slot}-a{attempt}.{kind}.json'
+    def marker(self, run_id, slot_no, attempt_no, kind, **body):
+        path = self.data / 'runs' / run_id / 'markers' / f's{slot_no}-a{attempt_no}.{kind}.json'
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({'event': kind, **body}))
 
