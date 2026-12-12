@@ -14,7 +14,7 @@ from . import v5_contract as c,v5_run as runs,v5_training as training
 from .v5_model import V5ModelConfig
 from .v5_loss import V5LossConfig
 from .live_protocol_actor import ActorContract
-from .category_vocab import CategoryVocabulary, category_identity_payload
+from .category_vocab import CategoryVocabulary, ExtendedCategoryVocabulary, category_identity_payload
 
 SCHEMA='pokezero.phasec.preparation.v1'
 GAMES_PER_ARM=2_000_000
@@ -35,7 +35,7 @@ CHOICES=(
 def _sha(value):return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
 
 def category_binding(vocabulary):
-    if type(vocabulary) is not CategoryVocabulary:raise ValueError('original category vocabulary required')
+    if type(vocabulary) not in (CategoryVocabulary,ExtendedCategoryVocabulary):raise ValueError('original category vocabulary required')
     # The extension joins the payload only when non-empty: every existing binding is unchanged.
     return _sha(category_identity_payload(vocabulary))
 
