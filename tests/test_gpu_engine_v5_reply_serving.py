@@ -271,9 +271,14 @@ class ExportServingTests(unittest.TestCase):
         import jax
         from types import SimpleNamespace
         from gpu_engine import v5_reply_serving as s
-        def executable(params, observations):     # stands in for a loaded serving program
+        def function(params, observations):
             total = params['w'].sum() + observations['numeric_features'][:, 0, 0, :9]
             return dict(policy_logits=total, valid=observations['history_mask'][:, 0])
+        example = dict(attention_mask=np.ones((2, 1, 29), bool), categorical_ids=np.zeros((2, 1, 29, 41), np.int32),
+                       history_mask=np.ones((2, 1), bool), numeric_features=np.zeros((2, 1, 29, 132), np.float32),
+                       token_type_ids=np.zeros((2, 1, 29), np.int32))
+        # A real compiled program: its argument pytree must be exactly a dict of the verified names.
+        executable = jax.jit(function).lower(dict(w=np.zeros(3, np.float32)), example).compile()
         def reply(weight):
             params = dict(w=np.full(3, weight, np.float32))
             sig = [tree(['w']), [[[3], 'float32'], [[2, 1, 29], 'bool'], [[2, 1, 29, 41], 'int32'], [[2, 1], 'bool'],
