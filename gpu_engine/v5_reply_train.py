@@ -2,7 +2,9 @@
 
 The single data entrance is ``v5_reply_store.load_store(..., purpose='fit')``:
 every pin is mandatory and validated before any file is opened, and only the
-train and validation roles are ever requested. Training state, the selected
+train and validation roles are ever requested. The fit signature binds the verified source archive the worker
+executes and the effective numerics read back from the process; a resume
+under a different worker context refuses. Training state, the selected
 checkpoint, its validation predictions and the validation history form one
 integrity-bound generation behind an atomically replaced pointer, so a crash at
 any publication step leaves the previous complete generation in force.
@@ -18,7 +20,6 @@ import json
 import math
 import os
 from pathlib import Path
-import platform
 import sys
 import tempfile
 
@@ -28,9 +29,10 @@ from . import v5_reply_augmentation as augmentation
 from . import v5_reply_contract as c
 from . import v5_reply_metrics as metrics
 from . import v5_reply_model as model_io
+from . import v5_reply_worker as worker
 
 GENERATION_SCHEMA = 'pokezero.reply.generation.v1'
-SIGNATURE_SCHEMA = 'pokezero.reply.fit-signature.v1'
+SIGNATURE_SCHEMA = 'pokezero.reply.fit-signature.v2'
 POINTER_SCHEMA = 'pokezero.reply.pointer.v1'
 POINTER = 'CURRENT.json'
 GENERATIONS = 'generations'
@@ -148,33 +150,9 @@ def calculator_identity(binding, repack, qualification):
                 qualified_serving_sha256=proof['serving_sha256'], repack=repack)
 
 
-def source_identity():
-    from . import v5_reply_data, v5_reply_store, v5_reply_calculator
-    modules = (model_io, augmentation, metrics, c, v5_reply_data, v5_reply_store, v5_reply_calculator)
-    result = {Path(m.__file__).name: model_io.file_sha256(m.__file__) for m in modules}
-    result[Path(__file__).name] = model_io.file_sha256(__file__)
-    return result
-
-
-def runtime_identity(device, threads):
-    import torch
-    name = 'cpu' if device == 'cpu' else torch.cuda.get_device_name(torch.device(device))
-    return dict(python=platform.python_version(), machine=platform.machine(), torch=torch.__version__,
-                numpy=np.__version__, device=device, device_name=name, threads=threads,
-                deterministic=True, tf32=False, matmul_precision='highest')
-
-
-def _configure(device, threads, seed):
-    import torch
-    torch.set_num_threads(threads)
-    torch.backends.cuda.matmul.allow_tf32 = False
-    torch.backends.cudnn.allow_tf32 = False
-    torch.backends.cudnn.benchmark = False
-    torch.set_float32_matmul_precision('highest')
-    torch.use_deterministic_algorithms(True)
-    if device.startswith('cuda'):
-        os.environ.setdefault('CUBLAS_WORKSPACE_CONFIG', ':4096:8')
-    torch.manual_seed(seed)
+def worker_context(source, numerics):
+    """The executing source archive, its numerical modules and the effective numerics."""
+    return dict(source_archive_sha256=source.verify_modules(), modules=source.modules(), numerics=numerics)
 
 
 # ---------------------------------------------------------------- generations
@@ -303,6 +281,7 @@ def _scalars(guard, role, count, names):
 def evaluate(model, guard, count, *, device, batch_size):
     """Validation logits in role order, each row under its own opponent type."""
     import torch
+    worker.require_no_autocast()
     model.eval(); logits = []
     with torch.no_grad():
         for start in range(0, count, batch_size):
@@ -327,8 +306,9 @@ def validation_nll(logits, scalars):
 # ---------------------------------------------------------------- public entrance
 
 def _validate_entrance(**kw):
-    for name in ('store_sha256', 'dataset_sha256', 'manifest_sha256', 'checkpoint_sha256'):
+    for name in ('store_sha256', 'dataset_sha256', 'manifest_sha256', 'checkpoint_sha256', 'source_archive_sha256'):
         c.digest(kw[name])
+    require(isinstance(kw['source_archive'], (str, os.PathLike)), 'the verified source archive is required')
     model_io.arm(kw['arm_name'])
     require(kw['mode'] in model_io.MODES, 'explicit fit mode required')
     require(type(kw['resume']) is bool, 'explicit resume decision required')
@@ -367,12 +347,14 @@ def _validate_entrance(**kw):
 
 def train(*, store, store_sha256, dataset_sha256, manifest_sha256, expected_binding, checkpoint,
           checkpoint_sha256, arm_name, mode, out, resume, expected_target, qualification, qualification_sha256,
-          diagnostic_overrides, device, threads, checkpoint_every, stop_after):
+          diagnostic_overrides, device, threads, checkpoint_every, stop_after, source_archive, source_archive_sha256):
     """Fit one arm; returns a detached receipt. Every parameter is required.
 
     ``stop_after`` (or SIGTERM) ends at a completed optimizer boundary with a
     published generation and status ``interrupted``. ``resume`` must be stated:
     True continues the pointed generation, False refuses an existing run.
+    ``source_archive`` is the launcher-verified archive this worker's source
+    tree was extracted from, pinned by ``source_archive_sha256``.
     """
     _validate_entrance(**{k: v for k, v in locals().items()})
     from . import v5_reply_store
@@ -387,7 +369,8 @@ def train(*, store, store_sha256, dataset_sha256, manifest_sha256, expected_bind
         resolved.update(diagnostic_overrides)
     validate_every = (diagnostic_overrides or {}).get('validate_every', model_io.RECIPE['validate_every'])
     seed = model_io.RECIPE['seed']
-    _configure(device, threads, seed)
+    numerics = worker.configure(device, threads, seed)
+    archive = worker.SourceArchive(source_archive, source_archive_sha256)
     with v5_reply_store.load_store(store, store_sha256=store_sha256, dataset_sha256=dataset_sha256,
             expected_binding=expected_binding, purpose='fit', expected_target=expected_target,
             qualification=qualification) as source:
@@ -405,12 +388,13 @@ def train(*, store, store_sha256, dataset_sha256, manifest_sha256, expected_bind
                     checkpoint=checkpoint, checkpoint_sha256=checkpoint_sha256, store_sha256=store_sha256,
                     recipe=recipe, resolved=resolved, mode=mode, overrides=diagnostic_overrides,
                     validate_every=validate_every, seed=seed, qualification=qualification, device=device,
-                    threads=threads, checkpoint_every=checkpoint_every, stop_after=stop_after)
+                    threads=threads, checkpoint_every=checkpoint_every, stop_after=stop_after,
+                    archive=archive, numerics=numerics)
 
 
 def _fit(guard, source, *, out, resume, receipt, binding, repack, checkpoint, checkpoint_sha256, store_sha256,
          recipe, resolved, mode, overrides, validate_every, seed, qualification, device, threads,
-         checkpoint_every, stop_after):
+         checkpoint_every, stop_after, archive, numerics):
     import signal
     import torch
     base, payload, description = model_io.load_base(checkpoint, expected_sha256=checkpoint_sha256,
@@ -421,6 +405,7 @@ def _fit(guard, source, *, out, resume, receipt, binding, repack, checkpoint, ch
     require(description['set_posterior_law_sha256'] == binding['law_sha256'], 'posterior law hash differs')
     typed = recipe.type_lr is not None
     model = model_io.build(base, typed=typed).to(device)
+    require(all(p.dtype == torch.float32 for p in model.parameters()), 'float32 reply parameters required')
     frozen = {name: value.detach().clone() for name, value in model.named_parameters() if not value.requires_grad}
     groups = [dict(params=[p for p in model.base.parameters() if p.requires_grad], lr=recipe.lr)]
     if typed:
@@ -449,7 +434,7 @@ def _fit(guard, source, *, out, resume, receipt, binding, repack, checkpoint, ch
         overrides=overrides, typed=typed, validate_every=validate_every, total_steps=total, per_epoch=per_epoch,
         fit=dict(receipt, store_sha256=store_sha256), binding_sha256=c.sha(binding), calculator=calculator,
         namespace={k: binding[k] for k in NAMESPACE_KEYS},
-        base=description, runtime=runtime_identity(device, threads), sources=source_identity(),
+        base=description, worker=worker_context(archive, numerics),
         bench_augmentation=augmentation.POLICY, censors=list(c.CENSORS), partial_censors=list(c.PARTIAL_CENSORS),
         row_identity=dict(train=hashlib.sha256(train_scalars['row_id'].tobytes()).hexdigest(),
                           validation=hashlib.sha256(val_scalars['row_id'].tobytes()).hexdigest()),
@@ -465,6 +450,9 @@ def _fit(guard, source, *, out, resume, receipt, binding, repack, checkpoint, ch
     selected_raw = predictions_raw = None
     if resume:
         document, files, previous = read_generation(out)
+        recorded = document['signature'].get('worker') if type(document['signature']) is dict else None
+        differs = worker.context_differences(recorded, signature['worker'])
+        require(not differs, 'resume worker context differs from the checkpoint: ' + ', '.join(differs))
         require(document['signature_sha256'] == signature_sha256 and document['signature'] == signature,
                 'resume recipe, data, runtime or source differs')
         require(not document['complete'], 'completed fit cannot be resumed')
@@ -486,6 +474,7 @@ def _fit(guard, source, *, out, resume, receipt, binding, repack, checkpoint, ch
 
     def publish(complete=False, fitting=None):
         nonlocal previous
+        archive.verify_modules()        # modules imported since the start are archive members too
         state = dict(model=model.state_dict(), optimizer=optimizer.state_dict(), torch_rng=torch.get_rng_state(),
                      cuda_rng=torch.cuda.get_rng_state(torch.device(device)) if device.startswith('cuda') else torch.zeros(0, dtype=torch.uint8),
                      step=step, visits=list(visits), type_counts=type_counts.tolist(), trace=trace)
@@ -515,6 +504,7 @@ def _fit(guard, source, *, out, resume, receipt, binding, repack, checkpoint, ch
                 orders = {epoch: epoch_order(eligible, seed, epoch)}
             selected = orders[epoch][position*batch_size:(position+1)*batch_size]
             rows = guard.batch('train', selected)
+            worker.require_no_autocast()
             model.train()
             original = torch.as_tensor(rows['opponent_type'], device=device, dtype=torch.long)
             if typed:
@@ -529,6 +519,7 @@ def _fit(guard, source, *, out, resume, receipt, binding, repack, checkpoint, ch
                 torch.as_tensor(rows['legal_action_mask'], device=device, dtype=torch.bool),
                 torch.as_tensor(rows['label'], device=device, dtype=torch.long))
             logits = model(inputs, kinds)
+            require(logits.dtype == torch.float32, 'float32 reply logits required')
             objective = loss(logits, legal, labels, torch.as_tensor(partial_mask(rows['censor']), device=device))
             if not torch.isfinite(objective):
                 raise FloatingPointError('nonfinite reply loss')
@@ -611,6 +602,8 @@ def main(argv=None):
     p.add_argument('--qualification', help='pinned calculator qualification (calculator-on only)')
     p.add_argument('--qualification-sha256', help='the externally pinned qualification digest')
     p.add_argument('--overrides', help='diagnostic-only JSON overrides')
+    p.add_argument('--source-archive', required=True, help='the launcher-verified source archive of this worker')
+    p.add_argument('--source-archive-sha256', required=True)
     args = p.parse_args(argv)
     binding = c.document(c.pinned_bytes(args.binding, limit=c.MAX_DOCUMENT, expected=args.binding_sha256))
     target = qualification = None
@@ -625,7 +618,8 @@ def main(argv=None):
         resume=args.resume == 'yes', expected_target=target, qualification=qualification,
         qualification_sha256=args.qualification_sha256,
         diagnostic_overrides=None if args.overrides is None else json.loads(args.overrides),
-        device=args.device, threads=args.threads, checkpoint_every=args.checkpoint_every, stop_after=None)
+        device=args.device, threads=args.threads, checkpoint_every=args.checkpoint_every, stop_after=None,
+        source_archive=args.source_archive, source_archive_sha256=args.source_archive_sha256)
     print(json.dumps(result, sort_keys=True), flush=True)
     return INTERRUPTED_EXIT_CODE if result['status'] == 'interrupted' else 0
 
