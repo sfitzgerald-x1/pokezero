@@ -128,6 +128,68 @@ def _gen3_sets_path(showdown_root: str | Path) -> Path:
     return Path(showdown_root) / "data" / "random-battles" / "gen3" / "sets.json"
 
 
+def gen3_universe_category_strings(
+    showdown_root: str | Path,
+    *,
+    include_turn_merged: bool = False,
+    include_feature_pack_v4: bool = False,
+) -> dict[str, list[str]]:
+    """The strings the encoder can emit for ALL of Gen 3 (every move, Hidden Power type, ability, battle item and
+    species), in the same families and templates as :func:`gen3_randbat_category_strings`."""
+    from .gen3_universe import load_gen3_universe
+    universe = load_gen3_universe(showdown_root)
+    dex = load_showdown_dex_cached(showdown_root)
+    moves = sorted({_normalize_identifier(m) for m in (*universe.moves, *universe.hidden_power_types, *UNIVERSAL_MOVES)}
+                   - {""})
+    groups: dict[str, list[str]] = {}
+    groups["species"] = [f"species:{universe.names[s]}" for s in universe.species]
+    move_action: list[str] = []
+    for move in moves:
+        info = dex.move_info(move)
+        names = {move} | ({info.name} if info is not None and info.name else set())
+        move_action += [f"move:{name}" for name in sorted(names)]
+    groups["move_action"] = move_action
+    groups["belief_move"] = [f"belief:possible_move:{m}" for m in moves]
+    groups["belief_ability"] = [f"belief:possible_ability:{a}" for a in universe.abilities]
+    groups["belief_item"] = [f"belief:possible_item:{i}" for i in universe.battle_items]
+    effects: set[str] = set(DYNAMIC_MOVE_EFFECT_LABELS)
+    priorities: set[int] = set()
+    for move in moves:
+        info = dex.move_info(move)
+        if info is None:
+            continue
+        if info.effect_label:
+            effects.add(info.effect_label)
+        priorities.add(info.priority)
+    groups["move_effects"] = [f"move_effect:{e}" for e in sorted(effects)]
+    groups["move_priorities"] = [f"move_priority:{p}" for p in sorted(priorities)]
+    if include_turn_merged:
+        groups["turn_merged"] = ([f"tt2_species:{universe.names[s]}" for s in universe.species]
+                                 + [f"tt2_move:{m}" for m in moves])
+    if include_feature_pack_v4:
+        groups["feature_pack_v4"] = [f"ability:{a}" for a in universe.abilities]
+    return groups
+
+
+def gen3_universe_extension(
+    showdown_root: str | Path,
+    *,
+    include_turn_merged: bool = False,
+    include_feature_pack_v4: bool = False,
+    base: CategoryVocabulary,
+) -> tuple[str, ...]:
+    """Sorted normalized strings of the whole-Gen-3 universe that ``base`` does not already resolve (as a token or an
+    alias): the extension rows of an ``include_gen3_universe`` vocabulary."""
+    strings = {
+        normalize_category_value(s)
+        for group in gen3_universe_category_strings(
+            showdown_root, include_turn_merged=include_turn_merged, include_feature_pack_v4=include_feature_pack_v4,
+        ).values()
+        for s in group
+    }
+    return tuple(sorted(s for s in strings if s and not base.is_enumerated(s)))
+
+
 def gen3_randbat_entities(showdown_root: str | Path) -> dict[str, tuple[str, ...]]:
     """Return the closed universe of Gen 3 randbat game entities.
 
@@ -417,6 +479,7 @@ def _cached_category_vocabulary(
     include_turn_merged: bool,
     extra_moves: tuple[str, ...],
     include_feature_pack_v4: bool = False,
+    include_gen3_universe: bool = False,
 ) -> CategoryVocabulary:
     strings = [
         s
@@ -434,7 +497,16 @@ def _cached_category_vocabulary(
         include_feature_pack_v4=include_feature_pack_v4,
         extra_moves=extra_moves,
     )
-    return build_category_vocabulary(strings, oov_buckets=oov_buckets, aliases=aliases)
+    base = build_category_vocabulary(strings, oov_buckets=oov_buckets, aliases=aliases)
+    if not include_gen3_universe:
+        return base
+    extension = gen3_universe_extension(
+        showdown_root_key,
+        include_turn_merged=include_turn_merged,
+        include_feature_pack_v4=include_feature_pack_v4,
+        base=base,
+    )
+    return build_category_vocabulary(strings, oov_buckets=oov_buckets, aliases=aliases, extension=extension)
 
 
 def gen3_category_vocabulary(
@@ -444,6 +516,7 @@ def gen3_category_vocabulary(
     include_turn_merged: bool = False,
     include_feature_pack_v4: bool = False,
     extra_moves: Iterable[str] = (),
+    include_gen3_universe: bool = False,
 ) -> CategoryVocabulary:
     """Build (cached) the string->row CategoryVocabulary for the closed Gen 3 randbat universe.
 
@@ -458,13 +531,18 @@ def gen3_category_vocabulary(
     normalized_extra_moves = tuple(
         sorted({_normalize_identifier(move) for move in extra_moves if _normalize_identifier(move)})
     )
-    return _cached_category_vocabulary(
+    arguments = (
         str(Path(showdown_root).expanduser().resolve()),
         oov_buckets,
         include_turn_merged,
         normalized_extra_moves,
         include_feature_pack_v4,
     )
+    # The latch joins the cache key only when on, so the default call keeps its pre-latch five-argument key (and so
+    # shares one cached vocabulary, and its drift record, with direct five-argument callers).
+    if include_gen3_universe:
+        return _cached_category_vocabulary(*arguments, True)
+    return _cached_category_vocabulary(*arguments)
 
 
 def canonicalize_with_cosmetic_aliases(
