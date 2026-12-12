@@ -198,15 +198,16 @@ def require_build_head(binding, *, build_pin, build_pin_sha256):
 def registered_build_pin_sha256(pins_file, pins_file_sha256):
     """Launcher side: the registered build-pin digest, read from the Captain's pinned pins file.
 
-    The pins file is a JSON document ``{schema, registered_build_pin_sha256, ...}``
-    rehashed against its own externally supplied digest. A registered fit's
+    The pins file is exactly ``{"schema": "pokezero.reply.registered-pins.v1",
+    "registered_build_pin_sha256": <sha256 of the approved v2 registered pin bytes>}``,
+    read once against its own externally supplied digest. A registered fit's
     expected build-pin digest comes only from here, never from the job's pin.
     """
     document = c.document(c.pinned_bytes(pins_file, limit=MAX_PINS_FILE, expected=pins_file_sha256),
                           max_bytes=MAX_PINS_FILE)
-    require(type(document) is dict and document.get('schema') == REGISTERED_PINS_SCHEMA,
-            'the Captain\'s registered pins file is required')
-    return c.digest(document.get('registered_build_pin_sha256'))
+    require(type(document) is dict and set(document) == {'schema', 'registered_build_pin_sha256'}
+            and document['schema'] == REGISTERED_PINS_SCHEMA, 'the Captain\'s registered pins file is required')
+    return c.digest(document['registered_build_pin_sha256'])
 
 
 def _snapshot(value):
@@ -216,7 +217,7 @@ def _snapshot(value):
     try:
         return c.document(model_io.canonical(value))
     except (TypeError, ValueError) as error:
-        raise model_io.ReplyError('the expected binding must be a JSON document') from error
+        raise model_io.ReplyError('caller documents (binding, target, overrides) must be JSON') from error
 
 
 def require_fit_roles(store, *, store_sha256, dataset_sha256, manifest_sha256, expected_binding):
@@ -446,8 +447,8 @@ def _validate_entrance(**kw):
 def train(*, store, store_sha256, dataset_sha256, manifest_sha256, expected_binding, checkpoint,
           checkpoint_sha256, arm_name, mode, out, resume, expected_target, qualification, qualification_sha256,
           diagnostic_overrides, device, threads, checkpoint_every, stop_after, source_archive, source_archive_sha256,
-          build_pin=None, build_pin_sha256=None):
-    """Fit one arm; returns a detached receipt. Every parameter except the build pin is required.
+          build_pin=None, build_pin_sha256=None, registered_pins=None, registered_pins_sha256=None):
+    """Fit one arm; returns a detached receipt. Every parameter except the build-head ones is required.
 
     ``stop_after`` (or SIGTERM) ends at a completed optimizer boundary with a
     published generation and status ``interrupted``. ``resume`` must be stated:
@@ -457,12 +458,26 @@ def train(*, store, store_sha256, dataset_sha256, manifest_sha256, expected_bind
     ``build_pin``/``build_pin_sha256`` name the pinned build head the store was
     prepared at (``require_build_head``): required for a registered fit; a
     diagnostic fit without them records the build head as absent. A registered
-    fit refuses a diagnostic-purpose pin.
+    fit refuses a diagnostic-purpose pin, and resolves its expected build-pin
+    digest itself from the Captain's registered pins file
+    (``registered_pins``/``registered_pins_sha256``, read once): a caller digest
+    may only repeat it.
     """
     # Detached snapshots: the caller's dictionaries are never consulted again.
     expected_binding = _snapshot(expected_binding)
     expected_target = _snapshot(expected_target)
-    _validate_entrance(**{k: v for k, v in locals().items()})
+    diagnostic_overrides = _snapshot(diagnostic_overrides)
+    if mode == 'registered':
+        require(registered_pins is not None and registered_pins_sha256 is not None,
+                "a registered fit takes its build-pin digest from the Captain's registered pins file")
+        authority = registered_build_pin_sha256(registered_pins, registered_pins_sha256)
+        require(build_pin_sha256 is None or build_pin_sha256 == authority,
+                "the supplied build-pin digest is not the Captain's registered build pin")
+        build_pin_sha256 = authority
+    else:
+        require(registered_pins is None and registered_pins_sha256 is None,
+                'the registered pins file is for registered fits only')
+    _validate_entrance(**{k: v for k, v in locals().items() if k != 'authority'})
     if build_pin is None and build_pin_sha256 is None:
         build = None
     else:
@@ -714,17 +729,6 @@ def selected_state(out, *, generation_sha256, mode=None):
     return copy.deepcopy(document), selected, predictions
 
 
-def build_pin_arguments(mode, *, build_pin, build_pin_sha256, pins_file, pins_file_sha256):
-    """(pin bytes, expected digest) for the CLI: a registered digest comes only from the pins file."""
-    raw = None if build_pin is None else c.read_bytes(build_pin, limit=MAX_BUILD_PIN)
-    if mode == 'registered':
-        require(pins_file is not None and pins_file_sha256 is not None,
-                'a registered fit takes its build-pin digest from the Captain\'s pins file')
-        return raw, registered_build_pin_sha256(pins_file, pins_file_sha256)     # a job-supplied digest is ignored
-    require(pins_file is None and pins_file_sha256 is None, 'the registered pins file is for registered fits only')
-    return raw, build_pin_sha256
-
-
 def main(argv=None):
     import argparse
     p = argparse.ArgumentParser(description=__doc__)
@@ -742,12 +746,10 @@ def main(argv=None):
     p.add_argument('--source-archive', required=True, help='the launcher-verified source archive of this worker')
     p.add_argument('--source-archive-sha256', required=True)
     p.add_argument('--build-pin', help='the pinned build-head record (required for registered fits)')
-    p.add_argument('--build-pin-sha256', help='diagnostic fits only; ignored for a registered fit')
+    p.add_argument('--build-pin-sha256', help='a registered fit resolves it from the pins file; may only repeat it')
     p.add_argument('--pins-file', help="the Captain's registered pins file (registered fits)")
     p.add_argument('--pins-file-sha256')
     args = p.parse_args(argv)
-    build_pin, build_pin_sha256 = build_pin_arguments(args.mode, build_pin=args.build_pin,
-        build_pin_sha256=args.build_pin_sha256, pins_file=args.pins_file, pins_file_sha256=args.pins_file_sha256)
     binding = c.document(c.pinned_bytes(args.binding, limit=c.MAX_DOCUMENT, expected=args.binding_sha256))
     target = qualification = None
     if args.target is not None:
@@ -763,7 +765,9 @@ def main(argv=None):
         diagnostic_overrides=None if args.overrides is None else json.loads(args.overrides),
         device=args.device, threads=args.threads, checkpoint_every=args.checkpoint_every, stop_after=None,
         source_archive=args.source_archive, source_archive_sha256=args.source_archive_sha256,
-        build_pin=build_pin, build_pin_sha256=build_pin_sha256)
+        build_pin=None if args.build_pin is None else c.read_bytes(args.build_pin, limit=MAX_BUILD_PIN),
+        build_pin_sha256=args.build_pin_sha256, registered_pins=args.pins_file,
+        registered_pins_sha256=args.pins_file_sha256)
     print(json.dumps(result, sort_keys=True), flush=True)
     return INTERRUPTED_EXIT_CODE if result['status'] == 'interrupted' else 0
 
