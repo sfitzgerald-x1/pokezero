@@ -40,13 +40,14 @@ binding it to a registered commit and its executed build instead of the single p
 The weight table is refused if any generated set is missing from that variant list. `search_tables.PACK` records
 each pin's files and hashes. `pack_payload` reads them through one strict loader and refuses, as `SearchTableError`, any of the following: a file that is too large or unreadable; not strict JSON (duplicate keys, non-finite numbers, oversized integers or nesting); the wrong shape; or a file whose self-hash, recorded hash or commit/build binding differs.
 
-`load_source` binds a checkout to a pin in three ways:
+`load_source` binds a checkout to a pin in four ways:
 
 - its table and generator files, byte for byte;
 - its git commit, when it is a git checkout;
+- its executed generator build: every JS/JSON file the Gen 3 generator loads, including inherited generators and dependencies, hashed by the offline compiler's definition;
 - the source hash of the enumerated universe, which also covers the built simulator, the data sources and the resolved dex.
 
-A checkout without a working simulator build cannot pass. A cached universe is reused only if its embedded source hash is the one requested.
+A checkout without a working simulator build, or with a changed inherited generator, cannot pass. Every filesystem, subprocess or parse failure is refused as `SearchTableError`. A cached universe is reused only if its embedded source hash is the one requested.
 
 Rebuild for a pin from a clean, built checkout of its commit (`npm ci && node build`):
 

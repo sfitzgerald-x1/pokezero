@@ -7,12 +7,13 @@ model input, training run and evaluation is built on; it stays the default every
 is selected only explicitly, and only for search-side consumers (world construction and the
 evidence that weights it); nothing here changes any model input.
 
-Nothing reads a pin at runtime yet. ``load_source`` binds a checkout to a pin in three ways and
-refuses otherwise: the table and generator files byte for byte, the checkout's git commit when it is
-a git checkout, and the source hash of the enumerated universe, which covers those files, the built
-simulator and data sources and the resolved Gen 3 dex (``randbat._source_hash``). The executed-build
-digest names the build the offline tables were generated from (``scripts/search_tables_generate.cjs``
-checks it there). Every file this module reads goes through one strict loader: a bounded read, no
+Nothing reads a pin at runtime yet. ``load_source`` binds a checkout to a pin in four ways and
+refuses otherwise: the table and generator files byte for byte; the checkout's git commit when it is
+a git checkout; the executed generator build, which is every JS/JSON file the Gen 3 generator actually
+loads, including inherited generators and dependencies (``EXECUTED_DIGEST_SCRIPT``, the same definition as
+``executedDigest`` in ``scripts/gen3_generator_weights.cjs``); and the source hash of the enumerated
+universe, which covers the table files, the built simulator and data sources and the resolved Gen 3 dex
+(``randbat._source_hash``, unchanged). Every file this module reads goes through one strict loader: a bounded read, no
 duplicate keys or non-finite numbers, bounded integers and depth, a validated shape, and every
 parse or filesystem failure refused as ``SearchTableError``.
 """
@@ -28,6 +29,7 @@ from types import MappingProxyType
 from typing import Any
 
 from .generator_weights import EXECUTED_PIN, SHOWDOWN_PIN
+from .node_json import run_node_json
 from .randbat import GEN3_RULES_24C80EEF, GEN3_RULES_F76228A1, Gen3RandbatSource
 
 SETS = 'data/random-battles/gen3/sets.json'
@@ -199,6 +201,15 @@ def search_table_pin(name: Any) -> SearchTablePin:
 def pack_payload(name: Any, kind: Any) -> dict:
     """A pin's derived table, after checking its shape, self-hash, recorded hash and commit/build binding."""
     pin = search_table_pin(name)
+    try:
+        return _pack_payload(pin, kind)
+    except SearchTableError:
+        raise
+    except Exception as error:
+        raise _refuse(f'search-table pin {pin.name}: table unreadable ({type(error).__name__})') from None
+
+
+def _pack_payload(pin: SearchTablePin, kind: Any) -> dict:
     if type(kind) is not str or kind not in KINDS or kind not in PACK.get(pin.name, {}):
         raise _refuse(f'search-table pin {pin.name}: unknown table kind {kind!r}')
     filename, expected = PACK[pin.name][kind]
@@ -217,6 +228,39 @@ def pack_payload(name: Any, kind: Any) -> dict:
     return payload
 
 
+# The offline compiler's executed-build digest (scripts/gen3_generator_weights.cjs loadGenerator + executedDigest):
+# load the built Gen 3 generator as the compiler does, then hash every loaded JS/JSON file under the checkout or its
+# node_modules, by relative path, in sorted order.
+EXECUTED_DIGEST_SCRIPT = r'''
+const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
+const root = fs.realpathSync(process.argv[1]);
+const {RandomGen3Teams} = require(path.join(root, 'dist/data/random-battles/gen3/teams.js'));
+new RandomGen3Teams('gen3randombattle', [1, 2, 3, 4]);
+const modulesRoot = fs.realpathSync(path.join(root, 'node_modules'));
+const files = Object.keys(require.cache).flatMap(file => {
+  if (file.startsWith(modulesRoot + path.sep)) return [[`node_modules/${path.relative(modulesRoot, file)}`, file]];
+  if (file.startsWith(root + path.sep)) return [[path.relative(root, file), file]];
+  return [];
+}).sort(([a], [b]) => a.localeCompare(b));
+const hash = crypto.createHash('sha256');
+for (const [relative, file] of files) {
+  hash.update(relative.split(path.sep).join('/') + '\0');
+  hash.update(fs.readFileSync(file)); hash.update('\0');
+}
+console.log(JSON.stringify(hash.digest('hex')));
+'''
+
+
+def executed_digest(showdown_root: Path | str) -> str:
+    """The executed generator build of a checkout, by the offline compiler's definition."""
+    try:
+        value = run_node_json(EXECUTED_DIGEST_SCRIPT, str(showdown_root), what='executed Gen 3 generator build')
+    except Exception as error:
+        raise _refuse(f'executed generator build unreadable ({type(error).__name__})') from None
+    _require(type(value) is str and len(value) == 64, 'executed generator build unreadable')
+    return value
+
+
 def _git_head(root: Path) -> str | None:
     if not (root / '.git').exists():
         return None
@@ -229,13 +273,20 @@ def _git_head(root: Path) -> str | None:
     return result.stdout.strip()
 
 
-def verify_root(name: Any, showdown_root: Path | str) -> SearchTablePin:
-    """The pin, after checking the checkout's table and generator files byte for byte and its git commit."""
+def verify_root(name: Any, showdown_root: Any) -> SearchTablePin:
+    """The pin, after checking the checkout's table and generator files byte for byte and its git commit. Every
+    filesystem or subprocess failure is refused as SearchTableError."""
     pin = search_table_pin(name)
     try:
-        root = Path(showdown_root).expanduser().resolve(strict=True)
-    except (OSError, RuntimeError, TypeError, ValueError) as error:
-        raise _refuse(f'search-table pin {pin.name}: no checkout ({type(error).__name__})') from None
+        return _verify_root(pin, showdown_root)
+    except SearchTableError:
+        raise
+    except Exception as error:
+        raise _refuse(f'search-table pin {pin.name}: checkout unreadable ({type(error).__name__})') from None
+
+
+def _verify_root(pin: SearchTablePin, showdown_root: Any) -> SearchTablePin:
+    root = Path(showdown_root).expanduser().resolve(strict=True)
     _require(root.is_dir(), f'search-table pin {pin.name}: no checkout')
     for relative, expected in ((SETS, pin.sets_sha256), (GENERATOR, pin.generator_sha256),
                                (BUILT_GENERATOR, pin.built_generator_sha256)):
@@ -248,17 +299,20 @@ def verify_root(name: Any, showdown_root: Path | str) -> SearchTablePin:
     return pin
 
 
-def load_source(name: Any, showdown_root: Path | str, *, cache_dir: Path | str | None = None) -> Gen3RandbatSource:
-    """The randbat source of a verified checkout, enumerated under the pin's rules, whose source hash (sets, generator,
-    built simulator and data sources, resolved dex) must be the pin's. A missing simulator build cannot pass."""
+def load_source(name: Any, showdown_root: Any, *, cache_dir: Path | str | None = None) -> Gen3RandbatSource:
+    """The randbat source of a verified checkout, enumerated under the pin's rules. Refused unless the files and commit
+    verify, the executed generator build is the pin's, and the resulting source hash (sets, generator, built simulator
+    and data sources, resolved dex) is the pin's. A missing or changed build, including an inherited generator, cannot pass."""
     pin = verify_root(name, showdown_root)
     try:
+        _require(executed_digest(showdown_root) == pin.executed_sha256,
+                 f'search-table pin {pin.name}: executed generator build differs from the pin')
         source = Gen3RandbatSource.from_showdown_root(showdown_root, rules=pin.rules, cache_dir=cache_dir)
+        _require(bool(source.move_metadata) and bool(source.species_metadata),
+                 f'search-table pin {pin.name}: resolved dex metadata missing')
+        _require(source.metadata.source_hash == pin.source_hash, f'search-table pin {pin.name}: source hash differs from the pin')
+        return source
     except SearchTableError:
         raise
     except Exception as error:
         raise _refuse(f'search-table pin {pin.name}: checkout does not load ({type(error).__name__})') from None
-    _require(bool(source.move_metadata) and bool(source.species_metadata),
-             f'search-table pin {pin.name}: resolved dex metadata missing')
-    _require(source.metadata.source_hash == pin.source_hash, f'search-table pin {pin.name}: source hash differs from the pin')
-    return source

@@ -188,6 +188,53 @@ MALFORMED = {
 }
 
 
+class FilesystemFailureTests(unittest.TestCase):
+    def test_filesystem_and_subprocess_failures_are_the_modules_refusal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            contents = {search_tables.SETS: b'{}', search_tables.GENERATOR: b'ts', search_tables.BUILT_GENERATOR: b'js'}
+            for relative, data in contents.items():
+                (root / relative).parent.mkdir(parents=True, exist_ok=True)
+                (root / relative).write_bytes(data)
+            sha = {k: hashlib.sha256(v).hexdigest() for k, v in contents.items()}
+            pin = search_tables.SearchTablePin('test', 'c' * 40, NEW, sha[search_tables.SETS], sha[search_tables.GENERATOR],
+                                               sha[search_tables.BUILT_GENERATOR], 'e' * 64, 'f' * 16)
+            with mock.patch.object(search_tables, 'SEARCH_TABLE_PINS', {'test': pin}):
+                self.assertIs(search_tables.verify_root('test', root), pin)
+                # Each filesystem probe in turn, including the .git probe reached only after the files verify.
+                for method in ('is_dir', 'is_file', 'exists'):
+                    for kind in (PermissionError, OSError):
+                        with self.subTest(method=method, error=kind.__name__), \
+                                mock.patch.object(Path, method, side_effect=kind('denied')):
+                            with self.assertRaises(search_tables.SearchTableError):
+                                search_tables.verify_root('test', root)
+                (root / '.git').mkdir()
+                with mock.patch.object(search_tables.subprocess, 'run', side_effect=PermissionError('denied')):
+                    with self.assertRaises(search_tables.SearchTableError):
+                        search_tables.verify_root('test', root)
+            with mock.patch.object(search_tables.Path, 'resolve', side_effect=PermissionError('denied')):
+                with self.assertRaises(search_tables.SearchTableError):
+                    search_tables.verify_root('pinned', root)
+            with mock.patch.object(search_tables, 'run_node_json', side_effect=OSError('no node')):
+                with self.assertRaisesRegex(search_tables.SearchTableError, 'executed generator build unreadable'):
+                    search_tables.executed_digest(root)
+            with mock.patch.object(search_tables, 'run_node_json', return_value=['not', 'a', 'digest']):
+                with self.assertRaises(search_tables.SearchTableError):
+                    search_tables.executed_digest(root)
+            with mock.patch.object(search_tables, '_read_bytes', side_effect=MemoryError()):
+                with self.assertRaises(search_tables.SearchTableError):
+                    search_tables.pack_payload('pinned', 'team_model')
+
+    def test_load_source_refuses_a_build_other_than_the_pins(self):
+        pin = search_tables.SEARCH_TABLE_PINS['pinned']
+        with mock.patch.object(search_tables, 'verify_root', return_value=pin), \
+                mock.patch.object(search_tables, 'executed_digest', return_value='0' * 64), \
+                mock.patch.object(search_tables.Gen3RandbatSource, 'from_showdown_root') as load:
+            with self.assertRaisesRegex(search_tables.SearchTableError, 'executed generator build differs'):
+                search_tables.load_source('pinned', '/nowhere')
+            load.assert_not_called()
+
+
 class MalformedPackTests(unittest.TestCase):
     def test_every_malformed_table_is_refused_by_the_module(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -238,6 +285,25 @@ class PinnedCheckoutTests(unittest.TestCase):
             self.assertEqual(cached.to_payload(), fresh.to_payload())
             source = search_tables.load_source('pinned', ROOT, cache_dir=directory)
             self.assertEqual(source.to_payload(), fresh.to_payload())
+
+    def test_executed_build_is_the_offline_compilers_and_an_inherited_generator_change_is_refused(self):
+        self.assertEqual(search_tables.executed_digest(ROOT), EXECUTED_PIN)
+        import shutil
+        with tempfile.TemporaryDirectory() as directory:
+            copy = Path(directory) / 'showdown'
+            for relative in ('dist', 'data/random-battles/gen3'):
+                shutil.copytree(Path(ROOT) / relative, copy / relative, symlinks=True)
+            (copy / 'node_modules').symlink_to(Path(ROOT).resolve() / 'node_modules')
+            for name in ('package.json', 'package-lock.json'):
+                if (Path(ROOT) / name).exists():
+                    shutil.copy2(Path(ROOT) / name, copy / name)
+            self.assertIs(search_tables.verify_root('pinned', copy), search_tables.SEARCH_TABLE_PINS['pinned'])
+            self.assertEqual(search_tables.executed_digest(copy), EXECUTED_PIN)
+            inherited = copy / 'dist/data/random-battles/gen4/teams.js'
+            inherited.write_bytes(inherited.read_bytes() + b'\n// changed\n')
+            self.assertNotEqual(search_tables.executed_digest(copy), EXECUTED_PIN)
+            with self.assertRaisesRegex(search_tables.SearchTableError, 'executed generator build differs'):
+                search_tables.load_source('pinned', copy, cache_dir=Path(directory) / 'cache')
 
     def test_both_rules_versions_share_one_cache_directory_without_crossing(self):
         with tempfile.TemporaryDirectory() as directory:
