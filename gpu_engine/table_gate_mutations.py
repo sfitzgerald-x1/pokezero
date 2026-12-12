@@ -35,6 +35,12 @@ DISJOINT, MEASURED = L + 'test_bundles_share_no_array', L + 'test_full_gate_rule
 FLIP, ZERO = C + 'test_every_field_one_flipped_byte_is_found_counted_and_located', C + 'test_negative_zero_is_a_difference'
 CLASSIFIED = R + 'test_every_belief_table_field_is_classified'
 STEP = 'tests.test_table_gate_full.TableGateRuleStepTests.test_full_gate_rule_matches_the_engine_step'
+TABLES = 'gpu_engine/table_gate_tables.py'
+P = 'tests.test_table_gate.TablesProfileTests.'
+T_SELF, T_BYTE, T_REMOVED, T_DTYPE, T_PADDING, T_VACUOUS = (P + t for t in (
+    'test_two_interpreters_build_identical_tables', 'test_one_byte_in_one_leaf_is_found', 'test_one_leaf_removed_is_refused',
+    'test_a_dtype_changed_with_the_same_bytes_is_found', 'test_a_padding_row_changed_is_found',
+    'test_vacuous_comparisons_are_refused'))
 ABSENT, CHANNEL, ROWS, COORDS, EMPTY, HEADER = (K + t for t in (
     'test_refuses_absent_arrays', 'test_refuses_a_missing_channel_or_field', 'test_refuses_a_row_count_other_than_the_state_count',
     'test_refuses_duplicate_or_malformed_coordinates', 'test_refuses_zero_states',
@@ -44,7 +50,8 @@ ALL = (FIXTURE, MEASURED, L + 'test_mutation_table_sites_are_unique', ORACLE, DI
     C + 'test_profiles_cover_the_whole_encoder_output', K + 'test_compare_measures_valid_encodings',
     ABSENT, CHANNEL, ROWS, COORDS, EMPTY, HEADER, CLASSIFIED, R + 'test_a_new_field_fails_closed',
     R + 'test_a_removed_classification_fails_closed', R + 'test_a_contradicted_classification_is_refused',
-    R + 'test_a_removed_dependency_is_refused', R + 'test_triggers_are_the_step_and_source_files', STEP)
+    R + 'test_a_removed_dependency_is_refused', R + 'test_triggers_are_the_step_and_source_files', STEP,
+    T_SELF, T_BYTE, T_REMOVED, T_DTYPE, T_PADDING, T_VACUOUS)
 CALC, ROW = FAILS[2], FAILS[3]
 
 MUTATIONS = (
@@ -116,6 +123,26 @@ MUTATIONS = (
          change='gpu_engine/mechanics.py removed from the rule (the nightly build never runs it; only the step trace sees it)',
          file=RULE, old="    'gpu_engine/mechanics.py': (STEP, ''),\n", new='',
          tests=(STEP, MEASURED), expect=(STEP,)),
+    # Leg 1, the tables profile.
+    dict(id='m16-tables-bytes-ignored', property='tables: a leaf changed by one byte is found', change='byte differences not counted',
+         file=TABLES, old='                differing = int(np.count_nonzero(unequal))', new='                differing = 0',
+         tests=(T_BYTE, T_SELF), expect=(T_BYTE,)),
+    dict(id='m17-tables-leaf-removal-admitted', property='tables: a leaf present on one side only is refused',
+         change='leaves are compared over the base side\'s paths that the head also has', file=TABLES,
+         old='        if a != b:\n            raise Refused(', new='        if False:\n            raise Refused(',
+         tests=(T_REMOVED,), expect=(T_REMOVED,)),
+    dict(id='m18-tables-dtype-ignored', property='tables: a dtype changed with the same bytes is found', change='the dtype comparison removed',
+         file=TABLES, old="            if x.dtype != y.dtype:\n                kinds.append('dtype')",
+         new="            if False:\n                kinds.append('dtype')",
+         tests=(T_DTYPE, T_SELF), expect=(T_DTYPE,)),
+    dict(id='m19-tables-padding-skipped', property='tables: K1 padding row 0 is compared', change='row 0 of each K1 array skipped',
+         file=TABLES, old='            x, y = np.ascontiguousarray(base[family][name]), np.ascontiguousarray(head[family][name])',
+         new='            x, y = np.ascontiguousarray(base[family][name]), np.ascontiguousarray(head[family][name])\n'
+             '            if is_k1(family, name) and x.ndim and y.ndim:\n                x, y = x[1:], y[1:]',
+         tests=(T_PADDING, T_SELF), expect=(T_PADDING,)),
+    dict(id='m20-tables-zero-leaves-admitted', property='tables: an empty family is refused', change='the empty-family guard removed',
+         file=TABLES, old='        if not tables.get(family):\n            raise Refused(', new='        if False:\n            raise Refused(',
+         tests=(T_VACUOUS,), expect=(T_VACUOUS,)),
 )
 
 

@@ -338,11 +338,7 @@ class TableGateRuleStepTests(World, unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from gpu_engine import table_gate_rule as rule
-        with rule.watch_build() as cls.seen_build:
-            cls.build()
-        with rule.watch_build() as cls.seen_calculator:
-            cls.full_bundle_a()
+        cls.build()
 
     @classmethod
     def tearDownClass(cls):
@@ -352,8 +348,8 @@ class TableGateRuleStepTests(World, unittest.TestCase):
         from gpu_engine import table_gate_rule as rule
         snap, _ = self.gate.load_snapshot(FIXTURE, *self.templates())
         measured = self.measure_reads(snap.states[1], snap.publics[1], step=True, progress=_progress)
-        files = dict(step=measured['step_files'], build=rule.build_files(self.seen_build), encoder=measured['encoder_files'],
-                     calculator=rule.build_files(self.seen_calculator))
+        build, calculator = self.measure_build()
+        files = dict(step=measured['step_files'], build=build, encoder=measured['encoder_files'], calculator=calculator)
         print('TABLE_GATE ' + json.dumps(dict(case='rule:measured_with_step', fold=sorted(measured['fold']),
                                               encoder=sorted(measured['encoder']), seconds=measured['seconds'],
                                               equations=measured['equations'], counts=rule.counts(),

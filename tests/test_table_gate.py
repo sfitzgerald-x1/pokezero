@@ -16,6 +16,10 @@ Without a Showdown checkout (ComparatorTests, CommandLineTests, RuleTests):
 - the full-gate rule classifies every belief-table field (a new or unclassified field fails closed), and a removed
   dependency or a contradicted classification is refused.
 
+With the pinned Showdown checkout (TablesProfileTests, leg 1): this tree's compiled tables built twice, each in its own
+interpreter, are identical leaf for leaf; one changed byte, a removed leaf, a dtype changed with the same bytes and a
+changed K1 padding row are each caught, and vacuous comparisons refuse.
+
 With the pinned Showdown checkout (TableGateTests):
 - the fixture is the pinned games, and its measured coverage is the one the documentation states;
 - independent oracles: the production encoder, calculator and actor called directly on the stored states equal the
@@ -341,6 +345,103 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(G.full_gate_required(['gpu_engine/device_set_posterior_out.py']), ['gpu_engine/device_set_posterior_out.py'])
 
 
+# ------------------------------------------------------------------------------------------------ leg 1: the tables profile
+
+@requires_showdown('the tables are compiled from the pinned generator\'s source')
+class TablesProfileTests(unittest.TestCase):
+    """The 'tables' profile (gpu_engine/table_gate_tables.py): this tree's compiled tables built twice, each in its own
+    interpreter, are identical leaf for leaf; and one byte, one removed leaf, a dtype with the same bytes and a K1
+    padding row are each caught."""
+
+    @classmethod
+    def setUpClass(cls):
+        from gpu_engine import table_gate_tables as tt
+        from pokezero.local_showdown import default_showdown_root
+        cls.tt = tt
+        cls.folder = tempfile.TemporaryDirectory()
+        root = str(default_showdown_root())
+        for name in ('a', 'b'):
+            tt.dump_tree(ROOT, Path(cls.folder.name) / f'{name}.npz', showdown_root=root)
+        (cls.a, cls.meta), (cls.b, _) = (tt.load(Path(cls.folder.name) / f'{n}.npz') for n in ('a', 'b'))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.folder.cleanup()
+
+    def copy(self):
+        return {family: {k: v.copy() for k, v in group.items()} for family, group in self.b.items()}
+
+    def test_two_interpreters_build_identical_tables(self):
+        report = self.tt.compare(self.a, self.b)
+        print('TABLE_GATE ' + json.dumps(dict(case='tables:self', families=report['families'], k1=report['k1'],
+                                              leaves=report['leaves']), sort_keys=True), file=sys.stderr, flush=True)
+        self.assertTrue(report['identical'])
+        self.assertEqual(report['differing_leaves'], 0)
+        self.assertGreaterEqual(report['families']['observation']['leaves'], 150)
+        self.assertGreaterEqual(report['families']['calculator']['leaves'], 100)
+        self.assertEqual(report['families']['binding']['leaves'], 1)
+        self.assertEqual(report['k1']['rows'], 221)
+        self.assertGreaterEqual(report['k1']['leaves'], 5)
+
+    def test_one_byte_in_one_leaf_is_found(self):
+        b = self.copy()
+        leaf = b['calculator']['k.def_max_hp']
+        flat = leaf.reshape(-1).view(np.uint8)
+        flat[flat.size // 2] ^= 1
+        report = self.tt.compare(self.a, b)
+        self.assertFalse(report['identical'])
+        self.assertEqual(report['differing_leaves'], 1)
+        self.assertEqual(report['families']['calculator']['differing_bytes'], 1)
+        self.assertEqual(report['k1']['differing_leaves'], 1)
+        self.assertEqual((report['differences'][0]['path'], report['differences'][0]['kinds']), ('k.def_max_hp', ['bytes']))
+
+    def test_one_leaf_removed_is_refused(self):
+        b = self.copy()
+        del b['observation']['.belief.species_types']
+        with self.assertRaises(Exception) as caught:
+            self.tt.compare(self.a, b)
+        self.assertIn('observation: leaf sets differ', str(caught.exception))
+        self.assertIn('.belief.species_types', str(caught.exception))
+
+    def test_a_dtype_changed_with_the_same_bytes_is_found(self):
+        b = self.copy()
+        leaf = b['observation']['.belief.law_logp']
+        self.assertEqual(leaf.dtype, np.int32)
+        b['observation']['.belief.law_logp'] = leaf.view(np.uint32)
+        self.assertEqual(b['observation']['.belief.law_logp'].tobytes(), self.a['observation']['.belief.law_logp'].tobytes())
+        report = self.tt.compare(self.a, b)
+        self.assertFalse(report['identical'])
+        self.assertEqual(report['differences'][0]['kinds'], ['dtype'])
+
+    def test_a_padding_row_changed_is_found(self):
+        b = self.copy()
+        leaf = b['observation']['.belief.law_p1']
+        self.assertEqual(leaf.shape[0], 221)
+        leaf[0, 5] += np.float32(1)
+        report = self.tt.compare(self.a, b)
+        self.assertFalse(report['identical'])
+        self.assertEqual(report['k1']['differing_leaves'], 1)
+        self.assertEqual(report['differences'][0]['entry'], [0, 5])
+
+    def test_vacuous_comparisons_are_refused(self):
+        empty = dict(self.copy(), calculator={})
+        with self.assertRaises(Exception) as caught:
+            self.tt.compare(self.a, empty)
+        self.assertIn('zero leaves in the calculator family', str(caught.exception))
+        short = self.copy()
+        short['observation']['.belief.law_count'] = short['observation']['.belief.law_count'][:-1]
+        with self.assertRaises(Exception) as caught:
+            self.tt.compare(self.a, short)
+        self.assertIn('disagree on their row count', str(caught.exception))
+        path = Path(self.folder.name) / 'tampered.npz'
+        arrays = {f'{f}/{k}': v for f, g in self.a.items() for k, v in g.items() if k != '.binding'}
+        np.savez(path, meta=np.frombuffer(json.dumps(dict(counts={f: len(g) for f, g in self.a.items()})).encode(), np.uint8),
+                 **arrays)
+        with self.assertRaises(Exception) as caught:
+            self.tt.load(path)
+        self.assertIn('disagree with the dump', str(caught.exception))
+
+
 # ------------------------------------------------------------------------------------------------ the stored fixture
 
 @requires_showdown('the fixture is bound to the pinned generator\'s teams and tables')
@@ -349,10 +450,7 @@ class TableGateTests(World, unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        with rule.watch_build() as cls.seen_build:
-            cls.build()
-        with rule.watch_build() as cls.seen_calculator:
-            cls.full_bundle_a()
+        cls.build()
         cls.snap, cls.stored_identity = cls.gate.load_snapshot(FIXTURE, *cls.templates())
 
     @classmethod
@@ -390,8 +488,8 @@ class TableGateTests(World, unittest.TestCase):
         touched. The engine step itself is traced in tests/test_table_gate_full.py (minutes and several GB), which also
         requires every fold-read field and step file to be read by it."""
         measured = self.measure_reads(self.snap.states[1], self.snap.publics[1], step=False)
-        files = dict(step=measured['step_files'], build=rule.build_files(self.seen_build), encoder=measured['encoder_files'],
-                     calculator=rule.build_files(self.seen_calculator))
+        build, calculator = self.measure_build()
+        files = dict(step=measured['step_files'], build=build, encoder=measured['encoder_files'], calculator=calculator)
         print('TABLE_GATE ' + json.dumps(dict(case='rule:measured', fold_at_initialisation=sorted(measured['fold']),
                                               encoder=sorted(measured['encoder']), seconds=measured['seconds'],
                                               files={k: sorted(v) for k, v in files.items()}), sort_keys=True),

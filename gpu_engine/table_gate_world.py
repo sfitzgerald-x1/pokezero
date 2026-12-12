@@ -11,6 +11,7 @@ Command line (the per-change check: run ``encode`` in the base tree and in the c
     python -m gpu_engine.table_gate_world compare BASE.npz HEAD.npz [--json REPORT.json]
     python -m gpu_engine.table_gate_world triggers BASE_REF HEAD_REF
     python -m gpu_engine.table_gate_world coverage [--fixture ...]
+    python -m gpu_engine.table_gate_world tables BASE_TREE HEAD_TREE [--json REPORT.json]   (leg 1; gpu_engine/table_gate_tables.py)
     python -m gpu_engine.table_gate_world record RECORDING.npz            (full gate; engine step, accelerator)
     python -m gpu_engine.table_gate_world replay RECORDING.npz OUT.npz    (full gate; engine step, accelerator)
 
@@ -222,6 +223,18 @@ class World:
                     seconds={name: r['seconds'] for name, r in runs.items()},
                     equations={name: r['equations'] for name, r in runs.items()})
 
+    @staticmethod
+    def measure_build():
+        """The files a fresh table and game build runs, opens and starts, and the files the calculator build runs and
+        opens (table_gate_rule.watch_build), measured in a new interpreter so that what this process has already
+        imported or cached does not hide anything."""
+        p = subprocess.run([sys.executable, '-B', '-m', 'gpu_engine.table_gate_world', 'build-files'], capture_output=True,
+                           text=True, timeout=1800)
+        if p.returncode != 0:
+            raise RuntimeError('the build measurement failed:\n' + p.stderr[-3000:])
+        found = json.loads(p.stdout.strip().splitlines()[-1])
+        return set(found['build']), set(found['calculator'])
+
     @classmethod
     def compile_catalog(cls):
         """A fresh compile of the encoder catalog (v4_encoder.compile_encoder over public_belief.compile_source) with the
@@ -411,7 +424,32 @@ def main(argv=None):
     replay = sub.add_parser('replay', help="encode a common recording with this tree's tables (engine step)")
     replay.add_argument('recording')
     replay.add_argument('out')
+    tables = sub.add_parser('tables', help="leg 1: two source trees' compiled tables compared entry for entry")
+    tables.add_argument('base_tree')
+    tables.add_argument('head_tree')
+    tables.add_argument('--json')
+    sub.add_parser('build-files', help='internal: the files a fresh build runs, opens and starts (table_gate_rule)')
     args = parser.parse_args(argv)
+    if args.command == 'tables':
+        from gpu_engine import table_gate_tables
+        from pokezero.local_showdown import default_showdown_root
+        try:
+            report = table_gate_tables.compare_trees(args.base_tree, args.head_tree, showdown_root=str(default_showdown_root()))
+        except table_gate_tables.Refused as refusal:
+            raise table_gate.Refused(str(refusal)) from refusal
+        print(table_gate_tables.text(report))
+        if args.json:
+            Path(args.json).write_text(json.dumps(report, indent=1, sort_keys=True) + '\n')
+        return 0 if report['identical'] else 1
+    if args.command == 'build-files':
+        with table_gate_rule.watch_build() as build:
+            _Command.build()
+        with table_gate_rule.watch_build() as calculator:
+            _Command.full_bundle_a()
+        _Command.cleanup()
+        print(json.dumps(dict(build=sorted(table_gate_rule.build_files(build)),
+                              calculator=sorted(table_gate_rule.build_files(calculator)))))
+        return 0
     if args.command == 'compare':
         report = table_gate.compare(table_gate.load_encoded(args.base), table_gate.load_encoded(args.head), profile='complete')
         print(report.text())

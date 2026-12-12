@@ -26,6 +26,23 @@ Either profile refuses a missing, extra, empty or misshapen field or channel, a 
 zero states, decision coordinates that are not distinct (step, game, seat) triples in order, and encodings whose headers
 do not name the same states (the stored fixture's or the recording's digest) and the same actor parameters.
 
+## Leg 1: the tables profile
+
+Byte identity of a layout change has two legs, both required: the compiled tables (leg 1) and the encoding of recorded
+states (leg 2, the forms below). Leg 1 is `gpu_engine/table_gate_tables.py`:
+
+```sh
+python -m gpu_engine.table_gate_world tables BASE_TREE HEAD_TREE --json tables.json
+```
+
+It builds each tree's tables in its own interpreter (its own source, home and caches; CPU, no engine step) and
+compares, by path, shape, dtype and bytes: every leaf of the prepared observation tables (the encoder's and the belief
+tables), every leaf of the v5 calculator tables, and the v4 encoder catalog's binding. The K1 device arrays (the belief
+tables' law_valid, law_logp, law_p1 and law_count and the calculator's K1 class tables), over every row including
+padding row 0, are reported as their own family. It exits 0 when every leaf is identical, 1 on any difference and 2
+when it refuses: a leaf on one side only, a family with zero leaves, or K1 arrays whose row counts disagree. Every
+later layout change runs it against its base and quotes its leaf counts per family.
+
 ## Two forms
 
 **Encoder-only check, over a stored fixture** (`tests/fixtures/table_gate/states.npz`): the engine states and public
