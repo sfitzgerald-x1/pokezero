@@ -257,14 +257,15 @@ class TrainerTests(unittest.TestCase):
     def test_every_pin_is_mandatory_and_validated_before_io(self):
         from gpu_engine import v5_reply_train as t
         kwargs = self.kwargs('pins')
-        for name in ('store_sha256', 'dataset_sha256', 'manifest_sha256', 'checkpoint_sha256'):
+        for name in ('store_sha256', 'dataset_sha256', 'manifest_sha256', 'checkpoint_sha256', 'source_archive_sha256'):
             for bad in (None, '', 'A' * 64, 'g' * 64, 7):
                 with self.subTest(name=name, bad=bad), self.assertRaises(ValueError):
                     t.train(**dict(kwargs, **{name: bad}))
             missing = dict(kwargs); missing.pop(name)
             with self.assertRaises(TypeError):
                 t.train(**missing)
-        for name in ('expected_target', 'qualification', 'qualification_sha256', 'diagnostic_overrides', 'stop_after', 'resume'):
+        for name in ('expected_target', 'qualification', 'qualification_sha256', 'diagnostic_overrides', 'stop_after', 'resume',
+                     'source_archive'):
             missing = dict(kwargs); missing.pop(name)
             with self.assertRaises(TypeError):
                 t.train(**missing)
@@ -304,6 +305,129 @@ class TrainerTests(unittest.TestCase):
         for role in ('holdout', 'retired', 'unused', 'excluded'):
             with self.assertRaises(ValueError):
                 guard.batch(role, np.array([0]))
+
+    def test_signature_binds_source_archive_and_effective_numerics(self):
+        from v5_reply_c_fixtures import source_archive
+        self.run_fit('ctx', stop_after=3)
+        document, _, _ = self.final('ctx')
+        context = document['signature']['worker']
+        self.assertEqual(context['source_archive_sha256'], source_archive()[1])
+        for module in ('src/pokezero/v5_model.py', 'src/pokezero/v5_calc_model.py', 'gpu_engine/v5_model.py',
+                       'gpu_engine/v5_reply_model.py', 'gpu_engine/v5_reply_train.py'):
+            self.assertRegex(context['modules'][module], '^[0-9a-f]{64}$')
+        numerics = context['numerics']
+        self.assertEqual((numerics['default_dtype'], numerics['float32_matmul_precision']), ('torch.float32', 'highest'))
+        self.assertEqual((numerics['deterministic_algorithms'], numerics['deterministic_warn_only']), (True, False))
+        self.assertEqual((numerics['matmul_tf32'], numerics['cudnn_tf32'], numerics['cudnn_benchmark'],
+                          numerics['cudnn_deterministic']), (False, False, False, True))
+        self.assertEqual(numerics['autocast'], dict(cpu=False, cuda=False))
+        self.assertIsNone(numerics['cublas_workspace_config'])        # recorded for accelerator fits only
+        self.assertEqual(numerics['threads'], 1)
+
+    def archive(self, name, members):
+        import hashlib
+        import tarfile
+        path = self.root/name
+        with tarfile.open(path, 'w:gz', compresslevel=1) as archive:
+            for arcname, raw in members.items():
+                info = tarfile.TarInfo(arcname); info.size = len(raw)
+                archive.addfile(info, io.BytesIO(raw))
+        return path, hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def source_members(self):
+        import tarfile
+        from v5_reply_c_fixtures import source_archive
+        with tarfile.open(source_archive()[0], 'r:gz') as archive:
+            return {info.name: archive.extractfile(info).read() for info in archive if info.isreg()}
+
+    def test_source_archive_must_be_the_tree_that_executes(self):
+        from v5_reply_c_fixtures import source_archive
+        path, digest = source_archive()
+        with self.assertRaisesRegex(ValueError, 'digest'):
+            self.run_fit('pin', source_archive_sha256='0' * 64)
+        members = self.source_members()
+        changed = dict(members); changed['src/pokezero/v5_model.py'] += b'\n# another network implementation\n'
+        bad, bad_sha = self.archive('changed.tgz', changed)
+        with self.assertRaisesRegex(ValueError, 'differs from the source archive: src/pokezero/v5_model.py'):
+            self.run_fit('changed', source_archive=bad, source_archive_sha256=bad_sha)
+        missing = dict(members); missing.pop('src/pokezero/v5_calc_model.py')
+        bad, bad_sha = self.archive('missing.tgz', missing)
+        with self.assertRaisesRegex(ValueError, 'not a member of the source archive: pokezero.v5_calc_model'):
+            self.run_fit('missing', source_archive=bad, source_archive_sha256=bad_sha)
+        import sys
+        import types
+        outside = types.ModuleType('pokezero.v5_outside_layer'); outside.__file__ = str(self.root/'v5_outside_layer.py')
+        sys.modules['pokezero.v5_outside_layer'] = outside
+        try:
+            with self.assertRaisesRegex(ValueError, 'outside the verified source tree: pokezero.v5_outside_layer'):
+                self.run_fit('outside')
+        finally:
+            sys.modules.pop('pokezero.v5_outside_layer', None)
+        for name in ('pin', 'changed', 'missing', 'outside'):
+            self.assertFalse((self.root/name).exists())
+
+    def test_module_imported_mid_fit_is_checked_at_publication(self):
+        import sys
+        import types
+        from gpu_engine import v5_reply_train as t
+        original = t.publish_generation
+        calls = []
+        def late_import(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 2:
+                sys.modules['gpu_engine.v5_late_layer'] = late
+            return original(*args, **kwargs)
+        late = types.ModuleType('gpu_engine.v5_late_layer'); late.__file__ = str(self.root/'v5_late_layer.py')
+        try:
+            with patch.object(t, 'publish_generation', late_import):
+                with self.assertRaisesRegex(ValueError, 'outside the verified source tree: gpu_engine.v5_late_layer'):
+                    self.run_fit('late')
+        finally:
+            sys.modules.pop('gpu_engine.v5_late_layer', None)
+
+    def test_resume_refuses_a_different_worker_context(self):
+        self.run_fit('ctx', stop_after=3)
+        members = self.source_members(); members['pyproject.toml'] = (Path(__file__).resolve().parents[1]/'pyproject.toml').read_bytes()
+        other, other_sha = self.archive('other.tgz', members)
+        with self.assertRaisesRegex(ValueError, 'worker context differs from the checkpoint: source_archive_sha256'):
+            self.run_fit('ctx', resume=True, source_archive=other, source_archive_sha256=other_sha)
+        with self.assertRaisesRegex(ValueError, 'worker context differs from the checkpoint: numerics.threads'):
+            self.run_fit('ctx', resume=True, threads=2)
+        from gpu_engine import v5_reply_worker as w
+        real = w.effective_numerics
+        def other_runtime(device, threads):
+            return dict(real(device, threads), torch='0.0.other')
+        with patch.object(w, 'effective_numerics', other_runtime):
+            with self.assertRaisesRegex(ValueError, 'worker context differs from the checkpoint: numerics.torch'):
+                self.run_fit('ctx', resume=True)
+        self.run_fit('ctx', resume=True, threads=1)
+
+    def test_inherited_autocast_and_ineffective_numerics_refuse(self):
+        import os
+        import torch
+        from gpu_engine import v5_reply_worker as w
+        with torch.autocast('cpu', dtype=torch.bfloat16):
+            with self.assertRaisesRegex(ValueError, 'autocast'):
+                self.run_fit('autocast')
+        self.assertFalse((self.root/'autocast').exists())
+        with patch.object(torch, 'are_deterministic_algorithms_enabled', return_value=False):
+            with self.assertRaisesRegex(ValueError, 'deterministic algorithms'):
+                w.effective_numerics('cpu', 1)
+        with patch.object(torch, 'get_default_dtype', return_value=torch.float64):
+            with self.assertRaisesRegex(ValueError, 'float32 default'):
+                w.effective_numerics('cpu', 1)
+        with patch.dict(os.environ, {'CUBLAS_WORKSPACE_CONFIG': ':0:0'}):
+            with self.assertRaisesRegex(ValueError, 'CUBLAS_WORKSPACE_CONFIG'):
+                w.configure('cuda:0', 1, 0)
+        environment = {k: v for k, v in os.environ.items() if k != 'CUBLAS_WORKSPACE_CONFIG'}
+        with patch.dict(os.environ, environment, clear=True), patch.object(torch.cuda, 'is_initialized', return_value=True):
+            with self.assertRaisesRegex(ValueError, 'before CUDA initializes'):
+                w.configure('cuda:0', 1, 0)
+        with torch.autocast('cpu', dtype=torch.bfloat16):
+            self.assertEqual(w.autocast_state()['cpu'], True)
+            with self.assertRaisesRegex(ValueError, 'autocast'):
+                w.configure('cpu', 1, 0)
+        w.configure('cpu', 1, 0)
 
     def test_domain_membership_and_arm_typing(self):
         result = self.run_fit('human', arm_name='H-v5')
