@@ -240,10 +240,10 @@ class FilesystemFailureTests(unittest.TestCase):
             run(['/nonexistent/binary'], what='t', timeout=5)
 
     def test_bounded_runner_cleans_up_every_exit_and_keeps_one_deadline(self):
-        import subprocess as real
+        real_popen = search_tables.subprocess.Popen   # captured before any patch replaces it
         started = []
         def popen(*args, **kwargs):
-            started.append(real.Popen(*args, **kwargs)); return started[-1]
+            started.append(real_popen(*args, **kwargs)); return started[-1]
         sleeper = [sys.executable, '-c', 'import time; time.sleep(30)']
         for failure in ('construct', 'register', 'select', 'close'):
             with self.subTest(failure=failure), mock.patch.object(search_tables.subprocess, 'Popen', side_effect=popen):
