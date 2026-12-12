@@ -100,7 +100,7 @@ class ServerPinTests(unittest.TestCase):
             default = S.warm_in_requests(NS(warmup_requests='w', search_tables='pinned'))
             pinned = S.warm_in_requests(NS(warmup_requests='w', search_tables=NEW))
         self.assertNotIn('search_tables', default[0][0])
-        self.assertEqual(pinned[0][0]['search_tables'], PIN.identity())
+        self.assertEqual(pinned[0][0]['search_tables'], dict(name=NEW, sha256=PIN.sha256))
 
     def test_load_inputs_separated_default_is_load_inputs_itself(self):
         from gpu_engine import phase_d_protocol_constructor as C
@@ -215,12 +215,11 @@ class RealBoundSourceTests(unittest.TestCase):
                 W.pin_of(source)
 
     def test_substituted_source_rows_never_bind_under_the_pin(self):
-        from types import MappingProxyType
         src = self.new.original
         key = next(k for k, u in src.universes.items() if len(u.variants) > 1)
         universes = dict(src.universes)
         universes[key] = dataclasses.replace(universes[key], variants=tuple(reversed(universes[key].variants)))
-        mutated = dataclasses.replace(src, universes=MappingProxyType(universes))
+        mutated = dataclasses.replace(src, universes=universes)
         rows = source_variant_census(mutated)['source_rows_sha256']
         self.assertNotEqual(rows, self.new.source_rows_sha256)
         for pin in (self.new.pin, None):
@@ -308,7 +307,8 @@ class RealBoundSourceTests(unittest.TestCase):
         self.assertNotEqual(protocol._memo_scope(one), protocol._memo_scope(NS(**dict(vars(one), law_state=b'{}'))))
 
     def test_the_request_names_exactly_the_tables_served(self):
-        W, default_id, new_id = self.W, DEFAULT.identity(), PIN.identity()
+        W = self.W
+        default_id, new_id = dict(name=DEFAULT.name, sha256=DEFAULT.sha256), dict(name=NEW, sha256=PIN.sha256)
         self.assertIsNone(W.request_problem({}, self.default))
         self.assertIsNone(W.request_problem({W.REQUEST_KEY: default_id}, self.default))
         self.assertIn('NOT_SERVED', W.request_problem({W.REQUEST_KEY: new_id}, self.default))

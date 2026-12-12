@@ -846,7 +846,7 @@ def _backline(inputs,source):
     """The random backline's sampler arguments (determinization._sample_hidden_backline): the generator's draw under its
     team rules (law3, model under law 3), its weights alone (law3-uncapped), or the uniform draw ({})."""
     if not _generator_backline(inputs):return {}
-    weights=dict(hidden_weights=_generator_weights(source))
+    weights=dict(hidden_weights=_generator_weights(source if pin_of(source) is not None else source.original))
     return weights if inputs.world_prior=='law3-uncapped' else dict(weights,hidden_rules=_team_rules(source))
 
 
@@ -1112,7 +1112,8 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
     """Typed mapping of the owning root and either a sampled start or an explicit oracle roster."""
     if type(root)is not PublicRoot or type(start)is not BattleStartOverride or type(inputs)is not ProtocolInputs:
         raise ValueError('typed genuine public root/start/protocol inputs required')
-    if inputs.root.source_binding_sha256!=getattr(inputs.source,'binding_sha256',None):
+    held=getattr(inputs.root,'source_binding_sha256',None);bound=getattr(inputs.source,'binding_sha256',None)
+    if (held is not None and bound is not None and held!=bound) or (pin_of(inputs.source) is not None and (held is None or held!=bound)):
         raise live.Refusal('SAME_PUBLIC_ROOT_SOURCE_BINDING_REQUIRED')
     admit_search_tables(inputs.source,catalog=inputs.catalog,world_prior=inputs.world_prior,joint_plan=inputs.joint_plan,
         law_state=inputs.law_state,truth=inputs.truth,condition=inputs.condition,

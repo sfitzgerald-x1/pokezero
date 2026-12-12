@@ -169,7 +169,8 @@ def request_problem(request, source):
     served = pin_of(source)
     sent = request.get(REQUEST_KEY, _ABSENT) if isinstance(request, dict) else _ABSENT
     if served is None:
-        if sent is _ABSENT or sent == ST.search_table_pin(ST.DEFAULT_SEARCH_TABLES).identity():
+        default = ST.search_table_pin(ST.DEFAULT_SEARCH_TABLES)
+        if sent is _ABSENT or sent == dict(name=default.name, sha256=default.sha256):
             return None
         return 'SEARCH_TABLES_NOT_SERVED: this server serves the default search tables'
     if sent != served.identity():

@@ -92,7 +92,7 @@ class ProtocolConstructor:
         # The world prior (phase_d_protocol_world.WORLD_PRIORS) changes the worlds only; 'joint' is the joint generator.
         self.world_prior=protocol.check_world_prior(world_prior,catalog)
         if self.world_prior in protocol.LAW3_PRIORS or (self.world_prior=='model' and not protocol.draws_as_archived('model',catalog)):
-            protocol._generator_weights(source)            # the generator-weighted backline's K1 prior, checked here once
+            protocol._generator_weights(source if self.search_pin is not None else source.original)   # the backline's K1 prior, checked once
             if self.world_prior!='law3-uncapped':
                 protocol._team_rules(source)               # and its team rules (sha256-checked; the pin's for pinned world tables)
         if world_prior=='joint':joint_generator=True

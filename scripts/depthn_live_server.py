@@ -899,7 +899,8 @@ def search_tables_pin_field(args):
     name=getattr(args,'search_tables','pinned')
     if name=='pinned':return {}
     from pokezero import search_tables
-    return {'search_tables':search_tables.search_table_pin(name).identity()}
+    pin=search_tables.search_table_pin(name)
+    return {'search_tables':dict(name=pin.name,sha256=pin.sha256)}
 
 
 def compilation_cache_dir(args):
