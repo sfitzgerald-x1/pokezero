@@ -73,8 +73,15 @@ def load_generator_weights(source, path: Path | str | None = None) -> GeneratorW
     table_hash = payload.pop("sha256")
     if table_hash != digest(payload):
         raise ValueError("generator table hash mismatch")
-    if (payload["schema"] != SCHEMA or payload["showdown_commit"] != SHOWDOWN_PIN
-            or payload["executed_sha256"] != EXECUTED_PIN or payload["complete"] is not True
+    return generator_weights_from_payload(source, payload, table_hash, showdown_commit=SHOWDOWN_PIN,
+                                          executed_sha256=EXECUTED_PIN)
+
+
+def generator_weights_from_payload(source, payload, table_hash, *, showdown_commit, executed_sha256) -> GeneratorWeights:
+    """A validated weight table from an already hash-checked payload (``sha256`` removed), bound to one generator build
+    and to the source's exact variant order. load_generator_weights is this with the default pin."""
+    if (payload["schema"] != SCHEMA or payload["showdown_commit"] != showdown_commit
+            or payload["executed_sha256"] != executed_sha256 or payload["complete"] is not True
             or payload["probability_model"] != "independent-uniform-api-choices"
             or tuple(payload["context_keys"]) != CONTEXT_KEYS):
         raise ValueError("generator table provenance mismatch")

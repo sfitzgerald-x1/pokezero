@@ -126,7 +126,10 @@ class PinTests(unittest.TestCase):
         for name, pin in search_tables.SEARCH_TABLE_PINS.items():
             weights = search_tables.pack_payload(name, 'generator_weights')
             model = search_tables.pack_payload(name, 'team_model')
-            self.assertEqual((weights['showdown_commit'], model['showdown_commit']), (pin.showdown_commit,) * 2)
+            contexts = search_tables.pack_payload(name, 'p1_contexts')
+            self.assertEqual((weights['showdown_commit'], model['showdown_commit'], contexts['showdown_commit']),
+                             (pin.showdown_commit,) * 3)
+            self.assertEqual(contexts['executed_sha256'], pin.executed_sha256)
             self.assertTrue(weights['complete'])
             self.assertTrue(all(0 < len(row['variant_ids']) <= 64 and set(row['contexts']) == {str(i) for i in range(16)}
                                 for row in weights['species'].values()))
@@ -149,7 +152,7 @@ class PinTests(unittest.TestCase):
                 (root / relative).write_bytes(data)
             sha = {k: hashlib.sha256(v).hexdigest() for k, v in contents.items()}
             pin = search_tables.SearchTablePin('test', 'c' * 40, NEW, sha[search_tables.SETS], sha[search_tables.GENERATOR],
-                                               sha[search_tables.BUILT_GENERATOR], 'e' * 64, 'f' * 16)
+                                               sha[search_tables.BUILT_GENERATOR], 'e' * 64, 'f' * 16, '0' * 64)
             with mock.patch.object(search_tables, 'SEARCH_TABLE_PINS', {'test': pin}):
                 # Three matching files alone pass the file check, but a bare directory is never a loadable checkout.
                 self.assertIs(search_tables.verify_root('test', root), pin)
@@ -199,7 +202,7 @@ class FilesystemFailureTests(unittest.TestCase):
                 (root / relative).write_bytes(data)
             sha = {k: hashlib.sha256(v).hexdigest() for k, v in contents.items()}
             pin = search_tables.SearchTablePin('test', 'c' * 40, NEW, sha[search_tables.SETS], sha[search_tables.GENERATOR],
-                                               sha[search_tables.BUILT_GENERATOR], 'e' * 64, 'f' * 16)
+                                               sha[search_tables.BUILT_GENERATOR], 'e' * 64, 'f' * 16, '0' * 64)
             with mock.patch.object(search_tables, 'SEARCH_TABLE_PINS', {'test': pin}):
                 self.assertIs(search_tables.verify_root('test', root), pin)
                 # Each filesystem probe in turn, including the .git probe reached only after the files verify.
@@ -294,17 +297,37 @@ class FilesystemFailureTests(unittest.TestCase):
 class MalformedPackTests(unittest.TestCase):
     def test_every_malformed_table_is_refused_by_the_module(self):
         with tempfile.TemporaryDirectory() as directory:
-            for label, data in MALFORMED.items():
-                with self.subTest(label):
-                    path = Path(directory) / 'table.json'
-                    path.write_bytes(data)
-                    with mock.patch.object(search_tables, 'DATA', Path(directory)), \
-                            mock.patch.object(search_tables, 'PACK', {'pinned': {'team_model': ('table.json', 'x')}}):
-                        with self.assertRaises(search_tables.SearchTableError):
-                            search_tables.pack_payload('pinned', 'team_model')
+            for kind in search_tables.KINDS:
+                for label, data in MALFORMED.items():
+                    with self.subTest(kind=kind, case=label):
+                        path = Path(directory) / 'table.json'
+                        path.write_bytes(data)
+                        with mock.patch.object(search_tables, 'DATA', Path(directory)), \
+                                mock.patch.object(search_tables, 'PACK', {'pinned': {kind: ('table.json', 'x')}}):
+                            with self.assertRaises(search_tables.SearchTableError):
+                                search_tables.pack_payload('pinned', kind)
             with mock.patch.object(search_tables, 'DATA', Path(directory) / 'missing'):
                 with self.assertRaisesRegex(search_tables.SearchTableError, 'unreadable'):
                     search_tables.pack_payload('pinned', 'team_model')
+
+    def test_validly_signed_context_counts_of_the_wrong_shape_are_refused(self):
+        import json as _json
+        base = _json.loads((search_tables.DATA / 'set_posterior_p1_contexts.json').read_text()); base.pop('sha256')
+        cases = {'extra field': dict(base, extra=1), 'contexts 15': dict(base, contexts=15),
+                 'short row': dict(base, counts={'altaria': [1] * 15}), 'negative': dict(base, counts={'altaria': [-1] + [1] * 15}),
+                 'zero row': dict(base, counts={'altaria': [0] * 16}), 'bool count': dict(base, counts={'altaria': [True] * 16}),
+                 'no seeds': dict(base, seeds=[]), 'zero sets': dict(base, sets=0), 'wrong schema': dict(base, schema='x'),
+                 'float contexts': dict(base, contexts=16.0), 'note not text': dict(base, note=3), 'empty note': dict(base, note=' '),
+                 'duplicate seeds': dict(base, seeds=['a', 'a']), 'empty seed': dict(base, seeds=['']),
+                 'sets not six per team': dict(base, sets=base['sets'] + 1), 'empty species key': dict(base, counts={'': [1] * 16})}
+        with tempfile.TemporaryDirectory() as directory:
+            for label, payload in cases.items():
+                digest = hashlib.sha256(_json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+                (Path(directory) / 'table.json').write_text(_json.dumps({**payload, 'sha256': digest}))
+                with self.subTest(label), mock.patch.object(search_tables, 'DATA', Path(directory)), \
+                        mock.patch.object(search_tables, 'PACK', {'pinned': {'p1_contexts': ('table.json', digest)}}):
+                    with self.assertRaises(search_tables.SearchTableError):
+                        search_tables.pack_payload('pinned', 'p1_contexts')
 
     def test_a_validly_signed_table_of_the_wrong_shape_is_refused(self):
         import json as _json

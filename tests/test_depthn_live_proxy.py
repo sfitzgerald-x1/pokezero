@@ -417,7 +417,7 @@ class CodexLikeBackendTests(unittest.TestCase):
 
 
 def identity_backend(name, script, seen, *, tree='t1', archive='a1', worlds=16, precision='highest', K=8, reply=None, view_b=False, views='jit', reply_below_root=None,
-                     world_prior=None, backline=None):
+                     world_prior=None, backline=None, search_tables=Ellipsis):
     """Answers each framed request with the next status in `script` (COMPLETE, or a refusal cause) and the identity fields."""
     steps = iter(script)
     async def handle(reader, writer):
@@ -430,7 +430,8 @@ def identity_backend(name, script, seen, *, tree='t1', archive='a1', worlds=16, 
                 **({} if reply is None else dict(reply_prior=dict(operator='br_fp', views=views, reply_archive_sha256=reply))),
                 **(dict(peer_view_b=dict(enabled=True)) if view_b else {}),
                 **(dict(reply_below_root=reply_below_root) if reply_below_root is not None else {}),
-                **(dict(world_prior=world_prior) if world_prior is not None else {}), **(backline or {}))).encode()
+                **(dict(world_prior=world_prior) if world_prior is not None else {}), **(backline or {}),
+                **({} if search_tables is Ellipsis else dict(search_tables=search_tables)))).encode()
             writer.write(struct.pack('!I', len(out)) + out);await writer.drain()
         except asyncio.IncompleteReadError:pass
         finally:writer.close()
@@ -503,6 +504,19 @@ class IdentityTests(unittest.TestCase):
     def test_backends_that_disagree_refuse_to_start(self):
         for kw in (dict(tree='t2'), dict(K=4)):   # tree commit, or any pricer field
             with self.subTest(kw=kw), self.assertRaisesRegex(SystemExit, 'disagree'):self.go([('a', [], {}), ('b', [], kw)])
+
+    def test_a_backend_naming_any_search_table_pin_refuses_to_start(self):
+        # Only the default pin is served: a COMPLETE answer carrying the marker at all, valid or malformed, is never compared.
+        marked = dict(search_tables=dict(name='sets-24c80eef', sha256='e' * 64))
+        pools = {'single': [('a', [], marked)], 'homogeneous': [('a', [], marked), ('b', [], marked)],
+                 'mixed': [('a', [], {}), ('b', [], marked)], 'mixed first': [('a', [], marked), ('b', [], {})]}
+        for value in (None, 'sets-24c80eef', {}, [], dict(name='x'), 0):
+            pools[f'malformed {value!r}'] = [('a', [], dict(search_tables=value))]
+        pools['marked with a second malformed field'] = [('a', [], dict(marked, reply_below_root=1))]
+        for label, specs in pools.items():
+            with self.subTest(label), self.assertRaisesRegex(SystemExit, 'non-default search-table pin'):
+                self.go(specs)
+        self.assertNotIn('search_tables', self.go([('a', [], {}), ('b', [], {})])[0]['identity'])   # the default: unchanged
 
     def test_backends_drawing_from_different_world_priors_refuse_to_start(self):
         # A response names its world_prior only when it draws other worlds than the archived sampler: archived identities are unchanged.
@@ -672,6 +686,35 @@ class HealthTests(unittest.TestCase):
             probe_requests=IdentityTests.REQUESTS, expect=IdentityTests.EXPECT, probe_timeout=5., health_interval=.05)
         self.assertTrue(stays_out);self.assertTrue(readmitted);self.assertFalse(still_down);self.assertFalse(joined_bad);self.assertEqual(n, 2)
         self.assertEqual(states, ['DOWN', 'QUARANTINED', 'UP', 'QUARANTINED'])
+
+    def test_a_returning_or_joining_backend_naming_a_search_table_pin_is_quarantined(self):
+        seen = [];marked = {'on': False}
+        good = identity_backend('good', [], seen)
+        joiner = identity_backend('joiner', [], seen, search_tables=dict(name='sets-24c80eef', sha256='e' * 64))
+        # The returning backend is marked AND has a second malformed field: the marker decides (quarantine), not a failed probe.
+        flip_good = identity_backend('flip', [], seen)
+        flip_marked = identity_backend('flip', [], seen, search_tables=None, reply_below_root=1)
+        async def flip(reader, writer):await (flip_marked if marked['on'] else flip_good)(reader, writer)
+        async def scenario(port, pool, ports, hanging, lines, rows, setups, path):
+            f, j = ('127.0.0.1', ports['flip']), ('127.0.0.1', ports['joiner'])
+            pool.fail(f);marked['on'] = True
+            for _ in range(100):
+                if any(e['state'] == 'QUARANTINED' for e in self.events(lines, 'HEALTH')):break
+                await asyncio.sleep(.02)
+            flip_quarantined = f in pool.quarantined
+            before = list(pool.backends);probes_before = sum(n == 'joiner' for n, _ in seen)
+            self.write(path, ports, ['good', 'joiner']);joined = await pool.reload()   # flip removed; the pinned joiner must pass
+            joiner_probed = sum(n == 'joiner' for n, _ in seen) > probes_before
+            quarantined_events = [e for e in self.events(lines, 'HEALTH') if e['state'] == 'QUARANTINED']
+            return flip_quarantined, joined, joiner_probed, j in pool.quarantined, before == list(pool.backends), quarantined_events
+        flip_quarantined, joined, joiner_probed, joiner_quarantined, unchanged, events = self.harness(
+            scenario, ['good', 'flip', 'joiner'], start=['good', 'flip'], handlers=dict(good=good, flip=flip, joiner=joiner),
+            file_names=['good', 'flip'], probe_requests=IdentityTests.REQUESTS, expect=IdentityTests.EXPECT, probe_timeout=5.,
+            health_interval=.05)
+        self.assertTrue(flip_quarantined)
+        self.assertTrue(joiner_probed);self.assertTrue(joiner_quarantined);self.assertFalse(joined);self.assertTrue(unchanged)
+        self.assertEqual(len(events), 2)
+        self.assertTrue(all('search-table pin' in json.dumps(e) for e in events))
 
     def test_sighup_reloads_the_backends_file(self):
         async def scenario(port, pool, ports, hanging, lines, rows, setups, path):
