@@ -11,6 +11,13 @@ from gpu_engine import v5_reply_contract as c, v5_reply_data as data, v5_reply_p
 from test_gpu_engine_v5_reply_contract import fixture, arrays
 
 
+def encoder_factory(dex, *, binding=0, adapter=0, source='a'*16):
+    """A factory-shaped object exposing the actual fields resource_identity reads."""
+    from types import SimpleNamespace as NS
+    return NS(catalog=NS(source=NS(source_hash=source), dex=dex, binding=np.full(8, binding, np.uint32)),
+              tail=NS(tables=NS(binding=np.full(8, adapter, np.uint32))))
+
+
 class PreparationTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
@@ -73,6 +80,26 @@ class PreparationTests(unittest.TestCase):
         with patch.object(archive, 'load_replay_bundle', side_effect=archive.ArchiveError('unavailable', code='io_error')):
             with self.assertRaises(OSError): self.run_source(env=object())
 
+    def test_eligible_archive_game_in_another_evidence_format_is_refused_before_replay(self):
+        from gpu_engine import fp_journal_archive as archive, v5_fp_archive_views as replay
+        source = dict(game_id='archive:0', cluster_index=0, split='train', battle_seed=11, fp_seed=12,
+                      journal_file_sha256='a'*64, trajectory_sha256='b'*64, decision_count=7)
+        self.raw = c.canonical(source); doc = self.ds.read(); seed = [11, 12]
+        group = 'seed:'+c.sha([seed]); doc['clusters'] = [dict(id=group, seeds=[seed], members=['fp:archive:0'])]
+        doc['games'][0].update(origin='fp', native_id='archive:0', game_id='fp:archive:0', seed=seed,
+            split_group=group, input_sha256=hashlib.sha256(self.raw).hexdigest(), source_sha256='a'*64,
+            trajectory_sha256='b'*64, canonical_sha256=None)
+        raw = c.canonical(doc); self.ds = data.Dataset(raw, hashlib.sha256(raw).hexdigest(), self.ds.expected_binding)
+        base = dict(opponent_moves=[dict(round=0, seat='p2', choice='move tackle', action=0, request_sha256='1'*12,
+                                         tag='captured', reason=None)],
+                    own_actions=[dict(decision_index=0, action=1, turn=1)])
+        full = dict(base, opponent_moves=[dict(base['opponent_moves'][0], request_sha256='1'*64)])
+        turnless = dict(base, own_actions=[dict(decision_index=0, action=1, turn=None)])
+        for bundle, reason in ((full, '12-hex'), (turnless, 'owner turns')):
+            with patch.object(archive, 'load_replay_bundle', return_value=bundle), \
+                    patch.object(replay, 'replay_bundle', side_effect=AssertionError('must not replay')):
+                with self.assertRaisesRegex(c.DatasetError, reason): self.run_source(env=object())
+
     def test_prepared_object_cannot_be_rebound_or_constructed_from_raw_arrays(self):
         captured = []
         original = data.save_prepared
@@ -98,16 +125,19 @@ class PreparationTests(unittest.TestCase):
             dex=ShowdownDex({}, {'fixture': SpeciesInfo('fixture', 'Fixture', ('Normal',), {'hp': 10},
                 maybe_trap_abilities=('arenatrap',))}, {}), gen={'hp_ivs': {}}, gender={'fixture': {'base': 'fixture'}},
             universes={'fixture': Gen3RandbatSpeciesUniverse('fixture', 80, ())})
-        factory = NS(catalog=NS(source=NS(source_hash='a'*16)))
+        factory = encoder_factory(tables.dex)
         identity = prep.resource_identity(tables, factory)
         mutations = [lambda t: t.gender['fixture'].update(base='changed'),
             lambda t: t.gen['hp_ivs'].update(ice={'hp': 30}),
-            lambda t: t.dex.species.update(fixture=SpeciesInfo('fixture', 'Fixture', ('Normal',), {'hp': 10})),
             lambda t: t.universes.update(fixture=Gen3RandbatSpeciesUniverse('fixture', 70, ()))]
         doc = self.ds.read(); doc['binding']['resources'] = identity
         raw = c.canonical(doc); self.ds = data.Dataset(raw, hashlib.sha256(raw).hexdigest(), doc['binding'])
         def observed(*args, **kwargs):
             return dict(self.ds.expected_binding, resources=prep.resource_identity(kwargs['tables'], factory))
+        # A reconstruction-only dex change no longer matches the encoder's dex at all.
+        changed = copy.deepcopy(tables)
+        changed.dex.species.update(fixture=SpeciesInfo('fixture', 'Fixture', ('Normal',), {'hp': 10}))
+        with self.assertRaisesRegex(c.DatasetError, 'dex differ'): prep.resource_identity(changed, factory)
         for mutate in mutations:
             changed = copy.deepcopy(tables); mutate(changed)
             self.assertNotEqual(prep.resource_identity(changed, factory), identity)
@@ -125,6 +155,30 @@ class PreparationTests(unittest.TestCase):
         self.assertFalse((self.root/'changed-during').exists())
         tables.source.metadata.source_hash = 'b'*16
         with self.assertRaisesRegex(c.DatasetError, 'source differ'): prep.resource_identity(tables, factory)
+
+    def test_encoder_dex_with_one_changed_move_property_is_refused(self):
+        """Two factories sharing source, vocabulary, checkpoint and prior; one move's power differs."""
+        from dataclasses import replace
+        from types import MappingProxyType, SimpleNamespace as NS
+        from pokezero.dex import MoveInfo, ShowdownDex
+        move = MoveInfo('tackle', 'Tackle', 'Normal', 'Physical', 'Physical', 35, 95.0, 0, False, False, False,
+                        None, {}, 'normal', False, pp=35)
+        dex = ShowdownDex({'tackle': move}, {}, {})
+        tables = NS(source=NS(metadata=NS(source_hash='a'*16), move_metadata={}, species_metadata={}),
+            dex=dex, gen={}, gender={}, universes={})
+        # The encoder compiles a frozen read-only copy; equal content must still bind equally.
+        frozen = ShowdownDex(MappingProxyType(dict(dex.moves)), MappingProxyType({}), MappingProxyType({}))
+        first = encoder_factory(frozen)
+        identity = prep.resource_identity(tables, first)
+        stale = ShowdownDex(MappingProxyType({'tackle': replace(move, base_power=40)}), MappingProxyType({}), MappingProxyType({}))
+        second = encoder_factory(stale, binding=1)
+        with self.assertRaisesRegex(c.DatasetError, 'dex differ'): prep.resource_identity(tables, second)
+        # Even with an identical dex, a different compiled encoder or adapter is a different resource.
+        self.assertNotEqual(prep.resource_identity(tables, encoder_factory(frozen, binding=2)), identity)
+        self.assertNotEqual(prep.resource_identity(tables, encoder_factory(frozen, adapter=3)), identity)
+        with self.assertRaisesRegex(c.DatasetError, 'bindings required'):
+            prep.resource_identity(tables, NS(catalog=NS(source=NS(source_hash='a'*16), dex=frozen, binding=np.zeros(4, np.uint32)),
+                                              tail=first.tail))
 
     def test_resource_sets_are_canonical_but_variant_order_is_bound(self):
         first = dict(moves=frozenset(('tackle', 'rest')), variants=('first', 'second'))

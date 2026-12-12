@@ -24,7 +24,8 @@ def fixture(*, calculator=False, roles=('train', 'validation', 'holdout'), purpo
         zero_policy=calc.ZERO_POLICY, jax='fixture', jaxlib='fixture', kernel_sha256='1'*64,
         tables_sha256='2'*64, qualification_sha256=None)
     view = dict(schema=c.VIEW_SCHEMA, view='b', source_archive_sha256='3'*64,
-        resources=dict(source_sha256='a'*64, dex_sha256='b'*64, reconstruction_sha256='c'*64),
+        resources=dict(source_sha256='a'*64, dex_sha256='b'*64, encoder_binding='d'*64, adapter_binding='e'*64,
+                       reconstruction_sha256='c'*64),
         checkpoint_sha256='4'*64, category_vocabulary_sha256='5'*64, category_vocab_size=100,
         label_vocabulary_sha256='6'*64, self_moves=True, set_posterior_law=3,
         law_sha256=run_declaration(3)[1], law_prior_sha256='7'*64, law_evidence='protocol-root-peer', gender_blind=True,
@@ -261,6 +262,39 @@ class IdentityMutationTests(unittest.TestCase):
             self.declare(doc)
             for g in doc['games']: g['role'] = 'train'
             with self.assertRaises(c.DatasetError): self.declare(doc)
+        finally: fixture_case.doCleanups()
+
+    def test_equivalent_captures_in_other_evidence_formats_cannot_both_fit(self):
+        """Short vs full request digests, and owner turns present vs absent: both read, one fits."""
+        from test_fp_journal_archive import JournalArchiveTests
+        from gpu_engine import fp_journal_archive as archive
+        fixture_case = JournalArchiveTests(); fixture_case.setUp()
+        try:
+            original = dict(fixture_case.row); first = archive.load_replay_bundle(original)
+            root = Path(original['journal_path']).parent
+            full = json.loads(json.dumps(fixture_case.game))
+            for entry in full['opponent_moves']: entry['request_sha256'] = entry['request_sha256'] + 'f'*52
+            (root/'full.json').write_text(json.dumps(full))
+            full_row = dict(original, game_id='other:full', journal_path=str(root/'full.json'),
+                            journal_file_sha256=archive.file_sha256(root/'full.json'))
+            telemetry = Path(original['telemetry_path']).read_text().splitlines()
+            (root/'turnless.jsonl').write_text('\n'.join(json.dumps({k: v for k, v in json.loads(x).items() if k != 'turn'})
+                                                         for x in telemetry if x.strip())+'\n')
+            turnless_row = dict(original, game_id='other:turnless', telemetry_path=str(root/'turnless.jsonl'),
+                                telemetry_sha256=archive.file_sha256(root/'turnless.jsonl'))
+            c.eligible_representation(first)  # the frozen inventory's one representation
+            for variant, reason in ((full_row, '12-hex'), (turnless_row, 'owner turns')):
+                second = archive.load_replay_bundle(variant)  # the reader supports both evidence formats
+                self.assertNotEqual(c.trajectory(first), c.trajectory(second))
+                with self.assertRaisesRegex(c.DatasetError, reason): c.eligible_representation(second)
+                doc = fixture(roles=('train', 'train')).read(); seeds = [[102, 202]]; group = 'seed:'+c.sha(seeds)
+                for game, row, bundle in zip(doc['games'], (original, variant), (first, second)):
+                    game.update(origin='fp', native_id=row['game_id'], game_id=c.game_identity('fp', row['game_id']),
+                        split_group=group, seed=seeds[0], canonical_sha256=None, trajectory_sha256=c.trajectory(bundle),
+                        source_sha256=row['journal_file_sha256'])
+                doc['clusters'] = [dict(id=group, seeds=seeds, members=sorted(g['game_id'] for g in doc['games']))]
+                doc['games'][1]['role'] = 'excluded'
+                self.declare(doc)  # the other representation may enter only as excluded (zero rows)
         finally: fixture_case.doCleanups()
 
     def test_diagnostic_arrays_cannot_be_promoted_under_valid_production_target(self):

@@ -134,8 +134,29 @@ def human_content(log):
     return sha([s for s in lines if s.startswith('|') and not s.startswith('|request|')])
 
 
+@entrance
+def eligible_representation(bundle):
+    """The single evidence representation every eligible frozen archive game uses.
+
+    The archive reader also accepts full 64-hex request digests and owner actions
+    without turns. The trajectory digest hashes those fields as stored, so its
+    uniqueness is representation-independent ONLY because eligible games are
+    required to use this one representation: 12-hex request digests on every
+    opponent entry and an explicit turn on every owner action. Other
+    representations may be declared only as excluded and never emit rows.
+    """
+    require(all(type(x.get('request_sha256')) is str and len(x['request_sha256']) == 12
+                for x in bundle['opponent_moves']) and bundle['opponent_moves'],
+            'eligible archive evidence must use 12-hex request digests')
+    require(all(type(x.get('turn')) is int for x in bundle['own_actions']),
+            'eligible archive evidence must record owner turns')
+    return bundle
+
+
 def trajectory(bundle):
-    """The archive admission's normalized joint-action trajectory, not its wrapper."""
+    """The archive admission's normalized joint-action trajectory, not its wrapper.
+
+    Unique per capture only under eligible_representation (see there)."""
     row = bundle['manifest']
     return sha([row['battle_seed'], row['fp_seed'], row['own_seat'],
         [(x['round'], x['seat'], x['choice'], x['action'], x.get('request_sha256'), x['tag'], x['reason'])
@@ -163,7 +184,9 @@ def binding(value, *, expected):
     integer(value['category_vocab_size'], low=1, high=2**31-1)
     for name in fields:
         if name.endswith('_sha256'): digest(value[name])
-    keys(value['resources'], ('source_sha256', 'dex_sha256', 'reconstruction_sha256'))
+    # The compiled encoder and observation-adapter bindings are 256-bit digests too.
+    keys(value['resources'], ('source_sha256', 'dex_sha256', 'encoder_binding', 'adapter_binding',
+                              'reconstruction_sha256'))
     for pin in value['resources'].values(): digest(pin)
     require((value['calculator'] is None) == (value['preparation'] is None),
             'calculator and preparation declarations must agree')

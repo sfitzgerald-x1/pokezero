@@ -39,8 +39,18 @@ class SourceSession:
 
 
 def _resource_value(value):
-    """Canonical sets are unordered; tuple/list variant order remains significant."""
-    if isinstance(value, dict): return {k: _resource_value(v) for k, v in value.items()}
+    """Canonical sets are unordered; tuple/list variant order remains significant.
+
+    Frozen dataclasses and read-only mappings (the encoder's frozen dex copy) are
+    reduced to the same plain values as the reconstruction tables' mutable ones.
+    """
+    from collections.abc import Mapping
+    from dataclasses import fields, is_dataclass
+    if is_dataclass(value) and not isinstance(value, type):
+        return {f.name: _resource_value(getattr(value, f.name)) for f in fields(value)}
+    if isinstance(value, Mapping):
+        c.require(all(type(k) is str for k in value), 'unsupported reconstruction resource key')
+        return {k: _resource_value(value[k]) for k in sorted(value)}
     if isinstance(value, (set, frozenset)):
         return sorted((_resource_value(v) for v in value), key=c.canonical)
     if isinstance(value, (list, tuple)): return [_resource_value(v) for v in value]
@@ -56,7 +66,15 @@ def resource_identity(tables, factory):
     c.require(type(source) is str and re.fullmatch('[0-9a-f]{16}', source) is not None,
               'native pinned reconstruction source hash required')
     c.require(factory.catalog.source.source_hash == source, 'encoder and reconstruction source differ')
-    return dict(source_sha256=c.sha({'pinned_source_hash': source}), dex_sha256=c.sha(asdict(tables.dex)),
+    # The encoder factory receives its dex as a separate argument and compiles its
+    # own frozen copy; it must be the very dex the reconstruction tables verified.
+    dex = c.sha(_resource_value(tables.dex))
+    c.require(c.sha(_resource_value(factory.catalog.dex)) == dex, 'encoder and reconstruction dex differ')
+    encoder = np.asarray(factory.catalog.binding, dtype=np.uint32)
+    adapter = np.asarray(factory.tail.tables.binding, dtype=np.uint32)
+    c.require(encoder.shape == (8,) and adapter.shape == (8,), 'compiled encoder and adapter bindings required')
+    return dict(source_sha256=c.sha({'pinned_source_hash': source}), dex_sha256=dex,
+        encoder_binding=encoder.astype('>u4').tobytes().hex(), adapter_binding=adapter.astype('>u4').tobytes().hex(),
         reconstruction_sha256=c.sha(_resource_value(dict(gen=tables.gen, gender=tables.gender,
             universes={k: asdict(v) for k, v in tables.universes.items()},
             move_metadata=tables.source.move_metadata, species_metadata=tables.source.species_metadata))))
@@ -162,6 +180,7 @@ def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=N
                     refusal = views.ViewError('archive_' + error.code)
                     views.reject_game(refusal, {}, attempted=attempted, count_known=True)
                     raise refusal from error
+                c.eligible_representation(bundle)
                 c.require(c.trajectory(bundle) == game['trajectory_sha256'], 'consumed archive trajectory differs')
                 rows = replay.replay_bundle(env, bundle, factory)
             ledger = rows.admission
