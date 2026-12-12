@@ -175,7 +175,9 @@ def restore_prepared(context_raw, entries_raw):
     return _restore(context_raw, entries_raw)
 
 
-def _seal(*, dataset, game, origin, evidence, entries, refused):
+def _seal(*, dataset, game, origin, evidence, entries, refused, source_evidence=None):
+    """``evidence`` is the route identity every record of one annotation shares;
+    ``source_evidence`` holds this game's own pins."""
     rows = []
     for rid, avail, kind, seat, turn, dkind, decision in entries:
         require(type(rid) is bytes and len(rid) == 32 and avail in AVAILABILITY and kind in LABEL_KINDS
@@ -189,7 +191,7 @@ def _seal(*, dataset, game, origin, evidence, entries, refused):
     object.__setattr__(out, '_context', c.canonical(dict(
         token_sha256=hashlib.sha256(entries_raw).hexdigest(), dataset_sha256=dataset.sha256,
         ordinal=game['ordinal'], game_id=game['game_id'], origin=origin, input_sha256=game['input_sha256'],
-        evidence=evidence, refused=refused, rows=len(rows))))
+        evidence=evidence, source_evidence=source_evidence, refused=refused, rows=len(rows))))
     return out
 
 
@@ -349,9 +351,9 @@ def annotate_fp_source(dataset, ordinal, source_raw, make_env, *, keep_evidence=
         env.close()
     entries = fp_entries(bundle, game, rounds) if rounds is not None else []
     record = _seal(dataset=dataset, game=game, origin='fp', entries=entries, refused=refused,
-                   evidence=dict(route='archive-replay-server-request',
-                                 base_config_sha256=bundle['manifest']['base_config_sha256'],
-                                 journal_file_sha256=source['journal_file_sha256']))
+                   evidence=dict(route='archive-replay-server-request'),
+                   source_evidence=dict(base_config_sha256=bundle['manifest']['base_config_sha256'],
+                                        journal_file_sha256=source['journal_file_sha256']))
     return (record, dict(rounds=rounds, log=log, bundle=bundle)) if keep_evidence else record
 
 
