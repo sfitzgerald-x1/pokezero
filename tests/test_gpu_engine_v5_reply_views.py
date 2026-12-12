@@ -359,6 +359,49 @@ class RealEncoderSuffixTests(unittest.TestCase):
         facts, _ = human.facts(rules.original_team_lines(logs[0]))
         self.assertEqual(facts['p1']['Ditto']['moves'], ['transform'])
 
+    def test_real_trace_suffix_preserves_original_draw_and_running_ability(self):
+        from gpu_engine import v5_reply_prefix as rules
+        opening = self.prefix + ['|cant|p1a: Gengar|par',
+            '|switch|p1a: Porygon2|Porygon2, L80|200/200',
+            '|switch|p2a: Ninjask|Ninjask, L80|200/200',
+            '|-ability|p1a: Porygon2|Speed Boost|Trace|[from] ability: Trace|[of] p2a: Ninjask',
+            '|turn|2']
+        logs = [opening + tail for tail in (
+            ['|cant|p1a: Porygon2|par'],
+            ['|cant|p1a: Porygon2|par', '|-ability|p1a: Porygon2|Speed Boost|boost'])]
+        decisions, rows = [], []
+        for log in logs:
+            row = dict(id='trace-source-fixture', index=1, vintage='strict', log='\n'.join(log))
+            result = views.human_decisions(self.tables, row)
+            self.assertEqual(result.admission.get('seat_team_unmatched', 0), 0)
+            decisions.append({(d['seat'], d['turn'], d['kind']): d for d in result})
+            rows.append({(r['seat'], r['turn'], r['kind']): r for r in views.human_rows(self.tables, self.factory, row)})
+            facts, lead = human.facts(rules.original_team_lines(log))
+            self.assertEqual(facts['p1']['Porygon2']['ability'], 'trace')
+            self.assertIsNotNone(human.draw_team(self.tables, facts['p1'], lead['p1'], random.Random(4)))
+        for seat in ('p1', 'p2'):
+            a, b = (ds[(seat, 1, 'move')] for ds in decisions)
+            self.assertEqual(a['request'], b['request'])
+            side = int(seat[1])-1
+            self.assert_observation_equal(rows[0][(side, 1, 0)]['obs'], rows[1][(side, 1, 0)]['obs'])
+        req = decisions[1][('p1', 2, 'move')]['request']
+        own = next(m for m in req['side']['pokemon'] if m['active'])
+        self.assertEqual((own['ability'], own['baseAbility']), ('speedboost', 'trace'))
+        # Independent authoritative packet differs from inherited construction
+        # precisely in the current (not original) own ability. Compare real tokens.
+        facts, lead = human.facts(rules.original_team_lines(logs[1]))
+        seed = int(__import__('hashlib').sha256(b'trace-source-fixture:p1:0').hexdigest()[:16], 16)
+        team = human.draw_team(self.tables, facts['p1'], lead['p1'], random.Random(seed))
+        expected = human.request(self.tables, team, opening, 'p1', 'move', struggle=False)
+        next(m for m in expected['side']['pokemon'] if m['active'])['ability'] = 'speedboost'
+        actual_obs = self.factory.session('p1', 'trace-actual').encode(opening, req)
+        expected_obs = self.factory.session('p1', 'trace-authoritative').encode(opening, expected)
+        self.assert_observation_equal(actual_obs, expected_obs)
+        back = opening + ['|switch|p1a: Gengar|Gengar, L80|230/230',
+            '|switch|p1a: Porygon2|Porygon2, L80|200/200', '|turn|3']
+        restored = views.human_request(self.tables, team, back, 'p1', 'move')
+        self.assertEqual(next(m for m in restored['side']['pokemon'] if m['active'])['ability'], 'trace')
+
     def test_unsupported_seat_does_not_change_supported_real_session(self):
         from unittest.mock import patch
         suffix = ['|move|p1a: Gengar|Thunderbolt|p2a: Snorlax',

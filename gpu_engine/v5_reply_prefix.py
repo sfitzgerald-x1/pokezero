@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import numpy as np
 from pokezero import own_moves, showdown
+from pokezero.belief import _trace_copy_source
 from . import g3rb_views as human
 
 
@@ -56,25 +57,34 @@ def normalize_lines(lines):
 def original_team_lines(lines):
     """Original-team evidence only, preserving every retained fact's order.
 
-    Transform copies moves and ability, not the held item. Its copied moves and
-    ability evidence cannot constrain an earlier original-team draw. This view
-    is for retrospective facts only; decisions and requests keep the real log.
+    Transform copies moves and ability, not the held item. Trace's subsequent
+    borrowed-ability announcements also say nothing about its original set.
+    Attribution uses belief._trace_copy_source and its running/Transformed guard;
+    the original Trace event is retained, without adding new donor constraints.
+    Decisions and requests always keep the real unfiltered prefix.
     """
-    transformed = set(); active = {}; result = []
+    transformed = set(); borrowed = set(); active = {}; result = []
     for line in lines:
         p = line.split('|'); kind = p[1] if len(p) > 1 else ''
         who = human.ident(p[2]) if len(p) > 2 else None
         if who and kind in ('switch', 'drag', 'replace'):
             transformed.discard(active.get(who[0]))
+            borrowed.discard(active.get(who[0]))
             active[who[0]] = who
         if who and kind == '-transform':
             transformed.add(who)
         if who in transformed and (kind in ('move', '-ability', '-endability')
                 or ('[from] ability:' in line and '[of]' not in line)):
             continue
+        is_trace, _donor = _trace_copy_source(line) if kind == '-ability' else (False, None)
+        if is_trace and who:
+            borrowed.add(who)
+        elif who in borrowed and (kind in ('-ability', '-endability')
+                or ('[from] ability:' in line and '[of]' not in line)):
+            continue
         result.append(line)
         if who and kind == 'faint':
-            transformed.discard(who)
+            transformed.discard(who); borrowed.discard(who)
     return result
 
 
@@ -112,6 +122,38 @@ def original_team_refusals(lines):
         if who in changed_abilities and (kind == '-ability' or ('[from] ability:' in line and '[of]' not in line)):
             reasons[who[0]].add('retrospective_ability_origin')
     return {seat: tuple(sorted(values)) for seat, values in reasons.items()}
+
+
+def _current_abilities(lines, request, *, forced=False):
+    """Project publicly established running copies, never a future set constraint.
+
+    Keep baseAbility and inactive originals. As in the belief Trace reducer a
+    missing donor cannot establish a copy; it is not guessed from the subject.
+    """
+    running = {}; active = {}
+    for line in lines:
+        p = line.split('|'); kind = p[1] if len(p) > 1 else ''
+        who = human.ident(p[2]) if len(p) > 2 else None
+        if not who: continue
+        if kind in ('switch', 'drag', 'replace', 'faint'):
+            running.pop(active.get(who[0]), None)
+            active[who[0]] = who if kind != 'faint' else None
+            running.pop(who, None)
+        elif kind == '-ability' and len(p) > 3:
+            trace, donor = _trace_copy_source(line)
+            if trace:
+                running[who] = human.toid(p[3]) if human.ident(donor or '') else None
+            elif who in running:
+                running[who] = human.toid(p[3]) or None
+        elif kind == '-endability':
+            running[who] = None
+    for mon in request['side']['pokemon']:
+        who = human.ident(mon['ident'])
+        if mon['active'] and who in running:
+            if running[who] is None and not forced:
+                raise PrefixError('current_ability_unknown')
+            mon['ability'] = running[who] or ''
+    return request
 
 
 def _restrictions(lines, seat, team):
@@ -240,6 +282,7 @@ def request(tables, team, prefix, seat, kind):
     if seat not in ('p1', 'p2') or kind not in ('move', 'switch'):
         raise PrefixError('malformed_request_identity')
     req = human.request(tables, team, prefix, seat, kind, struggle=False)
+    _current_abilities(prefix, req, forced=kind == 'switch')
     bags, choice, encore, disabled, last = _restrictions(prefix, seat, team)
     if kind == 'switch': return req
     # Do not use inherited PP-derived disabled flags. Structural restrictions
