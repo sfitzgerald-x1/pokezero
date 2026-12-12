@@ -671,7 +671,8 @@ def produce_predictions(session, *, participant, served=None, forward=None, batc
             batch = source.batch(ROLE, idx)
             for k in SCALARS:
                 require(np.array_equal(batch[k], st['columns'][k][idx]), 'store rows differ from the session: ' + k)
-            logits = np.array(np.asarray(run(batch), np.float32), dtype=np.float64)   # served outputs, upcast exactly
+            # the served float32 outputs, converted to float64 (same values; the bytes are not the native float32 bytes)
+            logits = np.array(np.asarray(run(batch), np.float32), dtype=np.float64)
             require(logits.shape == (len(idx), 9) and np.isfinite(logits).all(), 'finite batch-aligned outputs required')
             rid = np.array(batch['row_id'], np.uint8)
             batches.append(dict(rows=len(idx), sha256=_sha_arrays(rid, logits)))
@@ -1316,15 +1317,29 @@ def _paired(st, bounds, candidate, reference, *, replicates, seed, rows=None, te
     take, population = _contrast(st, candidate, reference)
     if rows is not None:
         take = rows
-    require(len(take), 'empty contrast rows: no paired contrast exists')
     temps = temps or {candidate: 1., reference: 1., 'family': None}
+    cols = st['columns']; ids = cols['row_id'][take]; groups = st['unit']
+    support = _support(groups, take)          # first: the bootstrap is defined only from two clusters on
+    if support['clusters'] < 2:
+        # undefined: a counted insufficient entry with no interval and no inferential p-value; in the registered
+        # family it takes its Holm slot with p = 1 (PREREG 11:49 entry, item 11)
+        out = dict(primary=dict(mean=None, ci90=None, p_improvement=None, clusters=support['clusters'],
+                                decisions=support['rows'], support=support, undefined=True,
+                                reason='empty contrast rows' if not support['rows'] else 'fewer than two clusters'),
+                   sufficient_rating_cells=[], insufficient_rating_cells=[],
+                   declared_skips={q['name']: _skips(q, st['eligible']) for q in st['participants']
+                                   if q['name'] in (candidate, reference)},
+                   rows=int(len(take)), clip_bound_rows=None, incumbent_population=population,
+                   temperature_family=temps['family'], temperatures={candidate: temps[candidate], reference: temps[reference]})
+        if population is not None:
+            out['effect'] = INCUMBENT_EFFECT
+        return out
     _, logps = _probabilities(st, {k: bounds[k] for k in (candidate, reference)},
                               {candidate: temps[candidate], reference: temps[reference]})
-    cols = st['columns']; ids = cols['row_id'][take]; groups = st['unit']
     primary = m.paired_cluster_difference(logps[candidate][take], logps[reference][take], cols['label'][take],
                                           left_rows=ids, right_rows=ids, clusters=groups[take],
                                           replicates=replicates, seed=seed)
-    primary['support'] = _support(groups, take)
+    primary['support'] = support
     bands, unsupported = [], []
     inside = np.zeros(len(cols['label']), bool); inside[take] = True
     for cell in st['cells']:

@@ -774,9 +774,10 @@ class ScoreTests(Base):
         result = scoring.score(session, bounds)
         self.assertEqual(result['models']['b']['rows'], 0)
         self.assertEqual(result['models']['a']['rows'], session.census()['rows']['eligible'])
-        with self.assertRaises(ValueError) as caught:  # the a - b contrast is empty: explicit refusal
-            scoring.paired_diagnostic(session, bounds, 'a', 'b')
-        self.assertIn('empty contrast rows', str(caught.exception))
+        pair = scoring.paired_diagnostic(session, bounds, 'a', 'b')   # the a - b contrast is empty: counted, undefined
+        self.assertTrue(pair['primary']['undefined'])
+        self.assertEqual((pair['primary']['reason'], pair['rows'], pair['primary']['p_improvement'],
+                          pair['primary']['ci90']), ('empty contrast rows', 0, None, None))
 
     def test_foul_play_session_with_its_own_annotation(self):
         with self.assertRaises(ValueError):          # a human annotation cannot score archive rows
@@ -1114,6 +1115,63 @@ class ReportTests(Base):
             if not x['insufficient']:
                 self.assertEqual(x['holm_adjusted'], adjusted)     # every other p adjusted at the full size 8
         self.assertTrue(all('served_tolerance' in v and 'incumbent_alone' in v for v in report['sessions'].values()))
+
+    def skipped_session(self, env, annotation, skips, *, origin='human', mode='unknown'):
+        """A family session whose participants declare ``skips`` ({name: row filter over eligible rows})."""
+        probe = self.open([coverage('probe', mode=mode)], env=env, annotation=annotation, origin=origin)
+        r = probe.rows(); elig = [int(i) for i in r['primary']]
+        names = list(scoring.HUMAN_ARMS) + ([scoring.HUMAN_CONTROL, scoring.DEPLOYED_INCUMBENT] if origin == 'human'
+                                            else [scoring.FP_REFERENCE])
+        parts = [coverage(n, mode=mode, skips=[(r['row_id'][i].tobytes().hex(), 'not_reconstructed')
+                                               for i in elig if skips.get(n, lambda i, r: False)(i, r)])
+                 for n in names]
+        session = self.open(parts, env=env, annotation=annotation, origin=origin)
+        return session, {p['name']: self.produce(session, p['name']) for p in session.participants()}
+
+    def test_an_undefined_bootstrap_takes_its_holm_slot_in_the_human_family(self):
+        """Fewer than two clusters, or no rows: a counted insufficient entry, p = 1 into Holm at size 8."""
+        def one_replay(i, r):
+            first = r['game'][r['primary'][0]]
+            return r['game'][i] != first
+        skips = {'FP-v5': one_replay, 'H-v5': lambda i, r: True}
+        a = self.skipped_session(None, None, skips)
+        b = self.skipped_session(self.env_b, self.annotation_b, skips)
+        try:
+            report = scoring.registered_report('human', dict(human_test_1=a, human_test_2=b),
+                                               test_pins=dict(human_test_1=self.pin(a[0]), human_test_2=self.pin(b[0])))
+        except ValueError as error:
+            self.fail(f'an undefined contrast aborted the family: {error}')
+        self.assertEqual(report['family_size'], 8)
+        by = {(x['test'], x['contrast'].split(' - ')[0]): x for x in report['contrasts']}
+        for test in ('human_test_1', 'human_test_2'):
+            for arm, reason in (('FP-v5', 'fewer than two clusters'), ('H-v5', 'empty contrast rows')):
+                x = by[(test, arm)]
+                self.assertTrue(x['insufficient'] and x['primary']['undefined'])
+                self.assertEqual(x['primary']['reason'], reason)
+                self.assertEqual((x['primary']['ci90'], x['primary']['p_improvement'], x['holm_adjusted'],
+                                  x['holm_rejected'], x['holm_input_p']), (None, None, None, False, 1.))
+            self.assertIsNotNone(by[(test, 'U-v5')]['primary']['ci90'])        # the rest of the family is kept
+        with self.assertRaises(ValueError):                                     # the bootstrap's own refusal stays
+            metrics.paired_cluster_difference(np.zeros((2, 9)) + np.log(1 / 9), np.zeros((2, 9)) + np.log(1 / 9),
+                                              np.zeros(2, np.int64), left_rows=np.zeros((2, 32), np.uint8) + np.arange(2)[:, None].astype(np.uint8),
+                                              right_rows=np.zeros((2, 32), np.uint8) + np.arange(2)[:, None].astype(np.uint8),
+                                              clusters=np.array(['c', 'c']))
+
+    def test_an_undefined_bootstrap_takes_its_holm_slot_in_the_foul_play_family(self):
+        """The validation store holds one Foul Play deal: every contrast has one cluster; one arm has no rows."""
+        session, bounds = self.skipped_session(None, fp_annotation(self.dataset), {'U-v5': lambda i, r: True},
+                                               origin='fp', mode='foulplay')
+        try:
+            report = scoring.registered_report('fp', dict(fp_test=(session, bounds)),
+                                               test_pins=dict(fp_test=self.pin(session)))
+        except ValueError as error:
+            self.fail(f'an undefined contrast aborted the family: {error}')
+        self.assertEqual(report['family_size'], 4)
+        reasons = {x['contrast'].split(' - ')[0]: x['primary']['reason'] for x in report['contrasts']}
+        self.assertEqual(reasons['U-v5'], 'empty contrast rows')
+        self.assertTrue(all(reasons[a] == 'fewer than two clusters' for a in scoring.HUMAN_ARMS if a != 'U-v5'))
+        self.assertTrue(all(x['holm_adjusted'] is None and x['holm_rejected'] is False and x['holm_input_p'] == 1.
+                            for x in report['contrasts']))
 
     def test_the_same_population_twice_is_refused(self):
         """Reviewer trigger (finding 2): one validation session under two keys."""

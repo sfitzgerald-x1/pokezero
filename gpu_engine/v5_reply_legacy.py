@@ -25,8 +25,9 @@ control block). Rows are taken by verified row identity; each scored row's legal
 equal the session's after undoing that permutation.
 
 Outputs are emitted as float64 in the store's lane order (move lanes unchanged, switch lanes mapped back through the
-permutation, ``out[4 + perm[j]] = model[4 + j]``): the incumbent's raw logits (its float32 forward, upcast exactly);
-the control's logs of the probabilities of track 4's served-mode routine. The session scores exactly these bytes.
+permutation, ``out[4 + perm[j]] = model[4 + j]``): the incumbent's raw logits (its float32 forward, converted to
+float64: the same values, not the native float32 bytes); the control's float64 logs of the probabilities of track 4's
+served-mode routine. The session scores exactly the emitted float64 artifact.
 """
 from __future__ import annotations
 
@@ -428,9 +429,9 @@ def _npy(array):
 
 
 def _emitted_logs(probs, legal):
-    """The control's emitted outputs: float64 logs of the routine's float32 probabilities on the legal lanes (exact
-    for every representable probability; the scorer's masked log-softmax of them returns those probabilities,
-    renormalised), and a finite placeholder on illegal lanes, which are never scored."""
+    """The control's emitted outputs: float64 logs of the routine's float32 probabilities on the legal lanes (the
+    scorer's masked log-softmax of them returns those probabilities, renormalised; the artifact is float64, not the
+    routine's float32 bytes), and a finite placeholder on illegal lanes, which are never scored."""
     p = np.asarray(probs, np.float64)
     return np.where(legal, np.log(np.maximum(p, np.finfo(np.float64).tiny)), -1e4)
 
@@ -458,8 +459,9 @@ def served_tolerance(emitted, stored_emitted, legal, *, underflow_rows, scored_f
         scored, reference = m.log_probabilities(emitted, legal), m.log_probabilities(stored_emitted, legal)
     else:
         scored = reference = np.zeros((0, 9))
-    dlog = np.where(legal, np.abs(scored - reference), 0.)
-    dprob = np.where(legal, np.abs(np.exp(scored) - np.exp(reference)), 0.)
+    dlog = np.zeros(scored.shape); dprob = np.zeros(scored.shape)      # legal lanes only (illegal lanes are -inf)
+    dlog[legal] = np.abs(scored[legal] - reference[legal])
+    dprob[legal] = np.abs(np.exp(scored[legal]) - np.exp(reference[legal]))
     masked = lambda x: np.where(legal, x, -np.inf)
     disagree = int((np.argmax(masked(scored), -1) != np.argmax(masked(reference), -1)).sum()) if len(scored) else 0
     out = dict(rows=int(len(emitted)), max_legal_log_probability_difference=float(dlog.max()) if dlog.size else 0.,
