@@ -112,11 +112,12 @@ class MetricTests(unittest.TestCase):
                 metrics.paired_cluster_difference(kw.pop('left'), kw.pop('right'), kw.pop('labels'), **kw)
         self.assertEqual(metrics.holm([.001, .04, .2])['rejected'], [True, True, False])
 
-    def test_temperature_is_validation_only_fixed_grid(self):
+    def test_temperature_grid_is_private(self):
+        # The registered consumer is v5_reply_scoring.fit_validation_temperature (validation roster only).
+        self.assertFalse(hasattr(metrics, 'fit_temperature'))
         data, logits, _ = self.fixture()
-        t = metrics.fit_temperature(logits, data)
+        t = metrics._fit_temperature(logits, data)
         self.assertTrue(.5 <= t <= 2.)
-
 
 if __name__ == '__main__':
     unittest.main()

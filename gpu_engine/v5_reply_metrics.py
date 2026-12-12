@@ -120,7 +120,11 @@ def _columns(data, clusters):
 
 
 def report(logits, data, clusters, *, temperature=1.):
-    """Registered strata for one model on one set of rows.
+    """Descriptive strata for one model on caller-supplied rows.
+
+    Not the registered comparison boundary: registered comparisons and outcome
+    scoring go through ``v5_reply_scoring``, which derives rows, clusters,
+    pairing, the Struggle exclusion and the supported cells itself.
 
     Primary: all legal full labels. Contested (more than one legal action) sits
     beside every cell. Forced, ordinary, domain, rating, turn and rating-by-turn
@@ -229,8 +233,10 @@ def holm(pvalues, *, alpha=.10):
     return dict(adjusted=adjusted.tolist(), rejected=(adjusted <= alpha).tolist(), alpha=alpha)
 
 
-def fit_temperature(logits, data):
-    """Fixed validation-only grid; callers must never supply held-out decisions."""
+def _fit_temperature(logits, data):
+    """Fixed grid primitive. Private: the only consumer is
+    ``v5_reply_scoring.fit_validation_temperature``, which accepts a verified
+    validation roster and nothing else."""
     valid = decision_mask(data)
     labels = np.asarray(data['label'])[valid]
     require(len(labels) > 0, 'nonempty validation decisions required')
