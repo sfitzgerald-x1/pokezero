@@ -99,12 +99,14 @@ def main(spec_path):
     for done, game in enumerate(spec['games']):
         ordinal = game['ordinal']; declared = dataset._declared['games'][ordinal]
         source = c.document(game['source_raw'].encode(), max_string=16*1024*1024)
-        rows, ledger, status, refusal, guarded = prep.replay_archive_game(environment, source=source, game=declared,
+        rows, ledger, status, refusal, guarded, codes = prep.replay_archive_game(environment, source=source, game=declared,
             factory=factory, vocab=vocab, expected=expected, set_source=tables.source)
         arrays, keep = data.columns(rows, dataset=dataset, ordinal=ordinal)
         buffer = io.BytesIO(); np.savez(buffer, __keep__=np.asarray(keep, dtype=bool), **arrays); blob = buffer.getvalue()
         _atomic(games/f'{ordinal:08d}.npz', blob)
         result = dict(ordinal=ordinal, status=status, refusal=refusal, ledger=ledger, encoded=len(rows), guarded_commands=guarded,
+                      annotation=prep.annotation_columns([code for code, kept in zip(codes, keep) if kept]),
+                      inconsistent=sum(code[0] == 'i' for code in codes),
                       npz_sha256=hashlib.sha256(blob).hexdigest())
         _atomic(games/f'{ordinal:08d}.json', c.canonical(result))
         _atomic(out/'heartbeat.json', json.dumps(dict(games_replayed=done + 1, games=len(spec['games']),

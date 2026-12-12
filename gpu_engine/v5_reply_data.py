@@ -25,6 +25,28 @@ RECORD_SCHEMA = 'pokezero.reply.record.v2'
 MANIFEST_SCHEMA = 'pokezero.reply.manifest.v2'
 RECORD_KEYS = ('schema', 'ordinal', 'split', 'dataset_sha256', 'binding_sha256', 'source_groups',
                'census', 'status', 'rows', 'execution', 'content_sha256', 'arrays_sha256', 'shard_key')
+EXECUTION_KEYS = ('schema', 'source_archive_sha256', 'resources_sha256', 'target', 'inputs_sha256', 'outputs_sha256')
+# The Foul Play request annotation (closed schema): one character per committed row in each column, in row order,
+# joined to the rows by row_ids_sha256 over the arrays' stable row ids. Derived by the replay child from the request
+# the replay consumed for that decision; sealed in the record's execution, so content_sha256 covers it. It is never
+# a row array: fitting, loading and training read arrays only.
+FP_ANNOTATION_SCHEMA = 'pokezero.reply.fp-request-annotation.v1'
+FP_ANNOTATION_CODES = dict(availability='osi', chosen_kind='wsm', move_disabled='0123456789abcdef',
+                           move_pp_zero='0123456789abcdef', pp_omitted='01', trapped='01', maybe_trapped='01')
+
+
+def fp_annotated(declared, game):
+    """A prepared Foul Play record of a replay-bound inventory carries the annotation; every other record does not."""
+    return game['origin'] == 'fp' and 'replay_environment' in declared['binding']['resources']
+
+
+def check_fp_annotation(annotation, arrays):
+    c.keys(annotation, ('schema', 'row_ids_sha256') + tuple(FP_ANNOTATION_CODES))
+    n = len(arrays['label'])
+    c.require(annotation['schema'] == FP_ANNOTATION_SCHEMA
+              and annotation['row_ids_sha256'] == hashlib.sha256(np.ascontiguousarray(arrays['row_id']).tobytes()).hexdigest()
+              and all(type(annotation[k]) is str and len(annotation[k]) == n and set(annotation[k]) <= set(codes)
+                      for k, codes in FP_ANNOTATION_CODES.items()), 'Foul Play request annotation differs from its rows')
 
 
 @dataclass(frozen=True, init=False)
@@ -122,8 +144,9 @@ def verify_committed_record(record_raw, arrays_raw, *, dataset, manifest_entry=N
     arrays = read_arrays(arrays_raw)
     execution = record['execution']
     if declared['purpose'] == 'prepared':
-        c.keys(execution, ('schema', 'source_archive_sha256', 'resources_sha256', 'target',
-                           'inputs_sha256', 'outputs_sha256'))
+        annotated = fp_annotated(declared, game)
+        c.keys(execution, EXECUTION_KEYS + (('annotations',) if annotated else ()))
+        if annotated: check_fp_annotation(execution['annotations'], arrays)
         c.require(execution['schema'] == 'pokezero.reply.prepared-source.v1'
             and execution['source_archive_sha256'] == declared['binding']['source_archive_sha256']
             and execution['resources_sha256'] == c.sha(declared['binding']['resources'])

@@ -11,6 +11,8 @@ import numpy as np
 from gpu_engine import v5_reply_contract as c, v5_reply_data as data, v5_reply_prepare as prep, v5_reply_views as views
 from test_gpu_engine_v5_reply_contract import fixture, arrays
 
+REAL_IN_REPLAY_CHILD = prep._in_replay_child   # the unpatched check, for the parent-process regressions
+
 
 def json_dumps(value):
     import json
@@ -74,6 +76,9 @@ class PreparationTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name); prep._LOADED_CHECKED.clear(); prep.LOAD_REPORTS.clear()
+        # The child core (replay_archive_game) is exercised in-process here as the child would run it; the
+        # parent-process regressions below restore the real check.
+        child = patch.object(prep, '_in_replay_child', return_value=True); child.start(); self.addCleanup(child.stop)
         self.raw = c.canonical(dict(id='game-0', index=0, log='|turn|1', rating=None, vintage='relaxed'))
         old = fixture(purpose='prepared'); doc = old.read()
         doc['games'][0].update(source_sha256=hashlib.sha256(b'|turn|1').hexdigest(), canonical_sha256=c.human_content('|turn|1'),
@@ -129,7 +134,7 @@ class PreparationTests(unittest.TestCase):
         raw = c.canonical(doc); self.ds = data.Dataset(raw, hashlib.sha256(raw).hexdigest(), doc['binding'])
         game = self.ds.read()['games'][0]; src = c.document(self.raw)
         with patch.object(archive, 'load_replay_bundle', side_effect=archive.ArchiveError('unfinished or capped game')):
-            rows, ledger, status, refusal, guarded = prep.replay_archive_game(None, source=src, game=game, factory=None, vocab=None,
+            rows, ledger, status, refusal, guarded, codes = prep.replay_archive_game(None, source=src, game=game, factory=None, vocab=None,
                                                                      expected=None, set_source=None)
         self.assertEqual((status, ledger['decision_discarded'], refusal['type'], guarded), ('refused', 7, 'archive_reader', 0))
         with patch.object(archive, 'load_replay_bundle', side_effect=archive.ArchiveError('unavailable', code='io_error')):
@@ -349,7 +354,7 @@ class PreparationTests(unittest.TestCase):
                     patch.object(c, 'eligible_representation'), patch.object(c, 'trajectory', return_value='b'*64), \
                     patch.object(replay, 'replay_bundle', side_effect=side_effect) as called, \
                     patch.object(prep.ReplayEnvironment, 'make_env', return_value=env):
-                rows, ledger, status, refusal, guarded = prep.replay_archive_game(environment, source=c.document(self.raw),
+                rows, ledger, status, refusal, guarded, codes = prep.replay_archive_game(environment, source=c.document(self.raw),
                     game=self.ds.read()['games'][0], factory=object(), vocab=None,
                     expected=self.ds.expected_binding['resources']['replay_environment'], set_source=None)
         record = dict(status=status, rows=len(rows), refusal=refusal, guarded_commands=guarded, census=dict(discarded=ledger['decision_discarded'],
@@ -744,7 +749,9 @@ class PreparationTests(unittest.TestCase):
             self.env_for(environment)
 
     def commit_inventory(self, directory, *, bound=True):
-        """A complete set of committed bundles through the public commit path (prep._seal, data.save_prepared)."""
+        """A complete set of committed bundles through the public commit path (prep._seal, data.save_prepared).
+        For these publisher tests the archive arrays are registered as the entrance would register its verified
+        child results (a test-only stand-in for prepare_archive_batch's verification)."""
         from test_gpu_engine_v5_reply_contract import arrays, census
         environment, identity = self.bound()
         if not bound:
@@ -759,8 +766,13 @@ class PreparationTests(unittest.TestCase):
             execution = dict(schema='pokezero.reply.prepared-source.v1', source_archive_sha256=view['source_archive_sha256'],
                              resources_sha256=c.sha(view['resources']), target=None,
                              inputs_sha256=data.array_digest(values), outputs_sha256=data.array_digest(values))
+            token = object(); prep._VERIFIED_ARCHIVE_ARRAYS[token] = {i: data.array_digest(values)}
+            self.addCleanup(prep._VERIFIED_ARCHIVE_ARRAYS.pop, token, None)
+            if data.fp_annotated(self.ds.read(), game):
+                execution['annotations'] = prep._annotation(prep.annotation_columns(['om00000'] * len(values['label'])), values)
             prepared = prep._seal(values, dataset=self.ds, ordinal=i, census=census(values),
-                                  status='excluded' if game['role'] in ('excluded', 'retired', 'unused') else 'accepted', execution=execution)
+                                  status='excluded' if game['role'] in ('excluded', 'retired', 'unused') else 'accepted',
+                                  execution=execution, verified=token)
             data.save_prepared(self.root/directory, prepared, dataset=self.ds)
         return self.root/directory
 
@@ -838,12 +850,14 @@ class PreparationTests(unittest.TestCase):
         """Stands in for _run_child: what a well-behaved child writes, deterministic per ordinal."""
         from test_gpu_engine_v5_reply_contract import arrays as fixture_arrays
         import io, tempfile, numpy as np_
-        state = dict(crashes=crash)
+        state = dict(crashes=crash); self.child_outs = []
         def run(environment, *, mode, spec, timeout):
             if calls is not None: calls.append([g['ordinal'] for g in spec['games']])
+            self.dataset_paths = getattr(self, 'dataset_paths', []) + [spec['dataset']]
             if state['crashes']:
                 state['crashes'] -= 1; raise prep.ChildCrash('child crashed')
-            out = Path(tempfile.mkdtemp(dir=self.root)); (out/'games').mkdir()
+            out = Path(tempfile.mkdtemp(dir=self.root, prefix='v5-replay-child-'))/'out'; (out/'games').mkdir(parents=True)
+            self.child_outs.append(out)
             binding = self.ds.read()['binding']
             start = dict(binding=binding, replay_environment=binding['resources']['replay_environment'],
                          source_archive_sha256=binding['source_archive_sha256'])
@@ -853,6 +867,7 @@ class PreparationTests(unittest.TestCase):
                 buffer = io.BytesIO(); np_.savez(buffer, __keep__=np_.ones(4, bool), **values); blob = buffer.getvalue()
                 (out/'games'/f'{o:08d}.npz').write_bytes(blob)
                 result = dict(ordinal=o, status='accepted', refusal=None, encoded=4, guarded_commands=0, npz_sha256=hashlib.sha256(blob).hexdigest(),
+                              annotation=prep.annotation_columns(['om0000' + '0'] * 4), inconsistent=0,
                               ledger=dict(decision_attempted=4, decision_encoded=4, decision_discarded=0, decision_count_known=True))
                 if outcome: outcome(result)
                 (out/'games'/f'{o:08d}.json').write_bytes(c.canonical(result))
@@ -976,6 +991,7 @@ class PreparationTests(unittest.TestCase):
             self.assertEqual(seen['env']['PATH'].split(':')[0], str(environment.node.parent))
             self.assertTrue(Path(seen['env']['HOME']).is_dir() and not any(Path(seen['env']['HOME']).iterdir()))
             self.assertTrue(seen['cwd'].startswith(os.path.realpath(self.root/'private')))
+            prep._remove_work(out); self.assertFalse(out.parent.exists())   # the consumer removes the work directory
             seen['end_x'] = 2
             with self.assertRaisesRegex(c.DatasetError, 'START and END records differ'): prep._run_child(environment, mode='measure', spec={}, timeout=10)
             seen['end_x'] = 1; seen['mode'] = 'no-end'
@@ -1007,7 +1023,8 @@ class PreparationTests(unittest.TestCase):
             calls.append(mode)
             with self.fake_node(): files = environment.identity()
             ids = {k: v for k, v in files.items() if k not in ('set_universe_sha256', 'dex_sha256')}
-            return dict(replay_environment=dict(ids, set_universe_sha256='8'*64, dex_sha256='9'*64)), None, None
+            out = Path(tempfile.mkdtemp(dir=self.root, prefix='v5-replay-child-'))/'out'; out.mkdir()
+            return dict(replay_environment=dict(ids, set_universe_sha256='8'*64, dex_sha256='9'*64)), None, out
         prep._MATERIALIZED_CACHE.clear()
         with self.fake_node():
             ids = {k: v for k, v in environment.identity().items() if k not in ('set_universe_sha256', 'dex_sha256')}
@@ -1019,6 +1036,215 @@ class PreparationTests(unittest.TestCase):
         with patch.object(prep, '_run_child', side_effect=measure), self.assertRaisesRegex(c.DatasetError, 'changed while measuring'):
             prep._materialized(environment, dict(ids, node_version='v0.0.1'))
         prep._MATERIALIZED_CACHE.clear()
+
+    # ---------------------------------------------------------------- B7: replay rows exist for preparation only in the child
+
+    def test_replay_archive_game_refuses_in_an_unpatched_parent_process(self):
+        from gpu_engine import fp_journal_archive as archive, v5_fp_archive_views as replay
+        environment, identity = self.bound()
+        with patch.object(prep, '_in_replay_child', REAL_IN_REPLAY_CHILD), \
+                patch.object(archive, 'load_replay_bundle', side_effect=AssertionError('must not read')), \
+                patch.object(replay, 'replay_bundle', side_effect=AssertionError('must not replay')):
+            self.assertFalse(prep._in_replay_child())
+            with self.assertRaisesRegex(c.DatasetError, 'only inside the replay child'):
+                prep.replay_archive_game(environment, source=c.document(self.raw), game=self.ds.read()['games'][0],
+                                         factory=None, vocab=None, expected=identity, set_source=None)
+            prep._CHILD_STATE['active'] = True   # the marker alone is not the child (argv and -I are checked too)
+            try:
+                with self.assertRaisesRegex(c.DatasetError, 'only inside the replay child'):
+                    prep.replay_archive_game(environment, source=c.document(self.raw), game=self.ds.read()['games'][0],
+                                             factory=None, vocab=None, expected=identity, set_source=None)
+            finally:
+                prep._CHILD_STATE.pop('active', None)
+
+    def parent_rows(self):
+        """Columns of archive rows obtained outside the entrance's child (e.g. replay_bundle in a parent)."""
+        environment, raws = self.archive_inventory()
+        ordinal = self.replayed()[0]; values = arrays(self.ds, ordinal, n=4); values['opponent_type'][:] = 5
+        return ordinal, values
+
+    def execution_for(self, values):
+        view = self.ds.read()['binding']
+        return dict(schema='pokezero.reply.prepared-source.v1', source_archive_sha256=view['source_archive_sha256'],
+                    resources_sha256=c.sha(view['resources']), target=None,
+                    inputs_sha256=data.array_digest(values), outputs_sha256=data.array_digest(values))
+
+    def test_parent_replay_rows_cannot_be_sealed(self):
+        from test_gpu_engine_v5_reply_contract import census
+        ordinal, values = self.parent_rows()
+        kwargs = dict(dataset=self.ds, ordinal=ordinal, census=census(values), status='accepted', execution=self.execution_for(values))
+        with self.assertRaisesRegex(c.DatasetError, "sealed only from the entrance's verified child result"):
+            prep._seal(values, **kwargs)
+        stranger = object()   # an unregistered token
+        with self.assertRaisesRegex(c.DatasetError, "sealed only from the entrance's verified child result"):
+            prep._seal(values, verified=stranger, **kwargs)
+        token = object(); prep._VERIFIED_ARCHIVE_ARRAYS[token] = {ordinal: '0'*64}   # verified, but other arrays
+        try:
+            with self.assertRaisesRegex(c.DatasetError, "sealed only from the entrance's verified child result"):
+                prep._seal(values, verified=token, **kwargs)
+        finally:
+            prep._VERIFIED_ARCHIVE_ARRAYS.pop(token)
+        self.assertEqual(list(self.root.rglob('record.json')), [])
+
+    def test_parent_replay_rows_cannot_be_saved_as_prepared(self):
+        ordinal, values = self.parent_rows()
+        ledger = dict(decision_attempted=4, decision_encoded=4, decision_discarded=0, decision_count_known=True)
+        with self.assertRaisesRegex(c.DatasetError, "sealed only from the entrance's verified child result"):
+            prep._commit(self.root/'parent', dataset=self.ds, ordinal=ordinal, arrays=values, keep=np.ones(4, bool),
+                         ledger=ledger, status='accepted', encoded=4, inputs_sha256=data.array_digest(values))
+        with self.assertRaisesRegex(c.DatasetError, 'prepared sources require'):
+            prep.PreparedSource(arrays_raw=b'', _context=b'')
+        with self.assertRaises(c.DatasetError):
+            data.save_prepared(self.root/'parent', object(), dataset=self.ds)
+        self.assertFalse(self.committed('parent'))
+
+    def test_parent_replay_rows_cannot_be_published(self):
+        from test_gpu_engine_v5_reply_contract import census
+        ordinal, values = self.parent_rows()
+        for attempt in (lambda: prep._seal(values, dataset=self.ds, ordinal=ordinal, census=census(values), status='accepted',
+                                           execution=self.execution_for(values)),
+                        lambda: prep._commit(self.root/'parent', dataset=self.ds, ordinal=ordinal, arrays=values,
+                                             keep=np.ones(4, bool), status='accepted', encoded=4,
+                                             ledger=dict(decision_attempted=4, decision_encoded=4, decision_discarded=0,
+                                                         decision_count_known=True), inputs_sha256=data.array_digest(values))):
+            with self.assertRaises(c.DatasetError): attempt()
+        with self.assertRaises(c.DatasetError): data.publish_manifest(self.root/'parent', dataset=self.ds)
+        self.assertFalse(self.committed('parent'))
+        self.assertFalse((self.root/'parent'/'manifest.json').exists())
+
+    def test_child_and_dataset_temporary_directories_are_removed_after_each_batch(self):
+        environment, raws = self.archive_inventory()
+        with self.fake_child():
+            self.batch(raws, sorted(raws))
+        self.assertTrue(self.child_outs)
+        self.assertFalse(any(o.parent.exists() for o in self.child_outs))
+        self.assertFalse(any(Path(d).parent.exists() for d in self.dataset_paths))
+        with self.fake_child(outcome=lambda r: r.update(npz_sha256='0'*64)), self.assertRaises(c.DatasetError):
+            self.batch(raws, sorted(raws), directory='refused')   # a refused batch is removed too
+        self.assertFalse(any(o.parent.exists() for o in self.child_outs))
+        self.assertFalse(any(Path(d).parent.exists() for d in self.dataset_paths))
+        with self.assertRaisesRegex(c.DatasetError, 'not a replay child work directory'):
+            prep._remove_work(self.root/'elsewhere'/'out')
+
+    # ---------------------------------------------------------------- B7: the sealed Foul Play request annotation
+
+    def test_each_annotation_field_reproduces_its_request(self):
+        def req(moves, **side):
+            return dict(active=[dict(moves=moves, **side)], side=dict(id='p2', name='x'))
+        A = prep.request_annotation
+        mv = lambda i, **k: dict(dict(move=i.title(), id=i, pp=10, maxpp=16, target='normal', disabled=False), **k)
+        # a locked move offers one lane: ordinary (not Struggle-only)
+        self.assertEqual(A(req([mv('outrage')]), 0), 'om00000')
+        # a true Struggle-only request; and a switch from that state (the mirror switch)
+        struggle = [dict(move='Struggle', id='struggle', target='randomNormal', disabled=False)]
+        self.assertEqual(A(req(struggle), 0), 'ss00100')
+        self.assertEqual(A(req(struggle), 5), 'sw00100')
+        # Struggle beside another usable move: inconsistent (counted, not refused)
+        self.assertEqual(A(req(struggle + [mv('tackle')]), 1)[:2], 'im')
+        # zero PP lanes 1 and 3; disabled lanes 0 and 2; pp omitted on one lane
+        four = [mv('a', disabled=True), mv('b', pp=0), mv('c', disabled='Torment'), mv('d', pp=0)]
+        self.assertEqual(A(req(four), 1), 'om5a000')
+        self.assertEqual(A(req([mv('a'), {k: v for k, v in mv('b').items() if k != 'pp'}]), 0)[4], '1')
+        # trapped and maybeTrapped come from the active side
+        self.assertEqual(A(req([mv('a')], trapped=True), 0)[5:], '10')
+        self.assertEqual(A(req([mv('a')], maybeTrapped=True), 0)[5:], '01')
+        # a forced switch is ordinary with no lanes
+        self.assertEqual(A(dict(forceSwitch=[True], side=dict(id='p2')), 4), 'ow00000')
+        self.assertEqual(list(prep.annotation_columns(['om5a000', 'sw00100'])),
+                         list(data.FP_ANNOTATION_CODES))
+        self.assertEqual(prep.annotation_columns(['om5a000', 'sw00100'])['move_disabled'], '50')
+
+    def test_annotation_comes_only_from_the_requests_the_replay_consumed_in_row_order(self):
+        from gpu_engine import fp_journal_archive as archive, v5_fp_archive_views as replay
+        environment, _ = self.bound()
+        requests = [dict(active=[dict(moves=[dict(id='struggle')])]), dict(active=[dict(moves=[dict(id='outrage', pp=3)])], ),
+                    dict(forceSwitch=[True])]
+        class Session:
+            def encode(self, lines, request): return dict(seen=request)
+        class Factory:
+            def session(self, seat, identity): return Session()
+        def replays(env, bundle, factory):
+            session = factory.session('p2', 'g'); rows = self.accepted()
+            for request, label in zip(requests, (0, 0, 5)):
+                session.encode((), request); rows.append(dict(label=label))
+            requests[0]['active'][0]['moves'][0]['id'] = 'mutated-after'   # the captured copy is what was consumed
+            return rows
+        with self.fake_node():
+            env = self.env_for(environment)
+            with patch.object(archive, 'load_replay_bundle', return_value=self.archive_bundle()), \
+                    patch.object(c, 'eligible_representation'), patch.object(c, 'trajectory', return_value='b'*64), \
+                    patch.object(replay, 'replay_bundle', side_effect=replays), \
+                    patch.object(prep.ReplayEnvironment, 'make_env', return_value=env):
+                rows, ledger, status, refusal, guarded, codes = prep.replay_archive_game(environment,
+                    source=c.document(self.raw), game=self.ds.read()['games'][0], factory=Factory(), vocab=None,
+                    expected=self.ds.expected_binding['resources']['replay_environment'], set_source=None)
+        self.assertEqual(codes, ['ss00100', 'om00000', 'ow00000'])
+        def extra(env, bundle, factory):   # a row without its consumed request cannot be annotated
+            rows = self.accepted(); rows.append(dict(label=0)); return rows
+        with self.fake_node():
+            env = self.env_for(environment)
+            with patch.object(archive, 'load_replay_bundle', return_value=self.archive_bundle()), \
+                    patch.object(c, 'eligible_representation'), patch.object(c, 'trajectory', return_value='b'*64), \
+                    patch.object(replay, 'replay_bundle', side_effect=extra), \
+                    patch.object(prep.ReplayEnvironment, 'make_env', return_value=env):
+                with self.assertRaisesRegex(c.DatasetError, 'one consumed request per encoded'):
+                    prep.replay_archive_game(environment, source=c.document(self.raw), game=self.ds.read()['games'][0],
+                        factory=Factory(), vocab=None, expected=self.ds.expected_binding['resources']['replay_environment'],
+                        set_source=None)
+
+    def test_inconsistent_rows_are_counted_and_commit_unchanged(self):
+        environment, raws = self.archive_inventory()
+        with self.fake_child():
+            control = self.batch(raws, sorted(raws), directory='control')
+        def inconsistent(result):
+            result.update(annotation=prep.annotation_columns(['im00000', 'om00000', 'im00000', 'om00000']), inconsistent=2)
+        with self.fake_child(outcome=inconsistent):
+            counted = self.batch(raws, sorted(raws), directory='counted')
+        self.assertTrue(all(o['status'] == 'accepted' and o['inconsistent'] == 2 for o in counted['outcomes']))
+        digests = lambda d: {r['ordinal']: r['arrays_sha256'] for r in data.recover_manifest(self.root/d, dataset=self.ds)}
+        self.assertEqual(digests('control'), digests('counted'))   # the population and its arrays are unchanged
+        records = {r['ordinal']: r for r in data.recover_manifest(self.root/'counted', dataset=self.ds)}
+        self.assertEqual(records[self.replayed()[0]]['execution']['annotations']['availability'], 'ioio')
+
+    def test_annotation_is_sealed_verified_and_absent_from_human_and_unbound_records(self):
+        environment, raws = self.archive_inventory()
+        with self.fake_child():
+            self.batch(raws, sorted(raws))
+        o = self.replayed()[0]; bundle = self.root/'archive-build'/f'{o:08d}.bundle'
+        record_raw = (bundle/'record.json').read_bytes(); arrays_raw = (bundle/'rows.npz').read_bytes()
+        record = c.document(record_raw)
+        data.verify_committed_record(record_raw, arrays_raw, dataset=self.ds)
+        def refused(change, reason):
+            changed = c.document(record_raw); change(changed)
+            with self.assertRaisesRegex(c.DatasetError, reason):
+                data.verify_committed_record(c.canonical(changed), arrays_raw, dataset=self.ds)
+        refused(lambda r: r['execution'].pop('annotations'), 'exact object fields')
+        refused(lambda r: r['execution']['annotations'].update(row_ids_sha256='0'*64), 'annotation differs from its rows')
+        refused(lambda r: r['execution']['annotations'].update(availability='x'*record['rows']), 'annotation differs from its rows')
+        refused(lambda r: r['execution']['annotations'].update(trapped='1'*record['rows']), 'content|differs')   # sealed by the digest
+        # a human record carries none (and refuses one); a Foul Play record of an unbound inventory carries none
+        self.assertFalse(data.fp_annotated(self.ds.read(), dict(origin='human')))
+        unbound = self.ds.read(); unbound['binding']['resources'].pop('replay_environment')
+        self.assertFalse(data.fp_annotated(unbound, dict(origin='fp')))
+        with self.assertRaisesRegex(c.DatasetError, 'only Foul Play records of a replay-bound inventory'):
+            human_ds = self.ds; doc = human_ds.read(); doc['games'][0]['origin'] = 'human'
+            prep._commit(self.root/'h', dataset=type('D', (), dict(_declared=doc, sha256='0'*64))(), ordinal=0,
+                         arrays=arrays(self.ds, 0, n=0), keep=np.ones(0, bool), status='accepted', encoded=0,
+                         ledger=dict(decision_attempted=0, decision_encoded=0, decision_discarded=0, decision_count_known=True),
+                         inputs_sha256='0'*64, annotation=dict())
+
+    def test_trainer_side_modules_never_read_the_annotation(self):
+        """The annotation lives in the record's execution only; fitting reads arrays. No trainer-side module
+        names the field (checked on every one present at this head)."""
+        import re as re_
+        root = Path(prep.__file__).parent
+        names = ('v5_reply_store.py', 'v5_reply_calculator.py', 'v5_reply_train.py', 'v5_reply_worker.py', 'v5_reply_model.py',
+                 'v5_reply_metrics.py', 'v5_reply_augmentation.py', 'v5_model.py', 'v5_reply_serving.py')
+        present = [n for n in names if (root/n).exists()]
+        self.assertTrue(present)
+        for name in present:
+            text = (root/name).read_text()
+            self.assertIsNone(re_.search(r"['\"]annotations['\"]|FP_ANNOTATION|check_fp_annotation", text), name)
 
     def test_declared_replay_environment_shape_is_exact(self):
         environment, identity = self.bound()

@@ -551,26 +551,38 @@ def _run_child(environment, *, mode, spec, timeout):
                 python_realpath=os.path.realpath(python), environment=child_environment(home, environment.node),
                 bridge=str(environment.bridge), showdown_root=str(environment.showdown_root), node=str(environment.node),
                 source_root=str(Path(__file__).resolve().parent.parent))
-    (work/'spec.json').write_bytes(c.canonical(full))
-    argv = [python, '-I', str(CHILD_ENTRY), str(work/'spec.json')]
     try:
-        done = subprocess.run(argv, cwd=full['cwd'], env=full['environment'], capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired as error:
-        raise RuntimeError('replay child timed out') from error
-    if (out/'ERROR.json').exists():   # the child failed and said why: operational, never retried
-        failure = c.document(c.read_bytes(out/'ERROR.json', limit=1 << 16))
-        raise RuntimeError(f"replay child failed: {failure.get('type')}: {failure.get('message')}")
-    try:
-        start = c.document(c.read_bytes(out/'START.json', limit=c.MAX_INVENTORY), max_bytes=c.MAX_INVENTORY)
-        end = c.document(c.read_bytes(out/'END.json', limit=c.MAX_INVENTORY), max_bytes=c.MAX_INVENTORY)
-    except (OSError, c.DatasetError) as error:
-        raise ChildCrash(f'replay child ended without well-formed START/END (exit {done.returncode}): '
-                         + (done.stderr or '')[-600:]) from error
-    c.require(done.returncode == 0, 'replay child failed after writing its records')
-    _require_child_record(start, full); _require_child_record(end, full)
-    c.require({k: v for k, v in start.items() if k not in ('games', 'seconds')}
-              == {k: v for k, v in end.items() if k not in ('games', 'seconds')}, 'replay child START and END records differ')
+        (work/'spec.json').write_bytes(c.canonical(full))
+        argv = [python, '-I', str(CHILD_ENTRY), str(work/'spec.json')]
+        try:
+            done = subprocess.run(argv, cwd=full['cwd'], env=full['environment'], capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            raise RuntimeError('replay child timed out') from error
+        if (out/'ERROR.json').exists():   # the child failed and said why: operational, never retried
+            failure = c.document(c.read_bytes(out/'ERROR.json', limit=1 << 16))
+            raise RuntimeError(f"replay child failed: {failure.get('type')}: {failure.get('message')}")
+        try:
+            start = c.document(c.read_bytes(out/'START.json', limit=c.MAX_INVENTORY), max_bytes=c.MAX_INVENTORY)
+            end = c.document(c.read_bytes(out/'END.json', limit=c.MAX_INVENTORY), max_bytes=c.MAX_INVENTORY)
+        except (OSError, c.DatasetError) as error:
+            raise ChildCrash(f'replay child ended without well-formed START/END (exit {done.returncode}): '
+                             + (done.stderr or '')[-600:]) from error
+        c.require(done.returncode == 0, 'replay child failed after writing its records')
+        _require_child_record(start, full); _require_child_record(end, full)
+        c.require({k: v for k, v in start.items() if k not in ('games', 'seconds')}
+                  == {k: v for k, v in end.items() if k not in ('games', 'seconds')}, 'replay child START and END records differ')
+    except BaseException:
+        _remove_work(out)
+        raise
     return start, end, out
+
+
+def _remove_work(out):
+    """Remove a child's whole temporary directory (spec, fresh HOME, uncompressed per-game arrays)."""
+    import shutil
+    work = Path(out).parent
+    c.require(work.name.startswith('v5-replay-child-'), 'not a replay child work directory')
+    shutil.rmtree(work, ignore_errors=True)
 
 
 def _require_child_record(record, spec):
@@ -587,8 +599,9 @@ def _materialized(environment, files_identity):
     c.require(not _CHILD_STATE.get('active'), 'the replay child never starts another child')
     key = (c.sha(files_identity), str(environment.bridge), str(environment.showdown_root), str(environment.node))
     if key not in _MATERIALIZED_CACHE:
-        start, _, _ = _run_child(environment, mode='measure', spec=dict(source_archive=None, source_archive_sha256=None),
-                                 timeout=CHILD_SETUP_SECONDS)
+        start, _, out = _run_child(environment, mode='measure', spec=dict(source_archive=None, source_archive_sha256=None),
+                                   timeout=CHILD_SETUP_SECONDS)
+        _remove_work(out)
         measured = start['replay_environment']
         c.require({k: v for k, v in measured.items() if k not in MATERIALIZED_KEYS} == files_identity,
                   'replay files changed while measuring the materialised set universe and dex')
@@ -609,7 +622,15 @@ def prepare_archive_batch(directory, *, dataset, ordinals, source_raws, staging,
     (copy sources only); no env, observation option or root. Already-committed ordinals are re-verified from disk
     (recover_manifest) and skipped; the rest replay in fresh children of at most BATCH_GAMES games. A batch commits
     only after its START and END records equal the binding; then each game is committed through save_prepared.
-    A crash (no well-formed END) is retried once with a fresh child; anything else stops the run."""
+    A crash (no well-formed END) is retried once with a fresh child; anything else stops the run.
+
+    Archive rows are sealed and published ONLY here, from this call's verified child results (_seal). The views'
+    replay_bundle and verify_replay_bundle remain diagnostic primitives: called in any other process they return
+    rows, but those rows cannot be sealed, saved as prepared or published. Each Foul Play record carries the
+    child's request annotation (data.FP_ANNOTATION_CODES), sealed in its execution record; `inconsistent` rows
+    (Struggle beside another usable move) are counted per game in `outcomes`, never refused. Each child's
+    temporary directory (fresh HOME, spec, uncompressed arrays) and the staged declaration are removed once
+    the batch is consumed, committed or refused."""
     c.require(not refused, 'archive preparation accepts no environment, option or root: ' + ', '.join(sorted(refused)))
     c.require(type(staging) is ReplayStaging and type(session) is SourceSession, 'staging location and source session required')
     declared = dataset._declared; binding = declared['binding']
@@ -631,33 +652,68 @@ def prepare_archive_batch(directory, *, dataset, ordinals, source_raws, staging,
         _archive_content(c.document(raw, max_string=16*1024*1024), game)
         games.append((ordinal, game, raw))
     committed = {r['ordinal'] for r in data.recover_manifest(directory, dataset=dataset)}   # re-verified from disk
-    records = []
+    records = []; token = object(); _VERIFIED_ARCHIVE_ARRAYS[token] = {}
+    try:
+        return _archive_batches(directory, dataset=dataset, games=games, committed=committed, records=records,
+                                staging=staging, session=session, token=token)
+    finally:
+        _VERIFIED_ARCHIVE_ARRAYS.pop(token, None)
+
+
+def _archive_batches(directory, *, dataset, games, committed, records, staging, session, token):
+    declared = dataset._declared; binding = declared['binding']; verified = _VERIFIED_ARCHIVE_ARRAYS[token]
     for ordinal, game, raw in games:
         if ordinal in committed or game['role'] not in ('excluded', 'retired', 'unused'): continue
         arrays, keep = data.columns([], dataset=dataset, ordinal=ordinal)
         ledger = dict(decision_attempted=0, decision_encoded=0, decision_discarded=0,
                       decision_count_known=False, **{'censor:role_not_materialized': 0})
+        verified[ordinal] = data.array_digest(arrays)   # the entrance's own empty accounting record
         records.append(_commit(directory, dataset=dataset, ordinal=ordinal, arrays=arrays, keep=keep, ledger=ledger,
-                               status='excluded', encoded=0, inputs_sha256=data.array_digest(arrays)))
+                               status='excluded', encoded=0, inputs_sha256=data.array_digest(arrays), verified=token,
+                               annotation=_annotation(annotation_columns([]), arrays)))
     pending = [(o, g, r) for o, g, r in games if o not in committed and g['role'] not in ('excluded', 'retired', 'unused')]
-    retries = 0; outcomes = []; starts = []
+    outcomes = []; starts = []
     environment = staging.environment()
     raw_path = None
+    try:
+        _replay_batches(directory, dataset=dataset, pending=pending, records=records, staging=staging, session=session,
+                        environment=environment, token=token, verified=verified, binding=binding, outcomes=outcomes,
+                        starts=starts, state=(state := dict(retries=0, raw_path=None)))
+    finally:
+        if state['raw_path'] is not None:
+            import shutil
+            shutil.rmtree(state['raw_path'].parent, ignore_errors=True)
+    return dict(records=records, retries=state['retries'], skipped=sorted(committed & {o for o, _, _ in games}),
+                outcomes=outcomes, start_records=starts)
+
+
+def _replay_batches(directory, *, dataset, pending, records, staging, session, environment, token, verified, binding,
+                    outcomes, starts, state):
     for first in range(0, len(pending), BATCH_GAMES):
         batch = pending[first:first + BATCH_GAMES]
         spec = dict(source_archive=str(session.archive), source_archive_sha256=session.sha256,
                     dataset_sha256=dataset.sha256, binding=dataset.expected_binding, checkpoint=str(staging.checkpoint),
                     vocabulary=str(staging.vocabulary), games=[dict(ordinal=o, source_raw=r.decode()) for o, _, r in batch])
-        if raw_path is None:
+        if state['raw_path'] is None:
             import tempfile
-            raw_path = Path(tempfile.mkdtemp(prefix='v5-replay-dataset-'))/'dataset.json'; raw_path.write_bytes(dataset.raw)
-        spec['dataset'] = str(raw_path)
+            state['raw_path'] = Path(tempfile.mkdtemp(prefix='v5-replay-dataset-'))/'dataset.json'
+            state['raw_path'].write_bytes(dataset.raw)
+        spec['dataset'] = str(state['raw_path'])
         timeout = CHILD_SETUP_SECONDS + CHILD_SECONDS_PER_GAME * len(batch)
         try:
             start, end, out = _run_child(environment, mode='batch', spec=spec, timeout=timeout)
         except ChildCrash:
-            retries += 1
+            state['retries'] += 1
             start, end, out = _run_child(environment, mode='batch', spec=spec, timeout=timeout)
+        try:
+            _consume_batch(directory, dataset=dataset, batch=batch, records=records, start=start, end=end, out=out,
+                           token=token, verified=verified, binding=binding, outcomes=outcomes, starts=starts)
+        finally:
+            _remove_work(out)   # the batch is consumed (committed or refused): its uncompressed arrays go
+
+
+def _consume_batch(directory, *, dataset, batch, records, start, end, out, token, verified, binding, outcomes, starts):
+    if True:
         c.require(start['binding'] == binding and start['replay_environment'] == binding['resources']['replay_environment']
                   and start['source_archive_sha256'] == binding['source_archive_sha256'],
                   'replay child loaded something other than the binding')
@@ -668,22 +724,24 @@ def prepare_archive_batch(directory, *, dataset, ordinals, source_raws, staging,
             blob = c.read_bytes(out/'games'/f'{ordinal:08d}.npz', limit=c.MAX_ARRAY_BYTES)
             c.require(result['ordinal'] == ordinal and result['status'] in ('accepted', 'refused')
                       and hashlib.sha256(blob).hexdigest() == result['npz_sha256'], 'replay child game result differs')
-            c.integer(result.get('guarded_commands'), high=100000)
+            c.integer(result.get('guarded_commands'), high=100000); c.integer(result.get('inconsistent'), high=c.MAX_ROWS)
             c.require(result['status'] == 'accepted' and result['refusal'] is None
                       or result['status'] == 'refused' and type(result['refusal']) is dict
                       and result['refusal'].get('type') in ('archive_reader', 'simulator_rejection', 'view'),
                       'untyped replay child outcome')
             arrays = data.read_arrays(blob); keep = arrays.pop('__keep__')
+            data.check_fp_annotation(_annotation(result.get('annotation'), arrays), arrays)
             results.append((ordinal, result, arrays, keep))
         starts.append(c.sha(start))
-        outcomes += [dict(ordinal=o, status=r['status'], refusal=r['refusal'], guarded_commands=r['guarded_commands'])
-                     for o, r, _, _ in results]
+        outcomes += [dict(ordinal=o, status=r['status'], refusal=r['refusal'], guarded_commands=r['guarded_commands'],
+                          inconsistent=r['inconsistent']) for o, r, _, _ in results]
+        for ordinal, result, arrays, keep in results:
+            verified[ordinal] = data.array_digest(arrays)   # exactly the arrays the verified child returned
         for ordinal, result, arrays, keep in results:
             records.append(_commit(directory, dataset=dataset, ordinal=ordinal, arrays=arrays, keep=keep,
                                    ledger=result['ledger'], status=result['status'], encoded=result['encoded'],
-                                   inputs_sha256=data.array_digest(arrays)))
-    return dict(records=records, retries=retries, skipped=sorted(committed & {o for o, _, _ in games}),
-                outcomes=outcomes, start_records=starts)
+                                   inputs_sha256=data.array_digest(arrays), verified=token,
+                                   annotation=_annotation(result['annotation'], arrays)))
 
 
 def replay_archive_game(environment, *, source, game, factory, vocab, expected, set_source):
@@ -692,7 +750,8 @@ def replay_archive_game(environment, *, source, game, factory, vocab, expected, 
     guarded_commands is MEASURED: every guarded trapped-switch command this game's replay sent to the bridge
     (the launch and after-replay probes, with their dummy battle ids, are outside the count)."""
     from . import fp_journal_archive as archive, v5_fp_archive_views as replay
-    refusal = None; guarded = []
+    c.require(_in_replay_child(), 'archive replay for preparation runs only inside the replay child the entrance started')
+    refusal = None; guarded = []; requests = []
     try:
         try:
             bundle = archive.load_replay_bundle(source)
@@ -713,7 +772,7 @@ def replay_archive_game(environment, *, source, game, factory, vocab, expected, 
                 return _send(payload)
             env._send_command = counting
             try:
-                rows = replay.replay_bundle(env, bundle, factory)
+                rows = replay.replay_bundle(env, bundle, _CapturingFactory(factory, requests))
             except Exception as error:
                 del env._send_command
                 environment.require_process(env, expected, process)   # no restart onto another simulator
@@ -727,10 +786,60 @@ def replay_archive_game(environment, *, source, game, factory, vocab, expected, 
             c.require(_env_set_source_object(env) is set_source, "the env's set source is not the measured one")
         finally:
             env.close()
-        return rows, rows.admission, 'accepted', None, len(guarded)
+        c.require(len(requests) == len(rows), 'one consumed request per encoded Foul Play decision row required')
+        codes = [request_annotation(request, row['label']) for request, row in zip(requests, rows)]
+        return rows, rows.admission, 'accepted', None, len(guarded), codes
     except views.ViewError as error:
         c.require(type(error.admission) is dict, 'refused view lacks admission accounting')
-        return [], error.admission, 'refused', refusal or dict(type='view', cause=str(error.cause)), len(guarded)
+        return [], error.admission, 'refused', refusal or dict(type='view', cause=str(error.cause)), len(guarded), []
+
+
+class _CapturingFactory:
+    """The factory as replay_bundle sees it, recording (a copy of) each request the replay passes to the encoder for a
+    Foul Play decision row, in row order. Observations and rows are untouched."""
+    def __init__(self, factory, requests): self._factory, self._requests = factory, requests
+
+    def session(self, seat, identity):
+        session = self._factory.session(seat, identity); encode = session.encode; requests = self._requests
+        def capturing(lines, request):
+            requests.append(json.loads(json.dumps(request)))
+            return encode(lines, request)
+        session.encode = capturing
+        return session
+
+    def __getattr__(self, name): return getattr(self._factory, name)
+
+
+def request_annotation(request, action):
+    """One Foul Play decision row's annotation codes (data.FP_ANNOTATION_CODES order), from its request only:
+    availability (o ordinary, s Struggle-only, i Struggle beside another usable move: counted, never a refusal;
+    a forced switch is ordinary), chosen_kind (w switch, s Struggle lane, m move), the disabled and zero-PP move
+    lanes as 4-bit hex masks, whether any lane omits pp, and the active side's trapped and maybeTrapped flags."""
+    c.require(type(request) is dict and type(action) is int and 0 <= action < 9, 'typed request and action required')
+    active = request.get('active') or []
+    side = {} if any(request.get('forceSwitch') or ()) or not active else active[0]
+    moves = list(side.get('moves') or ())[:4]
+    usable = [m.get('id') for m in moves if not m.get('disabled')]
+    availability = 's' if usable == ['struggle'] else 'i' if 'struggle' in usable else 'o'
+    chosen = 'w' if action >= 4 else 's' if action < len(moves) and moves[action].get('id') == 'struggle' else 'm'
+    disabled = sum(1 << i for i, m in enumerate(moves) if m.get('disabled'))
+    pp_zero = sum(1 << i for i, m in enumerate(moves) if 'pp' in m and m['pp'] == 0)
+    omitted = any('pp' not in m for m in moves)
+    return (availability + chosen + format(disabled, 'x') + format(pp_zero, 'x') + str(int(omitted))
+            + str(int(bool(side.get('trapped')))) + str(int(bool(side.get('maybeTrapped')))))
+
+
+def annotation_columns(codes):
+    """Per-row codes -> the closed annotation's columns (one character per row each)."""
+    return {name: ''.join(code[i] for code in codes) for i, name in enumerate(data.FP_ANNOTATION_CODES)}
+
+
+def _in_replay_child():
+    """This process is the isolated child: started as `python -I <CHILD_ENTRY> <spec>` and marked active by it.
+    (A parent may still call the views' replay_bundle / verify_replay_bundle as diagnostic primitives; their rows
+    cannot be sealed: see _seal.)"""
+    return (_CHILD_STATE.get('active') is True and bool(sys.flags.isolated) and len(sys.argv) == 2
+            and os.path.realpath(sys.argv[0]) == os.path.realpath(CHILD_ENTRY))
 
 
 GUARDED_COMMAND = 'attempt_maybe_trapped_switches'
@@ -740,8 +849,17 @@ def _env_set_source_object(env):
     return getattr(env, '_belief_set_source', None)
 
 
-def _commit(directory, *, dataset, ordinal, arrays, keep, ledger, status, encoded, inputs_sha256):
-    """Seal and commit one source from its (verified) arrays and admission ledger."""
+def _annotation(columns, arrays):
+    """The sealed annotation: the child's columns joined to the committed rows by their stable row ids."""
+    c.require(type(columns) is dict and set(columns) == set(data.FP_ANNOTATION_CODES), 'Foul Play request annotation required')
+    return dict(schema=data.FP_ANNOTATION_SCHEMA,
+                row_ids_sha256=hashlib.sha256(np.ascontiguousarray(arrays['row_id']).tobytes()).hexdigest(), **columns)
+
+
+def _commit(directory, *, dataset, ordinal, arrays, keep, ledger, status, encoded, inputs_sha256, verified=None,
+            annotation=None):
+    """Seal and commit one source from its (verified) arrays and admission ledger. A Foul Play record of a
+    replay-bound inventory carries its request annotation in the execution record (data.fp_annotated)."""
     declared = dataset._declared; game = declared['games'][ordinal]; binding = declared['binding']
     _, partial = c.rows(arrays, dataset=declared, source_ordinals=[ordinal], role=game['role'])
     stats = dict(attempted=ledger['decision_attempted'], encoded=encoded,
@@ -752,7 +870,12 @@ def _commit(directory, *, dataset, ordinal, arrays, keep, ledger, status, encode
     execution = dict(schema='pokezero.reply.prepared-source.v1',
         source_archive_sha256=binding['source_archive_sha256'], resources_sha256=c.sha(binding['resources']),
         target=binding['preparation'], inputs_sha256=inputs_sha256, outputs_sha256=data.array_digest(arrays))
-    prepared = _seal(arrays, dataset=dataset, ordinal=ordinal, census=stats, status=status, execution=execution)
+    if data.fp_annotated(declared, game):
+        execution['annotations'] = annotation
+    else:
+        c.require(annotation is None, 'only Foul Play records of a replay-bound inventory carry the request annotation')
+    prepared = _seal(arrays, dataset=dataset, ordinal=ordinal, census=stats, status=status, execution=execution,
+                     verified=verified)
     return data.save_prepared(directory, prepared, dataset=dataset)
 
 
@@ -836,7 +959,19 @@ class PreparedSource:
     def context(self): return c.document(self._context)
 
 
-def _seal(arrays, *, dataset, ordinal, census, status, execution):
+# token -> {ordinal: arrays digest} for one prepare_archive_batch call: exactly the arrays its verified child
+# returned (or the entrance's own empty accounting record), and only while that call runs.
+_VERIFIED_ARCHIVE_ARRAYS = {}
+
+
+def _seal(arrays, *, dataset, ordinal, census, status, execution, verified=None):
+    """The only constructor of PreparedSource. Archive (Foul Play) arrays are sealed only when the running
+    prepare_archive_batch verified exactly these arrays from its own child: rows from replay_bundle or
+    verify_replay_bundle in any other process (diagnostic primitives) cannot be sealed, saved or published."""
+    game = dataset._declared['games'][ordinal]
+    if game['origin'] != 'human':
+        c.require(verified is not None and _VERIFIED_ARCHIVE_ARRAYS.get(verified, {}).get(ordinal) == data.array_digest(arrays),
+                  "archive rows are sealed only from the entrance's verified child result")
     buffer = io.BytesIO(); np.savez_compressed(buffer, **arrays)
     result = object.__new__(PreparedSource)
     object.__setattr__(result, 'arrays_raw', buffer.getvalue())
