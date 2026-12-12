@@ -111,18 +111,19 @@ For `pinned`, these are exactly the default objects: the same files, `K1_PRIOR_S
 - **Records.** Response and header records carry the pin's name and digest; the default records are unchanged. Prepare
   workers receive the pin and its checkout explicitly; a default worker payload is exactly the historical one.
 
-**What changes for the network, by design.**
-- **Invariant:** everything the root encoder produces from the owning lines and own request (B2's encoding, spliced
-  into the root forward input).
-- **World-dependent:** the root view's remaining fields and the simulated child observations, which come from the
-  sampled worlds, the point of the refresh.
+**What changes for the network.**
+- **Invariant by design:** B2's encoding of the root, which the root encoder produces from the owning lines and own request.
+- **Measured, not guaranteed by design:** in the December-generator qualification, the complete post-splice root-forward
+  input and the pricer's root input were identical across the two pins on all 56 roots both pins completed.
+- **World-dependent:** the simulated child observations below the root, which come from the sampled worlds (the point of
+  the refresh).
 
 Not yet adapted under another pin: the damage-evidence likelihoods and the device posterior keep their default
 behaviour, and the network's own calculator and belief inputs stay on `pinned`.
 
 **Live proxy.** With `--probe-requests`, the proxy refuses any backend whose COMPLETE probe answer carries a `search_tables` marker, whatever its value: at start-up it exits, and on recovery or reload it quarantines the backend. Without `--probe-requests` the proxy is transparent and inspects no answer. The guarantee is the request contract: the wrong pin can never complete a request. A transparent pool mixing pins is an operator error; it fails loudly, with pin-mismatch refusals on the requests routed to the other pin.
 
-**Threat model.** These checks protect against accidental misuse through the public constructors and entry points with honestly constructed objects. The verification mark of a sealed pin is not an init field, so a copy or `dataclasses.replace` of a pin is unverified. `pin_of` re-checks the pin's descriptor, prior digest and team-model identity against the registry, the source's binding against the digest the pin recorded, and that the source's original is the very object the pin verified. Admission checks the catalog's compiled source binding against the genuine default encoder source's. Deliberate in-process forgery is out of scope and not fixed:
+**Threat model.** These checks protect against accidental misuse through the public constructors and entry points with honestly constructed objects. The verification mark of a sealed pin is not an init field, so a pin rebuilt with replaced fields (`dataclasses.replace`) is unverified. `pin_of` re-checks the pin's descriptor, prior digest and team-model identity against the registry, the source's binding against the digest the pin recorded, and that the source's original is the very object the pin verified. Admission checks the catalog's compiled source binding against the genuine default encoder source's. Deliberate in-process forgery is out of scope and not fixed:
 - rewriting fields of verified objects beyond what these checks catch (for example `object.__setattr__` on a frozen record);
 - relabelling hashes before compilation;
 - private attribute writes;
