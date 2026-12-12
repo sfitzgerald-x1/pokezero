@@ -327,37 +327,52 @@ def fp_entries(bundle, game, rounds):
     return out
 
 
-def annotate_fp_source(dataset, ordinal, source_raw, make_env, *, keep_evidence=False):
+def annotate_fp_source(dataset, ordinal, source_raw, environment, make_env, *, keep_evidence=False):
     """Prepared annotation of one declared archive validation game from its actual replay requests.
 
-    ``make_env(bundle)`` returns a fresh replay environment for the bundle's
-    pinned configuration; it is closed here. With ``keep_evidence`` the captured
-    rounds and protocol log are returned beside the record, for agreement checks.
+    The replay must run under the replay environment the dataset binds (``v5_reply_prepare.ReplayEnvironment``,
+    the B5 API): the declaration's ``resources.replay_environment`` is required, ``environment`` is the verified
+    binding, and ``make_env(bundle)`` returns an environment created by ``environment.make_env``. The live bridge
+    process is required to carry the declared identity before replay and to be the same process afterwards, and
+    the identity is recorded in the record's evidence, so an unbound replay cannot produce an annotation.
+    ``make_env``'s environment is closed here. With ``keep_evidence`` the captured rounds and protocol log are
+    returned beside the record, for agreement checks.
     """
-    from . import fp_journal_archive as archive, v5_reply_views as views
+    from . import fp_journal_archive as archive, v5_reply_prepare as prep, v5_reply_views as views
     game, source = _declared_game(dataset, ordinal, 'fp', source_raw)
     require(source['game_id'] == game['native_id'] and source['cluster_index'] == game['source_index']
             and source['split'] == game['role'] and [source['battle_seed'], source['fp_seed']] == game['seed']
             and source['journal_file_sha256'] == game['source_sha256']
             and source.get('trajectory_sha256') == game['trajectory_sha256'], 'archive content, trajectory or seed differs')
+    resources = dataset._declared['binding']['resources']
+    require('replay_environment' in resources, 'archive replay annotation requires a declared replay environment')
+    expected = c.replay_environment(c.document(c.canonical(resources['replay_environment'])))
+    require(type(environment) is prep.ReplayEnvironment, 'verified replay environment required')
     bundle = archive.load_replay_bundle(source)
     env = make_env(bundle)
-    from pokezero.local_showdown import LocalShowdownError
     try:
-        rounds, log = capture_fp_rounds(env, bundle)
-        refused = None
-    except views.ViewError as error:     # the archive view refuses the game: it has no rows
-        rounds, log, refused = None, None, str(getattr(error, 'cause', None) or error)
-    except LocalShowdownError as error:
-        # The simulator rejects a recorded choice during exact replay (measured: trapped-switch
-        # rejections). No request evidence exists past that point, so the game is a counted
-        # refusal with no annotated rows; scoring refuses any stored row lacking an annotation.
-        rounds, log, refused = None, None, 'archive_replay_simulator_rejected: ' + str(error)[:160]
+        process = environment.require_env(env, expected)
+        try:
+            rounds, log = capture_fp_rounds(env, bundle)
+            refused = None
+        except views.ViewError as error:     # the archive view refuses the game: it has no rows
+            environment.require_process(env, expected, process)
+            rounds, log, refused = None, None, str(getattr(error, 'cause', None) or error)
+        except Exception as error:
+            # The bound simulator rejects a recorded choice during exact replay (the registered trapped-switch
+            # rejection only): no request evidence exists past that point, so the game is a counted refusal with
+            # no annotated rows; scoring refuses any stored row lacking an annotation.
+            environment.require_process(env, expected, process)
+            if not prep.simulator_rejection(error):
+                raise
+            rounds, log, refused = None, None, 'archive_replay_simulator_rejected: ' + str(error)[:160]
+        else:
+            environment.require_process(env, expected, process)
     finally:
         env.close()
     entries = fp_entries(bundle, game, rounds) if rounds is not None else []
     record = _seal(dataset=dataset, game=game, origin='fp', entries=entries, refused=refused,
-                   evidence=dict(route='archive-replay-server-request'),
+                   evidence=dict(route='archive-replay-server-request', replay_environment=expected),
                    source_evidence=dict(base_config_sha256=bundle['manifest']['base_config_sha256'],
                                         journal_file_sha256=source['journal_file_sha256']))
     return (record, dict(rounds=rounds, log=log, bundle=bundle)) if keep_evidence else record
@@ -414,6 +429,10 @@ def publish(dataset, records, *, origin):
             require(rid == c.row_id(game['game_id'], seat, decision, 0), 'annotated row identity differs from its key')
             rows.append((rid, avail, kind, seat, turn, dkind, decision, ordinal))
     require(len(evidence) == 1, 'every record of one annotation must share one evidence identity')
+    if origin == 'fp':
+        bound = dataset._declared['binding']['resources'].get('replay_environment')
+        require(bound is not None and json.loads(next(iter(evidence))).get('replay_environment') == bound,
+                'a Foul Play annotation must record the replay environment its dataset binds')
     header = dict(schema=SCHEMA, registered=True, origin=origin, dataset_sha256=dataset.sha256, roles=list(ANNOTATION_ROLES),
                   games=wanted, evidence=json.loads(next(iter(evidence))), rows=len(rows),
                   refused_games=sum(1 for r in by_ordinal.values() if r.context['refused']))

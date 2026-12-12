@@ -16,6 +16,8 @@ RATINGS = [1600.] * 30 + [1300.] * 15 + [900.] * 15 + [0.] * 20
 GAMES = ((('human', 'train', 12, 1300.), ('fp', 'train', 9, 0.))
          + tuple(('human', 'validation', 12, r) for r in RATINGS) + (('fp', 'validation', 12, 0.),))
 MIXED = GAMES + (('human', 'holdout', 12, 1600.),)
+# A second, disjoint test population: the same validation design at later ordinals (other game identities).
+GAMES_B = tuple(('human', 'train', 2, 1300.) for _ in range(len(GAMES))) + GAMES
 
 
 def fixtures():
@@ -50,10 +52,10 @@ def build(tmp, games=GAMES, mutate=None):
     return fx.build_store(tmp, CHECKPOINT, games, resources=resources(), sources=True, mutate=mutate)
 
 
-def authored_route(fx, dataset, ordinal):
+def authored_route(fx, dataset, ordinal, games=GAMES):
     """Frozen-route stand-in for one authored game: decisions and raw points matching its stored rows."""
     doc = dataset.read(); game = doc['games'][ordinal]
-    n, rating = GAMES[ordinal][2], GAMES[ordinal][3]
+    n, rating = games[ordinal][2], games[ordinal][3]
     values = fx.rows(dataset, ordinal, n, rating, seed=ordinal)
     decisions, points = [], []
     for i in range(n):
@@ -82,8 +84,8 @@ def authored_route(fx, dataset, ordinal):
     return decisions, points, game
 
 
-def prepared(fx, dataset, ordinal, tables=None, during=None, rating=None):
-    decisions, points, game = authored_route(fx, dataset, ordinal)
+def prepared(fx, dataset, ordinal, tables=None, during=None, rating=None, games=GAMES):
+    decisions, points, game = authored_route(fx, dataset, ordinal, games)
 
     class Seq(list):
         pass
@@ -93,7 +95,7 @@ def prepared(fx, dataset, ordinal, tables=None, during=None, rating=None):
         if during is not None:
             during(tables_)
         return seq
-    source_raw = c.canonical(fx.human_source(ordinal, GAMES[ordinal][3] if rating is None else rating))
+    source_raw = c.canonical(fx.human_source(ordinal, games[ordinal][3] if rating is None else rating))
     with mock.patch('gpu_engine.v5_reply_views.human_decisions', fake_decisions), \
             mock.patch('gpu_engine.g3rb_views.decisions', lambda lines: points):
         return struggle.annotate_source(tables or FakeTables(), dataset, ordinal, source_raw)
@@ -103,8 +105,9 @@ def validation_ordinals(dataset, origin='human'):
     return [g['ordinal'] for g in dataset.read()['games'] if g['role'] == 'validation' and g['origin'] == origin]
 
 
-def registered_annotation(fx, dataset):
-    raw = struggle.publish(dataset, [prepared(fx, dataset, o) for o in validation_ordinals(dataset)], origin='human')
+def registered_annotation(fx, dataset, games=GAMES):
+    raw = struggle.publish(dataset, [prepared(fx, dataset, o, games=games) for o in validation_ordinals(dataset)],
+                           origin='human')
     return raw, hashlib.sha256(raw).hexdigest()
 
 
@@ -120,9 +123,9 @@ def fp_annotation(dataset):
     return raw, hashlib.sha256(raw).hexdigest()
 
 
-def coverage(name, *, mode='unknown', kind='synthetic', skips=()):
-    raw = scoring.coverage_declaration(name=name, model_sha256=hashlib.sha256(name.encode()).hexdigest(), mode=mode,
-                                       kind=kind, skips=list(skips))
+def coverage(name, *, mode='unknown', kind='synthetic', skips=(), model_sha256=None):
+    raw = scoring.coverage_declaration(name=name, model_sha256=model_sha256 or hashlib.sha256(name.encode()).hexdigest(),
+                                       mode=mode, kind=kind, skips=list(skips))
     return raw, hashlib.sha256(raw).hexdigest()
 
 
@@ -140,11 +143,16 @@ def oracle(batch):
 
 
 class FakeServed:
+    """A loaded served export's interface: its receipt (whose canonical digest is the export digest) and forward."""
     kind = 'v5-reply'
 
-    def __init__(self, mode, fn=forward):
-        self.receipt = dict(opponent_type=mode, archive_sha256='9' * 64, arm='H-v5')
+    def __init__(self, mode, fn=forward, arm='H-v5', archive='9', purpose='registered', fit_mode='registered'):
+        self.receipt = dict(opponent_type=mode, archive_sha256=archive * 64, arm=arm, purpose=purpose, mode=fit_mode)
         self._fn = fn
+
+    @property
+    def sha256(self):
+        return c.sha(self.receipt)
 
     def policy_logits(self, rows):
         return self._fn(rows)
@@ -217,6 +225,31 @@ class BoundaryTests(Base):
         fresh = scoring.score(session, dict(a=self.produce(session, 'a')))
         self.assertEqual(result['models'], fresh['models'])
 
+    def test_results_are_detached_and_derived_masks_are_in_the_identity(self):
+        """Reviewer trigger (finding 4): returned label lists and the derived scope/full masks."""
+        session = self.open([coverage('a'), coverage('b')])
+        bounds = dict(a=self.produce(session, 'a'), b=self.produce(session, 'b'))
+        identity = session.identity
+        result = scoring.score(session, bounds)
+        result['models']['a']['cells'][0]['labels'].append('edited')
+        paired = scoring.paired_diagnostic(session, bounds, 'a', 'b', replicates=20)
+        for band in paired['sufficient_rating_cells']:
+            band['labels'].append('edited')
+        self.assertTrue(paired['sufficient_rating_cells'])
+        self.assertEqual(session.identity, identity)
+        again = scoring.score(session, bounds)
+        self.assertEqual(again['models']['a']['cells'][0]['labels'], session.plan()[0]['labels'])
+        self.assertNotIn('edited', again['models']['b']['cells'][0]['labels'])
+        for name in ('scope', 'full'):
+            with self.subTest(mask=name):
+                fresh = self.open([coverage('a'), coverage('b')])
+                b2 = dict(a=self.produce(fresh, 'a'), b=self.produce(fresh, 'b'))
+                mask = fresh._state[name]; mask.setflags(write=True)
+                mask[np.flatnonzero(mask)[0]] = False                   # in-process edit of a derived mask
+                with self.assertRaises(ValueError) as caught:
+                    scoring.score(fresh, b2)
+                self.assertIn('differs from its identity', str(caught.exception))
+
     def test_deal_unit_and_tested_cluster_fallback(self):
         declared = self.dataset.read()
         bad = dict(declared, clusters=[dict(declared['clusters'][0], seeds=[[1, 2], [3, 4]])] + declared['clusters'][1:])
@@ -232,7 +265,8 @@ class BoundaryTests(Base):
 
 class PredictionTests(Base):
     def test_registered_predictions_come_only_from_the_checked_producer(self):
-        session = self.open([coverage('H-v5', kind='v5-export')], purpose='registered')
+        session = self.open([coverage('H-v5', kind='v5-export', model_sha256=FakeServed('unknown').sha256)],
+                            purpose='registered')
         r = session.rows(); covered = np.flatnonzero(r['origin'] == 'human')
         ids = r['row_id'][covered]
         outputs = forward(dict(row_id=ids))
@@ -255,6 +289,42 @@ class PredictionTests(Base):
         with self.assertRaises(ValueError):          # a synthetic callable cannot produce a registered artifact
             scoring.produce_predictions(session, participant='H-v5', forward=forward)
 
+    def test_the_served_export_is_the_declared_model(self):
+        """Reviewer trigger (finding 1): two genuine same-mode exports must not stand in for each other."""
+        declared = FakeServed('unknown')
+        session = self.open([coverage('H-v5', kind='v5-export', model_sha256=declared.sha256)], purpose='registered')
+        for other in (FakeServed('unknown', archive='8'),               # another export of the same arm and mode
+                      FakeServed('unknown', arm='U-v5'),                # another arm
+                      FakeServed('unknown', purpose='diagnostic'),      # a diagnostic export
+                      FakeServed('unknown', fit_mode='diagnostic')):    # an export of a diagnostic fit
+            with self.subTest(receipt=other.receipt), self.assertRaises(ValueError):
+                scoring.produce_predictions(session, participant='H-v5', served=other, batch_size=50)
+        unrelated = self.open([coverage('H-v5', kind='v5-export', model_sha256='0' * 64)], purpose='registered')
+        with self.assertRaises(ValueError):          # an unrelated declared digest refuses
+            scoring.produce_predictions(unrelated, participant='H-v5', served=declared, batch_size=50)
+        # binding rechecks the export record: an artifact whose export names another export is refused
+        from gpu_engine.v5_reply_data import read_arrays
+        import io
+        raw = scoring.produce_predictions(session, participant='H-v5', served=declared, batch_size=50)
+        arrays = read_arrays(raw)
+        header = c.document(arrays['header'].tobytes())
+        for change in (dict(export_sha256='8' * 64), dict(arm='U-v5'), dict(purpose='diagnostic'), dict(opponent_type='foulplay')):
+            forged = dict(header, export=dict(header['export'], **change))
+            buffer = io.BytesIO(); np.savez(buffer, **dict(arrays, header=np.frombuffer(c.canonical(forged), np.uint8)))
+            tampered = buffer.getvalue()
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                scoring.bind(session, tampered, expected_sha256=hashlib.sha256(tampered).hexdigest())
+        self.assertEqual(scoring.bind(session, raw, expected_sha256=hashlib.sha256(raw).hexdigest()).producer, 'served-export')
+        synthetic = self.open([coverage('H-v5', kind='v5-export', model_sha256=FakeServed('unknown', purpose='diagnostic',
+                                                                                          fit_mode='diagnostic').sha256)])
+        ok = scoring.produce_predictions(synthetic, participant='H-v5', batch_size=50,
+                                         served=FakeServed('unknown', purpose='diagnostic', fit_mode='diagnostic'))
+        scoring.bind(synthetic, ok, expected_sha256=hashlib.sha256(ok).hexdigest())   # diagnostic exports: synthetic only
+
+    def test_uniform_legal_is_reserved(self):
+        with self.assertRaises(ValueError):
+            coverage('uniform_legal')
+
     def test_legacy_participants_need_their_own_producer_and_synthetic_ones_a_synthetic_session(self):
         session = self.open([coverage('matched-control', kind='matched-control')], purpose='registered')
         with self.assertRaises(ValueError):
@@ -264,7 +334,8 @@ class PredictionTests(Base):
 
     def test_registered_session_refuses_a_diagnostic_annotation(self):
         with self.assertRaises(ValueError):
-            self.open([coverage('H-v5', kind='v5-export')], purpose='registered', annotation=self.diagnostic_annotation)
+            self.open([coverage('H-v5', kind='v5-export', model_sha256=FakeServed('unknown').sha256)], purpose='registered',
+                      annotation=self.diagnostic_annotation)
 
     def test_predictions_for_another_session_or_store_generation_are_refused(self):
         a = self.open([coverage('a')])
@@ -392,24 +463,64 @@ class AnnotationResourceTests(Base):
         with self.assertRaises(ValueError):
             struggle.fp_entries(dict(bundle, opponent_moves=bundle['opponent_moves'][:1]), dict(game_id='fp:g'), rounds)
 
-    def test_simulator_rejection_is_a_counted_refusal_with_no_rows(self):
-        from pokezero.local_showdown import LocalShowdownError
+    def fp_game(self, bound=True):
+        from gpu_engine import v5_reply_prepare as prep
         game = dict(ordinal=0, origin='fp', role='validation', game_id='fp:g', native_id='g', source_index=1,
                     seed=[1, 2], source_sha256='a' * 64, trajectory_sha256='b' * 64, imputations=1)
         source = dict(game_id='g', cluster_index=1, split='validation', battle_seed=1, fp_seed=2,
                       journal_file_sha256='a' * 64, trajectory_sha256='b' * 64)
         raw = c.canonical(source); game['input_sha256'] = hashlib.sha256(raw).hexdigest()
-        dataset = types.SimpleNamespace(sha256='d' * 64, _declared=dict(games=[game]))
+        identity = dict(bridge={m: 'c' * 64 for m in c.BRIDGE_MODULES}, showdown_compiled_tree_sha256='d' * 64,
+                        showdown_compiled_files=10, node_version='v20.1.0')
+        resources = dict(replay_environment=identity) if bound else {}
+        dataset = types.SimpleNamespace(sha256='d' * 64, _declared=dict(games=[game], binding=dict(resources=resources)))
+        environment = prep.ReplayEnvironment('/opt/bridge/' + prep.BRIDGE_MODULES[0], '/opt/showdown', '/opt/node')
+        return dataset, raw, environment, identity
+
+    def run_fp(self, dataset, raw, environment, *, capture, checks):
+        from gpu_engine import v5_reply_prepare as prep
         closed = []
         env = types.SimpleNamespace(close=lambda: closed.append(True))
         bundle = dict(manifest=dict(base_config_sha256='e' * 64))
         with mock.patch('gpu_engine.fp_journal_archive.load_replay_bundle', lambda row: bundle), \
-                mock.patch('gpu_engine.v5_reply_struggle.capture_fp_rounds',
-                           side_effect=LocalShowdownError("[Unavailable choice] Can't switch")):
-            record = struggle.annotate_fp_source(dataset, 0, raw, lambda b: env)
+                mock.patch('gpu_engine.v5_reply_struggle.capture_fp_rounds', capture), \
+                mock.patch.object(prep.ReplayEnvironment, 'require_env',
+                                  lambda self, e, expected: checks.append(('env', expected)) or 'process'), \
+                mock.patch.object(prep.ReplayEnvironment, 'require_process',
+                                  lambda self, e, expected, process: checks.append(('process', process)) or process):
+            record = struggle.annotate_fp_source(dataset, 0, raw, environment, lambda b: env)
+        return record, closed
+
+    def test_simulator_rejection_is_a_counted_refusal_with_no_rows(self):
+        from pokezero.local_showdown import LocalShowdownError
+        from gpu_engine import v5_reply_prepare as prep
+        dataset, raw, environment, identity = self.fp_game()
+        checks = []
+        message = next(iter(prep.SIMULATOR_REJECTION))
+        record, closed = self.run_fp(dataset, raw, environment, capture=mock.Mock(side_effect=LocalShowdownError(message)),
+                                     checks=checks)
         self.assertEqual(record.entries, [])
         self.assertTrue(record.context['refused'].startswith('archive_replay_simulator_rejected'))
         self.assertEqual(closed, [True])
+        self.assertEqual(checks, [('env', identity), ('process', 'process')])     # bound before and after
+        self.assertEqual(record.context['evidence']['replay_environment'], identity)
+        with self.assertRaises(LocalShowdownError):   # any other simulator error propagates
+            self.run_fp(dataset, raw, environment, capture=mock.Mock(side_effect=LocalShowdownError('other')), checks=[])
+
+    def test_foul_play_annotation_requires_and_records_the_bound_replay(self):
+        rounds = mock.Mock(return_value=([], []))
+        dataset, raw, environment, identity = self.fp_game(bound=False)
+        with self.assertRaises(ValueError) as caught:              # the dataset binds no replay environment
+            self.run_fp(dataset, raw, environment, capture=rounds, checks=[])
+        self.assertIn('replay environment', str(caught.exception))
+        dataset, raw, environment, identity = self.fp_game()
+        with self.assertRaises(ValueError):                         # not a verified ReplayEnvironment
+            self.run_fp(dataset, raw, types.SimpleNamespace(), capture=rounds, checks=[])
+        checks = []
+        with mock.patch('gpu_engine.v5_reply_struggle.fp_entries', lambda *a: []):
+            record, _ = self.run_fp(dataset, raw, environment, capture=rounds, checks=checks)
+        self.assertEqual(record.context['evidence'], dict(route='archive-replay-server-request', replay_environment=identity))
+        self.assertEqual(checks, [('env', identity), ('process', 'process')])
 
     def test_recorder_snapshots_and_delegates(self):
         class Fake:
@@ -542,29 +653,125 @@ class TemperatureTests(Base):
         self.assertFalse(hasattr(metrics, 'fit_temperature'))
 
 
+class CalibrationTests(Base):
+    def test_temperatures_never_cross_session_purpose_or_participant_kind(self):
+        """Reviewer trigger (finding 3): a synthetic calibration session with matching identifiers."""
+        served = FakeServed('unknown')
+        part = [coverage('H-v5', kind='v5-export', model_sha256=served.sha256)]
+        reg = self.open(part, purpose='registered')
+        rb = {'H-v5': self.produce(reg, 'H-v5', served=served)}
+        syn = self.open(part)                                            # same name, digest, mode and kind; synthetic
+        sb = {'H-v5': self.produce(syn, 'H-v5', served=served)}
+        crossed = scoring.fit_validation_temperatures(syn, sb)
+        with self.assertRaises(ValueError) as caught:
+            scoring.score(reg, rb, temperatures=crossed, calibration_session=syn.identity)
+        self.assertIn('purpose', str(caught.exception))
+        other_kind = self.open([coverage('H-v5', model_sha256=served.sha256)])   # kind synthetic, same name/digest/mode
+        ok_kind = scoring.fit_validation_temperatures(other_kind, {'H-v5': self.produce(other_kind, 'H-v5')})
+        with self.assertRaises(ValueError) as caught:
+            scoring.score(syn, sb, temperatures=ok_kind, calibration_session=other_kind.identity)
+        self.assertIn('another participant', str(caught.exception))
+        own = scoring.fit_validation_temperatures(reg, rb)
+        result = scoring.score(reg, rb, temperatures=own, calibration_session=reg.identity)
+        self.assertEqual(result['participants']['H-v5']['temperature'], own['primary']['H-v5'].value)
+        self.assertEqual(own['primary']['H-v5'].purpose, 'registered')
+
+
 class ReportTests(Base):
-    def participants(self, mode='unknown'):
-        return [coverage(a, mode=mode) for a in scoring.HUMAN_ARMS] + [coverage(scoring.HUMAN_CONTROL),
-                                                                        coverage(scoring.DEPLOYED_INCUMBENT)]
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.tmp_b = tempfile.TemporaryDirectory()
+        cls.env_b = build(cls.tmp_b.name, GAMES_B)
+        cls.annotation_b = registered_annotation(cls.fx, cls.env_b['dataset'], GAMES_B)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp_b.cleanup()
+        super().tearDownClass()
+
+    def participants(self, mode='unknown', control_kind='synthetic', extra=()):
+        return ([coverage(a, mode=mode) for a in scoring.HUMAN_ARMS]
+                + [coverage(scoring.HUMAN_CONTROL, kind=control_kind), coverage(scoring.DEPLOYED_INCUMBENT)]
+                + [coverage(x) for x in extra])
+
+    def make_test_session(self, env=None, annotation=None, **kw):
+        session = self.open(self.participants(**kw), env=env, annotation=annotation)
+        return session, {p['name']: self.produce(session, p['name']) for p in session.participants()}
+
+    @staticmethod
+    def pin(session):
+        return dict(dataset_sha256=session.dataset_sha256, store_sha256=session.store_sha256,
+                    population_sha256=session.population_sha256)
+
+    def two_tests(self, **kw):
+        a = self.make_test_session(**kw)
+        b = self.make_test_session(env=self.env_b, annotation=self.annotation_b, **kw)
+        return dict(human_test_1=a, human_test_2=b), dict(human_test_1=self.pin(a[0]), human_test_2=self.pin(b[0]))
 
     def test_registered_human_family_lives_in_the_outer_assembler(self):
-        tests = {}
-        for name in ('human_test_1', 'human_test_2'):
-            session = self.open(self.participants())
-            tests[name] = (session, {p['name']: self.produce(session, p['name']) for p in session.participants()})
-        report = scoring.registered_report('human', tests)
+        tests, pins = self.two_tests()
+        report = scoring.registered_report('human', tests, test_pins=pins)
         self.assertEqual(report['family_size'], 8)
         self.assertEqual((report['replicates'], report['seed'], report['alpha']), (2000, 0, .10))
-        self.assertFalse(report['registered'])       # synthetic sessions: structure only
+        self.assertFalse(report['registered'])       # synthetic sessions, no hold-out loader: structure only
+        self.assertEqual(report['status'], 'STRUCTURAL-ONLY')
+        self.assertIn('no hold-out test loader: sessions are validation-only', report['structural_only_reasons'])
         self.assertTrue(all('holm_adjusted' in x and 'secondary_deployed_incumbent' in x for x in report['contrasts']))
         self.assertEqual(sorted({x['contrast'] for x in report['contrasts']}),
                          sorted(f'{a} - {scoring.HUMAN_CONTROL}' for a in scoring.HUMAN_ARMS))
         with self.assertRaises(ValueError):          # one test is not the family
-            scoring.registered_report('human', dict(list(tests.items())[:1]))
-        wrong = self.open(self.participants(mode='1500_plus'))
+            scoring.registered_report('human', dict(list(tests.items())[:1]), test_pins=dict(list(pins.items())[:1]))
+        wrong = self.make_test_session(env=self.env_b, annotation=self.annotation_b, mode='1500_plus')
         with self.assertRaises(ValueError):          # arms not in the unknown served mode
-            scoring.registered_report('human', dict(tests, human_test_2=(wrong, {
-                p['name']: self.produce(wrong, p['name']) for p in wrong.participants()})))
+            scoring.registered_report('human', dict(tests, human_test_2=wrong), test_pins=dict(pins, human_test_2=self.pin(wrong[0])))
+
+    def test_the_same_population_twice_is_refused(self):
+        """Reviewer trigger (finding 2): one validation session under two keys."""
+        a = self.make_test_session()
+        again = self.make_test_session()
+        with self.assertRaises(ValueError) as caught:
+            scoring.registered_report('human', dict(human_test_1=a, human_test_2=again),
+                                      test_pins=dict(human_test_1=self.pin(a[0]), human_test_2=self.pin(again[0])))
+        self.assertIn('twice', str(caught.exception))
+        tests, pins = self.two_tests()
+        with self.assertRaises(ValueError):          # a session that is not its pinned test
+            scoring.registered_report('human', tests, test_pins=dict(pins, human_test_2=pins['human_test_1']))
+        with self.assertRaises(ValueError):          # no pins
+            scoring.registered_report('human', tests, test_pins={})
+
+    def test_the_participant_set_is_exact_and_identical_across_tests(self):
+        """Reviewer triggers (finding 2): extra participants, different candidates across tests."""
+        tests, pins = self.two_tests()
+        extra = self.make_test_session(env=self.env_b, annotation=self.annotation_b, extra=('Z-v5',))
+        with self.assertRaises(ValueError):          # an extra participant changing common coverage
+            scoring.registered_report('human', dict(tests, human_test_2=extra), test_pins=dict(pins, human_test_2=self.pin(extra[0])))
+        session = self.open([coverage(a, model_sha256=hashlib.sha256(b'other ' + a.encode()).hexdigest())
+                             for a in scoring.HUMAN_ARMS] + [coverage(scoring.HUMAN_CONTROL), coverage(scoring.DEPLOYED_INCUMBENT)],
+                            env=self.env_b, annotation=self.annotation_b)
+        other = (session, {p['name']: self.produce(session, p['name']) for p in session.participants()})
+        with self.assertRaises(ValueError) as caught:  # different candidate models across tests
+            scoring.registered_report('human', dict(tests, human_test_2=other), test_pins=dict(pins, human_test_2=self.pin(session)))
+        self.assertIn('differ across', str(caught.exception))
+
+    def test_each_role_comes_only_from_its_own_kind_and_producer(self):
+        """Reviewer trigger (finding 2): a v5 export NAMED matched-control is refused."""
+        def session_with(env, annotation):
+            served = FakeServed('unknown', arm=scoring.HUMAN_CONTROL)
+            parts = ([coverage(a) for a in scoring.HUMAN_ARMS]
+                     + [coverage(scoring.HUMAN_CONTROL, kind='v5-export', model_sha256=served.sha256),
+                        coverage(scoring.DEPLOYED_INCUMBENT)])
+            session = self.open(parts, env=env, annotation=annotation)
+            bounds = {p['name']: self.produce(session, p['name']) for p in session.participants()
+                      if p['name'] != scoring.HUMAN_CONTROL}
+            bounds[scoring.HUMAN_CONTROL] = self.produce(session, scoring.HUMAN_CONTROL, served=served)
+            return session, bounds
+        a = session_with(None, None); b = session_with(self.env_b, self.annotation_b)
+        with self.assertRaises(ValueError) as caught:
+            scoring.registered_report('human', dict(human_test_1=a, human_test_2=b),
+                                      test_pins=dict(human_test_1=self.pin(a[0]), human_test_2=self.pin(b[0])))
+        self.assertIn('matched-control participant', str(caught.exception))
+        self.assertEqual(scoring.REFERENCE_KIND['fp'], None)     # no Foul Play reference producer: fails closed
 
 
 if __name__ == '__main__':

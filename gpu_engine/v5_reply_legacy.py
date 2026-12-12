@@ -492,6 +492,7 @@ def _checked_participant(st, participant, kind, artifact_raw, mode):
 
 
 def _emit(session, st, p, producer, export, ids, logits, batch_size, served=None):
+    sc._check_export(st, p, producer, export)
     batches = []
     for lo in range(0, len(ids), batch_size):
         extra = () if served is None else tuple(x[lo:lo + batch_size] for x in served)
@@ -570,7 +571,7 @@ def produce_incumbent(session, *, participant, human_pt, report, inventory, keym
     logits = unpermute_logits(logits, np.stack(perms)) if len(covered) else logits
     require(np.isfinite(logits).all(), 'nonfinite incumbent output')
     ids = np.ascontiguousarray(cols['row_id'][covered], np.uint8)
-    export = dict(model='deployed-incumbent', checkpoint_sha256=p['model_sha256'], report_sha256=report[1],
+    export = dict(model='deployed-incumbent', checkpoint_sha256=p['model_sha256'], served_mode=mode, report_sha256=report[1],
                   base_checkpoint_sha256=saved['base_checkpoint_sha256'], inventory_sha256=inventory.sha256,
                   keymap_sha256=keymap[1], band=band, served_mask='incumbent cached mask (rule of 11:48 UTC)',
                   device='cpu: forward of the incumbent on its cached inputs',
@@ -753,7 +754,7 @@ def produce_control(session, *, participant, control_pt, run, pins, pins_sha256,
     logits = unpermute_logits(logits, perms) if rows_in else logits
     require(np.isfinite(logits).all(), 'nonfinite control output')
     out_ids = np.ascontiguousarray(cols['row_id'][covered], np.uint8)
-    export = dict(model='matched-control', checkpoint_sha256=sha, signature_sha256=c.sha(signature),
+    export = dict(model='matched-control', checkpoint_sha256=sha, served_mode=mode, signature_sha256=c.sha(signature),
                   pins_sha256=signature['pins_sha256'], mode=signature['mode'], rows_sha256=signature['rows_sha256'],
                   population_sha256=signature['population_sha256'], validation_sha256=signature['validation_sha256'],
                   band=band, order=order, order_record=order_record, generation_sha256=saved['generation_sha256'],
