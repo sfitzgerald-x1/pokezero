@@ -252,6 +252,59 @@ class AnnotationStreamTests(unittest.TestCase):
                 format_id='gen3randombattle',set_source=self.f.public.source)
             self.assertIsNone(engine._pending_trick,line)
 
+    def test_destiny_bond_activation_before_its_users_faint_equals_the_pinned_order(self):
+        # Later simulators (Showdown 4379269, Gen <= 4) print the activation before the user's
+        # faint (then the attacker's faint), the order observed on the current server.
+        from gpu_engine import public_wire
+        kwargs=self.f.e.wire_kwargs(self.f.catalog)
+        prefix=[*self.f.public.prefix,'|turn|1','|-singlemove|p2a: Absol|Destiny Bond',
+            '|move|p1a: Nick|Surf|p2a: Absol','|-damage|p2a: Absol|0 fnt']
+        tail=['|switch|p1a: Gardevoir|Gardevoir, L80|100/100','|switch|p2a: Gardevoir|Gardevoir, L80|100/100']
+        activation='|-activate|p2a: Absol|move: Destiny Bond'
+        pinned=[*prefix,'|faint|p2a: Absol',activation,'|faint|p1a: Nick',*tail]
+        later=[*prefix,activation,'|faint|p2a: Absol','|faint|p1a: Nick',*tail]
+        words=lambda projections:[tuple(map(int,e.words())) for p in projections for e in p.events]
+        want_host,want=public_wire.project_lines(public_wire.WireState(),pinned,**kwargs)
+        got_host,got=public_wire.project_lines(public_wire.WireState(),later,**kwargs)
+        self.assertEqual(got_host,want_host)
+        self.assertIsNone(got_host.deferred_activation)
+        self.assertEqual(words(got),words(want))
+        index=len(prefix)
+        self.assertEqual(got[index].events,())
+        self.assertEqual(got[index+1].events,want[index].events+want[index+1].events)
+        # One line per call, as the single-line owning route feeds it.
+        host=public_wire.WireState();single=[]
+        for raw in later:
+            host,projection=public_wire.project_line(host,raw,**kwargs);single.append(projection)
+        self.assertEqual(host,want_host);self.assertEqual(words(single),words(want))
+        # Device fold and encode equal the pinned order; the source parser reads the later order alike.
+        import numpy as np
+        step=self.f.shared()[0]
+        def per_line(lines):
+            # One boundary per line, including the held line's empty boundary.
+            state=self.f.e.initialize(self.f.catalog,stream_ids=self.j.array([1],self.j.int32));host=public_wire.WireState()
+            for raw in lines:
+                host,projection=public_wire.project_line(host,raw,**kwargs)
+                for chunk in self.f.chunks([projection]):
+                    state,error=step(state,chunk);self.assertEqual(error.tolist(),[0])
+            return state
+        for fold in (self.f.ingest,per_line):
+            folded=[self.jax.tree_util.tree_leaves(fold(lines)) for lines in (later,pinned)]
+            self.assertEqual(len(folded[0]),len(folded[1]))
+            for a,b in zip(*folded):self.assertTrue(np.array_equal(np.asarray(a),np.asarray(b)))
+        self.f.compare_source(later)
+
+    def test_request_between_held_activation_and_its_faint_is_detected(self):
+        from gpu_engine.public_wire import held_across_request
+        activation='|-activate|p2a: Absol|move: Destiny Bond'
+        request='|request|{"wait":true,"side":{"id":"p1"}}'
+        self.assertTrue(held_across_request(['|turn|1',activation,request,'|faint|p2a: Absol']))
+        self.assertTrue(held_across_request([activation,request,request,'|faint|p2a: Absol']))
+        for lines in ([activation,'|faint|p2a: Absol',request],
+                      ['|faint|p2a: Absol',activation,request,'|faint|p1a: Nick'],
+                      [activation,request,'|faint|p1a: Nick'],[activation,request]):
+            with self.subTest(lines=lines):self.assertFalse(held_across_request(lines))
+
     def test_unsupported_or_wrong_target_does_not_advance_host(self):
         from gpu_engine import public_wire
         host,_=public_wire.project_lines(public_wire.WireState(),self.f.public.prefix,**self.f.e.wire_kwargs(self.f.catalog))
@@ -289,12 +342,26 @@ class AnnotationStreamTests(unittest.TestCase):
         self.f.compare_source(lines)
         live,_=public_wire.project_lines(public_wire.WireState(),self.f.public.prefix,
             **self.f.e.wire_kwargs(self.f.catalog))
-        for initial,bad in ((live,line),(host,'|-activate|p1a: Nick|move: Destiny Bond'),
-            (host,'|-activate|p2a: Unknown|move: Destiny Bond'),
+        for initial,bad in ((host,'|-activate|p2a: Unknown|move: Destiny Bond'),
             (host,line+'|extra'),(host,line+'|[of] p1a: Nick'),
             (host,'|-activate|p2a: Absol|move: Grudge')):
             with self.subTest(line=bad),self.assertRaises(ValueError):
                 public_wire.project_line(initial,bad,**self.f.e.wire_kwargs(self.f.catalog))
+        # On the live active, the activation is held: only its user's faint may follow.
+        held,projection=public_wire.project_line(live,line,**self.f.e.wire_kwargs(self.f.catalog))
+        self.assertEqual(projection.events,())
+        self.assertEqual(held.deferred_activation,line)
+        for bad in ('|faint|p1a: Nick','|-damage|p2a: Absol|0 fnt','|',line,'|turn|2'):
+            with self.subTest(after=bad),self.assertRaisesRegex(ValueError,'held Destiny Bond activation'):
+                public_wire.project_line(held,bad,**self.f.e.wire_kwargs(self.f.catalog))
+        # The live attacker named after the user's faint is held the same way, and refuses
+        # unless its own faint follows at once.
+        held,projection=public_wire.project_line(host,'|-activate|p1a: Nick|move: Destiny Bond',
+            **self.f.e.wire_kwargs(self.f.catalog))
+        self.assertEqual(projection.events,())
+        for bad in ('|faint|p2a: Absol','|switch|p2a: Gardevoir|Gardevoir, L80|100/100'):
+            with self.subTest(after=bad),self.assertRaisesRegex(ValueError,'held Destiny Bond activation'):
+                public_wire.project_line(held,bad,**self.f.e.wire_kwargs(self.f.catalog))
         # A known benched encounter is not this side's fainted active.
         bench=[self.f.public.prefix[0],
             '|switch|p2a: Gardevoir|Gardevoir, L80|100/100',self.f.public.prefix[1],'|faint|p2a: Absol']

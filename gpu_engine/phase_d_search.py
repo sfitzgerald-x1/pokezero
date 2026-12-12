@@ -20,6 +20,7 @@ from pokezero.recorded_encoder_runner import JaxRecordedAdapter, literal_history
 from pokezero.live_protocol_runtime import CompiledEncoderFunctions
 from pokezero.v5_contract import DecisionAddress
 from . import champion, transition, device_public_leaf as leaf
+from . import public_wire
 from . import phase_d_live_worlds as worlds, phase_d_chance as chance
 from . import device_public_world_state as states
 from .benchmark_device_selfplay import request_seats
@@ -158,6 +159,7 @@ class Search:
                 if pieces[1]=='-sethp' and len(pieces)>5:health.append((pieces[4],pieces[5]))
             if any(ident.startswith(peer) and '/' in hp and hp.split()[0].split('/')[1]!='100' for ident,hp in health):
                 raise worlds.Refusal('TRUE_OPPONENT_HP_FORBIDDEN')
+        if public_wire.held_across_request(lines):raise worlds.Refusal('HELD_PUBLIC_LINE_ACROSS_REQUEST')
         adapter.feed(tuple(x for x in lines[len(old):] if not x.startswith('|request|')))
         if not self.saved_root_admission:self.sessions[key]=(adapter,lines)
         packet=_packet(request['own_request_line'],request['owner'])

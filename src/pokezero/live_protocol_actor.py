@@ -490,6 +490,7 @@ class JaxBackend(OwnedProvider):
             elif _terminal(line):
                 if segment:
                     self.adapter.feed(tuple(segment)); segment = []
+                self._require_no_held_line('terminal')
                 # Canonical win/tie is consumed as a host lifecycle control,
                 # not mislabeled as an implemented public feature event. The
                 # actor retains its literal bytes in the owning prefix journal.
@@ -497,12 +498,23 @@ class JaxBackend(OwnedProvider):
             elif line.startswith('|request|'):
                 if segment:
                     self.adapter.feed(tuple(segment)); segment = []
+                self._require_no_held_line('request')
                 self.adapter.encoder.parse_own_requests(self.catalog,
                     [_packet(line,self.owner)], owner_sides=[int(self.owner[1])-1])
             else:
                 segment.append(line)
         if segment:
             self.adapter.feed(tuple(segment))
+
+    def _require_no_held_line(self, control):
+        # A held public line (public_wire's later-order Destiny Bond activation) is completed only by its
+        # user's faint as the very next public line, never across a request or a terminal control.
+        _require(getattr(self.adapter.host, 'deferred_activation', None) is None,
+                 f"held Destiny Bond activation requires its user's faint before a {control} line")
+
+    @property
+    def held_public_line(self):
+        return getattr(self.adapter.host, 'deferred_activation', None) is not None
 
     def encode(self, snapshot):
         import numpy as np
@@ -796,12 +808,16 @@ class LiveProtocolActor:
     def close_game(self):
         _require(self.status in ('ACTIVE','POISONED'), 'actor already closed or unstarted')
         was_poisoned = self.status == 'POISONED'
+        # A stream that ends with a held public line is incomplete, never a clean abort.
+        held = bool(getattr(self._backend, 'held_public_line', False))
         for provider in (self._backend,self._policy):
             if isinstance(provider,OwnedProvider):
                 try:
                     provider.close()
                 except BaseException as error:
                     self.close_error = type(error).__name__; was_poisoned = True
+        if held:
+            self.close_error = self.close_error or 'HeldPublicLine'; was_poisoned = True
         self.status, self._snapshot, self._choice = 'CLOSED', None, None
         self._decision_observation, self._decision_snapshot = None, None
         telemetry = [provider.telemetry_complete for provider in (self._backend,self._policy)

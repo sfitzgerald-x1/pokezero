@@ -20,6 +20,7 @@ from pokezero.phase_d_search_server import SCHEMA
 from pokezero.v5_contract import DecisionAddress
 from collections import OrderedDict
 from pokezero.v5_teacher_public_root import RootSession,capture_root
+from . import public_wire
 from . import phase_d_live_worlds as worlds,phase_d_protocol_world as protocol
 from . import phase_d_oracle
 
@@ -129,6 +130,8 @@ class ProtocolConstructor:
         lines=tuple(request['lines']);prefix=hashlib.sha256(''.join(x+'\n'for x in lines).encode()).hexdigest()
         if prefix!=request['prefix_sha256']or not lines or lines[-1]!=request['own_request_line']:
             raise worlds.Refusal('SEARCH_PREFIX_OR_REQUEST_MISMATCH')
+        # Requests are dropped before the public fold below: refuse a held activation they would cross.
+        if public_wire.held_across_request(lines):raise worlds.Refusal('HELD_PUBLIC_LINE_ACROSS_REQUEST')
         key=(self.rung,request['battle_id'],request['owner'],request['stream_id']);address=(key,request['decision_index'],prefix)
         if address in self.seen:raise worlds.Refusal('SEARCH_REQUEST_ALREADY_ATTEMPTED')
         self.seen.add(address)
