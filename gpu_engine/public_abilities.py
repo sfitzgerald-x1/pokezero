@@ -17,6 +17,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from pokezero.category_vocab import admit_category_vocabulary
 from pokezero.dex import normalize_id
 from . import public_mon_state as mon
 from .public_moves import _bool, _enumerated_names, _static_category
@@ -46,14 +47,16 @@ class AbilityCatalog:
         return self.ids[key]
 
 
-def compile_abilities(source, vocabulary, *, ability_names=()):
+def compile_abilities(source, vocabulary, *, ability_names=(), observation_only=False):
     """Bind public ability IDs separately from set predicates and policy rows.
 
     Supply static-dex extra names for off-source abilities. Unknown nonempty
     wire names refuse lookup rather than silently aliasing the unknown row.
     An extended vocabulary (the Gen 3 universe latch) adds every ability it
-    enumerates; a plain vocabulary adds nothing.
+    enumerates; a plain vocabulary adds nothing. An extended vocabulary is refused unless ``observation_only=True``
+    (category_vocab.admit_category_vocabulary).
     """
+    admit_category_vocabulary(vocabulary, observation_only=observation_only, consumer="public ability catalog")
     names = ("",) + tuple(sorted(({normalize_id(n) for n in ability_names} |
         {normalize_id(v.ability) for rows in source.variants for v in rows if v.ability} |
         {"pressure", "trace"} | _enumerated_names(vocabulary, "belief:possible_ability:", "ability:")) - {""}))

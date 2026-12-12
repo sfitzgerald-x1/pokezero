@@ -17,6 +17,7 @@ from . import encoder_numeric as en
 import numpy as np
 
 from pokezero import showdown as reference
+from pokezero.category_vocab import admit_category_vocabulary
 from pokezero.dex import normalize_id
 from .private_team import TeamFeaturePatch, vocabulary_binding
 from .public_moves import _static_category
@@ -58,8 +59,11 @@ class PublicSpeciesCatalog:
         return self.ids[key]
 
 
-def compile_species(source, dex, vocabulary, abilities, *, extra_species=()):
-    """Freeze the public species namespace and pure checkpoint category lookups."""
+def compile_species(source, dex, vocabulary, abilities, *, extra_species=(), observation_only=False):
+    """Freeze the public species namespace and pure checkpoint category lookups.
+
+    An extended vocabulary is refused unless ``observation_only=True`` (category_vocab.admit_category_vocabulary)."""
+    admit_category_vocabulary(vocabulary, observation_only=observation_only, consumer="public species catalog")
     if not np.array_equal(np.asarray(source.device.binding), np.asarray(abilities.device.source_binding)):
         raise ValueError('public species and ability catalogs require the same source')
     # Opaque IDs use dex normalization; checkpoint labels keep punctuation and

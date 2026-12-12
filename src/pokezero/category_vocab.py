@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import hashlib
 import logging
+import operator
 from typing import Iterable, Mapping
 
 logger = logging.getLogger("pokezero.category_vocab")
@@ -41,8 +42,12 @@ DYNAMIC_POWER_RANGE = range(1, 103)
 def category_token_at(vocabulary: "CategoryVocabulary", row: int) -> str | None:
     """The enumerated token that owns embedding row ``row``, or None for padding, a spare (hashed) row or a row
     outside the vocabulary. The inverse of :meth:`CategoryVocabulary.encode` on enumerated tokens: base rows
-    ``1..len(tokens)`` and, for an extended vocabulary, extension rows ``base_size..size-1``."""
-    row = int(row)
+    ``1..len(tokens)`` and, for an extended vocabulary, extension rows ``base_size..size-1``.
+
+    ``row`` must be an integer (``int``, ``bool`` or a numpy integer scalar): a fractional or otherwise non-integer value
+    raises TypeError, as the reverse lookups did when they indexed ``tokens`` directly, instead of being truncated
+    onto a valid row."""
+    row = operator.index(row)
     if 1 <= row <= len(vocabulary.tokens):
         return vocabulary.tokens[row - 1]
     extension = vocabulary.extension
@@ -248,3 +253,22 @@ def category_identity_payload(vocabulary: CategoryVocabulary) -> dict:
     if vocabulary.extension:
         payload["extension"] = tuple(vocabulary.extension)
     return payload
+
+
+def admit_category_vocabulary(vocabulary: CategoryVocabulary, *, observation_only: bool = False,
+                              consumer: str = "this consumer") -> CategoryVocabulary:
+    """Fail-closed admission of a vocabulary into something a play, search, collection or training path constructs.
+
+    An extended vocabulary (``ExtendedCategoryVocabulary``, built by the Gen 3 universe latch) gives public observation
+    coverage, not battle-mechanics support: it has rows for names (Rain Dish, Chesto Berry, ...) whose effects the
+    device engine does not implement. It is refused unless the caller passes ``observation_only=True`` (exactly
+    ``True``), which says the result is used only to represent public observations, never to play, search, collect
+    or train. No play, search, collection or training entry point passes it. Lifting this guard requires a registry of
+    proven mechanics. A plain vocabulary is returned unchanged.
+    """
+    if isinstance(vocabulary, ExtendedCategoryVocabulary) or getattr(vocabulary, "extension", ()):
+        if observation_only is not True:
+            raise ValueError(
+                f"{consumer}: extended category vocabulary refused. The Gen 3 universe latch gives public observation "
+                "coverage, not battle-mechanics support; pass observation_only=True only for observation-only use.")
+    return vocabulary

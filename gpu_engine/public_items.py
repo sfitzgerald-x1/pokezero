@@ -17,6 +17,7 @@ import numpy as np
 
 from pokezero import showdown as reference
 from pokezero.belief import _TRICK_EFFECT
+from pokezero.category_vocab import admit_category_vocabulary
 from pokezero.dex import normalize_id
 from . import public_mon_state as mon
 from .public_abilities import _bool
@@ -46,9 +47,11 @@ class ItemCatalog:
         return self.ids[key]
 
 
-def compile_items(source, vocabulary, *, item_names=()):
+def compile_items(source, vocabulary, *, item_names=(), observation_only=False):
     """Freeze the public item namespace: source items, ``item_names``, and, for an extended vocabulary (the Gen 3
-    universe latch), every item it enumerates. Other names refuse lookup."""
+    universe latch), every item it enumerates. Other names refuse lookup. An extended vocabulary is refused unless
+    ``observation_only=True`` (category_vocab.admit_category_vocabulary)."""
+    admit_category_vocabulary(vocabulary, observation_only=observation_only, consumer='public item catalog')
     names = ('',) + tuple(sorted(({normalize_id(v.item) for rows in source.variants for v in rows if v.item}
                                  | {normalize_id(name) for name in item_names}
                                  | _enumerated_names(vocabulary, 'belief:possible_item:')) - {''}))

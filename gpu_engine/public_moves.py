@@ -18,7 +18,7 @@ from . import encoder_numeric as en
 import numpy as np
 
 from pokezero.belief import _CALLER_MOVES, _NEVER_PRESSURED_POOL_MOVES, _called_move_source
-from pokezero.category_vocab import normalize_category_value
+from pokezero.category_vocab import admit_category_vocabulary, normalize_category_value
 from pokezero.dex import normalize_id
 from pokezero import showdown as reference
 
@@ -107,8 +107,11 @@ def _enumerated_names(vocabulary, *prefixes):
                      for prefix in prefixes if token.startswith(prefix)) - {""}
 
 
-def compile_moves(source, dex, vocabulary) -> MoveCatalog:
-    """Freeze one move-ID namespace, derived source predicates and policy rows."""
+def compile_moves(source, dex, vocabulary, *, observation_only=False) -> MoveCatalog:
+    """Freeze one move-ID namespace, derived source predicates and policy rows.
+
+    An extended vocabulary is refused unless ``observation_only=True`` (category_vocab.admit_category_vocabulary)."""
+    admit_category_vocabulary(vocabulary, observation_only=observation_only, consumer="public move catalog")
     names = ("",) + tuple(sorted(({normalize_id(name) for name in dex.moves} |
         {normalize_id(m) for rows in source.variants for variant in rows for m in variant.moves} |
         {"struggle", "sleeptalk", "snore", "metronome", "mirrormove", "assist", "naturepower", "copycat"}) - {""}))

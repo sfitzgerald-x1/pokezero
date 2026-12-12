@@ -17,7 +17,7 @@ import numpy as np
 
 from pokezero import showdown as reference
 from pokezero.dex import ShowdownDex, SpeciesInfo
-from pokezero.category_vocab import CategoryVocabulary, copy_category_vocabulary
+from pokezero.category_vocab import CategoryVocabulary, admit_category_vocabulary, copy_category_vocabulary
 from .private_team import vocabulary_binding
 from .public_moves import _static_category
 from .public_mon_state import _int32
@@ -49,7 +49,9 @@ class TypeCatalog:
     device: TypeTables
 
 
-def compile_types(species_catalog,dex,vocabulary):
+def compile_types(species_catalog,dex,vocabulary,*,observation_only=False):
+    # An extended vocabulary is refused unless observation_only=True (category_vocab.admit_category_vocabulary).
+    admit_category_vocabulary(vocabulary,observation_only=observation_only,consumer='public type catalog')
     vb=vocabulary_binding(vocabulary)
     if not np.array_equal(np.asarray(vb),np.asarray(species_catalog.device.vocabulary_binding)):
         raise ValueError('live types and public species require the same frozen vocabulary')

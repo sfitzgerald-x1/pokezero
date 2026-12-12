@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 from .belief import PublicBattleBeliefEngine, RevealedPokemonBelief
 from .bridge_error_sites import safe_bridge_error_origin, safe_bridge_error_reason, safe_bridge_error_sites
 from .actions import ACTION_COUNT, MOVE_ACTION_COUNT
+from .category_vocab import admit_category_vocabulary
 from .dex import load_showdown_dex_cached, normalize_id
 from .tier2 import canonical_move_id
 from .env import BattleFormat, BattleStartOverride, PlayerId, StepResult, TerminalState
@@ -427,6 +428,10 @@ class LocalShowdownEnv:
 
     def __init__(self, config: LocalShowdownConfig | None = None) -> None:
         self.config = config or LocalShowdownConfig()
+        # A battle environment is a play path: an extended (Gen 3 universe latch) vocabulary is refused here, with no
+        # acknowledgement to pass (category_vocab.admit_category_vocabulary). Its observations refuse one as well.
+        if self.config.category_vocab is not None:
+            admit_category_vocabulary(self.config.category_vocab, consumer="LocalShowdownEnv")
         self._process: subprocess.Popen[str] | None = None
         self._stdout_queue: queue.Queue[str | None] | None = None
         self._stdout_thread: threading.Thread | None = None

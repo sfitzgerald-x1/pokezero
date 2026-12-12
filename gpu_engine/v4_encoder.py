@@ -18,7 +18,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from pokezero.category_vocab import CategoryVocabulary, copy_category_vocabulary
+from pokezero.category_vocab import CategoryVocabulary, admit_category_vocabulary, copy_category_vocabulary
 from pokezero.dex import ShowdownDex
 from pokezero import showdown as reference
 from . import private_actions,private_team,public_inputs,public_mon_state,public_context,public_wire
@@ -329,7 +329,10 @@ def check_catalog(catalog):
     return catalog
 
 
-def compile_encoder(source,dex,vocabulary,*,checkpoint_sha256,feature_masks):
+def compile_encoder(source,dex,vocabulary,*,checkpoint_sha256,feature_masks,observation_only=False):
+    # Fail closed: an extended (Gen 3 universe latch) vocabulary is public observation coverage, not battle-mechanics
+    # support. No play, search, collection or training caller passes observation_only (category_vocab).
+    admit_category_vocabulary(vocabulary,observation_only=observation_only,consumer='v4 encoder')
     if not isinstance(checkpoint_sha256,str) or len(checkpoint_sha256)!=64 or any(c not in '0123456789abcdef' for c in checkpoint_sha256):
         raise ValueError('exact champion checkpoint SHA256 required')
     masks=Masks.from_checkpoint(feature_masks)
@@ -342,16 +345,17 @@ def compile_encoder(source,dex,vocabulary,*,checkpoint_sha256,feature_masks):
         MappingProxyType({k:replace(v,base_stats=MappingProxyType(dict(v.base_stats))) for k,v in dex.species.items()}),
         MappingProxyType({k:MappingProxyType(dict(v)) for k,v in dex.type_chart.items()}))
     vocabulary=copy_category_vocabulary(vocabulary,dict(vocabulary.aliases))
-    moves=public_moves.compile_moves(source,dex,vocabulary)
+    moves=public_moves.compile_moves(source,dex,vocabulary,observation_only=observation_only)
     abilities=public_abilities.compile_abilities(source,vocabulary,
-        ability_names=('Natural Cure','Early Bird','Shed Skin','Trace','Pressure','Truant','Levitate','Arena Trap','Shadow Tag','Magnet Pull','Shield Dust'))
-    items=public_items.compile_items(source,vocabulary)
-    species=public_team.compile_species(source,dex,vocabulary,abilities)
+        ability_names=('Natural Cure','Early Bird','Shed Skin','Trace','Pressure','Truant','Levitate','Arena Trap','Shadow Tag','Magnet Pull','Shield Dust'),
+        observation_only=observation_only)
+    items=public_items.compile_items(source,vocabulary,observation_only=observation_only)
+    species=public_team.compile_species(source,dex,vocabulary,abilities,observation_only=observation_only)
     field=public_field.compile_field(vocabulary)
     active=public_active.compile_active(vocabulary,species_catalog=species)
     substitute=public_substitute.compile_substitute(active,species,vocabulary)
     damage=public_damage.compile_damage(vocabulary)
-    types=public_types.compile_types(species,dex,vocabulary)
+    types=public_types.compile_types(species,dex,vocabulary,observation_only=observation_only)
     sleep=public_sleep.compile_sleep(species,vocabulary)
     toxic=public_toxic.compile_toxic(species,vocabulary)
     tendency=public_tendency.compile_tendency(species,moves,vocabulary)
@@ -371,7 +375,7 @@ def compile_encoder(source,dex,vocabulary,*,checkpoint_sha256,feature_masks):
     expected=public_expected_stats.compile_expected(source,dex,species)
     hazard=public_hazard_exposure.compile_hazard(species,dex,vocabulary,feature_tables=features,
         field_tables=field.device,abilities=abilities)
-    actions=private_actions.compile_actions(dex,vocabulary)
+    actions=private_actions.compile_actions(dex,vocabulary,observation_only=observation_only)
     self_moves=private_self_moves.compile_self_moves(moves,features,vocabulary) if masks.self_moves else None
     # self_moves changes encode() only, never the fold: it stays out of the fold-state binding,
     # so one fold serves both settings and the off binding is the one every caller has today.

@@ -218,7 +218,8 @@ class Gen3UniverseLatchTests(unittest.TestCase):
                                                      include_turn_merged=turn_merged)
                         for spec in specs:
                             a = observation_from_player_state(state, category_vocab=base, spec=spec, dex=dex)
-                            b = observation_from_player_state(state, category_vocab=full, spec=spec, dex=dex)
+                            b = observation_from_player_state(state, category_vocab=full, spec=spec, dex=dex,
+                                                              observation_only=True)
                             for name in ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask',
                                          'legal_action_mask'):
                                 x, y = np.asarray(getattr(a, name)), np.asarray(getattr(b, name))

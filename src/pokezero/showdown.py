@@ -34,6 +34,7 @@ from .belief import (
     RevealedPokemonBelief,
     strip_condition_status,
 )
+from .category_vocab import admit_category_vocabulary
 from .dex import resolve_move_base_power, resolve_move_effect
 from .observation import (
     ACTION_CANDIDATE_TOKEN_COUNT,
@@ -4412,6 +4413,7 @@ def observation_from_player_state(
     spec: ObservationSpec = DEFAULT_REPLAY_OBSERVATION_SPEC,
     dex: "ShowdownDex | None" = None,
     feature_masks: ObservationFeatureMasks = DEFAULT_OBSERVATION_FEATURE_MASKS,
+    observation_only: bool = False,
 ) -> PokeZeroObservationV0:
     """Encode normalized replay state into fixed-shape observation rows.
 
@@ -4432,7 +4434,12 @@ def observation_from_player_state(
     semantic surface, adds v3 signals, removes evidence-backed dead fields, and projects private
     legacy writer rows into a grouped public layout (docs/observation_v3_spec.md). Anything else
     refuses loudly here rather than encoding an undeclared hybrid.
+
+    An extended category vocabulary (the Gen 3 universe latch) is refused unless ``observation_only=True``: it gives
+    public observation coverage, not battle-mechanics support, and no play, search, collection or training caller
+    passes the acknowledgement (category_vocab.admit_category_vocabulary).
     """
+    admit_category_vocabulary(category_vocab, observation_only=observation_only, consumer="observation encode")
     if spec.schema_version not in REPLAY_OBSERVATION_SPECS_BY_SCHEMA:
         supported = ", ".join(repr(version) for version in REPLAY_OBSERVATION_SPECS_BY_SCHEMA)
         raise ValueError(
