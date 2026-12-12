@@ -168,8 +168,12 @@ def _readback(owner, name):
         raise model_io.ReplyError('unsupported runtime: required read-back ' + name + ' failed') from error
 
 
-def blas_state(cuda):
-    """Preferred BLAS library, attention fast path and (accelerator) workspace sizes, read back and asserted."""
+def blas_state(cuda, *, mha_fastpath=True):
+    """Preferred BLAS library, attention fast path and (accelerator) workspace sizes, read back and asserted.
+
+    ``mha_fastpath`` is the expected attention fast path: on (the default) for the v5 trainer; the matched
+    control passes False because it mirrors the incumbent's exact-attention setting.
+    """
     import torch
     preferred = _readback(torch.backends.cuda, 'preferred_blas_library')
     fastpath = _readback(torch.backends.mha, 'get_fastpath_enabled')
@@ -180,7 +184,8 @@ def blas_state(cuda):
     require(backends is not None and hasattr(backends, 'Cublas'), 'unsupported runtime: BLAS library enumeration unavailable')
     # The runtime's initial selection (read back as cuBLAS) is the registered one; any override refuses.
     require(preferred == backends.Cublas, 'the default BLAS library selection (cuBLAS) is required')
-    require(fastpath is True, 'the default attention fast path is required')
+    require(type(mha_fastpath) is bool and fastpath is mha_fastpath,
+            'the default attention fast path is required' if mha_fastpath else 'the attention fast path must be off')
     require(all(value is None for value in state['blas_environment'].values()),
             'BLAS library or cuBLASLt workspace environment overrides are refused')
     if cuda:
@@ -216,8 +221,8 @@ def configure(device, threads, seed):
     return effective_numerics(device, threads)
 
 
-def effective_numerics(device, threads):
-    """The settings actually in force, asserted; recorded in the fit signature."""
+def effective_numerics(device, threads, *, mha_fastpath=True):
+    """The settings actually in force, asserted; recorded in the fit signature (``mha_fastpath``: see ``blas_state``)."""
     import numpy as np
     import torch
     cuda = device.startswith('cuda')
@@ -251,7 +256,7 @@ def effective_numerics(device, threads):
         cudnn_deterministic=bool(torch.backends.cudnn.deterministic),
         sdpa=sdpa, autocast=autocast_state(),
         cublas_workspace_config=os.environ.get('CUBLAS_WORKSPACE_CONFIG') if cuda else None,
-        blas=blas_state(cuda))
+        blas=blas_state(cuda, mha_fastpath=mha_fastpath))
     require(result['threads'] == threads, 'effective thread count differs from the request')
     require(result['default_dtype'] == 'torch.float32', 'float32 default dtype required')
     require(result['deterministic_algorithms'] is True and result['deterministic_warn_only'] is False,
