@@ -49,6 +49,9 @@ class WireState:
     toxic_binding: tuple[int, ...] | None = None
     tendency_binding: tuple[int, ...] | None = None
     player_names: tuple[str | None, str | None] = (None,None)
+    # A Destiny Bond activation received in the later simulator order (before
+    # its user's |faint|), held until that faint line arrives; see project_line.
+    deferred_activation: str | None = None
 
     def addresses(self):
         active = {side: rows[self.active[side]].address for side, rows in enumerate(self.encounters)
@@ -145,6 +148,21 @@ def project_line(state, line, *, species_catalog, source, moves, abilities, item
     """
     if not isinstance(state, WireState) or not isinstance(line, str) or not line.startswith('|'):
         raise ValueError("public WireState and raw protocol line required")
+    tables=dict(species_catalog=species_catalog,source=source,moves=moves,abilities=abilities,items=items,
+        context_tables=context_tables,field_catalog=field_catalog,active_catalog=active_catalog,damage_tables=damage_tables,
+        type_catalog=type_catalog,sleep_tables=sleep_tables,toxic_tables=toxic_tables,tendency_catalog=tendency_catalog)
+    if state.deferred_activation is not None:
+        # Gen <= 4 simulators after Showdown 4379269 run the Faint event (which
+        # prints the activation) before the user's |faint| line; the pinned
+        # emitter prints it after. The only admitted continuation is that exact
+        # faint. It is projected first, then the held activation, so the events
+        # and host state equal those of the pinned order line for line.
+        held=state.deferred_activation
+        if line!='|faint|'+held.split('|')[2]:
+            raise ValueError('held Destiny Bond activation requires its user\'s faint as the next line')
+        after_faint,faint=project_line(replace(state,deferred_activation=None),line,**tables)
+        after,activation=project_line(after_faint,held,**tables)
+        return after,replace(faint,events=faint.events+activation.events)
     binding = tuple(int(x) for x in np.asarray(species_catalog.device.binding))
     move_binding = tuple(int(x) for x in np.asarray(moves.device.binding))
     if (len(binding)!=8 or state.species_binding not in (None,binding)
@@ -264,6 +282,17 @@ def project_line(state, line, *, species_catalog, source, moves, abilities, item
             public_mon_protocol._exact_active(addresses,candidate.active_idents(),ident)
     if annotation=='fainted_target':
         holder=addresses.known_idents.get(parts[2])
+        if (holder is not None and candidate.live[holder.side]
+                and candidate.active[holder.side]==holder.slot
+                and candidate.encounters[holder.side][holder.slot].ident==parts[2]):
+            # The later simulator order: the exact live active user, whose faint
+            # must be the very next line. Hold the line without any event or
+            # other state change; anything else next refuses (above).
+            return replace(candidate,deferred_activation=line),WireProjection(line,(),species_binding=binding,
+                ability_binding=tuple(int(x) for x in np.asarray(abilities.device.binding)),move_binding=move_binding,
+                item_binding=item_binding,context_binding=context_binding,field_binding=field_binding,
+                active_binding=active_binding,damage_binding=damage_binding,type_binding=type_binding,
+                sleep_binding=sleep_binding,toxic_binding=toxic_binding,tendency_binding=tendency_binding)
         if (holder is None or candidate.live[holder.side]
                 or candidate.active[holder.side]!=holder.slot
                 or candidate.encounters[holder.side][holder.slot].ident!=parts[2]):

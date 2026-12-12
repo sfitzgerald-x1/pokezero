@@ -207,6 +207,9 @@ class JaxRecordedAdapter:
 
     def encode(self,request,*,owner_side,set_posterior_payload=None,game_sha256=None):
         self._check_compiled_functions()
+        if getattr(getattr(self,'host',None),'deferred_activation',None) is not None:
+            # A held line must be completed by its very next public line, never by a decision.
+            raise ValueError('public wire holds an incomplete Destiny Bond sequence at a decision boundary')
         if self.owner_side is not None and owner_side != self.owner_side:
             raise ValueError('request owner differs from owning stream')
         own_lines=None if getattr(self.catalog,'self_moves',None) is None else [self.own_history(request)]
