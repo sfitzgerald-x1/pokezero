@@ -282,6 +282,12 @@ def _turn(lines) -> int | None:
     return turn
 
 
+def notice_deadline(at: float, left: float) -> float:
+    """When the default must go out for a request whose timer notice, read at `at`, gave `left` seconds: the time left
+    minus the reserve, or half the time left when less than twice the reserve remains."""
+    return at + max(left - DEADLINE_RESERVE_SECONDS, left / 2)
+
+
 def _daemon_call(fn, *args) -> Future:
     """Run fn(*args) on a new DAEMON thread and return its future: a decision that never returns cannot keep the
     process from exiting once the client has given up on it."""
@@ -702,9 +708,8 @@ class WebsocketOwningClient:
         if c is None or c['answered']:
             return
         turn, bank, grace = (int(x or 0) for x in _TIME_LEFT.fullmatch(line).groups())
-        left = min(turn, bank + grace)
         c['notice'] = True
-        c['deadline'] = min(c['deadline'], at + max(left - DEADLINE_RESERVE_SECONDS, left / 2))
+        c['deadline'] = min(c['deadline'], notice_deadline(at, min(turn, bank + grace)))
 
     def _owner_seat(self):
         g = self.game
@@ -746,7 +751,7 @@ class WebsocketOwningClient:
         request, a terminal, or the game ended)."""
         grace_until = self.clock() + NOTICE_GRACE_SECONDS if not c['notice'] else None
         if not self._fold_buffered(g, c, lambda: QUIET_SECONDS if c['notice'] else
-                                   max(QUIET_SECONDS, grace_until - self.clock())):
+                                   max(QUIET_SECONDS, grace_until - self.clock()), stop_at_deadline=True):
             return False
         if not c['notice']:
             c['notice'] = True
@@ -755,23 +760,29 @@ class WebsocketOwningClient:
 
     def _drain(self, g, c):
         """After the decision: fold the frames buffered meanwhile, until the connection has been quiet for
-        QUIET_SECONDS. False if the request died."""
-        return self._fold_buffered(g, c, lambda: QUIET_SECONDS)
+        QUIET_SECONDS, whatever the deadline (the decision is done; what matters now is whether it is still current).
+        False if the request died."""
+        return self._fold_buffered(g, c, lambda: QUIET_SECONDS, stop_at_deadline=False)
 
-    def _fold_buffered(self, g, c, wait):
+    def _fold_buffered(self, g, c, wait, *, stop_at_deadline):
         """Receive and fold frames until none arrives within `wait()` seconds (a short quiet window, so frames the
-        library has not yet queued are seen), the request dies, or its deadline passes. More than MAX_DRAIN_FRAMES in
-        one go is a flood: the game is refused and nothing is sent for the request."""
-        for _ in range(MAX_DRAIN_FRAMES):
+        library has not yet queued are seen), or the request dies; when settling, also stop at its deadline. More
+        than MAX_DRAIN_FRAMES in one go is a flood: the game is refused and nothing is sent for the request."""
+        for count in range(MAX_DRAIN_FRAMES + 1):
             if not self._alive(g, c):
                 return False
-            if self.clock() >= c['deadline']:
-                return True
-            got = self._recv(min(wait(), max(0., c['deadline'] - self.clock())))
+            timeout = wait()
+            if stop_at_deadline:
+                if self.clock() >= c['deadline']:
+                    return True
+                timeout = min(timeout, max(0., c['deadline'] - self.clock()))
+            got = self._recv(timeout)
             if got is None:
                 return self._alive(g, c)
+            if count == MAX_DRAIN_FRAMES:
+                break
             self._process(*got)
-        raise Refused('flood', 'too many frames while a request was pending')
+        raise Refused('flood', f'more than {MAX_DRAIN_FRAMES} frames while a request was pending')
 
     def _decide_call(self, snapshot, rng):
         if self.decide_fn is not None:
@@ -826,9 +837,10 @@ class WebsocketOwningClient:
 
     def _dead_in_buffer(self, g, c):
         """Scan (without folding) the frames buffered: does a newer request, a wait, a terminal or a room close make
-        the current request dead? Global frames are ignored and counted."""
+        the current request dead? Global frames are ignored and counted. Read until a quiet window, like a drain;
+        more than MAX_DRAIN_FRAMES counts as dead (no default is sent into a flood)."""
         for _ in range(MAX_DRAIN_FRAMES):
-            got = self._recv(0.)
+            got = self._recv(QUIET_SECONDS)
             if got is None:
                 return False
             room, lines = split_frame(got[0])
@@ -838,7 +850,7 @@ class WebsocketOwningClient:
             for line in lines:
                 if line.startswith('|request|') or kind(line) in ('win', 'tie', 'deinit', 'expire'):
                     return True
-        return False
+        return True
 
     # ----- endings -----
     def _refuse(self, cause, detail=''):
@@ -862,8 +874,13 @@ class WebsocketOwningClient:
         record.status = 'ENDING'
         g['current'] = None
         g['prefix'] = []
+        interrupted = None
         if g['began']:
-            failure = self._close_actor(record)
+            try:
+                failure = self._close_actor(record)
+            except BaseException as error:   # e.g. a second interrupt during the close wait: finish the record anyway
+                interrupted, failure = error, f'close interrupted: {type(error).__name__}'
+                record.close = record.close or 'close_interrupted'
             if failure is not None and status == 'COMPLETE':
                 status, cause, detail = 'FAILED', 'actor_error', failure
             elif failure is not None:
@@ -875,10 +892,12 @@ class WebsocketOwningClient:
             except Exception:
                 self._count('on_game_error')
         self.control_sends = 0
-        if len(self.records) >= self.games or self.stop_cause is not None:
+        if len(self.records) >= self.games or self.stop_cause is not None or interrupted is not None:
             self.finished = True
         elif self.mode == 'challenge':
             self.want_challenge = True
+        if interrupted is not None:
+            raise interrupted
 
     def _close_actor(self, record):
         """Close the actor and record its receipt; None, or the failure. Never under a running decision: after a stuck
