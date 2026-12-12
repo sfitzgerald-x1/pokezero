@@ -392,7 +392,8 @@ class ServedReply:
                     index = np.concatenate((index, np.repeat(index[:1], batch - len(index))))
                 count = min(batch, n - start)
                 inputs = {k: jax.device_put(v, device) for k, v in observations(index).items()}
-                output = self._program['executable'](self._program['params'], inputs)
+                # A fresh plain dict of the verified (immutable) leaves: the compiled program's argument tree.
+                output = self._program['executable'](dict(self._program['params']), inputs)
                 require(bool(np.asarray(output['valid'])[:count].all()), 'served forward refused a row')
                 parts.append(np.asarray(output['policy_logits'])[:count])
             logits = np.array(np.concatenate(parts), dtype=np.float32, copy=True)
