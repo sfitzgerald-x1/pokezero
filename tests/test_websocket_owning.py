@@ -245,13 +245,13 @@ class Decider:
 class Driver:
     """A client running its real sequential loop (in a thread, so a hang fails the test) against a fake socket."""
 
-    def __init__(self, *, mode='accept', games=1, a=None, timer=False, decider=None, cap=2.0, fail_feed=None, **options):
+    def __init__(self, *, mode='accept', games=1, a=None, timer=False, decider=None, cap=2.0, fail_feed=None, poll=.05, **options):
         self.socket, self.clock, self.records = Socket(), Clock(), []
         self.spy = Spy(actor() if a is None else a, fail_feed=fail_feed)
         self.decider = Decider(self.spy, **(decider or {}))
         self.client = ws.WebsocketOwningClient(self.spy, username='Alpha', websocket_url=URL, opponent='Beta', mode=mode,
                                                games=games, timer=timer, on_game=self.records.append, clock=self.clock,
-                                               decide=self.decider, decision_cap=cap, poll=.05, **options)
+                                               decide=self.decider, decision_cap=cap, poll=poll, **options)
         self.error = None
 
     def opener(self, numerics, port, path):
@@ -646,13 +646,18 @@ class RoomAndChallengeTests(unittest.TestCase):
         self.assertEqual((r.status, r.cause), ('REFUSED', 'unsupported_format'))
         self.assertTrue(d.client.finished)
 
-    def test_departures_and_rejoins_are_dropped_a_named_replacement_is_folded(self):
+    def test_departures_and_rejoins_are_dropped_a_named_replacement_refuses_the_game(self):
         d = Driver()
-        d.run(*opened(d, frame('|player|p2|'), frame('|player|p2|Beta|2|'), frame('|player|p2|Mallory|3|'),
-                      frame(request(1)), d.after(1, frame(*WIN))))
-        r = d.record()
-        self.assertEqual(r.dropped['player(departure or rejoin)'], 2)
-        self.assertIn('|player|p2|Mallory|3|', d.spy.fed())
+        d.run(*opened(d, frame('|player|p2|'), frame('|player|p2|Beta|2|'), frame(request(1)), d.after(1, frame(*WIN))))
+        self.assertEqual(d.record().dropped['player(departure or rejoin)'], 2)
+        self.assertEqual(d.record().status, 'COMPLETE')
+        for line in ('|player|p2|Mallory|3|', '|player|p1|Mallory|3|'):   # the opponent's seat, then this client's
+            d = Driver()
+            d.run(*opened(d, frame(request(1)), d.after(1, frame(line), frame(request(2)))), EOF)
+            r = d.record()
+            self.assertEqual((r.status, r.cause), ('REFUSED', 'identity_changed'), line)
+            self.assertEqual(d.socket.chooses(), [choose('move 1', 1)], line)
+            self.assertNotIn(line, d.spy.fed())
 
     def test_deinit_of_the_joined_room_ends_the_game_without_a_choice(self):
         d = Driver(decider=dict(sleep=.2))
@@ -1003,6 +1008,64 @@ class RealDialTests(unittest.TestCase):
             self.assertEqual(chooses, [], chats)
             self.assertEqual(client.records[0].cause, 'decision_timeout', chats)
 
+    def test_with_the_real_library_a_reader_delay_lets_a_stale_choice_out_and_the_rqid_protects_the_game(self):
+        """The fourth review's schedule: the library's reader is held between parsing request 2 and publishing it, so no
+        quiet window can see it. The stale choice carries the OLD rqid; the server (as Showdown does, see
+        STALE_CHOICE_REPLIES) ignores it and says so; the client counts the reply, resends nothing, and plays on."""
+        from websockets.sync.server import serve
+        from websockets.sync import messages
+        too_late = '|error|[Invalid choice] Sorry, too late to make a different move; the next turn has already started'
+        parsed, started = threading.Event(), threading.Event()
+        original_put = messages.Assembler.put
+        def delayed_put(self_, frame_):
+            if b'"rqid": 2' in bytes(frame_.data) and not parsed.is_set():
+                parsed.set()
+                time.sleep(.4)             # descheduled between parsing request 2 and publishing it
+            return original_put(self_, frame_)
+        def decide(snapshot, rng):
+            rqid = json.loads(snapshot.own_request_line[9:])['rqid']
+            if rqid == 1:
+                started.set()
+                parsed.wait(10)
+                return 'switch 2'
+            return 'move 1'
+        got = []
+        def handler(conn):
+            for line in LOGIN:
+                conn.send(line)
+            conn.send(JOIN)
+            conn.send(frame(*START))
+            conn.send(frame(request(1)))
+            started.wait(10)
+            conn.send(frame(*TURN(2)))
+            conn.send(frame(request(2)))
+            end = time.monotonic() + 8
+            while time.monotonic() < end:
+                try:
+                    message = conn.recv(timeout=.5)
+                except TimeoutError:
+                    continue
+                except Exception:
+                    return
+                got.append(message)
+                if '/choose' in message and message.endswith('|1'):
+                    conn.send(frame(too_late))      # the server ignores a choice with an outdated rqid
+                elif '/choose' in message and message.endswith('|2'):
+                    conn.send(frame(*WIN))
+        with mock.patch.object(messages.Assembler, 'put', delayed_put), serve(handler, '127.0.0.1', 0) as server:
+            port = server.socket.getsockname()[1]
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            client = ws.WebsocketOwningClient(Spy(actor()), username='Alpha', websocket_url=f'ws://127.0.0.1:{port}/showdown/websocket',
+                                              opponent='Beta', mode='accept', timer=False, decide=decide, decision_cap=30)
+            thread = threading.Thread(target=client.run, daemon=True)
+            thread.start()
+            thread.join(20)
+            server.shutdown()
+        chooses = [g for g in got if '/choose' in g]
+        self.assertEqual(chooses, [choose('switch 2', 1), choose('move 1', 2)])   # the stale one carries its own, old rqid
+        r = client.records[0]
+        self.assertEqual((r.status, r.counts['stale_choice_replies']), ('COMPLETE', 1))
+
     def test_an_oversized_message_closes_the_connection_and_the_host_header_is_numeric(self):
         from websockets.sync.server import serve
         hosts = []
@@ -1129,7 +1192,7 @@ class MutationTests(unittest.TestCase):
         d = Driver(cap=.3, decider=dict(block={1}))
         with mock.patch.object(ws, 'CLOSE_WAIT_SECONDS', .1):
             d.run(*opened(d, frame(request(1))))
-        self.assertEqual(d.record().counts['watchdog_defaults'], 1)
+        self.assertEqual(d.record().counts['watchdog_defaults_attempted'], 1)
         self.assertNotIn('decision_timeout', d.client.refusals)
         self.assertNotIn('actor_error', d.client.refusals)
 
@@ -1497,6 +1560,164 @@ class AdversarialFourTests(unittest.TestCase):
         self.assertEqual((r.status, r.close), ('FAILED', 'close_interrupted'))
         self.assertNotIn('close', d.spy.names())
         self.assertEqual(len(d.records), 1)   # on_game was called
+
+
+class FourthReviewTests(unittest.TestCase):
+    """The fourth review (REVIEW-2079-r4) and the supervisor's ruling on it."""
+
+    def test_no_decision_is_started_after_the_deadline_a_75_ms_cap_with_a_120_ms_feed(self):
+        slow = lambda lines: time.sleep(.12) if any(l.startswith('|request|') for l in lines) else None
+        for _ in range(3):
+            d = Driver(cap=.075, decider=dict(choices={1: 'switch 2'}), fail_feed=lambda lines: slow(lines) and False)
+            d.run(*opened(d, frame(request(1)), d.after(1, frame(*WIN))))
+            r = d.record()
+            self.assertEqual(d.socket.chooses(), [choose('move 1', 1)])
+            self.assertEqual(d.decider.calls, [])
+            self.assertEqual((r.sends[0].kind, r.counts['expired_before_decision'], r.counts['watchdog_defaults_sent']),
+                             ('watchdog_default', 1, 1))
+
+    def test_a_one_second_notice_whose_own_feed_takes_longer_gets_the_default_not_a_decision(self):
+        slow = lambda lines: time.sleep(1.03) if any(l.startswith('|inactive|Time left') for l in lines) else None
+        d = Driver(timer=True, decider=dict(choices={1: 'switch 2'}), fail_feed=lambda lines: slow(lines) and False)
+        d.run(*opened(d, frame(request(1)), frame('|inactive|Time left: 1 sec this turn | 1 sec total'), d.after(1, frame(*WIN))))
+        self.assertEqual(d.socket.chooses(), [choose('move 1', 1)])
+        self.assertEqual(d.decider.calls, [])
+
+    def test_a_slow_fold_in_the_post_decision_drain_turns_the_decision_into_the_default(self):
+        slow = lambda lines: time.sleep(1.06) if any(l.startswith('|-message|') for l in lines) else None
+        d = Driver(timer=True, decider=dict(choices={1: 'switch 2'}), fail_feed=lambda lines: slow(lines) and False)
+        d.run(*opened(d, frame(request(1)), frame('|inactive|Time left: 2 sec this turn | 2 sec total'),
+                      d.when(d.decider.started, frame('|-message|slow')), d.after(1, frame(*WIN))))
+        r = d.record()
+        self.assertEqual(d.socket.chooses(), [choose('move 1', 1)])
+        self.assertEqual((r.counts['late_decisions'], r.counts['watchdog_defaults_sent']), (1, 1))
+
+    def test_a_decision_completing_just_after_its_wait_timed_out_goes_through_the_deadline_policy(self):
+        d = Driver(decider=dict(choices={1: 'switch 2'}))
+        original = ws._daemon_call
+        def racing(fn, *args):
+            future = original(fn, *args)
+            class Racing:
+                first = [True]
+                def result(self, timeout=None):
+                    if self.first and self.first.pop():
+                        future.result(5)            # it completes ...
+                        time.sleep(.35)             # ... while the wait runs out (cap .3) ...
+                        raise TimeoutError()        # ... and the wait reports a timeout
+                    return future.result(timeout)
+                def done(self): return future.done()
+                def exception(self): return future.exception()
+            return Racing()
+        with mock.patch.object(ws, '_daemon_call', racing):
+            d.client.decision_cap = .3
+            d.run(*opened(d, frame(request(1)), d.after(1, frame(*WIN))))
+        r = d.record()
+        self.assertEqual((r.status, d.socket.chooses()), ('COMPLETE', [choose('move 1', 1)]))
+        self.assertEqual(r.counts['late_decisions'], 1)
+
+    def test_the_stuck_scan_has_the_drains_bound_and_counts_attempted_sent_and_suppressed(self):
+        for n, sent in ((ws.MAX_DRAIN_FRAMES, True), (ws.MAX_DRAIN_FRAMES + 1, False)):
+            d = Driver(cap=.3, decider=dict(block={1}))
+            chatter = [frame('|c|☆Beta|hi') for _ in range(n)]
+            with mock.patch.object(ws, 'CLOSE_WAIT_SECONDS', .1), mock.patch.object(ws, 'MAX_DRAIN_SECONDS', 5.):
+                d.run(*opened(d, frame(request(1)), d.when(d.decider.started, *chatter)))
+            c = d.record().counts
+            self.assertEqual(d.socket.chooses(), [choose('move 1', 1)] if sent else [], n)
+            self.assertEqual((c['watchdog_defaults_attempted'], c['watchdog_defaults_sent'], c['watchdog_defaults_suppressed']),
+                             (1, 1, 0) if sent else (1, 0, 1), n)
+
+    def test_a_forced_switch_watchdog_default_is_a_switch(self):
+        d = Driver(cap=.3, decider=dict(block={2}))
+        with mock.patch.object(ws, 'CLOSE_WAIT_SECONDS', .1):
+            d.run(*opened(d, frame(request(1)), d.after(1, frame('|', '|faint|p1a: Mon0'), frame(request(2, force=True)))))
+        self.assertEqual(d.socket.chooses(), [choose('move 1', 1), choose('switch 2', 2)])
+        self.assertEqual(d.record().sends[-1].kind, 'watchdog_default')
+
+    def test_T02_a_failed_watchdog_default_send_records_send_failed(self):
+        d = Driver(cap=.3, decider=dict(block={1}))
+        def hook(text):
+            if '/choose' in text:
+                raise ConnectionResetError('reset')
+        d.socket.send_hook = hook
+        with mock.patch.object(ws, 'CLOSE_WAIT_SECONDS', .1):
+            d.run(*opened(d, frame(request(1))))
+        self.assertEqual((d.record().status, d.record().cause), ('FAILED', 'send_failed'))
+
+    def test_T12_login_and_challenge_waits_are_clipped_to_their_deadlines_whatever_the_poll(self):
+        d = Driver(poll=650)
+        with mock.patch.object(ws, 'LOGIN_SECONDS', .3):
+            d.run('|challstr|4|abc', Gate(lambda: False, '|never'), limit=10)
+        self.assertEqual(d.client.stop_cause[0], 'login_timeout')
+        d = Driver(mode='challenge', poll=650)
+        with mock.patch.object(ws, 'EXPECT_SECONDS', .3):
+            d.run('|challstr|4|abc', '|updateuser| Alpha|1|1|{}', Gate(lambda: False, '|never'), limit=10)
+        self.assertEqual(d.client.stop_cause[0], 'challenge_timeout')
+
+    def test_the_silence_bound_holds_whatever_the_poll(self):
+        d = Driver(poll=650)
+        with mock.patch.object(ws, 'GAME_SILENCE_SECONDS', .5):
+            d.run(*opened(d, frame(request(1)), Gate(lambda: False, '|never')), limit=10)
+        self.assertEqual(d.record().cause, 'server_silent')
+
+    def test_a_trickle_of_frames_cannot_postpone_the_decision(self):
+        slow = lambda lines: time.sleep(.03) if any(l.startswith('|-message|') for l in lines) else None
+        d = Driver(fail_feed=lambda lines: slow(lines) and False)
+        trickle = [frame(f'|-message|m{i}') for i in range(20)]   # each frame folds in 30 ms: well past the 0.1 s bound
+        d.run(*opened(d, frame(request(1)), *trickle, d.after(1, frame(*WIN))))
+        r = d.record()
+        self.assertLess(r.sends[0].started_at - r.sends[0].received_at, .3)
+        self.assertGreaterEqual(r.counts['drain_time_capped'], 1)
+
+    def test_the_requests_first_notice_replaces_the_conservative_cap(self):
+        self.assertEqual(ws.DECISION_CAP_SECONDS, 10.)
+        d = Driver(timer=True, cap=1., decider=dict(sleep=1.5))
+        d.run(*opened(d, frame(request(1)), frame(NOTICE7), d.after(1, frame(*WIN))))
+        r = d.record()
+        self.assertEqual((r.status, r.sends[0].kind), ('COMPLETE', 'decision'))
+
+    def test_a_notice_first_read_after_the_decision_started_is_counted(self):
+        d = Driver(decider=dict(sleep=.3))
+        d.run(*opened(d, frame(request(1)), d.when(d.decider.started, frame(NOTICE)), d.after(1, frame(*WIN))))
+        self.assertEqual(d.record().counts['notices_after_decision_start'], 1)
+
+    def test_a_send_completing_after_the_deadline_is_counted_late(self):
+        d = Driver(cap=.3)
+        d.socket.send_hook = lambda text: time.sleep(.4) if '/choose' in text else None
+        d.run(*opened(d, frame(request(1)), d.after(1, frame(*WIN))))
+        r = d.record()
+        self.assertEqual((r.sends[0].kind, r.counts['late_sends']), ('decision', 1))
+
+    def test_a_stale_choice_reply_is_counted_not_a_rejection_of_the_current_request_and_nothing_is_resent(self):
+        too_late = '|error|[Invalid choice] Sorry, too late to make a different move; the next turn has already started'
+        nothing = "|error|[Invalid choice] There's nothing to choose"
+        d = Driver()
+        d.run(*opened(d, frame(request(1)), d.after(1, frame(too_late), frame(*TURN(2)), frame(request(2))),
+                      d.after(2, frame(nothing), frame(*WIN))))
+        r = d.record()
+        self.assertEqual((r.status, r.counts['stale_choice_replies']), ('COMPLETE', 2))
+        self.assertEqual(d.socket.chooses(), [choose('move 1', 1), choose('move 1', 2)])
+        self.assertFalse([l for l in d.spy.fed() if l.startswith('|error|')])
+        d = Driver()   # any other server error still refuses the game
+        d.run(*opened(d, frame(request(1)), d.after(1, frame("|error|[Invalid choice] Can't move: Snorlax can't use Body Slam"))), EOF)
+        self.assertEqual(d.record().cause, 'server_error_line')
+
+    def test_the_turn_limit_ends_the_game_as_a_tie_exactly_once(self):
+        """The frames a local server sends at the turn limit (sim/battle.ts in both pinned checkouts): the warnings as
+        bigerror, then the limit message, the bare separator and |tie."""
+        warn = "|bigerror|You will auto-tie if the battle doesn't end in 1 turn (on turn 1000)."
+        d = Driver()
+        d.run(*opened(d, frame(request(1)), d.after(1, frame('|', '|t:|1797000001', '|move|p1a: Mon0|Body Slam|p2a: Foe',
+                                                            '|upkeep', warn, '|turn|999'), frame(request(2))),
+                      d.after(2, frame('|', '|t:|1797000002', '|move|p1a: Mon0|Body Slam|p2a: Foe', '|upkeep',
+                                       '|message|It is turn 1000. You have hit the turn limit!', '|', '|tie'))))
+        r = d.record()
+        self.assertEqual((r.status, r.terminal, r.winner, r.close), ('COMPLETE', '|tie', None, 'TERMINAL_UNQUALIFIED'))
+        self.assertEqual(d.spy.names().count('close'), 1)
+        self.assertEqual(len(d.records), 1)
+        fed = d.spy.fed()
+        self.assertIn('|message|It is turn 1000. You have hit the turn limit!', fed)
+        self.assertNotIn(warn, fed)
+        self.assertEqual(fed[-1], '|tie')
 
 
 if __name__ == '__main__':

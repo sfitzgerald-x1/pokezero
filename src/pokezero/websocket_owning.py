@@ -91,7 +91,10 @@ MAX_REJECTS = 20                 # challenges rejected per connection; later unw
 LOGIN_SECONDS = 60.0             # the server names this client
 EXPECT_SECONDS = 120.0           # a sent challenge or accept opens its battle room
 NOTICE_GRACE_SECONDS = 0.5       # a request's own timer notice, normally the server's next frame
-DECISION_CAP_SECONDS = 60.0      # deadline without a timer notice
+DECISION_CAP_SECONDS = 10.0      # deadline while no timer notice has been seen for the request: conservative, since the
+                                 # client cannot know the server's limit then (Showdown's ladder per-turn maximum is 150 s;
+                                 # measured decisions are under 2 s); the request's first notice replaces it
+MAX_DRAIN_SECONDS = 0.1          # total time one settle (beyond its notice wait) or drain may read, however frames trickle
 DEADLINE_RESERVE_SECONDS = 5.0   # the default goes out this long before the notice's limit (more than a send timeout);
                                  # with less than twice that left, at half the time left
 SEND_TIMEOUT_SECONDS = 2.0       # a blocking send that has not completed by then fails (kernel send timeout)
@@ -107,7 +110,14 @@ ROOM_ONLY = frozenset({
     'unlink', 'bigerror', 'chatmsg', 'chatmsg-raw', 'badge', 'controlshtml', 'fieldhtml', 'selectorhtml',
 })
 DROPPED_KEYS = frozenset(ROOM_ONLY | {'player(departure or rejoin)', '(text)', '(after terminal)'})
-NOT_EVENTS = frozenset({'request', 'error', 't:', 'inactive', 'inactiveoff'})
+NOT_EVENTS = frozenset({'request', 'error', 't:', 'inactive', 'inactiveoff', 'player'})
+# The server's replies to a choice that carried an OUTDATED rqid (server/room-battle.ts, choose(): the choice is ignored
+# and the game is unaffected). Every choice this client sends carries its rqid, so a stale choice can only draw one of
+# these; it is counted, never taken as a rejection of the current request, and nothing is resent.
+STALE_CHOICE_REPLIES = frozenset({
+    "|error|[Invalid choice] Sorry, too late to make a different move; the next turn has already started",
+    "|error|[Invalid choice] There's nothing to choose",
+})
 
 
 class Refused(Exception):
@@ -453,6 +463,8 @@ class WebsocketOwningClient:
             times.append(self.login_until - now)
         if self.expecting and self.expect_until is not None:
             times.append(self.expect_until - now)
+        if self._running():
+            times.append(self.game['last_frame_at'] + GAME_SILENCE_SECONDS - now)
         return max(0., min(times))
 
     def _recv(self, timeout):
@@ -508,6 +520,8 @@ class WebsocketOwningClient:
             raise Refused('flood', 'too many choices in one game')
         c['answered'] = True
         sent_at = self._send(f"{g['room']}|/choose {choice}|{c['rqid']}", control=False)
+        if sent_at > c['deadline']:
+            g['record'].counts['late_sends'] += 1   # completed after the deadline the client knew
         g['record'].sends.append(SendRecord(kind=kind_, rqid=c['rqid'], choice=choice, turn=c['turn'],
                                             received_at=c['received_at'], started_at=started_at,
                                             ready_at=ready_at, sent_at=sent_at))
@@ -575,6 +589,8 @@ class WebsocketOwningClient:
                 elif seat in ('p1', 'p2') and (name == '' or to_id(name) == to_id(g['seats'].get(seat, ''))):
                     g['record'].dropped['player(departure or rejoin)'] += 1
                     continue
+                else:   # after the start, a seat now names someone else: not the verified pairing any more
+                    raise Refused('identity_changed', f'{seat} is now {name!r} after the start')
             if line == '|start':
                 g['started'] = True
             if k in ('inactive', 'inactiveoff'):
@@ -603,6 +619,12 @@ class WebsocketOwningClient:
                 self._send(f"{g['room']}|/leave")
                 return
             g['identity_ok'] = True
+        stale = [line for line in lines if line in STALE_CHOICE_REPLIES]
+        if stale:   # the server ignored a choice with an outdated rqid: counted, never resent, the game goes on
+            g['record'].counts['stale_choice_replies'] += len(stale)
+            lines = [line for line in lines if line not in STALE_CHOICE_REPLIES]
+            if not lines:
+                return
         errors = [line for line in lines if kind(line) == 'error']
         if errors:
             raise Refused('server_error_line', ' '.join(errors)[:1000])
@@ -701,15 +723,23 @@ class WebsocketOwningClient:
         need_notice = g['timer_on'] or (self.timer and not g['timer_off'])
         g['current'] = dict(rqid=rqid, actionable=True, answered=False, received_at=at, legal=_legal(packet),
                             need_notice=need_notice, notice=not need_notice, deadline=at + self.decision_cap,
-                            default=default_choice(packet), turn=None)
+                            noticed=False, decision_started=False, default=default_choice(packet), turn=None)
 
     def _notice(self, line, at):
         c = self.game['current']
         if c is None or c['answered']:
             return
+        self._apply_notice(c, line, at)
+
+    def _apply_notice(self, c, line, at):
+        """The request's first notice replaces the conservative cap; a later one can only shorten the deadline. A
+        notice first read after its decision started is counted: its time may already be partly spent."""
         turn, bank, grace = (int(x or 0) for x in _TIME_LEFT.fullmatch(line).groups())
-        c['notice'] = True
-        c['deadline'] = min(c['deadline'], notice_deadline(at, min(turn, bank + grace)))
+        deadline = notice_deadline(at, min(turn, bank + grace))
+        c['deadline'] = deadline if not c['noticed'] else min(c['deadline'], deadline)
+        c['noticed'] = c['notice'] = True
+        if c['decision_started']:
+            self.game['record'].counts['notices_after_decision_start'] += 1
 
     def _owner_seat(self):
         g = self.game
@@ -735,12 +765,30 @@ class WebsocketOwningClient:
                 return
             if not self._settle(g, c):
                 continue                          # it died while settling; a newer one may be current
+            if self.clock() >= c['deadline']:     # never start a decision after the deadline
+                self._default(g, c, 'expired_before_decision')
+                continue
             choice, started, ready = self._decide(g, c)
+            late = ready >= c['deadline']
             if not self._drain(g, c):
                 if self._running(g):
                     g['record'].counts['superseded'] += 1
                 continue
+            if late or self.clock() >= c['deadline']:   # checked again immediately before the send
+                g['record'].counts['late_decisions'] += 1
+                self._default(g, c, 'late_decision')    # the deadline policy, never the late model choice
+                continue
             self._send_choice(g, c, choice, 'decision', started, ready)
+
+    def _default(self, g, c, reason):
+        """The request's precomputed legal default, counted as attempted and then sent or suppressed."""
+        counts = g['record'].counts
+        counts['watchdog_defaults_attempted'] += 1
+        counts[reason] += 1
+        if self._send_choice(g, c, c['default'], 'watchdog_default', None, self.clock()):
+            counts['watchdog_defaults_sent'] += 1
+        else:
+            counts['watchdog_defaults_suppressed'] += 1
 
     def _alive(self, g, c):
         return self._running(g) and g['current'] is c and not c['answered']
@@ -750,8 +798,9 @@ class WebsocketOwningClient:
         connection has been quiet for QUIET_SECONDS. False if the request died meanwhile (a newer request, a wait
         request, a terminal, or the game ended)."""
         grace_until = self.clock() + NOTICE_GRACE_SECONDS if not c['notice'] else None
+        total = MAX_DRAIN_SECONDS + (NOTICE_GRACE_SECONDS if not c['notice'] else 0.)
         if not self._fold_buffered(g, c, lambda: QUIET_SECONDS if c['notice'] else
-                                   max(QUIET_SECONDS, grace_until - self.clock()), stop_at_deadline=True):
+                                   max(QUIET_SECONDS, grace_until - self.clock()), total, stop_at_deadline=True):
             return False
         if not c['notice']:
             c['notice'] = True
@@ -762,21 +811,26 @@ class WebsocketOwningClient:
         """After the decision: fold the frames buffered meanwhile, until the connection has been quiet for
         QUIET_SECONDS, whatever the deadline (the decision is done; what matters now is whether it is still current).
         False if the request died."""
-        return self._fold_buffered(g, c, lambda: QUIET_SECONDS, stop_at_deadline=False)
+        return self._fold_buffered(g, c, lambda: QUIET_SECONDS, MAX_DRAIN_SECONDS, stop_at_deadline=False)
 
-    def _fold_buffered(self, g, c, wait, *, stop_at_deadline):
+    def _fold_buffered(self, g, c, wait, total, *, stop_at_deadline):
         """Receive and fold frames until none arrives within `wait()` seconds (a short quiet window, so frames the
-        library has not yet queued are seen), or the request dies; when settling, also stop at its deadline. More
-        than MAX_DRAIN_FRAMES in one go is a flood: the game is refused and nothing is sent for the request."""
+        library has not yet queued are seen), the request dies, or `total` seconds have passed (a trickle of frames
+        cannot postpone the decision or the deadline); when settling, also stop at its deadline. More than
+        MAX_DRAIN_FRAMES in one go is a flood: the game is refused and nothing is sent for the request."""
+        until = self.clock() + total
         for count in range(MAX_DRAIN_FRAMES + 1):
             if not self._alive(g, c):
                 return False
-            timeout = wait()
+            if self.clock() >= until:
+                g['record'].counts['drain_time_capped'] += 1
+                return True
+            timeout = min(wait(), until - self.clock())
             if stop_at_deadline:
                 if self.clock() >= c['deadline']:
                     return True
                 timeout = min(timeout, max(0., c['deadline'] - self.clock()))
-            got = self._recv(timeout)
+            got = self._recv(max(0., timeout))
             if got is None:
                 return self._alive(g, c)
             if count == MAX_DRAIN_FRAMES:
@@ -799,16 +853,22 @@ class WebsocketOwningClient:
         c['turn'] = _turn(snapshot.lines)
         rng = random.Random(f"{self._seed()}:{owner}:{c['rqid']}")
         started = self.clock()
+        c['decision_started'] = True
         self.decision = decision = _daemon_call(self._decide_call, snapshot, rng)
         try:
             choice = decision.result(timeout=max(0., c['deadline'] - self.clock()))
-        except BaseException:
+        except BaseException as error:
             if not decision.done():
-                if isinstance(sys.exc_info()[1], TimeoutError):
+                if isinstance(error, TimeoutError):
                     self._stuck(g, c)    # raises _Stop; the decision is still running
                 raise                    # e.g. an interrupt: the decision still runs; the actor is not closed under it
             self.decision = None
-            raise                        # decide() itself raised (whatever the exception): the game fails with it
+            own = decision.exception()
+            if own is not None:
+                raise own                # decide() itself raised (whatever the exception): the game fails with it
+            if not isinstance(error, TimeoutError):
+                raise                    # an interrupt after the decision completed
+            choice = decision.result()   # the wait timed out and the decision completed just after: a late decision
         self.decision = None
         return choice, started, self.clock()
 
@@ -817,15 +877,21 @@ class WebsocketOwningClient:
         buffered frames without folding them, as the decision may still be using the actor), then fail the client."""
         self.stop_cause = ('decision_timeout', f"the decision for rqid {c['rqid']} did not return by its deadline")
         self.finished = True     # whatever happens below, no further game on this client
-        g['record'].counts['watchdog_defaults'] += 1
+        counts = g['record'].counts
+        counts['watchdog_defaults_attempted'] += 1
         identity = g['identity_ok']
         problem = None
         try:
-            if not self._dead_in_buffer(g, c):
-                self._send_choice(g, c, c['default'], 'watchdog_default', None, self.clock())
+            if self._dead_in_buffer(g, c):
+                counts['watchdog_defaults_suppressed'] += 1
+            elif self._send_choice(g, c, c['default'], 'watchdog_default', None, self.clock()):
+                counts['watchdog_defaults_sent'] += 1
+            else:
+                counts['watchdog_defaults_suppressed'] += 1
         except _Stop:
             raise
         except Exception as error:
+            counts['watchdog_defaults_suppressed'] += 1
             problem = f'{type(error).__name__}: {error}'[:300]
         finally:
             if self._running(g):
@@ -836,13 +902,21 @@ class WebsocketOwningClient:
         raise _Stop()
 
     def _dead_in_buffer(self, g, c):
-        """Scan (without folding) the frames buffered: does a newer request, a wait, a terminal or a room close make
-        the current request dead? Global frames are ignored and counted. Read until a quiet window, like a drain;
-        more than MAX_DRAIN_FRAMES counts as dead (no default is sent into a flood)."""
-        for _ in range(MAX_DRAIN_FRAMES):
-            got = self._recv(QUIET_SECONDS)
+        """Scan (without folding: the decision may still be using the actor) the frames buffered: does a newer request,
+        a wait, a terminal or a room close make the current request dead? Timer notices for the request are applied
+        (and counted when first read after the decision started). Global and other rooms' frames are ignored and
+        counted. Same bounds as a drain: until a quiet window, at most MAX_DRAIN_SECONDS, and more than
+        MAX_DRAIN_FRAMES is a flood, treated as dead (no default is sent into it)."""
+        until = self.clock() + MAX_DRAIN_SECONDS
+        for count in range(MAX_DRAIN_FRAMES + 1):
+            if self.clock() >= until:
+                g['record'].counts['drain_time_capped'] += 1
+                return False
+            got = self._recv(min(QUIET_SECONDS, max(0., until - self.clock())))
             if got is None:
                 return False
+            if count == MAX_DRAIN_FRAMES:
+                return True
             room, lines = split_frame(got[0])
             if room != g['room']:
                 self._count('ignored_while_stuck')
@@ -850,6 +924,8 @@ class WebsocketOwningClient:
             for line in lines:
                 if line.startswith('|request|') or kind(line) in ('win', 'tie', 'deinit', 'expire'):
                     return True
+                if _TIME_LEFT.fullmatch(line):
+                    self._apply_notice(c, line, got[1])
         return True
 
     # ----- endings -----
@@ -982,4 +1058,4 @@ REFUSAL_KEYS = frozenset({'not_local', 'flood', 'send_failed', 'unsupported_form
                           'request_without_update', 'illegal_choice', 'challenge_rejected', 'unknown_room_frames',
                           'bad_global', 'on_game_error', 'room_closed', 'challenge_ignored', 'unverified_room',
                           'connect_failed', 'actor_not_at_request', 'ignored_while_stuck', 'decision_timeout',
-                          'actor_busy'})
+                          'actor_busy', 'identity_changed'})
