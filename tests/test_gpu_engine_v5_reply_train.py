@@ -358,7 +358,7 @@ class TrainerTests(unittest.TestCase):
         self.assertEqual(numerics['autocast'], dict(cpu=False, cuda=False))
         self.assertIsNone(numerics['cublas_workspace_config'])        # recorded for accelerator fits only
         import torch
-        self.assertEqual(numerics['blas'], dict(preferred_blas=str(torch._C._BlasBackend.Default), mha_fastpath=True,
+        self.assertEqual(numerics['blas'], dict(preferred_blas=str(torch._C._BlasBackend.Cublas), mha_fastpath=True,
                          blas_environment=dict(TORCH_BLAS_PREFER_CUBLASLT=None, CUBLASLT_WORKSPACE_SIZE=None),
                          cublas_workspace_bytes=None, cublaslt_workspace_bytes=None))
         self.assertEqual(numerics['threads'], 1)

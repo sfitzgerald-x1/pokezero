@@ -177,8 +177,9 @@ def blas_state(cuda):
                  blas_environment={name: os.environ.get(name) for name in BLAS_ENVIRONMENT},
                  cublas_workspace_bytes=None, cublaslt_workspace_bytes=None)
     backends = getattr(torch._C, '_BlasBackend', None)
-    require(backends is not None and hasattr(backends, 'Default'), 'unsupported runtime: BLAS library enumeration unavailable')
-    require(preferred == backends.Default, 'the default BLAS library selection is required')
+    require(backends is not None and hasattr(backends, 'Cublas'), 'unsupported runtime: BLAS library enumeration unavailable')
+    # The runtime's initial selection (read back as cuBLAS) is the registered one; any override refuses.
+    require(preferred == backends.Cublas, 'the default BLAS library selection (cuBLAS) is required')
     require(fastpath is True, 'the default attention fast path is required')
     require(all(value is None for value in state['blas_environment'].values()),
             'BLAS library or cuBLASLt workspace environment overrides are refused')
