@@ -96,6 +96,31 @@ console.log(JSON.stringify({p1: battle.p1.active[0].item, p2: battle.p2.active[0
 '''
 
 
+# Quick Claw in pinned Gen 3 battles: a slow holder (Snorlax) sometimes moves before a fast foe (Jolteon), which never
+# happens with Leftovers. This is the script-implemented effect that makes Quick Claw a battle item.
+_QUICK_CLAW_SCRIPT = r'''
+const root = process.argv[1];
+const {Battle} = require(root + '/dist/sim/battle');
+const {Teams} = require(root + '/dist/sim/teams');
+const mon = (species, item) => ({name: species, species, item, ability: '', moves: ['splash'], nature: 'Hardy',
+  evs: {hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0}, ivs: {hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31},
+  level: 100, gender: ''});
+const out = {};
+for (const item of ['Quick Claw', 'Leftovers']) {
+  let first = 0;
+  for (let s = 1; s <= 200; s++) {
+    const battle = new Battle({formatid: 'gen3customgame', seed: [s, 2, 3, 4]});
+    battle.setPlayer('p1', {name: 'a', team: Teams.pack([mon('Snorlax', item)])});
+    battle.setPlayer('p2', {name: 'b', team: Teams.pack([mon('Jolteon', 'Leftovers')])});
+    battle.makeChoices('move 1', 'move 1');
+    if (battle.log.filter(line => line.startsWith('|move|'))[0].startsWith('|move|p1a')) first++;
+  }
+  out[item] = first;
+}
+console.log(JSON.stringify(out));
+'''
+
+
 @requires_showdown()
 class Gen3UniverseDexTests(unittest.TestCase):
     """Against the real Gen 3 dex of the pinned checkout."""
@@ -115,6 +140,13 @@ class Gen3UniverseDexTests(unittest.TestCase):
         self.assertEqual(set(self.u.battle_items), EXPECTED_BATTLE_ITEMS)
         self.assertEqual(set(self.u.items) - set(self.u.battle_items), EXPECTED_INERT_ITEMS)
         self.assertEqual(len(EXPECTED_BATTLE_ITEMS) + len(EXPECTED_INERT_ITEMS), 106)
+
+    def test_quick_claw_changes_turn_order_in_pinned_battles(self):
+        from pokezero.node_json import run_node_json
+        counts = run_node_json(_QUICK_CLAW_SCRIPT, str(self.root), what='Quick Claw turn order')
+        self.assertEqual(counts['Leftovers'], 0)
+        self.assertGreaterEqual(counts['Quick Claw'], 20)   # a 20% roll over 200 seeded battles (41 at the pin)
+        self.assertLessEqual(counts['Quick Claw'], 70)
 
     def test_mail_blocks_trick_in_a_pinned_battle(self):
         import json
