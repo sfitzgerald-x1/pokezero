@@ -102,6 +102,7 @@ class GameRecord:
     decisions: list = field(default_factory=list)
     dropped: Counter = field(default_factory=Counter)
     timer_lines: list = field(default_factory=list)
+    tentative_switches: int = 0
     started_at: float = field(default_factory=clock)
     ended_at: float | None = None
 
@@ -110,7 +111,7 @@ class GameRecord:
         return dict(room=self.room, username=self.username, owner=self.owner, status=self.status,
                     winner=self.winner, terminal=self.terminal, cause=self.cause, detail=self.detail,
                     decisions=[d.to_dict() for d in self.decisions], dropped=dict(sorted(self.dropped.items())),
-                    timer_lines=list(self.timer_lines),
+                    timer_lines=list(self.timer_lines), tentative_switches=self.tentative_switches,
                     max_latency_seconds=max(latencies) if latencies else None,
                     seconds=None if self.ended_at is None else self.ended_at - self.started_at)
 
@@ -133,7 +134,8 @@ class OwningRoom:
         self.pending_line = None
         self.awaiting_confirm = None  # choice sent, confirmed at the next battle event
         self.tentative = None         # (snapshot, choice, record) of a maybe-trapped switch awaiting the server
-        self.trapped_error = None     # (lines, received_at) of a trapped rejection, held until the re-request
+        self.trapped_seen = False     # the server rejected the tentative switch as trapped; awaiting its re-request
+        self.held_tentative = []      # frames received while a tentative switch awaits the server, fed after its answer
         self.done = False
         self.seed = int.from_bytes(hashlib.sha256(self.battle_id.encode()).digest()[:4], "big")
 
@@ -208,26 +210,35 @@ class OwningRoom:
         errors = [line for line in lines if kind(line) == 'error']
         requests = [line for line in lines if line.startswith('|request|')]
         events = [line for line in lines if kind(line) not in NOT_EVENTS and line != '|']
-        if errors:
-            trapped = [line for line in errors if line in TRAPPED_CHOICE_ERRORS]
-            if trapped and self.tentative is not None and len(trapped) == len(errors):
-                # The actor reselects before the rejection reaches it; the error line is then wire control only.
-                self.trapped_error = (lines, received_at) if not requests else None
+        if self.tentative is not None:
+            # A maybe-trapped switch awaits the server's answer. Until it comes, frames are held unfed: the actor must
+            # reselect on the very snapshot it decided on, before any later line (a timer notice, the rejection itself)
+            # reaches it.
+            if errors:
+                if not all(line in TRAPPED_CHOICE_ERRORS for line in errors):
+                    raise Refused('server_error_line', ' '.join(errors)[:1000])
+                self.trapped_seen = True
+            if self.trapped_seen:
+                self.held_tentative.append((lines, received_at))
                 if not requests:
                     return []
-                return await self._retry_trapped(lines, received_at, requests[-1])
+                return await self._retry_trapped(requests[-1])
+            if not events:
+                self.held_tentative.append((lines, received_at))
+                return []
+            # A battle event before any rejection: the switch was accepted.
+            _, choice, record = self.tentative
+            self.tentative = None
+            self.record.decisions.append(record)
+            self.actor.confirm_choice(choice)
+            for chunk, at in self.held_tentative:
+                self._accept(chunk, at)
+            self.held_tentative = []
+        elif errors:
             raise Refused('server_error_line', ' '.join(errors)[:1000])
-        if self.trapped_error is not None and requests:
-            held, at = self.trapped_error
-            self.trapped_error = None
-            return await self._retry_trapped(held, at, requests[-1], then=(lines, received_at))
-        if events and (self.awaiting_confirm is not None or self.tentative is not None):
-            choice = self.awaiting_confirm if self.awaiting_confirm is not None else self.tentative[1]
-            if self.tentative is not None:
-                self.record.decisions.append(self.tentative[2])
-                self.tentative = None
+        elif events and self.awaiting_confirm is not None:
             if self.allow_trapped:
-                self.actor.confirm_choice(choice)
+                self.actor.confirm_choice(self.awaiting_confirm)
             self.awaiting_confirm = None
         self._accept(lines, received_at)
         if requests:
@@ -256,23 +267,24 @@ class OwningRoom:
                                 received_at=boundary_at, sent_at=sent)
         if self.allow_trapped and self.actor.tentative_switch(snapshot):
             self.tentative = (snapshot, choice, record)
+            self.record.tentative_switches += 1
         else:
             self.record.decisions.append(record)
             self.awaiting_confirm = choice
         return [self._choose(choice, packet.get('rqid'))]
 
-    async def _retry_trapped(self, error_lines, error_at, request_line, *, then=None):
+    async def _retry_trapped(self, request_line):
         snapshot, _, first = self.tentative
-        self.tentative = None
+        self.tentative, self.trapped_seen = None, False
         rng = random.Random(f'{self.seed}:{self.record.owner}:{len(self.record.decisions)}')
         def retry():
             self.actor.retry_trapped_switch(snapshot, rng=rng)
             return self.actor.choice(snapshot)
         choice = await asyncio.to_thread(retry)
         sent = clock()
-        self._accept(error_lines, error_at)
-        if then is not None:
-            self._accept(*then)
+        held, self.held_tentative = self.held_tentative, []
+        for chunk, at in held:   # the rejection is now wire control only (the actor strips it from its features)
+            self._accept(chunk, at)
         packet = _packet(request_line, self.record.owner)
         self.pending = None   # the re-request is answered by the reselected move, never decided again
         self.record.decisions.append(DecisionRecord(turn=first.turn, rqid=packet.get('rqid'), choice=choice,

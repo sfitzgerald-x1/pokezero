@@ -137,6 +137,31 @@ class RoomTests(unittest.TestCase):
         self.assertIsNone(room.awaiting_confirm)
         self.assertFalse(any(error in entry[1] for entry in log if entry[0] == 'ingest'))   # wire control only
 
+    def test_frames_while_a_tentative_switch_awaits_the_server_are_held_until_its_answer(self):
+        # Rejected: a timer notice between the rejection and the re-request must not reach the actor before it reselects.
+        log = []
+        room = self.room(log, actions=(4, 0), trapped=True)
+        self.feed(room, frame(*START), frame(request(1, trapped=True)))
+        self.assertEqual(self.feed(room, frame('|inactive|Time left: 300 sec this turn | 300 sec total')), [])
+        self.assertEqual(self.feed(room, frame(TRAPPED_CHOICE_ERRORS[1])), [])
+        self.assertEqual(self.feed(room, frame('|inactive|Time left: 290 sec this turn | 290 sec total')), [])
+        out = self.feed(room, frame(request(2, trapped=True)))
+        self.assertEqual(out, [f'{ROOM}|/choose move 1|2'])
+        self.assertEqual(room.record.status, 'RUNNING')
+        ingested = [entry[1] for entry in log if entry[0] == 'ingest']
+        self.assertEqual(ingested[-3:], [('|inactive|Time left: 300 sec this turn | 300 sec total',),
+                                         ('|inactive|Time left: 290 sec this turn | 290 sec total',), (request(2, trapped=True),)])
+        # Accepted: a held timer notice is fed, in order, once the next battle event shows the switch was taken.
+        log2 = []
+        room2 = self.room(log2, actions=(4,), trapped=True)
+        self.feed(room2, frame(*START), frame(request(1, trapped=True)))
+        self.feed(room2, frame('|inactive|Time left: 300 sec this turn | 300 sec total'))
+        self.assertEqual(len(room2.held_tentative), 1)
+        self.feed(room2, frame('|', '|switch|p1a: Mon1|Snorlax, L80|240/240', '|turn|2'))
+        self.assertEqual([entry[1] for entry in log2 if entry[0] == 'ingest'][-2:],
+                         [('|inactive|Time left: 300 sec this turn | 300 sec total',), ('|', '|switch|p1a: Mon1|Snorlax, L80|240/240', '|turn|2')])
+        self.assertEqual(room2.record.status, 'RUNNING')
+
     def test_an_accepted_tentative_switch_is_confirmed_by_the_next_event(self):
         log = []
         room = self.room(log, actions=(4,), trapped=True)
@@ -179,6 +204,49 @@ class RoomTests(unittest.TestCase):
         self.assertEqual(out, [f'{ROOM}|/leave'])
         self.assertEqual((room.record.status, room.record.winner), ('COMPLETE', 'Alpha'))
         self.assertEqual(room.actor.status, 'CLOSED')
+
+
+class CapturedOrderTests(unittest.TestCase):
+    """A real capture (tests/data/websocket_owning_april_frames.json): the server sends each turn's battle update before the
+    player's request, also mid-turn, and the room decides exactly at each actionable request, after that update."""
+
+    def setUp(self):
+        from pathlib import Path
+        doc = json.loads((Path(__file__).with_name('data') / 'websocket_owning_april_frames.json').read_text())
+        self.username, self.frames = doc['username'], doc['frames']
+
+    def test_every_actionable_request_follows_its_update(self):
+        last_event = None
+        requests = 0
+        for raw in self.frames:
+            _, lines = ws.split_frame(raw)
+            request = next((line for line in lines if line.startswith('|request|')), None)
+            if request is not None and not json.loads(request[9:]).get('wait'):
+                requests += 1
+                self.assertIsNotNone(last_event, 'a request before any battle update')
+                self.assertTrue(any(ws.kind(line) in ('turn', 'move', 'faint', 'upkeep', 'switch') for line in last_event),
+                                f'the frame before request {requests} carries no battle update')
+                last_event = None
+            elif any(ws.kind(line) not in ws.NOT_EVENTS | ws.ROOM_ONLY and line != '|' for line in lines):
+                last_event = lines
+        self.assertGreaterEqual(requests, 8)
+
+    def test_the_room_decides_at_each_request_and_never_at_an_update(self):
+        log = []
+        room = ws.OwningRoom(actor(log), room='battle-gen3randombattle-1', username=self.username, stream_id=1)
+        chooses = []
+        for i, raw in enumerate(self.frames):
+            _, lines = ws.split_frame(raw)
+            out = run(room.feed(lines, received_at=float(i)))
+            has_request = any(line.startswith('|request|') and not json.loads(line[9:]).get('wait') for line in lines)
+            self.assertEqual(bool(out), has_request, f'frame {i}')
+            chooses += out
+            if has_request:   # the snapshot the actor decided on ends with this request, right after the update
+                ingested = [entry[1] for entry in log if entry[0] == 'ingest']
+                self.assertTrue(ingested[-1][-1].startswith('|request|'))
+        self.assertEqual(room.record.status, 'RUNNING')
+        self.assertEqual(len(chooses), len(room.record.decisions))
+        self.assertTrue(all(c.startswith('battle-gen3randombattle-1|/choose ') for c in chooses))
 
 
 class FakeSocket:
