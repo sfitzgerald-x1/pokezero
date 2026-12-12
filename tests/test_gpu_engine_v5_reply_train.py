@@ -306,6 +306,41 @@ class TrainerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 guard.batch(role, np.array([0]))
 
+    def test_holdout_declaration_refuses_before_any_snapshot(self):
+        from v5_reply_c_fixtures import DEFAULT_GAMES, HOLDOUT_GAME, build_store, train_kwargs
+        from gpu_engine import v5_reply_store as store, v5_reply_train as t
+        env = build_store(self.root/'mixed', self.checkpoint_sha256, games=DEFAULT_GAMES + (HOLDOUT_GAME,))
+        with store.load_store(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
+                              expected_binding=env['expected_binding'], purpose='inspect') as source:
+            self.assertEqual(source.count('holdout'), 6)        # the inventory really holds hold-out rows
+        snapshots = []
+        original = store.snapshot
+        def spy(*args, **kwargs):
+            snapshots.append(args)
+            return original(*args, **kwargs)
+        with patch.object(store, 'snapshot', spy):
+            with self.assertRaisesRegex(ValueError, 'prohibited from fitting: holdout'):
+                t.train(**train_kwargs(env, self.checkpoint, self.checkpoint_sha256, self.root/'mixed-fit'))
+        self.assertEqual(snapshots, [])
+        self.assertFalse((self.root/'mixed-fit').exists())
+
+    def test_materialized_non_fit_role_refuses_before_any_snapshot(self):
+        import hashlib
+        import shutil
+        from gpu_engine import v5_reply_contract as c, v5_reply_store as store, v5_reply_train as t
+        root = self.root/'forged'; shutil.copytree(self.env['store'], root)
+        manifest = c_document(root/'manifest.json')
+        retired, = [r for r in manifest['records'] if r['split'] == 'retired']
+        self.assertEqual((retired['rows'], retired['status']), (0, 'excluded'))
+        retired['rows'] = 1
+        raw = c.canonical(manifest); (root/'manifest.json').write_bytes(raw)
+        record = c_document(root/'store.json'); record['manifest_sha256'] = hashlib.sha256(raw).hexdigest()
+        raw_store = c.canonical(record); (root/'store.json').write_bytes(raw_store)
+        with patch.object(store, 'snapshot', side_effect=AssertionError('snapshot acquired')):
+            with self.assertRaisesRegex(ValueError, 'non-fit role carries prepared rows: retired'):
+                self.run_fit('forged-fit', store=root, store_sha256=hashlib.sha256(raw_store).hexdigest(),
+                             manifest_sha256=record['manifest_sha256'])
+
     def test_signature_binds_source_archive_and_effective_numerics(self):
         from v5_reply_c_fixtures import source_archive
         self.run_fit('ctx', stop_after=3)

@@ -1,8 +1,10 @@
 """Resumable registered reply fitting that reads data only through the verified store.
 
 The single data entrance is ``v5_reply_store.load_store(..., purpose='fit')``:
-every pin is mandatory and validated before any file is opened, and only the
-train and validation roles are ever requested. The fit signature binds the verified source archive the worker
+every pin is mandatory and validated before any file is opened, a declaration
+naming a hold-out (or any materialized non-fit) role refuses before the store's
+snapshot is acquired, and only the train and validation roles are ever
+requested. The fit signature binds the verified source archive the worker
 executes and the effective numerics read back from the process; a resume
 under a different worker context refuses. Training state, the selected
 checkpoint, its validation predictions and the validation history form one
@@ -33,6 +35,8 @@ from . import v5_reply_worker as worker
 
 GENERATION_SCHEMA = 'pokezero.reply.generation.v1'
 SIGNATURE_SCHEMA = 'pokezero.reply.fit-signature.v2'
+FIT_ROLES = ('train', 'validation')
+PROHIBITED_ROLES = ('holdout',)
 POINTER_SCHEMA = 'pokezero.reply.pointer.v1'
 POINTER = 'CURRENT.json'
 GENERATIONS = 'generations'
@@ -153,6 +157,35 @@ def calculator_identity(binding, repack, qualification):
 def worker_context(source, numerics):
     """The executing source archive, its numerical modules and the effective numerics."""
     return dict(source_archive_sha256=source.verify_modules(), modules=source.modules(), numerics=numerics)
+
+
+def require_fit_roles(store, *, store_sha256, dataset_sha256, manifest_sha256, expected_binding):
+    """Refuse a prohibited or materialized non-fit role before any snapshot is acquired.
+
+    The pinned declaration is checked first: a hold-out game refuses outright.
+    Other non-fit roles may only be declared as non-materialized entries (no
+    rows) in the pinned manifest. The store's own snapshot verifies every
+    declared record, so this check runs before it can decode a single array.
+    """
+    from . import v5_reply_data as data
+    store = Path(store)
+    record = c.document(c.pinned_bytes(store/'store.json', limit=4096, expected=store_sha256))
+    require(type(record) is dict and record.get('dataset_sha256') == dataset_sha256
+            and record.get('manifest_sha256') == manifest_sha256, 'store manifest differs from its pin')
+    games = data.load_dataset(store/'dataset.json', expected_sha256=dataset_sha256,
+                              expected_binding=expected_binding).read()['games']
+    prohibited = sorted({game['role'] for game in games} & set(PROHIBITED_ROLES))
+    require(not prohibited, 'dataset declares a role prohibited from fitting: ' + ', '.join(prohibited))
+    manifest = c.document(c.pinned_bytes(store/'manifest.json', limit=c.MAX_INVENTORY, expected=manifest_sha256),
+                          max_bytes=c.MAX_INVENTORY)
+    records = manifest.get('records') if type(manifest) is dict else None
+    require(type(records) is list and len(records) == len(games), 'manifest role inventory differs')
+    for ordinal, (entry, game) in enumerate(zip(records, games)):
+        require(type(entry) is dict and entry.get('ordinal') == ordinal and entry.get('split') == game['role'],
+                'manifest role differs from the declaration')
+        if game['role'] not in FIT_ROLES:
+            require(entry.get('rows') == 0 and entry.get('status') == 'excluded',
+                    'non-fit role carries prepared rows: ' + game['role'])
 
 
 # ---------------------------------------------------------------- generations
@@ -371,6 +404,8 @@ def train(*, store, store_sha256, dataset_sha256, manifest_sha256, expected_bind
     seed = model_io.RECIPE['seed']
     numerics = worker.configure(device, threads, seed)
     archive = worker.SourceArchive(source_archive, source_archive_sha256)
+    require_fit_roles(store, store_sha256=store_sha256, dataset_sha256=dataset_sha256,
+                      manifest_sha256=manifest_sha256, expected_binding=expected_binding)
     with v5_reply_store.load_store(store, store_sha256=store_sha256, dataset_sha256=dataset_sha256,
             expected_binding=expected_binding, purpose='fit', expected_target=expected_target,
             qualification=qualification) as source:

@@ -14,6 +14,7 @@ from gpu_engine import v5_reply_contract as c, v5_reply_data as data, v5_reply_s
 from gpu_engine import v5_reply_prepare as prep
 
 VOCAB = 16
+NON_FIT_EXCLUDED = ('excluded', 'retired', 'unused')
 _SOURCE_ARCHIVE = []
 
 
@@ -64,9 +65,11 @@ def binding(checkpoint_sha256):
         calculator=None, preparation=None, fitting_population=c.FITTING_POPULATION, censors=list(c.CENSORS))
 
 
-# (origin, role, rows, rating)
+# (origin, role, rows, rating). The retired game is declared but never materialized,
+# as in a registered store; a hold-out game makes a mixed inventory a fit refuses.
 DEFAULT_GAMES = (('human', 'train', 12, 1300.), ('human', 'train', 10, 0.), ('fp', 'train', 9, 0.),
-                 ('human', 'validation', 8, 1600.), ('fp', 'validation', 7, 0.), ('human', 'holdout', 6, 900.))
+                 ('human', 'validation', 8, 1600.), ('fp', 'validation', 7, 0.), ('human', 'retired', 0, 900.))
+HOLDOUT_GAME = ('human', 'holdout', 6, 900.)
 
 
 def declaration(view, games=DEFAULT_GAMES):
@@ -146,13 +149,13 @@ def build_store(directory, checkpoint_sha256, games=DEFAULT_GAMES):
     view = binding(checkpoint_sha256)
     dataset = declaration(view, games)
     build = directory/'build'
-    for ordinal, (_, _, n, rating) in enumerate(games):
+    for ordinal, (_, role, n, rating) in enumerate(games):
         values = rows(dataset, ordinal, n, rating, seed=ordinal)
         execution = dict(schema='pokezero.reply.prepared-source.v1', source_archive_sha256=view['source_archive_sha256'],
                          resources_sha256=c.sha(view['resources']), target=None,
                          inputs_sha256=data.array_digest(values), outputs_sha256=data.array_digest(values))
         prepared = prep._seal(values, dataset=dataset, ordinal=ordinal, census=census(values),
-                              status='accepted', execution=execution)
+                              status='excluded' if role in NON_FIT_EXCLUDED else 'accepted', execution=execution)
         data.save_prepared(build, prepared, dataset=dataset)
     manifest_sha256 = data.publish_manifest(build, dataset=dataset)
     store_sha256 = store.materialize(build/'manifest.json', directory/'store', dataset=dataset,
