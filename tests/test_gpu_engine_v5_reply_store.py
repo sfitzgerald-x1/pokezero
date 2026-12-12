@@ -124,13 +124,11 @@ class StoreTests(unittest.TestCase):
         path.write_bytes(raw[:-1]+bytes([raw[-1]^1]))
         with self.assertRaises(c.DatasetError): self.load()
 
-    def test_cpu_diagnostic_store_readback_is_not_permission_to_fit(self):
-        self.populate(calculator=True); self.materialize()
-        with self.load(purpose='inspect') as inspected:
-            self.assertEqual(inspected.batch('train', np.array([0]))['v5_calc.mine'].shape, (1, 6, 4, 6, 44))
-            with self.assertRaises(c.DatasetError): inspected.fitting_receipt()
-        with self.assertRaises(c.DatasetError):
-            self.load(purpose='fit', expected_target=self.dataset.expected_binding['preparation'], qualification=b'{}')
+    def test_raw_calculator_arrays_cannot_be_published(self):
+        # Calculator-on rows enter a store only through the feature repack
+        # (test_gpu_engine_v5_reply_repack covers its readback and fit loading).
+        with self.assertRaises(c.DatasetError): self.populate(calculator=True)
+        self.assertFalse(self.build.exists())
 
     def test_zero_row_refusal_retains_identity_and_all_role_accounting(self):
         values = arrays(self.dataset, 0)
