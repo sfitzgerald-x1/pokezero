@@ -512,6 +512,7 @@ class IdentityTests(unittest.TestCase):
                  'mixed': [('a', [], {}), ('b', [], marked)], 'mixed first': [('a', [], marked), ('b', [], {})]}
         for value in (None, 'sets-24c80eef', {}, [], dict(name='x'), 0):
             pools[f'malformed {value!r}'] = [('a', [], dict(search_tables=value))]
+        pools['marked with a second malformed field'] = [('a', [], dict(marked, reply_below_root=1))]
         for label, specs in pools.items():
             with self.subTest(label), self.assertRaisesRegex(SystemExit, 'non-default search-table pin'):
                 self.go(specs)
@@ -690,23 +691,30 @@ class HealthTests(unittest.TestCase):
         seen = [];marked = {'on': False}
         good = identity_backend('good', [], seen)
         joiner = identity_backend('joiner', [], seen, search_tables=dict(name='sets-24c80eef', sha256='e' * 64))
-        flip_good, flip_marked = identity_backend('flip', [], seen), identity_backend('flip', [], seen, search_tables=None)
+        # The returning backend is marked AND has a second malformed field: the marker decides (quarantine), not a failed probe.
+        flip_good = identity_backend('flip', [], seen)
+        flip_marked = identity_backend('flip', [], seen, search_tables=None, reply_below_root=1)
         async def flip(reader, writer):await (flip_marked if marked['on'] else flip_good)(reader, writer)
         async def scenario(port, pool, ports, hanging, lines, rows, setups, path):
-            f = ('127.0.0.1', ports['flip'])
-            pool.fail(f);marked['on'] = True   # back with a (malformed) pin marker: the recovery probe quarantines it
+            f, j = ('127.0.0.1', ports['flip']), ('127.0.0.1', ports['joiner'])
+            pool.fail(f);marked['on'] = True
             for _ in range(100):
                 if any(e['state'] == 'QUARANTINED' for e in self.events(lines, 'HEALTH')):break
                 await asyncio.sleep(.02)
-            quarantined = f in pool.down
-            self.write(path, ports, ['good', 'flip', 'joiner']);joined = await pool.reload()   # a joining pinned backend: refused
-            return quarantined, joined, len(pool.backends), [e for e in self.events(lines, 'HEALTH') if e['state'] == 'QUARANTINED']
-        quarantined, joined, n, events = self.harness(
+            flip_quarantined = f in pool.quarantined
+            before = list(pool.backends);probes_before = sum(n == 'joiner' for n, _ in seen)
+            self.write(path, ports, ['good', 'joiner']);joined = await pool.reload()   # flip removed; the pinned joiner must pass
+            joiner_probed = sum(n == 'joiner' for n, _ in seen) > probes_before
+            quarantined_events = [e for e in self.events(lines, 'HEALTH') if e['state'] == 'QUARANTINED']
+            return flip_quarantined, joined, joiner_probed, j in pool.quarantined, before == list(pool.backends), quarantined_events
+        flip_quarantined, joined, joiner_probed, joiner_quarantined, unchanged, events = self.harness(
             scenario, ['good', 'flip', 'joiner'], start=['good', 'flip'], handlers=dict(good=good, flip=flip, joiner=joiner),
             file_names=['good', 'flip'], probe_requests=IdentityTests.REQUESTS, expect=IdentityTests.EXPECT, probe_timeout=5.,
             health_interval=.05)
-        self.assertTrue(quarantined);self.assertFalse(joined);self.assertEqual(n, 2)
-        self.assertTrue(events and 'search-table pin' in json.dumps(events[0]))
+        self.assertTrue(flip_quarantined)
+        self.assertTrue(joiner_probed);self.assertTrue(joiner_quarantined);self.assertFalse(joined);self.assertTrue(unchanged)
+        self.assertEqual(len(events), 2)
+        self.assertTrue(all('search-table pin' in json.dumps(e) for e in events))
 
     def test_sighup_reloads_the_backends_file(self):
         async def scenario(port, pool, ports, hanging, lines, rows, setups, path):

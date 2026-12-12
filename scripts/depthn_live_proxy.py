@@ -383,10 +383,10 @@ async def probe_backend(backend, requests, *, timeout):
         if type(answer) is not dict or answer.get('request_id') != body['request_id']:raise ProbeFailed('answer is not for the probe')
         tried.append((answer.get('status'), answer.get('cause')))
         if answer.get('status') == 'COMPLETE':
+            if 'search_tables' in answer:   # first: a marked backend is refused whatever else is malformed
+                raise TablesRefused('COMPLETE response names a non-default search-table pin; only the default pin is served')
             if type(answer.get('reply_below_root', False)) is not bool:
                 raise ProbeFailed('COMPLETE response has a non-boolean reply_below_root marker')
-            if 'search_tables' in answer:
-                raise TablesRefused('COMPLETE response names a non-default search-table pin; only the default pin is served')
             return identity(answer)
         if answer.get('cause') not in NEXT_ROOT:break
     raise ProbeFailed(f'no COMPLETE identity probe (tried {tried}; last refusal {answer.get("refusal")!r})')
