@@ -24,7 +24,8 @@ def json_copy(value):
 
 FAKE_REPLAY_ID = dict(bridge={m: '1'*64 for m in c.BRIDGE_MODULES}, showdown_compiled_tree_sha256='2'*64,
                       showdown_compiled_files=3, dependency_set_sha256='3'*64, dependency_files=4,
-                      python_set_source_sha256='5'*64, python_set_source_files=2, node_version='v22.22.2')
+                      python_set_source_sha256='5'*64, python_set_source_files=2, set_universe_sha256='6'*64,
+                      dex_sha256='7'*64, node_version='v22.22.2')
 
 
 class FakeProcess:
@@ -126,11 +127,14 @@ class PreparationTests(unittest.TestCase):
             trajectory_sha256='b'*64, canonical_sha256=None)
         doc['binding']['resources']['replay_environment'] = FAKE_REPLAY_ID
         raw = c.canonical(doc); self.ds = data.Dataset(raw, hashlib.sha256(raw).hexdigest(), doc['binding'])
+        game = self.ds.read()['games'][0]; src = c.document(self.raw)
         with patch.object(archive, 'load_replay_bundle', side_effect=archive.ArchiveError('unfinished or capped game')):
-            record = self.run_source(env=object())
-        self.assertEqual(record['status'], 'refused'); self.assertEqual(record['census']['discarded'], 7)
+            rows, ledger, status, refusal, guarded = prep.replay_archive_game(None, source=src, game=game, factory=None, vocab=None,
+                                                                     expected=None, set_source=None)
+        self.assertEqual((status, ledger['decision_discarded'], refusal['type'], guarded), ('refused', 7, 'archive_reader', 0))
         with patch.object(archive, 'load_replay_bundle', side_effect=archive.ArchiveError('unavailable', code='io_error')):
-            with self.assertRaises(OSError): self.run_source(env=object())
+            with self.assertRaises(OSError):
+                prep.replay_archive_game(None, source=src, game=game, factory=None, vocab=None, expected=None, set_source=None)
 
     def test_eligible_archive_game_in_another_evidence_format_is_refused_before_replay(self):
         from gpu_engine import fp_journal_archive as archive, v5_fp_archive_views as replay
@@ -151,7 +155,9 @@ class PreparationTests(unittest.TestCase):
         for bundle, reason in ((full, '12-hex'), (turnless, 'owner turns')):
             with patch.object(archive, 'load_replay_bundle', return_value=bundle), \
                     patch.object(replay, 'replay_bundle', side_effect=AssertionError('must not replay')):
-                with self.assertRaisesRegex(c.DatasetError, reason): self.run_source(env=object())
+                with self.assertRaisesRegex(c.DatasetError, reason):
+                    prep.replay_archive_game(None, source=c.document(self.raw), game=self.ds.read()['games'][0],
+                                             factory=None, vocab=None, expected=None, set_source=None)
 
     def test_prepared_object_cannot_be_rebound_or_constructed_from_raw_arrays(self):
         captured = []
@@ -317,6 +323,8 @@ class PreparationTests(unittest.TestCase):
         stack.enter_context(patch.object(prep.subprocess, 'run', side_effect=run))
         stack.enter_context(patch.object(prep, '_spawn_bridge', side_effect=spawn))
         stack.enter_context(patch.dict(os.environ, POKEZERO_REPLAY_PRIVATE_ROOT=str(self.root/'private')))
+        stack.enter_context(patch.object(prep, '_materialized', side_effect=lambda env, ids: dict(
+            set_universe_sha256=c.sha(dict(u=ids)), dex_sha256=c.sha(dict(d=ids)))))
         return stack
 
     def base_config(self, **change):
@@ -331,7 +339,7 @@ class PreparationTests(unittest.TestCase):
     def archive_bundle(self):
         return dict(opponent_moves=[dict(round=i, seat='p2', choice='move tackle', action=0, request_sha256='1'*12,
                                          tag='captured', reason=None) for i in range(7)],
-                    own_actions=[dict(decision_index=0, action=4, turn=1)])
+                    own_actions=[dict(decision_index=0, action=4, turn=1)], base_config=self.base_config())
 
     def run_archive(self, side_effect, environment, env=None, directory='build', spawn_hook=None):
         from gpu_engine import fp_journal_archive as archive, v5_fp_archive_views as replay
@@ -340,10 +348,12 @@ class PreparationTests(unittest.TestCase):
             with patch.object(archive, 'load_replay_bundle', return_value=self.archive_bundle()), \
                     patch.object(c, 'eligible_representation'), patch.object(c, 'trajectory', return_value='b'*64), \
                     patch.object(replay, 'replay_bundle', side_effect=side_effect) as called, \
-                    patch.object(prep, '_env_set_source', side_effect=lambda e: self.ds.expected_binding['resources']['source_sha256']), \
-                    patch.object(prep, 'view_binding', return_value=self.ds.expected_binding):
-                record = prep.prepare_source(self.root/directory, dataset=self.ds, ordinal=0, source_raw=self.raw,
-                                             factory=object(), session=object(), env=env, environment=environment)
+                    patch.object(prep.ReplayEnvironment, 'make_env', return_value=env):
+                rows, ledger, status, refusal, guarded = prep.replay_archive_game(environment, source=c.document(self.raw),
+                    game=self.ds.read()['games'][0], factory=object(), vocab=None,
+                    expected=self.ds.expected_binding['resources']['replay_environment'], set_source=None)
+        record = dict(status=status, rows=len(rows), refusal=refusal, guarded_commands=guarded, census=dict(discarded=ledger['decision_discarded'],
+            causes={k[7:]: v for k, v in ledger.items() if k.startswith('censor:') and not k.endswith((':p1', ':p2'))}))
         return record, called
 
     def committed(self, directory):
@@ -368,6 +378,26 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(record['status'], 'refused'); self.assertEqual(record['rows'], 0)
         self.assertEqual(record['census']['discarded'], 7)
         self.assertEqual(record['census']['causes'], {'game_refused:' + prep.SIMULATOR_REJECTION_CAUSE: 7})
+        self.assertEqual(record['refusal'], dict(type='simulator_rejection', cause=prep.SIMULATOR_REJECTION_CAUSE))
+
+    def test_guarded_commands_are_counted_per_game_not_the_probes(self):
+        """The count is measured on the bridge command channel during the game's replay only."""
+        environment, _ = self.bound()
+        def corrected(env, bundle, factory):
+            env._send_command(dict(type=prep.GUARDED_COMMAND, battleId='real', submissionId=3, choices={'p1': 'switch 2'}))
+            env._send_command(dict(type='choices', battleId='real', choices={}))
+            env._events.clear()   # the replay consumes the bridge's answers
+            return self.accepted()
+        record, _ = self.run_archive(corrected, environment)
+        self.assertEqual((record['status'], record['guarded_commands']), ('accepted', 1))
+        record, _ = self.run_archive(lambda env, bundle, factory: self.accepted(), environment, directory='plain')
+        self.assertEqual((record['status'], record['guarded_commands']), ('accepted', 0))   # the two probes are not counted
+        from pokezero.local_showdown import LocalShowdownError
+        def corrected_then_rejected(env, bundle, factory):
+            env._send_command(dict(type=prep.GUARDED_COMMAND, battleId='real', submissionId=1, choices={})); env._events.clear()
+            raise LocalShowdownError("[Unavailable choice] Can't switch: The active Pok\u00e9mon is trapped")
+        record, _ = self.run_archive(corrected_then_rejected, environment, directory='rej')
+        self.assertEqual((record['status'], record['guarded_commands']), ('refused', 1))
 
     def test_other_simulator_and_runtime_errors_remain_operational(self):
         from pokezero.local_showdown import LocalShowdownError
@@ -422,9 +452,6 @@ class PreparationTests(unittest.TestCase):
     def test_archive_replay_requires_its_own_binding_and_launch(self):
         environment, identity = self.bound()
         never = AssertionError('must not replay')
-        with self.fake_node(): env = self.env_for(environment)
-        with self.assertRaisesRegex(c.DatasetError, 'verified replay environment'):
-            self.run_archive(never, None, env=env)
         with self.assertRaisesRegex(c.DatasetError, 'not created by its binding'):
             self.run_archive(never, environment, env=FakeEnv(dict(self.base_config(), bridge=str(environment.bridge))))
         other = self.root/'other'; (other/'dist').mkdir(parents=True); (other/'node').write_text('')
@@ -441,7 +468,7 @@ class PreparationTests(unittest.TestCase):
             launch = prep._LAUNCHES[env][1]
             private = os.path.realpath(self.root/'private')
             self.assertTrue(launch.bridge.startswith(private) and launch.showdown_root.startswith(private))
-            self.assertEqual(launch.identity, identity)
+            self.assertEqual(launch.identity, prep._files_part(identity))
             import stat   # mode bits, not os.access (which is always true for root in a pod)
             for path in (launch.bridge, Path(launch.bridge).parent, Path(launch.showdown_root)/'dist'/'sets.json'):
                 self.assertEqual(stat.S_IMODE(os.stat(path).st_mode) & 0o222, 0, path)
@@ -461,7 +488,7 @@ class PreparationTests(unittest.TestCase):
             self.assertIn('config/config.js', report['absent_probes'])   # probed, absent from the snapshot: never read
         record, _ = self.run_archive(self.accepted, environment, env=env)
         self.assertEqual(record['status'], 'accepted')
-        self.assertEqual(env._process.args, launch.argv)
+        self.assertEqual(prep._PROCESSES[env][1].args, launch.argv)
 
     def test_reviewer_1_entry_script_replaced_before_node_reads_it(self):
         """Reproduction 1. (a) The staging script is replaced with the pre-guard file after the check
@@ -551,7 +578,7 @@ class PreparationTests(unittest.TestCase):
         prep._LAUNCHES[env] = (bound, prep._LAUNCHES[env][1])
         with self.assertRaisesRegex(c.DatasetError, 'private replay copy differs from its binding'):
             self.run_archive(never, bound, env=env)
-        self.assertIs(env._process, warm_process)
+        self.assertIs(prep._PROCESSES[env][1], warm_process)   # refused without being re-recorded
         self.assertFalse(self.committed('build'))
 
     def test_bare_or_relative_node_is_refused(self):
@@ -571,13 +598,12 @@ class PreparationTests(unittest.TestCase):
         FakeEnv._start_bridge(env)
         with self.assertRaisesRegex(c.DatasetError, 'running replay process differs'):
             self.run_archive(never, environment, env=env)
-        env._process.alive = False
+        self.assertIsNone(env._process)   # the child's per-game core closes its env, refused or not
         record, _ = self.run_archive(self.accepted, environment, env=env, directory='b1')
-        self.assertEqual(record['status'], 'accepted'); first = env._process
-        self.assertIs(prep._PROCESSES[env][1], first)
-        first.alive = False
-        self.run_archive(self.accepted, environment, env=env, directory='b2')
-        self.assertIsNot(env._process, first); self.assertIs(prep._PROCESSES[env][1], env._process)
+        self.assertEqual(record['status'], 'accepted'); first = prep._PROCESSES[env][1]
+        self.assertEqual(first.args, prep._LAUNCHES[env][1].argv)
+        self.run_archive(self.accepted, environment, env=env, directory='b2')   # a restart re-records
+        self.assertIsNot(prep._PROCESSES[env][1], first)
         def restart(*a, **k):
             env.close(); env._start_bridge(); return self.accepted()
         with self.assertRaisesRegex(c.DatasetError, 'running replay process differs'):
@@ -760,42 +786,239 @@ class PreparationTests(unittest.TestCase):
                               expected_binding=self.ds.expected_binding, purpose='fit') as loaded:
             self.assertGreater(loaded.count('train'), 0)
 
-    def test_env_python_side_runs_on_the_snapshot_and_its_set_source_must_equal_the_bound_one(self):
-        from types import SimpleNamespace as NS
+    def test_env_python_side_runs_on_the_snapshot_and_its_set_source_must_be_the_measured_one(self):
+        from gpu_engine import fp_journal_archive as archive, v5_fp_archive_views as replay
         environment, identity = self.bound()
         with self.fake_node(): env = self.env_for(environment)
         launch = prep._LAUNCHES[env][1]
-        # the env's own root (set source, dex) is the snapshot, which holds the bound set-source files
-        self.assertEqual(str(env.config.showdown_root), launch.showdown_root)
+        self.assertEqual(str(env.config.showdown_root), launch.showdown_root)   # the env's own root is the snapshot
         for rel in prep.REPLAY_SET_SOURCE_FILES: self.assertTrue((Path(launch.showdown_root)/rel).is_file())
-        self.assertFalse((Path(launch.showdown_root)/'data'/'random-battles'/'gen3'/'other.ts').exists())
-        bound = self.ds.expected_binding['resources']['source_sha256']
-        self.assertIsNone(prep._env_set_source(env))   # no belief engine: refused, never silently accepted
-        env._belief_set_source = NS(metadata=NS(source_hash='0123456789abcdef'))
-        self.assertEqual(prep._env_set_source(env), c.sha({'pinned_source_hash': '0123456789abcdef'}))
-        from gpu_engine import fp_journal_archive as archive, v5_fp_archive_views as replay
+        measured = object(); env._belief_set_source = object()   # a set source other than the one the child measured
         never = AssertionError('must not replay')
         with self.fake_node(), patch.object(archive, 'load_replay_bundle', return_value=self.archive_bundle()), \
                 patch.object(c, 'eligible_representation'), patch.object(c, 'trajectory', return_value='b'*64), \
-                patch.object(replay, 'replay_bundle', side_effect=never), \
-                patch.object(prep, 'view_binding', return_value=self.ds.expected_binding):
-            with self.assertRaisesRegex(c.DatasetError, "set source differs from the bound reconstruction source"):
-                prep.prepare_source(self.root/'set-source', dataset=self.ds, ordinal=0, source_raw=self.raw,
-                                    factory=object(), session=object(), env=env, environment=environment)
-        self.assertFalse(self.committed('set-source'))
-        # a set source changed DURING replay is refused after it
-        def swap(*a, **k):
-            env._belief_set_source = NS(metadata=NS(source_hash='fedcba9876543210')); return self.accepted()
-        sources = iter([bound, 'other'])
-        with self.fake_node(), patch.object(archive, 'load_replay_bundle', return_value=self.archive_bundle()), \
-                patch.object(c, 'eligible_representation'), patch.object(c, 'trajectory', return_value='b'*64), \
-                patch.object(replay, 'replay_bundle', side_effect=swap), \
-                patch.object(prep, '_env_set_source', side_effect=lambda e: next(sources)), \
-                patch.object(prep, 'view_binding', return_value=self.ds.expected_binding):
-            with self.assertRaisesRegex(c.DatasetError, "set source differs"):
-                prep.prepare_source(self.root/'set-source-2', dataset=self.ds, ordinal=0, source_raw=self.raw,
-                                    factory=object(), session=object(), env=env, environment=environment)
-        self.assertFalse(self.committed('set-source-2'))
+                patch.object(replay, 'replay_bundle', side_effect=never), patch.object(prep.ReplayEnvironment, 'make_env', return_value=env):
+            with self.assertRaisesRegex(c.DatasetError, "set source is not the measured one"):
+                prep.replay_archive_game(environment, source=c.document(self.raw), game=self.ds.read()['games'][0], factory=None,
+                    vocab=None, expected=identity, set_source=measured)
+
+    def test_make_env_refuses_a_root_or_any_other_observation_option(self):
+        """Review of B5 (i): a showdown_root passed through observation options overrode the private root."""
+        environment, identity = self.bound()
+        from gpu_engine import v5_fp_archive_views as replay
+        with self.fake_node(), patch.object(replay, 'make_env', side_effect=lambda config, **k: FakeEnv(config)):
+            for options in (dict(showdown_root=str(self.root/'showdown')), dict(bridge_path='x'), dict(set_belief_source=False)):
+                with self.assertRaisesRegex(c.DatasetError, 'no other observation option'):
+                    environment.make_env(self.base_config(), **options)
+
+    # ---------------------------------------------------------------- B6: the closed archive entrance and its child
+
+    def archive_inventory(self):
+        """Every declared game an archive game of a bound inventory, with a real source session and staging."""
+        environment, identity = self.bound()
+        doc = self.ds.read(); raws = {}; clusters = []
+        for i, g in enumerate(doc['games']):
+            seed = [11 + i, 12 + i]; group = 'seed:' + c.sha([seed])
+            journal, trajectory = hashlib.sha256(f'journal-{i}'.encode()).hexdigest(), hashlib.sha256(f'trajectory-{i}'.encode()).hexdigest()
+            raw = c.canonical(dict(game_id=f'archive:{i}', cluster_index=i, split=g['role'], battle_seed=seed[0],
+                                   fp_seed=seed[1], journal_file_sha256=journal, trajectory_sha256=trajectory, decision_count=7))
+            raws[i] = raw; clusters.append(dict(id=group, seeds=[seed], members=[f'fp:archive:{i}']))
+            g.update(origin='fp', native_id=f'archive:{i}', game_id=f'fp:archive:{i}', seed=seed, split_group=group,
+                     input_sha256=hashlib.sha256(raw).hexdigest(), source_sha256=journal, trajectory_sha256=trajectory,
+                     canonical_sha256=None, source_index=i, imputations=1)
+        doc['clusters'] = sorted(clusters, key=lambda x: x['id'])
+        archive_file = self.root/'source.tgz'; archive_file.write_bytes(b'verified source archive')
+        doc['binding']['source_archive_sha256'] = hashlib.sha256(b'verified source archive').hexdigest()
+        raw = c.canonical(doc); self.ds = data.Dataset(raw, hashlib.sha256(raw).hexdigest(), doc['binding'])
+        self.session = prep.SourceSession(archive_file, doc['binding']['source_archive_sha256'])
+        self.staging = prep.ReplayStaging(environment.bridge, self.root/'showdown', self.root/'node', self.root/'ckpt', self.root/'vocab')
+        return environment, raws
+
+    def fake_child(self, *, crash=0, mutate_start=None, outcome=None, calls=None):
+        """Stands in for _run_child: what a well-behaved child writes, deterministic per ordinal."""
+        from test_gpu_engine_v5_reply_contract import arrays as fixture_arrays
+        import io, tempfile, numpy as np_
+        state = dict(crashes=crash)
+        def run(environment, *, mode, spec, timeout):
+            if calls is not None: calls.append([g['ordinal'] for g in spec['games']])
+            if state['crashes']:
+                state['crashes'] -= 1; raise prep.ChildCrash('child crashed')
+            out = Path(tempfile.mkdtemp(dir=self.root)); (out/'games').mkdir()
+            binding = self.ds.read()['binding']
+            start = dict(binding=binding, replay_environment=binding['resources']['replay_environment'],
+                         source_archive_sha256=binding['source_archive_sha256'])
+            if mutate_start: mutate_start(start)
+            for game in spec['games']:
+                o = game['ordinal']; values = fixture_arrays(self.ds, o, n=4); values['opponent_type'][:] = 5
+                buffer = io.BytesIO(); np_.savez(buffer, __keep__=np_.ones(4, bool), **values); blob = buffer.getvalue()
+                (out/'games'/f'{o:08d}.npz').write_bytes(blob)
+                result = dict(ordinal=o, status='accepted', refusal=None, encoded=4, guarded_commands=0, npz_sha256=hashlib.sha256(blob).hexdigest(),
+                              ledger=dict(decision_attempted=4, decision_encoded=4, decision_discarded=0, decision_count_known=True))
+                if outcome: outcome(result)
+                (out/'games'/f'{o:08d}.json').write_bytes(c.canonical(result))
+            return start, dict(start, games=[g['ordinal'] for g in spec['games']]), out
+        return patch.object(prep, '_run_child', side_effect=run)
+
+    def batch(self, raws, ordinals, directory='archive-build', **extra):
+        return prep.prepare_archive_batch(self.root/directory, dataset=self.ds, ordinals=list(ordinals),
+            source_raws=[raws[o] for o in ordinals], staging=self.staging, session=self.session, **extra)
+
+    def replayed(self):
+        return [i for i, g in enumerate(self.ds.read()['games']) if g['role'] not in ('excluded', 'retired', 'unused')]
+
+    def test_archive_entrance_commits_only_after_verified_start_and_end_records(self):
+        environment, raws = self.archive_inventory()
+        with self.fake_child():
+            result = self.batch(raws, sorted(raws))
+        self.assertEqual(result['retries'], 0)
+        self.assertEqual(sorted(r['ordinal'] for r in data.recover_manifest(self.root/'archive-build', dataset=self.ds, complete=True)), sorted(raws))
+        data.publish_manifest(self.root/'archive-build', dataset=self.ds)
+
+    def test_archive_entrance_accepts_no_env_option_or_root(self):
+        environment, raws = self.archive_inventory()
+        for extra in (dict(env=object()), dict(environment=environment), dict(showdown_root=str(self.root/'showdown')),
+                      dict(category_vocab=None), dict(observation_options={})):
+            with self.fake_child(), self.assertRaisesRegex(c.DatasetError, 'accepts no environment, option or root'):
+                self.batch(raws, sorted(raws), **extra)
+        self.assertFalse(self.committed('archive-build'))
+        # prepare_source refuses archive sources, and any caller env
+        with patch.object(prep, 'view_binding', return_value=self.ds.expected_binding):
+            with self.assertRaisesRegex(c.DatasetError, 'only through prepare_archive_batch'):
+                prep.prepare_source(self.root/'x', dataset=self.ds, ordinal=0, source_raw=raws[0], factory=object(),
+                                    session=object(), environment=environment)
+            with self.assertRaisesRegex(c.DatasetError, 'only through prepare_archive_batch'):
+                prep.prepare_source(self.root/'x', dataset=self.ds, ordinal=0, source_raw=raws[0], factory=object(),
+                                    session=object(), env=object())
+        self.assertFalse(self.committed('x'))
+
+    def test_any_mismatch_or_untyped_outcome_commits_nothing(self):
+        environment, raws = self.archive_inventory()
+        for mutate in (lambda s: s['binding'].update(checkpoint_sha256='0'*64),
+                       lambda s: s.update(replay_environment=dict(s['replay_environment'], set_universe_sha256='0'*64)),
+                       lambda s: s.update(source_archive_sha256='0'*64)):
+            with self.fake_child(mutate_start=mutate), self.assertRaisesRegex(c.DatasetError, 'other than the binding'):
+                self.batch(raws, sorted(raws))
+        for outcome, reason in ((lambda r: r.update(status='refused'), 'untyped'),
+                                (lambda r: r.update(status='refused', refusal=dict(type='string-match')), 'untyped'),
+                                (lambda r: r.update(npz_sha256='0'*64), 'game result differs')):
+            with self.fake_child(outcome=outcome), self.assertRaisesRegex(c.DatasetError, reason):
+                self.batch(raws, sorted(raws))
+        self.assertEqual([r for r in data.recover_manifest(self.root/'archive-build', dataset=self.ds)
+                          if r['status'] != 'excluded'], [])
+
+    def test_a_crash_is_retried_once_and_counted_a_second_crash_stops(self):
+        environment, raws = self.archive_inventory()
+        with self.fake_child(crash=1):
+            self.assertEqual(self.batch(raws, sorted(raws), directory='once')['retries'], 1)
+        with self.fake_child(crash=2), self.assertRaises(prep.ChildCrash):
+            self.batch(raws, sorted(raws), directory='twice')
+        self.assertEqual([r for r in data.recover_manifest(self.root/'twice', dataset=self.ds) if r['status'] != 'excluded'], [])
+
+    def test_parent_death_mid_commit_resumes_by_re_deriving_from_disk(self):
+        """On disk after a parent death mid-commit: a prefix of the verified batch as complete, individually
+        verified bundles (each committed by one rename), nothing else. Resume re-verifies every committed record
+        (arrays digest included), re-runs only the missing ordinals in a new batch, and ends with each ordinal once."""
+        environment, raws = self.archive_inventory()
+        replayed = self.replayed(); real = prep._commit; count = dict(n=0)
+        def dies(*a, **k):
+            if k['status'] != 'excluded':
+                count['n'] += 1
+                if count['n'] == 2: raise KeyboardInterrupt('parent killed')
+            return real(*a, **k)
+        calls = []
+        with self.fake_child(calls=calls), patch.object(prep, '_commit', side_effect=dies), self.assertRaises(KeyboardInterrupt):
+            self.batch(raws, sorted(raws))
+        on_disk = {r['ordinal'] for r in data.recover_manifest(self.root/'archive-build', dataset=self.ds)}
+        self.assertTrue(replayed[0] in on_disk and replayed[1] not in on_disk)
+        with self.fake_child(calls=calls):
+            result = self.batch(raws, sorted(raws))
+        self.assertEqual(calls[-1], [o for o in replayed if o not in on_disk])   # only the missing ordinals re-run
+        self.assertTrue(set(result['skipped']) >= {replayed[0]})
+        final = [r['ordinal'] for r in data.recover_manifest(self.root/'archive-build', dataset=self.ds, complete=True)]
+        self.assertEqual(sorted(final), sorted(raws)); self.assertEqual(len(final), len(set(final)))
+        # a committed record whose arrays were altered is not trusted on resume
+        bundle = next((self.root/'archive-build').glob('*.bundle')); npz = bundle/'rows.npz'
+        os.chmod(npz, 0o644); blob = bytearray(npz.read_bytes()); blob[len(blob) // 2] ^= 0xFF; npz.write_bytes(bytes(blob))
+        with self.fake_child(), self.assertRaises(c.DatasetError): self.batch(raws, sorted(raws))
+
+    def test_batch_composition_does_not_change_a_committed_game(self):
+        environment, raws = self.archive_inventory(); replayed = self.replayed(); digests = {}
+        orders = ([replayed[0]], replayed, list(reversed(replayed)))
+        for i, order in enumerate(orders):
+            with self.fake_child():
+                self.batch(raws, order, directory=f'order-{i}')
+            for r in data.recover_manifest(self.root/f'order-{i}', dataset=self.ds):
+                if r['ordinal'] == replayed[0]: digests[i] = (r['arrays_sha256'], r['content_sha256'])
+        self.assertEqual(len(set(digests.values())), 1)
+
+    def test_child_launch_fixed_argv_allow_listed_environment_and_record_checks(self):
+        import sys as sys_
+        environment, raws = self.archive_inventory()
+        seen = {}
+        def child(argv, cwd, env, **kw):
+            from types import SimpleNamespace as NS
+            spec = c.document(Path(argv[3]).read_bytes()); out = Path(spec['out']); seen.update(argv=argv, cwd=cwd, env=env, spec=spec)
+            record = dict(python=spec['python'], python_realpath=spec['python_realpath'], python_version=sys_.version,
+                          node=spec['node'], environment=list(prep.CHILD_ENVIRONMENT_KEYS), x=1)
+            if seen.get('mode') == 'error':
+                (out/'ERROR.json').write_bytes(c.canonical(dict(type='DatasetError', message='loaded something other than the binding')))
+                return NS(returncode=1, stderr='')
+            if seen.get('mode') != 'no-end': (out/'START.json').write_bytes(c.canonical(record))
+            if seen.get('mode') not in ('no-end',): (out/'END.json').write_bytes(c.canonical(dict(record, x=seen.get('end_x', 1))))
+            return NS(returncode=seen.get('code', 0), stderr='')
+        hostile = dict(POKEZERO_SHOWDOWN_ROOT='/elsewhere', POKEZERO_BELIEF_SET_SOURCE='0', NODE_PATH='/x', PYTHONPATH='/y',
+                       POKEZERO_SELF_MOVES='0', JAX_DEFAULT_MATMUL_PRECISION='bfloat16', JAX_ENABLE_X64='1')
+        with self.fake_node(), patch.dict(os.environ, hostile), patch.object(prep.subprocess, 'run', side_effect=child):
+            start, end, out = prep._run_child(environment, mode='measure', spec={}, timeout=10)
+            self.assertEqual(seen['argv'][:3], [os.path.abspath(sys_.executable), '-I', str(prep.CHILD_ENTRY)])
+            self.assertEqual(sorted(seen['env']), list(prep.CHILD_ENVIRONMENT_KEYS))   # nothing inherited
+            self.assertFalse(set(hostile) & set(seen['env']))
+            self.assertEqual(seen['env']['PATH'].split(':')[0], str(environment.node.parent))
+            self.assertTrue(Path(seen['env']['HOME']).is_dir() and not any(Path(seen['env']['HOME']).iterdir()))
+            self.assertTrue(seen['cwd'].startswith(os.path.realpath(self.root/'private')))
+            seen['end_x'] = 2
+            with self.assertRaisesRegex(c.DatasetError, 'START and END records differ'): prep._run_child(environment, mode='measure', spec={}, timeout=10)
+            seen['end_x'] = 1; seen['mode'] = 'no-end'
+            with self.assertRaises(prep.ChildCrash): prep._run_child(environment, mode='measure', spec={}, timeout=10)
+            seen['mode'] = 'error'
+            with self.assertRaisesRegex(RuntimeError, 'child failed: DatasetError'): prep._run_child(environment, mode='measure', spec={}, timeout=10)
+            seen['mode'] = None; seen['code'] = 1
+            with self.assertRaisesRegex(c.DatasetError, 'failed after writing'): prep._run_child(environment, mode='measure', spec={}, timeout=10)
+        def slow(*a, **k): raise prep.subprocess.TimeoutExpired('child', 10)
+        with self.fake_node(), patch.object(prep.subprocess, 'run', side_effect=slow):
+            with self.assertRaisesRegex(RuntimeError, 'timed out'): prep._run_child(environment, mode='measure', spec={}, timeout=10)
+
+    def test_the_child_never_starts_another_child_and_launch_needs_no_materialised_digests(self):
+        """A launch measures files only; inside the child, a missing materialised record refuses rather than
+        starting another child (which would recurse)."""
+        environment = self.replay_environment()
+        with self.fake_node(), patch.object(prep, '_materialized', side_effect=AssertionError('launch must not measure')):
+            launch = environment.launch()
+        self.assertNotIn('set_universe_sha256', launch.identity)
+        with patch.dict(prep._CHILD_STATE, {'active': True}, clear=True), \
+                patch.object(prep, '_run_child', side_effect=AssertionError('no nested child')):
+            with self.assertRaisesRegex(c.DatasetError, 'never starts another child'):
+                prep._materialized(environment, {})
+
+    def test_declared_materialised_digests_come_from_a_fresh_child(self):
+        environment = self.replay_environment()
+        calls = []
+        def measure(env, *, mode, spec, timeout):
+            calls.append(mode)
+            with self.fake_node(): files = environment.identity()
+            ids = {k: v for k, v in files.items() if k not in ('set_universe_sha256', 'dex_sha256')}
+            return dict(replay_environment=dict(ids, set_universe_sha256='8'*64, dex_sha256='9'*64)), None, None
+        prep._MATERIALIZED_CACHE.clear()
+        with self.fake_node():
+            ids = {k: v for k, v in environment.identity().items() if k not in ('set_universe_sha256', 'dex_sha256')}
+        with patch.object(prep, '_run_child', side_effect=measure):
+            got = prep._materialized(environment, ids); again = prep._materialized(environment, ids)
+        self.assertEqual(got, dict(set_universe_sha256='8'*64, dex_sha256='9'*64)); self.assertEqual(again, got)
+        self.assertEqual(calls, ['measure'])   # once per files identity, by a child, never from this process's caches
+        prep._MATERIALIZED_CACHE.clear()
+        with patch.object(prep, '_run_child', side_effect=measure), self.assertRaisesRegex(c.DatasetError, 'changed while measuring'):
+            prep._materialized(environment, dict(ids, node_version='v0.0.1'))
+        prep._MATERIALIZED_CACHE.clear()
 
     def test_declared_replay_environment_shape_is_exact(self):
         environment, identity = self.bound()
@@ -820,7 +1043,6 @@ class PreparationTests(unittest.TestCase):
     def test_replay_environment_joins_the_resource_identity_checked_per_source(self):
         from types import SimpleNamespace as NS
         from pokezero.dex import ShowdownDex
-        from gpu_engine import fp_journal_archive as archive, v5_fp_archive_views as replay
         tables = NS(source=NS(metadata=NS(source_hash='a'*16), move_metadata={}, species_metadata={}),
                     dex=ShowdownDex({}, {}, {}), gen={}, gender={}, universes={})
         factory = encoder_factory(tables.dex); environment = self.replay_environment()
@@ -830,34 +1052,12 @@ class PreparationTests(unittest.TestCase):
             self.assertEqual({k: v for k, v in bound.items() if k != 'replay_environment'}, prep.resource_identity(tables, factory))
             with self.assertRaisesRegex(c.DatasetError, 'verified replay environment'):
                 prep.resource_identity(tables, factory, NS(identity=lambda: bound['replay_environment']))
-            self.archive_dataset(resources=bound)
-            def observed(*args, **kwargs):
-                return dict(self.ds.expected_binding, resources=prep.resource_identity(kwargs['tables'], factory, kwargs['replay']))
-            counter = iter(range(100)); env = self.env_for(environment)
-            def run(after=None):
-                def replayed(*a, **k):
-                    if after: after()
-                    return self.accepted()
-                with patch.object(prep, 'view_binding', side_effect=observed), \
-                        patch.object(archive, 'load_replay_bundle', return_value=self.archive_bundle()), \
-                        patch.object(c, 'eligible_representation'), patch.object(c, 'trajectory', return_value='b'*64), \
-                        patch.object(replay, 'replay_bundle', side_effect=replayed) as called, \
-                        patch.object(prep, '_env_set_source', side_effect=lambda e: self.ds.expected_binding['resources']['source_sha256']):
-                    return prep.prepare_source(self.root/f'build-{next(counter)}', dataset=self.ds, ordinal=0, source_raw=self.raw,
-                        factory=factory, tables=tables, session=object(), env=env, environment=environment), called
-            record, called = run(); called.assert_called_once(); self.assertEqual(record['status'], 'accepted')
-            rest = environment.bridge.parent/'battle_bridge_reference_rest.mjs'
-            sets = self.root/'showdown'/'dist'/'sets.json'
-            for mutate, label in ((lambda: setattr(self, 'node_version', 'v23.0.0'), 'node'),
-                                  (lambda: sets.write_text('{"b": 2}\n'), 'tree'),
-                                  (lambda: rest.write_text('// stale\n'), 'bridge')):
-                keep = (self.node_version, rest.read_text(), sets.read_text())
-                def restore():
-                    self.node_version = keep[0]; rest.write_text(keep[1]); sets.write_text(keep[2])
-                mutate()
-                with self.assertRaises(c.DatasetError, msg=label): run()
-                restore()
-                with self.assertRaises(c.DatasetError, msg=label): run(after=mutate)
-                restore()
+            rest = environment.bridge.parent/'battle_bridge_reference_rest.mjs'; sets = self.root/'showdown'/'dist'/'sets.json'
+            for mutate in (lambda: setattr(self, 'node_version', 'v23.0.0'), lambda: sets.write_text('{"b": 2}\n'),
+                           lambda: rest.write_text('// stale\n')):
+                keep = (self.node_version, rest.read_text(), sets.read_text()); mutate()
+                self.assertNotEqual(prep.resource_identity(tables, factory, environment), bound)
+                self.node_version = keep[0]; rest.write_text(keep[1]); sets.write_text(keep[2])
+            self.assertEqual(prep.resource_identity(tables, factory, environment), bound)
 
 if __name__ == '__main__': unittest.main()

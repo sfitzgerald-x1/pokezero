@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 import numpy as np
 
@@ -236,6 +237,13 @@ class ReplayEnvironment:
 
     @c.entrance
     def identity(self):
+        """The full bound identity: the measured files plus the materialised set universe and dex digests."""
+        files_identity = self.files_identity()
+        return c.replay_environment(dict(files_identity, **_materialized(self, files_identity)))
+
+    @c.entrance
+    def files_identity(self):
+        """The measured files only (bridge, tree, dependency set, set-source files, node version)."""
         files = {}
         for name in BRIDGE_MODULES:
             c.require((self.bridge.parent/name).is_file(), 'replay bridge module missing')
@@ -249,10 +257,10 @@ class ReplayEnvironment:
                   and type(tree['files']) is int and tree['files'] > 0, 'compiled Showdown tree identity required')
         dependencies, count = _dependency_digest(self.showdown_root)
         set_source, set_count = _files_digest(self.showdown_root, _set_source_files(self.showdown_root))
-        return c.replay_environment(dict(bridge=files, showdown_compiled_tree_sha256=tree['sha256'],
-                                         showdown_compiled_files=tree['files'], dependency_set_sha256=dependencies,
-                                         dependency_files=count, python_set_source_sha256=set_source,
-                                         python_set_source_files=set_count, node_version=tree['node']))
+        return dict(bridge=files, showdown_compiled_tree_sha256=tree['sha256'],
+                    showdown_compiled_files=tree['files'], dependency_set_sha256=dependencies,
+                    dependency_files=count, python_set_source_sha256=set_source,
+                    python_set_source_files=set_count, node_version=tree['node'])
 
     def _private_copy(self):
         """Copy the bridge, the measured tree and the bound dependency set once into a content-addressed,
@@ -305,7 +313,7 @@ class ReplayEnvironment:
         launch = ReplayLaunch(node=str(self.node), bridge=str(root/'bridge'/BRIDGE_MODULES[0]),
                               showdown_root=str(root/'showdown'), identity=None)
         c.require(_verify_copy(launch) == expected, 'private replay copy differs from its source')
-        identity = ReplayEnvironment(launch.bridge, launch.showdown_root, self.node).identity()
+        identity = ReplayEnvironment(launch.bridge, launch.showdown_root, self.node).files_identity()
         c.require(_copy_expectation(identity) == expected, 'node and python tree measurements differ')
         launch = ReplayLaunch(node=launch.node, bridge=launch.bridge, showdown_root=launch.showdown_root, identity=identity)
         _check_loaded(launch)
@@ -316,6 +324,8 @@ class ReplayEnvironment:
         """The only replay environment preparation accepts. The env's simulator launch is owned
         here: a private verified copy and a frozen launch value, not the env's configuration."""
         from . import v5_fp_archive_views as replay
+        c.require(set(observation_options) <= {'category_vocab', 'read_timeout_seconds'},
+                  'archive replay accepts no other observation option (roots and sources come from the binding)')
         c.require(type(config) is dict and type(config.get('showdown_root')) is str and type(config.get('node_binary')) is str
                   and Path(config['node_binary']).is_absolute()
                   and Path(os.path.realpath(config['showdown_root'])) == self.showdown_root
@@ -335,7 +345,7 @@ class ReplayEnvironment:
         require it to be the process launched on this binding's verified copy."""
         entry = _LAUNCHES.get(env)
         c.require(entry is not None and entry[0] is self, 'replay environment was not created by its binding')
-        c.require(entry[1].identity == c.replay_environment(expected), 'private replay copy differs from its binding')
+        c.require(entry[1].identity == _files_part(expected), 'private replay copy differs from its binding')
         process = env._process
         if process is None or process.poll() is not None:
             env.close(); env._start_bridge()
@@ -350,12 +360,20 @@ class ReplayEnvironment:
         c.require(entry is not None and entry[0] is self and record is not None and record[0] is entry[1]
                   and process is not None and record[1] is process and env._process is process
                   and list(getattr(process, 'args', None) or ()) == entry[1].argv
-                  and entry[1].identity == c.replay_environment(expected),
+                  and entry[1].identity == _files_part(expected),
                   'running replay process differs from its binding')
         c.require(_verify_copy(entry[1]) == _copy_expectation(entry[1].identity), 'private replay copy changed')
         c.require(process.poll() is None, 'replay bridge process is not running')
         _probe(env)
         return process
+
+
+MATERIALIZED_KEYS = ('set_universe_sha256', 'dex_sha256')
+
+
+def _files_part(expected):
+    """The file part of a bound replay identity (the materialised digests are checked by the child's records)."""
+    return {k: v for k, v in c.replay_environment(expected).items() if k not in MATERIALIZED_KEYS}
 
 
 def _copy_expectation(identity):
@@ -472,6 +490,272 @@ def _spawn_bridge(env, launch):
     env._stderr_thread.start()
 
 
+# ---------------------------------------------------------------- B6: the isolated replay child
+_CHILD_STATE = {}          # set only inside the replay child (v5_reply_replay_child)
+_MATERIALIZED_CACHE = {}   # parent: files identity -> materialised digests measured by a fresh child
+BATCH_GAMES = 256
+CHILD_SETUP_SECONDS = 1800
+CHILD_SECONDS_PER_GAME = 600
+CHILD_ENVIRONMENT_KEYS = ('CUDA_VISIBLE_DEVICES', 'HOME', 'JAX_PLATFORMS', 'LANG', 'MKL_NUM_THREADS',
+                          'OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'PATH')
+CHILD_ENTRY = Path(__file__).with_name('v5_reply_replay_child.py')
+
+
+@dataclass(frozen=True)
+class ReplayStaging:
+    """The one staging location the archive entrance accepts: copy sources only, each checked by content."""
+    bridge: Path
+    showdown_root: Path
+    node: Path
+    checkpoint: Path
+    vocabulary: Path
+
+    @c.entrance
+    def __post_init__(self):
+        for name in ('bridge', 'showdown_root', 'node', 'checkpoint', 'vocabulary'):
+            value = getattr(self, name)
+            c.require(isinstance(value, (str, Path)) and Path(value).is_absolute(), 'absolute staging paths required')
+            object.__setattr__(self, name, Path(os.path.realpath(value)))
+
+    def environment(self):
+        return ReplayEnvironment(self.bridge, self.showdown_root, self.node)
+
+
+def _file_sha256(path):
+    result = hashlib.sha256()
+    with open(path, 'rb') as stream:
+        for block in iter(lambda: stream.read(1 << 20), b''): result.update(block)
+    return result.hexdigest()
+
+
+def child_environment(home, node):
+    """The child's complete environment: an explicit allow-list, nothing inherited."""
+    value = dict(CUDA_VISIBLE_DEVICES='', HOME=str(home), JAX_PLATFORMS='cpu', LANG='C.UTF-8', MKL_NUM_THREADS='1',
+                 OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', PATH=f'{Path(node).parent}:/usr/bin:/bin')
+    c.require(tuple(sorted(value)) == CHILD_ENVIRONMENT_KEYS, 'child environment allow-list differs')
+    return value
+
+
+class ChildCrash(RuntimeError):
+    """The child exited without a well-formed END record (retried once with a fresh child)."""
+
+
+def _run_child(environment, *, mode, spec, timeout):
+    """Start one fresh child (fixed argv, cwd in the snapshot, allow-listed environment, fresh HOME) and
+    return (START, END, out directory). A timeout or a non-crash failure is operational."""
+    import tempfile
+    snapshot, _ = environment._private_copy()
+    work = Path(tempfile.mkdtemp(prefix='v5-replay-child-')); home = work/'home'; home.mkdir(); out = work/'out'; out.mkdir()
+    python = os.path.abspath(sys.executable)
+    full = dict(spec, mode=mode, out=str(out), cwd=os.path.realpath(snapshot), python=python,
+                python_realpath=os.path.realpath(python), environment=child_environment(home, environment.node),
+                bridge=str(environment.bridge), showdown_root=str(environment.showdown_root), node=str(environment.node),
+                source_root=str(Path(__file__).resolve().parent.parent))
+    (work/'spec.json').write_bytes(c.canonical(full))
+    argv = [python, '-I', str(CHILD_ENTRY), str(work/'spec.json')]
+    try:
+        done = subprocess.run(argv, cwd=full['cwd'], env=full['environment'], capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError('replay child timed out') from error
+    if (out/'ERROR.json').exists():   # the child failed and said why: operational, never retried
+        failure = c.document(c.read_bytes(out/'ERROR.json', limit=1 << 16))
+        raise RuntimeError(f"replay child failed: {failure.get('type')}: {failure.get('message')}")
+    try:
+        start = c.document(c.read_bytes(out/'START.json', limit=c.MAX_INVENTORY), max_bytes=c.MAX_INVENTORY)
+        end = c.document(c.read_bytes(out/'END.json', limit=c.MAX_INVENTORY), max_bytes=c.MAX_INVENTORY)
+    except (OSError, c.DatasetError) as error:
+        raise ChildCrash(f'replay child ended without well-formed START/END (exit {done.returncode}): '
+                         + (done.stderr or '')[-600:]) from error
+    c.require(done.returncode == 0, 'replay child failed after writing its records')
+    _require_child_record(start, full); _require_child_record(end, full)
+    c.require({k: v for k, v in start.items() if k not in ('games', 'seconds')}
+              == {k: v for k, v in end.items() if k not in ('games', 'seconds')}, 'replay child START and END records differ')
+    return start, end, out
+
+
+def _require_child_record(record, spec):
+    c.require(type(record) is dict and record.get('python') == spec['python']
+              and record.get('python_realpath') == spec['python_realpath']
+              and record.get('python_version') == sys.version and record.get('node') == spec['node']
+              and record.get('environment') == list(CHILD_ENVIRONMENT_KEYS), 'replay child interpreter, node or environment differs')
+
+
+def _materialized(environment, files_identity):
+    """The materialised set universe and dex digests, measured by a fresh child from the bound files; never
+    taken from whatever this process loaded. Inside the child they come from what the child itself loaded."""
+    if 'materialized' in _CHILD_STATE: return dict(_CHILD_STATE['materialized'])
+    c.require(not _CHILD_STATE.get('active'), 'the replay child never starts another child')
+    key = (c.sha(files_identity), str(environment.bridge), str(environment.showdown_root), str(environment.node))
+    if key not in _MATERIALIZED_CACHE:
+        start, _, _ = _run_child(environment, mode='measure', spec=dict(source_archive=None, source_archive_sha256=None),
+                                 timeout=CHILD_SETUP_SECONDS)
+        measured = start['replay_environment']
+        c.require({k: v for k, v in measured.items() if k not in MATERIALIZED_KEYS} == files_identity,
+                  'replay files changed while measuring the materialised set universe and dex')
+        _MATERIALIZED_CACHE[key] = dict(set_universe_sha256=measured['set_universe_sha256'], dex_sha256=measured['dex_sha256'])
+    return dict(_MATERIALIZED_CACHE[key])
+
+
+def _archive_content(source, game):
+    c.require(source['game_id'] == game['native_id'] and source['cluster_index'] == game['source_index']
+        and source['split'] == game['role'] and [source['battle_seed'], source['fp_seed']] == game['seed']
+        and source['journal_file_sha256'] == game['source_sha256']
+        and source.get('trajectory_sha256') == game['trajectory_sha256'], 'archive content, trajectory or seed differs')
+
+
+@c.entrance
+def prepare_archive_batch(directory, *, dataset, ordinals, source_raws, staging, session, **refused):
+    """The only entrance for archive sources. It accepts the declaration, the source rows and ONE staging location
+    (copy sources only); no env, observation option or root. Already-committed ordinals are re-verified from disk
+    (recover_manifest) and skipped; the rest replay in fresh children of at most BATCH_GAMES games. A batch commits
+    only after its START and END records equal the binding; then each game is committed through save_prepared.
+    A crash (no well-formed END) is retried once with a fresh child; anything else stops the run."""
+    c.require(not refused, 'archive preparation accepts no environment, option or root: ' + ', '.join(sorted(refused)))
+    c.require(type(staging) is ReplayStaging and type(session) is SourceSession, 'staging location and source session required')
+    declared = dataset._declared; binding = declared['binding']
+    c.require(declared['purpose'] == 'prepared', 'preparation requires a prepared dataset declaration')
+    c.require(binding['calculator'] is None and binding['preparation'] is None, 'archive preparation is calculator-off')
+    if 'replay_environment' not in binding['resources']:
+        c.require(dataset.sha256 not in HISTORICAL_UNBOUND_ARCHIVE_INVENTORIES,
+                  'historically pinned unbound archive inventory is readable, not re-preparable')
+        c.require(False, 'an inventory containing archive games requires a declaration that binds its replay environment (declare)')
+    c.require(binding['source_archive_sha256'] == session.verify(), 'worker source archive differs from the binding')
+    c.require(type(ordinals) is list and type(source_raws) is list and len(ordinals) == len(source_raws)
+              and len(set(ordinals)) == len(ordinals), 'distinct ordinals with their source rows required')
+    games = []
+    for ordinal, raw in zip(ordinals, source_raws):
+        game = declared['games'][c.integer(ordinal, high=len(declared['games'])-1)]
+        c.require(game['origin'] == 'fp' and game['imputations'] == 1, 'archive games with one exact reconstruction only')
+        c.require(type(raw) is bytes and hashlib.sha256(raw).hexdigest() == game['input_sha256'],
+                  'consumed source metadata differs from declaration')
+        _archive_content(c.document(raw, max_string=16*1024*1024), game)
+        games.append((ordinal, game, raw))
+    committed = {r['ordinal'] for r in data.recover_manifest(directory, dataset=dataset)}   # re-verified from disk
+    records = []
+    for ordinal, game, raw in games:
+        if ordinal in committed or game['role'] not in ('excluded', 'retired', 'unused'): continue
+        arrays, keep = data.columns([], dataset=dataset, ordinal=ordinal)
+        ledger = dict(decision_attempted=0, decision_encoded=0, decision_discarded=0,
+                      decision_count_known=False, **{'censor:role_not_materialized': 0})
+        records.append(_commit(directory, dataset=dataset, ordinal=ordinal, arrays=arrays, keep=keep, ledger=ledger,
+                               status='excluded', encoded=0, inputs_sha256=data.array_digest(arrays)))
+    pending = [(o, g, r) for o, g, r in games if o not in committed and g['role'] not in ('excluded', 'retired', 'unused')]
+    retries = 0; outcomes = []; starts = []
+    environment = staging.environment()
+    raw_path = None
+    for first in range(0, len(pending), BATCH_GAMES):
+        batch = pending[first:first + BATCH_GAMES]
+        spec = dict(source_archive=str(session.archive), source_archive_sha256=session.sha256,
+                    dataset_sha256=dataset.sha256, binding=dataset.expected_binding, checkpoint=str(staging.checkpoint),
+                    vocabulary=str(staging.vocabulary), games=[dict(ordinal=o, source_raw=r.decode()) for o, _, r in batch])
+        if raw_path is None:
+            import tempfile
+            raw_path = Path(tempfile.mkdtemp(prefix='v5-replay-dataset-'))/'dataset.json'; raw_path.write_bytes(dataset.raw)
+        spec['dataset'] = str(raw_path)
+        timeout = CHILD_SETUP_SECONDS + CHILD_SECONDS_PER_GAME * len(batch)
+        try:
+            start, end, out = _run_child(environment, mode='batch', spec=spec, timeout=timeout)
+        except ChildCrash:
+            retries += 1
+            start, end, out = _run_child(environment, mode='batch', spec=spec, timeout=timeout)
+        c.require(start['binding'] == binding and start['replay_environment'] == binding['resources']['replay_environment']
+                  and start['source_archive_sha256'] == binding['source_archive_sha256'],
+                  'replay child loaded something other than the binding')
+        c.require(end.get('games') == [o for o, _, _ in batch], 'replay child END record names other games')
+        results = []
+        for ordinal, game, raw in batch:   # every result verified before ANY game of the batch is committed
+            result = c.document(c.read_bytes(out/'games'/f'{ordinal:08d}.json', limit=c.MAX_DOCUMENT))
+            blob = c.read_bytes(out/'games'/f'{ordinal:08d}.npz', limit=c.MAX_ARRAY_BYTES)
+            c.require(result['ordinal'] == ordinal and result['status'] in ('accepted', 'refused')
+                      and hashlib.sha256(blob).hexdigest() == result['npz_sha256'], 'replay child game result differs')
+            c.integer(result.get('guarded_commands'), high=100000)
+            c.require(result['status'] == 'accepted' and result['refusal'] is None
+                      or result['status'] == 'refused' and type(result['refusal']) is dict
+                      and result['refusal'].get('type') in ('archive_reader', 'simulator_rejection', 'view'),
+                      'untyped replay child outcome')
+            arrays = data.read_arrays(blob); keep = arrays.pop('__keep__')
+            results.append((ordinal, result, arrays, keep))
+        starts.append(c.sha(start))
+        outcomes += [dict(ordinal=o, status=r['status'], refusal=r['refusal'], guarded_commands=r['guarded_commands'])
+                     for o, r, _, _ in results]
+        for ordinal, result, arrays, keep in results:
+            records.append(_commit(directory, dataset=dataset, ordinal=ordinal, arrays=arrays, keep=keep,
+                                   ledger=result['ledger'], status=result['status'], encoded=result['encoded'],
+                                   inputs_sha256=data.array_digest(arrays)))
+    return dict(records=records, retries=retries, skipped=sorted(committed & {o for o, _, _ in games}),
+                outcomes=outcomes, start_records=starts)
+
+
+def replay_archive_game(environment, *, source, game, factory, vocab, expected, set_source):
+    """One archive game's exact replay, run only inside the replay child. Returns (rows, ledger, status, refusal,
+    guarded_commands): refusal is a typed record, and the exact trapped-switch rejection is classified only here.
+    guarded_commands is MEASURED: every guarded trapped-switch command this game's replay sent to the bridge
+    (the launch and after-replay probes, with their dummy battle ids, are outside the count)."""
+    from . import fp_journal_archive as archive, v5_fp_archive_views as replay
+    refusal = None; guarded = []
+    try:
+        try:
+            bundle = archive.load_replay_bundle(source)
+        except archive.ArchiveError as error:
+            if error.code == 'io_error': raise OSError('archive source is operationally unavailable') from error
+            refusal = dict(type='archive_reader', code=error.code)
+            counted = views.ViewError('archive_' + error.code)
+            views.reject_game(counted, {}, attempted=c.integer(source['decision_count'], high=100000), count_known=True)
+            raise counted from error
+        c.eligible_representation(bundle)
+        c.require(c.trajectory(bundle) == game['trajectory_sha256'], 'consumed archive trajectory differs')
+        env = environment.make_env(dict(bundle['base_config']), category_vocab=vocab, read_timeout_seconds=120)
+        try:
+            process = environment.require_env(env, expected)
+            c.require(_env_set_source_object(env) is set_source, "the env's set source is not the measured one")
+            def counting(payload, _send=env._send_command):
+                if type(payload) is dict and payload.get('type') == GUARDED_COMMAND: guarded.append(payload.get('submissionId'))
+                return _send(payload)
+            env._send_command = counting
+            try:
+                rows = replay.replay_bundle(env, bundle, factory)
+            except Exception as error:
+                del env._send_command
+                environment.require_process(env, expected, process)   # no restart onto another simulator
+                if not simulator_rejection(error): raise
+                refusal = dict(type='simulator_rejection', cause=SIMULATOR_REJECTION_CAUSE)
+                counted = views.ViewError(SIMULATOR_REJECTION_CAUSE)
+                views.reject_game(counted, {}, attempted=len(bundle['opponent_moves']), count_known=True)
+                raise counted from error
+            del env._send_command
+            environment.require_process(env, expected, process)
+            c.require(_env_set_source_object(env) is set_source, "the env's set source is not the measured one")
+        finally:
+            env.close()
+        return rows, rows.admission, 'accepted', None, len(guarded)
+    except views.ViewError as error:
+        c.require(type(error.admission) is dict, 'refused view lacks admission accounting')
+        return [], error.admission, 'refused', refusal or dict(type='view', cause=str(error.cause)), len(guarded)
+
+
+GUARDED_COMMAND = 'attempt_maybe_trapped_switches'
+
+
+def _env_set_source_object(env):
+    return getattr(env, '_belief_set_source', None)
+
+
+def _commit(directory, *, dataset, ordinal, arrays, keep, ledger, status, encoded, inputs_sha256):
+    """Seal and commit one source from its (verified) arrays and admission ledger."""
+    declared = dataset._declared; game = declared['games'][ordinal]; binding = declared['binding']
+    _, partial = c.rows(arrays, dataset=declared, source_ordinals=[ordinal], role=game['role'])
+    stats = dict(attempted=ledger['decision_attempted'], encoded=encoded,
+        discarded=ledger['decision_discarded'], filtered=encoded-int(keep.sum()),
+        fitting=len(arrays['label']), full=int((~partial).sum()), partial=int(partial.sum()),
+        count_known=ledger['decision_count_known'],
+        causes={k[7:]: v for k, v in ledger.items() if k.startswith('censor:') and not k.endswith((':p1', ':p2'))})
+    execution = dict(schema='pokezero.reply.prepared-source.v1',
+        source_archive_sha256=binding['source_archive_sha256'], resources_sha256=c.sha(binding['resources']),
+        target=binding['preparation'], inputs_sha256=inputs_sha256, outputs_sha256=data.array_digest(arrays))
+    prepared = _seal(arrays, dataset=dataset, ordinal=ordinal, census=stats, status=status, execution=execution)
+    return data.save_prepared(directory, prepared, dataset=dataset)
+
+
 @c.entrance
 def declare(document):
     """Declare a NEW prepared inventory. One containing archive games that will be replayed
@@ -484,17 +768,6 @@ def declare(document):
     c.require(declared['purpose'] != 'prepared' or not replayed or 'replay_environment' in declared['binding']['resources'],
               'a new inventory with replayed archive games must declare its replay environment')
     return dataset
-
-
-def _env_set_source(env):
-    """The provenance of the set source the env's belief engine was built with (None if disabled)."""
-    source = getattr(env, '_belief_set_source', None)
-    return None if source is None else c.sha({'pinned_source_hash': source.metadata.source_hash})
-
-
-def _require_env_set_source(env, binding):
-    c.require(_env_set_source(env) == binding['resources']['source_sha256'],
-              "replay env's set source differs from the bound reconstruction source")
 
 
 def simulator_rejection(error):
@@ -596,6 +869,8 @@ def view_binding(factory, *, tables, session, calculator=None, preparation=None,
 @c.entrance
 def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=None,
                    session, calculator=None, env=None, environment=None):
+    # Archive sources are prepared only through prepare_archive_batch (an isolated child); ``environment`` is
+    # accepted here only for the per-source binding identity, and no caller env is accepted at all.
     """Commit one entire source or counted refusal; operational failures propagate.
 
     ``source_raw`` is the independently pinned input row, not a path to reopen.
@@ -623,17 +898,13 @@ def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=N
         c.require(dataset.sha256 not in HISTORICAL_UNBOUND_ARCHIVE_INVENTORIES,
                   'historically pinned unbound archive inventory is readable, not re-preparable')
         c.require(False, 'an inventory containing archive games requires a declaration that binds its replay environment (declare)')
+    c.require(env is None and game['origin'] == 'human', 'archive sources are prepared only through prepare_archive_batch')
     if game['origin'] == 'human':
         c.require(source['id'] == game['native_id'] and source['index'] == game['source_index']
             and type(source['log']) is str
             and hashlib.sha256(source['log'].encode()).hexdigest() == game['source_sha256']
             and c.human_content(source['log']) == game['canonical_sha256'],
             'human replay content or identity differs')
-    else:
-        c.require(source['game_id'] == game['native_id'] and source['cluster_index'] == game['source_index']
-            and source['split'] == game['role'] and [source['battle_seed'], source['fp_seed']] == game['seed']
-            and source['journal_file_sha256'] == game['source_sha256']
-            and source.get('trajectory_sha256') == game['trajectory_sha256'], 'archive content, trajectory or seed differs')
     status = 'accepted'
     if game['role'] in ('excluded', 'retired', 'unused'):
         rows = []
@@ -644,34 +915,6 @@ def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=N
         try:
             if game['origin'] == 'human':
                 rows = views.human_rows(tables, factory, source, imputations=game['imputations'])
-            else:
-                from . import fp_journal_archive as archive, v5_fp_archive_views as replay
-                c.require(env is not None and game['imputations'] == 1, 'archive environment and one exact reconstruction required')
-                try:
-                    bundle = archive.load_replay_bundle(source)
-                except archive.ArchiveError as error:
-                    if error.code == 'io_error':
-                        raise OSError('archive source is operationally unavailable') from error
-                    attempted = c.integer(source['decision_count'], high=100000)
-                    refusal = views.ViewError('archive_' + error.code)
-                    views.reject_game(refusal, {}, attempted=attempted, count_known=True)
-                    raise refusal from error
-                c.eligible_representation(bundle)
-                c.require(c.trajectory(bundle) == game['trajectory_sha256'], 'consumed archive trajectory differs')
-                expected = binding['resources']['replay_environment']
-                process = _replay(environment).require_env(env, expected)
-                _require_env_set_source(env, binding)
-                try:
-                    rows = replay.replay_bundle(env, bundle, factory)
-                except Exception as error:
-                    environment.require_process(env, expected, process)   # no restart onto another simulator
-                    _require_env_set_source(env, binding)
-                    if not simulator_rejection(error): raise
-                    refusal = views.ViewError(SIMULATOR_REJECTION_CAUSE)
-                    views.reject_game(refusal, {}, attempted=len(bundle['opponent_moves']), count_known=True)
-                    raise refusal from error
-                environment.require_process(env, expected, process)
-                _require_env_set_source(env, binding)
             ledger = rows.admission
         except views.ViewError as error:
             c.require(type(error.admission) is dict, 'refused view lacks admission accounting')
@@ -689,18 +932,9 @@ def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=N
         else:
             arrays.update({k: np.empty((0,)+shape, dtype) for k, (shape, dtype) in c.row_layout(binding).items()
                            if k.startswith('v5_calc.')})
-    _, partial = c.rows(arrays, dataset=declared, source_ordinals=[ordinal], role=game['role'])
-    stats = dict(attempted=ledger['decision_attempted'], encoded=len(rows),
-        discarded=ledger['decision_discarded'], filtered=len(rows)-int(keep.sum()),
-        fitting=len(arrays['label']), full=int((~partial).sum()), partial=int(partial.sum()),
-        count_known=ledger['decision_count_known'],
-        causes={k[7:]: v for k, v in ledger.items() if k.startswith('censor:') and not k.endswith((':p1', ':p2'))})
     # Recheck resources after reconstruction as well as before it. Resource caches
     # are external mutable objects; their declared names alone are not identities.
     c.binding(view_binding(factory, tables=tables, session=session,
         calculator=binding['calculator'], preparation=binding['preparation'], replay=environment), expected=binding)
-    execution = dict(schema='pokezero.reply.prepared-source.v1',
-        source_archive_sha256=binding['source_archive_sha256'], resources_sha256=c.sha(binding['resources']),
-        target=binding['preparation'], inputs_sha256=inputs_sha256, outputs_sha256=data.array_digest(arrays))
-    prepared = _seal(arrays, dataset=dataset, ordinal=ordinal, census=stats, status=status, execution=execution)
-    return data.save_prepared(directory, prepared, dataset=dataset)
+    return _commit(directory, dataset=dataset, ordinal=ordinal, arrays=arrays, keep=keep, ledger=ledger,
+                   status=status, encoded=len(rows), inputs_sha256=inputs_sha256)
