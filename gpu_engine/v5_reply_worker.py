@@ -9,8 +9,12 @@ exactly the archive's. There is no hand-maintained module allowlist.
 
 The effective precision and deterministic backend settings are configured,
 read back from the running process and asserted, rather than declared. An
-inherited autocast context is refused. The resulting context is recorded in
-the fit signature, so a resume under a different worker context refuses.
+accelerator fit must enter before CUDA initializes. The effective cuBLAS and
+cuBLASLt workspace sizes, the preferred BLAS library and the attention
+fast-path switch are read through the runtime's public APIs (refusing when a
+read-back is unavailable), asserted and recorded. An inherited autocast
+context is refused. The resulting context is recorded in the fit signature,
+so a resume under a different worker context refuses.
 """
 from __future__ import annotations
 
@@ -34,8 +38,10 @@ NUMERICAL_MODULES = ('pokezero.v5_contract', 'pokezero.v5_model', 'pokezero.v5_c
                      'gpu_engine.v5_reply_model', 'gpu_engine.v5_reply_augmentation', 'gpu_engine.v5_reply_metrics',
                      'gpu_engine.v5_reply_contract', 'gpu_engine.v5_reply_data', 'gpu_engine.v5_reply_store',
                      'gpu_engine.v5_reply_calculator', 'gpu_engine.v5_reply_train', 'gpu_engine.v5_reply_worker')
-CUBLAS_DETERMINISTIC = (':4096:8', ':16:8')
+CUBLAS_DETERMINISTIC = {':4096:8': 4096 * 1024 * 8, ':16:8': 16 * 1024 * 8}     # setting -> workspace bytes
 CUBLAS_DEFAULT = ':4096:8'
+# Environment overrides of the BLAS library or cuBLASLt workspace are not part of the registered context.
+BLAS_ENVIRONMENT = ('TORCH_BLAS_PREFER_CUBLASLT', 'CUBLASLT_WORKSPACE_SIZE')
 MAX_SOURCE_ARCHIVE = 512 * 1024 * 1024
 MAX_SOURCE_MEMBERS = 100000
 
@@ -152,14 +158,49 @@ def require_no_autocast():
     require(not any(autocast_state().values()), 'an inherited autocast context is refused; reply fits are float32')
 
 
+def _readback(owner, name):
+    """A required public read-back; an unsupported runtime refuses rather than guessing."""
+    probe = getattr(owner, name, None)
+    require(callable(probe), 'unsupported runtime: required read-back ' + name + ' is unavailable')
+    try:
+        return probe()
+    except (RuntimeError, TypeError, AttributeError) as error:
+        raise model_io.ReplyError('unsupported runtime: required read-back ' + name + ' failed') from error
+
+
+def blas_state(cuda):
+    """Preferred BLAS library, attention fast path and (accelerator) workspace sizes, read back and asserted."""
+    import torch
+    preferred = _readback(torch.backends.cuda, 'preferred_blas_library')
+    fastpath = _readback(torch.backends.mha, 'get_fastpath_enabled')
+    state = dict(preferred_blas=str(preferred), mha_fastpath=fastpath,
+                 blas_environment={name: os.environ.get(name) for name in BLAS_ENVIRONMENT},
+                 cublas_workspace_bytes=None, cublaslt_workspace_bytes=None)
+    backends = getattr(torch._C, '_BlasBackend', None)
+    require(backends is not None and hasattr(backends, 'Default'), 'unsupported runtime: BLAS library enumeration unavailable')
+    require(preferred == backends.Default, 'the default BLAS library selection is required')
+    require(fastpath is True, 'the default attention fast path is required')
+    require(all(value is None for value in state['blas_environment'].values()),
+            'BLAS library or cuBLASLt workspace environment overrides are refused')
+    if cuda:
+        state['cublas_workspace_bytes'] = _readback(torch.backends.cuda, 'cublas_workspace_size')
+        state['cublaslt_workspace_bytes'] = _readback(torch.backends.cuda, 'cublaslt_workspace_size')
+        setting = os.environ.get('CUBLAS_WORKSPACE_CONFIG')
+        require(setting in CUBLAS_DETERMINISTIC and state['cublas_workspace_bytes'] == CUBLAS_DETERMINISTIC[setting],
+                'the effective cuBLAS workspace differs from the deterministic setting')
+        require(type(state['cublaslt_workspace_bytes']) is int and state['cublaslt_workspace_bytes'] > 0,
+                'the effective cuBLASLt workspace is unreadable')
+    return state
+
+
 def configure(device, threads, seed):
     """Set fp32 deterministic numerics, then read them back and assert them."""
     import torch
     require_no_autocast()
     if device.startswith('cuda'):
+        # A clean entrance: every cuBLAS handle and workspace is created under this configuration.
+        require(not torch.cuda.is_initialized(), 'an accelerator fit must enter before CUDA initializes')
         if 'CUBLAS_WORKSPACE_CONFIG' not in os.environ:
-            # cuBLAS reads the workspace setting when its handle is created.
-            require(not torch.cuda.is_initialized(), 'CUBLAS_WORKSPACE_CONFIG must be set before CUDA initializes')
             os.environ['CUBLAS_WORKSPACE_CONFIG'] = CUBLAS_DEFAULT
         require(os.environ['CUBLAS_WORKSPACE_CONFIG'] in CUBLAS_DETERMINISTIC,
                 'deterministic CUBLAS_WORKSPACE_CONFIG required')
@@ -208,7 +249,8 @@ def effective_numerics(device, threads):
         cudnn_enabled=bool(torch.backends.cudnn.enabled), cudnn_benchmark=bool(torch.backends.cudnn.benchmark),
         cudnn_deterministic=bool(torch.backends.cudnn.deterministic),
         sdpa=sdpa, autocast=autocast_state(),
-        cublas_workspace_config=os.environ.get('CUBLAS_WORKSPACE_CONFIG') if cuda else None)
+        cublas_workspace_config=os.environ.get('CUBLAS_WORKSPACE_CONFIG') if cuda else None,
+        blas=blas_state(cuda))
     require(result['threads'] == threads, 'effective thread count differs from the request')
     require(result['default_dtype'] == 'torch.float32', 'float32 default dtype required')
     require(result['deterministic_algorithms'] is True and result['deterministic_warn_only'] is False,
