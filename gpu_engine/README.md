@@ -219,6 +219,10 @@ doubles the chance (Dunsparce's Headbutt: 60%):
   burn, its own `draws[s][5]` roll and no crit, through its Substitute; a
   self-KO cancels the foe's queued move. A Lum Berry eats it at once, Own
   Tempo cures a Baton-passed one on entry, and Baton Pass carries the clock.
+- Psybeam: the same 10% confusion entry as Signal Beam (data/moves.ts
+  secondary volatileStatus, no Gen 3 override), on a Special Psychic move.
+  Not in the April pool; the December generator deals it. Probes
+  `psybeam*.json`.
 - A faint's clearVolatile now also ends the fainted active's confusion and
   Choice lock at the step end (before, only its departure did), so a
   forced-replacement request sees neither, as in Showdown.
