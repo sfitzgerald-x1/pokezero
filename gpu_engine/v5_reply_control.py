@@ -46,8 +46,10 @@ in store order). Validation games must be in the pinned roster and training game
 shape) and its validation subset; both are bound in the first published generation (step 0, before any
 update), rechecked against the arrays the loop receives, required equal on resume, and carried in
 ``control.pt`` for the scoring producer. State is published as the v5 trainer's digest-bound generations
-(``v5_reply_train.publish_generation`` / ``read_generation``); ``control.pt`` records the final generation's
-digest and the selected model's validation-prediction digest.
+(``v5_reply_train.publish_generation`` / ``read_generation``); ``control.pt`` (schema v4: v3's keys plus
+``served_predictions_sha256``) records the final generation's digest, the selected model's own-band validation-
+prediction digest, and the digest of its served-mode (band 0) validation predictions, which the complete generation
+also binds (its selected.pt carries the bytes and its document the digest).
 
 Training. ``RECIPE`` is immutable and checked against an independent reference: seed 0, 8 epochs,
 batch 512, trunk 6e-5, new 3e-4, AdamW weight decay 0.01, gradient clip 1, band dropout 0.15, FIXED
@@ -72,7 +74,7 @@ from . import human_reply_train as hr
 from . import v5_reply_contract as contract
 from . import v5_reply_views as frozen
 
-SCHEMA = 'pokezero.reply.matched-control.v3'
+SCHEMA = 'pokezero.reply.matched-control.v4'
 PINS_SCHEMA = 'pokezero.reply.matched-control.pins.v1'
 CONTENT_SCHEMA = 'pokezero.reply.matched-control.content.v1'
 SIGNATURE_SCHEMA = 'pokezero.reply.matched-control.signature.v1'
@@ -643,6 +645,23 @@ def _entrance(*, pins, pins_sha256, store, roster, roster_pin, extractor, base_c
 
 # ---- the incumbent's loop (private) ----------------------------------------------------------------------------------------------
 
+SERVED_BAND = hr.BANDS.index('unknown')     # 0: the registered served mode (band 'unknown')
+SERVED_PREDICT_SIZE = 2048                   # human_reply_train.predict's default batch
+
+
+def served_predictions(model, store, val_rows, torch, embed_tokens):
+    """The selected model's validation probabilities in the SERVED mode, by the scoring producer's routine.
+
+    Exactly ``human_reply_train.predict(model, store, val_rows, torch, embed_tokens, band=0, size=2048)``: the
+    store is the whole finalized control block (train then validation; float32 cast, redaction, seed-0 bench
+    permutation applied), ``val_rows`` are ``np.flatnonzero(role == 1)`` in the block's canonical order, batches of
+    2048 in that order, softmax over legal-masked logits, float32 [n, 9]. Track 3's control scoring producer uses this
+    same routine (agreed with track 3); a change here must change it there. Stored output only: checkpoint selection
+    stays on each row's own band (``validate``).
+    """
+    return hr.predict(model, store, val_rows, torch, embed_tokens, band=SERVED_BAND, size=SERVED_PREDICT_SIZE)
+
+
 def _write(path, raw):
     tmp = path.with_name(path.name + '.tmp'); tmp.write_bytes(raw); os.replace(tmp, path)
 
@@ -652,7 +671,10 @@ def _fit(arrays, base, *, torch, device, threads, out, resume, signature, archiv
 
     State is published as the v5 trainer's digest-bound generations (``v5_reply_train.publish_generation`` /
     ``read_generation``): state.pt (training state), selected.pt (the selected model) and predictions.npy (its
-    validation probabilities), under a document that carries the signature. The first generation (step 0,
+    validation probabilities, own band), under a document that carries the signature. Track 1's file inventory is kept
+    exact: in the COMPLETE generation only, selected.pt also carries ``served_predictions`` (a uint8 tensor of the .npy bytes of the
+    selected model's validation probabilities in the served mode, band 0, from ``served_predictions``) and the
+    document carries their ``served_predictions_sha256``. Stored output only: it never enters selection. The first generation (step 0,
     before any update) binds the population and the numerics record.
     """
     from . import v5_reply_train as fit, v5_reply_worker as worker
@@ -745,9 +767,16 @@ def _fit(arrays, base, *, torch, device, threads, out, resume, signature, archiv
         selected = fit._load_torch(files['selected.pt'])
         need(selected['step'] == best['step'], 'selected model differs from the generation record')
         best_state = selected['model']; predictions_raw = files['predictions.npy']
+        served = selected.get('served_predictions')        # the .npy bytes as a uint8 tensor (weights-only loadable)
+        served_raw = None if served is None else bytes(served.numpy().tobytes())
+        need((served_raw is not None) == recovering and ('served_predictions_sha256' in document) == recovering,
+             'served-mode predictions belong to the complete generation only')
+        need(not recovering or (type(served_raw) is bytes
+                                and hashlib.sha256(served_raw).hexdigest() == document['served_predictions_sha256']),
+             'served-mode predictions differ from the generation record')
         log(dict(event='EXPORT_RECOVERY' if recovering else 'RESUMED', step=step))
     else:
-        recovering = False
+        recovering = False; served_raw = None
         v, prob = validate()
         best = dict(step=0, **v); best_state = cpu_state(); predictions_raw = npy(prob)   # step 0 is eligible
         history = [dict(step=0, epoch=0., **v)]
@@ -760,11 +789,15 @@ def _fit(arrays, base, *, torch, device, threads, out, resume, signature, archiv
                      numpy_rng=rng.bit_generator.state, torch_rng=torch.get_rng_state(),
                      cuda_rng=torch.cuda.get_rng_state(device) if cuda else None, generator=generator.get_state(),
                      step=step, losses=losses, epoch=epoch, lo=lo, order=None if order is None else torch.as_tensor(order))
-        files = {'state.pt': fit._torch_bytes(state), 'selected.pt': fit._torch_bytes(dict(model=best_state, step=best['step'])),
-                 'predictions.npy': predictions_raw}
+        selected = dict(model=best_state, step=best['step'])
         document = dict(schema=fit.GENERATION_SCHEMA, signature=signature, signature_sha256=signature_sha256, step=step,
                         complete=complete, best=best, history=history, applied_lr={str(k): w for k, w in sorted(applied_lr.items())},
                         resumed_from_step=resumed_from, previous=previous)
+        if complete:
+            need(type(served_raw) is bytes, 'the complete generation requires the served-mode predictions')
+            selected['served_predictions'] = torch.frombuffer(bytearray(served_raw), dtype=torch.uint8).clone()
+            document['served_predictions_sha256'] = hashlib.sha256(served_raw).hexdigest()
+        files = {'state.pt': fit._torch_bytes(state), 'selected.pt': fit._torch_bytes(selected), 'predictions.npy': predictions_raw}
         previous = fit.publish_generation(out, document, files)
         return previous
 
@@ -775,7 +808,8 @@ def _fit(arrays, base, *, torch, device, threads, out, resume, signature, archiv
         need(step == total, 'a complete generation must hold the final update')
         final_sha = hashlib.sha256(b''.join(v.numpy().tobytes() for v in state['model'].values())).hexdigest()
         return _export(model, out, torch=torch, recheck=recheck, signature=signature, registered=registered, recipe=recipe,
-                       best=best, best_state=best_state, predictions_raw=predictions_raw, generation=previous, history=history,
+                       best=best, best_state=best_state, predictions_raw=predictions_raw, served_raw=served_raw,
+                       generation=previous, history=history,
                        applied_lr=applied_lr, report=dict(identity=identity, gender_blind_change=gender_blind_change,
                        steps_per_epoch=spe, total_steps=total, resumed_from_step=resumed_from, final_train_state_sha256=final_sha,
                        export_recovered=True))
@@ -810,28 +844,40 @@ def _fit(arrays, base, *, torch, device, threads, out, resume, signature, archiv
                 done = True; break
         lo0 = 0; order = None if not done else order
     final_sha = hashlib.sha256(b''.join(v.detach().cpu().numpy().tobytes() for v in model.state_dict().values())).hexdigest()
+    # Served-mode predictions of the SELECTED model: load it, predict (eval, no grad, no generator), restore the final
+    # state bit for bit, so the complete generation's training state and every existing output are unchanged.
+    final_state = cpu_state()
+    model.load_state_dict(best_state)
+    served_raw = npy(served_predictions(model, store, rows['val'], torch, embed_tokens))
+    model.load_state_dict(final_state)
+    need(hashlib.sha256(b''.join(v.detach().cpu().numpy().tobytes() for v in model.state_dict().values())).hexdigest() == final_sha,
+         'final training state not restored after the served-mode predictions')
     generation = publish(epoch, 0, complete=True)
     return _export(model, out, torch=torch, recheck=recheck, signature=signature, registered=registered, recipe=recipe,
-                   best=best, best_state=best_state, predictions_raw=predictions_raw, generation=generation, history=history,
+                   best=best, best_state=best_state, predictions_raw=predictions_raw, served_raw=served_raw,
+                   generation=generation, history=history,
                    applied_lr=applied_lr, report=dict(identity=identity, gender_blind_change=gender_blind_change,
                    steps_per_epoch=spe, total_steps=total, resumed_from_step=resumed_from, final_train_state_sha256=final_sha,
                    export_recovered=False))
 
 
-def _export(model, out, *, torch, recheck, signature, registered, recipe, best, best_state, predictions_raw, generation,
-            history, applied_lr, report):
+def _export(model, out, *, torch, recheck, signature, registered, recipe, best, best_state, predictions_raw, served_raw,
+            generation, history, applied_lr, report):
     """control.pt and report.json from the complete generation's contents (also the export-recovery path)."""
     model.load_state_dict(best_state)
     need(hr.gender_columns_zero(model), 'gender-blind run: the gender projection columns are not zero')
     best_sha = hashlib.sha256(b''.join(v.numpy().tobytes() for v in best_state.values())).hexdigest()
     recheck()                  # the source modules and numerics, again, before the export is written
     predictions_sha256 = hashlib.sha256(predictions_raw).hexdigest()
+    served_sha256 = hashlib.sha256(served_raw).hexdigest()
     control = dict(schema=SCHEMA, signature=signature, registered=registered, state_dict=best_state,
                    generation_sha256=generation, predictions_sha256=predictions_sha256,
+                   served_predictions_sha256=served_sha256,
                    wrapper=dict(bands=recipe['bands'], history=recipe['history'], events=recipe['events'],
                                 ignore_gender=recipe['ignore_gender']))
     report = dict(report, schema=SCHEMA, registered=registered, signature=signature, history=history, best=best,
                   best_state_sha256=best_sha, generation_sha256=generation, predictions_sha256=predictions_sha256,
+                  served_predictions_sha256=served_sha256,
                   applied_lr={str(k): w for k, w in sorted(applied_lr.items())})
     _export_files(out, control, report, torch)
     return report

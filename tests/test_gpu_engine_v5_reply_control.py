@@ -11,6 +11,7 @@ import copy
 import hashlib
 import importlib.util
 import inspect
+import io
 import json
 import math
 import tempfile
@@ -27,6 +28,7 @@ from gpu_engine import v5_reply_views as views
 
 HAS_TORCH = importlib.util.find_spec('torch') is not None
 REAL_LOAD_ENCODER = ctl.load_encoder          # the entrance tests stub it; the loader test uses the real one
+V3_CONTROL_KEYS = {'schema', 'signature', 'registered', 'state_dict', 'generation_sha256', 'predictions_sha256', 'wrapper'}
 
 
 class RecipeTest(unittest.TestCase):
@@ -450,7 +452,7 @@ class EntranceTest(unittest.TestCase):
         original = fit.publish_generation
 
         def spy(directory, document, files):
-            published.append(copy.deepcopy(document)); return original(directory, document, files)
+            published.append(dict(copy.deepcopy(document), files=sorted(files))); return original(directory, document, files)
         with mock.patch.object(fit, 'publish_generation', spy):
             report = ctl.train_control(**self.kwargs(out))
         self.assertFalse(report['registered'])
@@ -473,6 +475,20 @@ class EntranceTest(unittest.TestCase):
         document, files, digest = fit.read_generation(out)
         self.assertEqual(document['signature'], signature); self.assertEqual(digest, report['generation_sha256'])
         self.assertEqual(hashlib.sha256(files['predictions.npy']).hexdigest(), report['predictions_sha256'])
+        # served-mode (band 0) predictions: only in the complete generation, bound there and in control.pt v4
+        # track 1's file inventory stays exact; the complete generation alone binds them (selected.pt bytes, document digest)
+        self.assertTrue(all(d['files'] == sorted(fit.STATE_FILES) for d in published))
+        self.assertTrue(all('served_predictions_sha256' not in d for d in published[:-1]))
+        self.assertEqual(document['served_predictions_sha256'], report['served_predictions_sha256'])
+        raw = bytes(fit._load_torch(files['selected.pt'])['served_predictions'].numpy().tobytes())
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), report['served_predictions_sha256'])
+        control = self.torch.load(out/'control.pt', map_location='cpu', weights_only=False)
+        self.assertEqual(control['schema'], 'pokezero.reply.matched-control.v4')
+        self.assertEqual(set(control), V3_CONTROL_KEYS | {'served_predictions_sha256'})
+        self.assertEqual(control['served_predictions_sha256'], report['served_predictions_sha256'])
+        served = np.load(io.BytesIO(raw), allow_pickle=False)
+        self.assertEqual((served.dtype, served.shape), (np.dtype(np.float32), (8, 9)))
+        self.assertTrue(np.allclose(served.sum(1), 1, atol=1e-5))
         # The bound digest is the finalized population's: rebuild it through the same snapshot independently.
         from gpu_engine import v5_reply_store as store
         p = self.env['pins']
@@ -751,8 +767,37 @@ class EntranceTest(unittest.TestCase):
             ctl.train_control(**self.kwargs(self.out('b'), resume=True, diagnostic_overrides=dict(max_steps=4, batch=4, ckpt_every=1)))
         resumed = ctl.train_control(**self.kwargs(self.out('b'), resume=True))
         self.assertEqual(resumed['resumed_from_step'], 2)
-        for key in ('final_train_state_sha256', 'best_state_sha256', 'history', 'applied_lr', 'signature'):
+        for key in ('final_train_state_sha256', 'best_state_sha256', 'history', 'applied_lr', 'signature', 'predictions_sha256',
+                    'served_predictions_sha256', 'best'):
             self.assertEqual(resumed[key], straight[key], key)
+
+    def test_served_mode_predictions_change_no_selection_or_existing_digest(self):
+        """With the band-0 forward replaced by a constant (no forward at all), selection and every existing output are identical."""
+        from gpu_engine import v5_reply_train as fit
+        calls = []
+        real = ctl.served_predictions
+        def spy(model, store, rows, torch, embed_tokens):
+            calls.append(len(rows)); return real(model, store, rows, torch, embed_tokens)
+        with mock.patch.object(ctl, 'served_predictions', side_effect=spy):
+            with_served = ctl.train_control(**self.kwargs(self.out('a')))
+        self.assertEqual(calls, [8])                                   # once, for the selected model, over validation
+        with mock.patch.object(ctl, 'served_predictions', side_effect=lambda m, s, rows, *a: np.zeros((len(rows), 9), np.float32)):
+            without = ctl.train_control(**self.kwargs(self.out('b')))
+        for key in ('final_train_state_sha256', 'best_state_sha256', 'history', 'applied_lr', 'signature', 'predictions_sha256',
+                    'best', 'total_steps', 'identity'):
+            self.assertEqual(with_served[key], without[key], key)
+        self.assertNotEqual(with_served['served_predictions_sha256'], without['served_predictions_sha256'])
+        (_, a, _), (_, b, _) = fit.read_generation(self.out('a')), fit.read_generation(self.out('b'))
+        for name in ('state.pt', 'predictions.npy'):
+            self.assertEqual(a[name], b[name], name)
+        sa, sb = fit._load_torch(a['selected.pt']), fit._load_torch(b['selected.pt'])
+        self.assertEqual(sa['step'], sb['step'])
+        self.assertTrue(all(self.torch.equal(sa['model'][k], sb['model'][k]) for k in sa['model']))
+        # the routine is the scoring producer's: human_reply_train.predict with band 0 and batch 2048
+        with mock.patch.object(ctl.hr, 'predict', return_value='p') as predict:
+            self.assertEqual(real('m', 's', 'r', 't', 'e'), 'p')
+        predict.assert_called_once_with('m', 's', 'r', 't', 'e', band=0, size=2048)
+        self.assertEqual(ctl.hr.BANDS[ctl.SERVED_BAND], 'unknown')
 
     def test_a_tampered_generation_never_resumes(self):
         ctl.train_control(**self.kwargs(self.out('b'), stop_after=2))
@@ -774,7 +819,7 @@ class EntranceTest(unittest.TestCase):
     def test_export_recovery_after_an_interruption(self):
         straight = ctl.train_control(**self.kwargs(self.out('a')))
         keys = ('final_train_state_sha256', 'best_state_sha256', 'history', 'applied_lr', 'signature', 'predictions_sha256',
-                'generation_sha256', 'best', 'total_steps')
+                'served_predictions_sha256', 'generation_sha256', 'best', 'total_steps')
         # interrupted before control.pt (after the complete generation), and between control.pt and the report
         for name, target in (('b', '_export_files'), ('c', '_write')):
             with self.subTest(name):
@@ -790,6 +835,8 @@ class EntranceTest(unittest.TestCase):
                 ref = self.torch.load(self.out('a')/'control.pt', map_location='cpu', weights_only=False)
                 got = self.torch.load(self.out(name)/'control.pt', map_location='cpu', weights_only=False)
                 self.assertEqual(ref['generation_sha256'], got['generation_sha256'])
+                self.assertEqual(ref['served_predictions_sha256'], got['served_predictions_sha256'])
+                self.assertEqual(set(ref), set(got))
                 self.assertTrue(all(self.torch.equal(ref['state_dict'][k], got['state_dict'][k]) for k in ref['state_dict']))
                 with self.assertRaisesRegex(ctl.ControlError, 'already complete and exported'):
                     ctl.train_control(**self.kwargs(self.out(name), resume=True))
