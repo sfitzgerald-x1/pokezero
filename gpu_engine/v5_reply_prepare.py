@@ -19,11 +19,14 @@ def builder_identity():
     from pokezero import own_moves, belief, dex
     modules = (views, v5_reply_prefix, g3rb_views, public_active, engine_request_source,
                v5_fp_archive_views, fp_journal_archive, own_moves, belief, dex)
-    return c.sha({m.__name__: hashlib.sha256(Path(m.__file__).read_bytes()).hexdigest() for m in modules})
+    hashes = {m.__name__: hashlib.sha256(Path(m.__file__).read_bytes()).hexdigest() for m in (*modules, c, data)}
+    hashes[__name__] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    return c.sha(hashes)
 
 
 @c.entrance
 def view_binding(factory, *, calculator=None, preparation=None):
+    from pokezero.posterior_law_flag import run_declaration
     config = factory.config; actor = factory.contract
     prior = np.asarray(factory.tail.tables.law_prior)
     result = dict(schema=views.SCHEMA, view='b', builder_sha256=builder_identity(),
@@ -32,7 +35,8 @@ def view_binding(factory, *, calculator=None, preparation=None):
         category_vocab_size=config.category_vocab_size,
         label_vocabulary_sha256=config.label_vocabulary.sha256,
         self_moves=actor.self_moves, set_posterior_law=actor.set_posterior_law,
-        law_sha256=hashlib.sha256(c.canonical([prior.dtype.str, list(prior.shape)]) + prior.tobytes()).hexdigest(),
+        law_sha256=run_declaration(actor.set_posterior_law)[1],
+        law_prior_sha256=hashlib.sha256(c.canonical([prior.dtype.str, list(prior.shape)]) + prior.tobytes()).hexdigest(),
         law_evidence='protocol-root-peer', gender_blind=True, bench_order='reconstructed-request',
         calculator=calculator, preparation=preparation, fitting_population=c.FITTING_POPULATION,
         censors=list(views.CENSORS))
@@ -83,7 +87,15 @@ def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=N
             else:
                 from . import fp_journal_archive as archive, v5_fp_archive_views as replay
                 c.require(env is not None and game['imputations'] == 1, 'archive environment and one exact reconstruction required')
-                bundle = archive.load_replay_bundle(source)
+                try:
+                    bundle = archive.load_replay_bundle(source)
+                except archive.ArchiveError as error:
+                    if error.code == 'io_error':
+                        raise OSError('archive source is operationally unavailable') from error
+                    attempted = c.integer(source['decision_count'], high=100000)
+                    refusal = views.ViewError('archive_' + error.code)
+                    views.reject_game(refusal, {}, attempted=attempted, count_known=True)
+                    raise refusal from error
                 rows = replay.replay_bundle(env, bundle, factory)
             ledger = rows.admission
         except views.ViewError as error:

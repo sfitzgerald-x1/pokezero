@@ -121,7 +121,7 @@ def read_bytes(path, *, limit, expected=None):
 def binding(value, *, expected):
     fields = ('schema', 'view', 'builder_sha256', 'checkpoint_sha256',
         'category_vocabulary_sha256', 'category_vocab_size', 'label_vocabulary_sha256',
-        'self_moves', 'set_posterior_law', 'law_sha256', 'law_evidence', 'gender_blind',
+        'self_moves', 'set_posterior_law', 'law_sha256', 'law_prior_sha256', 'law_evidence', 'gender_blind',
         'bench_order', 'calculator', 'preparation', 'fitting_population', 'censors')
     keys(value, fields)
     require(value == expected, 'independently selected view binding differs')
@@ -132,15 +132,25 @@ def binding(value, *, expected):
         and value['censors'] == list(CENSORS), 'reply view semantics differ')
     require(type(value['self_moves']) is bool and type(value['set_posterior_law']) is int
         and value['set_posterior_law'] in (2, 3), 'explicit own-moves and posterior law required')
+    from pokezero.posterior_law_flag import run_declaration
+    require(value['law_sha256'] == run_declaration(value['set_posterior_law'])[1], 'posterior law declaration differs')
     integer(value['category_vocab_size'], low=1, high=2**31-1)
     for name in fields:
         if name.endswith('_sha256'): digest(value[name])
     require((value['calculator'] is None) == (value['preparation'] is None),
             'calculator and preparation declarations must agree')
     if value['calculator'] is not None:
-        require(type(value['calculator']) is dict, 'calculator declaration required')
+        from pokezero import v5_calc_model as layer
+        keys(value['calculator'], ('version', 'calc', 'width', 'hidden', 'slot_maps', 'map_rank', 'blocks'))
+        layer.check_declaration(value['calculator'])
+        integer(value['calculator']['width'], low=1, high=65536)
+        declared_calc = value['calculator']['calc']
+        require(type(declared_calc['rung']) is dict, 'calculator rung required')
+        calculator_layout(declared_calc['rung']['M'])
         from .v5_reply_calculator import validate_target
         validate_target(value['preparation'])
+        require(declared_calc['tables_sha256'] == value['preparation']['tables_sha256'],
+                'calculator and preparation tables differ')
     return value
 
 

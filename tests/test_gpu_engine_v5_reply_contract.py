@@ -14,6 +14,11 @@ from gpu_engine import v5_reply_calculator as calc
 
 
 def fixture(*, calculator=False, roles=('train', 'validation', 'holdout')):
+    from pokezero.posterior_law_flag import run_declaration
+    from pokezero import v5_calc, v5_calc_model
+    calc_declaration = v5_calc_model.declaration(dict(version=v5_calc.VERSION,
+        rung=dict(v5_calc_model.RUNG_DEFAULT), normalisation_sha256=v5_calc.normalisation_sha256(),
+        tables_sha256='2'*64), width=32)
     target = dict(recipe=calc.RECIPE, mode='diagnostic', platform='cpu', device_class='cpu',
         precision='float32', matmul_precision='highest', chunk=64, tail_padding='repeat-first-row',
         zero_policy=calc.ZERO_POLICY, jax='fixture', jaxlib='fixture', kernel_sha256='1'*64,
@@ -21,8 +26,8 @@ def fixture(*, calculator=False, roles=('train', 'validation', 'holdout')):
     view = dict(schema=c.VIEW_SCHEMA, view='b', builder_sha256='3'*64,
         checkpoint_sha256='4'*64, category_vocabulary_sha256='5'*64, category_vocab_size=100,
         label_vocabulary_sha256='6'*64, self_moves=True, set_posterior_law=3,
-        law_sha256='7'*64, law_evidence='protocol-root-peer', gender_blind=True,
-        bench_order='reconstructed-request', calculator={'calc': {'rung': {'M': 10}}} if calculator else None,
+        law_sha256=run_declaration(3)[1], law_prior_sha256='7'*64, law_evidence='protocol-root-peer', gender_blind=True,
+        bench_order='reconstructed-request', calculator=calc_declaration if calculator else None,
         preparation=target if calculator else None, fitting_population=c.FITTING_POPULATION, censors=list(c.CENSORS))
     games = [dict(ordinal=i, origin='human', native_id=f'game-{i}', game_id=f'human:game-{i}',
         source_index=i, source_sha256=hashlib.sha256(str(i).encode()).hexdigest(), input_sha256='0'*64, imputations=1, role=role,

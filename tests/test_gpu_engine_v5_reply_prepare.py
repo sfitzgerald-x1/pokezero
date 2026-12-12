@@ -57,6 +57,21 @@ class PreparationTests(unittest.TestCase):
         with patch.object(views, 'human_rows', side_effect=AssertionError('should not encode')):
             with self.assertRaises(c.DatasetError): self.run_source()
 
+    def test_archive_reader_refusal_is_counted_but_io_is_fatal(self):
+        from gpu_engine import fp_journal_archive as archive
+        source = dict(game_id='archive:0', cluster_index=0, split='train', battle_seed=11, fp_seed=12,
+                      journal_file_sha256='a'*64, decision_count=7)
+        self.raw = c.canonical(source); doc = self.ds.read(); seed = [11, 12]
+        group = 'seed:'+c.sha([seed]); doc['clusters'] = [dict(id=group, seeds=[seed])]
+        doc['games'][0].update(origin='fp', native_id='archive:0', game_id='fp:archive:0', seed=seed,
+            split_group=group, input_sha256=hashlib.sha256(self.raw).hexdigest(), source_sha256='a'*64)
+        raw = c.canonical(doc); self.ds = data.Dataset(raw, hashlib.sha256(raw).hexdigest(), self.ds.expected_binding)
+        with patch.object(archive, 'load_replay_bundle', side_effect=archive.ArchiveError('unfinished or capped game')):
+            record = self.run_source(env=object())
+        self.assertEqual(record['status'], 'refused'); self.assertEqual(record['census']['discarded'], 7)
+        with patch.object(archive, 'load_replay_bundle', side_effect=archive.ArchiveError('unavailable', code='io_error')):
+            with self.assertRaises(OSError): self.run_source(env=object())
+
     def test_operational_errors_remain_fatal(self):
         with patch.object(views, 'human_rows', side_effect=OSError('runtime unavailable')):
             with self.assertRaises(OSError): self.run_source()
