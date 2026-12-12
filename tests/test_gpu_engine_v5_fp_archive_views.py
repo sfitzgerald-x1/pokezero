@@ -118,6 +118,7 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]['label'], 0)
         self.assertEqual(rows[0]['seat'], 1)
+        self.assertEqual(rows[0]['decision'], 0)
 
     def test_excluded_game_verification_returns_no_labels_or_eligibility_change(self):
         self.bundle['manifest']['split'] = 'excluded'

@@ -180,7 +180,8 @@ def _replay_bundle(env, bundle, factory, *, collect_labels):
                         not m.get('disabled', False) and m.get('pp', 1) > 0 for m in moves) == 1
                     records.append(dict(obs=observation, label=action, forced=forced, locked=locked,
                         turn=env._latest_turn, kind=KINDS.index('switch' if forced else 'move'), seat=int(foe[1])-1,
-                        replay=int(row['cluster_index']), vintage=1, rating=0., imputation=0, censor=CENSORS.index('none')))
+                        replay=int(row['cluster_index']), decision=round_index, vintage=1, rating=0.,
+                        imputation=0, censor=CENSORS.index('none')))
             else:
                 require(own_index < len(own_actions), 'extra owner decision')
                 saved = own_actions[own_index]

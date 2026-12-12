@@ -245,7 +245,7 @@ def human_encoding_lines(lines):
     return result
 
 
-HUMAN_ADMISSION_POLICY = 'skip-unmatched-own-team-seat-imputation-v1'
+HUMAN_ADMISSION_POLICY = 'retrospective-own-team-prefix-availability-v2'
 
 
 @_checked
@@ -333,9 +333,10 @@ def human_rows(tables, factory, row, *, imputations=1, admission=None):
                 continue
             count('seat_team_supported', seat)
             session = factory.session(seat, f'{row["id"]}:{seat}:{imputation}')
-            for end, owner, kind, label, locked, censor, turn in points:
+            for ordinal, (end, owner, kind, label, _locked, censor, turn) in enumerate(points):
                 if owner != seat:
                     continue
+                count('decision_attempted', seat)
                 prefix = human.seat_lines(lines[:end], seat)
                 try:
                     request = human_request(tables, team, prefix, seat, kind)
@@ -344,6 +345,7 @@ def human_rows(tables, factory, row, *, imputations=1, admission=None):
                     count('request_availability_unestablished', seat)
                     continue
                 obs = session.encode(human_encoding_lines(lines[:end]), request)
+                count('decision_encoded', seat)
                 choice = human.choice(request, label) if censor == 'none' and label else None
                 action = decode_choice(choice, obs)
                 if censor == 'none' and action is None:
@@ -354,6 +356,6 @@ def human_rows(tables, factory, row, *, imputations=1, admission=None):
                 prefix_locked = kind == 'move' and sum(not m['disabled'] and m['pp'] > 0 for m in moves) == 1
                 result.append(dict(obs=obs, label=-1 if censor != 'none' else action,
                     forced=kind == 'switch', locked=prefix_locked, turn=turn, kind=human.KINDS.index(kind),
-                    seat=int(seat[1]) - 1, replay=int(row['index']), vintage=human.VINTAGES.index(row['vintage']),
+                    seat=int(seat[1]) - 1, decision=ordinal, replay=int(row['index']), vintage=human.VINTAGES.index(row['vintage']),
                     rating=float(row.get('rating') or 0), imputation=imputation, censor=human.CENSORS.index(censor)))
     return result

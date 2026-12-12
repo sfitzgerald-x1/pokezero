@@ -45,6 +45,27 @@ class RequestBoundaryTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(views.AvailabilityError):
                 views.human_request(self.tables, team, self.prefix+[change], 'p1', 'move')
 
+    def test_uncertain_request_is_counted_without_encoder_or_label_access(self):
+        # Only the imputed team/encoder boundary is mocked; decision slicing,
+        # prefix PP reconstruction and the censor route are the real functions.
+        from unittest.mock import patch
+        prefix = self.prefix[:-1]
+        for move, uses in [('Thunderbolt', 12), ('Ice Punch', 12), ('Hypnosis', 16), ('Explosion', 4)]:
+            prefix += [f'|move|p1a: Gengar|{move}|p2a: X'] * uses
+        prefix += ['|turn|100']
+        def forbidden(*_):
+            self.fail('unestablished request must not encode a guessed observation')
+        factory = SimpleNamespace(session=lambda *_: SimpleNamespace(encode=forbidden))
+        for suffix in ('|move|p1a: Gengar|Struggle|p2a: X', '|switch|p1a: Starmie|Starmie, L80|200/200'):
+            admission = {}
+            row = dict(id='uncertain', index=1, vintage='strict', log='\n'.join(prefix+[suffix]))
+            with patch.object(human, 'draw_team', return_value=self.team):
+                rows = views.human_rows(self.tables, factory, row, admission=admission)
+            self.assertEqual(rows, [])
+            self.assertEqual(admission['request_availability_unestablished'], 1)
+            self.assertEqual(admission['decision_attempted'], 1)
+            self.assertNotIn('decision_encoded', admission)
+
     def test_all_disabled_is_not_only_zero_pp(self):
         team = copy.deepcopy(self.team); team[0]['moves'] = ['hypnosis']
         req = views.human_request(self.tables, team,
@@ -189,7 +210,37 @@ class RealEncoderSuffixTests(unittest.TestCase):
         self.assertEqual(a[(0,1,0)]['label'], -1)
         self.assertEqual(a[(0,1,0)]['censor'], human.CENSORS.index('label_undecodable'))
         self.assertEqual(counts['struggle_availability_unestablished'], 1)
+        self.assertEqual(counts['decision_attempted'], counts['decision_encoded'])
+        self.assertNotEqual(a[(0,1,0)]['decision'], a[(1,1,0)]['decision'])
         self.assertEqual(a[(0,1,0)]['locked'], b[(0,1,0)]['locked'])
+        self.assert_observation_equal(a[(1,1,0)]['obs'], b[(1,1,0)]['obs'])
+
+    def test_real_encoder_struggle_request_keeps_switch_choices(self):
+        facts, lead = human.facts(self.prefix)
+        team = human.draw_team(self.tables, facts['p1'], lead['p1'], random.Random(7))
+        prefix = list(self.prefix)
+        for move in team[0]['moves']:
+            entry = self.tables.rw.fresh_move_entry(self.tables.dex, move)
+            prefix += [f'|move|p1a: Gengar|{entry["move"]}|p2a: Snorlax'] * entry['maxpp']
+        prefix += ['|turn|2']
+        req = views.human_request(self.tables, team, prefix, 'p1', 'move')
+        self.assertEqual(req['active'][0]['moves'], [human.STRUGGLE])
+        obs = self.factory.session('p1', 'exhausted').encode(prefix, req)
+        self.assertTrue(obs['legal_action_mask'][0])
+        self.assertFalse(obs['legal_action_mask'][1:4].any())
+        self.assertTrue(obs['legal_action_mask'][4:].any())
+        self.assertEqual(views.decode_choice(human.choice(req, 'move struggle'), obs), 0)
+        switch = 'switch ' + team[1]['species']
+        self.assertGreaterEqual(views.decode_choice(human.choice(req, switch), obs), 4)
+
+    def test_future_move_uses_cannot_change_current_legal_set_or_pp(self):
+        # Facts are identical (one move family revealed), but a mistakenly
+        # full-log request would exhaust that move and alter the current input.
+        move = '|move|p1a: Gengar|Thunderbolt|p2a: Snorlax'
+        a, _ = self.run_rows([move])
+        b, _ = self.run_rows([move] * 24)
+        self.assert_observation_equal(a[(0,1,0)]['obs'], b[(0,1,0)]['obs'])
+        self.assertEqual(a[(0,1,0)]['label'], b[(0,1,0)]['label'])
         self.assert_observation_equal(a[(1,1,0)]['obs'], b[(1,1,0)]['obs'])
 
     def test_future_own_bench_reveal_cannot_change_peer_observation(self):
