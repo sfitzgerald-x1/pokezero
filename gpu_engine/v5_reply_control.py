@@ -50,10 +50,11 @@ PARTIAL = ('cant', 'fainted_before_acting', 'executed_move_substituted')
 RECIPE = dict(seed=0, epochs=8, batch=512, lr=6e-5, new_lr=3e-4, weight_decay=0.01, clip=1.0,
               band_dropout=0.15, warmup=200, final_lr_fraction=0.1, eval_every=300, ckpt_every=300,
               bands=True, history=False, events=32, ignore_gender=True)
-DIAGNOSTIC_KEYS = ('max_steps', 'ckpt_every', 'stop_at')
+DIAGNOSTIC_KEYS = ('max_steps', 'ckpt_every', 'stop_at', 'batch', 'deterministic')
 # A registered run must bind every input the computation depends on (base, encoder, source, store, roster).
 REGISTERED_BINDING = ('base_checkpoint_sha256', 'extractor_sha256', 'source_commit', 'store_sha256', 'dataset_sha256',
-                      'manifest_sha256', 'roster_sha256')
+                      'manifest_sha256', 'roster_sha256', 'rows_sha256')
+DERIVED_BINDING = ('dataset_sha256', 'manifest_sha256', 'roster_sha256', 'rows_sha256')   # never caller-supplied
 ROLE_CODES = ('train', 'validation')
 COLUMNS = ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask', 'legal', 'label', 'partial',
            'censor', 'band', 'rating', 'replay', 'seat', 'turn', 'kind', 'imputation', 'decision', 'row_id', 'game', 'role')
@@ -102,10 +103,12 @@ def improves(best, candidate):
     return candidate['val_nll'] < best['val_nll']
 
 
-def schedule(n_train, recipe, max_steps=None):
+def schedule(n_train, recipe, max_steps=None, batch=None):
     """(steps_per_epoch, total updates, epochs) of the incumbent's loop."""
     need(type(n_train) is int and n_train > 0, 'nonempty training population required')
-    spe = math.ceil(n_train / recipe['batch'])
+    batch = recipe['batch'] if batch is None else batch
+    need(type(batch) is int and batch > 0, 'positive batch required')
+    spe = math.ceil(n_train / batch)
     total, epochs = spe * recipe['epochs'], recipe['epochs']
     if max_steps is not None:
         need(type(max_steps) is int and 0 < max_steps <= total, 'bounded diagnostic step cap required')
@@ -257,7 +260,33 @@ def population(snapshot, sources, *, tables, model, validation_roster):
             census['human_games'][role] += 1
     need(rows and any(r['role'] == 0 for r in rows) and any(r['role'] == 1 for r in rows),
          'nonempty human train and validation populations required')
+    census['rows_sha256'] = rows_sha256(np.stack([r['row_id'] for r in rows]), np.asarray([r['role'] for r in rows]))
     return rows, census
+
+
+def rows_sha256(row_id, role):
+    """Ordered row identities with their roles: what a census asserts about the arrays it produced."""
+    h = hashlib.sha256()
+    h.update(np.ascontiguousarray(row_id, np.uint8).tobytes()); h.update(np.ascontiguousarray(role, np.int64).tobytes())
+    return h.hexdigest()
+
+
+@entrance
+def registered_binding(census, *, pinned_roster_sha256, base_checkpoint_sha256, extractor_sha256, source_commit, store_sha256):
+    """The registered run's binding: roster, manifest, dataset and row digests DERIVED from the population census.
+
+    The roster digest must equal a value pinned before the fit (``pinned_roster_sha256``), never one the
+    census supplies for itself; the store's fitting receipt supplies the dataset and manifest digests.
+    """
+    receipt = census['fitting_receipt']
+    for value in (pinned_roster_sha256, base_checkpoint_sha256, extractor_sha256, store_sha256,
+                  receipt['dataset_sha256'], receipt['manifest_sha256'], census['roster_sha256'], census['rows_sha256']):
+        contract.digest(value)
+    need(type(source_commit) is str and len(source_commit) == 40, 'full source commit required')
+    need(census['roster_sha256'] == pinned_roster_sha256, 'validation roster differs from the pinned registered roster')
+    return dict(base_checkpoint_sha256=base_checkpoint_sha256, extractor_sha256=extractor_sha256, source_commit=source_commit,
+                store_sha256=store_sha256, dataset_sha256=receipt['dataset_sha256'], manifest_sha256=receipt['manifest_sha256'],
+                roster_sha256=census['roster_sha256'], rows_sha256=census['rows_sha256'])
 
 
 @entrance
@@ -314,7 +343,7 @@ def census_of(arrays):
 # ---- trainer ----------------------------------------------------------------------------------------------------------------------
 
 @entrance
-def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnostic=None, log=print):
+def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnostic=None, census=None, log=print):
     """The incumbent's loop (hrs_entry.run_arm at the incumbent's commit) on the control population.
 
     ``binding`` (base/encoder checkpoint digests, source commit, store/dataset digests) is merged with
@@ -328,6 +357,13 @@ def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnosti
     if registered:
         need(all(type(binding.get(k)) is str and binding[k] for k in REGISTERED_BINDING),
              'a registered control run must bind ' + ', '.join(REGISTERED_BINDING))
+        # The binding must describe these arrays: compare it with the census that produced them, and the census with the arrays.
+        need(isinstance(census, dict), 'a registered control run requires its population census')
+        receipt = census['fitting_receipt']
+        need(binding['roster_sha256'] == census['roster_sha256'] and binding['rows_sha256'] == census['rows_sha256']
+             and binding['dataset_sha256'] == receipt['dataset_sha256'] and binding['manifest_sha256'] == receipt['manifest_sha256'],
+             'binding differs from the population census and store fitting receipt')
+        need(census['rows_sha256'] == rows_sha256(arrays['row_id'], arrays['role']), 'census does not describe these arrays')
     out = Path(out); out.mkdir(parents=True, exist_ok=True)
     need(not (out/'report.json').exists(), 'control run already complete')
     rows = dict(train=np.flatnonzero(arrays['role'] == 0), val=np.flatnonzero(arrays['role'] == 1))
@@ -339,11 +375,13 @@ def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnosti
     # otherwise (measured: two identical CPU runs differed only in the band parameter). Summation order only.
     if str(device).startswith('cuda'):
         need(os.environ.get('CUBLAS_WORKSPACE_CONFIG') in (':4096:8', ':16:8'), 'deterministic cuBLAS workspace required')
-    torch.use_deterministic_algorithms(True)
+    deterministic = diagnostic.get('deterministic', True)
+    need(type(deterministic) is bool, 'boolean deterministic flag required')
+    torch.use_deterministic_algorithms(deterministic)
     torch.manual_seed(recipe['seed']); rng = np.random.default_rng(recipe['seed'])
     computation = {k: v for k, v in diagnostic.items() if k != 'stop_at'}   # an operational stop is not part of the computation
     full_binding = dict(binding, schema=SCHEMA, recipe=recipe, population_sha256=population_sha256(arrays),
-                        diagnostic=computation or None, deterministic_algorithms=True, device=str(device),
+                        diagnostic=computation or None, deterministic_algorithms=deterministic, device=str(device),
                         torch_version=str(torch.__version__), threads=int(torch.get_num_threads()),
                         cublas_workspace=os.environ.get('CUBLAS_WORKSPACE_CONFIG'))
     HumanReply, embed_tokens = hr.build(torch)
@@ -360,8 +398,8 @@ def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnosti
     if new:
         groups.append(dict(params=new, lr=recipe['new_lr']))
     optimizer = torch.optim.AdamW(groups, weight_decay=recipe['weight_decay'])
-    batch = recipe['batch']
-    spe, total, epochs = schedule(int(len(rows['train'])), recipe, diagnostic.get('max_steps'))
+    batch = diagnostic.get('batch', recipe['batch'])
+    spe, total, epochs = schedule(int(len(rows['train'])), recipe, diagnostic.get('max_steps'), batch)
     warmup, eval_every = recipe['warmup'], recipe['eval_every']
     ckpt_every = diagnostic.get('ckpt_every', recipe['ckpt_every'])
     need(type(ckpt_every) is int and ckpt_every > 0, 'positive checkpoint interval required')
@@ -376,6 +414,7 @@ def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnosti
 
     cpu_state = lambda: {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
     step = 0; losses = []; epoch0 = 0; lo0 = 0; order = None; resumed_from = None
+    traced = {1, warmup, warmup + 1, eval_every, total}; applied_lr = {}   # the learning rates each traced update used
     checkpoints = sorted(out.glob('ckpt-*.pt'), key=lambda p: int(p.stem.split('-')[1]), reverse=True)
     state = torch.load(checkpoints[0], map_location='cpu', weights_only=False) if checkpoints else None
     if state is not None:
@@ -387,6 +426,7 @@ def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnosti
         generator.set_state(state['generator'])
         step, losses, epoch0, lo0, order = state['step'], list(state['losses']), state['epoch'], state['lo'], state['order']
         best, best_state, history = state['best'], state['best_state'], state['history']; resumed_from = step
+        applied_lr = dict(state['applied_lr'])
         log(dict(event='RESUMED', step=step))
     else:
         best = dict(step=0, **validate()); best_state = cpu_state()   # step 0 is eligible
@@ -399,7 +439,7 @@ def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnosti
                         numpy_rng=rng.bit_generator.state, torch_rng=torch.get_rng_state(),
                         cuda_rng=torch.cuda.get_rng_state(device) if cuda else None, generator=generator.get_state(),
                         step=step, losses=losses, epoch=epoch, lo=lo, order=order, best=best, best_state=best_state,
-                        history=history), tmp)
+                        history=history, applied_lr=applied_lr), tmp)
         os.replace(tmp, path)
         for stale in sorted(out.glob('ckpt-*.pt'), key=lambda p: int(p.stem.split('-')[1]), reverse=True)[2:]:
             stale.unlink()
@@ -417,6 +457,8 @@ def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnosti
             logits = model(**inputs)
             loss = hr.loss_terms(torch, logits, legal, label, store.partial[idx]).mean()
             optimizer.zero_grad(); loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(), recipe['clip'])
+            if step + 1 in traced:
+                applied_lr[step + 1] = [float(g['lr']) for g in optimizer.param_groups]
             optimizer.step(); scheduler.step()
             losses.append(float(loss)); step += 1
             if step % eval_every == 0 or step == total:
@@ -442,6 +484,7 @@ def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnosti
     os.replace(tmp, out/'control.pt')
     report = dict(schema=SCHEMA, registered=registered, binding=full_binding, census=census_of(arrays), identity=identity,
                   gender_blind_change=gender_blind_change, history=history, best=best, steps_per_epoch=spe, total_steps=total,
-                  resumed_from_step=resumed_from, final_train_state_sha256=final_sha, best_state_sha256=best_sha)
+                  resumed_from_step=resumed_from, final_train_state_sha256=final_sha, best_state_sha256=best_sha,
+                  applied_lr={str(k): v for k, v in sorted(applied_lr.items())})
     tmp = out/'report.json.tmp'; tmp.write_text(json.dumps(report, sort_keys=True, indent=1)); os.replace(tmp, out/'report.json')
     return report

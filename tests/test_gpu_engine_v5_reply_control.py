@@ -58,6 +58,7 @@ class RecipeTest(unittest.TestCase):
         self.assertEqual(ctl.schedule(2042945, ctl.RECIPE), (3991, 31928, 8))   # the incumbent's own population
         self.assertEqual(ctl.schedule(1100, ctl.RECIPE), (3, 24, 8))
         self.assertEqual(ctl.schedule(1100, ctl.RECIPE, max_steps=4), (3, 4, 2))
+        self.assertEqual(ctl.schedule(1100, ctl.RECIPE, batch=100), (11, 88, 8))      # diagnostic batch override
         with self.assertRaises(ctl.ControlError):
             ctl.schedule(1100, ctl.RECIPE, max_steps=25)
 
@@ -296,6 +297,47 @@ class TrainTest(unittest.TestCase):
                 with self.subTest(binding=binding), self.assertRaises(ctl.ControlError):
                     ctl.train(self.arrays, self.base(), torch=self.torch, device='cpu', out=d, binding=binding, log=lambda *_: None)
             self.assertFalse(any(Path(d).iterdir()))
+
+    def census(self, roster='r' * 64):
+        return dict(roster_sha256=roster, rows_sha256=ctl.rows_sha256(self.arrays['row_id'], self.arrays['role']),
+                    fitting_receipt=dict(dataset_sha256='d' * 64, manifest_sha256='e' * 64, row_counts={}))
+
+    def registered(self, census):
+        return ctl.registered_binding(census, pinned_roster_sha256='r' * 64, base_checkpoint_sha256='1' * 64,
+                                      extractor_sha256='2' * 64, source_commit='3' * 40, store_sha256='4' * 64)
+
+    def test_wrong_but_well_formed_digests_refuse(self):
+        census = self.census()
+        with self.assertRaises(ctl.ControlError):                                  # roster differs from the pin
+            ctl.registered_binding(self.census('a' * 64), pinned_roster_sha256='r' * 64, base_checkpoint_sha256='1' * 64,
+                                   extractor_sha256='2' * 64, source_commit='3' * 40, store_sha256='4' * 64)
+        binding = self.registered(census)
+        self.assertEqual({k: binding[k] for k in ctl.DERIVED_BINDING},
+                         dict(dataset_sha256='d' * 64, manifest_sha256='e' * 64, roster_sha256='r' * 64,
+                              rows_sha256=census['rows_sha256']))
+        with tempfile.TemporaryDirectory() as d:
+            for name in ctl.DERIVED_BINDING:                                       # caller digests that do not describe the census
+                with self.subTest(name), self.assertRaises(ctl.ControlError):
+                    ctl.train(self.arrays, self.base(), torch=self.torch, device='cpu', out=d,
+                              binding=dict(binding, **{name: 'f' * 64}), census=census, log=lambda *_: None)
+            lying = dict(census, rows_sha256='0' * 64)                             # a census that does not describe the arrays
+            with self.assertRaises(ctl.ControlError):
+                ctl.train(self.arrays, self.base(), torch=self.torch, device='cpu', out=d,
+                          binding=dict(binding, rows_sha256='0' * 64), census=lying, log=lambda *_: None)
+            with self.assertRaises(ctl.ControlError):                             # no census at all
+                ctl.train(self.arrays, self.base(), torch=self.torch, device='cpu', out=d, binding=binding, log=lambda *_: None)
+            self.assertFalse(any(Path(d).iterdir()))
+
+    def test_a_correctly_derived_registered_run_is_registered(self):
+        census = self.census()
+        with tempfile.TemporaryDirectory() as d:
+            report = ctl.train(self.arrays, self.base(), torch=self.torch, device='cpu', out=d, binding=self.registered(census),
+                               census=census, log=lambda *_: None)
+            self.assertTrue(report['registered'])
+            self.assertEqual(report['total_steps'], 24)
+            self.assertEqual(report['binding']['rows_sha256'], census['rows_sha256'])
+            self.assertEqual(sorted(report['applied_lr'], key=int), ['1', '24'])
+            self.assertAlmostEqual(report['applied_lr']['1'][0], 6e-5 / 200, places=15)
 
     def test_a_changed_input_never_resumes(self):
         with tempfile.TemporaryDirectory() as b:
