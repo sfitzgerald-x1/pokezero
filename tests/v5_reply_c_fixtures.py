@@ -1,8 +1,9 @@
 """Authored fixtures for the reply trainer, export and serving tests.
 
-A tiny digest-bound v5 checkpoint and a fit-capable (prepared-purpose,
+A tiny digest-bound v5 checkpoint, a fit-capable (prepared-purpose,
 calculator-off) store built through the dataset layer's own publisher,
-verifier and materializer. No private data or real replays are used.
+verifier and materializer, and a source archive of this tree in the
+launcher's layout. No private data or real replays are used.
 """
 import hashlib
 from pathlib import Path
@@ -13,6 +14,7 @@ from gpu_engine import v5_reply_contract as c, v5_reply_data as data, v5_reply_s
 from gpu_engine import v5_reply_prepare as prep
 
 VOCAB = 16
+_SOURCE_ARCHIVE = []
 
 
 def config():
@@ -159,12 +161,37 @@ def build_store(directory, checkpoint_sha256, games=DEFAULT_GAMES):
                 manifest_sha256=manifest_sha256, expected_binding=view, dataset=dataset)
 
 
+def source_archive():
+    """(path, sha256) of a gzipped tar of this tree's Python sources, paths relative to its root.
+
+    Built once per process, like the launcher's archive of the committed tree.
+    """
+    if not _SOURCE_ARCHIVE:
+        import atexit
+        import shutil
+        import tarfile
+        import tempfile
+        from gpu_engine.v5_reply_worker import tree_root
+        root = tree_root()
+        directory = Path(tempfile.mkdtemp(prefix='reply-source-'))
+        atexit.register(shutil.rmtree, directory, True)
+        path = directory/'source.tgz'
+        with tarfile.open(path, 'w:gz', compresslevel=1) as archive:
+            for top in ('gpu_engine', 'src', 'tests'):
+                for file in sorted((root/top).rglob('*.py')):
+                    if '__pycache__' not in file.parts:
+                        archive.add(file, arcname=file.relative_to(root).as_posix(), recursive=False)
+        _SOURCE_ARCHIVE.append((path, hashlib.sha256(path.read_bytes()).hexdigest()))
+    return _SOURCE_ARCHIVE[0]
+
+
 def train_kwargs(env, checkpoint, checkpoint_sha256, out, **overrides):
+    archive, archive_sha256 = source_archive()
     kw = dict(store=env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
               manifest_sha256=env['manifest_sha256'], expected_binding=env['expected_binding'],
               checkpoint=checkpoint, checkpoint_sha256=checkpoint_sha256, arm_name='U-v5', mode='diagnostic',
               out=out, resume=False, expected_target=None, qualification=None, qualification_sha256=None,
               diagnostic_overrides=dict(epochs=3, batch_size=4, validate_every=4), device='cpu', threads=1,
-              checkpoint_every=2, stop_after=None)
+              checkpoint_every=2, stop_after=None, source_archive=archive, source_archive_sha256=archive_sha256)
     kw.update(overrides)
     return kw
