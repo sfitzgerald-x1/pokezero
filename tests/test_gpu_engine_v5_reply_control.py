@@ -155,6 +155,9 @@ class FakeSnapshot:
     def batch(self, role, indices):
         return {k: v[indices] for k, v in self._arrays[role].items()}
 
+    def fitting_receipt(self):
+        return dict(dataset_sha256='d' * 64, manifest_sha256='m' * 64, row_counts={r: self.count(r) for r in ('train', 'validation')})
+
 
 class PopulationTest(unittest.TestCase):
     def setUp(self):
@@ -198,6 +201,12 @@ class PopulationTest(unittest.TestCase):
         self.assertEqual([r['role'] for r in rows], [0, 0, 0, 1, 1, 1])
         self.assertEqual(census['archive_rows_not_consumed'], 3)
         self.assertEqual(census['human_games'], dict(train=1, validation=1))
+        self.assertEqual(census['roster_sha256'], ctl.roster_sha256(frozenset({'human:h2'})))
+        self.assertEqual(census['fitting_receipt']['row_counts'], dict(train=6, validation=3))
+
+    def test_a_roster_game_in_training_refuses(self):
+        with self.assertRaises(ctl.ControlError):
+            self.populate(roster=frozenset({'human:h1', 'human:h2'}))
 
     def test_foreign_validation_game_refuses(self):
         with self.assertRaises(ctl.ControlError):
@@ -280,6 +289,45 @@ class TrainTest(unittest.TestCase):
             self.assertEqual(resumed['final_train_state_sha256'], straight['final_train_state_sha256'])
             self.assertEqual(resumed['history'], straight['history'])
             self.assertEqual(resumed['best_state_sha256'], straight['best_state_sha256'])
+
+    def test_registered_run_requires_a_complete_binding(self):
+        with tempfile.TemporaryDirectory() as d:
+            for binding in ({}, dict(base='unit'), {k: 'x' for k in ctl.REGISTERED_BINDING if k != 'roster_sha256'}):
+                with self.subTest(binding=binding), self.assertRaises(ctl.ControlError):
+                    ctl.train(self.arrays, self.base(), torch=self.torch, device='cpu', out=d, binding=binding, log=lambda *_: None)
+            self.assertFalse(any(Path(d).iterdir()))
+
+    def test_a_changed_input_never_resumes(self):
+        with tempfile.TemporaryDirectory() as b:
+            self.run_train(b, max_steps=4, ckpt_every=2, stop_at=2)
+            for name in ('legal', 'numeric_features', 'bench_perm'):
+                other = dict(self.arrays); other[name] = other[name].copy()
+                flat = other[name].reshape(-1)
+                flat[5] = (not flat[5]) if other[name].dtype == bool else flat[5] + 1
+                with self.subTest(name), self.assertRaises(ctl.ControlError):
+                    ctl.train(other, self.base(), torch=self.torch, device='cpu', out=b, binding=dict(base='unit'),
+                              diagnostic=dict(max_steps=4, ckpt_every=2), log=lambda *_: None)
+
+    def test_the_loop_applies_the_registered_optimizer_and_schedule(self):
+        torch = self.torch
+        with tempfile.TemporaryDirectory() as d:
+            self.run_train(d, max_steps=4, ckpt_every=2, stop_at=2)
+            state = torch.load(Path(d)/'ckpt-2.pt', map_location='cpu', weights_only=False)
+            groups = state['optimizer']['param_groups']
+            self.assertEqual(len(groups), 2)
+            for group, base_lr in zip(groups, (6e-5, 3e-4)):
+                self.assertAlmostEqual(group['lr'], base_lr * ctl.lr_factor(2, 200, 4), places=15)
+                self.assertEqual(group['weight_decay'], 0.01)
+                self.assertEqual(group['initial_lr'], base_lr)
+            self.assertEqual(state['binding']['recipe'], ctl.RECIPE)
+            self.assertTrue(state['binding']['deterministic_algorithms'])
+
+    def test_step_zero_wins_a_tie(self):
+        constant = lambda model, store, rows, *a, **k: np.full((len(rows), 9), 1 / 9, np.float32)
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(ctl.hr, 'predict', constant):
+            report = self.run_train(d, max_steps=4)
+            self.assertEqual([h['val_nll'] for h in report['history']][0], report['history'][-1]['val_nll'])
+            self.assertEqual(report['best']['step'], 0)
 
     def test_unknown_diagnostic_and_mutated_recipe_refuse(self):
         with tempfile.TemporaryDirectory() as d:

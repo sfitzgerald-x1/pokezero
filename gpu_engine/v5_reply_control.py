@@ -51,6 +51,9 @@ RECIPE = dict(seed=0, epochs=8, batch=512, lr=6e-5, new_lr=3e-4, weight_decay=0.
               band_dropout=0.15, warmup=200, final_lr_fraction=0.1, eval_every=300, ckpt_every=300,
               bands=True, history=False, events=32, ignore_gender=True)
 DIAGNOSTIC_KEYS = ('max_steps', 'ckpt_every', 'stop_at')
+# A registered run must bind every input the computation depends on (base, encoder, source, store, roster).
+REGISTERED_BINDING = ('base_checkpoint_sha256', 'extractor_sha256', 'source_commit', 'store_sha256', 'dataset_sha256',
+                      'manifest_sha256', 'roster_sha256')
 ROLE_CODES = ('train', 'validation')
 COLUMNS = ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask', 'legal', 'label', 'partial',
            'censor', 'band', 'rating', 'replay', 'seat', 'turn', 'kind', 'imputation', 'decision', 'row_id', 'game', 'role')
@@ -87,11 +90,11 @@ def check_recipe(recipe):
     return recipe
 
 
-def lr_factor(step, warmup, total):
-    """The incumbent's LambdaLR factor: linear warm-up over a FIXED update count, then cosine to 10%."""
+def lr_factor(step, warmup, total, floor=0.1):
+    """The incumbent's LambdaLR factor: linear warm-up over a FIXED update count, then cosine to ``floor`` (10%)."""
     if step < warmup:
         return (step + 1) / warmup
-    return .1 + .9 * .5 * (1 + math.cos(math.pi * min(1., (step - warmup) / max(1, total - warmup))))
+    return floor + (1 - floor) * .5 * (1 + math.cos(math.pi * min(1., (step - warmup) / max(1, total - warmup))))
 
 
 def improves(best, candidate):
@@ -212,9 +215,11 @@ def population(snapshot, sources, *, tables, model, validation_roster):
     validation roster; any human validation game outside it refuses (foreign rows).
     """
     need(getattr(snapshot, 'purpose', None) == 'fit', 'a fit snapshot is required for the control population')
-    need(isinstance(validation_roster, frozenset) and validation_roster, 'frozen nonempty validation roster required')
+    need(isinstance(validation_roster, frozenset) and validation_roster
+         and all(type(g) is str for g in validation_roster), 'frozen nonempty validation roster required')
     games = snapshot.dataset._declared['games']
-    census = {'archive_rows_not_consumed': 0, 'human_games': {'train': 0, 'validation': 0}}
+    census = {'archive_rows_not_consumed': 0, 'human_games': {'train': 0, 'validation': 0},
+              'roster_sha256': roster_sha256(validation_roster), 'fitting_receipt': snapshot.fitting_receipt()}
     rows = []
     for role in ROLE_CODES:
         arrays = _store_rows(snapshot, role)
@@ -230,6 +235,8 @@ def population(snapshot, sources, *, tables, model, validation_roster):
                 continue
             if role == 'validation':
                 need(game['game_id'] in validation_roster, 'validation game outside the original base-only validation roster')
+            else:
+                need(game['game_id'] not in validation_roster, 'a validation-roster game cannot be a training game')
             raw = sources.get(int(ordinal))
             need(isinstance(raw, bytes) and hashlib.sha256(raw).hexdigest() == game['input_sha256'],
                  'exact declared human source bytes required')
@@ -278,9 +285,18 @@ def columns(rows):
     return arrays
 
 
+def roster_sha256(roster):
+    return hashlib.sha256(contract.canonical(sorted(roster))).hexdigest()
+
+
+POPULATION_FIELDS = ('row_id', 'role', 'label', 'partial', 'censor', 'legal', 'categorical_ids', 'numeric_features',
+                     'token_type_ids', 'attention_mask', 'bench_perm', 'band')
+
+
 def population_sha256(arrays):
+    """Every trained input and target, in order (row identities, roles, labels, masks, encoded features, bench order)."""
     h = hashlib.sha256()
-    for name in ('row_id', 'role', 'label', 'partial', 'censor'):
+    for name in POPULATION_FIELDS:
         h.update(name.encode()); h.update(np.ascontiguousarray(arrays[name]).tobytes())
     return h.hexdigest()
 
@@ -308,6 +324,10 @@ def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnosti
     diagnostic = dict(diagnostic or {})
     need(set(diagnostic) <= set(DIAGNOSTIC_KEYS), 'unknown diagnostic override')
     registered = not diagnostic
+    need(isinstance(binding, dict), 'binding required')
+    if registered:
+        need(all(type(binding.get(k)) is str and binding[k] for k in REGISTERED_BINDING),
+             'a registered control run must bind ' + ', '.join(REGISTERED_BINDING))
     out = Path(out); out.mkdir(parents=True, exist_ok=True)
     need(not (out/'report.json').exists(), 'control run already complete')
     rows = dict(train=np.flatnonzero(arrays['role'] == 0), val=np.flatnonzero(arrays['role'] == 1))
@@ -323,7 +343,9 @@ def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnosti
     torch.manual_seed(recipe['seed']); rng = np.random.default_rng(recipe['seed'])
     computation = {k: v for k, v in diagnostic.items() if k != 'stop_at'}   # an operational stop is not part of the computation
     full_binding = dict(binding, schema=SCHEMA, recipe=recipe, population_sha256=population_sha256(arrays),
-                        diagnostic=computation or None, deterministic_algorithms=True, device=str(device))
+                        diagnostic=computation or None, deterministic_algorithms=True, device=str(device),
+                        torch_version=str(torch.__version__), threads=int(torch.get_num_threads()),
+                        cublas_workspace=os.environ.get('CUBLAS_WORKSPACE_CONFIG'))
     HumanReply, embed_tokens = hr.build(torch)
     store = hr.Store(arrays, torch, device)
     probe = rows['val'][:4096]
@@ -343,7 +365,7 @@ def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnosti
     warmup, eval_every = recipe['warmup'], recipe['eval_every']
     ckpt_every = diagnostic.get('ckpt_every', recipe['ckpt_every'])
     need(type(ckpt_every) is int and ckpt_every > 0, 'positive checkpoint interval required')
-    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda s: lr_factor(s, warmup, total))
+    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda s: lr_factor(s, warmup, total, recipe['final_lr_fraction']))
     generator = torch.Generator(device=device); generator.manual_seed(recipe['seed'])
     cuda = str(device).startswith('cuda')
 
