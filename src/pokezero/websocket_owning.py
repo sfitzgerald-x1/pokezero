@@ -497,11 +497,14 @@ class BattleRoom:
         if p is None:
             self.wait_until = None
             return
+        # Waits run from when the request was processed, not received: a busy consumer must not expire them early.
         if not p['update']:
-            self.wait_until = p['received_at'] + UPDATE_WAIT_SECONDS
+            if p.get('waiting') != 'update':
+                p['waiting'], self.wait_until = 'update', clock() + UPDATE_WAIT_SECONDS
             return
         if self.timer_on and not p['notice']:
-            self.wait_until = p['received_at'] + NOTICE_GRACE_SECONDS
+            if p.get('waiting') != 'notice':
+                p['waiting'], self.wait_until = 'notice', clock() + NOTICE_GRACE_SECONDS
             return
         await self._start_decision()
 
@@ -784,7 +787,7 @@ class WebsocketOwningClient:
                 room = self.room if self.room is not None and not self.room.done else None
                 if room is not None and room.future() is not None and room.future().done():
                     await room.decision_done()
-                if room is not None:
+                if room is not None and queue.empty():   # frames already received are processed before any wait expires
                     await room.tick()
         finally:
             get.cancel()
