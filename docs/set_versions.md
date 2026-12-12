@@ -37,8 +37,26 @@ node scripts/set_versions_enumerate.cjs "$ROOT" enumeration-<commit>.json
 
 The recorder reuses the exact enumerator of `scripts/gen3_generator_weights.cjs` unchanged and records the checkout's
 commit, executed build, `sets.json` hash and both scripts' hashes. The loader refuses a file whose self-hash, shape,
-set order, weight rows, context rows or build binding is wrong, a listed set that no context generates, context counts
-of another build or not covering exactly the context-dependent species, and a set whose prior weight is zero.
+commit syntax, set order, duplicate sets, weight rows (sums, duplicates), context rows or build binding is wrong, a listed
+set that no context generates, context counts of another build or not covering exactly the context-dependent species,
+and a set whose prior weight is zero. A built set list keeps a deep read-only copy of the team-context counts it was
+given.
+
+## Authoring a new entry
+
+`enumeration_version` writes an entry's hashes from a file and its counts. It refuses what the files themselves show to
+be wrong (everything `validate_enumeration` checks, counts of another build, counts that do not cover exactly the
+context-dependent species). It cannot tell a complete file from an incomplete one that is still well formed: a file with
+a species removed, with the species in another order, or with a set removed and its denominator repaired (and the
+self-hash recomputed) authors an entry, and that entry builds. Once an entry is pinned, `build_set_list` refuses each of
+those edits, because the file no longer has the entry's hash.
+
+So the loader does not prove completeness for a newly authored file. Authoring a new entry needs one of:
+
+- an independent census of the same generator build (per-species set counts and build digests from a separate tool), or
+- a re-execution of the recorder on a fresh clean build of the commit that reproduces the file byte for byte.
+
+The December entry was checked both ways before it was recorded in the tests.
 
 `tests/fixtures/set_versions/enumeration-24c80eef.json` is the December head (`24c80eef`) recorded this way. It is
 checked against an earlier census of the real generator (per-species set counts, build digests) and against the

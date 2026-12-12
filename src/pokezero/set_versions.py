@@ -18,6 +18,14 @@ Two ways to build a version's set list:
 
 ``DEFAULT_REGISTRY`` holds the default version only. Nothing in this module is imported by an existing module, so no
 existing path reads it; lane placement across versions (a shared lane map) is not here.
+
+What the loader proves, and what it does not: ``build_set_list`` checks a file against every hash its registry entry
+records, so a pinned entry refuses any change to its file. ``enumeration_version`` authors an entry from a file and its
+team-context counts; it checks that the file is well formed and self-consistent and that the counts are bound to the same
+build, but it cannot tell a complete file from one with a species removed, the species reordered, or a set removed and
+the denominator repaired. Authoring a new entry therefore needs an independent census of that generator or a re-execution
+of the recorder on a fresh build that reproduces the file byte for byte; the loader does not prove completeness for a
+newly authored file.
 """
 from __future__ import annotations
 
@@ -63,6 +71,16 @@ def set_key(species: str, level: int, moves, ability: str, item: str) -> str:
     """The exact enumerator's set identity (``setKey`` in scripts/gen3_generator_weights.cjs): species, level, the sorted
     move ids, ability and item. Move order and cosmetic formes are not part of it; Hidden Power stays typed."""
     return json.dumps([_id(species), level, sorted(_id(m) for m in moves), _id(ability), _id(item)], separators=(',', ':'))
+
+
+def _frozen(value: Any) -> Any:
+    """A deep, read-only copy of a JSON-like value (mappings become read-only proxies of new dicts, lists become tuples), so
+    a caller that keeps and later changes the object it passed in cannot change a record built from it."""
+    if isinstance(value, Mapping):
+        return MappingProxyType({key: _frozen(item) for key, item in value.items()})
+    if isinstance(value, (list, tuple)):
+        return tuple(_frozen(item) for item in value)
+    return value
 
 
 def _sha(value: Any) -> str:
@@ -186,7 +204,8 @@ class ListedSet:
 class SetList:
     """A version's set list. Per species, in list order: the listed sets, the exact per-context integer weights
     (``generator_weights.SpeciesWeights``, whose variant ids are the port's variant ids or, for an enumeration, the set
-    keys) and the prior; the team-context counts the prior mixes; ``source``, the port's randbat source (``port`` only)."""
+    keys) and the prior; the team-context counts the prior mixes, as a deep read-only copy; ``source``, the port's randbat
+    source (``port`` only)."""
     version: SetVersion
     sets: Mapping[str, tuple[ListedSet, ...]]
     weights: Mapping[str, Any]
@@ -239,7 +258,8 @@ def _port_set_list(version: SetVersion, showdown_root: Any, cache_dir: Any) -> S
     from .generator_weights import load_generator_weights
     from .set_posterior_tables import k1_prior, load_p1_contexts
     pin = ST.search_table_pin(ST.DEFAULT_SEARCH_TABLES)
-    _require((version.showdown_commit, version.executed_sha256, version.sets_sha256, version.source_hash)
+    # The default entry exactly (index, name and every hash), and the default search-table pin's build.
+    _require(version == APRIL and (version.showdown_commit, version.executed_sha256, version.sets_sha256, version.source_hash)
              == (pin.showdown_commit, pin.executed_sha256, pin.sets_sha256, pin.source_hash),
              'only the default version is built by the rule port')
     # Files, commit, executed build and source hash, through the search-table loader: the same source every consumer
@@ -257,7 +277,7 @@ def _port_set_list(version: SetVersion, showdown_root: Any, cache_dir: Any) -> S
     sets = MappingProxyType({key: tuple(ListedSet(key, v.level, tuple(sorted(_id(m) for m in v.moves)), _id(v.ability),
                                                   _id(v.item)) for v in universe.variants)
                              for key, universe in source.universes.items()})
-    result = SetList(version, sets, table.species, MappingProxyType(prior), MappingProxyType(counts), source)
+    result = SetList(version, sets, table.species, MappingProxyType(prior), _frozen(counts), source)
     _require(result.census()['source_rows_sha256'] == version.rows_sha256, 'the row census is not the version\'s')
     return result
 
@@ -312,7 +332,8 @@ def validate_enumeration(payload: Any) -> None:
             _require(type(ability) is str and _ID.fullmatch(ability) is not None, f'{what}: ability')
             _require(type(held) is str and (held == '' or _ID.fullmatch(held) is not None), f'{what}: item')
             keys.append(set_key(name, level, moves, ability, held))
-        _require(keys == sorted(set(keys)), f'{what}: sets are distinct and in set-key order')
+        _require(len(set(keys)) == len(keys), f'{what}: sets are distinct')
+        _require(keys == sorted(keys), f'{what}: sets are in set-key order')
         _require(_decimal(row['denominator'], positive=True), f'{what}: denominator')
         denominator = int(row['denominator'])
         _require(type(rows) is list and rows, f'{what}: weight rows')
@@ -395,14 +416,19 @@ def _enumeration_set_list(version: SetVersion, payload: Mapping[str, Any], conte
     sets, weights = _enumeration_tables(payload)
     prior = _k1(weights, contexts, version.prior_sha256)
     _require(all(p > 0 for row in prior.values() for p in row), 'a generated set has no prior weight')
-    result = SetList(version, sets, weights, MappingProxyType(prior), MappingProxyType(dict(contexts)))
+    result = SetList(version, sets, weights, MappingProxyType(prior), _frozen(contexts))
     _require(result.census()['source_rows_sha256'] == version.rows_sha256, 'the row census is not the version\'s')
     return result
 
 
 def enumeration_version(index: int, name: str, enumeration: Any, contexts: Mapping[str, Any]) -> SetVersion:
     """A registry entry authored from a validated enumeration file and its team-context counts: every hash is computed
-    from those files. Use it to write a new entry, not to verify one (``build_set_list`` verifies)."""
+    from those files. Use it to write a new entry, not to verify one (``build_set_list`` verifies).
+
+    It refuses a file that fails ``validate_enumeration`` and counts of another build or that do not cover exactly the
+    context-dependent species. It cannot see what is missing from a well-formed file: a removed species, species in
+    another order, or a removed set with the denominator repaired all author an entry (the pinned entry of the original
+    file refuses each of them). Completeness of a new file needs an independent census or a re-execution of the recorder."""
     payload = enumeration if isinstance(enumeration, Mapping) else load_enumeration(enumeration)
     validate_enumeration(payload)
     _require(type(contexts) is dict and 'sha256' not in contexts, 'team-context counts: a payload without its sha256')

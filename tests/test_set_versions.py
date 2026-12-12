@@ -1,13 +1,19 @@
 """Set-list versions (src/pokezero/set_versions.py): the registry, the default version built by the rule port, and a
 non-default version built from a recorded exact enumeration.
 
-Independent oracles, none computed by the module under test:
+Oracles that do not use the module under test:
 - the default version's source hash, row-census binding and K1 prior hash, recorded earlier by other code and tests
   (``PINNED_SOURCE_CENSUS``, the search-table pin, the world tests' rows golden, ``K1_PRIOR_SHA256``), and today's builders
   called directly on the same checkout, compared entry by entry for every species;
-- for the recorded December enumeration: the per-species set counts and build digests of an earlier census of the real
-  generator (a separate tool), and the December search-table pin's committed weight table and K1 prior hash (written by
-  ``scripts/search_tables_generate.cjs`` over the rule port's variant list, in an earlier run).
+- for the recorded December enumeration: the fixture file itself, read as plain JSON, with the set key, the per-context
+  weights and the prior recipe and its canonical hash written out in this file (``oracle_set_key``, ``oracle_prior``,
+  ``oracle_prior_sha256``); the per-species set counts and build digests of an earlier census of the real generator (a
+  separate tool); and the December search-table pin's committed weight table and K1 prior (written by
+  ``scripts/search_tables_generate.cjs`` over the rule port's variant list, in an earlier run), matched set by set by
+  semantic identity (species, level, sorted moves, ability, item) through the rule port's December variant list.
+
+Checks that use the module itself: the refusal and authoring tests (they call the loader and assert its message), the
+registry tests, and the census, set counts and per-species sums read from a built set list.
 """
 from __future__ import annotations
 
@@ -18,8 +24,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
+from types import MappingProxyType, SimpleNamespace as NS
 import unittest
+from unittest import mock
 
 from pokezero import search_tables as ST
 from pokezero import set_versions as V
@@ -27,6 +36,7 @@ from pokezero import set_versions as V
 REPO = Path(__file__).resolve().parents[1]
 FIXTURE = REPO / 'tests' / 'fixtures' / 'set_versions' / 'enumeration-24c80eef.json'
 ROOT = os.environ.get('POKEZERO_SHOWDOWN_ROOT')
+DECEMBER_ROOT = os.environ.get('POKEZERO_SEARCH_TABLES_ROOT_24C80EEF')
 
 # Recorded values (oracles). The default version:
 APRIL_COMMIT = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
@@ -64,6 +74,53 @@ def fixture() -> dict:
 
 def december_contexts() -> dict:
     return ST.pack_payload('sets-24c80eef', 'p1_contexts')
+
+
+def _ident(value) -> str:
+    return re.sub('[^a-z0-9]', '', str(value).lower())
+
+
+def oracle_set_key(species, level, moves, ability, item) -> str:
+    """The enumerator's set key (``setKey`` in scripts/gen3_generator_weights.cjs), written out here."""
+    return json.dumps([_ident(species), level, sorted(_ident(m) for m in moves), _ident(ability), _ident(item)],
+                      separators=(',', ':'))
+
+
+def semantic(species, level, moves, ability, item) -> tuple:
+    """A set's semantic identity: species, level, sorted move ids, ability id, item id."""
+    return (_ident(species), level, tuple(sorted(_ident(m) for m in moves)), _ident(ability), _ident(item or ''))
+
+
+def oracle_prior(payload: dict, contexts: dict) -> dict:
+    """The K1 prior recipe over a plain enumeration payload, written out here: a species whose 16 context rows are equal
+    takes that row over the denominator; any other mixes its context rows by the sampled context counts."""
+    prior = {}
+    for name, row in payload['species'].items():
+        denominator = int(row['denominator'])
+        rows = [[int(w) for w in row['rows'][c]] for c in row['contexts']]
+        if all(r == rows[0] for r in rows):
+            prior[name] = [Fraction(w, denominator) for w in rows[0]]
+            continue
+        counts = contexts['counts'][name]
+        total = sum(counts)
+        prior[name] = [sum(Fraction(counts[c], total) * Fraction(rows[c][i], denominator) for c in range(16))
+                       for i in range(len(row['sets']))]
+    return prior
+
+
+def oracle_prior_sha256(prior) -> str:
+    """The canonical prior hash (species key -> list-order fractions 'n/d', sorted keys, compact JSON), written out here."""
+    rows = {key: [f'{p.numerator}/{p.denominator}' for p in prior[key]] for key in sorted(prior)}
+    return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def thaw(value):
+    """A plain copy of a record's read-only value (proxies to dicts, tuples to lists)."""
+    if isinstance(value, (dict, MappingProxyType)):
+        return {key: thaw(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [thaw(item) for item in value]
+    return value
 
 
 def rehash(payload: dict) -> dict:
@@ -140,6 +197,19 @@ class RegistryTests(unittest.TestCase):
         with self.assertRaises(Exception) as caught:
             V.build_set_list(V.DEFAULT_REGISTRY, 1, showdown_root='/nonexistent', enumeration=FIXTURE, contexts={})
         self.assertIn('built from a checkout only', str(caught.exception))
+        with self.assertRaises(Exception) as caught:
+            V.build_set_list(registry(DECEMBER_ENTRY), 2, showdown_root='/nonexistent')
+        self.assertIn('built from its enumeration file and team-context counts', str(caught.exception))
+
+    def test_the_port_refuses_any_entry_but_the_default_one(self):
+        """The default entry's build under another index or name is not the default entry: refused before any file is read."""
+        renamed = (V.SetVersionRegistry((dataclasses.replace(V.APRIL, name='renamed'),)), 1)
+        moved = (V.SetVersionRegistry((dataclasses.replace(DECEMBER_ENTRY, index=1), dataclasses.replace(V.APRIL, index=2))), 2)
+        for (reg, index), label in ((renamed, 'renamed'), (moved, 'index 2')):
+            with self.subTest(label):
+                with self.assertRaises(Exception) as caught:
+                    V.build_set_list(reg, index, showdown_root='/nonexistent')
+                self.assertIn('only the default version is built by the rule port', str(caught.exception))
 
     def test_no_existing_module_imports_the_registry(self):
         """The plain path cannot reach the new module: no other source file imports it (import statements, parsed)."""
@@ -158,12 +228,55 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(found, [])
 
 
+class PortRefusalTests(unittest.TestCase):
+    """Each check of the port build refuses with its own message. The builders it calls are replaced by stand-ins, so
+    no checkout is needed; the stand-ins pass every earlier check and fail only the one under test."""
+
+    def build(self, *, source_hash=V.APRIL.source_hash, provenance=V.APRIL.weights_sha256, contexts=None, prior=None,
+              rows='0' * 64):
+        from pokezero import generator_weights, set_posterior_tables, v5_contract
+        source = NS(metadata=NS(source_hash=source_hash), universes={})
+        patches = [mock.patch.object(ST, 'load_source', lambda *a, **k: source),
+                   mock.patch.object(generator_weights, 'load_generator_weights', lambda s: NS(provenance=provenance, species={})),
+                   mock.patch.object(v5_contract, 'source_variant_census', lambda s: {'source_rows_sha256': rows})]
+        if contexts is not None:
+            patches.append(mock.patch.object(set_posterior_tables, 'load_p1_contexts', lambda: contexts))
+        patches.append(mock.patch.object(set_posterior_tables, 'k1_prior', prior or (lambda *a, **k: {})))
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        return V.build_set_list(V.DEFAULT_REGISTRY, 1, showdown_root='/nonexistent')
+
+    def refused(self, message, **kw):
+        with self.assertRaises(Exception) as caught:
+            self.build(**kw)
+        self.assertIn(message, str(caught.exception))
+
+    def test_a_port_source_of_another_hash_refuses(self):
+        self.refused("the port source is not the version's", source_hash='0' * 16)
+
+    def test_a_weight_table_of_another_hash_refuses(self):
+        self.refused("the weight table is not the version's", provenance='0' * 64)
+
+    def test_team_context_counts_of_another_hash_refuse(self):
+        self.refused("the team-context counts are not the version's", contexts={'counts': {}})
+
+    def test_a_prior_that_does_not_reproduce_its_hash_refuses(self):
+        def prior(*a, **k):
+            raise ValueError('the K1 prior does not reproduce its frozen hash')
+        self.refused("the prior is not the version's", prior=prior)
+
+    def test_a_row_census_of_another_hash_refuses(self):
+        self.refused("the row census is not the version's")
+
+
 class EnumerationTests(unittest.TestCase):
     """The December head built from its recorded enumeration (tests/fixtures/set_versions/enumeration-24c80eef.json)."""
 
     @classmethod
     def setUpClass(cls):
         cls.payload = V.load_enumeration(FIXTURE)
+        cls.raw = fixture()   # plain JSON, not through the loader
         cls.contexts = december_contexts()
         cls.registry = registry(DECEMBER_ENTRY)
         try:
@@ -197,7 +310,7 @@ class EnumerationTests(unittest.TestCase):
         # Listed: every set the file records as generated, in any context, and nothing else.
         for name, row in self.payload['species'].items():
             generated = [i for i in range(len(row['sets'])) if any(w[i] != '0' for w in row['rows'])]
-            keys = [V.set_key(name, *s) for s in row['sets']]
+            keys = [oracle_set_key(name, *s) for s in row['sets']]
             self.assertEqual([keys[i] for i in generated], [s.key for s in built.sets[name]])
         # Prior weight above zero for every listed set, and a probability per species.
         zero = [(name, s.key) for name, rows in built.sets.items() for s, p in zip(rows, built.prior[name]) if not p > 0]
@@ -214,10 +327,63 @@ class EnumerationTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(json.dumps(counts, sort_keys=True, separators=(',', ':')).encode()).hexdigest(),
                          DECEMBER_SETS_PER_SPECIES_SHA256)
 
+    def test_each_weight_vector_is_the_fixtures_indexed_row_under_its_set_key(self):
+        """Set identity, per returned column: each SpeciesWeights.variant_ids entry is its listed set's key and the fixture's
+        set at that position (key written out here), and each context's weight vector is the fixture's indexed context row,
+        column for column."""
+        compared = 0
+        self.assertEqual(list(self.built.weights), list(self.raw['species']))
+        self.assertEqual(list(self.built.sets), list(self.raw['species']))
+        for name, row in self.raw['species'].items():
+            mine, listed = self.built.weights[name], self.built.sets[name]
+            keys = [oracle_set_key(name, *s) for s in row['sets']]
+            self.assertEqual(list(mine.variant_ids), keys, name)
+            self.assertEqual([s.key for s in listed], keys, name)
+            self.assertEqual([[s.species, s.level, list(s.moves), s.ability, s.item] for s in listed],
+                             [[name, *s] for s in row['sets']], name)
+            self.assertEqual(mine.denominator, int(row['denominator']), name)
+            self.assertEqual(len(mine.contexts), 16, name)
+            for c in range(16):
+                self.assertEqual(list(mine.contexts[c]), [int(w) for w in row['rows'][row['contexts'][c]]], (name, c))
+                compared += 1
+        self.assertEqual(compared, 220 * 16)
+
+    def test_the_prior_is_recomputed_independently_set_by_set(self):
+        """The returned prior equals the prior recipe written out here over the plain fixture, set by set in list order,
+        and its canonical hash, computed here, is the recorded one."""
+        expected = oracle_prior(self.raw, self.contexts)
+        self.assertEqual(list(self.built.prior), list(expected))
+        for name, row in expected.items():
+            self.assertEqual(list(self.built.prior[name]), row, name)
+            keys = [oracle_set_key(name, *s) for s in self.raw['species'][name]['sets']]
+            self.assertEqual(dict(zip((s.key for s in self.built.sets[name]), self.built.prior[name])), dict(zip(keys, row)), name)
+            self.assertEqual(sum(row), 1, name)
+        self.assertEqual(sum(len(row) for row in expected.values()), DECEMBER_SETS)
+        self.assertEqual(oracle_prior_sha256(expected), DECEMBER_PRIOR_SHA256)
+        self.assertEqual(oracle_prior_sha256(self.built.prior), DECEMBER_PRIOR_SHA256)
+
+    def test_a_caller_owned_count_changed_after_a_build_does_not_change_the_record(self):
+        contexts = december_contexts()
+        built = V.build_set_list(self.registry, 2, enumeration=FIXTURE, contexts=contexts)
+        before = thaw(built.contexts)
+        self.assertEqual(before, december_contexts())
+        self.assertEqual(V.contexts_sha256(before), DECEMBER_ENTRY.contexts_sha256)
+        first = next(iter(contexts['counts']))
+        contexts['counts'][first][0] += 1
+        contexts['seeds'].append('changed')
+        contexts['teams'] += 1
+        self.assertEqual(thaw(built.contexts), before)
+        self.assertEqual(V.contexts_sha256(thaw(built.contexts)), DECEMBER_ENTRY.contexts_sha256)
+        with self.assertRaises(TypeError):
+            built.contexts['counts'][first][0] = 0
+        with self.assertRaises(TypeError):
+            built.contexts['counts'][first] = [0] * 16
+
     def test_weights_and_prior_match_the_december_pins_committed_table(self):
-        """Oracle 2: the December search-table pin's weight table (rule-port variant order, written by another script)
-        has, per species and context, exactly the listed sets' nonzero weights, and its K1 prior (hash-checked against the
-        pin) has exactly the listed sets' prior values."""
+        """Oracle 2, value multisets only (no checkout needed): the December search-table pin's weight table (rule-port
+        variant order, written by another script) has, per species and context, the listed sets' nonzero weights, and its
+        K1 prior (hash-checked against the pin) the listed sets' prior values. Set identity is checked by
+        DecemberPortOracleTests."""
         from pokezero.generator_weights import SpeciesWeights
         from pokezero.set_posterior_tables import k1_prior
         from types import SimpleNamespace
@@ -290,13 +456,81 @@ class EnumerationRefusalTests(unittest.TestCase):
             row['rows'] = [w[::-1] for w in row['rows']]
         self.refused('set-key order', self.edited(edit))
 
+    def test_duplicate_sets_refuse(self):
+        """A set listed twice, its weight split between the two copies (sorted order kept, every row still sums)."""
+        name = self.species_with(lambda row: any(int(w) for w in row['rows'][0]))
+        def edit(p):
+            row = p['species'][name]
+            i = next(i for i, w in enumerate(row['rows'][0]) if int(w))
+            row['sets'].insert(i + 1, copy.deepcopy(row['sets'][i]))
+            row['denominator'] = str(2 * int(row['denominator']))
+            row['rows'] = [[str(2 * int(w)) for w in r[:i]] + [r[i], r[i]] + [str(2 * int(w)) for w in r[i + 1:]]
+                           for r in row['rows']]
+        self.refused(f'{name}: sets are distinct', self.edited(edit))
+
+    def test_duplicate_weight_rows_refuse(self):
+        """The same weight row recorded twice, with one context pointing at the copy (every row still used)."""
+        name = self.species_with(lambda row: row['contexts'].count(row['contexts'][0]) > 1)
+        def edit(p):
+            row = p['species'][name]
+            row['rows'].append(list(row['rows'][row['contexts'][0]]))
+            row['contexts'][0] = len(row['rows']) - 1
+        self.refused(f'{name}: weight rows are distinct', self.edited(edit))
+
+    def test_a_malformed_commit_refuses(self):
+        for commit in ('24c80eef', DECEMBER_COMMIT.upper(), DECEMBER_COMMIT + '0', 7):
+            with self.subTest(commit=commit):
+                self.refused('enumeration: commit', self.edited(lambda p: p.__setitem__('showdown_commit', commit)))
+
+    def test_each_shape_guard_refuses_with_its_own_message(self):
+        """One case per remaining shape guard of validate_enumeration, each with its own message."""
+        name = self.species_with(lambda row: len(row['sets']) > 1 and len(row['sets'][0][1]) > 1)
+        def at(edit):
+            return lambda p: edit(p['species'][name])
+        def unsorted_moves(row):
+            row['sets'][0][1] = row['sets'][0][1][::-1]
+        cases = (
+            (lambda p: p.pop('complete'), 'enumeration: fields'),
+            (lambda p: p.__setitem__('schema', 'other'), 'enumeration: schema'),
+            (lambda p: p.__setitem__('complete', False), 'enumeration: schema'),
+            (lambda p: p.__setitem__('executed_sha256', 'A' * 64), 'enumeration: executed_sha256'),
+            (lambda p: p.__setitem__('sets_sha256', 'a' * 63), 'enumeration: sets_sha256'),
+            (lambda p: p.__setitem__('compiler_sha256', None), 'enumeration: compiler_sha256'),
+            (lambda p: p.__setitem__('recorder_sha256', ''), 'enumeration: recorder_sha256'),
+            (lambda p: p.__setitem__('species', {}), 'enumeration: species'),
+            (lambda p: p['species'].__setitem__('Bad-Key', p['species'].pop(name)), 'enumeration: Bad-Key: species key'),
+            (at(lambda row: row.pop('contexts')), f'enumeration: {name}: fields'),
+            (at(lambda row: row['sets'].__setitem__(0, row['sets'][0][:3])), f'{name}: set shape'),
+            (at(lambda row: row['sets'][0].__setitem__(0, 101)), f'{name}: level'),
+            (at(unsorted_moves), f'{name}: moves'),
+            (at(lambda row: row['sets'][0].__setitem__(2, 'Bad Ability')), f'{name}: ability'),
+            (at(lambda row: row['sets'][0].__setitem__(3, 'Bad Item')), f'{name}: item'),
+            (at(lambda row: row.__setitem__('denominator', '0')), f'{name}: denominator'),
+            (at(lambda row: row.__setitem__('denominator', 12)), f'{name}: denominator'),
+            (at(lambda row: row.__setitem__('rows', [])), f'{name}: weight rows'),
+        )
+        for edit, message in cases:
+            with self.subTest(message=message):
+                self.refused(message, self.edited(edit))
+
+    def test_a_strictly_unparseable_file_refuses(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'enumeration.json'
+            path.write_text('{"schema": 1, "schema": 2}')
+            with self.assertRaises(Exception) as caught:
+                V.load_enumeration(path)
+            self.assertIn('duplicate', str(caught.exception))
+
+    def test_team_context_counts_with_their_sha256_refuse(self):
+        self.refused('a payload without its sha256', contexts=dict(self.contexts, sha256='0' * 64))
+
     def test_more_than_64_sets_refuse(self):
         name = self.species_with(lambda row: len(row['rows']) == 1)
         def edit(p):
             row = p['species'][name]
             level, moves, ability, item = row['sets'][0]
             extra = [[level, moves, ability, f'item{i:03d}'] for i in range(65)]
-            row['sets'] = sorted(row['sets'] + extra, key=lambda s: V.set_key(name, *s))
+            row['sets'] = sorted(row['sets'] + extra, key=lambda s: oracle_set_key(name, *s))
             row['rows'] = [['1'] * len(row['sets'])]
             row['denominator'] = str(len(row['sets']))
         self.refused('1..64 sets', self.edited(edit))
@@ -355,6 +589,139 @@ class EnumerationRefusalTests(unittest.TestCase):
         changed['counts'][name] = [0 if c in live else n for c, n in enumerate(changed['counts'][name])]
         version = V.enumeration_version(2, '24c80eef', self.base, changed)
         self.refused('a generated set has no prior weight', version=version, contexts=changed)
+
+
+class AuthoringTests(unittest.TestCase):
+    """enumeration_version: what authoring an entry from the files can and cannot catch."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.base = fixture()
+        cls.contexts = december_contexts()
+
+    def edited(self, edit):
+        payload = copy.deepcopy(self.base)
+        edit(payload)
+        return rehash(payload)
+
+    def free_species(self, predicate=lambda row: True):
+        """A species whose prior does not depend on the team context (it has no sampled counts)."""
+        return next(name for name, row in self.base['species'].items()
+                    if name not in self.contexts['counts'] and len(row['rows']) == 1 and predicate(row))
+
+    def test_authoring_refuses_what_the_files_show(self):
+        from pokezero.set_posterior_tables import load_p1_contexts
+        name = self.free_species(lambda row: len(row['sets']) > 1)
+        dependent = next(iter(self.contexts['counts']))
+        def off(p):
+            p['species'][name]['rows'][0][0] = str(int(p['species'][name]['rows'][0][0]) + 1)
+        changed = copy.deepcopy(self.base)
+        changed['species'][name]['denominator'] = '7'
+        fewer = copy.deepcopy(self.contexts)
+        fewer['counts'].pop(dependent)
+        extra = copy.deepcopy(self.contexts)
+        extra['counts'][name] = [1] * 16
+        cases = (
+            (changed, self.contexts, 'hash mismatch'),
+            (self.edited(off), self.contexts, f'{name}: weight row'),
+            (self.edited(lambda p: p['species'][name]['sets'].reverse()), self.contexts, f'{name}: sets are in set-key order'),
+            (self.base, load_p1_contexts(), 'team-context counts: bound to another generator build'),
+            (self.base, fewer, 'cover exactly the context-dependent species'),
+            (self.base, extra, 'cover exactly the context-dependent species'),
+        )
+        for payload, contexts, message in cases:
+            with self.subTest(message=message):
+                with self.assertRaises(Exception) as caught:
+                    V.enumeration_version(2, '24c80eef', payload, contexts)
+                self.assertIn(message, str(caught.exception))
+
+    def test_authoring_cannot_see_what_is_missing_but_the_pinned_entry_refuses_it(self):
+        """A removed species, the species in reverse order, and a removed set with the denominator repaired are each a
+        well-formed file: enumeration_version authors an entry for each, and that entry builds. The pinned December entry
+        refuses each one. Completeness of a newly authored file needs an independent census or re-execution."""
+        gone = self.free_species()
+        name = self.free_species(lambda row: sum(1 for w in row['rows'][0] if int(w)) > 1)
+        def remove_species(p):
+            p['species'].pop(gone)
+        def reverse_species(p):
+            p['species'] = dict(reversed(list(p['species'].items())))
+        def remove_set(p):
+            row = p['species'][name]
+            weight = int(row['rows'][0][0])
+            del row['sets'][0]
+            row['rows'] = [r[1:] for r in row['rows']]
+            row['denominator'] = str(int(row['denominator']) - weight)
+        for edit, sets in ((remove_species, DECEMBER_SETS - len(self.base['species'][gone]['sets'])),
+                           (reverse_species, DECEMBER_SETS), (remove_set, DECEMBER_SETS - 1)):
+            with self.subTest(edit=edit.__name__):
+                payload = self.edited(edit)
+                entry = V.enumeration_version(2, '24c80eef', payload, self.contexts)
+                self.assertNotEqual(entry, DECEMBER_ENTRY)
+                built = V.build_set_list(registry(entry), 2, enumeration=payload, contexts=self.contexts)
+                self.assertEqual(built.census()['variant_rows'], sets)
+                with self.assertRaises(Exception) as caught:
+                    V.build_set_list(registry(DECEMBER_ENTRY), 2, enumeration=payload, contexts=self.contexts)
+                self.assertIn("the enumeration file is not the version's", str(caught.exception))
+
+
+@unittest.skipUnless(DECEMBER_ROOT, 'needs a built Showdown checkout at the December pin (POKEZERO_SEARCH_TABLES_ROOT_24C80EEF)')
+class DecemberPortOracleTests(unittest.TestCase):
+    """Oracle 2 by set identity: the December search-table pin's committed weight table and K1 prior, over the rule port's
+    December variant list (search_tables.world_tables on a built checkout; no set_versions code), matched to the returned
+    set list by semantic identity (species, level, sorted moves, ability, item), duplicate port representations summed."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cache = tempfile.TemporaryDirectory()
+        cls.contexts = december_contexts()
+        try:
+            cls.tables = ST.world_tables('sets-24c80eef', DECEMBER_ROOT, cache_dir=cls.cache.name)
+            cls.built = V.build_set_list(registry(DECEMBER_ENTRY), 2, enumeration=FIXTURE, contexts=cls.contexts)
+        except Exception as error:   # reported by setUp as a failure, not an error
+            cls.tables, cls.refusal = None, f'{type(error).__name__}: {error}'
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.cache.cleanup()
+
+    def setUp(self):
+        if self.tables is None:
+            self.fail(f'the December oracle could not be built: {self.refusal}')
+
+    def test_weights_and_prior_match_the_december_pin_by_set_identity(self):
+        table = ST.pack_payload('sets-24c80eef', 'generator_weights')['species']
+        source, port_prior = self.tables.source, self.tables.k1_prior
+        self.assertEqual(list(source.universes), list(table))
+        self.assertEqual(set(source.universes), set(self.built.sets))
+        cases = sets = 0
+        for key, universe in source.universes.items():
+            row = table[key]
+            self.assertEqual(row['variant_ids'], [v.variant_id for v in universe.variants], key)
+            denominator = int(row['denominator'])
+            theirs = [{} for _ in range(16)]
+            their_prior = {}
+            for j, v in enumerate(universe.variants):
+                ident = semantic(key, v.level, v.moves, v.ability, v.item)
+                for c in range(16):
+                    theirs[c][ident] = theirs[c].get(ident, 0) + Fraction(int(row['contexts'][str(c)][j]), denominator)
+                their_prior[ident] = their_prior.get(ident, 0) + port_prior[key][j]
+            generated = {ident for ident in theirs[0] if any(theirs[c][ident] for c in range(16))}
+            mine_weights = self.built.weights[key]
+            listed = [semantic(s.species, s.level, s.moves, s.ability, s.item) for s in self.built.sets[key]]
+            declared = [semantic(name, level, moves, ability, item)
+                        for name, level, moves, ability, item in map(json.loads, mine_weights.variant_ids)]
+            self.assertEqual(declared, listed, key)
+            self.assertEqual(len(set(listed)), len(listed), key)
+            self.assertEqual(set(listed), generated, key)
+            for c in range(16):
+                mine = {ident: Fraction(w, mine_weights.denominator) for ident, w in zip(declared, mine_weights.contexts[c])}
+                self.assertEqual({k: v for k, v in mine.items() if v}, {k: v for k, v in theirs[c].items() if v}, (key, c))
+                cases += 1
+            mine_prior = dict(zip(listed, self.built.prior[key]))
+            self.assertEqual(mine_prior, {k: v for k, v in their_prior.items() if k in generated}, key)
+            self.assertTrue(all(their_prior[k] == 0 for k in their_prior if k not in generated), key)
+            sets += len(listed)
+        self.assertEqual((cases, sets), (220 * 16, DECEMBER_SETS))
 
 
 def _today(root, cache):
@@ -445,7 +812,7 @@ class DefaultVersionTests(unittest.TestCase):
         self.assertEqual(list(self.built.sets), list(source.universes))
         for key, universe in source.universes.items():
             self.assertEqual([s.key for s in self.built.sets[key]],
-                             [V.set_key(key, v.level, v.moves, v.ability, v.item) for v in universe.variants], key)
+                             [oracle_set_key(key, v.level, v.moves, v.ability, v.item) for v in universe.variants], key)
         self.assertEqual(sum(len(rows) for rows in self.built.sets.values()), 1682)
 
     def test_every_table_is_todays_entry_by_entry_for_every_species(self):
@@ -455,7 +822,7 @@ class DefaultVersionTests(unittest.TestCase):
         theirs, their_head = per_species_tables(source, table, contexts, prior, self.dex)
         weights = type(table)(table.provenance, table.source_hash, self.built.weights, table.variant_manifest_sha256)
         mine, my_head = per_species_tables(self.built.source, weights, self.built.contexts, self.built.prior, self.dex)
-        self.assertEqual(my_head, their_head)
+        self.assertEqual(canonical(my_head), canonical(their_head))
         differing, compared = [], 0
         for name in theirs:
             self.assertEqual(list(mine[name]), list(theirs[name]), name)
@@ -466,6 +833,27 @@ class DefaultVersionTests(unittest.TestCase):
                     differing.append((name, key))
         self.assertEqual(differing, [])
         self.assertEqual(compared, 8 * 220)
+
+    def test_the_records_counts_are_a_frozen_copy(self):
+        """The port's record keeps a deep read-only copy of the counts it read: changing that object afterwards changes
+        nothing in the record."""
+        from pokezero import set_posterior_tables as T
+        read, real = [], T.load_p1_contexts
+        def spy():
+            read.append(real())
+            return read[-1]
+        with mock.patch.object(T, 'load_p1_contexts', spy):
+            built = V.build_set_list(V.DEFAULT_REGISTRY, 1, showdown_root=ROOT, cache_dir=Path(self.cache.name) / 'registry')
+        self.assertEqual(len(read), 1)
+        before = thaw(built.contexts)
+        self.assertEqual(before, real())
+        first = next(iter(read[0]['counts']))
+        read[0]['counts'][first][0] += 1
+        read[0]['seeds'].append('changed')
+        self.assertEqual(thaw(built.contexts), before)
+        self.assertEqual(V.contexts_sha256(thaw(built.contexts)), V.APRIL.contexts_sha256)
+        with self.assertRaises(TypeError):
+            built.contexts['counts'][first][0] = 0
 
 
 
