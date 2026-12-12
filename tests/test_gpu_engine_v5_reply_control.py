@@ -298,22 +298,22 @@ class TrainTest(unittest.TestCase):
                     ctl.train(self.arrays, self.base(), torch=self.torch, device='cpu', out=d, binding=binding, log=lambda *_: None)
             self.assertFalse(any(Path(d).iterdir()))
 
-    def census(self, roster='r' * 64):
+    def census(self, roster='c' * 64):
         return dict(roster_sha256=roster, rows_sha256=ctl.rows_sha256(self.arrays['row_id'], self.arrays['role']),
                     fitting_receipt=dict(dataset_sha256='d' * 64, manifest_sha256='e' * 64, row_counts={}))
 
     def registered(self, census):
-        return ctl.registered_binding(census, pinned_roster_sha256='r' * 64, base_checkpoint_sha256='1' * 64,
+        return ctl.registered_binding(census, pinned_roster_sha256='c' * 64, base_checkpoint_sha256='1' * 64,
                                       extractor_sha256='2' * 64, source_commit='3' * 40, store_sha256='4' * 64)
 
     def test_wrong_but_well_formed_digests_refuse(self):
         census = self.census()
         with self.assertRaises(ctl.ControlError):                                  # roster differs from the pin
-            ctl.registered_binding(self.census('a' * 64), pinned_roster_sha256='r' * 64, base_checkpoint_sha256='1' * 64,
+            ctl.registered_binding(self.census('9' * 64), pinned_roster_sha256='c' * 64, base_checkpoint_sha256='1' * 64,
                                    extractor_sha256='2' * 64, source_commit='3' * 40, store_sha256='4' * 64)
         binding = self.registered(census)
         self.assertEqual({k: binding[k] for k in ctl.DERIVED_BINDING},
-                         dict(dataset_sha256='d' * 64, manifest_sha256='e' * 64, roster_sha256='r' * 64,
+                         dict(dataset_sha256='d' * 64, manifest_sha256='e' * 64, roster_sha256='c' * 64,
                               rows_sha256=census['rows_sha256']))
         with tempfile.TemporaryDirectory() as d:
             for name in ctl.DERIVED_BINDING:                                       # caller digests that do not describe the census
