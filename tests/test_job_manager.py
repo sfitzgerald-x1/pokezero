@@ -829,6 +829,11 @@ class TwoManagersTest(Harness):
             self.assertGreaterEqual(key[1], last.get(key[0], 0), 'generations never go backwards')
             last[key[0]] = key[1]
         self.assertTrue(all(count <= 3 for count in per_generation.values()), per_generation)
+        tokens = {r[2] for r in self.api.requests if r[0] in ('POST', 'DELETE')}
+        self.assertEqual(tokens, set(TOKENS), 'both managers led at some point')
+        holders = [r[3] for r in self.api.requests if r[3]]
+        self.assertGreaterEqual(sum(1 for x, y in zip(holders, holders[1:]) if x != y), 2, 'leadership changed hands')
+        self.assertGreaterEqual(len(self.api.deleted), 3)
         for method, path, token, holder in self.api.requests:
             if method in ('POST', 'DELETE'):
                 self.assertEqual(holder, {'token-a': 'holder-a', 'token-b': 'holder-b'}[token],
