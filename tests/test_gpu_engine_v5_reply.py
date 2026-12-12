@@ -182,6 +182,20 @@ class ReplyTests(unittest.TestCase):
                 saved = torch.load(restarted / 'resume.pt', weights_only=False)
                 self.assertEqual(saved['step'], 1)
                 training.train(SimpleNamespace(**dict(args, resume=True), out=str(restarted)))
+                import signal
+                terminated = Path(directory) / 'terminated'
+                def terminate(optimizer, *a, **k):
+                    result = original(optimizer, *a, **k)
+                    signal.raise_signal(signal.SIGTERM)
+                    return result
+                previous_handler = signal.getsignal(signal.SIGTERM)
+                with patch.object(torch.optim.AdamW, 'step', terminate), self.assertRaises(SystemExit) as stopped:
+                    training.train(SimpleNamespace(**args, out=str(terminated)))
+                self.assertEqual(stopped.exception.code, training.INTERRUPTED_EXIT_CODE)
+                self.assertEqual(signal.getsignal(signal.SIGTERM), previous_handler)
+                self.assertFalse((terminated / 'TRAINING_DONE.json').exists())
+                self.assertEqual(torch.load(terminated / 'resume.pt', weights_only=False)['step'], 1)
+                training.train(SimpleNamespace(**dict(args, resume=True), out=str(terminated)))
                 deferred = Path(directory) / 'deferred'
                 export_args = SimpleNamespace(**dict(args, defer_export=True), out=str(deferred))
                 training.train(export_args)
@@ -189,6 +203,12 @@ class ReplyTests(unittest.TestCase):
                 self.assertFalse((deferred / 'DONE.json').exists())
                 training.export_selected(export_args)
                 self.assertTrue((deferred / 'DONE.json').exists())
+                for extra in (dict(calculator_preparation='qualification.json'),
+                              dict(calculator_preparation_sha256='d'*64)):
+                    with patch.object(training.model_io, 'export') as exported:
+                        with self.assertRaisesRegex(ValueError, 'calculator-off'):
+                            training.export_selected(SimpleNamespace(**dict(vars(export_args), **extra)))
+                        exported.assert_not_called()
                 tied = Path(directory) / 'tied'
                 with patch.object(training, 'evaluate', return_value=(1., np.zeros((4, 9)))) as scored:
                     training.train(SimpleNamespace(**dict(args, validate_every=3), out=str(tied)))
@@ -201,6 +221,7 @@ class ReplyTests(unittest.TestCase):
                     training.export_selected(export_args)
             uninterrupted = torch.load(full / 'resume.pt', weights_only=False)
             resumed = torch.load(restarted / 'resume.pt', weights_only=False)
+            after_term = torch.load(terminated / 'resume.pt', weights_only=False)
             self.assertEqual(uninterrupted['step'], resumed['step'])
             self.assertEqual(uninterrupted['signature']['bench_augmentation'], 'own-bench-and-switch-per-update-v1')
             self.assertEqual(uninterrupted['signature']['optimizer'], 'AdamW')
@@ -219,6 +240,9 @@ class ReplyTests(unittest.TestCase):
                     self.assertEqual(len(left), len(right))
                     for a, b in zip(left, right): equal(a, b)
                 else: self.assertEqual(left, right)
+            equal(uninterrupted, after_term)
+            self.assertEqual(uninterrupted['signature']['base_architecture'],
+                             dict(width=8, layers=1, expert_width=12))
             equal(uninterrupted['optimizer'], resumed['optimizer'])
             equal(uninterrupted['visits'], resumed['visits'])
             equal(uninterrupted['type_counts'], resumed['type_counts'])
@@ -232,6 +256,30 @@ class ReplyTests(unittest.TestCase):
             for key in uninterrupted['model']:
                 torch.testing.assert_close(uninterrupted['model'][key], resumed['model'][key], rtol=0, atol=0)
             torch.testing.assert_close(uninterrupted['rng'], resumed['rng'], rtol=0, atol=0)
+
+    def test_calculator_off_rejects_supplied_qualification_before_optimizer(self):
+        from unittest.mock import patch
+        from gpu_engine import v5_reply_train as training
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = Path(directory) / 'manifest'; manifest.write_text('synthetic')
+            args = dict(cpu_threads=1, seed=0, manifest=str(manifest), checkpoint='fixture',
+                        checkpoint_sha256='c'*64, layers=None, expert_width=None)
+            with patch.object(training.data_io, 'load_manifest', return_value=(
+                    {}, dict(checkpoint_sha256='c'*64))), \
+                    patch.object(training.model_io, 'load_base', return_value=(self.base, self.payload)), \
+                    patch.object(training.model_io, 'build') as built, \
+                    patch.object(self.torch.optim, 'AdamW') as optimizer:
+                for extra in (dict(calculator_preparation='qualification.json'),
+                              dict(calculator_preparation_sha256='d'*64),
+                              dict(calculator_preparation='', calculator_preparation_sha256='')):
+                    with self.assertRaisesRegex(ValueError, 'calculator-off'):
+                        training.train(SimpleNamespace(**args, **extra))
+                built.assert_not_called(); optimizer.assert_not_called()
+            plain = SimpleNamespace()
+            self.assertIsNone(training.calculator_qualification(self.base, self.payload, {}, plain))
+            for binding in (dict(calculator_preparation={}), dict(calculator={})):
+                with self.assertRaisesRegex(ValueError, 'calculator-off'):
+                    training.calculator_qualification(self.base, self.payload, binding, plain)
 
     def test_training_requires_cpu_store_proof_and_resume_binds_declaration(self):
         import copy

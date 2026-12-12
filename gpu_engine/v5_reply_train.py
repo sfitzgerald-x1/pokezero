@@ -123,6 +123,26 @@ def atomic_save(path, payload):
     temporary.replace(path)
 
 
+INTERRUPTED_EXIT_CODE = 75
+
+
+def base_architecture(payload):
+    """Original dimensions from the digest-checked checkpoint, before expansion."""
+    return {key: payload['metadata']['model'][key] for key in ('width', 'layers', 'expert_width')}
+
+
+def calculator_qualification(base, payload, binding, args):
+    qualification = getattr(args, 'calculator_preparation', None)
+    expected = getattr(args, 'calculator_preparation_sha256', None)
+    if hasattr(base, 'v5_calc'):
+        from .v5_reply_calculator import require_qualified
+        return require_qualified(binding, payload, qualification=qualification, expected_sha256=expected)
+    if (qualification is not None or expected is not None
+            or binding.get('calculator_preparation') is not None or binding.get('calculator') is not None):
+        raise ValueError('calculator qualification supplied for calculator-off checkpoint')
+    return None
+
+
 def train(args, *, store_validator=None, store_validator_identity=None):
     """Fit with an optional pinned store validator at reads/publication boundaries.
 
@@ -189,14 +209,9 @@ def train(args, *, store_validator=None, store_validator_identity=None):
         raise ValueError('prepared fitting population differs')
     base, payload = model_io.load_base(args.checkpoint, expected_sha256=args.checkpoint_sha256,
                                       layers=args.layers, expert_width=args.expert_width)
-    calculator_qualification_sha256 = None
-    if hasattr(base, 'v5_calc'):
-        from .v5_reply_calculator import require_qualified
-        calculator_qualification_sha256 = require_qualified(binding, payload,
-            qualification=getattr(args, 'calculator_preparation', None),
-            expected_sha256=getattr(args, 'calculator_preparation_sha256', None))
-        if not any(k.startswith('v5_calc.') for k in sets['train']):
-            raise ValueError('calculator preparation must finish before fitting')
+    calculator_qualification_sha256 = calculator_qualification(base, payload, binding, args)
+    if hasattr(base, 'v5_calc') and not any(k.startswith('v5_calc.') for k in sets['train']):
+        raise ValueError('calculator preparation must finish before fitting')
     model = model_io.build(base, typed=True).to(args.device)
     frozen = {name: value.detach().clone() for name, value in model.named_parameters() if not value.requires_grad}
     optimizer = torch.optim.AdamW([
@@ -216,6 +231,7 @@ def train(args, *, store_validator=None, store_validator_identity=None):
                      store_validator_identity=store_validator_identity,
                      calculator_qualification_sha256=calculator_qualification_sha256,
                      binding=binding, checkpoint_sha256=args.checkpoint_sha256,
+                     base_architecture=base_architecture(payload),
                      seed=args.seed, epochs=args.epochs, batch_size=args.batch_size, lr=args.lr,
                      type_lr=args.type_lr, type_dropout=args.type_dropout, width=base.config.width, layers=base.config.layers,
                      expert_width=base.config.expert_width, domain=domain, validate_every=args.validate_every,
@@ -310,7 +326,7 @@ def train(args, *, store_validator=None, store_validator_identity=None):
                 elif step % args.checkpoint_every == 0 or stopping[0]:
                     snapshot()
                 if stopping[0]:
-                    raise SystemExit('stopped at a committed optimizer boundary; resume to continue')
+                    raise SystemExit(INTERRUPTED_EXIT_CODE)
     finally:
         signal.signal(signal.SIGTERM, previous_handler)
     # Archive conversion is CPU work. End an accelerator lease at the final
@@ -362,13 +378,11 @@ def export_selected(args):
         raise ValueError('selected fitting recipe differs')
     base, payload = model_io.load_base(args.checkpoint, expected_sha256=args.checkpoint_sha256,
         layers=signature['layers'], expert_width=signature['expert_width'])
-    if hasattr(base, 'v5_calc'):
-        from .v5_reply_calculator import require_qualified
-        qualified = require_qualified(signature['binding'], payload,
-            qualification=getattr(args, 'calculator_preparation', None),
-            expected_sha256=getattr(args, 'calculator_preparation_sha256', None))
-        if qualified != signature.get('calculator_qualification_sha256'):
-            raise ValueError('export calculator qualification differs from fitting')
+    if signature.get('base_architecture') != base_architecture(payload):
+        raise ValueError('export base architecture differs from fitting')
+    qualified = calculator_qualification(base, payload, signature['binding'], args)
+    if qualified != signature.get('calculator_qualification_sha256'):
+        raise ValueError('export calculator qualification differs from fitting')
     model = model_io.build(base, typed=True).eval()
     model.load_state_dict(selected['model'])
     exports = {name: model_io.export(model, payload, out / 'exports' / name, opponent_type=i, training_receipt=fitting)
