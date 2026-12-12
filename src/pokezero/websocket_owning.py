@@ -59,6 +59,9 @@ MAX_HELD_FRAMES = 64             # received during an inference, not yet fed to 
 MAX_GAME_LINES = 50_000          # lines per game, dropped lines included
 MAX_GAME_SENDS = 2_000           # choices sent per game
 MAX_UNKNOWN_FRAMES = 200         # frames for rooms this client did not join, per connection
+MAX_CONTROL_SENDS = 200          # login, challenge, accept, reject, timer, leave and forfeit messages, per connection
+LOGIN_SECONDS = 60.0             # the server names this client
+EXPECT_SECONDS = 120.0           # a sent challenge or accept opens its battle room
 NOTICE_GRACE_SECONDS = 0.5       # a request's own timer notice, normally the server's next frame
 DECISION_CAP_SECONDS = 60.0      # deadline without a timer notice
 DEADLINE_RESERVE_SECONDS = 5.0   # the default goes out this long before the notice's limit
@@ -68,7 +71,7 @@ _TIME_LEFT = re.compile(r'^\|inactive\|Time left: (\d+) sec this turn \| (\d+) s
 
 # Messages a Showdown server adds to a battle room that the simulator's player stream never carries.
 ROOM_ONLY = frozenset({
-    'init', 'title', 'deinit', 'noinit', 'expire',
+    'init', 'title', 'noinit',
     'j', 'J', 'join', 'l', 'L', 'leave', 'n', 'N', 'name',
     'c', 'c:', 'chat', 'raw', 'html', 'uhtml', 'uhtmlchange', 'notify', 'tempnotify', 'popup', 'hidelines',
     'unlink', 'bigerror', 'chatmsg', 'chatmsg-raw', 'badge', 'controlshtml', 'fieldhtml', 'selectorhtml',
@@ -109,10 +112,10 @@ def _loopback(address) -> bool:
     return (mapped.is_loopback if mapped is not None else address.is_loopback)
 
 
-def local_endpoint(url: Any, *, resolve: Callable = socket.getaddrinfo) -> tuple[str, int, str, str]:
-    """(numeric loopback address, port, path, the URL to handshake with) for a plain ws:// URL of a local server, or
-    Refused('not_local'). The host is resolved here once: a literal address must be loopback; the name `localhost`
-    must resolve to loopback addresses only; no other name is accepted (and none is resolved)."""
+def local_endpoint(url: Any, *, resolve: Callable = socket.getaddrinfo) -> tuple[tuple[str, ...], int, str]:
+    """(numeric loopback addresses, port, path) for a plain ws:// URL of a local server, or Refused('not_local'). A
+    literal address must be loopback; the name `localhost` must resolve to loopback addresses only; no other name is
+    accepted (and none is resolved). The dial connects to these numeric addresses, in order, and to nothing else."""
     from urllib.parse import urlsplit
     try:
         parts = urlsplit(url) if type(url) is str else None
@@ -137,25 +140,39 @@ def local_endpoint(url: Any, *, resolve: Callable = socket.getaddrinfo) -> tuple
         raise Refused('not_local', f'only a local server is allowed (loopback), not {host!r}')
     if not found or not all(_loopback(a) for a in found):
         raise Refused('not_local', f'{host!r} is not loopback')
-    address = found[0]
-    numeric = str(address.ipv4_mapped or address) if getattr(address, 'ipv4_mapped', None) else str(address)
-    netloc = f'[{numeric}]:{port}' if ':' in numeric else f'{numeric}:{port}'
+    numerics = []
+    for address in found:
+        numeric = str(address.ipv4_mapped) if getattr(address, 'ipv4_mapped', None) else str(address)
+        if numeric not in numerics:
+            numerics.append(numeric)
     path = (parts.path or '/') + (f'?{parts.query}' if parts.query else '')
-    return numeric, port, path, f'ws://{netloc}{path}'
+    return tuple(numerics), port, path
 
 
-async def _open_websocket(numeric: str, port: int, uri: str):
-    """The real dial: a TCP socket to the checked numeric address, then the websocket handshake on it (no re-resolve,
-    no proxy, no redirect), with the message size bounded."""
+def _uri(numeric, port, path):
+    return f'ws://[{numeric}]:{port}{path}' if ':' in numeric else f'ws://{numeric}:{port}{path}'
+
+
+async def _open_websocket(numerics: tuple, port: int, path: str):
+    """The real dial: a TCP socket to the first checked numeric address that accepts, then the websocket handshake on
+    it (no re-resolve, no proxy, no redirect), with the message size bounded."""
     from websockets.asyncio.client import connect
-    family = socket.AF_INET6 if ':' in numeric else socket.AF_INET
-    sock = socket.socket(family, socket.SOCK_STREAM)
-    sock.setblocking(False)
-    try:
-        await asyncio.wait_for(asyncio.get_running_loop().sock_connect(sock, (numeric, port)), 10)
-    except BaseException:
-        sock.close()
-        raise
+    error = None
+    for numeric in numerics:
+        family = socket.AF_INET6 if ':' in numeric else socket.AF_INET
+        sock = socket.socket(family, socket.SOCK_STREAM)
+        sock.setblocking(False)
+        try:
+            await asyncio.wait_for(asyncio.get_running_loop().sock_connect(sock, (numeric, port)), 10)
+            break
+        except BaseException as caught:
+            sock.close()
+            error, sock = caught, None
+            if isinstance(caught, asyncio.CancelledError):
+                raise
+    if sock is None:
+        raise error
+    uri = _uri(numeric, port, path)
 
     class NoRedirect(connect):
         def process_redirect(self, exc):
@@ -238,7 +255,11 @@ def default_choice(packet: dict) -> str:
 
 class WebsocketOwningClient:
     """One websocket connection for one username playing one battle at a time with one owning actor, against one named
-    opponent, on a LOCAL server. Public entry point: run()."""
+    opponent, on a LOCAL server. Public entry point: run().
+
+    Every call on the actor (begin, feed, decide, close) runs on the client's own single worker thread, in order, so a
+    close queued after a running inference runs only once it returns, and a slow fold never blocks the deadlines: the
+    loop keeps ticking them while it waits for the actor."""
 
     def __init__(self, actor, *, username: str, websocket_url: str, opponent: str, mode: str, games: int = 1,
                  timer: bool = True, on_game: Callable | None = None, stream_start: int = 1, decide: Callable | None = None,
@@ -248,26 +269,40 @@ class WebsocketOwningClient:
             raise ValueError("mode is 'challenge' or 'accept'")
         if type(username) is not str or not to_id(username) or type(opponent) is not str or not to_id(opponent):
             raise ValueError('a username and a named opponent are required')
+        if to_id(username) == to_id(opponent):
+            raise ValueError('the opponent must be another user')
         if type(games) is not int or games < 1:
             raise ValueError('a positive game count is required')
-        if getattr(actor, 'allow_maybe_trapped_switches', False):
-            raise ValueError('maybe-trapped switches are not supported by this transport: build the actor without them')
-        self.endpoint = local_endpoint(websocket_url, resolve=resolve)
+        self._require_no_maybe_trapped(actor)
+        local_endpoint(websocket_url, resolve=resolve)    # refuse early; the dial checks again
         self.url, self.resolve = websocket_url, resolve
         self.actor, self.username, self.opponent, self.mode = actor, username, opponent, mode
         self.games, self.timer, self.on_game, self.stream_id = games, timer, on_game, stream_start
         self.decide_fn, self.battle_tag, self.clock = decide, battle_tag, clock
         self.decision_cap, self.poll = decision_cap, poll
         self.records: list[GameRecord] = []
-        self.refusals: Counter = Counter()      # connection-level: challenge_rejected, unknown_room_frames, ...
+        self.refusals: Counter = Counter()      # connection-level counters, fixed keys (REFUSAL_KEYS)
         self.stop_cause = None
         self.finished = False
         self.named = False
+        self.answered_challstr = False
         self.expecting = False
+        self.expect_until = None
+        self.login_until = None
         self.want_challenge = False
+        self.control_sends = 0
         self.game = None                         # the one joined room's state (a dict), or None
         self.ws = None
         self.executor = ThreadPoolExecutor(1, thread_name_prefix='websocket-owning')
+        self.last_actor_call = None              # the latest actor call submitted to the worker thread
+
+    @staticmethod
+    def _require_no_maybe_trapped(actor):
+        if getattr(actor, 'allow_maybe_trapped_switches', False):
+            raise ValueError('maybe-trapped switches are not supported by this transport: build the actor without them')
+
+    def _count(self, key):
+        self.refusals[key if key in REFUSAL_KEYS else 'other'] += 1
 
     # ----- entry -----
     async def run(self):
@@ -276,9 +311,10 @@ class WebsocketOwningClient:
         await self._run(_open_websocket)
 
     async def _run(self, opener):
-        numeric, port, path, uri = local_endpoint(self.url, resolve=self.resolve)   # re-checked at the dial itself
-        ws = await opener(numeric, port, uri)
+        numerics, port, path = local_endpoint(self.url, resolve=self.resolve)   # the dial boundary's own check
+        ws = await opener(numerics, port, path)
         self.ws = ws
+        self.login_until = self.clock() + LOGIN_SECONDS
         queue: asyncio.Queue = asyncio.Queue(MAX_QUEUED_FRAMES)
         ended = asyncio.Event()
         reader = asyncio.ensure_future(self._reader(ws, queue, ended))
@@ -294,7 +330,21 @@ class WebsocketOwningClient:
                 await asyncio.wait_for(ws.close(), SEND_TIMEOUT_SECONDS)
             except Exception:
                 pass
+            await self._drain_actor()
             self.executor.shutdown(wait=False)
+
+    async def _drain_actor(self):
+        """Wait (bounded) for queued actor work, including the close after a running inference; record it if the
+        worker is still busy when the client returns."""
+        last = self.last_actor_call
+        if last is None or last.done():
+            return
+        try:
+            await asyncio.wait_for(asyncio.shield(last), self.decision_cap)
+        except Exception:
+            pass
+        if not last.done():
+            self._count('actor_busy_at_exit')
 
     async def _reader(self, ws, queue, ended):
         try:
@@ -318,7 +368,7 @@ class WebsocketOwningClient:
     # ----- the loop -----
     async def _loop(self, queue, ended):
         while not self.finished:
-            while not queue.empty():                       # 1. every frame already received
+            for _ in range(queue.qsize()):                 # 1. the frames received so far (not ones arriving meanwhile)
                 raw, at = queue.get_nowait()
                 await self._frame(raw, at)
                 if self.finished:
@@ -356,9 +406,35 @@ class WebsocketOwningClient:
         except Exception as error:
             await self._refuse('actor_error', f'{type(error).__name__}: {error}'[:1000])
 
+    # ----- the actor's worker thread -----
+    def _submit(self, fn, *args):
+        future = asyncio.get_running_loop().run_in_executor(self.executor, fn, *args)
+        self.last_actor_call = future
+        return future
+
+    async def _actor(self, fn, *args):
+        """Run one actor call on the worker thread; deadlines keep ticking (the default can go out) while it runs."""
+        future = self._submit(fn, *args)
+        while not future.done():
+            deadline = self._next_deadline()
+            timeout = self.poll if deadline is None else max(0., min(self.poll, deadline - self.clock()))
+            await asyncio.wait({future}, timeout=timeout)
+            if not future.done():
+                await self._deadlines()
+        return future.result()
+
     # ----- sending -----
-    async def _send(self, text: str) -> float:
-        """Every outgoing message: a timeout, and a failure fails the game (and ends the connection)."""
+    async def _send(self, text: str, *, control=True) -> float:
+        """Every outgoing message: bounded in number (control messages), a timeout, and a failure fails the game and
+        ends the connection."""
+        if control:
+            self.control_sends += 1
+            if self.control_sends > MAX_CONTROL_SENDS:
+                self.stop_cause = ('flood', 'too many control messages to send')
+                if self.game is not None and self.game['record'].status == 'RUNNING':
+                    self._end_game('FAILED', 'flood', self.stop_cause[1])
+                self.finished = True
+                raise Refused('send_failed', self.stop_cause[1])
         try:
             await asyncio.wait_for(self.ws.send(text), SEND_TIMEOUT_SECONDS)
         except Exception as error:
@@ -371,7 +447,7 @@ class WebsocketOwningClient:
 
     async def _outbox(self, rqid: int, choice: str, kind_: str, started_at, ready_at):
         """The only way a choice leaves: for the joined, running room; for the current request's rqid; if that request is
-        actionable and not yet answered. Anything else is dropped and counted."""
+        actionable and not yet answered; and only a choice legal in that request. Anything else is dropped and counted."""
         g = self.game
         current = None if g is None else g['current']
         if (g is None or g['record'].status != 'RUNNING' or current is None or current['rqid'] != rqid
@@ -379,11 +455,13 @@ class WebsocketOwningClient:
             if g is not None:
                 g['record'].counts['outbox_drops'] += 1
             return False
+        if choice not in current['legal']:
+            g['record'].counts['outbox_drops'] += 1
+            raise Refused('illegal_choice', f'{choice} is not legal in request {rqid}')
         if len(g['record'].sends) >= MAX_GAME_SENDS:
-            await self._refuse('flood', 'too many sends in one game')
-            return False
+            raise Refused('flood', 'too many sends in one game')
         current['answered'] = True
-        sent_at = await self._send(f"{g['room']}|/choose {choice}|{rqid}")
+        sent_at = await self._send(f"{g['room']}|/choose {choice}|{rqid}", control=False)
         g['record'].sends.append(SendRecord(kind=kind_, rqid=rqid, choice=choice, turn=current['turn'],
                                             received_at=current['received_at'], started_at=started_at,
                                             ready_at=ready_at, sent_at=sent_at))
@@ -392,20 +470,28 @@ class WebsocketOwningClient:
     # ----- frames -----
     async def _frame(self, raw: str, at: float):
         room, lines = split_frame(raw)
-        try:
-            if not room:
-                for line in lines:
+        if not room:
+            for line in lines:
+                try:
                     await self._global(line)
-                return
+                except Refused as error:
+                    if error.cause == 'send_failed':
+                        return
+                    self._count(error.cause)
+                except Exception:
+                    self._count('bad_global')   # a malformed global line never touches the game
+            return
+        try:
             g = self.game
             if g is not None and room == g['room']:
                 if g['record'].status == 'RUNNING':
                     await self._room_frame(lines, at)
                 return
-            if g is None and self.expecting and room.startswith('battle-') and any(l == '|init|battle' for l in lines):
+            if (g is None or g['record'].status != 'RUNNING') and self.expecting and room.startswith('battle-') \
+                    and any(l == '|init|battle' for l in lines):
                 await self._join(room, lines, at)
                 return
-            self.refusals['unknown_room_frames'] += 1   # never answered, never forfeited
+            self._count('unknown_room_frames')   # never answered, never forfeited
             if self.refusals['unknown_room_frames'] > MAX_UNKNOWN_FRAMES:
                 self.stop_cause = ('flood', 'too many frames for rooms this client did not join')
                 self.finished = True
@@ -417,13 +503,12 @@ class WebsocketOwningClient:
             await self._refuse('actor_error', f'{type(error).__name__}: {error}'[:1000])
 
     async def _join(self, room, lines, at):
-        self.expecting = False
+        self.expecting, self.expect_until = False, None
         record = GameRecord(room=room, username=self.username, started_at=self.clock())
         self.records.append(record)
         g = self.game = dict(room=room, record=record, began=False, started=False, live=False, seats={}, timer_on=False,
-                             timer_off=False,
-                             last_rqid=None, event_since_request=False, current=None, inference=None, held=[],
-                             lines=0, identity_ok=False, pending_feed=[])
+                             timer_off=False, last_rqid=None, event_since_request=False, current=None, inference=None,
+                             held=[], lines=0, identity_ok=False, pending_feed=[])
         if FORMAT not in room.split('-'):
             await self._refuse('unsupported_format', f'room {room} is not {FORMAT}')
             return
@@ -460,17 +545,33 @@ class WebsocketOwningClient:
             kept.append(line)
         return tuple(kept)
 
+    def _identity(self):
+        """Whether the room's players are this client and the configured opponent (known once both seats are named)."""
+        g = self.game
+        names = {to_id(n) for n in g['seats'].values()}
+        return names == {to_id(self.username), to_id(self.opponent)}
+
     async def _room_frame(self, lines, at):
         g = self.game
         lines = self._forwarded(lines)
         if not lines:
             return
+        # Identity first: before the first request (or the start), the players must be this client and its opponent.
+        if not g['identity_ok'] and (any(l == '|start' or l.startswith('|request|') for l in lines) or len(g['seats']) == 2):
+            if not self._identity():
+                await self._leave_foreign()
+                return
+            g['identity_ok'] = True
         # Wire-level scan, at once, whatever the actor is doing: requests, notices, events, terminal, errors.
         errors = [line for line in lines if kind(line) == 'error']
         if errors:
             raise Refused('server_error_line', ' '.join(errors)[:1000])
         terminal = None
         for index, line in enumerate(lines):
+            k = kind(line)
+            if k in ('deinit', 'expire'):
+                self._end_game('FAILED', 'room_closed', f'the server closed the room ({k})')
+                return
             if line == '|start':
                 g['live'] = True
             elif line.startswith('|request|'):
@@ -481,25 +582,20 @@ class WebsocketOwningClient:
                 g['timer_on'], g['timer_off'] = False, True
                 if g['current'] is not None:
                     g['current']['notice'] = True   # no notice is coming: no wait for one
-                    g['current']['deadline'] = g['current']['received_at'] + self.decision_cap
+                    g['current']['deadline'] = min(g['current']['deadline'], g['current']['received_at'] + self.decision_cap)
             elif _TIME_LEFT.fullmatch(line):
                 g['timer_on'] = True
                 self._notice(line, at)
             elif _terminal(line):
                 g['current'], terminal = None, line
-            elif g['live'] and kind(line) not in NOT_EVENTS and line != '|':
+                lines = lines[:index + 1]   # nothing after a terminal is the game's
+                break
+            elif g['live'] and k not in NOT_EVENTS and line != '|':
                 g['event_since_request'] = True
-        # Identity: before the first request, the room's players must be this client and the configured opponent.
-        if not g['identity_ok'] and (g['started'] or any(l.startswith('|request|') for l in lines)):
-            names = {to_id(n) for n in g['seats'].values()}
-            if names != {to_id(self.username), to_id(self.opponent)}:
-                await self._leave_foreign()
-                return
-            g['identity_ok'] = True
-        # Feed the actor now, or after the running inference returns; a terminal ends the game at once either way.
-        if g['inference'] is not None and terminal is not None:
-            await self._finish(terminal)
+        if terminal is not None and (g['inference'] is not None or not g['began']):
+            await self._finish(terminal)   # a terminal ends the game at once
             return
+        # Feed the actor now, or after the running inference returns.
         if g['inference'] is not None:
             if len(g['held']) >= MAX_HELD_FRAMES:
                 raise Refused('flood', 'too many frames held during an inference')
@@ -510,11 +606,15 @@ class WebsocketOwningClient:
     def _request(self, line, at):
         """A request becomes current the moment its frame is scanned; refused before anything can be sent for it."""
         g = self.game
-        if g['record'].owner is None:
+        try:
             side = (json.loads(line[len('|request|'):]).get('side') or {}).get('id')
-            if side in ('p1', 'p2'):
-                g['record'].owner = side
-        packet = _packet(line, g['record'].owner)
+        except (ValueError, AttributeError):
+            raise Refused('unsupported_request', 'an unreadable request') from None
+        mine = next((seat for seat, name in g['seats'].items() if to_id(name) == to_id(self.username)), None)
+        if side not in ('p1', 'p2') or (mine is not None and side != mine) or (g['record'].owner not in (None, side)):
+            raise Refused('wrong_owner', f'a request for {side!r}, not this client\'s seat')
+        g['record'].owner = side
+        packet = _packet(line, side)
         rqid = packet.get('rqid')
         if type(rqid) is not int:
             raise Refused('rqid_missing', 'a request without an integer rqid')
@@ -532,9 +632,14 @@ class WebsocketOwningClient:
         if not actionable:
             g['current'] = None
             return
+        from .showdown import _legal_action_mask
+        from .live_protocol_actor import _request_targets
+        targets = _request_targets(packet)
+        legal = {f'move {a + 1}' if a < 4 else f'switch {targets[a - 4] + 1}'
+                 for a, ok in enumerate(_legal_action_mask(packet)) if ok}
         # With the timer on, or requested by this client (the server may turn it on just after the first request, as
         # observed locally), the request's own notice is awaited, briefly, so the deadline fallback has its bank.
-        g['current'] = dict(rqid=rqid, packet=packet, actionable=True, answered=False, received_at=at,
+        g['current'] = dict(rqid=rqid, packet=packet, actionable=True, answered=False, received_at=at, legal=legal,
                             notice=not (g['timer_on'] or (self.timer and not g['timer_off'])),
                             deadline=at + self.decision_cap, default=default_choice(packet),
                             turn=None, grace_until=None, started=False)
@@ -558,19 +663,25 @@ class WebsocketOwningClient:
                 return
             g['record'].owner = owner
             g['began'] = True   # set first: a begin_game that raises still gets its actor closed
-            self.actor.begin_game(battle_id=self._battle_id(), owner=owner, seed=self._seed(), stream_id=self.stream_id)
+            self._require_no_maybe_trapped(self.actor)
+            await self._actor(lambda: self.actor.begin_game(battle_id=self._battle_id(), owner=owner, seed=self._seed(),
+                                                            stream_id=self.stream_id))
             self.stream_id += 1
             frames, g['pending_feed'] = g['pending_feed'] + [(lines, at)], []
         else:
             frames = [(lines, at)]
         for chunk, when in frames:
-            self.actor.accept_owner_stream(battle_id=self._battle_id(), owner=g['record'].owner, generation=self.actor.generation,
-                                           prefix_sha256=self.actor.prefix_sha256, lines=chunk, received_at=when)
+            owner = g['record'].owner
+            await self._actor(lambda c=chunk, w=when: self.actor.accept_owner_stream(
+                battle_id=self._battle_id(), owner=owner, generation=self.actor.generation,
+                prefix_sha256=self.actor.prefix_sha256, lines=c, received_at=w))
+            if g['record'].status != 'RUNNING':
+                return
             terminal = next((line for line in chunk if _terminal(line)), None)
             if terminal is not None:
                 await self._finish(terminal)
                 return
-        self._maybe_start()
+        await self._maybe_start()
 
     def _battle_id(self):
         g = self.game
@@ -580,7 +691,7 @@ class WebsocketOwningClient:
         return int.from_bytes(hashlib.sha256(self._battle_id().encode()).digest()[:4], 'big')
 
     # ----- inference -----
-    def _maybe_start(self):
+    async def _maybe_start(self):
         """Start the current request's inference if the actor is free, fed up to it, and its notice is in."""
         g = self.game
         c = None if g is None else g['current']
@@ -590,14 +701,14 @@ class WebsocketOwningClient:
             if c['grace_until'] is None:
                 c['grace_until'] = self.clock() + NOTICE_GRACE_SECONDS
             return
-        snapshot = self.actor.snapshot_boundary()
+        snapshot = await self._actor(self.actor.snapshot_boundary)
         if snapshot.own_request_line is None or _packet(snapshot.own_request_line, g['record'].owner).get('rqid') != c['rqid']:
             return   # the actor has not been fed this request yet
         c['started'], c['turn'] = True, _turn(snapshot.lines)
         rng = random.Random(f"{self._seed()}:{g['record'].owner}:{c['rqid']}")
         decide = self.decide_fn or (lambda s, r: (self.actor.decide(s, rng=r), self.actor.choice(s))[1])
-        future = asyncio.get_running_loop().run_in_executor(self.executor, decide, snapshot, rng)
-        g['inference'] = dict(future=future, rqid=c['rqid'], started_at=self.clock(), superseded=False)
+        g['inference'] = dict(future=self._submit(decide, snapshot, rng), rqid=c['rqid'], started_at=self.clock(),
+                              superseded=False)
 
     async def _inference_done(self):
         g = self.game
@@ -620,8 +731,8 @@ class WebsocketOwningClient:
             g['record'].counts['late'] += 1          # the default already answered it
         elif ready >= c['deadline']:
             g['record'].counts['late'] += 1          # past its deadline: the default, never the late decision
-            await self._outbox(c['rqid'], c['default'], 'watchdog_default', inf['started_at'], ready)
             g['record'].counts['watchdog_defaults'] += 1
+            await self._outbox(c['rqid'], c['default'], 'watchdog_default', inf['started_at'], ready)
         else:
             await self._outbox(inf['rqid'], choice, 'decision', inf['started_at'], ready)
         held, g['held'] = g['held'], []
@@ -629,23 +740,32 @@ class WebsocketOwningClient:
             if g['record'].status != 'RUNNING':
                 return
             await self._feed(lines, at)
-        self._maybe_start()
+        await self._maybe_start()
 
     # ----- deadlines -----
     def _next_deadline(self):
+        times = [t for t in (self.login_until if not self.named else None, self.expect_until if self.expecting else None)
+                 if t is not None]
         g = self.game
-        c = None if g is None else g['current']
-        if c is None or c['answered']:
-            return None
-        times = [c['deadline']] + ([c['grace_until']] if c['grace_until'] is not None and not c['started'] else [])
-        return min(times)
+        c = None if g is None or g['record'].status != 'RUNNING' else g['current']
+        if c is not None and not c['answered']:
+            times.append(c['deadline'])
+            if c['grace_until'] is not None and not c['started']:
+                times.append(c['grace_until'])
+        return min(times) if times else None
 
     async def _deadlines(self):
+        now = self.clock()
+        if not self.named and self.login_until is not None and now >= self.login_until:
+            self.stop_cause, self.finished = ('login_timeout', 'the server did not name this client'), True
+            return
+        if self.expecting and self.expect_until is not None and now >= self.expect_until:
+            self.stop_cause, self.finished = ('challenge_timeout', 'no battle room opened for the challenge'), True
+            return
         g = self.game
         c = None if g is None else g['current']
         if c is None or c['answered'] or g['record'].status != 'RUNNING':
             return
-        now = self.clock()
         if now >= c['deadline']:
             g['record'].counts['watchdog_defaults'] += 1
             await self._outbox(c['rqid'], c['default'], 'watchdog_default', None, now)
@@ -653,7 +773,7 @@ class WebsocketOwningClient:
         if not c['notice'] and c['grace_until'] is not None and now >= c['grace_until']:
             c['notice'] = True
             g['record'].counts['notice_timeouts'] += 1
-            self._maybe_start()
+            await self._maybe_start()
 
     # ----- endings -----
     async def _finish(self, terminal):
@@ -666,11 +786,13 @@ class WebsocketOwningClient:
     async def _refuse(self, cause, detail=''):
         g = self.game
         if g is None or g['record'].status != 'RUNNING':
-            self.refusals[cause if cause in REFUSAL_KEYS else 'other'] += 1
+            self._count(cause)
             return
+        identity = g['identity_ok']
         self._end_game('REFUSED', cause, detail)
         try:
-            await self._send(f"{g['room']}|/forfeit")
+            if identity:   # forfeit only a battle known to be this client's, against its opponent
+                await self._send(f"{g['room']}|/forfeit")
             await self._send(f"{g['room']}|/leave")
         except Refused:
             pass
@@ -689,14 +811,14 @@ class WebsocketOwningClient:
         record = g['record']
         record.status, record.cause, record.detail, record.ended_at = status, cause, (detail or None), self.clock()
         g['current'] = None
-        inference = g['inference']
         if g['began']:
-            if inference is not None and not inference['future'].done():
-                inference['future'].add_done_callback(lambda _: self._close_actor(record))   # never under an inference
-            else:
-                self._close_actor(record)
+            # Queued on the worker thread: it runs after any inference still in flight, never under it.
+            self._submit(self._close_actor, record)
         if self.on_game is not None:
-            self.on_game(record)
+            try:
+                self.on_game(record)
+            except Exception:
+                self._count('on_game_error')
         if len(self.records) >= self.games or self.stop_cause is not None:
             self.finished = True
         elif self.mode == 'challenge':
@@ -714,21 +836,21 @@ class WebsocketOwningClient:
         parts = line.split('|')
         k = parts[1] if len(parts) > 1 else ''
         if k == 'challstr':
-            await self._send(f'|/trn {self.username},0,')   # unsigned: accepted only by a server that waives login security
+            if not self.answered_challstr:   # named once per connection
+                self.answered_challstr = True
+                await self._send(f'|/trn {self.username},0,')   # unsigned: accepted only where login security is waived
         elif k == 'updateuser' and len(parts) > 3 and parts[3] == '1' and to_id(parts[2]) == to_id(self.username):
             if not self.named:
                 self.named = True
                 if self.mode == 'challenge':
                     self.want_challenge = True
         elif k == 'updatechallenges' and len(parts) > 2:
-            try:
-                data = json.loads(parts[2])
-            except json.JSONDecodeError:
-                return
-            incoming = data.get('challengesFrom') or {}
+            data = json.loads(parts[2])
+            incoming = data.get('challengesFrom') if type(data) is dict else None
             if type(incoming) is not dict:
+                self._count('bad_global')
                 return
-            for challenger, fmt in list(incoming.items())[:16]:
+            for challenger, fmt in list(incoming.items())[:4]:
                 await self._incoming(str(challenger), str(fmt))
         elif k == 'pm' and len(parts) > 4 and parts[4].startswith('/challenge') and to_id(parts[3]) == to_id(self.username):
             await self._incoming(parts[2], parts[4][len('/challenge'):].strip().split('|')[0])
@@ -741,24 +863,23 @@ class WebsocketOwningClient:
             return
         if (self.mode == 'accept' and self._idle() and len(self.records) < self.games
                 and to_id(challenger) == to_id(self.opponent) and to_id(fmt) == FORMAT):
-            self.expecting = True
-            self.game = None
+            self.expecting, self.expect_until = True, self.clock() + EXPECT_SECONDS
             await self._send('|/utm null')
             await self._send(f'|/accept {to_id(challenger)}')
         elif not (self.expecting and to_id(challenger) == to_id(self.opponent)):
-            self.refusals['challenge_rejected'] += 1
+            self._count('challenge_rejected')
             await self._send(f'|/reject {to_id(challenger)}')
 
     async def _challenge(self):
         self.want_challenge = False
         if self.mode != 'challenge' or not self.named or not self._idle() or len(self.records) >= self.games:
             return
-        self.expecting = True
-        self.game = None
+        self.expecting, self.expect_until = True, self.clock() + EXPECT_SECONDS
         await self._send('|/utm null')
         await self._send(f'|/challenge {to_id(self.opponent)}, {FORMAT}')
 
 
-REFUSAL_KEYS = frozenset({'not_local', 'flood', 'send_failed', 'unsupported_format', 'wrong_players', 'actor_error',
-                          'server_error_line', 'rqid_missing', 'rqid_not_newer', 'unsupported_request',
-                          'request_without_update', 'challenge_rejected', 'unknown_room_frames'})
+REFUSAL_KEYS = frozenset({'not_local', 'flood', 'send_failed', 'unsupported_format', 'wrong_players', 'wrong_owner',
+                          'actor_error', 'server_error_line', 'rqid_missing', 'rqid_not_newer', 'unsupported_request',
+                          'request_without_update', 'illegal_choice', 'challenge_rejected', 'unknown_room_frames',
+                          'bad_global', 'on_game_error', 'actor_busy_at_exit', 'room_closed'})
