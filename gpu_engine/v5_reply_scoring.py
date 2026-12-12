@@ -60,7 +60,7 @@ from . import v5_reply_contract as c, v5_reply_metrics as m, v5_reply_struggle a
 
 SESSION_SCHEMA = 'pokezero.reply.scoring-session.v1'
 COVERAGE_SCHEMA = 'pokezero.reply.coverage.v1'
-PREDICTION_SCHEMA = 'pokezero.reply.predictions.v2'
+PREDICTION_SCHEMA = 'pokezero.reply.predictions.v3'   # logits as float64: no lossy round trip
 REPORT_SCHEMA = 'pokezero.reply.registered-report.v1'
 ROLE = 'validation'
 PURPOSES = ('registered', 'synthetic')
@@ -205,11 +205,25 @@ def _selected_state(out, *, generation_sha256, mode):
 FIT_HEAD_KEYS = ('commit', 'source_archive_sha256')
 
 
+def _archive_commit(raw):
+    """The commit a source archive records itself: ``git archive`` of a commit writes its id in the pax global
+    header (``comment``). None when the archive records none."""
+    import tarfile
+    try:
+        with tarfile.open(fileobj=io.BytesIO(raw), mode='r:gz') as archive:
+            archive.next()
+            commit = archive.pax_headers.get('comment')
+    except (tarfile.TarError, OSError, EOFError):
+        return None
+    return commit if type(commit) is str and re.fullmatch('[0-9a-f]{40}', commit) else None
+
+
 def _fit_head(value, source_archive, purpose):
     """The FIT head as a checked value. ``source_archive`` is ``(path, sha256)`` of the code that fits and scores;
     ``v5_reply_worker.SourceArchive`` verifies the archive's bytes, every member against the executing tree and
     every imported project module. A registered session requires it; the caller's ``{commit,
-    source_archive_sha256}`` must name the verified archive. A synthetic session may record an unverified head."""
+    source_archive_sha256}`` must name the verified archive, and its commit must be the one the archive records
+    itself (the pax ``comment`` of ``git archive``). A synthetic session may record an unverified head."""
     if value is None and source_archive is None and purpose != 'registered':
         return None
     require(type(value) is dict and set(value) == set(FIT_HEAD_KEYS) and type(value['commit']) is str
@@ -221,6 +235,9 @@ def _fit_head(value, source_archive, purpose):
         from . import v5_reply_worker as worker
         archive = worker.SourceArchive(source_archive[0], c.digest(source_archive[1]))
         require(archive.sha256 == value['source_archive_sha256'], 'the FIT head names another source archive than the verified one')
+        raw = c.pinned_bytes(source_archive[0], limit=worker.MAX_SOURCE_ARCHIVE, expected=archive.sha256)
+        require(_archive_commit(raw) == value['commit'],
+                'the FIT head claims another commit than the one its verified source archive records')
         verified = True
     require(verified or purpose != 'registered', 'a registered session verifies its FIT source archive')
     return dict(commit=value['commit'], source_archive_sha256=value['source_archive_sha256'], verified=verified)
@@ -589,7 +606,7 @@ def _pack_predictions(header, row_id, logits, served=None):
     extra = {} if served is None else dict(legal=np.ascontiguousarray(served[0], bool),
                                             mask_cause=np.ascontiguousarray(served[1], np.int8))
     np.savez(buffer, header=np.frombuffer(c.canonical(header), np.uint8), row_id=np.ascontiguousarray(row_id, np.uint8),
-             logits=np.ascontiguousarray(logits, np.float32), **extra)
+             logits=np.ascontiguousarray(logits, np.float64), **extra)
     return buffer.getvalue()
 
 
@@ -654,7 +671,7 @@ def produce_predictions(session, *, participant, served=None, forward=None, batc
             batch = source.batch(ROLE, idx)
             for k in SCALARS:
                 require(np.array_equal(batch[k], st['columns'][k][idx]), 'store rows differ from the session: ' + k)
-            logits = np.array(run(batch), dtype=np.float32)
+            logits = np.array(np.asarray(run(batch), np.float32), dtype=np.float64)   # served outputs, upcast exactly
             require(logits.shape == (len(idx), 9) and np.isfinite(logits).all(), 'finite batch-aligned outputs required')
             rid = np.array(batch['row_id'], np.uint8)
             batches.append(dict(rows=len(idx), sha256=_sha_arrays(rid, logits)))
@@ -664,7 +681,7 @@ def produce_predictions(session, *, participant, served=None, forward=None, batc
     header = dict(schema=PREDICTION_SCHEMA, session=session.identity, participant=_manifest(p), producer=producer,
                   export=export, batches=batches, rows=int(sum(b['rows'] for b in batches)))
     return _pack_predictions(header, np.concatenate(ids) if ids else np.zeros((0, 32), np.uint8),
-                             np.concatenate(outputs) if outputs else np.zeros((0, 9), np.float32))
+                             np.concatenate(outputs) if outputs else np.zeros((0, 9), np.float64))
 
 
 def _served_device():
@@ -703,7 +720,7 @@ def serialize_arrays(session, *, participant, row_id, logits):
     """Generic array serializer for synthetic fixtures; refused by registered sessions."""
     st = _check(session)
     p = _participant(st, participant)
-    row_id = np.ascontiguousarray(row_id, np.uint8); logits = np.ascontiguousarray(logits, np.float32)
+    row_id = np.ascontiguousarray(row_id, np.uint8); logits = np.ascontiguousarray(logits, np.float64)
     require(row_id.ndim == 2 and row_id.shape[1] == 32 and logits.shape == (len(row_id), 9), 'aligned arrays required')
     header = dict(schema=PREDICTION_SCHEMA, session=session.identity, participant=_manifest(p), producer='array-serializer',
                   export=dict(SYNTHETIC_EXPORT), batches=[dict(rows=len(row_id), sha256=_sha_arrays(row_id, logits))], rows=len(row_id))
@@ -736,7 +753,7 @@ class Bound:
     @property
     def tolerance(self):
         """The served-tolerance maxima of a recomputed participant (the matched control), carried from production."""
-        return None if self._tolerance is None else dict(self._tolerance)
+        return None if self._tolerance is None else c.document(c.canonical(self._tolerance))
 
     def logits(self):
         return np.array(self._logits)
@@ -768,7 +785,7 @@ def bind(session, raw, *, expected_sha256):
     _check_export(st, p, header['producer'], header['export'])
     row_id, logits = arrays['row_id'], arrays['logits']
     n = header['rows']
-    require(type(n) is int and row_id.dtype == np.uint8 and row_id.shape == (n, 32) and logits.dtype == np.float32
+    require(type(n) is int and row_id.dtype == np.uint8 and row_id.shape == (n, 32) and logits.dtype == np.float64
             and logits.shape == (n, 9) and np.isfinite(logits).all(), 'finite row-aligned predictions required')
     extras = ()
     if served:
@@ -905,24 +922,28 @@ def _support(groups, index):
 
 
 def incumbent_population(session, name=None, *, other=None):
-    """The deployed incumbent's contrast population and exclusions against ``other`` (default: the incumbent alone
-    on the eligible base); raises STOP above the 0.5% bound."""
+    """The deployed incumbent's contrast population and exclusions against ``other``; raises STOP above the 0.5%
+    bound of THAT contrast. Without ``other``: the incumbent alone on the eligible base, a DESCRIPTIVE line only
+    (PREREG 11:49 entry, item 11, 19:33 UTC: the STOP is per contrast only); it never stops anything."""
     st = _check(session)
     p = _participant(st, name or DEPLOYED_INCUMBENT)
     require(p['secondary'], 'not a secondary (deployed incumbent) participant')
     if other is None:
-        record = _incumbent_record(st, p, st['eligible'])
-        _require_no_stop(record, p['name'])
-        return record
+        return _incumbent_alone(st, p)
     return _contrast(st, other, p['name'])[1]
 
 
+def _incumbent_alone(st, inc):
+    record = _incumbent_record(st, inc, st['eligible'])
+    return dict(record, descriptive=True, line='the incumbent alone on the eligible base: label-outside rate '
+                                               '(descriptive; the 0.5% STOP applies per contrast only)')
+
+
 def _require_no_incumbent_stop(st):
-    """Every incumbent contrast the session can form, checked before anything is computed."""
+    """Every incumbent contrast the session can form, checked before anything is computed (per contrast only)."""
     inc = _secondary_participant(st)
     if inc is None:
         return
-    _require_no_stop(_incumbent_record(st, inc, st['eligible']), inc['name'])
     for q in st['participants']:
         if not q['secondary']:
             _contrast(st, q['name'], inc['name'])
@@ -1023,14 +1044,13 @@ def _checked_tset(tset):
 
 def _family_rows(st, family):
     """Frozen calibration rows of a contrast family (rule of 12:21 UTC): ``primary`` is the eligible base;
-    ``incumbent`` is the eligible rows the deployed incumbent covers after the label rule, with the 0.5% STOP
-    enforced on that base."""
+    ``incumbent`` is the eligible rows the deployed incumbent covers after the label rule. The STOP is checked per
+    contrast by the fit (each member against the incumbent), never on the incumbent alone."""
     require(family in TEMPERATURE_FAMILIES, 'temperature family required')
     if family == 'primary':
         return st['primary']
     inc = _secondary_participant(st)
     require(inc is not None, 'no deployed incumbent in this session')
-    _require_no_stop(_incumbent_record(st, inc, st['eligible']), 'incumbent-family calibration')
     return np.flatnonzero(st['eligible'] & ~inc['skip_rows'])
 
 
@@ -1069,6 +1089,7 @@ def fit_validation_temperatures(session, bounds):
     require(len(st['primary']), 'no eligible validation rows')
     cols = st['columns']
     families = {}
+    _require_no_incumbent_stop(st)        # every incumbent contrast's own STOP, before any temperature is fitted
     for family in ['primary'] + (['incumbent'] if _secondary_participant(st) is not None else []):
         take = _family_rows(st, family)
         require(len(take), f'no {family}-family calibration rows')
@@ -1217,6 +1238,8 @@ def score(session, bounds, *, temperatures=None, calibration_session=None):
                 heads=session.heads,
                 devices={name: b.device for name, b in sorted(bounds.items())},
                 served_tolerance={name: b.tolerance for name, b in sorted(bounds.items()) if b.tolerance is not None},
+                incumbent_alone=(_incumbent_alone(st, _secondary_participant(st))
+                                 if _secondary_participant(st) is not None else None),
                 schema=SESSION_SCHEMA, session=session.identity, purpose=st['purpose'], origin=st['origin'], role=ROLE,
                 dataset_sha256=st['dataset_sha256'], store_sha256=st['store_sha256'],
                 resampling_unit=RESAMPLING_UNITS[st['origin']], census=session.census(),
@@ -1365,6 +1388,7 @@ def incumbent_sensitivity(session, bounds, other, *, incumbent=None, replicates=
 FAMILY_REFERENCE = dict(human=HUMAN_CONTROL, fp=FP_REFERENCE)
 FAMILY_MODE = dict(human='unknown', fp='foulplay')
 FAMILY_TESTS = dict(human=2, fp=1)
+FAMILY_SIZE = dict(human=8, fp=4)        # the registered Holm family sizes; never shrunk
 REFERENCE_KIND = dict(human='matched-control', fp=None)   # no checked producer exists for the Foul Play reference
 
 
@@ -1464,6 +1488,11 @@ def registered_report(family, tests, *, test_pins):
         sessions[test] = dict(session=session.identity, pin=dict(test_pins[test]), heads=session.heads,
                               census=session.census(),
                               purpose=st['purpose'], devices={name: b.device for name, b in sorted(bounds.items())},
+                              served_tolerance={name: b.tolerance for name, b in sorted(bounds.items())
+                                                if b.tolerance is not None},
+                              incumbent_alone=(_incumbent_alone(st, names[DEPLOYED_INCUMBENT])
+                                               if DEPLOYED_INCUMBENT in names and names[DEPLOYED_INCUMBENT]['secondary']
+                                               else None),
                               temperatures=_temperature_report(temperatures, calibration))
         if family == 'human' and DEPLOYED_INCUMBENT in names:
             sessions[test]['control_minus_incumbent'] = _paired(
@@ -1481,10 +1510,19 @@ def registered_report(family, tests, *, test_pins):
                     temps=_contrast_temperatures(st, session, bounds, arm, DEPLOYED_INCUMBENT, **tkw))
                 entry['secondary_deployed_incumbent_sensitivity'] = (
                     incumbent_sensitivity(session, bounds, arm, **tkw) if names[DEPLOYED_INCUMBENT]['secondary'] else None)
-            contrasts.append(entry); pvalues.append(result['primary']['p_improvement'])
+            sufficient = bool(result['primary']['support']['sufficient'])
+            entry['insufficient'] = not sufficient
+            contrasts.append(entry)
+            # PREREG 11:49 entry, item 11 (19:33 UTC): an insufficient contrast enters Holm with p = 1 at the
+            # registered family size, gets no adjusted p-value and can never be significant
+            pvalues.append(result['primary']['p_improvement'] if sufficient else 1.)
+    require(len(contrasts) == FAMILY_SIZE[family], 'the registered family size is fixed')
     holm = m.holm(pvalues, alpha=HOLM_ALPHA)
     for entry, adjusted, rejected in zip(contrasts, holm['adjusted'], holm['rejected']):
-        entry.update(holm_adjusted=adjusted, holm_rejected=rejected)
+        if entry['insufficient']:
+            entry.update(holm_adjusted=None, holm_rejected=False, holm_input_p=1., flag='insufficient: not tested')
+        else:
+            entry.update(holm_adjusted=adjusted, holm_rejected=rejected, holm_input_p=entry['primary']['p_improvement'])
     status = 'registered' if not structural else 'STRUCTURAL-ONLY'
     heads = {c.canonical(_check(v[0])['heads']).decode() for v in tests.values()}
     require(len(heads) == 1, 'the family\'s tests were built or scored at different heads')

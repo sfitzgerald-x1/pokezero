@@ -351,9 +351,10 @@ class IncumbentTest(LegacyBase):
                        skips=dict(doc['skips'], **{k: scoring.LABEL_OUTSIDE for k in moved}))
         raw = c.canonical(stopped); km = (raw, hashlib.sha256(raw).hexdigest())
         session = self.open([self.coverage(keymap=km), base_tests.coverage('cand')])
-        with self.assertRaises(ValueError) as caught:
-            scoring.incumbent_population(session)
+        with self.assertRaises(ValueError) as caught:          # the STOP of the cand - incumbent contrast
+            scoring.incumbent_population(session, other='cand')
         self.assertIn('STOP', str(caught.exception))
+        self.assertTrue(scoring.incumbent_population(session)['descriptive'])   # the incumbent alone: descriptive
         bounds = dict(cand=self.produce_synthetic(session, 'cand', 1.))
         bounds[scoring.DEPLOYED_INCUMBENT] = self.bound(session, keymap=km)
         with self.assertRaises(ValueError) as caught:      # no comparison is computed
@@ -755,10 +756,19 @@ class ControlTest(LegacyBase):
         self.assertLessEqual(got['max_legal_probability_difference'], 1e-5)
         self.assertEqual(got['legal_argmax_disagreements'], 0)
 
+    def big_pair(self):
+        """A row and two legal lanes both above 0.12: shifting 1.1e-5 of mass between them exceeds the probability
+        bound after the scorer's normalisation while every log-probability moves by under 1e-4."""
+        for r in range(len(self.stored)):
+            lanes = [int(k) for k in np.flatnonzero(self.true_legal[r]) if self.stored[r, k] > .12]
+            if len(lanes) >= 2:
+                return r, lanes[0], lanes[1]
+        self.fail('no row with two legal lanes above 0.12')
+
     def test_served_tolerance_refuses_just_over_the_probability_bound(self):
-        r, k = self.lane(smallest=False)
-        p = float(self.stored[r, k]); self.assertGreater(p, .2)
-        def change(x): x[r, k] = np.float32(p + 1.5e-5)
+        r, a, b = self.big_pair()
+        pa, pb = float(self.stored[r, a]), float(self.stored[r, b])
+        def change(x): x[r, a] = np.float32(pa + 1.1e-5); x[r, b] = np.float32(pb - 1.1e-5)
         got = self.assert_served(change, exceeds='probability')
         self.assertGreater(got['max_legal_probability_difference'], 1e-5)
         self.assertLessEqual(got['max_legal_log_probability_difference'], 1e-4)
@@ -798,14 +808,16 @@ class ControlTest(LegacyBase):
 
     @staticmethod
     def tolerance(probs, stored, legal):
-        logits = np.log(np.where(legal, probs, 1.))                    # a forward whose softmax is ``probs``
-        return legacy.served_tolerance(logits, probs, stored, legal, scored_forward=True, band=0)
+        """The bound as the producer measures it: both sides emitted, then the scorer's own normalisation."""
+        return legacy.served_tolerance(legacy._emitted_logs(probs, legal), legacy._emitted_logs(stored, legal), legal,
+                                       underflow_rows=legacy._underflow_rows(probs, stored, legal),
+                                       scored_forward=True, band=0)
 
     def test_served_tolerance_function(self):
         legal = np.array([[1, 1, 0, 0, 1, 0, 0, 0, 0]], bool)
         a = np.array([[.5, .3, 0, 0, .2, 0, 0, 0, 0]]); b = a.copy(); b[0, 2] = .9     # illegal lanes never count
         self.assertTrue(self.tolerance(a, b, legal)['passed'])
-        b = a.copy(); b[0, 0] = .5 + 2e-5
+        b = a.copy(); b[0, 0] = .5 + 2e-5; b[0, 1] = .3 - 2e-5
         out = self.tolerance(a, b, legal)
         self.assertFalse(out['passed']); self.assertAlmostEqual(out['max_legal_probability_difference'], 2e-5)
         a = np.array([[.5000004, .4999996, 0, 0, 0, 0, 0, 0, 0]]); b = a[:, [1, 0, 2, 3, 4, 5, 6, 7, 8]]
@@ -821,9 +833,53 @@ class ControlTest(LegacyBase):
         under = self.tolerance(a, b, legal)                       # the stored side underflows on a legal lane
         self.assertFalse(under['passed']); self.assertEqual(under['underflow_rows'], 1)
         tiny = np.array([[1 - 1e-40, 1e-40, 0, 0, 0, 0, 0, 0, 0]])
-        logits = np.array([[0., -100., 0, 0, 0, 0, 0, 0, 0]])     # the forward's side underflows (e^-100)
-        out = legacy.served_tolerance(logits, tiny, tiny, legal2, scored_forward=True, band=0)
+        out = self.tolerance(tiny, tiny, legal2)                  # both sides underflow on a legal lane
         self.assertFalse(out['passed']); self.assertEqual(out['underflow_rows'], 1)   # never counted equal
+        legal3 = np.array([[1, 1, 1, 0, 0, 0, 0, 0, 0]], bool)    # the reviewer's near tie, float32
+        p = np.zeros((1, 9), np.float32); p[0, :3] = [0.3333333, 0.33333334, 0.3333333]
+        self.assertEqual(int(np.argmax(np.where(legal3, metrics.log_probabilities(legacy._emitted_logs(p, legal3), legal3),
+                                                -np.inf))), 1)   # the emitted bytes keep the argmax the scorer sees
+        f32 = np.where(legal3, np.log(p).astype(np.float32), -1e4)   # a lossy float32 emission would tie at lane 0
+        self.assertEqual(int(np.argmax(np.where(legal3, metrics.log_probabilities(f32, legal3), -np.inf))), 0)
+        q = p.copy(); q[0, :3] = [0.33333334, 0.3333333, 0.3333333]
+        out = self.tolerance(p, q, legal3)                        # the stored argmax differs: refused on what is scored
+        self.assertFalse(out['passed']); self.assertEqual(out['legal_argmax_disagreements'], 1)
+
+    def test_near_tie_bound_is_measured_through_the_real_producer_binding_and_score(self):
+        """Reviewer's case: probabilities [0.3333333, 0.33333334, 0.3333333] on three legal lanes."""
+        val = self.val
+        rows = [r for r in range(len(val)) if self.true_legal[r].sum() == 3]
+        self.assertTrue(rows)
+        r = rows[0]
+        lanes = np.flatnonzero(self.true_legal[r])
+        tie = self.stored.copy(); tie[r] = 0.
+        tie[r, lanes] = np.array([0.3333333, 0.33333334, 0.3333333], np.float32)
+        raw = self.control(self.signature, self.state, predictions=tie)
+        sha = hashlib.sha256(raw).hexdigest()
+        session = self.session(sha=sha)
+        with mock.patch.object(vc, 'served_predictions', lambda *a, **k: tie.copy()):
+            out = self.produce(session, control_pt=(raw, sha))
+        bound = scoring.bind(session, out, expected_sha256=hashlib.sha256(out).hexdigest())
+        tol = bound.tolerance
+        self.assertTrue(tol['passed'] and tol['scored_forward']); self.assertEqual(tol['legal_argmax_disagreements'], 0)
+        rr = session.rows()
+        i = next(k for k in range(len(rr['row_id'])) if rr['row_id'][k].tobytes() == self.arrays['row_id'][val[r]].tobytes())
+        perm = self.arrays['bench_perm'][val[r]]
+        top = int(lanes[1])
+        top = top if top < 4 else 4 + int(perm[top - 4])                # the stored argmax in the session's lane order
+        scored = metrics.log_probabilities(bound.logits()[i:i + 1], rr['legal_action_mask'][i:i + 1])
+        self.assertEqual(int(np.argmax(np.where(rr['legal_action_mask'][i], scored[0], -np.inf))), top)
+        result = scoring.score(session, {scoring.HUMAN_CONTROL: bound})
+        self.assertEqual(result['served_tolerance'][scoring.HUMAN_CONTROL], tol)
+        flipped = tie.copy(); flipped[r, lanes] = np.array([0.33333334, 0.3333333, 0.3333333], np.float32)
+        raw2 = self.control(self.signature, self.state, predictions=flipped)
+        sha2 = hashlib.sha256(raw2).hexdigest()
+        with mock.patch.object(vc, 'served_predictions', lambda *a, **k: tie.copy()):
+            with self.assertRaises(ValueError) as caught:               # the stored near tie points elsewhere
+                self.produce(self.session(sha=sha2), control_pt=(raw2, sha2))
+        self.assertEqual(json.loads(str(caught.exception).split('tolerance: ', 1)[1])['legal_argmax_disagreements'], 1)
+        copy_ = bound.tolerance; copy_['bounds']['max_legal_probability_difference'] = 1.   # reads are deep copies
+        self.assertEqual(bound.tolerance['bounds']['max_legal_probability_difference'], 1e-5)
 
     def test_wrong_validation_digest_is_refused(self):
         raw, sha = self.signed(validation_sha256='0' * 64)

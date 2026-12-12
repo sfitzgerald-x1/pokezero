@@ -24,8 +24,9 @@ validation row keeps exactly the bench permutation the trainer selected on (its 
 control block). Rows are taken by verified row identity; each scored row's legal mask and target must
 equal the session's after undoing that permutation.
 
-For both, outputs are raw 9-lane logits in the store's lane order: move lanes unchanged, switch lanes
-mapped back through the permutation (``logits[4 + perm[j]] = model[4 + j]``). The session scores them.
+Outputs are emitted as float64 in the store's lane order (move lanes unchanged, switch lanes mapped back through the
+permutation, ``out[4 + perm[j]] = model[4 + j]``): the incumbent's raw logits (its float32 forward, upcast exactly);
+the control's logs of the probabilities of track 4's served-mode routine. The session scores exactly these bytes.
 """
 from __future__ import annotations
 
@@ -77,8 +78,8 @@ def unpermute_label(label, perm):
 
 
 def unpermute_logits(logits, perms):
-    """Store lane order from model lanes: ``out[:, 4 + perm[j]] = logits[:, 4 + j]``."""
-    logits = np.asarray(logits, np.float32)
+    """Store lane order from model lanes: ``out[:, 4 + perm[j]] = logits[:, 4 + j]`` (dtype kept)."""
+    logits = np.asarray(logits)
     out = logits.copy()
     rows = np.arange(len(logits))[:, None]
     out[rows, MOVES + perms] = logits[:, MOVES:MOVES + SLOTS]
@@ -426,50 +427,55 @@ def _npy(array):
     return buffer.getvalue()
 
 
-def _scored_logits(probs, legal):
-    """The scored outputs ARE the routine's probabilities: their logs on the legal lanes (the session's masked
-    log-softmax of these returns the same probabilities); illegal lanes carry a finite placeholder never scored."""
-    with np.errstate(divide='ignore'):
-        return np.where(legal, np.log(np.asarray(probs, np.float64)), -1e4)
+def _emitted_logs(probs, legal):
+    """The control's emitted outputs: float64 logs of the routine's float32 probabilities on the legal lanes (exact
+    for every representable probability; the scorer's masked log-softmax of them returns those probabilities,
+    renormalised), and a finite placeholder on illegal lanes, which are never scored."""
+    p = np.asarray(probs, np.float64)
+    return np.where(legal, np.log(np.maximum(p, np.finfo(np.float64).tiny)), -1e4)
 
 
-def served_tolerance(logits, probs, stored, legal, *, scored_forward, band):
-    """The registered served tolerance (PREREG 11:49 entry, item 9) between ONE forward's predictions and the
-    trainer's stored served-mode validation predictions, over the true legal mask:
+def served_tolerance(emitted, stored_emitted, legal, *, underflow_rows, scored_forward, band):
+    """The registered served tolerance (PREREG 11:49 entry, item 9), measured on WHAT IS SCORED: ``emitted`` are the
+    emitted bytes in the session's lane order and ``stored_emitted`` the trainer's stored served-mode predictions put
+    through the same emission; both are run through the scorer's own normalisation
+    (``v5_reply_metrics.log_probabilities``) over the session's legal mask:
 
-    - max |legal log-probability difference| (the forward's exact masked log-softmax against log of the stored
-      float32 probabilities) <= 1e-4;
-    - max |legal probability difference| (the forward's softmax against the stored) <= 1e-5;
-    - zero legal-argmax disagreements.
+    - max |legal log-probability difference| <= 1e-4;
+    - max |legal probability difference| <= 1e-5;
+    - zero legal-argmax disagreements (the scorer's argmax: the first largest legal lane).
 
-    A row where either side underflows on a legal lane (below float32's smallest normal) is refused, never
-    counted equal. No logit bound is claimed: the trainer stores probabilities, not logits. ``scored_forward``
-    records whether these are the predictions actually scored (same forward, band and order)."""
-    logits, probs = np.asarray(logits, np.float64), np.asarray(probs, np.float64)
-    stored, legal = np.asarray(stored, np.float64), np.asarray(legal, bool)
-    require(logits.shape == probs.shape == stored.shape == legal.shape and logits.ndim == 2 and logits.shape[1] == 9,
-            'stored validation predictions differ in shape from the forward')
-    require(np.isfinite(stored).all() and np.isfinite(logits).all() and legal.any(-1).all(),
-            'finite stored predictions and logits over a legal mask required')
-    tiny = float(np.finfo(np.float32).tiny)
-    logp = m.log_probabilities(logits, legal) if len(logits) else np.zeros((0, 9))
-    with np.errstate(divide='ignore'):
-        logs = np.log(stored)
-    under = legal & ((stored < tiny) | (probs < tiny) | (logp < np.log(tiny)))
-    underflow_rows = int(under.any(-1).sum())
-    lanes = legal & ~under
-    dlog = np.where(lanes, np.abs(logp - logs), 0.)
-    dprob = np.where(legal, np.abs(probs - stored), 0.)
-    masked = lambda p: np.where(legal, p, -np.inf)
-    disagree = int((np.argmax(masked(logp), -1) != np.argmax(masked(stored), -1)).sum()) if len(logp) else 0
-    out = dict(rows=int(len(stored)), max_legal_log_probability_difference=float(dlog.max()) if dlog.size else 0.,
+    ``underflow_rows`` (rows where either side's probability on a legal lane is below float32's smallest normal) are
+    refused, never counted equal. No logit bound is claimed: the trainer stores probabilities, not logits.
+    ``scored_forward`` records whether these are the predictions actually scored (same forward, band and order)."""
+    emitted, stored_emitted, legal = (np.asarray(emitted, np.float64), np.asarray(stored_emitted, np.float64),
+                                      np.asarray(legal, bool))
+    require(emitted.shape == stored_emitted.shape == legal.shape and emitted.ndim == 2 and emitted.shape[1] == 9,
+            'stored validation predictions differ in shape from the emitted ones')
+    require(np.isfinite(emitted).all() and np.isfinite(stored_emitted).all() and legal.any(-1).all(),
+            'finite emitted and stored predictions over a legal mask required')
+    if len(emitted):
+        scored, reference = m.log_probabilities(emitted, legal), m.log_probabilities(stored_emitted, legal)
+    else:
+        scored = reference = np.zeros((0, 9))
+    dlog = np.where(legal, np.abs(scored - reference), 0.)
+    dprob = np.where(legal, np.abs(np.exp(scored) - np.exp(reference)), 0.)
+    masked = lambda x: np.where(legal, x, -np.inf)
+    disagree = int((np.argmax(masked(scored), -1) != np.argmax(masked(reference), -1)).sum()) if len(scored) else 0
+    out = dict(rows=int(len(emitted)), max_legal_log_probability_difference=float(dlog.max()) if dlog.size else 0.,
                max_legal_probability_difference=float(dprob.max()) if dprob.size else 0.,
-               legal_argmax_disagreements=disagree, underflow_rows=underflow_rows, bounds=dict(SERVED_TOLERANCE),
+               legal_argmax_disagreements=disagree, underflow_rows=int(underflow_rows), bounds=dict(SERVED_TOLERANCE),
                scored_forward=bool(scored_forward), logit_bound=None, stored=SERVED_STORED, band=int(band))
-    out['passed'] = bool(underflow_rows == 0 and disagree == 0
+    out['passed'] = bool(out['underflow_rows'] == 0 and disagree == 0
                          and out['max_legal_log_probability_difference'] <= SERVED_TOLERANCE['max_legal_log_probability_difference']
                          and out['max_legal_probability_difference'] <= SERVED_TOLERANCE['max_legal_probability_difference'])
     return out
+
+
+def _underflow_rows(probs, stored, legal):
+    tiny = float(np.finfo(np.float32).tiny)
+    return int((np.asarray(legal, bool) & ((np.asarray(probs, np.float64) < tiny)
+                                           | (np.asarray(stored, np.float64) < tiny))).any(-1).sum())
 
 
 def read_selected_generation(run, saved, torch):
@@ -532,7 +538,9 @@ def _checked_participant(st, participant, kind, artifact_raw, mode):
 
 
 def _emit(session, st, p, producer, export, ids, logits, batch_size, served=None):
+    """The artifact: batch digests over exactly the emitted (float64) bytes."""
     sc._check_export(st, p, producer, export)
+    logits = np.ascontiguousarray(logits, np.float64)
     batches = []
     for lo in range(0, len(ids), batch_size):
         extra = () if served is None else tuple(x[lo:lo + batch_size] for x in served)
@@ -698,13 +706,15 @@ def produce_control(session, *, participant, control_pt, run, pins, pins_sha256,
       checked against the pins); ``encoder=(tables, model)`` is accepted only in a synthetic session.
     - ``order='fresh'`` is the validation-only sensitivity (shuffle_bench over the rows sorted by row id),
       produced only for ``CONTROL_FRESH_ORDER``.
-    - Served tolerance (PREREG 11:49 entry, item 8): the control is scored on the CPU recompute of its selected
-      model. ``run`` is the control's run directory; its final generation (digest, signature, selected model)
-      must be the one ``control.pt`` names, and the recompute over every validation row is compared with the
-      trainer's stored validation probabilities. Above 1e-4 normalized-logit, 1e-5 probability or any legal-argmax
-      disagreement over the true legal mask the producer refuses and nothing is scored; the three maxima are
-      reported either way. The trainer stores validation predictions only (``predictions.npy``, validation rows
-      in block order); it stores none for hold-out rows, so the bound applies to validation only.
+    - Served tolerance (PREREG 11:49 entry, item 9): the control is scored on the CPU recompute of its selected
+      model by track 4's own served-mode routine (``v5_reply_control.served_predictions``, band 0). ``run`` is the
+      control's run directory; its complete generation (digest, signature, selected model and the served-mode
+      predictions carried in ``selected.pt``) must be the one ``control.pt`` v4 names. The bound is measured on the
+      EMITTED bytes of every validation row as the scorer normalises them, against the stored served-mode
+      predictions put through the same emission and normalisation (:func:`served_tolerance`): above 1e-4 legal
+      log-probability, 1e-5 legal probability, any legal-argmax disagreement or any underflow the producer refuses
+      and nothing is scored; the three maxima travel with the predictions either way. The trainer stores
+      validation predictions only, none for hold-out rows, so the bound applies to validation only.
     """
     from . import v5_reply_control as vc, v5_reply_store as store
     st, cols, take = _session_rows(session)
@@ -800,24 +810,31 @@ def produce_control(session, *, participant, control_pt, run, pins, pins_sha256,
         # ONE call of track 4's routine in the scored band; the bound is on its output when that is the stored band
         val, block_probs = _block_probabilities(net, torch, arrays, band)
         block_legal = np.asarray(arrays['legal'], bool)[val]
+        val_perms = np.asarray(arrays['bench_perm'], np.int64)[val]
+        session_legal = unpermute_logits(block_legal.astype(np.float64), val_perms) > .5   # the session's lane order
+        # the emitted bytes of every validation row of the block, in the session's lane order
+        emitted = unpermute_logits(_emitted_logs(block_probs, block_legal), val_perms)
         scored_forward = order == 'population' and band == served_band
         bound_probs = block_probs if band == served_band else _block_probabilities(net, torch, arrays, served_band)[1]
+        bound_emitted = emitted if band == served_band else unpermute_logits(_emitted_logs(bound_probs, block_legal),
+                                                                              val_perms)
         require(len(stored) == len(val), 'stored served-mode predictions differ in rows from the validation block')
         reproduced = hashlib.sha256(_npy(bound_probs)).hexdigest() == saved['served_predictions_sha256']
-        tolerance = served_tolerance(_scored_logits(bound_probs, block_legal), bound_probs, stored, block_legal,
+        tolerance = served_tolerance(bound_emitted, unpermute_logits(_emitted_logs(stored, block_legal), val_perms),
+                                     session_legal, underflow_rows=_underflow_rows(bound_probs, stored, block_legal),
                                      scored_forward=scored_forward, band=served_band)
         require(tolerance['passed'], 'control outside the registered served tolerance: '
                 + json.dumps({k: tolerance[k] for k in ('max_legal_log_probability_difference',
                                                         'max_legal_probability_difference', 'legal_argmax_disagreements',
                                                         'underflow_rows', 'rows')}))
+        perms = np.stack([r['perm'] for r in rows_in]).astype(np.int64) if rows_in else np.zeros((0, SLOTS), np.int64)
         if order == 'population':
             position = np.searchsorted(val, np.asarray(sel, np.int64))
             require(np.array_equal(val[position], np.asarray(sel, np.int64)), 'scored rows outside the validation block')
-            logits = np.array(_scored_logits(block_probs[position], block_legal[position]), np.float32)
+            logits = np.array(emitted[position], np.float64)     # exactly the bytes the bound was measured on
         else:
-            logits = _forward(net, torch, inputs, band, batch_size) if rows_in else np.zeros((0, 9), np.float32)
-    perms = np.stack([r['perm'] for r in rows_in]).astype(np.int64) if rows_in else np.zeros((0, SLOTS), np.int64)
-    logits = unpermute_logits(logits, perms) if rows_in else logits
+            raw = _forward(net, torch, inputs, band, batch_size) if rows_in else np.zeros((0, 9), np.float32)
+            logits = np.asarray(unpermute_logits(raw, perms) if rows_in else raw, np.float64)
     require(np.isfinite(logits).all(), 'nonfinite control output')
     out_ids = np.ascontiguousarray(cols['row_id'][covered], np.uint8)
     export = dict(model='matched-control', checkpoint_sha256=sha, served_mode=mode, signature_sha256=c.sha(signature),

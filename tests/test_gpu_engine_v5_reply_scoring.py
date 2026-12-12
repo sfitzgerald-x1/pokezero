@@ -185,7 +185,26 @@ def oracle(batch):
 FIT_RUNS = {}
 
 
-FIT_IDENTITY = {}      # the session heads a genuine fit carries: its BUILD record and FIT source archive digest
+FIT_IDENTITY = {}
+FIT_ARCHIVES = {}
+
+
+def fit_archive(commit):
+    """(path, sha256) of a gzipped tar of this tree's Python sources that records ``commit`` in its pax global
+    header, as ``git archive`` of a commit does. ``commit=None`` records none."""
+    if commit not in FIT_ARCHIVES:
+        import tarfile
+        from gpu_engine.v5_reply_worker import tree_root
+        root = tree_root()
+        path = Path(tempfile.mkdtemp(prefix='fit-source-'))/'source.tgz'
+        headers = {} if commit is None else {'comment': commit}
+        with tarfile.open(path, 'w:gz', format=tarfile.PAX_FORMAT, pax_headers=headers) as archive:
+            for top in ('gpu_engine', 'src', 'tests'):
+                for file in sorted((root/top).rglob('*.py')):
+                    if '__pycache__' not in file.parts:
+                        archive.add(file, arcname=file.relative_to(root).as_posix(), recursive=False)
+        FIT_ARCHIVES[commit] = (path, hashlib.sha256(path.read_bytes()).hexdigest())
+    return FIT_ARCHIVES[commit]      # the session heads a genuine fit carries: its BUILD record and FIT source archive digest
 
 
 def fit_run(mode='registered', arm='H-v5', build=None, archive=None):
@@ -239,7 +258,7 @@ class Base(unittest.TestCase):
                                                       for o in validation_ordinals(cls.dataset)}, origin='human')
         cls.diagnostic_annotation = (raw, hashlib.sha256(raw).hexdigest())
         from gpu_engine import v5_reply_train as fit
-        cls.FIT_ARCHIVE = cls.fx.source_archive()
+        cls.FIT_ARCHIVE = fit_archive('b' * 40)
         cls.FIT_HEAD = dict(commit='b' * 40, source_archive_sha256=cls.FIT_ARCHIVE[1])
         pin = cls.build_pin(cls.env)
         FIT_IDENTITY.update(build=fit.require_build_head(cls.env['expected_binding'], build_pin=pin[0], build_pin_sha256=pin[1]),
@@ -415,6 +434,13 @@ class BoundaryTests(Base):
         with self.assertRaises(ValueError) as caught:          # the FIT head names another archive than the verified one
             registered(pin, fit_head=dict(self.FIT_HEAD, source_archive_sha256='f' * 64))
         self.assertIn('another source archive', str(caught.exception))
+        with self.assertRaises(ValueError) as caught:          # an all-zero commit with a genuine archive
+            registered(pin, fit_head=dict(self.FIT_HEAD, commit='0' * 40))
+        self.assertIn('claims another commit', str(caught.exception))
+        silent = fit_archive(None)                             # an archive that records no commit binds none
+        with self.assertRaises(ValueError) as caught:
+            registered(pin, fit_source_archive=silent, fit_head=dict(self.FIT_HEAD, source_archive_sha256=silent[1]))
+        self.assertIn('claims another commit', str(caught.exception))
         from gpu_engine import v5_reply_train as fit             # the record is track 1's require_build_head's own
         raw, sha = self.build_pin(env)
         self.assertEqual(heads['build'], fit.require_build_head(env['expected_binding'], build_pin=raw, build_pin_sha256=sha))
@@ -862,8 +888,16 @@ class CoverageTests(Base):
         # the denominator is Z's own coverage of the base: Z also skips b_row, which the incumbent covers
         self.assertEqual((z_inc['label_outside'], z_inc['otherwise_common'], z_inc['stop']), (0, len(elig) - k - 1, False))
         self.assertEqual(len(rows_z), len(elig) - k - 1)
-        with self.assertRaises(ValueError):                    # with only the incumbent, its own skips count
-            scoring.incumbent_population(session)
+        alone = scoring.incumbent_population(session)          # the incumbent alone: a descriptive line only
+        self.assertTrue(alone['descriptive'] and alone['stop'])
+        self.assertEqual((alone['label_outside'], alone['otherwise_common']), (k, len(elig)))
+        z_only = self.open([coverage('Z', skips=[(hexid(i), 'not_reconstructed') for i in outside + [b_row]]), inc])
+        z_bounds = dict(Z=self.produce(z_only, 'Z'), **{scoring.DEPLOYED_INCUMBENT: self.incumbent_bound(z_only)})
+        try:                                                   # Z - incumbent is under 0.5%: nothing stops
+            z_result = scoring.score(z_only, z_bounds)
+        except ValueError as error:
+            self.fail(f'a STOP on the incumbent alone stopped a contrast under 0.5%: {error}')
+        self.assertTrue(z_result['incumbent_alone']['stop'] and z_result['incumbent_alone']['descriptive'])
         bounds = {n: self.produce(session, n) for n in ('A', 'B', 'Z')}
         bounds[scoring.DEPLOYED_INCUMBENT] = self.incumbent_bound(session)
         with self.assertRaises(ValueError) as caught:          # score enforces every incumbent STOP first
@@ -949,11 +983,18 @@ class BindingTests(Base):
             with self.assertRaises(ValueError) as caught:
                 self.open([coverage('a')], heads=True)
         self.assertIn('loaded declaration', str(caught.exception))
-        with self.assertRaises(ValueError) as caught:          # qualification evidence stays raw bytes
-            scoring.open_session(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
-                                 expected_binding=env['expected_binding'], annotation=self.annotation,
-                                 participants=[coverage('a')], purpose='synthetic', qualification='not bytes')
-        self.assertIn('raw bytes', str(caught.exception))
+        def with_qualification(q):
+            return scoring.open_session(env['store'], store_sha256=env['store_sha256'],
+                                        dataset_sha256=env['dataset_sha256'], expected_binding=env['expected_binding'],
+                                        annotation=self.annotation, participants=[coverage('a')], purpose='synthetic',
+                                        qualification=q)
+        evidence = bytearray(b'qualification evidence')
+        with self.assertRaises(ValueError):                    # mutable evidence is refused, not kept by reference
+            with_qualification(evidence)
+        kept = with_qualification(bytes(evidence))
+        self.assertIs(type(kept._state['qualification']), bytes)
+        self.assertNotEqual(kept.identity, with_qualification(None).identity)   # its raw digest is in the identity
+        self.assertNotEqual(kept.identity, with_qualification(b'other evidence').identity)
 
     def test_a_registered_fit_must_carry_the_sessions_build_and_fit_heads(self):
         served = FakeServed('unknown')
@@ -1044,6 +1085,35 @@ class ReportTests(Base):
         wrong = self.make_test_session(env=self.env_b, annotation=self.annotation_b, mode='1500_plus')
         with self.assertRaises(ValueError):          # arms not in the unknown served mode
             scoring.registered_report('human', dict(tests, human_test_2=wrong), test_pins=dict(pins, human_test_2=self.pin(wrong[0])))
+
+    def test_an_insufficient_contrast_counts_with_p_one_and_is_never_significant(self):
+        """PREREG 11:49 entry, item 11 (19:33 UTC): no adjusted p-value, Holm at the registered size with p = 1."""
+        tests, pins = self.two_tests()
+        real = scoring._paired
+
+        def thin(st, bounds, candidate, reference, **kw):
+            out = real(st, bounds, candidate, reference, **kw)
+            if candidate == 'FP-v5' and reference == scoring.HUMAN_CONTROL and st['dataset_sha256'] == pins['human_test_1']['dataset_sha256']:
+                out['primary'] = dict(out['primary'], p_improvement=.001,      # a small p, which must not be used
+                                      support=dict(out['primary']['support'], sufficient=False))
+            return out
+        with mock.patch.object(scoring, '_paired', thin), mock.patch.object(metrics, 'holm', wraps=metrics.holm) as holm:
+            report = scoring.registered_report('human', tests, test_pins=pins)
+        fed = list(holm.call_args.args[0])
+        self.assertEqual(len(fed), 8)                               # the family never shrinks
+        self.assertEqual(fed[[x['insufficient'] for x in report['contrasts']].index(True)], 1.)
+        self.assertEqual(report['family_size'], 8)
+        flagged = [x for x in report['contrasts'] if x['insufficient']]
+        self.assertEqual(len(flagged), 1)
+        self.assertEqual((flagged[0]['holm_adjusted'], flagged[0]['holm_rejected'], flagged[0]['holm_input_p']),
+                         (None, False, 1.))
+        self.assertIn('insufficient', flagged[0]['flag'])
+        inputs = [x['holm_input_p'] for x in report['contrasts']]
+        expected = metrics.holm(inputs, alpha=.10)['adjusted']
+        for x, adjusted in zip(report['contrasts'], expected):
+            if not x['insufficient']:
+                self.assertEqual(x['holm_adjusted'], adjusted)     # every other p adjusted at the full size 8
+        self.assertTrue(all('served_tolerance' in v and 'incumbent_alone' in v for v in report['sessions'].values()))
 
     def test_the_same_population_twice_is_refused(self):
         """Reviewer trigger (finding 2): one validation session under two keys."""
