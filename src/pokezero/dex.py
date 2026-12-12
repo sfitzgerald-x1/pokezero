@@ -58,6 +58,9 @@ class SpeciesInfo:
     types: tuple[str, ...]
     base_stats: Mapping[str, int]
     weight_kg: float = 0.0
+    # Static Gen3 random-format callbacks, not a sampled opponent ability.
+    abilities: tuple[str, ...] = ()
+    maybe_trap_abilities: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -133,6 +136,7 @@ const {Moves} = require(root + '/dist/data/moves.js');
 const {Pokedex} = require(root + '/dist/data/pokedex.js');
 const {Dex} = require(root + '/dist/sim');
 const gen3 = Dex.forGen(3);
+const rules = gen3.formats.getRuleTable(gen3.formats.get('gen3randombattle'));
 const out = {moves: {}, species: {}, typeChart: {}};
 for (const id of Object.keys(Moves)) {
   const move = gen3.moves.get(id);
@@ -177,12 +181,18 @@ for (const id of Object.keys(Moves)) {
 for (const id of Object.keys(Pokedex)) {
   const species = gen3.species.get(id);
   if (!species) continue;
+  const abilities = Object.entries(species.abilities || {}).filter(([slot, name]) =>
+    !(slot === 'H' && species.unreleasedHidden) && !rules.has('-ability:' + gen3.abilities.get(name).id))
+    .map(([, name]) => gen3.abilities.get(name).id);
   out.species[id] = {
     id,
     name: species.name,
     types: species.types || [],
     baseStats: species.baseStats || {},
-    weightkg: species.weightkg || 0
+    weightkg: species.weightkg || 0,
+    abilities,
+    maybeTrapAbilities: abilities.filter(id =>
+      typeof gen3.abilities.get(id).onFoeMaybeTrapPokemon === 'function')
   };
 }
 for (const type of gen3.types.all()) {
@@ -431,6 +441,9 @@ def _species_info_from_payload(species_id: str, payload: Mapping[str, Any]) -> S
             if isinstance(value, int)
         },
         weight_kg=float(payload.get("weightkg") or 0.0),
+        abilities=tuple(normalize_id(x) for x in _sequence(payload.get("abilities", ()))),
+        maybe_trap_abilities=tuple(normalize_id(x) for x in _sequence(payload.get("maybeTrapAbilities", ()))),
+
     )
 
 
