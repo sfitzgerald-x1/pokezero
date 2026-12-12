@@ -167,14 +167,21 @@ class PlainPathTests(unittest.TestCase):
 
     def test_the_plain_modules_are_untouched(self):
         ext._EXTENDED.clear()   # build the extended namespaces again, after the snapshot
-        before = {m.__name__: dict(vars(m)) for m in (dc, v5)}
-        ext.extended_calculators()
-        for m in (dc, v5):
-            self.assertEqual(dict(vars(m)).keys(), before[m.__name__].keys())
-            for k, value in vars(m).items():
-                self.assertIs(value, before[m.__name__][k], (m.__name__, k))
-                if isinstance(value, types.FunctionType) and value.__module__ == m.__name__:
-                    self.assertIs(value.__globals__, vars(m), (m.__name__, k))
+        plain = ((dc, 'pokezero.damage_calc'), (v5, 'pokezero.v5_calc'))
+        before = [dict(vars(m)) for m, _ in plain]
+        try:
+            ext.extended_calculators()
+            failure = None
+        except Exception as error:   # a build that fails must not hide a write into the plain modules
+            failure = repr(error)
+        for (m, name), snapshot in zip(plain, before):
+            self.assertEqual(m.__name__, name)
+            self.assertEqual(sorted(vars(m)), sorted(snapshot), name)
+            for k, value in snapshot.items():
+                self.assertIs(vars(m)[k], value, (name, k))
+                if isinstance(value, types.FunctionType) and value.__module__ == name:
+                    self.assertIs(value.__globals__, vars(m), (name, k))
+        self.assertIsNone(failure)
         self.assertIs(v5.dc, dc)
         self.assertEqual(dc.damage.__code__.co_filename, dc.__file__)
         self.assertEqual(dc.crit_chance.__code__.co_filename, dc.__file__)
@@ -282,15 +289,20 @@ class SelectionTests(unittest.TestCase):
         good = module('def f(x):\n    return g(x)\ndef g(x):\n    return x + 1\n')
         self.assertEqual(ext.rebound(good, 'p', dict(g=lambda x: x + 2)).f(1), 3)
         self.assertEqual(good.f(1), 2)
-        for source in ('def f():\n    return g()\ndef g():\n    return 1\nTABLE = (g,)\n',      # held in a container
-                       'def g():\n    return 1\ndef f(h=g):\n    return h()\n',                 # held in a default
-                       'def g():\n    return 1\ndef make():\n    x = 1\n    def f():\n        return x\n    return f\n'
-                       'f = make()\n',                                                          # a closure
-                       'def g():\n    return 1\nclass C:\n    def m(self):\n        return g()\n'):  # a method
-            with self.assertRaises(ValueError, msg=source):
+        cases = (('def f():\n    return g()\ndef g():\n    return 1\nTABLE = (g,)\n',
+                  'holds a module function outside the module globals'),
+                 ('def g():\n    return 1\ndef f(h=g):\n    return h()\n', 'holds a module function in a default'),
+                 ('def g():\n    return 1\ndef make():\n    x = 1\n    def f():\n        return x\n    return f\n'
+                  'f = make()\n', 'is a closure'),
+                 ('def g():\n    return 1\nclass C:\n    def m(self):\n        return g()\n',
+                  'has a method that reads a name the overrides change'))
+        for source, message in cases:
+            with self.assertRaises(Exception, msg=source) as caught:
                 ext.rebound(module(source), 'p', dict(g=lambda: 2))
-        with self.assertRaises(ValueError):
+            self.assertIn(message, str(caught.exception))
+        with self.assertRaises(Exception) as caught:
             ext.rebound(good, 'p', dict(missing=None))
+        self.assertIn('overrides name no global', str(caught.exception))
 
     def test_extension_functions_are_the_plain_source_plus_marked_lines(self):
         for extended, plain, least in ((ext.damage, dc.damage, 5), (ext.crit_chance, dc.crit_chance, 2),
@@ -429,8 +441,9 @@ class ExtensionRowTests(unittest.TestCase):
         self.assertGreater(int(key[rows['belief:possible_move:psybeam']]), base_max)
 
     def test_rows_beyond_the_tokens_fail_closed(self):
-        with self.assertRaises(ValueError):
+        with self.assertRaises(Exception) as caught:
             ext.build_tables(('move:tackle',), dex(), extension=('move:psybeam',), oov_buckets=0)
+        self.assertIn('keeps at least one spare row', str(caught.exception))
         T, meta = ext.build_tables(('move:tackle',), dex(), extension=('move:psybeam',), oov_buckets=2)
         self.assertEqual(meta['V'], 5)
         self.assertEqual(meta['text'], ['', 'move:tackle', '', '', 'move:psybeam'])
