@@ -32,6 +32,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+from pathlib import Path
 
 import numpy as np
 
@@ -443,7 +444,11 @@ def read_selected_generation(run, saved, torch):
     """The trainer's final generation for this control.pt: its digest, completion, signature, selected model and
     stored validation predictions, each checked against control.pt."""
     from . import v5_reply_train as fit
-    document, files, digest = fit.read_generation(run)
+    require(isinstance(run, (str, Path)) and (Path(run)/fit.POINTER).is_file(), 'the control run directory is required')
+    try:
+        document, files, digest = fit.read_generation(run)
+    except (OSError, ValueError) as error:
+        raise sc.ScoringError(f'control run generation unreadable: {type(error).__name__}') from error
     require(digest == saved['generation_sha256'], 'control run generation differs from control.pt')
     require(document.get('complete') is True and document.get('best') is not None, 'control run is not complete')
     require(c.canonical(document['signature']) == c.canonical(saved['signature']), 'generation signature differs from control.pt')
