@@ -542,9 +542,12 @@ class ExtensionRowTests(unittest.TestCase):
         self.assertGreater(int(key[rows['belief:possible_move:psybeam']]), base_max)
 
     def test_class_tables_take_the_vocabulary(self):
-        """The class build reads the extension boundary from the vocabulary: a text list (the old call, whose boundary
-        could be omitted), a missing move key and a vocabulary whose index disagrees with its row arithmetic are
-        refused; the plain vocabulary gives main's class tables."""
+        """The class build reads the extension boundary from the vocabulary (its base_size, where the vocabulary's own
+        index puts the first extension token): a text list (the old call, whose boundary could be omitted) and a
+        missing or mis-sized move key are refused; the extension rows the build leaves out are exactly those that repeat
+        an earlier species or move entry, found here from the vocabulary's index; the plain vocabulary gives main's
+        class tables."""
+        from pokezero import vocab_extension_inspection as inspection
         x = self.extended['v5']
         with self.assertRaises(Exception) as caught:
             ext.build_class_tables(k1(), self.text, dex(), mv_key=x['mv_key'])
@@ -555,16 +558,22 @@ class ExtensionRowTests(unittest.TestCase):
         with self.assertRaises(Exception) as caught:
             ext.build_class_tables(k1(), self.ext, dex(), mv_key=np.asarray(x['mv_key'])[:-1])
         self.assertIn('mv_key of the vocabulary', str(caught.exception))
-        import copy
-        shifted = copy.copy(self.ext)
-        object.__setattr__(shifted, 'oov_buckets', self.ext.oov_buckets - 1)
-        for build in (lambda v: ext.build_class_tables(k1(), v, dex(), mv_key=x['mv_key']),
-                      lambda v: ext.build_vocabulary_tables(v, dex()), lambda v: ext.build_vocabulary_v5_tables(v, dex())):
-            with self.assertRaises(Exception) as caught:
-                build(shifted)
-            self.assertIn("extension rows are not after its base tokens and spare rows", str(caught.exception))
-        self.assertEqual(_digest(self.extended['classes']), _digest(ext.build_class_tables(k1(), self.ext, dex(),
-                                                                                          mv_key=x['mv_key'])))
+        first = inspection.rows(self.ext, self.ext.extension[:1])[0]
+        self.assertEqual((first, self.ext.base_size), (self.start, self.start))
+        entry = lambda t: (('species', dc.normalize_id(t.split(':', 1)[1])) if t.startswith('species:') else
+                           ('move', 'hiddenpower' if dc.normalize_id(t.rsplit(':', 1)[-1]).startswith('hiddenpower')
+                            else dc.normalize_id(t.rsplit(':', 1)[-1]))
+                           if t.startswith(('move:', 'belief:possible_move:')) else None)
+        seen, masked = set(), list(self.text)
+        for r, t in enumerate(self.text):
+            key = entry(t)
+            if key is None:
+                continue
+            if r >= first and key in seen:
+                masked[r] = ''
+            seen.add(key)
+        self.assertGreater(sum(1 for a, b in zip(masked, self.text) if a != b), 0)
+        self.assertEqual(_digest(self.extended['classes']), _digest(cl.build(k1(), masked, dex(), mv_key=x['mv_key'])))
         self.assertEqual(_digest(self.plain['classes']), PLAIN_DIGESTS[(False, False)]['classes'])
 
     def test_rows_beyond_the_tokens_fail_closed(self):

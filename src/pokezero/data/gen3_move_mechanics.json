@@ -7156,7 +7156,9 @@
     "recoil": "NOT_COMPUTED",
     "self_ko": "NOT_COMPUTED"
    },
-   "fields": {},
+   "fields": {
+    "selfdestruct": "ifHit"
+   },
    "not_modelled": [],
    "record": null,
    "type": "Dark"

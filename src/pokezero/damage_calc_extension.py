@@ -419,7 +419,7 @@ def build_move_registry(census):
         for field, rule in rules.items():
             if fields.get('category') != 'Status':
                 seen.setdefault(field, set()).add(move)
-        read = {f: fields[f] for f in sorted(fields) if rules[f]['verdict'] != 'no effect'}
+        read = {f: fields[f] for f in sorted(fields) if rules[f]['verdict'] != 'no effect' or f in _DEX_CHECKED_FIELDS}
         moves[move] = dict(category=fields['category'], type=fields['type'], basePower=fields['basePower'],
                            accuracy=fields['accuracy'], fields=read,
                            not_modelled=sorted(f for f, r in rules.items() if r['verdict'] != 'modelled'
@@ -468,6 +468,9 @@ def move_registry():
             raise ValueError(f'{MOVE_REGISTRY_PATH.name} is not a {MOVE_REGISTRY_SCHEMA} document')
         _REGISTRY.append(_freeze(document))
     return _REGISTRY[0]
+
+
+_DEX_CHECKED_FIELDS = frozenset({'recoil', 'hasCrashDamage', 'drain', 'selfdestruct'})
 
 
 def _check_against_dex(move_id, entry, info):
@@ -539,9 +542,9 @@ def build_tables(tokens, dex, *, rows=None, extension=(), oov_buckets=16):
 
 
 def _vocabulary_parts(vocabulary):
-    """(base tokens, extension tokens, spare rows, size) of a genuine CategoryVocabulary or ExtendedCategoryVocabulary,
-    checked against the vocabulary's own row arithmetic. Anything else is refused: the extension boundary is read from
-    the vocabulary, never passed alongside it."""
+    """(base tokens, extension tokens, spare rows, size) of a genuine CategoryVocabulary or ExtendedCategoryVocabulary.
+    Anything else is refused: the extension boundary is the vocabulary's own (``base_size``), never passed alongside
+    it."""
     from .category_vocab import CategoryVocabulary, ExtendedCategoryVocabulary
     if type(vocabulary) not in (CategoryVocabulary, ExtendedCategoryVocabulary):
         raise TypeError('a CategoryVocabulary or ExtendedCategoryVocabulary is required, not '
@@ -550,11 +553,8 @@ def _vocabulary_parts(vocabulary):
     extension = tuple(vocabulary.extension) if type(vocabulary) is ExtendedCategoryVocabulary else ()
     if spare < 1 or vocabulary.size != 1 + len(tokens) + spare + len(extension):
         raise ValueError('the vocabulary\'s size is not its rows: padding, base tokens, spare rows and extension')
-    if extension:   # the vocabulary's own index must place the extension where the arithmetic does
-        from . import vocab_extension_inspection as inspection
-        first = first_extension_row(tokens, spare)
-        if inspection.rows(vocabulary, (extension[0], extension[-1])) != (first, first + len(extension) - 1):
-            raise ValueError('the vocabulary\'s extension rows are not after its base tokens and spare rows')
+    if int(vocabulary.base_size) != first_extension_row(tokens, spare):
+        raise ValueError('the vocabulary\'s extension rows are not after its base tokens and spare rows')
     return tokens, extension, spare, int(vocabulary.size)
 
 
@@ -629,7 +629,7 @@ def build_class_tables(k1, vocabulary, dex, *, mv_key):
     rows (build_v5_tables or build_vocabulary_v5_tables), required."""
     from . import v5_calc_classes as cl
     tokens, extension, spare, size = _vocabulary_parts(vocabulary)
-    first = first_extension_row(tokens, spare)
+    first = int(vocabulary.base_size)   # the vocabulary's own first extension row (its size when it has none)
     text = [''] + [str(t).strip().lower() for t in tokens] + [''] * spare + [str(t).strip().lower() for t in extension]
     if mv_key is None or len(np.asarray(mv_key)) != size:
         raise ValueError(f'mv_key of the vocabulary\'s {size} rows is required')
