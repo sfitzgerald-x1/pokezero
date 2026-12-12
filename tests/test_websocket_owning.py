@@ -147,6 +147,22 @@ class RoomTests(unittest.TestCase):
         [send] = h.room.record.sends
         self.assertGreaterEqual(send.sent_at, send.ready_at)                 # stamped after the send completed
 
+    def test_a_busy_consumer_does_not_expire_a_wait_early(self):
+        # Frames received long before they are processed: the notice wait runs from processing, not receipt.
+        async def main():
+            h = Harness(actor([]))
+            await h.room.feed(['|inactive|Battle timer is ON'], 1.)
+            await h.room.feed(list(START), 2.)
+            await h.room.feed([request(1)], 3.)
+            await h.room.tick()                    # now is far past receipt + grace, but not past processing + grace
+            early = list(h.chooses())
+            await h.room.feed([NOTICE], 3.01)
+            await h.settle()
+            return h, early
+        h, early = run(main())
+        self.assertEqual((early, h.chooses()), ([], [f'{ROOM}|/choose move 1|1']))
+        self.assertEqual(h.room.record.counts['notice_timeouts'], 0)
+
     def test_without_its_notice_a_request_is_decided_after_the_grace_and_counted(self):
         async def main():
             h = Harness(actor([]))
