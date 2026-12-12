@@ -43,32 +43,44 @@ def _ids(values, what):
 
 @dataclass(frozen=True)
 class AppendedMoveLabels:
-    """Extra MOVE classes appended after every class of one plain label vocabulary. Build with ``append_move_labels``."""
+    """Extra MOVE classes appended after every class of one plain label vocabulary. Build with ``append_move_labels``.
+
+    The record stores the plain vocabulary's own field values and its identity, and checks at construction that the
+    identity IS the identity of those values (it rebuilds the plain vocabulary and recomputes it). The plain classes
+    are derived from those values, never stored separately, so no copy or ``dataclasses.replace`` can make the record
+    disagree with the vocabulary it names.
+    """
     appended_base_vocabulary_sha256: str
-    appended_base_classes: tuple[str, ...]
+    appended_base_source_binding_sha256: str
+    appended_base_moves: tuple[str, ...]
+    appended_base_species_variants: tuple[tuple[str, int], ...]
     appended_move_ids: tuple[str, ...]
 
     def __post_init__(self):
         if type(self.appended_base_vocabulary_sha256) is not str or not _DIGEST.fullmatch(self.appended_base_vocabulary_sha256):
             raise ValueError('the plain vocabulary identity is a SHA256 hex digest')
-        if isinstance(self.appended_base_classes, str):
-            raise ValueError('plain classes are a sequence')
-        base = tuple(self.appended_base_classes)
-        kinds = [name.split(':', 1)[0] if type(name) is str else None for name in base]
-        moves = tuple(name[5:] for name, kind in zip(base, kinds) if kind == 'MOVE')
-        switches = tuple(name[7:] for name, kind in zip(base, kinds) if kind == 'SWITCH')
-        if (not moves or not switches or len(moves) + len(switches) != len(base)
-                or kinds != ['MOVE'] * len(moves) + ['SWITCH'] * len(switches)):
-            raise ValueError('plain classes are its MOVE classes followed by its SWITCH classes')
-        _ids(moves, 'plain moves')
-        _ids(switches, 'plain switch species')
+        for value, what in ((self.appended_base_moves, 'plain moves'),
+                            (self.appended_base_species_variants, 'plain species rows')):
+            if isinstance(value, (str, bytes)):
+                raise ValueError(what + ' are a sequence')
+        base = LabelVocabulary(self.appended_base_source_binding_sha256, tuple(self.appended_base_moves),
+                               tuple(tuple(row) for row in self.appended_base_species_variants))
+        if base.sha256 != self.appended_base_vocabulary_sha256:
+            raise ValueError('the plain vocabulary identity does not match the stored plain classes')
         extra = _ids(self.appended_move_ids, 'extra moves')
         if not extra:
             raise ValueError('at least one extra move is required')
-        if set(extra) & set(moves):
+        if set(extra) & set(base.moves):
             raise ValueError('extra moves must not repeat a plain move')
-        object.__setattr__(self, 'appended_base_classes', base)
+        object.__setattr__(self, 'appended_base_moves', base.moves)
+        object.__setattr__(self, 'appended_base_species_variants', base.species_variants)
         object.__setattr__(self, 'appended_move_ids', extra)
+
+    @property
+    def appended_base_classes(self):
+        """The plain vocabulary's classes in order: its MOVE classes, then its SWITCH classes."""
+        return (tuple('MOVE:' + name for name in self.appended_base_moves)
+                + tuple('SWITCH:' + row[0] for row in self.appended_base_species_variants))
 
     @property
     def appended_class_order(self):
@@ -88,7 +100,9 @@ def append_move_labels(vocabulary, move_ids):
     if type(vocabulary) is not LabelVocabulary:
         raise ValueError('a plain LabelVocabulary is required')
     return AppendedMoveLabels(appended_base_vocabulary_sha256=vocabulary.sha256,
-                              appended_base_classes=vocabulary.opponent_classes,
+                              appended_base_source_binding_sha256=vocabulary.source_binding_sha256,
+                              appended_base_moves=vocabulary.moves,
+                              appended_base_species_variants=vocabulary.species_variants,
                               appended_move_ids=_ids(move_ids, 'extra moves'))
 
 
@@ -107,7 +121,8 @@ def appended_head_shapes(labels, plain_config):
     vocabulary the record was built from. Empty for arm A, which has no auxiliary heads. Nothing is built."""
     if type(labels) is not AppendedMoveLabels or type(plain_config) is not V5ModelConfig:
         raise ValueError('an AppendedMoveLabels record and a plain V5ModelConfig are required')
-    if plain_config.label_vocabulary.sha256 != labels.appended_base_vocabulary_sha256:
+    if (plain_config.label_vocabulary.sha256 != labels.appended_base_vocabulary_sha256
+            or plain_config.label_vocabulary.opponent_classes != labels.appended_base_classes):
         raise ValueError('the configuration is not over the vocabulary these labels extend')
     if not plain_config.treatment:
         return {}

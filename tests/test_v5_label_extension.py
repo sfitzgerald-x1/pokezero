@@ -256,19 +256,46 @@ class LabelIdentityTests(unittest.TestCase):
             with self.subTest(vocabulary=type(vocabulary)), self.assertRaises(ValueError):
                 ext.append_move_labels(vocabulary, ('thunder',))
 
-    def test_direct_construction_checks_the_class_order(self):
-        good = dict(appended_base_vocabulary_sha256='a' * 64, appended_base_classes=('MOVE:surf', 'SWITCH:blissey'),
+    def test_direct_construction_checks_the_plain_identity(self):
+        base = plain()
+        good = dict(appended_base_vocabulary_sha256=base.sha256, appended_base_source_binding_sha256='a' * 64,
+                    appended_base_moves=('surf', 'rest'), appended_base_species_variants=(('blissey', 3), ('swalot', 2)),
                     appended_move_ids=('psybeam',))
-        self.assertEqual(ext.AppendedMoveLabels(**good).appended_class_order, ('MOVE:surf', 'SWITCH:blissey', 'MOVE:psybeam'))
-        for bad in (dict(appended_base_vocabulary_sha256='x'),
-                    dict(appended_base_classes=('SWITCH:blissey', 'MOVE:surf')),
-                    dict(appended_base_classes=('MOVE:surf', 'SWITCH:blissey', 'MOVE:rest')),
-                    dict(appended_base_classes=('MOVE:surf',)), dict(appended_base_classes=('SWITCH:blissey',)),
-                    dict(appended_base_classes=('MOVE:surf', 'ITEM:x', 'SWITCH:blissey')),
-                    dict(appended_base_classes='MOVE:surf'), dict(appended_move_ids=()),
+        record = ext.AppendedMoveLabels(**good)
+        self.assertEqual(record, appended(('psybeam',)))
+        self.assertEqual(record.appended_class_order,
+                         ('MOVE:surf', 'MOVE:rest', 'SWITCH:blissey', 'SWITCH:swalot', 'MOVE:psybeam'))
+        for bad in (dict(appended_base_vocabulary_sha256='x'), dict(appended_base_vocabulary_sha256='c' * 64),
+                    dict(appended_base_moves=('rest',)),                          # a dropped class
+                    dict(appended_base_moves=('rest', 'surf')),                   # a count-preserving reorder
+                    dict(appended_base_species_variants=(('swalot', 2), ('blissey', 3))),
+                    dict(appended_base_species_variants=(('blissey', 3),)),
+                    dict(appended_base_species_variants=(('blissey', 3), ('swalot', 1))),
+                    dict(appended_base_source_binding_sha256='d' * 64),
+                    dict(appended_base_moves='surf'), dict(appended_move_ids=()),
                     dict(appended_move_ids=('surf',)), dict(appended_move_ids='psybeam')):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 ext.AppendedMoveLabels(**dict(good, **bad))
+
+    def test_a_copy_cannot_disagree_with_its_plain_vocabulary(self):
+        labels = appended()
+        moves, rows = labels.appended_base_moves, labels.appended_base_species_variants
+        for change in (dict(appended_base_moves=moves[1:]),                       # first switch would move 2 -> 1
+                       dict(appended_base_moves=(moves[1], moves[0]) + moves[2:]),  # first two moves swapped
+                       dict(appended_base_species_variants=rows[1:]),
+                       dict(appended_base_species_variants=(rows[1], rows[0]))):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                dataclasses.replace(labels, **change)
+        with self.assertRaises(TypeError):   # the classes are derived, not a field
+            dataclasses.replace(labels, appended_base_classes=labels.appended_base_classes[1:])
+
+    def test_only_an_exact_plain_vocabulary_is_accepted(self):
+        class Subclass(c.LabelVocabulary):
+            pass
+        sub = Subclass('a' * 64, ('surf', 'rest'), (('blissey', 3), ('swalot', 2)))
+        self.assertEqual(sub.sha256, plain().sha256)   # otherwise valid plain fields
+        with self.assertRaises(ValueError):
+            ext.append_move_labels(sub, ('psybeam',))
 
     def test_head_shapes_for_a_plain_configuration(self):
         from gpu_engine import v5_model as actor
@@ -287,10 +314,16 @@ class LabelIdentityTests(unittest.TestCase):
         for bad in ((labels, config(other)), (labels, labels), (plain(), config()), (labels, config().metadata())):
             with self.subTest(bad=type(bad[1])), self.assertRaises(ValueError):
                 ext.appended_head_shapes(*bad)
+        forged = appended()   # bypass construction: a stale class list under the right identity
+        object.__setattr__(forged, 'appended_base_moves', forged.appended_base_moves[1:])
+        for arm in ('A', 'B'):
+            with self.subTest(forged=arm), self.assertRaises(ValueError):
+                ext.appended_head_shapes(forged, config(arm=arm, **SMALL))
 
 
 class SourceScanTests(unittest.TestCase):
-    EXPOSED = ['appended_base_classes', 'appended_base_vocabulary_sha256', 'appended_class_order',
+    EXPOSED = ['appended_base_classes', 'appended_base_moves', 'appended_base_source_binding_sha256',
+               'appended_base_species_variants', 'appended_base_vocabulary_sha256', 'appended_class_order',
                'appended_identity_sha256', 'appended_move_ids']
     # Names the existing consumers read on a label vocabulary or a model configuration.
     CONSUMER_NAMES = ('opponent_classes', 'moves', 'species', 'species_variants', 'source_binding_sha256', 'sha256',
