@@ -43,7 +43,9 @@ const root = process.argv[1];
 const {Moves} = require(root + '/dist/data/moves.js');
 const {Dex} = require(root + '/dist/sim');
 const gen3 = Dex.forGen(3);
-const handlers = obj => Object.keys(obj).filter(k => /^on[A-Z]/.test(k) && !/(Priority|Order|SubOrder)$/.test(k)).sort();
+// Item objects carry every handler key, most of them undefined; count only the defined ones.
+const handlers = obj => Object.keys(obj).filter(k => /^on[A-Z]/.test(k) && !/(Priority|Order|SubOrder)$/.test(k)
+  && obj[k] !== undefined).sort();
 const out = {moves: [], abilities: [], items: [], species: []};
 // Iterate the base move keys and resolve each through gen3: .all() collapses Hidden Power's typed forms onto one id.
 for (const key of Object.keys(Moves).sort()) {
