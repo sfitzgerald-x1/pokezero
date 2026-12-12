@@ -146,25 +146,37 @@ Python port and its review dominate), and about 4 hours of compute either way.
 
 1. **Choose the commit and diff it.** Diff `data/random-battles/gen3/{sets.json,teams.ts}` (and every generator file the
    Gen 3 generator inherits) against the current pin, and list every generator rule change. About half an hour.
-2. **Build a clean checkout of that commit** (`npm ci && node build`) in a CPU job, and record its file digests and its
-   executed-build digest (the files the generator actually loads). About half an hour.
-3. **Port enumeration changes.** If `teams.ts` changed which sets can be generated, add a `randbat.GEN3_RULES` version
-   for the commit (its own PR), as in [Rules versions](#rules-versions). Step 4's exact enumeration refuses any
-   mismatch, so a missed rule cannot pass silently. From nothing to about two days.
-4. **Generate the tables with that commit's own generator** (the commands under [Derived tables](#derived-tables)):
-   the variant manifest for the rules version, then the exact weight table and the joint team model. The weight table
-   is refused if any generated set is missing from the Python port's manifest. About half an hour.
-5. **Team-context counts.** Count the context-dependent species over a large sample of the unmodified generator (the
-   current pin used 16 seeds and about 64 million sets). About half an hour of CPU.
-6. **Register the pin** in `search_tables.py` with its pack files and hashes (a PR with review), with unit tests on real
+2. **Build a clean checkout of that commit** (`npm ci && node build`) in a CPU job and record its file digests and its
+   executed-build digest, `search_tables.executed_digest(ROOT)` (every JS/JSON file the Gen 3 generator loads). About
+   half an hour.
+3. **Register the commit with the generator script.** Add the commit and its executed-build digest to `PINS` in
+   `scripts/search_tables_generate.cjs` before generating anything: the script refuses unregistered commits.
+4. **Port enumeration changes.** If `teams.ts` changed which sets can be generated, add a `randbat.GEN3_RULES` version
+   for the commit (its own PR), as in [Rules versions](#rules-versions). From nothing to about two days.
+5. **Generate the tables with that commit's own generator** (the commands under [Derived tables](#derived-tables)):
+   the variant manifest for the rules version, then the exact weight table and the joint team model. About half an
+   hour. The check here is one-way: the weight table is refused if a generated set is missing from the Python port's
+   manifest, but extra manifest variants are accepted with zero weight. So a missed rule that *adds* sets is caught,
+   while a missed rule that *removes* sets can pass silently. The other direction needs a per-version comparison, not
+   yet automated here: map the real generator's exactly enumerated sets onto the port's variant list in both
+   directions, and compare teams drawn by the search sampler with a bank of teams from the real generator.
+6. **Team-context counts and the K1 prior digest.** Count the team contexts of the context-dependent species over a
+   large sample of the unmodified generator, with the sampling loop of `scripts/gen3_generator_sample.cjs` bound to the
+   new commit as in step 3 (the script itself loads only the pinned commit, so this is not yet a single command; the
+   current pin used 16 seeds and about 64 million sets, about half an hour of CPU). Then compute the K1 prior from the
+   new weight table and counts (the mixture `set_posterior_tables.k1_prior` builds) and record its digest as the pin's
+   `k1_prior_sha256`; loading the pin refuses any other prior.
+7. **Register the pin** in `search_tables.py` with its pack files and hashes (a PR with review), with unit tests on real
    checkouts of both the default and the new pin. Half a day to a day.
-7. **Qualify on CPU.** On positions from games generated at the new commit (unscored random play, one root per side per
-   game), run the search server's own preparation, completion and build under both pins and report, with explicit
-   denominators: served, refused by cause, no world by cause, error; the paired change per root; and that the root
-   encoding, the post-splice root-forward input and the pricer's root input are identical across pins wherever both
-   completed. The harness used for `sets-24c80eef` is not yet in this repository. About 1–1.5 hours of compute.
-8. **Compile and check on GPU.** The compiled-program key includes the world binding, so a new pin compiles cold (about
-   one GPU-hour, an estimate). Then run real model pricing on the step 7 positions under both pins. About 1.5 hours.
+8. **Qualify on CPU** (a goal: the harness used for `sets-24c80eef` is not yet a runnable command in this repository).
+   On positions from games generated at the new commit (unscored random play, one root per side per game), run the
+   search server's own preparation, completion and build under both pins and report, with explicit denominators:
+   served, refused by cause, no world by cause, error; the paired change per root; and that the root encoding, the
+   post-splice root-forward input and the pricer's root input are identical across pins wherever both completed. About
+   1–1.5 hours of compute.
+9. **Compile and check on GPU** (a goal, as step 8). The compiled-program key includes the world binding, so a new pin
+   compiles cold (about one GPU-hour, an estimate). Then run real model pricing on the step 8 positions under both
+   pins. About 1.5 hours.
 
 Serving a new pin also needs the client to send it (see **Client** above) and the server started with
 `--search-tables NAME --search-tables-root ROOT`.
