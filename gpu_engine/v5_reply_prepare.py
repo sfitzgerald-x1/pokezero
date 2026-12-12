@@ -6,7 +6,9 @@ an accounting record, never a verification ledger promoted to fitting evidence.
 """
 from __future__ import annotations
 
+from dataclasses import asdict, dataclass
 import hashlib
+import io
 from pathlib import Path
 
 import numpy as np
@@ -14,22 +16,70 @@ import numpy as np
 from . import v5_reply_contract as c, v5_reply_data as data, v5_reply_views as views
 
 
-def builder_identity():
-    from . import v5_reply_prefix, g3rb_views, public_active, engine_request_source, v5_fp_archive_views, fp_journal_archive
-    from pokezero import own_moves, belief, dex
-    modules = (views, v5_reply_prefix, g3rb_views, public_active, engine_request_source,
-               v5_fp_archive_views, fp_journal_archive, own_moves, belief, dex)
-    hashes = {m.__name__: hashlib.sha256(Path(m.__file__).read_bytes()).hexdigest() for m in (*modules, c, data)}
-    hashes[__name__] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-    return c.sha(hashes)
+@dataclass(frozen=True)
+class SourceSession:
+    """The complete source archive independently pinned and verified by the launcher.
+
+    No hand-maintained module allowlist: changing any file changes this identity.
+    The launcher executes the archive's extraction; callers supply its path and
+    selected digest explicitly. Each source rechecks the archive and resources.
+    """
+    archive: Path
+    sha256: str
+
+    @c.entrance
+    def __post_init__(self):
+        object.__setattr__(self, 'archive', Path(self.archive))
+        self.verify()
+
+    @c.entrance
+    def verify(self):
+        c.pinned_bytes(self.archive, limit=c.MAX_ARRAY_BYTES, expected=self.sha256)
+        return self.sha256
 
 
 @c.entrance
-def view_binding(factory, *, calculator=None, preparation=None):
+def resource_identity(tables, factory):
+    """Hash the actual reconstruction objects, including dex trapping callbacks."""
+    source = tables.source.metadata.source_hash
+    c.digest(source)
+    c.require(factory.catalog.source.source_hash == source, 'encoder and reconstruction source differ')
+    return dict(source_sha256=source, dex_sha256=c.sha(asdict(tables.dex)),
+        reconstruction_sha256=c.sha(dict(gen=tables.gen, gender=tables.gender,
+            universes={k: asdict(v) for k, v in tables.universes.items()},
+            move_metadata=tables.source.move_metadata, species_metadata=tables.source.species_metadata)))
+
+
+@dataclass(frozen=True, init=False)
+class PreparedSource:
+    """Immutable execution output; only prepare_source constructs this capability."""
+    arrays_raw: bytes
+    _context: bytes
+
+    def __init__(self, *args, **kwargs):
+        raise c.DatasetError('prepared sources require source reconstruction and calculator execution')
+
+    @property
+    def context(self): return c.document(self._context)
+
+
+def _seal(arrays, *, dataset, ordinal, census, status, execution):
+    buffer = io.BytesIO(); np.savez_compressed(buffer, **arrays)
+    result = object.__new__(PreparedSource)
+    object.__setattr__(result, 'arrays_raw', buffer.getvalue())
+    object.__setattr__(result, '_context', c.canonical(dict(dataset_sha256=dataset.sha256,
+        ordinal=ordinal, census=census, status=status, execution=execution)))
+    return result
+
+
+@c.entrance
+def view_binding(factory, *, tables, session, calculator=None, preparation=None):
     from pokezero.posterior_law_flag import run_declaration
     config = factory.config; actor = factory.contract
     prior = np.asarray(factory.tail.tables.law_prior)
-    result = dict(schema=views.SCHEMA, view='b', builder_sha256=builder_identity(),
+    c.require(type(session) is SourceSession, 'verified worker source session required')
+    result = dict(schema=views.SCHEMA, view='b', source_archive_sha256=session.verify(),
+        resources=resource_identity(tables, factory),
         checkpoint_sha256=actor.checkpoint_sha256,
         category_vocabulary_sha256=config.category_vocabulary_sha256,
         category_vocab_size=config.category_vocab_size,
@@ -45,7 +95,7 @@ def view_binding(factory, *, calculator=None, preparation=None):
 
 @c.entrance
 def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=None,
-                   calculator=None, env=None):
+                   session, calculator=None, env=None):
     """Commit one entire source or counted refusal; operational failures propagate.
 
     ``source_raw`` is the independently pinned input row, not a path to reopen.
@@ -57,7 +107,9 @@ def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=N
     c.require(type(source_raw) is bytes and hashlib.sha256(source_raw).hexdigest() == game['input_sha256'],
               'consumed source metadata differs from declaration')
     source = c.document(source_raw, max_string=16*1024*1024)
-    observed = view_binding(factory, calculator=binding['calculator'], preparation=binding['preparation'])
+    c.require(declared['purpose'] == 'prepared', 'preparation requires a prepared dataset declaration')
+    observed = view_binding(factory, tables=tables, session=session,
+                            calculator=binding['calculator'], preparation=binding['preparation'])
     c.binding(observed, expected=binding)
     if binding['preparation'] is None:
         c.require(calculator is None, 'unexpected calculator')
@@ -68,12 +120,14 @@ def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=N
     if game['origin'] == 'human':
         c.require(source['id'] == game['native_id'] and source['index'] == game['source_index']
             and type(source['log']) is str
-            and hashlib.sha256(source['log'].encode()).hexdigest() == game['source_sha256'],
+            and hashlib.sha256(source['log'].encode()).hexdigest() == game['source_sha256']
+            and c.human_content(source['log']) == game['canonical_sha256'],
             'human replay content or identity differs')
     else:
         c.require(source['game_id'] == game['native_id'] and source['cluster_index'] == game['source_index']
             and source['split'] == game['role'] and [source['battle_seed'], source['fp_seed']] == game['seed']
-            and source['journal_file_sha256'] == game['source_sha256'], 'archive content or seed differs')
+            and source['journal_file_sha256'] == game['source_sha256']
+            and source.get('trajectory_sha256') == game['trajectory_sha256'], 'archive content, trajectory or seed differs')
     status = 'accepted'
     if game['role'] in ('excluded', 'retired', 'unused'):
         rows = []
@@ -96,15 +150,22 @@ def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=N
                     refusal = views.ViewError('archive_' + error.code)
                     views.reject_game(refusal, {}, attempted=attempted, count_known=True)
                     raise refusal from error
+                c.require(c.trajectory(bundle) == game['trajectory_sha256'], 'consumed archive trajectory differs')
                 rows = replay.replay_bundle(env, bundle, factory)
             ledger = rows.admission
         except views.ViewError as error:
             c.require(type(error.admission) is dict, 'refused view lacks admission accounting')
             rows, ledger, status = [], error.admission, 'refused'
     arrays, keep = data.columns(rows, dataset=dataset, ordinal=ordinal)
+    inputs_sha256 = data.array_digest(arrays)
     if binding['calculator'] is not None:
         if len(arrays['label']):
-            arrays = calculator(arrays)
+            from .v5_reply_calculator import PreparedFeatures
+            computed = calculator(arrays)
+            c.require(type(computed) is PreparedFeatures and computed.receipt['target'] == binding['preparation']
+                and computed.receipt['inputs_sha256'] == inputs_sha256, 'calculator execution identity differs')
+            arrays = computed.arrays()
+            c.require(data.array_digest(arrays) == computed.receipt['outputs_sha256'], 'calculator output identity differs')
         else:
             arrays.update({k: np.empty((0,)+shape, dtype) for k, (shape, dtype) in c.row_layout(binding).items()
                            if k.startswith('v5_calc.')})
@@ -114,4 +175,12 @@ def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=N
         fitting=len(arrays['label']), full=int((~partial).sum()), partial=int(partial.sum()),
         count_known=ledger['decision_count_known'],
         causes={k[7:]: v for k, v in ledger.items() if k.startswith('censor:') and not k.endswith((':p1', ':p2'))})
-    return data.save_shard(directory, arrays, dataset=dataset, ordinal=ordinal, census=stats, status=status)
+    # Recheck resources after reconstruction as well as before it. Resource caches
+    # are external mutable objects; their declared names alone are not identities.
+    c.binding(view_binding(factory, tables=tables, session=session,
+        calculator=binding['calculator'], preparation=binding['preparation']), expected=binding)
+    execution = dict(schema='pokezero.reply.prepared-source.v1',
+        source_archive_sha256=binding['source_archive_sha256'], resources_sha256=c.sha(binding['resources']),
+        target=binding['preparation'], inputs_sha256=inputs_sha256, outputs_sha256=data.array_digest(arrays))
+    prepared = _seal(arrays, dataset=dataset, ordinal=ordinal, census=stats, status=status, execution=execution)
+    return data.save_prepared(directory, prepared, dataset=dataset)

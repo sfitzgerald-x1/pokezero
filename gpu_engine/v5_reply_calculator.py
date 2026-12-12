@@ -7,6 +7,8 @@ not just a hash of a plausible-looking CPU recipe.
 from __future__ import annotations
 
 import hashlib
+import io
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -100,6 +102,34 @@ def positive_zero(value):
     return result
 
 
+@dataclass(frozen=True, init=False)
+class PreparedFeatures:
+    """Owned immutable result of execution, not a declaration pasted onto arrays."""
+    _raw: bytes
+    _receipt: bytes
+
+    def __init__(self, *args, **kwargs):
+        raise CalculatorError('prepared features are produced only by calculator execution')
+
+    @property
+    def receipt(self): return contract.document(self._receipt)
+
+    def arrays(self):
+        from .v5_reply_data import read_arrays
+        return read_arrays(self._raw)
+
+
+def _seal_features(arrays, target, inputs_sha256):
+    from .v5_reply_data import array_digest
+    buffer = io.BytesIO(); np.savez_compressed(buffer, **arrays)
+    result = object.__new__(PreparedFeatures)
+    object.__setattr__(result, '_raw', buffer.getvalue())
+    object.__setattr__(result, '_receipt', contract.canonical(dict(target=target,
+        inputs_sha256=inputs_sha256, outputs_sha256=array_digest(arrays))))
+    return result
+
+
+@dataclass(frozen=True, init=False)
 class Calculator:
     """One explicit target, fixed-shape JAX program and frozen tables per build."""
     @boundary
@@ -119,13 +149,18 @@ class Calculator:
             'calculator precision differs')
         devices = jax.devices(target['platform'])
         contract.require(len(devices) == 1, 'exactly one selected calculator device required')
-        self.device = devices[0]
-        device_class = 'cpu' if self.device.platform == 'cpu' else self.device.device_kind
+        device = devices[0]
+        device_class = 'cpu' if device.platform == 'cpu' else device.device_kind
         contract.require(device_class == target['device_class'], 'calculator device class differs')
-        self.target = contract.document(contract.canonical(target))
-        self.chunk = target['chunk']
-        frozen = {k: jax.device_put(np.array(v, copy=True), self.device) for k, v in tables.items()}
-        self.function = jax.jit(lambda cats, numeric: layer.features_of(cats, numeric, frozen, damage_calc.JaxOps()))
+        object.__setattr__(self, '_target_raw', contract.canonical(target))
+        object.__setattr__(self, '_device', device)
+        object.__setattr__(self, '_chunk', target['chunk'])
+        frozen = {k: jax.device_put(np.array(v, copy=True), device) for k, v in tables.items()}
+        object.__setattr__(self, '_function', jax.jit(
+            lambda cats, numeric: layer.features_of(cats, numeric, frozen, damage_calc.JaxOps())))
+
+    @property
+    def target(self): return contract.document(self._target_raw)
 
     @boundary
     def __call__(self, data):
@@ -134,6 +169,9 @@ class Calculator:
         contract.require(not jax.config.jax_enable_x64
             and jax.config.jax_default_matmul_precision == self.target['matmul_precision'],
             'calculator configuration changed')
+        from .v5_reply_data import array_digest
+        data = {k: np.frombuffer(v.tobytes(), dtype=v.dtype).reshape(v.shape) for k, v in data.items()}
+        inputs_sha256 = array_digest(data)
         cats, nums = data['categorical_ids'], data['numeric_features']
         n = len(cats)
         contract.require(cats.shape == (n, 29, 41) and cats.dtype == np.int32
@@ -142,17 +180,18 @@ class Calculator:
             'calculator observation shape, dtype or values differ')
         contract.require(not any(k.startswith(layer.STORE_PREFIX) for k in data), 'calculator inputs already prepared')
         out = {}
-        for start in range(0, n, self.chunk):
-            c = cats[start:start+self.chunk]; x = nums[start:start+self.chunk].copy()
+        for start in range(0, n, self._chunk):
+            c = cats[start:start+self._chunk]; x = nums[start:start+self._chunk].copy()
             x[:, :23, 34:36] = 0; count = len(c)
-            if count < self.chunk:
-                c = np.concatenate((c, np.repeat(c[:1], self.chunk-count, axis=0)))
-                x = np.concatenate((x, np.repeat(x[:1], self.chunk-count, axis=0)))
-            features = jax.device_get(self.function(jax.device_put(c, self.device), jax.device_put(x, self.device)))
+            if count < self._chunk:
+                c = np.concatenate((c, np.repeat(c[:1], self._chunk-count, axis=0)))
+                x = np.concatenate((x, np.repeat(x[:1], self._chunk-count, axis=0)))
+            features = jax.device_get(self._function(jax.device_put(c, self._device), jax.device_put(x, self._device)))
             flat = {k: v for k, v in features.items() if k != 'index'}
             flat.update({'index.'+k: v for k, v in features['index'].items()})
             for k, v in flat.items():
                 value = positive_zero(v[:count])
                 if value.dtype.kind == 'f': value = value.astype(np.float32)
                 out.setdefault(layer.STORE_PREFIX+k, []).append(value)
-        return dict(data, **{k: np.concatenate(v) for k, v in out.items()})
+        arrays = dict(data, **{k: np.concatenate(v) for k, v in out.items()})
+        return _seal_features(arrays, self.target, inputs_sha256)

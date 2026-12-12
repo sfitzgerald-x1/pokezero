@@ -31,7 +31,7 @@ class StoreTests(unittest.TestCase):
         self.store_sha = store.materialize(self.build/'manifest.json', self.dest,
             dataset=self.dataset, manifest_sha256=self.manifest_sha)
 
-    def load(self, *, purpose='fit', **extra):
+    def load(self, *, purpose='inspect', **extra):
         return store.load_store(self.dest, store_sha256=self.store_sha, dataset_sha256=self.dataset.sha256,
             expected_binding=self.dataset.expected_binding, purpose=purpose, **extra)
 
@@ -43,10 +43,10 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(result['censor'].tolist(), [c.CENSORS.index('executed_move_substituted'),
                 0, c.CENSORS.index('fainted_before_acting'), c.CENSORS.index('cant'), c.CENSORS.index('cant')])
             self.assertEqual(result['row_id'][3].tobytes(), result['row_id'][4].tobytes())
-            self.assertEqual(set(loaded.fitting_receipt()), {'dataset_sha256', 'manifest_sha256', 'row_counts'})
+            with self.assertRaises(c.DatasetError): loaded.fitting_receipt()
             self.assertEqual(loaded.count('holdout'), 4)
-            self.assertEqual(loaded.purpose, 'fit')
-            with self.assertRaises(c.DatasetError): loaded.batch('holdout', np.array([0]))
+            self.assertEqual(loaded.purpose, 'inspect')
+        with self.assertRaisesRegex(c.DatasetError, 'diagnostic datasets'): self.load(purpose='fit')
 
     def test_recovery_uses_same_verifier_and_stable_source_order(self):
         for i in (2, 0, 1):
@@ -130,7 +130,7 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(inspected.batch('train', np.array([0]))['v5_calc.mine'].shape, (1, 6, 4, 6, 44))
             with self.assertRaises(c.DatasetError): inspected.fitting_receipt()
         with self.assertRaises(c.DatasetError):
-            self.load(expected_target=self.dataset.expected_binding['preparation'], qualification=b'{}')
+            self.load(purpose='fit', expected_target=self.dataset.expected_binding['preparation'], qualification=b'{}')
 
     def test_zero_row_refusal_retains_identity_and_all_role_accounting(self):
         values = arrays(self.dataset, 0)
@@ -164,7 +164,7 @@ class StoreTests(unittest.TestCase):
         with self.load(purpose='inspect') as inspected:
             self.assertEqual(inspected.count('train'), 4)
             with self.assertRaises(c.DatasetError): inspected.fitting_receipt()
-        with self.assertRaisesRegex(c.DatasetError, 'audit imputations'): self.load()
+        with self.assertRaises(c.DatasetError): self.load(purpose='fit')
 
     def test_inventory_limits_are_independent_of_bounded_record_limits(self):
         for i in range(3):
@@ -181,6 +181,52 @@ class StoreTests(unittest.TestCase):
                 self.assertEqual(snap.count('validation'), 4)
         with patch.object(c, 'MAX_INVENTORY', 128):
             with self.assertRaises(c.DatasetError): data.publish_manifest(self.build, dataset=self.dataset)
+
+    def test_all_public_pins_refuse_null_missing_and_malformed(self):
+        self.populate(); self.materialize()
+        for bad in (None, '', 'abc', 'g'*64, 123):
+            calls = [lambda: store.snapshot(self.build/'manifest.json', dataset=self.dataset, expected_sha256=bad),
+                lambda: store.materialize(self.build/'manifest.json', self.root/'other', dataset=self.dataset, manifest_sha256=bad),
+                lambda: store.load_store(self.dest, store_sha256=bad, dataset_sha256=self.dataset.sha256,
+                    expected_binding=self.dataset.expected_binding, purpose='inspect'),
+                lambda: store.load_store(self.dest, store_sha256=self.store_sha, dataset_sha256=bad,
+                    expected_binding=self.dataset.expected_binding, purpose='inspect'),
+                lambda: data.load_dataset(self.dest/'dataset.json', expected_sha256=bad,
+                    expected_binding=self.dataset.expected_binding)]
+            for call in calls:
+                with self.subTest(pin=bad), self.assertRaises(c.DatasetError): call()
+        with self.assertRaises(c.DatasetError): store.snapshot(self.build/'manifest.json', dataset=self.dataset)
+        with self.assertRaises(c.DatasetError): store.load_store(self.dest, dataset_sha256=self.dataset.sha256,
+            expected_binding=self.dataset.expected_binding, purpose='inspect')
+        # Another internally valid population under the SAME dataset is not the pinned generation.
+        other = self.root/'other-build'
+        for i in range(3):
+            values = arrays(self.dataset, i, n=2)
+            data.save_shard(other, values, dataset=self.dataset, ordinal=i, census=census(values))
+        other_manifest = data.publish_manifest(other, dataset=self.dataset)
+        with self.assertRaises(c.DatasetError):
+            store.snapshot(other/'manifest.json', dataset=self.dataset, expected_sha256=self.manifest_sha)
+        other_store = self.root/'other-store'
+        other_sha = store.materialize(other/'manifest.json', other_store, dataset=self.dataset, manifest_sha256=other_manifest)
+        self.assertNotEqual(other_sha, self.store_sha)
+        with self.assertRaises(c.DatasetError): store.load_store(other_store, store_sha256=self.store_sha,
+            dataset_sha256=self.dataset.sha256, expected_binding=self.dataset.expected_binding, purpose='inspect')
+
+    def test_public_record_and_batches_cannot_alias_role_index_or_cache(self):
+        self.populate(); self.materialize()
+        with self.load() as loaded:
+            validation = loaded.batch('validation', np.array([0]))
+            inspected = loaded.records
+            inspected[0].update(inspected[1])
+            inspected[0]['census']['full'] = 999
+            inspected.clear()
+            declared = loaded.dataset.read(); declared['games'][0]['role'] = 'validation'
+            train = loaded.batch('train', np.array([0]))
+            self.assertNotEqual(train['row_id'][0].tobytes(), validation['row_id'][0].tobytes())
+            expected = train['row_id'].copy(); train['row_id'][:] = 0
+            self.assertTrue(np.array_equal(loaded.batch('train', np.array([0]))['row_id'], expected))
+            for name, value in (('records', []), ('allowed_roles', {'holdout'}), ('purpose', 'fit')):
+                with self.assertRaises(AttributeError): setattr(loaded, name, value)
 
     def test_orphan_bundle_without_input_identity_is_not_adopted(self):
         self.build.mkdir(); (self.build/'00000000.bundle').mkdir()

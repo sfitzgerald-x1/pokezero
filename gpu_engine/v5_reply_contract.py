@@ -121,8 +121,31 @@ def read_bytes(path, *, limit, expected=None):
 
 
 @entrance
+def pinned_bytes(path, *, limit, expected):
+    """Mandatory external selection; null never means an unpinned read."""
+    return read_bytes(path, limit=limit, expected=digest(expected))
+
+
+@entrance
+def human_content(log):
+    from .v5_reply_prefix import normalize_lines
+    require(type(log) is str, 'human log text required')
+    lines = normalize_lines(log.splitlines())
+    return sha([s for s in lines if s.startswith('|') and not s.startswith('|request|')])
+
+
+def trajectory(bundle):
+    """The archive admission's normalized joint-action trajectory, not its wrapper."""
+    row = bundle['manifest']
+    return sha([row['battle_seed'], row['fp_seed'], row['own_seat'],
+        [(x['round'], x['seat'], x['choice'], x['action'], x.get('request_sha256'), x['tag'], x['reason'])
+         for x in bundle['opponent_moves']],
+        [(x['decision_index'], x['action'], x['turn']) for x in bundle['own_actions']]])
+
+
+@entrance
 def binding(value, *, expected):
-    fields = ('schema', 'view', 'builder_sha256', 'checkpoint_sha256',
+    fields = ('schema', 'view', 'source_archive_sha256', 'resources', 'checkpoint_sha256',
         'category_vocabulary_sha256', 'category_vocab_size', 'label_vocabulary_sha256',
         'self_moves', 'set_posterior_law', 'law_sha256', 'law_prior_sha256', 'law_evidence', 'gender_blind',
         'bench_order', 'calculator', 'preparation', 'fitting_population', 'censors')
@@ -140,6 +163,8 @@ def binding(value, *, expected):
     integer(value['category_vocab_size'], low=1, high=2**31-1)
     for name in fields:
         if name.endswith('_sha256'): digest(value[name])
+    keys(value['resources'], ('source_sha256', 'dex_sha256', 'reconstruction_sha256'))
+    for pin in value['resources'].values(): digest(pin)
     require((value['calculator'] is None) == (value['preparation'] is None),
             'calculator and preparation declarations must agree')
     if value['calculator'] is not None:
@@ -173,7 +198,8 @@ def game_identity(origin, native_id):
 def declaration(raw, *, expected_sha256, expected_binding):
     require(hashlib.sha256(raw).hexdigest() == digest(expected_sha256), 'dataset declaration digest differs')
     obj = document(raw, max_bytes=MAX_INVENTORY)
-    keys(obj, ('schema', 'binding', 'roles', 'clusters', 'games'))
+    keys(obj, ('schema', 'binding', 'purpose', 'roles', 'clusters', 'games'))
+    require(obj['purpose'] in ('prepared', 'diagnostic', 'authored'), 'explicit dataset purpose required')
     require(obj['schema'] == SCHEMA and obj['roles'] == list(ROLES), 'complete role namespace required')
     binding(obj['binding'], expected=expected_binding)
     require(type(obj['clusters']) is list and type(obj['games']) is list
@@ -181,7 +207,10 @@ def declaration(raw, *, expected_sha256, expected_binding):
             'bounded explicit cluster and game inventories required')
     clusters, used_seeds, used_battle, used_opponent = {}, set(), set(), set()
     for cluster in obj['clusters']:
-        keys(cluster, ('id', 'seeds'))
+        keys(cluster, ('id', 'seeds', 'members'))
+        require(type(cluster['members']) is list and cluster['members']
+            and all(type(x) is str for x in cluster['members'])
+            and cluster['members'] == sorted(set(cluster['members'])), 'explicit frozen cluster membership required')
         require(type(cluster['seeds']) is list and cluster['seeds'], 'nonempty seed cluster required')
         seeds = [seed(s) for s in cluster['seeds']]
         require(seeds == sorted(set(seeds)), 'canonical unique cluster seeds required')
@@ -193,14 +222,18 @@ def declaration(raw, *, expected_sha256, expected_binding):
         clusters[name] = set(seeds); used_seeds.update(seeds)
         used_battle.update(s[0] for s in seeds); used_opponent.update(s[1] for s in seeds)
     games, contents, group_roles, used_clusters = set(), set(), {}, set()
+    human_contents, trajectories, cluster_members = set(), set(), {k: [] for k in clusters}
     for ordinal, game in enumerate(obj['games']):
         keys(game, ('ordinal', 'origin', 'native_id', 'game_id', 'source_index',
-                    'source_sha256', 'input_sha256', 'imputations', 'role', 'seed', 'split_group'))
+                    'source_sha256', 'canonical_sha256', 'trajectory_sha256', 'input_sha256',
+                    'imputations', 'role', 'seed', 'split_group'))
         require(type(game['ordinal']) is int and game['ordinal'] == ordinal, 'stable source ordinal required')
         name = game_identity(game['origin'], game['native_id'])
         require(game['game_id'] == name and name not in games, 'duplicate or inconsistent game identity')
         content = digest(game['source_sha256']); digest(game['input_sha256'])
-        require(content not in contents, 'duplicate source content across dataset roles')
+        if game['role'] not in ('excluded', 'retired', 'unused') or game['origin'] == 'human':
+            require(content not in contents, 'duplicate source content across dataset roles')
+            contents.add(content)
         # Legacy cache indices are local to their original source, not game
         # identities. Only the canonical game/content identities deduplicate.
         integer(game['source_index'])
@@ -209,13 +242,26 @@ def declaration(raw, *, expected_sha256, expected_binding):
         role = game['role']; require(role in ROLES, 'unknown dataset role')
         group = game['split_group']
         if game['origin'] == 'human':
+            normalized = digest(game['canonical_sha256'])
+            require(normalized not in human_contents and game['trajectory_sha256'] is None,
+                    'duplicate canonical human content across dataset roles')
+            human_contents.add(normalized)
             require(game['seed'] is None and group == name, 'human split group must be its canonical replay')
         else:
             value = seed(game['seed'])
             require(group in clusters and value in clusters[group], 'seed differs from frozen cluster map')
-            used_clusters.add(group)
+            used_clusters.add(group); cluster_members[group].append(name)
+            require(game['canonical_sha256'] is None, 'archive must use trajectory identity')
+            trace = game['trajectory_sha256']
+            if role not in ('excluded', 'retired', 'unused'):
+                digest(trace)
+                require(trace not in trajectories, 'duplicate eligible archive trajectory')
+                trajectories.add(trace)
+            elif trace is not None: digest(trace)
         require(group_roles.setdefault(group, role) == role, 'replay or seed cluster crosses dataset roles')
-        games.add(name); contents.add(content)
+        games.add(name)
+    for cluster in obj['clusters']:
+        require(sorted(cluster_members[cluster['id']]) == cluster['members'], 'frozen cluster membership differs')
     require(used_clusters == set(clusters), 'unreferenced seed cluster')
     return obj
 

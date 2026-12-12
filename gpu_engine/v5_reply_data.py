@@ -24,22 +24,27 @@ from . import v5_reply_contract as c
 RECORD_SCHEMA = 'pokezero.reply.record.v2'
 MANIFEST_SCHEMA = 'pokezero.reply.manifest.v2'
 RECORD_KEYS = ('schema', 'ordinal', 'split', 'dataset_sha256', 'binding_sha256', 'source_groups',
-               'census', 'status', 'rows', 'content_sha256', 'arrays_sha256', 'shard_key')
+               'census', 'status', 'rows', 'execution', 'content_sha256', 'arrays_sha256', 'shard_key')
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, init=False)
 class Dataset:
     raw: bytes
     sha256: str
-    expected_binding: dict
+    _binding_raw: bytes
 
-    def __post_init__(self):
-        declared = c.declaration(self.raw, expected_sha256=self.sha256, expected_binding=self.expected_binding)
+    def __init__(self, raw, sha256, expected_binding):
+        declared = c.declaration(raw, expected_sha256=sha256, expected_binding=expected_binding)
+        object.__setattr__(self, 'raw', raw)
+        object.__setattr__(self, 'sha256', sha256)
+        object.__setattr__(self, '_binding_raw', c.canonical(expected_binding))
         # Validate the all-role inventory once, not once per shard or minibatch.
         # The cached tree is private; public inspection returns an owned copy.
         object.__setattr__(self, '_declared', declared)
         object.__setattr__(self, 'binding_sha256', c.sha(declared['binding']))
-        object.__setattr__(self, 'expected_binding', copy.deepcopy(self.expected_binding))
+
+    @property
+    def expected_binding(self): return c.document(self._binding_raw)
 
     def read(self):
         return copy.deepcopy(self._declared)
@@ -47,7 +52,7 @@ class Dataset:
 
 @c.entrance
 def load_dataset(path, *, expected_sha256, expected_binding):
-    return Dataset(c.read_bytes(path, limit=c.MAX_INVENTORY, expected=expected_sha256),
+    return Dataset(c.pinned_bytes(path, limit=c.MAX_INVENTORY, expected=expected_sha256),
                    expected_sha256, c.document(c.canonical(expected_binding)))
 
 
@@ -95,6 +100,10 @@ def content_digest(arrays, record):
     return result.hexdigest()
 
 
+def array_digest(arrays):
+    return content_digest(arrays, {})
+
+
 @c.entrance
 def verify_committed_record(record_raw, arrays_raw, *, dataset, manifest_entry=None):
     """One verifier for recovery, direct loading, materialization and training."""
@@ -111,6 +120,19 @@ def verify_committed_record(record_raw, arrays_raw, *, dataset, manifest_entry=N
     c.require(record['binding_sha256'] == dataset.binding_sha256, 'committed view binding differs')
     c.require(hashlib.sha256(arrays_raw).hexdigest() == c.digest(record['arrays_sha256']), 'committed array bytes differ')
     arrays = read_arrays(arrays_raw)
+    execution = record['execution']
+    if declared['purpose'] == 'prepared':
+        c.keys(execution, ('schema', 'source_archive_sha256', 'resources_sha256', 'target',
+                           'inputs_sha256', 'outputs_sha256'))
+        c.require(execution['schema'] == 'pokezero.reply.prepared-source.v1'
+            and execution['source_archive_sha256'] == declared['binding']['source_archive_sha256']
+            and execution['resources_sha256'] == c.sha(declared['binding']['resources'])
+            and execution['target'] == declared['binding']['preparation'], 'prepared execution identity differs')
+        c.require(array_digest(arrays) == c.digest(execution['outputs_sha256'])
+            and array_digest({k: v for k, v in arrays.items() if not k.startswith('v5_calc.')})
+                == c.digest(execution['inputs_sha256']), 'prepared inputs or outputs differ')
+    else:
+        c.require(execution is None, 'diagnostic publication cannot claim production preparation')
     fitting, partial = c.rows(arrays, dataset=declared, source_ordinals=[ordinal], role=record['split'])
     n = c.integer(record['rows'], high=c.MAX_ROWS)
     c.require(n == len(arrays['label']) and fitting.all(), 'stored rows must be exactly fitting targets')
@@ -166,6 +188,26 @@ def initialize(directory, *, dataset):
 
 @c.entrance
 def save_shard(directory, arrays, *, dataset, ordinal, census, status='accepted'):
+    """Raw-array publication is permanently diagnostic, including repacked arrays."""
+    c.require(dataset._declared['purpose'] in ('diagnostic', 'authored'),
+              'raw arrays cannot publish a fit-capable dataset')
+    return _save(directory, arrays, dataset=dataset, ordinal=ordinal, census=census,
+                 status=status, execution=None)
+
+
+@c.entrance
+def save_prepared(directory, prepared, *, dataset):
+    from .v5_reply_prepare import PreparedSource
+    c.require(type(prepared) is PreparedSource, 'immutable prepared source required')
+    context = prepared.context
+    c.require(context['dataset_sha256'] == dataset.sha256 and dataset._declared['purpose'] == 'prepared',
+              'prepared source cannot be relabelled or repacked into another recipe')
+    return _save(directory, read_arrays(prepared.arrays_raw), dataset=dataset,
+        ordinal=context['ordinal'], census=context['census'], status=context['status'],
+        execution=context['execution'])
+
+
+def _save(directory, arrays, *, dataset, ordinal, census, status, execution):
     directory = initialize(directory, dataset=dataset)
     declared = dataset._declared; c.integer(ordinal, high=len(declared['games'])-1)
     game = declared['games'][ordinal]
@@ -173,7 +215,7 @@ def save_shard(directory, arrays, *, dataset, ordinal, census, status='accepted'
     buffer = io.BytesIO(); np.savez_compressed(buffer, **arrays); raw = buffer.getvalue()
     record = dict(schema=RECORD_SCHEMA, ordinal=ordinal, split=game['role'], dataset_sha256=dataset.sha256,
         binding_sha256=dataset.binding_sha256, source_groups=[game['split_group']], census=census,
-        status=status, rows=len(arrays['label']), shard_key=f'{ordinal:08d}.bundle',
+        status=status, execution=execution, rows=len(arrays['label']), shard_key=f'{ordinal:08d}.bundle',
         arrays_sha256=hashlib.sha256(raw).hexdigest())
     record['content_sha256'] = content_digest(arrays, record)
     record_raw = c.canonical(record)

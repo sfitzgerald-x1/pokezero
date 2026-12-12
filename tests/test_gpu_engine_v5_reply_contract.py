@@ -13,7 +13,7 @@ from gpu_engine import v5_reply_contract as c, v5_reply_data as data
 from gpu_engine import v5_reply_calculator as calc
 
 
-def fixture(*, calculator=False, roles=('train', 'validation', 'holdout')):
+def fixture(*, calculator=False, roles=('train', 'validation', 'holdout'), purpose='authored'):
     from pokezero.posterior_law_flag import run_declaration
     from pokezero import v5_calc, v5_calc_model
     calc_declaration = v5_calc_model.declaration(dict(version=v5_calc.VERSION,
@@ -23,7 +23,8 @@ def fixture(*, calculator=False, roles=('train', 'validation', 'holdout')):
         precision='float32', matmul_precision='highest', chunk=64, tail_padding='repeat-first-row',
         zero_policy=calc.ZERO_POLICY, jax='fixture', jaxlib='fixture', kernel_sha256='1'*64,
         tables_sha256='2'*64, qualification_sha256=None)
-    view = dict(schema=c.VIEW_SCHEMA, view='b', builder_sha256='3'*64,
+    view = dict(schema=c.VIEW_SCHEMA, view='b', source_archive_sha256='3'*64,
+        resources=dict(source_sha256='a'*64, dex_sha256='b'*64, reconstruction_sha256='c'*64),
         checkpoint_sha256='4'*64, category_vocabulary_sha256='5'*64, category_vocab_size=100,
         label_vocabulary_sha256='6'*64, self_moves=True, set_posterior_law=3,
         law_sha256=run_declaration(3)[1], law_prior_sha256='7'*64, law_evidence='protocol-root-peer', gender_blind=True,
@@ -31,8 +32,9 @@ def fixture(*, calculator=False, roles=('train', 'validation', 'holdout')):
         preparation=target if calculator else None, fitting_population=c.FITTING_POPULATION, censors=list(c.CENSORS))
     games = [dict(ordinal=i, origin='human', native_id=f'game-{i}', game_id=f'human:game-{i}',
         source_index=i, source_sha256=hashlib.sha256(str(i).encode()).hexdigest(), input_sha256='0'*64, imputations=1, role=role,
+        canonical_sha256=hashlib.sha256(('canonical-'+str(i)).encode()).hexdigest(), trajectory_sha256=None,
         seed=None, split_group=f'human:game-{i}') for i, role in enumerate(roles)]
-    doc = dict(schema=c.SCHEMA, binding=view, roles=list(c.ROLES), clusters=[], games=games)
+    doc = dict(schema=c.SCHEMA, binding=view, purpose=purpose, roles=list(c.ROLES), clusters=[], games=games)
     raw = c.canonical(doc)
     return data.Dataset(raw, hashlib.sha256(raw).hexdigest(), view)
 
@@ -99,9 +101,10 @@ class DeclarationTests(unittest.TestCase):
     def test_seed_cluster_roles_are_checked_before_any_rows(self):
         ds = fixture(); doc = ds.read()
         seeds = [[1, 4], [2, 5]]; group = 'seed:'+c.sha(seeds)
-        doc['clusters'] = [dict(id=group, seeds=seeds)]
+        doc['clusters'] = [dict(id=group, seeds=seeds, members=['fp:game-0', 'fp:game-1'])]
         for i in (0, 1):
-            doc['games'][i].update(origin='fp', game_id='fp:game-'+str(i), source_index=0, seed=seeds[i], split_group=group)
+            doc['games'][i].update(origin='fp', game_id='fp:game-'+str(i), source_index=0, seed=seeds[i],
+                canonical_sha256=None, trajectory_sha256=c.sha(['trajectory', i]), split_group=group)
         raw = c.canonical(doc)
         with self.assertRaisesRegex(c.DatasetError, 'crosses'):
             data.Dataset(raw, hashlib.sha256(raw).hexdigest(), ds.expected_binding)
@@ -207,6 +210,85 @@ class TargetTests(unittest.TestCase):
 
     def test_no_implicit_execution_platform(self):
         with self.assertRaises(calc.CalculatorError): calc.Calculator({})
+
+
+class IdentityMutationTests(unittest.TestCase):
+    def declare(self, doc):
+        raw = c.canonical(doc)
+        return data.Dataset(raw, hashlib.sha256(raw).hexdigest(), doc['binding'])
+
+    def test_canonical_human_duplicates_with_distinct_aliases_and_framing(self):
+        base = '|player|p1|Alice\n|turn|1\n|move|p1a: A|Tackle|p2a: B'
+        for second in (base+'\n', base.replace('\n', '\r\n'),
+                       'ignored framing\n'+base+'\n|request|{}\n'):
+            self.assertNotEqual(hashlib.sha256(base.encode()).hexdigest(), hashlib.sha256(second.encode()).hexdigest())
+            self.assertEqual(c.human_content(base), c.human_content(second))
+            for roles in (('train', 'train'), ('train', 'validation')):
+                doc = fixture(roles=roles).read()
+                for game, log in zip(doc['games'], (base, second)):
+                    game.update(source_sha256=hashlib.sha256(log.encode()).hexdigest(), canonical_sha256=c.human_content(log))
+                with self.assertRaisesRegex(c.DatasetError, 'canonical human'): self.declare(doc)
+
+    def test_real_archive_reader_original_and_wrapped_copy_share_trajectory(self):
+        from test_fp_journal_archive import JournalArchiveTests
+        from gpu_engine import fp_journal_archive as archive
+        fixture_case = JournalArchiveTests(); fixture_case.setUp()
+        try:
+            original = dict(fixture_case.row)
+            first = archive.load_replay_bundle(original)
+            path = Path(original['journal_path']).with_name('wrapped.json')
+            path.write_text(json.dumps({'source_game': fixture_case.game}))
+            wrapped = dict(original, game_id='other:alias', journal_path=str(path), game_pointer='/source_game',
+                           journal_file_sha256=archive.file_sha256(path))
+            second = archive.load_replay_bundle(wrapped)
+            self.assertEqual(c.trajectory(first), c.trajectory(second))
+            self.assertNotEqual(original['journal_file_sha256'], wrapped['journal_file_sha256'])
+            doc = fixture(roles=('train', 'train')).read(); seeds = [[102, 202]]; group = 'seed:'+c.sha(seeds)
+            for game, row in zip(doc['games'], (original, wrapped)):
+                name = c.game_identity('fp', row['game_id'])
+                game.update(origin='fp', native_id=row['game_id'], game_id=name, split_group=group, seed=seeds[0],
+                    canonical_sha256=None, trajectory_sha256=c.trajectory(first), source_sha256=row['journal_file_sha256'])
+            doc['clusters'] = [dict(id=group, seeds=seeds, members=sorted(g['game_id'] for g in doc['games']))]
+            with self.assertRaisesRegex(c.DatasetError, 'trajectory'): self.declare(doc)
+            doc['games'][1]['trajectory_sha256'] = 'd'*64
+            self.declare(doc)  # distinct trajectories, explicitly frozen same-seed membership
+            doc['clusters'][0]['members'].pop()
+            with self.assertRaisesRegex(c.DatasetError, 'membership'): self.declare(doc)
+            doc['clusters'][0]['members'] = sorted(g['game_id'] for g in doc['games'])
+            for g in doc['games']: g.update(role='excluded', trajectory_sha256=None)
+            self.declare(doc)
+            for g in doc['games']: g['role'] = 'train'
+            with self.assertRaises(c.DatasetError): self.declare(doc)
+        finally: fixture_case.doCleanups()
+
+    def test_diagnostic_arrays_cannot_be_promoted_under_valid_production_target(self):
+        diagnostic = fixture(calculator=True); values = arrays(diagnostic)
+        doc = diagnostic.read(); doc['purpose'] = 'prepared'
+        target = doc['binding']['preparation']; target.update(mode='production', platform='cuda', device_class='test-accelerator')
+        proof = dict(schema='pokezero.reply.calculator-qualification.v2',
+            target={k: v for k, v in target.items() if k != 'qualification_sha256'},
+            scope='public-jit-preparer/full-server', passed=True, evidence_sha256='9'*64,
+            preparer_sha256=hashlib.sha256(Path(calc.__file__).read_bytes()).hexdigest(), serving_sha256='8'*64)
+        raw = c.canonical(proof); target['qualification_sha256'] = hashlib.sha256(raw).hexdigest()
+        production = self.declare(doc)
+        calc.require_fit_target(target, expected_target=target, qualification=raw)
+        c.rows(values, dataset=doc, source_ordinals=[0], role='train')
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(c.DatasetError, 'raw arrays'):
+                data.save_shard(Path(directory)/'build', values, dataset=production, ordinal=0, census=census(values))
+        with self.assertRaises(calc.CalculatorError): calc.PreparedFeatures()
+        from gpu_engine.v5_reply_prepare import PreparedSource
+        with self.assertRaises(c.DatasetError): PreparedSource()
+
+    def test_calculator_target_is_read_only_and_detached(self):
+        # Mock only construction: exercise the actual frozen public property.
+        from dataclasses import FrozenInstanceError
+        instance = object.__new__(calc.Calculator)
+        target = fixture(calculator=True).expected_binding['preparation']
+        object.__setattr__(instance, '_target_raw', c.canonical(target))
+        inspected = instance.target; inspected['mode'] = 'production'
+        self.assertEqual(instance.target, target)
+        with self.assertRaises(FrozenInstanceError): instance.target = inspected
 
 
 if __name__ == '__main__': unittest.main()

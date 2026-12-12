@@ -29,19 +29,35 @@ class Snapshot:
     Dataset provenance/censuses are not added to training batches or receipts.
     """
     def __init__(self, dataset, manifest_raw, temporary, records):
-        self.dataset = dataset
-        self.manifest_raw = manifest_raw
-        self.manifest_sha256 = hashlib.sha256(manifest_raw).hexdigest()
+        self._dataset = dataset
+        self._manifest_raw = manifest_raw
+        self._manifest_sha256 = hashlib.sha256(manifest_raw).hexdigest()
         self._temporary = temporary
         self._root = Path(temporary.name)
-        self.records = records
+        self._records = tuple(c.canonical(r) for r in records)
         self._cache = OrderedDict()
         self._index = {}
-        self.allowed_roles = frozenset(c.ROLES)
+        self._allowed_roles = frozenset(c.ROLES)
+        self._purpose = 'inspect'
         for role in c.ROLES:
             selected = [r for r in records if r['split'] == role and r['rows']]
             stops = np.cumsum([r['rows'] for r in selected], dtype=np.int64).tolist()
-            self._index[role] = (selected, stops)
+            self._index[role] = (tuple(c.canonical(r) for r in selected), tuple(stops))
+        from types import MappingProxyType
+        self._index = MappingProxyType(self._index)
+
+    @property
+    def records(self): return [c.document(r) for r in self._records]
+    @property
+    def dataset(self): return self._dataset
+    @property
+    def manifest_raw(self): return self._manifest_raw
+    @property
+    def manifest_sha256(self): return self._manifest_sha256
+    @property
+    def allowed_roles(self): return self._allowed_roles
+    @property
+    def purpose(self): return self._purpose
 
     def close(self):
         self._cache.clear(); self._temporary.cleanup()
@@ -55,18 +71,19 @@ class Snapshot:
         stops = self._index[role][1]
         return stops[-1] if stops else 0
 
-    def _arrays(self, record):
-        ordinal = record['ordinal']
-        if ordinal not in self._cache:
+    def _arrays(self, record_raw):
+        identity = hashlib.sha256(record_raw).digest()
+        record = c.document(record_raw)
+        if identity not in self._cache:
             root = self._root/record['shard_key']
             _, arrays = data.verify_committed_record(
                 c.read_bytes(root/'record.json', limit=c.MAX_DOCUMENT),
                 c.read_bytes(root/'rows.npz', limit=c.MAX_ARRAY_BYTES), dataset=self.dataset,
                 manifest_entry=record)
-            self._cache[ordinal] = arrays
+            self._cache[identity] = arrays
             if len(self._cache) > 2: self._cache.popitem(last=False)
-        self._cache.move_to_end(ordinal)
-        return self._cache[ordinal]
+        self._cache.move_to_end(identity)
+        return self._cache[identity]
 
     @c.entrance
     def batch(self, role, indices):
@@ -99,7 +116,7 @@ class Snapshot:
 def snapshot(manifest, *, dataset, expected_sha256):
     """Consume each manifest and shard once, validating every declared role."""
     manifest = Path(manifest)
-    raw = c.read_bytes(manifest, limit=c.MAX_INVENTORY, expected=expected_sha256)
+    raw = c.pinned_bytes(manifest, limit=c.MAX_INVENTORY, expected=expected_sha256)
     obj = c.document(raw, max_bytes=c.MAX_INVENTORY)
     c.keys(obj, ('schema', 'dataset_sha256', 'records'))
     c.require(obj['schema'] == data.MANIFEST_SCHEMA and obj['dataset_sha256'] == dataset.sha256
@@ -135,8 +152,9 @@ def _sidecar(source):
     """Fixed-width row hashes and source ordinals, including role via declaration."""
     total = sum(record['rows'] for record in source.records)
     output = np.empty((total, 40), dtype=np.uint8); offset = 0
-    for record in source.records:
-        arrays = source._arrays(record); n = record['rows']
+    for record_raw in source._records:
+        record = c.document(record_raw)
+        arrays = source._arrays(record_raw); n = record['rows']
         output[offset:offset+n, :32] = arrays['row_id']
         output[offset:offset+n, 32:] = np.asarray([record['ordinal']], dtype='<u8').view(np.uint8)
         offset += n
@@ -146,6 +164,7 @@ def _sidecar(source):
 @c.entrance
 def materialize(manifest, directory, *, dataset, manifest_sha256):
     """Verify all roles, stage the consumed snapshot, then publish by rename."""
+    c.digest(manifest_sha256)
     directory = Path(directory)
     c.require(not directory.exists(), 'store already exists')
     directory.parent.mkdir(parents=True, exist_ok=True)
@@ -182,16 +201,19 @@ def load_store(directory, *, store_sha256, dataset_sha256, expected_binding,
     Production calculator inputs additionally require independent qualification.
     ``purpose`` is mandatory: a diagnostic load is never a fitting capability.
     """
+    c.digest(store_sha256); c.digest(dataset_sha256)
     directory = Path(directory)
     c.require(purpose in ('fit', 'inspect'), 'explicit store consumption purpose required')
-    raw = c.read_bytes(directory/'store.json', limit=4096, expected=store_sha256)
+    raw = c.pinned_bytes(directory/'store.json', limit=4096, expected=store_sha256)
     record = c.document(raw)
     c.keys(record, ('schema', 'dataset_sha256', 'manifest_sha256', 'identity_sha256', 'rows'))
     c.require(record['schema'] == STORE_SCHEMA and record['dataset_sha256'] == dataset_sha256,
               'store dataset binding differs')
+    for key in ('dataset_sha256', 'manifest_sha256', 'identity_sha256'): c.digest(record[key])
     dataset = data.load_dataset(directory/'dataset.json', expected_sha256=dataset_sha256,
                                 expected_binding=expected_binding)
     if purpose == 'fit':
+        c.require(dataset._declared['purpose'] == 'prepared', 'raw diagnostic datasets cannot be fitted')
         c.require(all(game['imputations'] == 1 for game in dataset._declared['games']
                       if game['role'] in ('train', 'validation')),
                   'replicated audit imputations cannot be fitted')
@@ -200,14 +222,14 @@ def load_store(directory, *, store_sha256, dataset_sha256, expected_binding,
             require_fit_target(expected_binding['preparation'], expected_target=expected_target, qualification=qualification)
     source = snapshot(directory/'manifest.json', dataset=dataset, expected_sha256=record['manifest_sha256'])
     try:
-        identity = c.read_bytes(directory/'row-identity.npy', limit=c.MAX_ARRAY_BYTES,
+        identity = c.pinned_bytes(directory/'row-identity.npy', limit=c.MAX_ARRAY_BYTES,
                                 expected=record['identity_sha256'])
         buffer = io.BytesIO(); np.save(buffer, _sidecar(source), allow_pickle=False)
         c.require(identity == buffer.getvalue() and type(record['rows']) is int
             and record['rows'] == sum(r['rows'] for r in source.records), 'store row identity sidecar differs')
         c.require(source.count('train') and source.count('validation'), 'empty fit role')
-        source.purpose = purpose
-        source.allowed_roles = frozenset(('train', 'validation')) if purpose == 'fit' else frozenset(c.ROLES)
+        source._purpose = purpose
+        source._allowed_roles = frozenset(('train', 'validation')) if purpose == 'fit' else frozenset(c.ROLES)
         return source
     except BaseException:
         source.close()
