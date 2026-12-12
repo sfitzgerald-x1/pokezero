@@ -49,7 +49,8 @@ class ExportServingTests(unittest.TestCase):
                   base_checkpoint_sha256=self.checkpoint_sha256, dataset_sha256=self.env['dataset_sha256'],
                   store_sha256=self.env['store_sha256'], manifest_sha256=self.env['manifest_sha256'],
                   category_vocabulary_sha256=self.namespace, qualification_sha256=None,
-                  calculator=self.calculator, serving=self.serving, serving_program=None)
+                  calculator=self.calculator, serving=self.serving, serving_program=None,
+                  route_qualification=None, route_qualification_sha256=None)
         kw.update(overrides)
         return s.load_served(self.root/name, **kw)
 
@@ -115,6 +116,7 @@ class ExportServingTests(unittest.TestCase):
             'foreign export pin': dict(export_sha256=other['export_sha256']),
             'null pin': dict(export_sha256=None),
             'serving program for calculator-off': dict(serving_program=dict(directory=str(self.root), identity={})),
+            'route qualification for calculator-off': dict(route_qualification=b'{}', route_qualification_sha256='a' * 64),
         }
         for name, change in cases.items():
             with self.subTest(name=name), self.assertRaises(ValueError):
@@ -197,6 +199,34 @@ class ExportServingTests(unittest.TestCase):
         (root/key/'manifest.json').write_bytes(json.dumps(dict(key=key, executable_sha256='b' * 64)).encode())
         with self.assertRaisesRegex(ValueError, 'manifest'):
             s._qualified_program(program, calculator=calculator)
+
+    def test_route_qualification_is_recomputed_and_fails_closed(self):
+        import hashlib
+        from types import SimpleNamespace
+        from gpu_engine import v5_reply_contract as c, v5_reply_serving as s
+        identity = dict(target_sha256='1' * 64, runtime=dict(jax='0.12.0'), signature=[None, []])
+        program = dict(identity=identity, digest='2' * 64, device=SimpleNamespace(device_kind='NVIDIA GB300'), batch=64)
+        calculator = dict(declaration=dict(calc=dict(tables_sha256='3' * 64)))
+        route = s.route_identity(program, calculator=calculator, serving=self.serving)
+        document = dict(schema=s.ROUTE_QUALIFICATION_SCHEMA, route=route, route_sha256=c.sha(route), scope='fixture',
+                        evidence=[], passed=True)
+        raw = c.canonical(document); pin = hashlib.sha256(raw).hexdigest()
+        self.assertEqual(s._require_route(route, raw, pin)['route'], route)
+        changes = dict(device=dict(program, device=SimpleNamespace(device_kind='NVIDIA H100')), batch=dict(program, batch=16),
+                       bytes=dict(program, digest='4' * 64), target=dict(program, identity=dict(identity, target_sha256='5' * 64)))
+        for name, other in changes.items():
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'differs'):
+                s._require_route(s.route_identity(other, calculator=calculator, serving=self.serving), raw, pin)
+        with self.assertRaisesRegex(ValueError, 'differs'):
+            s._require_route(s.route_identity(program, calculator=calculator,
+                                              serving=dict(self.serving, implementation_sha256='6' * 64)), raw, pin)
+        for bad_raw, bad_pin in ((raw, 'f' * 64), (None, pin), (raw + b' ', pin)):
+            with self.assertRaises(ValueError):
+                s._require_route(route, bad_raw, bad_pin)
+        for field, value in (('passed', False), ('route_sha256', '0' * 64), ('schema', 'other')):
+            doc = dict(document, **{field: value}); r = c.canonical(doc)
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                s._require_route(route, r, hashlib.sha256(r).hexdigest())
 
     def test_program_signature_must_equal_export_weights_and_observation_layout(self):
         from gpu_engine import v5_reply_serving as s

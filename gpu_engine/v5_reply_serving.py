@@ -96,7 +96,7 @@ def check_calculator(calculator, serving, purpose):
 
 def load_served(directory, *, export_sha256, purpose, opponent_type, base_checkpoint_sha256, dataset_sha256,
                 store_sha256, manifest_sha256, category_vocabulary_sha256, qualification_sha256, calculator, serving,
-                serving_program):
+                serving_program, route_qualification, route_qualification_sha256):
     """Load one pinned export. Every pin is required.
 
     Calculator-off (diagnostic) exports run the in-process served forward.
@@ -106,6 +106,14 @@ def load_served(directory, *, export_sha256, purpose, opponent_type, base_checkp
     and that byte copy is what is loaded and executed (``serving_program``:
     the program's directory and its trusted canonical identity). No calculator
     feature or policy computation is compiled in process on that path.
+
+    The calculator-on route is additionally bound to an independently reviewed
+    and externally pinned route qualification (``route_qualification`` bytes,
+    ``route_qualification_sha256`` pin). Its route identity covers the program
+    bytes and identity, attached target, runtime, device class, precision,
+    invocation batch and tail policy, parameter signature, calculator tables
+    and the installed loader/dispatch code; load_served recomputes that identity
+    from what it actually loads and fails closed on any difference.
     """
     from . import champion_evaluator as ev
     for pin in (export_sha256, base_checkpoint_sha256, dataset_sha256, store_sha256, manifest_sha256,
@@ -127,7 +135,8 @@ def load_served(directory, *, export_sha256, purpose, opponent_type, base_checkp
     require(receipt['calculator'] == calculator, 'export calculator declaration differs')
     if calculator['declaration'] is None:
         require(qualification_sha256 is None, 'calculator-off export cannot name a qualification')
-        require(serving_program is None, 'calculator-off serving runs the in-process forward')
+        require(serving_program is None and route_qualification is None and route_qualification_sha256 is None,
+                'calculator-off serving runs the in-process forward')
     else:
         require(c.digest(qualification_sha256) == calculator['qualification_sha256'],
                 'calculator qualification differs from the external pin')
@@ -153,6 +162,9 @@ def load_served(directory, *, export_sha256, purpose, opponent_type, base_checkp
             'archive category namespace differs from the store')
     if program is not None:
         program = _bind_program(program, evaluator.params)
+        route = route_identity(program, calculator=calculator, serving=serving)
+        _require_route(route, route_qualification, route_qualification_sha256)
+        program = dict(program, route_sha256=c.sha(route))
     return ServedReply(evaluator, receipt, program)
 
 
@@ -217,6 +229,39 @@ def _bind_program(program, params):
                              'token_type_ids': ((batch, 1, 29), 'int32')},
             'serving program observation layout differs')
     return dict(program, batch=batch)
+
+
+ROUTE_SCHEMA = 'pokezero.reply.serving-route.v1'
+ROUTE_QUALIFICATION_SCHEMA = 'pokezero.reply.serving-route-qualification.v1'
+ROUTE_QUALIFICATION_KEYS = ('schema', 'route', 'route_sha256', 'scope', 'evidence', 'passed')
+TAIL_POLICY = 'repeat-first-row'
+
+
+def route_identity(program, *, calculator, serving):
+    """The calculator-on serving route as actually loaded (recomputed, never copied)."""
+    import hashlib
+    from . import offline_target
+    identity = program['identity']
+    return dict(schema=ROUTE_SCHEMA, mode='qualified-serialized-program', serving_program_sha256=program['digest'],
+        program_identity_sha256=c.sha(identity), target_sha256=identity['target_sha256'], runtime=identity['runtime'],
+        device_kind=program['device'].device_kind, precision=serving['precision'], batch=program['batch'],
+        tail=TAIL_POLICY, signature_sha256=c.sha(identity['signature']),
+        calculator_tables_sha256=calculator['declaration']['calc']['tables_sha256'],
+        implementation_sha256=serving['implementation_sha256'],
+        offline_target_sha256=hashlib.sha256(Path(offline_target.__file__).read_bytes()).hexdigest())
+
+
+def _require_route(route, raw, pin):
+    """An externally pinned, reviewed route qualification must name exactly this route."""
+    c.digest(pin)
+    require(type(raw) is bytes and len(raw) <= 1024 * 1024 and model_io.sha_bytes(raw) == pin,
+            'pinned serving-route qualification required')
+    document = c.document(raw)
+    c.keys(document, ROUTE_QUALIFICATION_KEYS)
+    require(document['schema'] == ROUTE_QUALIFICATION_SCHEMA and document['passed'] is True
+            and document['route_sha256'] == c.sha(document['route']), 'serving-route qualification malformed')
+    require(document['route'] == route, 'installed serving route differs from its qualification')
+    return document
 
 
 def in_process_programs(evaluator):
