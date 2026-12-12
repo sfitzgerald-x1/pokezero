@@ -6,14 +6,17 @@ artifact names the session identity, the participant manifest and its served mod
 digest (the file bytes) must equal the participant's declared model digest; every batch carries a digest.
 Neither producer ever joins a model input to a session row by position.
 
-Deployed incumbent. Its own cached inputs (the per-tag training/validation view caches) are joined to
-the session's rows through a pinned key map built here from identity columns only: the game's source
-document (tag, source index, replay id and content digest), then (seat, turn, request kind) inside that
-game, refused when ambiguous on either side. Each joined row must agree with the session's stored row on
-its full label or partial flag and its whole legal mask, after undoing the cache's recorded seed-0 bench
-permutation; rows that do not join or do not agree are declared skips with a cause BEFORE any prediction
-exists (:func:`incumbent_coverage`). At production every join is rechecked cell by cell, so a key map
-built by position or for another store is refused.
+Deployed incumbent (rule of 11:48 UTC). It is scored as it was served: on its own cached inputs and its
+own cached legal mask. A pinned key map joins its cached rows to the session's rows from identity columns
+only: the game's source document (tag, source index, replay id and content digest), then (seat, turn,
+request kind) inside that game, refused when ambiguous on either side; a joined row must agree on its
+label (full label, or the partial flag), after undoing the cache's recorded seed-0 bench permutation. Mask
+agreement is NOT required. A row whose label lies outside the incumbent's served mask cannot be scored
+for it and is a declared skip (``label_outside_incumbent_served_mask``), excluded from its contrasts for
+both sides. Every other row whose served mask differs from the corrected mask carries a cause established
+from the v5 pre-decision request (:func:`mask_cause`), for the strict-join sensitivity line. Skips are
+declared before any prediction exists (:func:`incumbent_coverage`); at production every join is rechecked
+cell by cell, so a key map built by position or for another store is refused.
 
 Matched control. Its inputs are the control's own population (track 4, ``v5_reply_control``): the
 ``columns()`` arrays whose population and row digests are bound into the registered control binding. A
@@ -46,7 +49,8 @@ CONTROL_ORDERS = ('population', 'fresh')
 CONTROL_FRESH_ORDER = 'matched-control-fresh-order'   # the validation-only bench-order sensitivity participant
 MOVES, SLOTS = 4, 5
 CAUSES = ('absent_from_legacy_cache', 'legacy_key_ambiguous', 'legacy_split_differs', 'legacy_label_differs',
-          'legacy_legal_differs')
+          sc.LABEL_OUTSIDE)
+MASK_CAUSES = sc.MASK_CAUSES
 
 
 def require(ok, message):
@@ -105,6 +109,18 @@ def _agree(cols, i, legal, label, partial):
     if not np.array_equal(np.asarray(legal, bool), np.asarray(cols['legal_action_mask'][i], bool)):
         return 'legacy_legal_differs'
     return None
+
+
+def _labels_agree(cols, i, label, partial):
+    from . import v5_reply_views as views
+    b_partial = views.CENSORS[int(cols['censor'][i])] in ('cant', 'fainted_before_acting', 'executed_move_substituted')
+    b_label = int(cols['label'][i])
+    return (not partial and int(label) == b_label) if b_label >= 0 else (b_partial and partial)
+
+
+def _label_inside(cols, i, legal):
+    label = int(cols['label'][i])
+    return bool(legal[label]) if label >= 0 else bool(np.asarray(legal)[:MOVES].any())
 
 
 # ---- deployed incumbent: cache inventory and key map --------------------------------------------------------------
@@ -169,14 +185,83 @@ def source_identities(sources, wanted):
     return out
 
 
+def _lanes(request):
+    if request is None or any(request.get('forceSwitch') or ()) or not request.get('active'):
+        return None, {}
+    active = request['active'][0]
+    return active.get('moves') or [], {k: active[k] for k in ('trapped', 'maybeTrapped') if active.get(k)}
+
+
+def mask_cause(store_legal, served_legal, request, causes):
+    """Cause of a served-mask difference, from the v5 pre-decision request evidence: (cause, details).
+
+    ``corrected_move_availability``: every lane the incumbent offered and v5 does not is a move whose v5 lane
+    has no PP left (``pp_exhausted``) or is restricted with PP left (``restricted``: choice lock, Encore,
+    Disable, Torment, Taunt). ``trapping_evidence``: every such lane is a switch and the v5 request carries
+    public trapping evidence. ``struggle_state_representation``: v5 establishes a Struggle-only state.
+    ``other``: anything else, named in the details.
+    """
+    from . import v5_reply_struggle as s
+    store_legal, served = np.asarray(store_legal, bool), np.asarray(served_legal, bool)
+    if np.array_equal(store_legal, served):
+        return 'agree', []
+    if causes or request is None:
+        return 'other', ['v5_request_unavailable']
+    moves, flags = _lanes(request)
+    if moves is not None and s.availability(request, ()) == 'struggle_only':
+        return 'struggle_state_representation', ['v5_struggle_only']
+    kinds, details = set(), []
+    for j in np.flatnonzero(store_legal != served):
+        j = int(j)
+        if store_legal[j]:
+            kinds.add('other'); details.append(f'lane{j}:offered_by_v5_not_incumbent'); continue
+        if j < MOVES:
+            entry = moves[j] if moves is not None and j < len(moves) else None
+            if entry is None:
+                kinds.add('other'); details.append(f'lane{j}:absent_from_v5_request')
+            elif entry.get('pp') == 0:
+                kinds.add('move'); details.append(f'lane{j}:pp_exhausted')
+            elif entry.get('disabled'):
+                kinds.add('move'); details.append(f'lane{j}:restricted')
+            else:
+                kinds.add('other'); details.append(f'lane{j}:usable_in_v5_request')
+        else:
+            if flags:
+                kinds.add('trap'); details.append(f'lane{j}:' + '+'.join(sorted(flags)))
+            else:
+                kinds.add('other'); details.append(f'lane{j}:switch_without_trap_evidence')
+    if kinds == {'move'}:
+        return 'corrected_move_availability', details
+    if kinds == {'trap'}:
+        return 'trapping_evidence', details
+    return 'other', details
+
+
+def frozen_requests(tables, dataset, ordinal, source_raw):
+    """{(decision, seat): (request, causes)} of one declared human game through the frozen route, with the
+    reconstruction resources rechecked against the declared binding before and after."""
+    from . import v5_reply_struggle as s, v5_reply_views as views
+    game, source = s._declared_game(dataset, ordinal, 'human', source_raw)
+    binding = dataset._declared['binding']
+    before = s._check_tables(tables, binding)
+    try:
+        decisions = views.human_decisions(tables, source, imputations=game['imputations'])
+    except views.ViewError:
+        decisions = []
+    require(s._check_tables(tables, binding) == before, 'reconstruction resources changed during reconstruction')
+    return {(int(d['decision']), int(d['seat'][1]) - 1): (d['request'], tuple(d['causes'])) for d in decisions
+            if d['imputation'] == 0}
+
+
 @sc.entrance
-def incumbent_keymap(session, inventory, *, game_tags):
+def incumbent_keymap(session, inventory, *, game_tags, requests):
     """The pinned join of the session's rows to the incumbent's cached rows, from identity columns only.
 
     ``game_tags`` maps each scored game ordinal to the cache tag of its source (or None when the game was
     never in an incumbent cache). The game's replay id and content are checked against that tag's source
     document at its declared index. Rows are joined by (seat, turn, request kind) inside the game; a key
-    shared by two session rows or two cached rows is ambiguous and skipped.
+    shared by two session rows or two cached rows is ambiguous and skipped. ``requests`` maps a game
+    ordinal to :func:`frozen_requests` output, the evidence for each served-mask difference.
     """
     st, cols, take = _session_rows(session)
     require(isinstance(inventory, CacheInventory), 'a pinned incumbent cache inventory is required')
@@ -220,11 +305,15 @@ def incumbent_keymap(session, inventory, *, game_tags):
                 if int(r['split']) != split:
                     skips[rid] = 'legacy_split_differs'; continue
                 perm = permutation(p)
-                cause = _agree(cols, i, unpermute_legal(r['legal'], perm),
-                               unpermute_label(r['label'], perm) if int(r['label']) >= 0 else -1, bool(r['partial']))
-                if cause:
-                    skips[rid] = cause; continue
-                entries[rid] = [tag, p]
+                served = unpermute_legal(r['legal'], perm)
+                if not _labels_agree(cols, i, unpermute_label(r['label'], perm) if int(r['label']) >= 0 else -1,
+                                     bool(r['partial'])):
+                    skips[rid] = 'legacy_label_differs'; continue
+                if not _label_inside(cols, i, served):
+                    skips[rid] = sc.LABEL_OUTSIDE; continue
+                request, causes = requests.get(g, {}).get((int(cols['decision'][i]), int(cols['seat'][i])), (None, ('absent',)))
+                cause, details = mask_cause(cols['legal_action_mask'][i], served, request, causes)
+                entries[rid] = [tag, p, ''.join('1' if x else '0' for x in served), cause, details]
     header = dict(schema=KEYMAP_SCHEMA, dataset_sha256=st['dataset_sha256'], store_sha256=st['store_sha256'],
                   role=sc.ROLE, inventory_sha256=inventory.sha256, scope_rows_sha256=_scalars_sha256(cols, take),
                   game_tags={str(g): game_tags[g] for g in games}, rows=len(take))
@@ -239,6 +328,8 @@ def read_keymap(raw, *, expected_sha256):
     require(doc['header'].get('schema') == KEYMAP_SCHEMA, 'key map schema differs')
     require(all(cause in CAUSES for cause in doc['skips'].values()), 'unknown key-map skip cause')
     require(not set(doc['entries']) & set(doc['skips']), 'a row cannot be both joined and skipped')
+    require(all(len(e) == 5 and e[3] in MASK_CAUSES and len(e[2]) == 9 for e in doc['entries'].values()),
+            'key-map entries carry the served mask and its cause')
     return doc
 
 
@@ -309,15 +400,16 @@ def _checked_participant(st, participant, kind, artifact_raw, mode):
     return p
 
 
-def _emit(session, st, p, producer, export, ids, logits, batch_size):
+def _emit(session, st, p, producer, export, ids, logits, batch_size, served=None):
     batches = []
     for lo in range(0, len(ids), batch_size):
+        extra = () if served is None else tuple(x[lo:lo + batch_size] for x in served)
         batches.append(dict(rows=int(len(ids[lo:lo + batch_size])),
-                            sha256=sc._sha_arrays(ids[lo:lo + batch_size], logits[lo:lo + batch_size])))
+                            sha256=sc._sha_arrays(ids[lo:lo + batch_size], logits[lo:lo + batch_size], *extra)))
     header = dict(schema=sc.PREDICTION_SCHEMA, session=session.identity, participant=sc._manifest(p), producer=producer,
                   export=export, batches=batches, rows=int(len(ids)))
     return sc._pack_predictions(header, ids if len(ids) else np.zeros((0, 32), np.uint8),
-                                logits if len(logits) else np.zeros((0, 9), np.float32))
+                                logits if len(logits) else np.zeros((0, 9), np.float32), served=served)
 
 
 # ---- deployed incumbent producer ---------------------------------------------------------------------------------------
@@ -357,10 +449,10 @@ def produce_incumbent(session, *, participant, human_pt, report, inventory, keym
     split = SPLIT_CODE[sc.ROLE]
     games_declared = sc._declared(st)['games']
     gather = {k: [] for k in ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask')}
-    perms = []
+    perms, served_masks, causes = [], [], []
     for i in covered:                                      # every join is rechecked cell by cell
         rid = cols['row_id'][i].tobytes().hex()
-        tag, pos = doc['entries'][rid]
+        tag, pos, served_bits, cause, _details = doc['entries'][rid]
         game = games_declared[int(cols['game'][i])]
         require(head['game_tags'].get(str(int(cols['game'][i]))) == tag, 'key map tag differs for this game')
         r = inventory.row(tag, pos, CACHE_COLUMNS)
@@ -368,12 +460,15 @@ def produce_incumbent(session, *, participant, human_pt, report, inventory, keym
                 and int(r['turn']) == int(cols['turn'][i]) and int(r['kind']) == int(cols['kind'][i])
                 and int(r['split']) == split, 'cached row identity differs from the session row')
         perm = permutation(pos)
-        require(_agree(cols, i, unpermute_legal(r['legal'], perm),
-                       unpermute_label(r['label'], perm) if int(r['label']) >= 0 else -1, bool(r['partial'])) is None,
-                'cached row target or legal mask differs from the session row')
+        served = unpermute_legal(r['legal'], perm)
+        require(_labels_agree(cols, i, unpermute_label(r['label'], perm) if int(r['label']) >= 0 else -1,
+                              bool(r['partial'])), 'cached row label differs from the session row')
+        require(''.join('1' if x else '0' for x in served) == served_bits and _label_inside(cols, i, served)
+                and (cause == 'agree') == bool(np.array_equal(served, cols['legal_action_mask'][i])),
+                'cached served mask differs from the key map')
         for k in gather:
             gather[k].append(r[k])
-        perms.append(perm)
+        perms.append(perm); served_masks.append(served); causes.append(MASK_CAUSES.index(cause))
     inputs = {k: (np.stack(v) if v else np.zeros((0,), np.float32)) for k, v in gather.items()}
     inputs['label'] = np.zeros(len(covered))
     saved = torch.load(io.BytesIO(raw), map_location='cpu', weights_only=False)
@@ -385,8 +480,11 @@ def produce_incumbent(session, *, participant, human_pt, report, inventory, keym
     ids = np.ascontiguousarray(cols['row_id'][covered], np.uint8)
     export = dict(model='deployed-incumbent', checkpoint_sha256=p['model_sha256'], report_sha256=report[1],
                   base_checkpoint_sha256=saved['base_checkpoint_sha256'], inventory_sha256=inventory.sha256,
-                  keymap_sha256=keymap[1], band=band, inputs='incumbent cached views, seed-0 bench order undone')
-    return _emit(session, st, p, 'legacy-incumbent-cache', export, ids, logits, batch_size)
+                  keymap_sha256=keymap[1], band=band, served_mask='incumbent cached mask (rule of 11:48 UTC)',
+                  inputs='incumbent cached views, seed-0 bench order undone')
+    served = (np.stack(served_masks) if served_masks else np.zeros((0, 9), bool),
+              np.asarray(causes, np.int8))
+    return _emit(session, st, p, 'legacy-incumbent-cache', export, ids, logits, batch_size, served=served)
 
 
 # ---- matched control producer ------------------------------------------------------------------------------------------

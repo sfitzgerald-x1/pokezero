@@ -62,6 +62,10 @@ ORIGINS = ('human', 'fp')
 KINDS = ('v5-export', 'legacy-incumbent', 'matched-control', 'synthetic')
 PRODUCERS = ('served-export', 'legacy-incumbent-cache', 'matched-control-population', 'synthetic-callable',
              'array-serializer')
+SECONDARY_KINDS = ('legacy-incumbent',)   # scored on its own rows; never shrinks the primary intersection
+LABEL_OUTSIDE = 'label_outside_incumbent_served_mask'
+STOP_FRACTION = .005
+MASK_CAUSES = ('agree', 'corrected_move_availability', 'trapping_evidence', 'struggle_state_representation', 'other')
 CHECKED_PRODUCER = {'v5-export': 'served-export', 'legacy-incumbent': 'legacy-incumbent-cache',
                     'matched-control': 'matched-control-population'}   # the only producer registered sessions accept
 TYPES = ('unknown', 'unrated', 'below_1200', '1200_1499', '1500_plus', 'foulplay')   # v5_reply_model.TYPES
@@ -338,7 +342,7 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
             require(i is not None and scope[i], 'declared skip outside the scored roster')
             skip_rows[i] = True; causes[cause] += 1; cause_of[int(i)] = cause
         parts.append(dict(name=doc['name'], model_sha256=doc['model_sha256'], mode=doc['mode'], kind=doc['kind'],
-                          coverage_sha256=sha_p, skip_counts=dict(sorted(causes.items())), skip_rows=_frozen(skip_rows),
+                          secondary=doc['kind'] in SECONDARY_KINDS, coverage_sha256=sha_p, skip_counts=dict(sorted(causes.items())), skip_rows=_frozen(skip_rows),
                           skip_causes=cause_of))
     parts.sort(key=lambda p: p['name'])
     leg = None
@@ -348,7 +352,8 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
     full = m.decision_mask(dict(label=columns['label'], legal_action_mask=columns['legal_action_mask'],
                                 censor=columns['censor']))
     common = np.ones(n, bool)
-    for p in parts:
+    shapers = [p for p in parts if not p['secondary']] or parts   # the deployed incumbent never shrinks the primary rows
+    for p in shapers:
         common &= ~p['skip_rows']
     primary = np.flatnonzero(scope & full & common & ~union)
     cells, original = _freeze_cells(columns, unit, primary, origin)
@@ -440,10 +445,13 @@ def _participant(st, name):
 
 # ---- predictions ------------------------------------------------------------------------------------------------
 
-def _pack_predictions(header, row_id, logits):
+def _pack_predictions(header, row_id, logits, served=None):
+    """``served``: the incumbent producer's per-row served legal mask and mask-difference cause code."""
     buffer = io.BytesIO()
+    extra = {} if served is None else dict(legal=np.ascontiguousarray(served[0], bool),
+                                            mask_cause=np.ascontiguousarray(served[1], np.int8))
     np.savez(buffer, header=np.frombuffer(c.canonical(header), np.uint8), row_id=np.ascontiguousarray(row_id, np.uint8),
-             logits=np.ascontiguousarray(logits, np.float32))
+             logits=np.ascontiguousarray(logits, np.float32), **extra)
     return buffer.getvalue()
 
 
@@ -520,10 +528,17 @@ def serialize_arrays(session, *, participant, row_id, logits):
 
 class Bound:
     """Predictions verified against one session; only :func:`bind` constructs it."""
-    __slots__ = ('_session', '_manifest', '_sha256', '_logits', '_producer', '_token')
+    __slots__ = ('_session', '_manifest', '_sha256', '_logits', '_producer', '_legal', '_mask_cause', '_token')
 
     def __setattr__(self, *_):
         raise AttributeError('bound predictions are immutable')
+
+    def served_legal(self):
+        """The participant's own served legal masks (the incumbent's cached masks), or None for the session's."""
+        return None if self._legal is None else np.array(self._legal)
+
+    def mask_causes(self):
+        return None if self._mask_cause is None else np.array(self._mask_cause)
 
     @property
     def manifest(self): return dict(self._manifest)
@@ -544,9 +559,10 @@ def bind(session, raw, *, expected_sha256):
     require(type(raw) is bytes and len(raw) <= MAX_BYTES and hashlib.sha256(raw).hexdigest() == c.digest(expected_sha256),
             'prediction artifact digest differs from its pin')
     arrays = read_arrays(raw)
-    require(set(arrays) == {'header', 'row_id', 'logits'} and arrays['header'].dtype == np.uint8,
-            'complete prediction columns required')
     header = c.document(arrays['header'].tobytes())
+    served = header.get('producer') == 'legacy-incumbent-cache'
+    require(set(arrays) == {'header', 'row_id', 'logits'} | ({'legal', 'mask_cause'} if served else set())
+            and arrays['header'].dtype == np.uint8, 'complete prediction columns required')
     c.keys(header, ('schema', 'session', 'participant', 'producer', 'export', 'batches', 'rows'))
     require(header['schema'] == PREDICTION_SCHEMA, 'prediction schema differs')
     require(header['session'] == session.identity, 'predictions were produced for another scoring session')
@@ -562,11 +578,19 @@ def bind(session, raw, *, expected_sha256):
     n = header['rows']
     require(type(n) is int and row_id.dtype == np.uint8 and row_id.shape == (n, 32) and logits.dtype == np.float32
             and logits.shape == (n, 9) and np.isfinite(logits).all(), 'finite row-aligned predictions required')
+    extras = ()
+    if served:
+        legal, cause = arrays['legal'], arrays['mask_cause']
+        require(legal.dtype == np.bool_ and legal.shape == (n, 9) and legal.any(-1).all() and cause.dtype == np.int8
+                and cause.shape == (n,) and ((cause >= 0) & (cause < len(MASK_CAUSES))).all(),
+                'served masks and causes required')
+        extras = (legal, cause)
     lo = 0
     for b in header['batches']:
         c.keys(b, ('rows', 'sha256'))
         require(type(b['rows']) is int and b['rows'] > 0, 'nonempty batches required')
-        require(_sha_arrays(row_id[lo:lo + b['rows']], logits[lo:lo + b['rows']]) == b['sha256'],
+        require(_sha_arrays(row_id[lo:lo + b['rows']], logits[lo:lo + b['rows']],
+                            *(x[lo:lo + b['rows']] for x in extras)) == b['sha256'],
                 'prediction batch differs from its production record')
         lo += b['rows']
     require(lo == n, 'batch records do not cover the artifact')
@@ -575,9 +599,19 @@ def bind(session, raw, *, expected_sha256):
             'predicted rows differ from the participant\'s declared coverage in session order')
     aligned = np.full((len(st['columns']['label']), 9), np.nan)
     aligned[covered] = logits
+    own_legal = own_cause = None
+    if served:
+        label = st['columns']['label'][covered]
+        full = label >= 0
+        require(legal[np.flatnonzero(full), label[full]].all() and legal[~full, :4].any(-1).all(),
+                'a covered row\'s label lies outside the incumbent\'s served mask; it must be a declared skip')
+        own_legal = np.zeros((len(st['columns']['label']), 9), bool); own_legal[covered] = legal
+        own_cause = np.full(len(st['columns']['label']), -1, np.int8); own_cause[covered] = cause
+        own_legal, own_cause = _frozen(own_legal), _frozen(own_cause)
     out = object.__new__(Bound)
     for name, value in (('_session', session.identity), ('_manifest', _manifest(p)), ('_sha256', expected_sha256),
-                        ('_logits', _frozen(aligned)), ('_producer', header['producer']), ('_token', _TOKEN)):
+                        ('_logits', _frozen(aligned)), ('_producer', header['producer']), ('_legal', own_legal),
+                        ('_mask_cause', own_cause), ('_token', _TOKEN)):
         object.__setattr__(out, name, value)
     return out
 
@@ -616,12 +650,17 @@ def fit_validation_temperatures(session, bounds):
     st = _check(session)
     bounds = _bounds(st, session, bounds)
     require(sorted(bounds) == [p['name'] for p in st['participants']], 'temperatures are fitted for every participant')
-    take = st['primary']
-    require(len(take), 'no primary validation rows')
+    require(len(st['primary']), 'no primary validation rows')
     cols = st['columns']
-    data = dict(label=cols['label'][take], legal_action_mask=cols['legal_action_mask'][take], censor=cols['censor'][take])
     out = {}
     for name, b in bounds.items():
+        p = _participant(st, name)
+        # Every primary participant on the same frozen rows; the deployed incumbent on those rows it covers, over its
+        # own served masks (it never shrinks the primary rows).
+        take = st['primary'][~p['skip_rows'][st['primary']]] if p['secondary'] else st['primary']
+        require(len(take), 'no validation rows for this participant')
+        own = cols['legal_action_mask'] if b._legal is None else b._legal
+        data = dict(label=cols['label'][take], legal_action_mask=own[take], censor=cols['censor'][take])
         t = object.__new__(Temperature)
         for key, value in (('_value', float(m._fit_temperature(b._logits[take], data))), ('_manifest', b.manifest),
                            ('_session', session.identity), ('_rows', int(len(take))),
@@ -660,13 +699,16 @@ def _describe(probs, label, groups, legal, index):
 
 
 def _probabilities(st, bounds, temps):
+    """Each participant's probabilities over its OWN legal mask: the session's corrected mask, or the deployed
+    incumbent's served (cached) mask."""
     cols = st['columns']; legal = cols['legal_action_mask']
     full_rows = np.flatnonzero(st['full'] & st['scope'])
     probs = {}
     for name, b in bounds.items():
         p = np.full((len(cols['label']), 9), np.nan)
         rows = full_rows[np.isfinite(b._logits[full_rows]).all(-1)]
-        p[rows] = m.probabilities(b._logits[rows], legal[rows], temps[name])
+        own = legal if b._legal is None else b._legal
+        p[rows] = m.probabilities(b._logits[rows], own[rows], temps[name])
         probs[name] = p
     u = np.full((len(cols['label']), 9), np.nan)
     u[full_rows] = m.probabilities(np.zeros((len(full_rows), 9)), legal[full_rows])
@@ -705,15 +747,20 @@ def score(session, bounds, *, temperatures=None, calibration_session=None):
     models = {}
     for name, p in probs.items():
         cells = []
+        part = next((q for q in st['participants'] if q['name'] == name), None)
+        own_rows = ~part['skip_rows'] if part is not None and part['secondary'] else np.ones(len(label), bool)
         for cell in st['cells']:
+            index = cell['index'][own_rows[cell['index']]]
             d = dict(kind=cell['kind'], labels=cell['labels'], sufficient=cell['sufficient'],
-                     **_describe(p, label, groups, legal, cell['index']))
+                     **_describe(p, label, groups, legal, index))
             if cell['kind'] == 'turn' and cell['sufficient']:
                 d['switch_error_flag'] = abs(d['switch_error_pp']) > SWITCH_FLAG_PP
             cells.append(d)
-        part = next((q for q in st['participants'] if q['name'] == name), None)
+        scored = st['primary'][own_rows[st['primary']]]
         models[name] = dict(cells=cells, declared_skips=_skips(part) if part else dict(rows=0, causes={}),
-                            scored_rows_sha256=_sha_arrays(cols['row_id'][st['primary']], p[st['primary']]))
+                            secondary=bool(part['secondary']) if part else False,
+                            population=_secondary_population(st, part) if part is not None and part['secondary'] else None,
+                            scored_rows_sha256=_sha_arrays(cols['row_id'][scored], p[scored]))
     # Struggle state: own coverage, the shared descriptive line, and the full census
     eligible = st['scope'] & st['full'] & st['union']
     common = np.ones(len(label), bool)
@@ -741,23 +788,97 @@ def paired_diagnostic(session, bounds, candidate, reference, *, replicates=200, 
     return _paired(st, bounds, candidate, reference, replicates=replicates, seed=seed)
 
 
-def _paired(st, bounds, candidate, reference, *, replicates, seed):
+def _secondary_population(st, p, *, stop=False):
+    """Rows of a contrast with the deployed incumbent: the primary rows it covers. A row whose label lies outside
+    its served mask is excluded for BOTH sides with a counted cause; above 0.5% of the rows otherwise common to the
+    contrast, the report stops before any comparison (rule of 11:48 UTC)."""
+    primary = st['primary']
+    skipped = p['skip_rows'][primary]
+    outside = np.array([p['skip_causes'].get(int(i)) == LABEL_OUTSIDE for i in primary], bool) if len(primary) \
+        else np.zeros(0, bool)
+    otherwise_common = int((~skipped | outside).sum())
+    fraction = float(outside.sum()) / otherwise_common if otherwise_common else 0.
+    out = dict(rows=int((~skipped).sum()), otherwise_common=otherwise_common, label_outside=int(outside.sum()),
+               label_outside_fraction=fraction, stop=fraction > STOP_FRACTION,
+               excluded_both_sides={LABEL_OUTSIDE: int(outside.sum())},
+               other_incumbent_skips=dict(collections.Counter(p['skip_causes'][int(i)] for i in primary[skipped & ~outside])))
+    if stop:
+        require(not out['stop'], f'STOP: {out["label_outside"]} of {otherwise_common} rows ({fraction:.4%}) have a label '
+                                 f'outside the incumbent\'s served mask, above {STOP_FRACTION:.1%}; no comparison computed')
+    return out, primary[~skipped]
+
+
+def incumbent_population(session, name=None):
+    """The deployed incumbent's contrast population and exclusions; raises STOP above the 0.5% bound."""
+    st = _check(session)
+    p = _participant(st, name or DEPLOYED_INCUMBENT)
+    require(p['secondary'], 'not a secondary (deployed incumbent) participant')
+    return _secondary_population(st, p, stop=True)[0]
+
+
+def _contrast_rows(st, candidate, reference):
+    secondary = [_participant(st, n) for n in (candidate, reference) if _participant(st, n)['secondary']]
+    require(len(secondary) <= 1, 'a contrast between two secondary participants is not registered')
+    if not secondary:
+        return st['primary'], None
+    population, rows = _secondary_population(st, secondary[0], stop=True)
+    return rows, population
+
+
+def _paired(st, bounds, candidate, reference, *, replicates, seed, rows=None):
     require(candidate in bounds and reference in bounds and candidate != reference, 'contrast names unknown')
     require(len(st['primary']), 'empty primary intersection: no paired contrast exists')
+    take, population = _contrast_rows(st, candidate, reference)
+    if rows is not None:
+        take = rows
+    require(len(take), 'empty contrast rows: no paired contrast exists')
     probs = _probabilities(st, {k: bounds[k] for k in (candidate, reference)}, {candidate: 1., reference: 1.})
-    take = st['primary']; cols = st['columns']; ids = cols['row_id'][take]; groups = st['unit']
+    cols = st['columns']; ids = cols['row_id'][take]; groups = st['unit']
     primary = m.paired_cluster_difference(probs[candidate][take], probs[reference][take], cols['label'][take],
                                           left_rows=ids, right_rows=ids, clusters=groups[take],
                                           replicates=replicates, seed=seed)
     bands = []
+    inside = np.zeros(len(cols['label']), bool); inside[take] = True
     for cell in st['cells']:
-        if cell['kind'] == 'rating' and cell['sufficient'] and len(np.unique(groups[cell['index']])) >= 2:
-            i = cell['index']; rid = cols['row_id'][i]
+        i = cell['index'][inside[cell['index']]]
+        if cell['kind'] == 'rating' and cell['sufficient'] and len(np.unique(groups[i])) >= 2:
+            rid = cols['row_id'][i]
             d = m.paired_cluster_difference(probs[candidate][i], probs[reference][i], cols['label'][i], left_rows=rid,
                                             right_rows=rid, clusters=groups[i], replicates=replicates, seed=seed)
             bands.append(dict(labels=cell['labels'], degradation_flag=d['mean'] > DEGRADATION_NATS, **d))
     skips = {q['name']: _skips(q) for q in st['participants'] if q['name'] in (candidate, reference)}
-    return dict(primary=primary, sufficient_rating_cells=bands, declared_skips=skips)
+    return dict(primary=primary, sufficient_rating_cells=bands, declared_skips=skips, rows=int(len(take)),
+                incumbent_population=population)
+
+
+@entrance
+def incumbent_sensitivity(session, bounds, other, *, incumbent=None, replicates=REGISTERED_REPLICATES,
+                          seed=REGISTERED_SEED):
+    """Descriptive line beside an incumbent contrast: the same contrast on the strict join (rows whose served
+    mask equals the corrected mask), and the corrected-request rows by cause with counts and each model's loss
+    over its own mask. Selects nothing."""
+    st = _check(session)
+    bounds = _bounds(st, session, bounds)
+    incumbent = incumbent or DEPLOYED_INCUMBENT
+    require(_participant(st, incumbent)['secondary'] and bounds[incumbent]._mask_cause is not None,
+            'checked incumbent predictions required')
+    rows, population = _contrast_rows(st, other, incumbent)
+    cause = bounds[incumbent]._mask_cause
+    strict = rows[cause[rows] == 0]
+    probs = _probabilities(st, {k: bounds[k] for k in (other, incumbent)}, {other: 1., incumbent: 1.})
+    label = st['columns']['label']; groups = st['unit']
+    by_cause = {}
+    for code, name in enumerate(MASK_CAUSES[1:], start=1):
+        idx = rows[cause[rows] == code]
+        by_cause[name] = dict(rows=int(len(idx)), units=int(len(np.unique(groups[idx]))) if len(idx) else 0,
+                              loss={k: (float(np.mean(-np.log(probs[k][idx, label[idx]]))) if len(idx) else None)
+                                    for k in (other, incumbent)})
+    strict_result = (_paired(st, bounds, other, incumbent, replicates=replicates, seed=seed, rows=strict)['primary']
+                     if len(strict) and len(np.unique(groups[strict])) >= 2 else None)
+    return dict(line='strict-join sensitivity (served mask equal to the corrected mask)', descriptive=True,
+                selects_nothing=True, contrast=f'{other} - {incumbent}', primary_join_rows=int(len(rows)),
+                strict_join_rows=int(len(strict)), strict=strict_result, corrected_request_rows=by_cause,
+                incumbent_population=population)
 
 
 # ---- the registered report assembler ----------------------------------------------------------------------------
@@ -777,6 +898,10 @@ def registered_report(family, tests):
     require(family in ('human', 'fp'), 'registered family required')
     require(type(tests) is dict and len(tests) == (2 if family == 'human' else 1), 'the registered test sessions required')
     contrasts, pvalues, sessions, registered = [], [], {}, True
+    for test, (session, bounds) in sorted(tests.items()):      # every STOP is checked before any comparison
+        st = _check(session)
+        if family == 'human' and any(p['name'] == DEPLOYED_INCUMBENT for p in st['participants']):
+            _secondary_population(st, _participant(st, DEPLOYED_INCUMBENT), stop=True)
     for test, (session, bounds) in sorted(tests.items()):
         st = _check(session)
         bounds = _bounds(st, session, bounds)
@@ -789,12 +914,17 @@ def registered_report(family, tests):
         require(all(names[a]['mode'] == mode for a in HUMAN_ARMS), 'registered arms must be in the registered served mode')
         require(set(bounds) == set(names), 'every declared participant must be scored')
         sessions[test] = dict(session=session.identity, census=session.census(), purpose=st['purpose'])
+        if family == 'human' and DEPLOYED_INCUMBENT in names:
+            sessions[test]['control_minus_incumbent'] = _paired(
+                st, bounds, reference, DEPLOYED_INCUMBENT, replicates=REGISTERED_REPLICATES, seed=REGISTERED_SEED)
+            sessions[test]['control_minus_incumbent_sensitivity'] = incumbent_sensitivity(session, bounds, reference)
         for arm in HUMAN_ARMS:
             result = _paired(st, bounds, arm, reference, replicates=REGISTERED_REPLICATES, seed=REGISTERED_SEED)
             entry = dict(test=test, contrast=f'{arm} - {reference}', **result)
             if family == 'human' and DEPLOYED_INCUMBENT in names:
                 entry['secondary_deployed_incumbent'] = _paired(st, bounds, arm, DEPLOYED_INCUMBENT,
                                                                 replicates=REGISTERED_REPLICATES, seed=REGISTERED_SEED)
+                entry['secondary_deployed_incumbent_sensitivity'] = incumbent_sensitivity(session, bounds, arm)
             contrasts.append(entry); pvalues.append(result['primary']['p_improvement'])
     holm = m.holm(pvalues, alpha=HOLM_ALPHA)
     for entry, adjusted, rejected in zip(contrasts, holm['adjusted'], holm['rejected']):

@@ -127,6 +127,14 @@ class LegacyBase(base_tests.Base):
         return mock.patch.object(legacy, '_load_base', self.load_base)
 
 
+def move_request(lanes=4, **change):
+    moves = [dict(id='m%d' % k, pp=5, maxpp=5, disabled=False) for k in range(lanes)]
+    for k, entry in change.get('moves', {}).items():
+        moves[k].update(entry)
+    active = dict(moves=moves, **change.get('flags', {}))
+    return {'active': [active]}
+
+
 class IncumbentTest(LegacyBase):
     @classmethod
     def setUpClass(cls):
@@ -135,36 +143,64 @@ class IncumbentTest(LegacyBase):
         root = Path(cls.dir.name)
         probe = cls.open(cls, [base_tests.coverage('probe')])
         r = probe.rows()
+        cls.r = r
         human = np.flatnonzero(r['origin'] == 'human')
         games = sorted({int(g) for g in r['game'][human]})
         cls.none_game = games[-1]                                     # never cached
         cached_games = games[:-1]
+        second = cached_games[1]
+        pool = [int(i) for i in human if r['game'][i] in cached_games and r['game'][i] != second]
+        used = set()
+
+        def take(pred):
+            i = next(i for i in pool if i not in used and pred(i))
+            used.add(i)
+            return i
+        full_move = lambda i: 0 <= r['label'][i] < 4 and r['kind'][i] == 0
+        plain = lambda i: full_move(i) and r['decision'][i] != base_tests.STRUGGLE_DECISION
+        illegal_move = lambda i: not r['legal_action_mask'][i][:4].all()
+        illegal_switch = lambda i: not r['legal_action_mask'][i][4:].all()
+        cls.absent = take(lambda i: True)
+        cls.label_differs = take(lambda i: plain(i) and r['legal_action_mask'][i][:4].sum() >= 2)
+        cls.split_differs = take(lambda i: True)
+        cls.outside = take(lambda i: plain(i) and r['legal_action_mask'][i].sum() >= 2)
+        cls.pp_row = take(lambda i: plain(i) and illegal_move(i))
+        cls.restricted_row = take(lambda i: plain(i) and illegal_move(i))
+        cls.other_row = take(lambda i: plain(i) and illegal_move(i))
+        cls.trap_row = take(lambda i: plain(i) and illegal_switch(i))
+        cls.struggle_row = take(lambda i: r['decision'][i] == base_tests.STRUGGLE_DECISION and r['kind'][i] == 0
+                                and illegal_move(i))
+        cls.ambiguous = [int(i) for i in human if r['game'][i] == second][0]
+        lane = lambda i, lo, hi: int(next(j for j in range(lo, hi) if not r['legal_action_mask'][i][j]))
+        cls.extra_lane = {cls.pp_row: lane(cls.pp_row, 0, 4), cls.restricted_row: lane(cls.restricted_row, 0, 4),
+                          cls.other_row: lane(cls.other_row, 0, 4), cls.trap_row: lane(cls.trap_row, 4, 9),
+                          cls.struggle_row: lane(cls.struggle_row, 0, 4)}
+        requests = {}
+        key = lambda i: (int(r['decision'][i]), int(r['seat'][i]))
+        for i, req in ((cls.pp_row, move_request(moves={cls.extra_lane[cls.pp_row]: dict(pp=0, disabled=True)})),
+                       (cls.restricted_row, move_request(moves={cls.extra_lane[cls.restricted_row]: dict(disabled=True)})),
+                       (cls.other_row, move_request()),
+                       (cls.trap_row, move_request(flags=dict(trapped=True))),
+                       (cls.struggle_row, {'active': [dict(moves=[dict(id='struggle', pp=1, maxpp=1, disabled=False)])]})):
+            requests.setdefault(int(r['game'][i]), {})[key(i)] = (req, ())
+        cls.requests = requests
         cols = {k: [] for k in legacy.CACHE_COLUMNS}
-        cls.planted, cls.position_of = {}, {}
+        cls.position_of = {}
         position = 0
-        first, second = cached_games[0], cached_games[1]
-        pool = [i for i in human if r['game'][i] in cached_games and r['game'][i] != second]
-        cls.absent = pool[0]
-        cls.label_differs = next(i for i in pool if i != cls.absent and 0 <= r['label'][i] < 4
-                                 and r['legal_action_mask'][i][:4].sum() >= 2)
-        used = {cls.absent, cls.label_differs}
-        cls.legal_differs = next(i for i in pool if i not in used and not r['legal_action_mask'][i].all())
-        used.add(cls.legal_differs)
-        cls.split_differs = next(i for i in pool if i not in used)
-        cls.ambiguous = [i for i in human if r['game'][i] == second][0]
         source_index = {g['ordinal']: g['source_index'] for g in cls.dataset.read()['games']}
         for g in reversed(cached_games):                               # cache order differs from session order
-            for i in [j for j in human if r['game'][j] == g]:
+            for i in [int(j) for j in human if r['game'][j] == g]:
                 if i == cls.absent:
                     continue
-                copies = 2 if i == cls.ambiguous else 1
-                for _ in range(copies):
+                for _ in range(2 if i == cls.ambiguous else 1):
                     legal = r['legal_action_mask'][i].copy()
                     label = int(r['label'][i])
                     if i == cls.label_differs:
                         label = int([x for x in np.flatnonzero(legal[:4]) if x != label][0])
-                    if i == cls.legal_differs:
-                        legal[np.flatnonzero(~legal)[0]] = True
+                    if i in cls.extra_lane:
+                        legal[cls.extra_lane[i]] = True
+                    if i == cls.outside:
+                        legal[label] = False
                     partial = int(r['censor'][i]) in PARTIAL_CODES
                     cl, lab, _perm = to_cache(legal, label, position)
                     x = row_inputs(1000 + position)
@@ -187,7 +223,7 @@ class IncumbentTest(LegacyBase):
         cls.inventory = legacy.CacheInventory(dict(v11=dict(directory=cache, files=files,
             source=(source, hashlib.sha256(source.read_bytes()).hexdigest()))))
         cls.game_tags = {g: 'v11' for g in cached_games}; cls.game_tags[cls.none_game] = None
-        raw = legacy.incumbent_keymap(probe, cls.inventory, game_tags=cls.game_tags)
+        raw = legacy.incumbent_keymap(probe, cls.inventory, game_tags=cls.game_tags, requests=cls.requests)
         cls.keymap = (raw, hashlib.sha256(raw).hexdigest())
         cls.state = wrapper_state(cls.base_model, 5)
         cls.human_pt = root/'human.pt'
@@ -205,8 +241,8 @@ class IncumbentTest(LegacyBase):
         raw = legacy.incumbent_coverage(keymap[0], expected_sha256=keymap[1], model_sha256=sha or self.human_sha, mode=mode)
         return raw, hashlib.sha256(raw).hexdigest()
 
-    def session(self, **kw):
-        return self.open([self.coverage(**kw)], purpose='registered')
+    def session(self, purpose='registered', others=(), **kw):
+        return self.open([self.coverage(**kw)] + [base_tests.coverage(n) for n in others], purpose=purpose)
 
     def produce(self, session, **kw):
         import torch
@@ -217,41 +253,123 @@ class IncumbentTest(LegacyBase):
         with self.patched():
             return legacy.produce_incumbent(session, **args)
 
-    def test_keymap_declares_every_unjoinable_row_with_its_cause(self):
-        doc = legacy.read_keymap(*self.keymap[:1], expected_sha256=self.keymap[1])
-        r = self.open([base_tests.coverage('p')]).rows()
-        hexid = lambda i: r['row_id'][i].tobytes().hex()
-        self.assertEqual(doc['skips'][hexid(self.absent)], 'absent_from_legacy_cache')
-        self.assertEqual(doc['skips'][hexid(self.label_differs)], 'legacy_label_differs')
-        self.assertEqual(doc['skips'][hexid(self.legal_differs)], 'legacy_legal_differs')
-        self.assertEqual(doc['skips'][hexid(self.split_differs)], 'legacy_split_differs')
-        self.assertEqual(doc['skips'][hexid(self.ambiguous)], 'legacy_key_ambiguous')
-        none_rows = np.flatnonzero((r['origin'] == 'human') & (r['game'] == self.none_game))
-        self.assertTrue(all(doc['skips'][hexid(i)] == 'absent_from_legacy_cache' for i in none_rows))
-        human = int((r['origin'] == 'human').sum())
-        self.assertEqual(len(doc['entries']) + len(doc['skips']), human)
-        self.assertEqual(len(doc['skips']), 5 + len(none_rows))
+    def bound(self, session, **kw):
+        raw = self.produce(session, **kw)
+        return scoring.bind(session, raw, expected_sha256=hashlib.sha256(raw).hexdigest())
 
-    def test_registered_incumbent_predictions_equal_its_own_cached_inputs(self):
+    def hexid(self, i):
+        return self.r['row_id'][i].tobytes().hex()
+
+    def test_mask_differing_rows_join_with_their_request_cause(self):
+        doc = legacy.read_keymap(self.keymap[0], expected_sha256=self.keymap[1])
+        cause = lambda i: doc['entries'][self.hexid(i)][3]
+        self.assertEqual(cause(self.pp_row), 'corrected_move_availability')
+        self.assertIn('pp_exhausted', doc['entries'][self.hexid(self.pp_row)][4][0])
+        self.assertEqual(cause(self.restricted_row), 'corrected_move_availability')
+        self.assertIn('restricted', doc['entries'][self.hexid(self.restricted_row)][4][0])
+        self.assertEqual(cause(self.trap_row), 'trapping_evidence')
+        self.assertEqual(cause(self.struggle_row), 'struggle_state_representation')
+        self.assertEqual(cause(self.other_row), 'other')
+        self.assertIn('usable_in_v5_request', doc['entries'][self.hexid(self.other_row)][4][0])
+        self.assertEqual(doc['skips'][self.hexid(self.absent)], 'absent_from_legacy_cache')
+        self.assertEqual(doc['skips'][self.hexid(self.label_differs)], 'legacy_label_differs')
+        self.assertEqual(doc['skips'][self.hexid(self.split_differs)], 'legacy_split_differs')
+        self.assertEqual(doc['skips'][self.hexid(self.ambiguous)], 'legacy_key_ambiguous')
+        self.assertEqual(doc['skips'][self.hexid(self.outside)], scoring.LABEL_OUTSIDE)
+        r = self.r
+        none_rows = np.flatnonzero((r['origin'] == 'human') & (r['game'] == self.none_game))
+        self.assertTrue(all(doc['skips'][self.hexid(i)] == 'absent_from_legacy_cache' for i in none_rows))
+        self.assertEqual(len(doc['skips']), 5 + len(none_rows))
+        differing = {rid for rid, e in doc['entries'].items() if e[3] != 'agree'}
+        self.assertEqual(differing, {self.hexid(i) for i in self.extra_lane})
+
+    def test_incumbent_scored_on_its_own_inputs_and_served_masks(self):
         session = self.session()
-        raw = self.produce(session)
-        bound = scoring.bind(session, raw, expected_sha256=hashlib.sha256(raw).hexdigest())
+        bound = self.bound(session)
         self.assertEqual(bound.producer, 'legacy-incumbent-cache')
-        self.assertEqual(bound.manifest['model_sha256'], self.human_sha)
         r = session.rows()
         doc = legacy.read_keymap(self.keymap[0], expected_sha256=self.keymap[1])
         covered = [i for i in np.flatnonzero(r['origin'] == 'human') if r['row_id'][i].tobytes().hex() in doc['entries']]
+        self.assertTrue(set(self.extra_lane) <= set(covered))      # a mask-differing row joins under the primary join
         positions = [self.position_of[r['row_id'][i].tobytes()] for i in covered]
         inputs = {k: self.cache_cols[k][positions] for k in ('categorical_ids', 'numeric_features', 'token_type_ids',
                                                              'attention_mask')}
         model = forward(self.base_model, self.state, inputs)
-        expected = model.copy()
-        for row, p in enumerate(positions):          # undo the cache's permutation lane by lane
+        expected = model.copy(); served = np.zeros((len(covered), 9), bool)
+        for row, p in enumerate(positions):
             perm = legacy.permutation(p)
-            for j in range(5):
-                expected[row, 4 + perm[j]] = model[row, 4 + j]
+            expected[row, 4 + perm] = model[row, 4:]
+            served[row] = legacy.unpermute_legal(self.cache_cols['legal'][p], perm)
         np.testing.assert_array_equal(bound.logits()[covered], expected)
+        np.testing.assert_array_equal(bound.served_legal()[covered], served)
+        for i in self.extra_lane:
+            self.assertFalse(np.array_equal(bound.served_legal()[i], r['legal_action_mask'][i]))
         self.assertTrue(np.isnan(bound.logits()[[i for i in np.flatnonzero(r['origin'] == 'human') if i not in covered]]).all())
+
+    def contrast_session(self):
+        session = self.session(purpose='synthetic', others=('cand', 'ctl'))
+        bounds = dict(cand=self.produce_synthetic(session, 'cand', 1.), ctl=self.produce_synthetic(session, 'ctl', -1.))
+        bounds[scoring.DEPLOYED_INCUMBENT] = self.bound(session)
+        return session, bounds
+
+    def produce_synthetic(self, session, name, sign):
+        raw = scoring.produce_predictions(session, participant=name,
+                                          forward=lambda b: sign * base_tests.forward(b), batch_size=64)
+        return scoring.bind(session, raw, expected_sha256=hashlib.sha256(raw).hexdigest())
+
+    def test_label_outside_the_served_mask_is_excluded_for_both_sides_and_counted(self):
+        session, bounds = self.contrast_session()
+        r = session.rows()
+        primary = set(r['primary'].tolist())
+        self.assertIn(self.outside, primary)          # the incumbent never shrinks the primary rows
+        population = scoring.incumbent_population(session)
+        self.assertEqual(population['label_outside'], 1)
+        self.assertEqual(population['excluded_both_sides'], {scoring.LABEL_OUTSIDE: 1})
+        self.assertFalse(population['stop'])
+        pair = scoring.paired_diagnostic(session, bounds, 'cand', scoring.DEPLOYED_INCUMBENT, replicates=20)
+        skipped = {int(i) for i in r['primary'] if self.hexid(int(i)) in
+                   legacy.read_keymap(self.keymap[0], expected_sha256=self.keymap[1])['skips']}
+        self.assertEqual(pair['rows'], len(primary - skipped))
+        self.assertEqual(pair['incumbent_population']['label_outside'], 1)
+        self.assertIn(scoring.LABEL_OUTSIDE, pair['declared_skips'][scoring.DEPLOYED_INCUMBENT]['causes'])
+        plain = scoring.paired_diagnostic(session, bounds, 'cand', 'ctl', replicates=20)
+        self.assertEqual(plain['rows'], len(primary))  # new model vs control keeps every primary row
+        result = scoring.score(session, bounds)
+        self.assertEqual(result['models'][scoring.DEPLOYED_INCUMBENT]['population']['label_outside'], 1)
+
+    def test_stop_above_half_a_percent(self):
+        doc = legacy.read_keymap(self.keymap[0], expected_sha256=self.keymap[1])
+        r = self.r
+        primary_ids = {self.hexid(int(i)) for i in self.open([base_tests.coverage('p')]).rows()['primary']}
+        moved = sorted(rid for rid, e in doc['entries'].items() if rid in primary_ids and e[3] == 'agree')[:10]
+        stopped = dict(doc, entries={k: v for k, v in doc['entries'].items() if k not in moved},
+                       skips=dict(doc['skips'], **{k: scoring.LABEL_OUTSIDE for k in moved}))
+        raw = c.canonical(stopped); km = (raw, hashlib.sha256(raw).hexdigest())
+        session = self.open([self.coverage(keymap=km), base_tests.coverage('cand')])
+        with self.assertRaises(ValueError) as caught:
+            scoring.incumbent_population(session)
+        self.assertIn('STOP', str(caught.exception))
+        bounds = dict(cand=self.produce_synthetic(session, 'cand', 1.))
+        bounds[scoring.DEPLOYED_INCUMBENT] = self.bound(session, keymap=km)
+        with self.assertRaises(ValueError) as caught:      # no comparison is computed
+            scoring.paired_diagnostic(session, bounds, 'cand', scoring.DEPLOYED_INCUMBENT, replicates=20)
+        self.assertIn('STOP', str(caught.exception))
+        with self.assertRaises(ValueError):
+            scoring.incumbent_sensitivity(session, bounds, 'cand', replicates=20)
+
+    def test_strict_join_sensitivity_splits_corrected_rows_by_cause(self):
+        session, bounds = self.contrast_session()
+        line = scoring.incumbent_sensitivity(session, bounds, 'cand', replicates=20)
+        self.assertTrue(line['descriptive'] and line['selects_nothing'])
+        by = line['corrected_request_rows']
+        self.assertEqual(by['corrected_move_availability']['rows'], 2)
+        self.assertEqual(by['trapping_evidence']['rows'], 1)
+        self.assertEqual(by['other']['rows'], 1)
+        self.assertEqual(by['struggle_state_representation']['rows'], 0)   # union rows are not primary rows
+        self.assertEqual(line['strict_join_rows'], line['primary_join_rows'] - 4)
+        for cause in ('corrected_move_availability', 'trapping_evidence', 'other'):
+            self.assertTrue(all(np.isfinite(v) for v in by[cause]['loss'].values()))
+        self.assertIn('mean', line['strict'])
 
     def test_permuted_outputs_are_refused(self):
         session = self.session()
@@ -263,6 +381,11 @@ class IncumbentTest(LegacyBase):
         buffer = io.BytesIO(); np.savez(buffer, **arrays); tampered = buffer.getvalue()
         with self.assertRaises(ValueError):
             scoring.bind(session, tampered, expected_sha256=hashlib.sha256(tampered).hexdigest())
+        arrays = read_arrays(raw)
+        arrays['legal'] = arrays['legal'][::-1].copy()          # served masks moved to other rows
+        buffer = io.BytesIO(); np.savez(buffer, **arrays); tampered = buffer.getvalue()
+        with self.assertRaises(ValueError):
+            scoring.bind(session, tampered, expected_sha256=hashlib.sha256(tampered).hexdigest())
         r = session.rows()
         doc = legacy.read_keymap(self.keymap[0], expected_sha256=self.keymap[1])
         covered = [i for i in np.flatnonzero(r['origin'] == 'human') if r['row_id'][i].tobytes().hex() in doc['entries']]
@@ -270,7 +393,7 @@ class IncumbentTest(LegacyBase):
         shuffled = good[np.random.default_rng(1).permutation(len(good))]
         serial = scoring.serialize_arrays(session, participant=scoring.DEPLOYED_INCUMBENT, row_id=r['row_id'][covered],
                                           logits=shuffled)
-        with self.assertRaises(ValueError):          # independently ordered outputs cannot enter a registered session
+        with self.assertRaises(ValueError):
             scoring.bind(session, serial, expected_sha256=hashlib.sha256(serial).hexdigest())
 
     def test_foreign_checkpoint_is_refused(self):
@@ -278,35 +401,31 @@ class IncumbentTest(LegacyBase):
         with self.assertRaises(ValueError) as caught:
             self.produce(foreign)
         self.assertIn('model digest', str(caught.exception))
-        with self.assertRaises(ValueError):          # the pinned checkpoint bytes differ
+        with self.assertRaises(ValueError):
             self.produce(self.session(), human_pt=(self.human_pt, hashlib.sha256(b'x').hexdigest()))
         bad_report = Path(self.dir.name)/'bad-report.json'
         bad_report.write_text(json.dumps(dict(saved=dict(sha256='0' * 64))))
-        with self.assertRaises(ValueError):          # checkpoint differs from its report
+        with self.assertRaises(ValueError):
             self.produce(self.session(), report=(bad_report, hashlib.sha256(bad_report.read_bytes()).hexdigest()))
 
     def test_wrong_served_mode_is_refused(self):
         with self.assertRaises(ValueError):
             self.produce(self.session(), mode='1500_plus')
-        foul = self.session(mode='foulplay')
         with self.assertRaises(ValueError):
-            self.produce(foul, mode='foulplay')
-        band = self.session(mode='1500_plus')
-        raw = self.produce(band, mode='1500_plus')            # a declared band mode is served with its band
+            self.produce(self.session(mode='foulplay'), mode='foulplay')
+        raw = self.produce(self.session(mode='1500_plus'), mode='1500_plus')
         self.assertEqual(json.loads(np.load(__import__('io').BytesIO(raw))['header'].tobytes())['export']['band'],
                          hr.BANDS.index('1500_plus'))
 
     def test_row_joined_by_position_is_refused(self):
         doc = legacy.read_keymap(self.keymap[0], expected_sha256=self.keymap[1])
-        by_position = dict(doc)
         ordered = sorted(doc['entries'])
-        positions = sorted(p for _t, p in doc['entries'].values())
-        by_position['entries'] = {rid: ['v11', p] for rid, p in zip(ordered, positions)}   # zip, not identity
+        values = sorted(doc['entries'].values(), key=lambda e: e[1])
+        by_position = dict(doc, entries={rid: v for rid, v in zip(ordered, values)})   # zip, not identity
         self.assertNotEqual(by_position['entries'], doc['entries'])
         raw = c.canonical(by_position); pinned = (raw, hashlib.sha256(raw).hexdigest())
-        session = self.open([self.coverage(keymap=pinned)], purpose='registered')
         with self.assertRaises(ValueError) as caught:
-            self.produce(session, keymap=pinned)
+            self.produce(self.session(keymap=pinned), keymap=pinned)
         self.assertIn('differs from the session row', str(caught.exception))
 
     def test_coverage_or_store_that_differs_from_the_key_map_is_refused(self):
@@ -320,6 +439,23 @@ class IncumbentTest(LegacyBase):
         raw = c.canonical(other)
         with self.assertRaises(ValueError):
             self.produce(self.session(), keymap=(raw, hashlib.sha256(raw).hexdigest()))
+
+    def test_mask_cause_classifier(self):
+        legal = np.array([1, 1, 0, 0, 1, 1, 0, 0, 0], bool)
+        served = legal.copy(); served[2] = True
+        self.assertEqual(legacy.mask_cause(legal, legal, None, ())[0], 'agree')
+        self.assertEqual(legacy.mask_cause(legal, served, move_request(moves={2: dict(pp=0)}), ())[0],
+                         'corrected_move_availability')
+        self.assertEqual(legacy.mask_cause(legal, served, move_request(), ())[0], 'other')
+        self.assertEqual(legacy.mask_cause(legal, served, None, ('refused',))[0], 'other')
+        trap = legal.copy(); trap[6] = True
+        self.assertEqual(legacy.mask_cause(legal, trap, move_request(flags=dict(maybeTrapped=True)), ())[0],
+                         'trapping_evidence')
+        both = served.copy(); both[6] = True
+        cause, details = legacy.mask_cause(legal, both, move_request(moves={2: dict(pp=0)}, flags=dict(trapped=True)), ())
+        self.assertEqual(cause, 'other'); self.assertEqual(len(details), 2)
+        fewer = legal.copy(); fewer[1] = False
+        self.assertEqual(legacy.mask_cause(legal, fewer, move_request(), ())[0], 'other')
 
 
 class ControlTest(LegacyBase):
