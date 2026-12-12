@@ -18,6 +18,11 @@ from the v5 pre-decision request (:func:`mask_cause`), for the strict-join sensi
 declared before any prediction exists (:func:`incumbent_coverage`); at production every join is rechecked
 cell by cell, so a key map built by position or for another store is refused.
 
+Integrity and hold-out (PREREG 11:49 entry, item 10). The cache is read once into an immutable checked snapshot
+(:class:`CacheInventory`): whole files are hashed, the split column is read first and alone, and no hold-out row's
+label, mask or features is ever decoded. The key map's request evidence comes from the frozen route, and the key map
+(binding the snapshot digest and the evidence digest) is bound into the scoring session before any prediction.
+
 Matched control. Its inputs are the control's own population (track 4, ``v5_reply_control``): the
 ``columns()`` arrays whose population and row digests are bound into the registered control binding. A
 validation row keeps exactly the bench permutation the trainer selected on (its position in the whole
@@ -35,12 +40,13 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import re
 
 import numpy as np
 
 from . import v5_reply_contract as c, v5_reply_metrics as m, v5_reply_scoring as sc
 
-KEYMAP_SCHEMA = 'pokezero.reply.legacy-keymap.v1'
+KEYMAP_SCHEMA = 'pokezero.reply.legacy-keymap.v2'
 CACHE_COLUMNS = ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask', 'legal', 'label', 'partial',
                  'replay', 'seat', 'turn', 'kind', 'split')
 # The incumbent cache's split codes: 0 train, 1 validation (hash split; 55,182 v11 rows, checked on the real cache),
@@ -129,62 +135,137 @@ def _label_inside(cols, i, legal):
 # ---- deployed incumbent: cache inventory and key map --------------------------------------------------------------
 
 class CacheInventory:
-    """Pinned incumbent caches by tag: column files, each verified against its digest once, opened read-only."""
+    """An immutable, checked snapshot of the pinned incumbent caches (PREREG 11:49 entry, item 10).
 
-    def __init__(self, tags):
-        """``tags``: {tag: dict(directory=Path, files={column: sha256}, source=(path, sha256))}."""
-        from pathlib import Path
-        require(type(tags) is dict and tags, 'pinned cache tags required')
-        self.tags, self.arrays, self.index = {}, {}, {}
+    ``tags``: {tag: dict(directory=Path, files={column: sha256}, source=(path, sha256))}; ``wanted``: {tag: source
+    indices of the scored games}. Each column file is opened ONCE: hashed from that handle (whole-file hashing is
+    allowed), its ``split`` column read first and alone, and only non-hold-out rows of the wanted games are then
+    copied (never a hold-out row's label, mask or features), after which every file is hashed again from the same
+    handle. The pinned source document is read in one pass of one handle: the whole file is hashed and only lines of
+    the wanted indices are parsed. Nothing public is mutable; :meth:`verify` recomputes the snapshot digest, which the
+    key map (and through it the scoring session) binds before any prediction."""
+    __slots__ = ('_tags', '_rows', '_index', '_position', '_identities', '_holdout', '_sha256')
+
+    def __setattr__(self, *_):
+        raise AttributeError('the incumbent cache inventory is immutable')
+
+    def __init__(self, tags, *, wanted):
+        require(type(tags) is dict and tags and type(wanted) is dict, 'pinned cache tags and wanted games required')
+        spec_out, rows, index, position, identities, holdout = {}, {}, {}, {}, {}, {}
         for tag, spec in sorted(tags.items()):
             require(set(spec['files']) == set(CACHE_COLUMNS), 'every cache column must be pinned')
-            arrays = {}
-            for column, sha in spec['files'].items():
-                path = Path(spec['directory'])/f'{column}.npy'
-                require(_file_sha256(path) == c.digest(sha), f'cache column differs from its pin: {tag}/{column}')
-                arrays[column] = np.load(path, mmap_mode='r', allow_pickle=False)
-            n = len(arrays['label'])
-            require(all(len(a) == n for a in arrays.values()), 'cache columns are not aligned')
+            want = sorted({int(x) for x in wanted.get(tag, ())})
+            handles = {k: open(Path(spec['directory'])/f'{k}.npy', 'rb') for k in CACHE_COLUMNS}
+            try:
+                for k, f in handles.items():
+                    require(_handle_sha256(f) == c.digest(spec['files'][k]), f'cache column differs from its pin: {tag}/{k}')
+                maps = {k: _memmap(f) for k, f in handles.items()}
+                n = len(maps['split'])
+                require(all(len(a) == n for a in maps.values()), 'cache columns are not aligned')
+                split = np.array(maps['split'])                     # the split-only read, first and alone
+                kept = np.flatnonzero(split != SPLIT_CODE['holdout'])
+                held = np.flatnonzero(split == SPLIT_CODE['holdout'])
+                replay_kept = np.array(maps['replay'][kept])
+                # identity only (the game's source index) of hold-out rows: never their label, mask or features
+                holdout[tag] = sorted(set(np.array(maps['replay'][held]).tolist()) & set(want)) if len(held) else []
+                sel = kept[np.isin(replay_kept, want)]
+                rows[tag] = {k: sc._frozen(np.array(maps[k][sel])) for k in CACHE_COLUMNS}
+                del maps
+                for k, f in handles.items():                       # the same bytes after the copy
+                    require(_handle_sha256(f) == c.digest(spec['files'][k]), f'cache column changed while read: {tag}/{k}')
+            finally:
+                for f in handles.values():
+                    f.close()
+            position[tag] = sc._frozen(sel.astype(np.int64))
+            index[tag] = {}
+            for local, (p, r) in enumerate(zip(sel.tolist(), rows[tag]['replay'].tolist())):
+                index[tag].setdefault(int(r), []).append((int(p), local))
             src_path, src_sha = spec['source']
-            require(_file_sha256(Path(src_path)) == c.digest(src_sha), f'cache source differs from its pin: {tag}')
-            replay = np.asarray(arrays['replay'])
-            order = np.argsort(replay, kind='stable')
-            keys, starts = np.unique(replay[order], return_index=True)
-            bounds = list(starts) + [len(order)]
-            self.index[tag] = {int(k): order[bounds[j]:bounds[j + 1]] for j, k in enumerate(keys)}
-            self.arrays[tag] = arrays
-            self.tags[tag] = dict(directory=str(spec['directory']), files=dict(sorted(spec['files'].items())),
-                                  source=[str(src_path), src_sha])
-        self.sha256 = c.sha(self.tags)
+            identities[tag] = _source_identities(Path(src_path), c.digest(src_sha), set(want))
+            spec_out[tag] = dict(directory=str(spec['directory']), files=dict(sorted(spec['files'].items())),
+                                 source=[str(src_path), src_sha], wanted=want)
+        for name, value in (('_tags', spec_out), ('_rows', rows), ('_index', index), ('_position', position),
+                            ('_identities', identities), ('_holdout', holdout)):
+            object.__setattr__(self, name, value)
+        object.__setattr__(self, '_sha256', self._digest())
+
+    def _digest(self):
+        h = hashlib.sha256(c.canonical(dict(tags=self._tags, holdout=self._holdout,
+                                            identities={t: {str(k): list(v) for k, v in sorted(d.items())}
+                                                        for t, d in sorted(self._identities.items())},
+                                            index={t: {str(k): v for k, v in sorted(d.items())}
+                                                   for t, d in sorted(self._index.items())})))
+        for tag in sorted(self._rows):
+            h.update(sc._sha_arrays(self._position[tag], *(self._rows[tag][k] for k in CACHE_COLUMNS)).encode())
+        return h.hexdigest()
+
+    @property
+    def sha256(self):
+        return self._sha256
+
+    @property
+    def tags(self):
+        return c.document(c.canonical(self._tags))
+
+    def verify(self):
+        """The snapshot's digest, recomputed from its current contents; refused if anything changed in memory."""
+        require(self._digest() == self._sha256, 'the incumbent cache snapshot differs from its identity')
+        return self._sha256
 
     def positions(self, tag, replay):
-        return self.index[tag].get(int(replay), np.zeros(0, np.int64))
+        return np.array([p for p, _ in self._index[tag].get(int(replay), ())], np.int64)
+
+    def holdout_game(self, tag, replay):
+        return int(replay) in self._holdout[tag]
+
+    def identity(self, tag, source_index):
+        return self._identities[tag].get(int(source_index))
 
     def row(self, tag, position, columns):
-        return {k: np.asarray(self.arrays[tag][k][int(position)]) for k in columns}
+        """Copies of a snapshot row's columns. A position outside the snapshot (any hold-out row) is refused."""
+        loc = np.flatnonzero(self._position[tag] == int(position))
+        require(len(loc) == 1, 'cache row outside the checked snapshot (hold-out rows are never decoded)')
+        j = int(loc[0])
+        out = {k: np.array(self._rows[tag][k][j]) for k in columns}
+        require(int(self._rows[tag]['split'][j]) != SPLIT_CODE['holdout'], 'hold-out cache rows are never decoded')
+        return out
 
 
-def _file_sha256(path):
+def _handle_sha256(f):
+    f.seek(0)
     h = hashlib.sha256()
-    with open(path, 'rb') as f:
-        for block in iter(lambda: f.read(1 << 24), b''):
-            h.update(block)
+    for block in iter(lambda: f.read(1 << 24), b''):
+        h.update(block)
     return h.hexdigest()
 
 
-def source_identities(sources, wanted):
-    """{(tag, source index): (replay id, log sha256)} for the wanted indices of each pinned tag source (jsonl)."""
-    out = {}
-    for tag, (path, _sha) in sources.items():
-        want = {int(i) for t, i in wanted if t == tag}
-        if not want:
-            continue
-        with open(path) as f:
-            for text in f:
-                row = json.loads(text)
-                index = int(row['index'])
-                if index in want:
-                    out[(tag, index)] = (row['id'], hashlib.sha256(str(row['log']).encode()).hexdigest())
+def _memmap(f):
+    """A read-only map of an opened .npy file (bounded header; no pickles)."""
+    f.seek(0)
+    version = np.lib.format.read_magic(f)
+    require(version in ((1, 0), (2, 0)), 'unsupported .npy version')
+    reader = np.lib.format.read_array_header_1_0 if version == (1, 0) else np.lib.format.read_array_header_2_0
+    shape, fortran, dtype = reader(f)
+    require(not dtype.hasobject and not fortran, 'plain C-order arrays required')
+    return np.memmap(f, dtype=dtype, mode='r', offset=f.tell(), shape=shape, order='C')
+
+
+_INDEX = re.compile(rb'(?<!\\)"index"\s*:\s*(-?\d+)')
+
+
+def _source_identities(path, sha256, want):
+    """{source index: (replay id, log sha256)} for the wanted indices, from ONE pass over one handle: every byte is
+    hashed; only lines whose index is wanted are parsed. Refused unless the whole file is the pinned one."""
+    out, h = {}, hashlib.sha256()
+    with open(path, 'rb') as f:
+        for line in f:
+            h.update(line)
+            if not any(int(x) in want for x in _INDEX.findall(line)):
+                continue
+            row = json.loads(line)
+            if int(row['index']) in want:
+                out[int(row['index'])] = (row['id'], hashlib.sha256(str(row['log']).encode()).hexdigest())
+    require(h.hexdigest() == sha256, 'cache source differs from its pin')
     return out
 
 
@@ -256,23 +337,45 @@ def frozen_requests(tables, dataset, ordinal, source_raw):
             if d['imputation'] == 0}
 
 
+def _evidence_sha256(requests):
+    return c.sha({str(g): {f'{d}:{s}': [req, list(causes)] for (d, s), (req, causes) in sorted(v.items())}
+                  for g, v in sorted(requests.items())})
+
+
 @sc.entrance
-def incumbent_keymap(session, inventory, *, game_tags, requests):
+def incumbent_keymap(session, inventory, *, game_tags, tables=None, sources=None, requests=None):
     """The pinned join of the session's rows to the incumbent's cached rows, from identity columns only.
 
     ``game_tags`` maps each scored game ordinal to the cache tag of its source (or None when the game was
     never in an incumbent cache). The game's replay id and content are checked against that tag's source
-    document at its declared index. Rows are joined by (seat, turn, request kind) inside the game; a key
-    shared by two session rows or two cached rows is ambiguous and skipped. ``requests`` maps a game
-    ordinal to :func:`frozen_requests` output, the evidence for each served-mask difference.
+    document at its declared index (read by the checked inventory). Rows are joined by (seat, turn, request kind)
+    inside the game; a key shared by two session rows or two cached rows is ambiguous and skipped. A game whose
+    cached rows are hold-out rows is skipped whole (``legacy_split_differs``) without decoding them.
+
+    The evidence for each served-mask difference is the v5 pre-decision request. The checked route rebuilds it
+    here through :func:`frozen_requests` from ``tables`` and ``sources`` ({ordinal: source bytes});
+    ``requests`` (authored) is accepted only from a synthetic session and marks the key map ``authored``. The
+    header binds the inventory snapshot and the evidence digest; a registered session binds the key map before
+    any prediction and accepts only the frozen route.
     """
     st, cols, take = _session_rows(session)
     require(isinstance(inventory, CacheInventory), 'a pinned incumbent cache inventory is required')
+    inventory_sha256 = inventory.verify()
     games = sorted({int(g) for g in cols['game'][take]})
     require(all(g in game_tags for g in games), 'every scored game needs a declared cache tag (or None)')
     declared = sc._declared(st)       # game identity is checked against the tag's pinned source document
-    lookups = [(game_tags[g], declared['games'][g]['source_index']) for g in games if game_tags[g] is not None]
-    identities = source_identities({t: tuple(inventory.tags[t]['source']) for t in inventory.tags}, lookups)
+    cached_games = [g for g in games if game_tags[g] is not None]
+    if requests is None:
+        require(tables is not None and type(sources) is dict, 'the frozen route needs the tables and the source documents')
+        from . import v5_reply_data as data
+        dataset = data.Dataset(st['declared_raw'], hashlib.sha256(st['declared_raw']).hexdigest(), st['binding'])
+        require(dataset.sha256 == st['dataset_sha256'], 'session declaration differs from its dataset')
+        requests = {g: frozen_requests(tables, dataset, g, sources[g]) for g in cached_games}
+        evidence = 'frozen-route'
+    else:
+        require(tables is None and sources is None and st['purpose'] == 'synthetic',
+                'authored request evidence is for synthetic sessions only')
+        evidence = 'authored'
     entries, skips = {}, {}
     split = SPLIT_CODE[sc.ROLE]
     for g in games:
@@ -284,7 +387,11 @@ def incumbent_keymap(session, inventory, *, game_tags, requests):
                 skips[cols['row_id'][i].tobytes().hex()] = 'absent_from_legacy_cache'
             continue
         require(tag in inventory.tags, 'unknown cache tag')
-        ident = identities.get((tag, int(game['source_index'])))
+        if inventory.holdout_game(tag, game['source_index']):
+            for i in rows:                                 # hold-out cache rows: never decoded
+                skips[cols['row_id'][i].tobytes().hex()] = 'legacy_split_differs'
+            continue
+        ident = inventory.identity(tag, game['source_index'])
         require(ident is not None and ident[0] == game['native_id'] and ident[1] == game['source_sha256'],
                 'game identity differs from its cache tag source document')
         positions = inventory.positions(tag, game['source_index'])
@@ -318,8 +425,9 @@ def incumbent_keymap(session, inventory, *, game_tags, requests):
                 cause, details = mask_cause(cols['legal_action_mask'][i], served, request, causes)
                 entries[rid] = [tag, p, ''.join('1' if x else '0' for x in served), cause, details]
     header = dict(schema=KEYMAP_SCHEMA, dataset_sha256=st['dataset_sha256'], store_sha256=st['store_sha256'],
-                  role=sc.ROLE, inventory_sha256=inventory.sha256, scope_rows_sha256=_scalars_sha256(cols, take),
-                  game_tags={str(g): game_tags[g] for g in games}, rows=len(take))
+                  role=sc.ROLE, inventory_sha256=inventory_sha256, scope_rows_sha256=_scalars_sha256(cols, take),
+                  game_tags={str(g): game_tags[g] for g in games}, rows=len(take), evidence=evidence,
+                  requests_sha256=_evidence_sha256(requests))
     return c.canonical(dict(header=header, entries=dict(sorted(entries.items())), skips=dict(sorted(skips.items()))))
 
 
@@ -329,6 +437,8 @@ def read_keymap(raw, *, expected_sha256):
     doc = c.document(raw, max_bytes=c.MAX_INVENTORY)
     c.keys(doc, ('header', 'entries', 'skips'))
     require(doc['header'].get('schema') == KEYMAP_SCHEMA, 'key map schema differs')
+    require(doc['header'].get('evidence') in ('frozen-route', 'authored'), 'key map evidence route required')
+    c.digest(doc['header'].get('requests_sha256')); c.digest(doc['header'].get('inventory_sha256'))
     require(all(cause in CAUSES for cause in doc['skips'].values()), 'unknown key-map skip cause')
     require(not set(doc['entries']) & set(doc['skips']), 'a row cannot be both joined and skipped')
     require(all(len(e) == 5 and e[3] in MASK_CAUSES and len(e[2]) == 9 for e in doc['entries'].values()),
@@ -573,13 +683,17 @@ def produce_incumbent(session, *, participant, human_pt, report, inventory, keym
     from pokezero.neural_policy import checkpoint_file_sha256
     require(checkpoint_file_sha256(human_pt[0]) == json.loads(report_raw)['saved']['sha256'],
             'incumbent checkpoint differs from its report')
+    bound = st['incumbent_binding']
+    require(bound is not None and bound['keymap_sha256'] == c.digest(keymap[1]),
+            'the session did not bind this key map before prediction')
     doc = read_keymap(keymap[0], expected_sha256=keymap[1])
     head = doc['header']
+    require(isinstance(inventory, CacheInventory) and inventory.verify() == bound['inventory_sha256'],
+            'the incumbent cache snapshot differs from the one the session bound')
     require(head['dataset_sha256'] == st['dataset_sha256'] and head['store_sha256'] == st['store_sha256']
             and head['role'] == sc.ROLE and head['rows'] == len(take)
             and head['scope_rows_sha256'] == _scalars_sha256(cols, take), 'key map was built for another store or rows')
-    require(isinstance(inventory, CacheInventory) and head['inventory_sha256'] == inventory.sha256,
-            'key map names another cache inventory')
+    require(head['inventory_sha256'] == bound['inventory_sha256'], 'key map names another cache inventory')
     covered = take[~p['skip_rows'][take]]
     declared = {k: v for k, v in doc['skips'].items()}
     for i in take:
@@ -621,8 +735,9 @@ def produce_incumbent(session, *, participant, human_pt, report, inventory, keym
     logits = unpermute_logits(logits, np.stack(perms)) if len(covered) else logits
     require(np.isfinite(logits).all(), 'nonfinite incumbent output')
     ids = np.ascontiguousarray(cols['row_id'][covered], np.uint8)
+    require(inventory.verify() == bound['inventory_sha256'], 'the incumbent cache snapshot changed during production')
     export = dict(model='deployed-incumbent', checkpoint_sha256=p['model_sha256'], served_mode=mode, report_sha256=report[1],
-                  base_checkpoint_sha256=saved['base_checkpoint_sha256'], inventory_sha256=inventory.sha256,
+                  base_checkpoint_sha256=saved['base_checkpoint_sha256'], inventory_sha256=bound['inventory_sha256'],
                   keymap_sha256=keymap[1], band=band, served_mask='incumbent cached mask (rule of 11:48 UTC)',
                   device='cpu: forward of the incumbent on its cached inputs',
                   inputs='incumbent cached views, seed-0 bench order undone')

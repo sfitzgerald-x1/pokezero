@@ -284,7 +284,8 @@ class Base(unittest.TestCase):
         path.write_bytes(c.canonical(dict(schema='pokezero.reply.registered-pins.v1', registered_build_pin_sha256=pin_sha256)))
         return path, hashlib.sha256(path.read_bytes()).hexdigest()
 
-    def open(self, participants, *, env=None, purpose='synthetic', annotation=None, origin='human', legacy=None, heads=None):
+    def open(self, participants, *, env=None, purpose='synthetic', annotation=None, origin='human', legacy=None, heads=None,
+             incumbent_keymap=None):
         env = env or self.env
         if heads is None:
             heads = purpose == 'registered'
@@ -297,7 +298,7 @@ class Base(unittest.TestCase):
         return scoring.open_session(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
                                     expected_binding=env['expected_binding'], annotation=annotation or self.annotation,
                                     participants=participants, purpose=purpose, origin=origin, legacy=legacy,
-                                    fit_head=self.FIT_HEAD if heads else None, **kw)
+                                    fit_head=self.FIT_HEAD if heads else None, incumbent_keymap=incumbent_keymap, **kw)
 
     def produce(self, session, name, fn=forward, served=None):
         run = fit_run()[0] if served is not None and session.purpose == 'registered' else None

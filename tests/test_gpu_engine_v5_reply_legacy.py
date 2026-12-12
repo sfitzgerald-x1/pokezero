@@ -224,10 +224,17 @@ class IncumbentTest(LegacyBase):
         fx = cls.fx
         source = root/'source.jsonl'
         source.write_text(''.join(json.dumps(base_tests.human_source(g, base_tests.GAMES[g][3])) + '\n' for g in cached_games))
+        cls.cache_dir, cls.cache_files, cls.source = cache, files, source
+        cls.wanted = dict(v11=[source_index[g] for g in cached_games])
         cls.inventory = legacy.CacheInventory(dict(v11=dict(directory=cache, files=files,
-            source=(source, hashlib.sha256(source.read_bytes()).hexdigest()))))
+            source=(source, hashlib.sha256(source.read_bytes()).hexdigest()))), wanted=cls.wanted)
         cls.game_tags = {g: 'v11' for g in cached_games}; cls.game_tags[cls.none_game] = None
         raw = legacy.incumbent_keymap(probe, cls.inventory, game_tags=cls.game_tags, requests=cls.requests)
+        cls.authored_keymap = (raw, hashlib.sha256(raw).hexdigest())
+        # the checked route: frozen_requests stood in by the authored evidence (the real route runs on cluster data)
+        with mock.patch.object(legacy, 'frozen_requests', lambda tables, dataset, g, src: cls.requests.get(g, {})):
+            raw = legacy.incumbent_keymap(probe, cls.inventory, game_tags=cls.game_tags, tables=object(),
+                                          sources={g: b'' for g in cached_games})
         cls.keymap = (raw, hashlib.sha256(raw).hexdigest())
         cls.state = wrapper_state(cls.base_model, 5)
         cls.human_pt = root/'human.pt'
@@ -246,7 +253,9 @@ class IncumbentTest(LegacyBase):
         return raw, hashlib.sha256(raw).hexdigest()
 
     def session(self, purpose='registered', others=(), **kw):
-        return self.open([self.coverage(**kw)] + [base_tests.coverage(n) for n in others], purpose=purpose)
+        keymap = kw.get('keymap') or self.keymap
+        return self.open([self.coverage(**kw)] + [base_tests.coverage(n) for n in others], purpose=purpose,
+                         incumbent_keymap=keymap)
 
     def produce(self, session, **kw):
         import torch
@@ -350,7 +359,7 @@ class IncumbentTest(LegacyBase):
         stopped = dict(doc, entries={k: v for k, v in doc['entries'].items() if k not in moved},
                        skips=dict(doc['skips'], **{k: scoring.LABEL_OUTSIDE for k in moved}))
         raw = c.canonical(stopped); km = (raw, hashlib.sha256(raw).hexdigest())
-        session = self.open([self.coverage(keymap=km), base_tests.coverage('cand')])
+        session = self.open([self.coverage(keymap=km), base_tests.coverage('cand')], incumbent_keymap=km)
         with self.assertRaises(ValueError) as caught:          # the STOP of the cand - incumbent contrast
             scoring.incumbent_population(session, other='cand')
         self.assertIn('STOP', str(caught.exception))
@@ -373,9 +382,107 @@ class IncumbentTest(LegacyBase):
         self.assertEqual(by['other']['rows'], 1)
         self.assertEqual(by['struggle_state_representation']['rows'], 0)   # union rows are not primary rows
         self.assertEqual(line['strict_join_rows'], line['primary_join_rows'] - 4)
+        self.assertEqual(line['strict_join_rows'] + sum(v['rows'] for v in by.values()), line['primary_join_rows'])
         for cause in ('corrected_move_availability', 'trapping_evidence', 'other'):
             self.assertTrue(all(np.isfinite(v) for v in by[cause]['loss'].values()))
         self.assertIn('mean', line['strict'])
+        struggle = line['struggle_state_cause']                  # its own counted line on eligible union rows
+        self.assertEqual(struggle['rows'], 1)
+        self.assertGreaterEqual(struggle['union_rows'], 1)
+        self.assertTrue(all(np.isfinite(v) for v in struggle['loss'].values()))
+        self.assertIn('not model-only skill', line.get('effect', ''))
+        pair = scoring.paired_diagnostic(session, bounds, 'cand', scoring.DEPLOYED_INCUMBENT, replicates=20)
+        self.assertIn('total served-system and builder effect', pair.get('effect', ''))
+        self.assertNotIn('effect', scoring.paired_diagnostic(session, bounds, 'cand', 'ctl', replicates=20))
+
+    def guarded_inventory(self, holdout_game_index):
+        """A copy of the cache with one cached game's rows in the hold-out split, built with every column read
+        logged (column, rows): the split-only read must come first and no hold-out row's other columns are read."""
+        import shutil
+        d = Path(tempfile.mkdtemp(dir=self.dir.name, prefix='cache-'))
+        for k in legacy.CACHE_COLUMNS:
+            shutil.copy(self.cache_dir/f'{k}.npy', d/f'{k}.npy')
+        split = np.load(d/'split.npy'); replay = np.load(d/'replay.npy')
+        held = np.flatnonzero(replay == holdout_game_index)
+        split[held] = 2; np.save(d/'split.npy', split)
+        files = {k: hashlib.sha256((d/f'{k}.npy').read_bytes()).hexdigest() for k in legacy.CACHE_COLUMNS}
+        log = []
+        real = legacy._memmap
+
+        class Guard:
+            def __init__(self, mm, name):
+                self.mm, self.name = mm, name
+
+            def __len__(self):
+                return len(self.mm)
+
+            def __array__(self, dtype=None, copy=None):
+                log.append((self.name, None)); return np.asarray(self.mm)
+
+            def __getitem__(self, idx):
+                log.append((self.name, np.asarray(idx).copy())); return self.mm[idx]
+        with mock.patch.object(legacy, '_memmap', lambda f: Guard(real(f), Path(f.name).stem)):
+            inventory = legacy.CacheInventory(dict(v11=dict(directory=d, files=files,
+                source=(self.source, hashlib.sha256(self.source.read_bytes()).hexdigest()))), wanted=self.wanted)
+        return inventory, set(held.tolist()), log
+
+    def test_hold_out_rows_are_never_decoded(self):
+        """PREREG 11:49 entry, item 10, and the reviewer's synthetic split-2 read."""
+        game = sorted(g for g, t in self.game_tags.items() if t is not None)[0]
+        index = self.dataset.read()['games'][game]['source_index']
+        inventory, held, log = self.guarded_inventory(index)
+        self.assertTrue(held)
+        self.assertEqual(log[0], ('split', None))                   # the split-only read comes first, alone
+        for name, rows in log[1:]:
+            self.assertIsNotNone(rows, f'{name} read whole')
+            if name != 'replay':                                    # identity only for hold-out rows
+                self.assertFalse(set(np.asarray(rows).ravel().tolist()) & held, f'hold-out rows of {name} decoded')
+        for p in held:                                              # the synthetic split-2 read is refused
+            with self.assertRaises(ValueError):
+                inventory.row('v11', p, ('label', 'legal'))
+        self.assertTrue(inventory.holdout_game('v11', index))
+        probe = self.open([base_tests.coverage('probe')])
+        raw = legacy.incumbent_keymap(probe, inventory, game_tags=self.game_tags, requests=self.requests)
+        doc = legacy.read_keymap(raw, expected_sha256=hashlib.sha256(raw).hexdigest())
+        r = self.r
+        for i in np.flatnonzero((r['origin'] == 'human') & (r['game'] == game)):
+            self.assertEqual(doc['skips'][self.hexid(int(i))], 'legacy_split_differs')
+
+    def test_the_cache_snapshot_is_immutable_and_bound_before_prediction(self):
+        """The reviewer's in-memory swap of feature rows under an unchanged digest is refused."""
+        with self.assertRaises(AttributeError):
+            self.inventory._rows = {}
+        session = self.session()
+        inventory = legacy.CacheInventory(dict(v11=dict(directory=self.cache_dir, files=self.cache_files,
+            source=(self.source, hashlib.sha256(self.source.read_bytes()).hexdigest()))), wanted=self.wanted)
+        self.assertEqual(inventory.sha256, self.inventory.sha256)
+        features = inventory._rows['v11']['numeric_features']
+        features.setflags(write=True)
+        features[[0, 1]] = features[[1, 0]]                       # swap two rows' features in memory
+        with self.assertRaises(ValueError) as caught:
+            self.produce(session, inventory=inventory)
+        self.assertIn('snapshot', str(caught.exception))
+        changed = Path(self.dir.name)/'source-changed.jsonl'
+        changed.write_bytes(self.source.read_bytes() + b'\n')
+        with self.assertRaises(ValueError):                         # the source is read once, against its pin
+            legacy.CacheInventory(dict(v11=dict(directory=self.cache_dir, files=self.cache_files,
+                source=(changed, hashlib.sha256(self.source.read_bytes()).hexdigest()))), wanted=self.wanted)
+
+    def test_a_registered_session_binds_a_frozen_route_key_map_before_prediction(self):
+        with self.assertRaises(ValueError) as caught:              # no key map bound
+            self.open([self.coverage()], purpose='registered')
+        self.assertIn('binds the incumbent key map', str(caught.exception))
+        with self.assertRaises(ValueError) as caught:              # authored request evidence
+            self.open([self.coverage(keymap=self.authored_keymap)], purpose='registered',
+                      incumbent_keymap=self.authored_keymap)
+        self.assertIn('frozen route', str(caught.exception))
+        with self.assertRaises(ValueError):                         # authored evidence from a registered session
+            legacy.incumbent_keymap(self.session(), self.inventory, game_tags=self.game_tags, requests=self.requests)
+        session = self.session()
+        self.assertEqual(session._state['incumbent_binding']['keymap_sha256'], self.keymap[1])
+        with self.assertRaises(ValueError) as caught:              # production with another key map than the bound one
+            self.produce(session, keymap=self.authored_keymap)
+        self.assertIn('did not bind this key map', str(caught.exception))
 
     def test_permuted_outputs_are_refused(self):
         session = self.session()
@@ -435,11 +542,15 @@ class IncumbentTest(LegacyBase):
         self.assertIn('differs from the session row', str(caught.exception))
 
     def test_coverage_or_store_that_differs_from_the_key_map_is_refused(self):
-        complete = self.open([(lambda raw: (raw, hashlib.sha256(raw).hexdigest()))(scoring.coverage_declaration(
-            name=scoring.DEPLOYED_INCUMBENT, model_sha256=self.human_sha, mode='unknown', kind='legacy-incumbent'))],
-            purpose='registered')
-        with self.assertRaises(ValueError):
-            self.produce(complete)
+        complete = [(lambda raw: (raw, hashlib.sha256(raw).hexdigest()))(scoring.coverage_declaration(
+            name=scoring.DEPLOYED_INCUMBENT, model_sha256=self.human_sha, mode='unknown', kind='legacy-incumbent'))]
+        with self.assertRaises(ValueError) as caught:      # coverage that is not the key map's is refused at open
+            self.open(complete, purpose='registered', incumbent_keymap=self.keymap)
+        self.assertIn('declared coverage differs from the key map', str(caught.exception))
+        unbound = self.open(complete)                       # a synthetic session that never bound the key map
+        with self.assertRaises(ValueError) as caught:
+            self.produce(unbound)
+        self.assertIn('did not bind this key map', str(caught.exception))
         doc = legacy.read_keymap(self.keymap[0], expected_sha256=self.keymap[1])
         other = dict(doc, header=dict(doc['header'], store_sha256='0' * 64))
         raw = c.canonical(other)

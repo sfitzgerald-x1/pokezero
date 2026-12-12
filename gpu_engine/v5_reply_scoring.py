@@ -339,6 +339,7 @@ def _session_identity(st):
                origin_rows=hashlib.sha256('\n'.join(st['origin_rows'].tolist()).encode()).hexdigest(),
                annotation_sha256=st['annotation'].sha256, union=_sha_arrays(st['union']),
                legacy_sha256=st['legacy']['sha256'] if st['legacy'] else None,
+               incumbent_binding=st['incumbent_binding'],
                participants=[dict({k: v for k, v in p.items() if k not in ('skip_rows', 'skip_causes')},
                                   skip_rows=_sha_arrays(p['skip_rows']),
                                   skip_causes=sorted([int(i), cc] for i, cc in p['skip_causes'].items()))
@@ -389,7 +390,7 @@ def _read_scalars(directory, *, store_sha256, dataset_sha256, expected_binding, 
 def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, annotation, participants,
                  purpose='registered', origin='human', legacy=None, expected_target=None, qualification=None,
                  build_pin=None, build_pin_sha256=None, registered_pins=None, registered_pins_sha256=None, fit_head=None,
-                 fit_source_archive=None):
+                 fit_source_archive=None, incumbent_keymap=None):
     """The checked entrance: verified rows, units, annotation, coverage and the frozen cell plan.
 
     Two heads (Captain's ruling, 15:09 UTC). BUILD: ``build_pin`` (bytes, at most 4 KiB) with its digest is
@@ -407,6 +408,11 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
     Binding (rule f): ``expected_binding`` and ``expected_target`` are copied once, before any check, and only the
     copies are used; the LOADED declaration's binding must equal the copy and name the BUILD head's archive.
     ``qualification`` is raw evidence bytes, kept as bytes; the identity holds their digest.
+
+    Deployed incumbent (PREREG 11:49 entry, item 10): ``incumbent_keymap`` ``(raw, sha256)`` binds the incumbent's
+    key map, and through its header the checked cache snapshot and the request-evidence digest, into the session
+    before any prediction; the incumbent's declared coverage must be exactly the key map's. Required for a
+    registered session with an incumbent, whose key map must come from the frozen route.
 
     Genuine Foul Play scoring is disabled (PREREG 11:49 entry, item 12) until the Foul Play Struggle annotation is
     rebuilt through the B6 child entrance and pinned: a registered Foul Play session is refused.
@@ -498,6 +504,7 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
                           secondary=doc['kind'] in SECONDARY_KINDS, coverage_sha256=sha_p, skip_counts=dict(sorted(causes.items())), skip_rows=_frozen(skip_rows),
                           skip_causes=cause_of))
     parts.sort(key=lambda p: p['name'])
+    incumbent_binding = _bind_keymap(incumbent_keymap, parts, columns, scope, purpose, dataset_sha256, store_sha256)
     leg = None
     if legacy is not None:
         leg = s.load_legacy_membership(legacy[0], expected_sha256=legacy[1], dataset_sha256=dataset_sha256)
@@ -532,12 +539,39 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
               columns={k: _frozen(v) for k, v in columns.items()}, unit=_frozen(unit), origin_rows=_frozen(origin_rows),
               scope=_frozen(scope), full=_frozen(full), union=_frozen(union), eligible=_frozen(eligible),
               primary=_frozen(primary),
-              annotation=ann, legacy=leg, participants=tuple(parts), cells=tuple(cells), census=census)
+              annotation=ann, legacy=leg, participants=tuple(parts), cells=tuple(cells), census=census,
+              incumbent_binding=incumbent_binding)
     session = object.__new__(ScoringSession)
     object.__setattr__(session, '_state', st)
     object.__setattr__(session, '_identity', _session_identity(st))
     object.__setattr__(session, '_token', _TOKEN)
     return session
+
+
+def _bind_keymap(keymap, parts, columns, scope, purpose, dataset_sha256, store_sha256):
+    secondary = [p for p in parts if p['secondary']]
+    if keymap is None:
+        require(not (purpose == 'registered' and secondary),
+                'a registered session binds the incumbent key map before any prediction')
+        return None
+    require(len(secondary) == 1, 'a key map binds exactly one deployed incumbent participant')
+    from . import v5_reply_legacy as lg
+    raw, sha = keymap
+    doc = lg.read_keymap(raw, expected_sha256=sha)
+    head = doc['header']
+    take = np.flatnonzero(scope)
+    require(head['dataset_sha256'] == dataset_sha256 and head['store_sha256'] == store_sha256 and head['role'] == ROLE
+            and head['rows'] == len(take) and head['scope_rows_sha256'] == lg._scalars_sha256(columns, take),
+            'key map was built for another store or rows')
+    require(purpose == 'synthetic' or head['evidence'] == 'frozen-route',
+            'a registered session accepts only a key map whose request evidence came through the frozen route')
+    inc = secondary[0]
+    declared = {columns['row_id'][i].tobytes().hex(): cause for i, cause in inc['skip_causes'].items()}
+    require(declared == doc['skips'] and set(doc['entries']) == {columns['row_id'][i].tobytes().hex() for i in take
+                                                                  if not inc['skip_rows'][i]},
+            'the incumbent\'s declared coverage differs from the key map')
+    return dict(keymap_sha256=c.digest(sha), inventory_sha256=head['inventory_sha256'],
+                requests_sha256=head['requests_sha256'], evidence=head['evidence'], participant=inc['name'])
 
 
 def _freeze_cells(columns, unit, take, origin):
@@ -1369,9 +1403,14 @@ def _paired(st, bounds, candidate, reference, *, replicates, seed, rows=None, te
 @entrance
 def incumbent_sensitivity(session, bounds, other, *, incumbent=None, replicates=REGISTERED_REPLICATES,
                           seed=REGISTERED_SEED, temperatures=None, calibration_session=None):
-    """Descriptive line beside an incumbent contrast: the same contrast on the strict join (rows whose served
-    mask equals the corrected mask), and the corrected-request rows by cause with counts and each model's loss
-    over its own mask. Selects nothing."""
+    """Descriptive lines beside an incumbent contrast (PREREG 11:49 entry, item 11). Selects nothing.
+
+    - Strict and differing causes PARTITION the contrast's joined primary rows: the strict join (served mask equal
+      to the corrected mask) with its paired difference, and each corrected-request cause with counts and each
+      model's loss over its own mask.
+    - A separate counted line covers the Struggle-state representation cause on the eligible Struggle-union rows
+      both sides cover (full labels; never primary rows), with counts and each model's loss.
+    The contrast is the total served-system and builder effect, not model-only skill."""
     st = _check(session)
     bounds = _bounds(st, session, bounds)
     incumbent = incumbent or DEPLOYED_INCUMBENT
@@ -1383,19 +1422,27 @@ def incumbent_sensitivity(session, bounds, other, *, incumbent=None, replicates=
     temps = _contrast_temperatures(st, session, bounds, other, incumbent, temperatures, calibration_session)
     _, logps = _probabilities(st, {k: bounds[k] for k in (other, incumbent)}, {other: temps[other], incumbent: temps[incumbent]})
     label = st['columns']['label']; groups = st['unit']
-    by_cause = {}
-    for code, name in enumerate(MASK_CAUSES[1:], start=1):
-        idx = rows[cause[rows] == code]
-        by_cause[name] = dict(rows=int(len(idx)), units=int(len(np.unique(groups[idx]))) if len(idx) else 0,
-                              loss={k: (float(np.mean(-logps[k][idx, label[idx]])) if len(idx) else None)
-                                    for k in (other, incumbent)})
+
+    def line(idx):
+        return dict(rows=int(len(idx)), units=int(len(np.unique(groups[idx]))) if len(idx) else 0,
+                    loss={k: (float(np.mean(-logps[k][idx, label[idx]])) if len(idx) else None) for k in (other, incumbent)})
+    by_cause = {name: line(rows[cause[rows] == code]) for code, name in enumerate(MASK_CAUSES[1:], start=1)}
+    require(len(strict) + sum(v['rows'] for v in by_cause.values()) == len(rows) and (cause[rows] >= 0).all(),
+            'strict and differing causes must partition the joined primary rows')
+    p_other, p_inc = _participant(st, other), _participant(st, incumbent)
+    union_rows = np.flatnonzero(st['scope'] & st['full'] & st['union'] & ~p_other['skip_rows'] & ~p_inc['skip_rows'])
+    struggle_cause = MASK_CAUSES.index('struggle_state_representation')
+    struggle = dict(line='Struggle-state representation cause on eligible Struggle-union rows both sides cover '
+                         '(descriptive; never primary rows)', descriptive=True,
+                    union_rows=int(len(union_rows)), **line(union_rows[cause[union_rows] == struggle_cause]))
     strict_result = (_paired(st, bounds, other, incumbent, replicates=replicates, seed=seed, rows=strict,
                              temps=temps)['primary']
                      if len(strict) and len(np.unique(groups[strict])) >= 2 else None)
     return dict(line='strict-join sensitivity (served mask equal to the corrected mask)', descriptive=True,
-                selects_nothing=True, contrast=f'{other} - {incumbent}', primary_join_rows=int(len(rows)),
-                strict_join_rows=int(len(strict)), strict=strict_result, corrected_request_rows=by_cause,
-                incumbent_population=population)
+                selects_nothing=True, contrast=f'{other} - {incumbent}', effect=INCUMBENT_EFFECT,
+                primary_join_rows=int(len(rows)), strict_join_rows=int(len(strict)), strict=strict_result,
+                corrected_request_rows=by_cause, partition_of_primary_join=True,
+                struggle_state_cause=struggle, incumbent_population=population, temperature_family=temps['family'])
 
 
 # ---- the registered report assembler ----------------------------------------------------------------------------
