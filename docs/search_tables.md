@@ -153,10 +153,9 @@ Python port and its review dominate), and about 4 hours of compute either way.
    half an hour.
    **Check the item set** of the checkout built in this step. Make sure it is a clean checkout with LF line endings
    (`git -c core.autocrlf=false`). Run `python scripts/gen3_generator_items_table.py ROOT`; it takes about 3 to 30
-   minutes of CPU (an estimate). The tool runs three checks and stops unless they agree:
-   - it executes the generator's modeled `randomSet` branches exhaustively;
-   - it samples 2,000 whole teams;
-   - it cross-checks with a static source reader.
+   minutes of CPU (an estimate). The tool enumerates modeled `randomSet` branches, samples 2,000 whole teams, and
+   cross-checks the source statically. It refuses sampled items outside the enumeration or any difference between the
+   static and enumerated item sets.
 
    Append its entry to `scripts/gen3_generator_items.json`. Then compare the entry's items with the pinned vocabulary's
    item rows (`item_set_change` in the same script). If they differ, that is a decision for the vocabulary owner (for

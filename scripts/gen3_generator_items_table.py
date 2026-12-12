@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from datetime import date
 import re
 import subprocess
 import sys
@@ -91,6 +92,10 @@ def parse_table(payload) -> dict:
             raise TableError('generator item table: showdown_commit must be 40 lower-case hex digits')
         if not isinstance(entry['commit_date'], str) or re.fullmatch(r'\d{4}-\d\d-\d\d', entry['commit_date']) is None:
             raise TableError(f'generator item table: bad commit_date for {commit}')
+        try:
+            date.fromisoformat(entry['commit_date'])
+        except ValueError:
+            raise TableError(f'generator item table: commit_date of {commit} is not a calendar date') from None
         items = _item_list(entry['items'], f'items of {commit}')
         sampled = _item_list(entry['sampled_items'], f'sampled_items of {commit}')
         if not set(sampled) <= set(items):

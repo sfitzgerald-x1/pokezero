@@ -63,7 +63,7 @@ class TableTests(unittest.TestCase):
         cases = [broken(showdown_commit='?' * 40), broken(showdown_commit='F' * 40), broken(showdown_commit='a' * 39),
                  broken(items=['leftovers', 7]), broken(items=['Leftovers']), broken(items=['b', 'a']), broken(items=[]),
                  broken(sampled_items=['chestoberry']), broken(method='every-set'), broken(sets_enumerated=0),
-                 broken(commit_date='April')]
+                 broken(commit_date='April'), broken(commit_date='2026-02-31')]
         extra_key = copy.deepcopy(good)
         extra_key['entries'][pin]['digest'] = 'x'
         duplicate = copy.deepcopy(good)
