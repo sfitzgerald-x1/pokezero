@@ -63,6 +63,16 @@ class ScenarioTests(unittest.TestCase):
                     self.assertTrue(set(m['moves']) <= set(facts()['moves']))
                     self.assertNotIn('roar', m['moves'])      # excluded filler
 
+    def test_every_member_has_an_explicit_gender(self):
+        """Showdown samples an unset gender at battle start (an uncoupled draw when Attract or Cute Charm is present)."""
+        for scenario in mp.build_scenarios('mudslap', facts()):
+            for team in scenario['teams']:
+                self.assertTrue(all(m['gender'] in ('M', 'F', 'N') for m in team), scenario['name'])
+
+    def test_member_drops_a_repeated_move(self):
+        f = facts()
+        self.assertEqual(mp.member(f, 'a', ['tackle', 'surf', 'tackle'])['moves'], ['tackle', 'surf'])
+
     def test_move_under_proof_on_the_lead_and_both_seats_in_the_mirror(self):
         scenarios = {s['name']: s for s in mp.build_scenarios('mudslap', facts())}
         self.assertEqual(scenarios['matchups']['teams'][0][0]['moves'][0], 'mudslap')
@@ -168,7 +178,8 @@ class OutcomeTests(unittest.TestCase):
 
 class VerdictTests(unittest.TestCase):
     def result(self, name='matchups', counts=None, uses=100, outcomes=None, not_exact=()):
-        return dict(name=name, status_counts=counts or {'EXACT': 64}, uses=uses, outcomes=outcomes or {'-miss': 3},
+        return dict(name=name, status_counts=counts or {'EXACT': 64}, uses=uses,
+                    outcomes={'-miss': 3} if outcomes is None else outcomes,
                     not_exact=list(not_exact), lanes=64, steps=12, requests_compared=700, covers={}, unmapped_volatiles={})
 
     def test_proven_failed_gap_thin(self):

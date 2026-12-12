@@ -64,8 +64,11 @@ LANE_STATUSES_NOT_VERDICT = ('UNRESOLVED', 'UNRESOLVED_INITIAL_CHANCE', 'SHOWDOW
 # engine plays those today), minus moves whose chance roles or requests the coupled tape does not carry for arbitrary
 # teams (a drag with two or more candidates, Sleep Talk's pick, Transform, Baton Pass's extra request, Encore, Focus
 # Punch's charge message, Perish Song's forced ends, typed Hidden Power).
+# Wrap: its residual order against another trap's (Block, Mean Look) is a tie the tape does not couple.
 FILLER_EXCLUDED = frozenset({'roar', 'whirlwind', 'sleeptalk', 'transform', 'batonpass', 'encore', 'focuspunch',
-                             'perishsong', 'destinybond', 'trick', 'memento', 'counter', 'mirrorcoat', 'solarbeam'})
+                             'perishsong', 'destinybond', 'trick', 'memento', 'counter', 'mirrorcoat', 'solarbeam',
+                             'wrap'})
+MIN_FILLER = 4             # a species takes part only if its pool keeps this many usable filler moves
 SAFE_ITEMS = ('Leftovers', 'Lum Berry', 'White Herb')
 
 # Abilities whose holders a scenario should face, by what the move does. Each maps to the Showdown handler class
@@ -179,9 +182,13 @@ def effect_kinds(move):
     return kinds
 
 
-def filler_moves(facts, species, exclude, count=3):
-    pool = [m for m in species['movepool'] if m not in FILLER_EXCLUDED and m != exclude
+def usable_pool(facts, species, exclude=None):
+    return [m for m in species['movepool'] if m not in FILLER_EXCLUDED and m != exclude
             and not m.startswith('hiddenpower') and m in facts['moves']]
+
+
+def filler_moves(facts, species, exclude, count=3, avoid=()):
+    pool = [m for m in usable_pool(facts, species, exclude) if m not in avoid]
     damaging = [m for m in pool if facts['moves'][m]['category'] != 'Status']
     status = [m for m in pool if facts['moves'][m]['category'] == 'Status']
     picked = damaging[:2] + status[:1]
@@ -190,9 +197,15 @@ def filler_moves(facts, species, exclude, count=3):
 
 
 def member(facts, sid, moves, ability=None, item='', **extra):
+    """An authored set. Its gender is always explicit (the species' fixed gender, else F for an even and M for an odd
+    position in the sorted species list), so Showdown never samples one at battle start and both engines read the
+    same value: Attract and Cute Charm then need no extra start-of-battle coupling."""
     s = facts['species'][sid]
     ability = ability or (s['abilities'][0] if s['abilities'] else s['legal_abilities'][0])
-    out = dict(species=s['name'], moves=list(moves), ability=ability, item=item)
+    gender = s.get('gender') or ('F' if sorted(facts['species']).index(sid) % 2 == 0 else 'M')
+    moves = list(dict.fromkeys(moves))          # a repeated move would be two slots in the row, one in Showdown
+    if not 1 <= len(moves) <= 4:raise ValueError(f'{sid}: {len(moves)} moves')
+    out = dict(species=s['name'], moves=moves, ability=ability, item=item, gender=gender)
     out.update(extra)
     return out
 
@@ -207,10 +220,11 @@ def build_scenarios(move_id, facts, *, lanes=DEFAULT_LANES, steps=DEFAULT_STEPS)
     move = facts['moves'][move_id]
     species = facts['species']
     rng = random.Random(f'{SEED}|{move_id}|teams')
-    ids = sorted(species)
+    ids = sorted(sid for sid in species if len(usable_pool(facts, species[sid], move_id)) >= MIN_FILLER)
     kinds = effect_kinds(move)
     mtype = move['type']
-    with_move = lambda sid, extra=(): [move_id] + filler_moves(facts, species[sid], move_id, 3 - len(extra)) + list(extra)
+    with_move = lambda sid, extra=(): ([move_id] + filler_moves(facts, species[sid], move_id, 3 - len(extra), avoid=extra)
+                                       + list(extra))
 
     def holders(ability):
         return [sid for sid in ids if ability in species[sid]['abilities']]
@@ -279,7 +293,8 @@ def build_scenarios(move_id, facts, *, lanes=DEFAULT_LANES, steps=DEFAULT_STEPS)
     mtaken = set(s['species'].lower() for s in attack_team)
     for _ in range(6):
         sid = _pick(rng, ids, mtaken);mtaken.add(sid)
-        mirror.append(member(facts, sid, ['substitute'] + with_move(sid)[:3]))
+        mirror.append(member(facts, sid, ['substitute', move_id]
+                             + filler_moves(facts, species[sid], move_id, 2, avoid=('substitute',))))
 
     policy = lambda pm, ps: dict(prefer=[move_id, None], p_move=[pm, 0.0], p_switch=list(ps))
     out = [
@@ -477,7 +492,7 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move_name, device=Non
     else:
         rows = next(iter(orders.values()))['rows']
     genders = [orders[json.dumps(lane_teams(scenario, l), sort_keys=True)].get('genders') for l in range(lanes)]
-    engine.explicit_genders = genders[0] if all(g == genders[0] for g in genders) else None
+    engine.explicit_genders = genders[0] if len(orders) == 1 else _stack_rows(genders, engine.lanes)
     ties = [random_tape(ep, scenario, i, 0)[1]['initial_tie'] for i in range(lanes)]
     # Showdown: one start per distinct order (the bridge starts `cases` battles of one set pair).
     battles = {}
@@ -623,7 +638,8 @@ def record(move, facts, scenarios, verdict_value, detail, provenance):
                              'recharge counters, destiny bond, attract, mapped volatile set, both legal-action masks, winner'),
         outcomes=dict(sorted(outcome.items())),
         not_compared=['protocol text and message order (states only)', 'Showdown volatiles the engine has no leaf for '
-                      '(listed in unmapped_volatiles)', 'interactions absent from the scenarios (see covers)'],
+                      '(listed in unmapped_volatiles)', 'interactions absent from the scenarios (see covers)',
+                      'filler moves outside the Gen 3 random-battle pools and ' + ', '.join(sorted(FILLER_EXCLUDED))],
         unmapped_volatiles=dict(sum((Counter(s['unmapped_volatiles']) for s in scenarios), Counter())))
 
 
@@ -661,6 +677,9 @@ class Engine:
             flat = {name: v.reshape((-1,) + v.shape[2:]) for name, v in pool.items()}
             pairs = np.arange(2 * self.lanes).reshape(self.lanes, 2)
             state = inner.transition.state_from_pool(flat, pairs, seed=0)
+            if self.explicit_genders is not None:
+                import jax.numpy as jnp
+                state = state._replace(gender=jnp.asarray(np.asarray(self.explicit_genders), jnp.int32).reshape(state.gender.shape))
             return inner.jax.block_until_ready(inner.transition.initialize(state, inner.table,
                 tie_coin=inner._initial_coin(initial_ties)))
         return inner.start(rows, initial_ties=initial_ties)
