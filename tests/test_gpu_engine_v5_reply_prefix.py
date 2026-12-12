@@ -93,6 +93,17 @@ class PrefixAvailabilityTests(unittest.TestCase):
             self.assertEqual(p.locked(legal), n == 1)
             self.assertFalse(p.locked(legal, forced=True))
 
+    def test_unrated_source_forms_are_valid_but_other_types_are_not(self):
+        from unittest.mock import patch
+        row = dict(id='fixture', index=1, vintage='strict', log='\n'.join(self.start+['|turn|1']))
+        for fields in ({}, {'rating': None}, {'rating': 0}, {'rating': 1200.5}):
+            with self.subTest(fields=fields), patch('gpu_engine.g3rb_views.draw_team', return_value=None):
+                result = views.human_decisions(self.tables, dict(row, **fields))
+                self.assertEqual(result.admission['decision_attempted'], 2)
+        for value in (True, False, [], {}, '1200', float('nan'), float('inf')):
+            with self.subTest(value=value), self.assertRaises(views.ViewError):
+                views.human_decisions(self.tables, dict(row, rating=value))
+
     def test_no_optional_counter_drops_refused_decisions(self):
         from unittest.mock import patch
         row = dict(id='fixture', index=1, vintage='strict', rating=0,

@@ -271,6 +271,16 @@ def human_request(tables, team, prefix, seat, kind):
         raise AvailabilityError(error.cause) from None
 
 
+def _rating(row):
+    # The source corpus explicitly uses JSON null for an unrated game.
+    value = row.get('rating')
+    if value is None:
+        return 0.0
+    if type(value) not in (int, float) or not np.isfinite(value):
+        raise ViewError('finite numeric or unrated rating required')
+    return float(value)
+
+
 @_checked
 def human_decisions(tables, row, *, imputations=1, admission=None):
     """One admission route, available without an encoder for cause censuses.
@@ -285,10 +295,9 @@ def human_decisions(tables, row, *, imputations=1, admission=None):
         raise ViewError('bounded human replay required')
     if (not isinstance(row.get('id'), str) or not 0 < len(row['id']) <= 256
             or type(row.get('index')) is not int or row['index'] < 0
-            or row.get('vintage') not in human.VINTAGES
-            or type(row.get('rating', 0)) not in (int, float)
-            or not np.isfinite(row.get('rating', 0))):
+            or row.get('vintage') not in human.VINTAGES):
         raise ViewError('typed human replay identity required')
+    _rating(row)
     if admission is None:
         admission = {}
     if not isinstance(admission, dict):
@@ -368,7 +377,7 @@ def human_rows(tables, factory, row, *, imputations=1, admission=None):
                 forced=forced, locked=prefix_rules.locked(obs['legal_action_mask'], forced=forced),
                 turn=decision['turn'], kind=human.KINDS.index(decision['kind']), seat=int(seat[1])-1,
                 decision=decision['decision'], replay=row['index'], vintage=human.VINTAGES.index(row['vintage']),
-                rating=float(row.get('rating', 0)), imputation=imputation, censor=human.CENSORS.index(censor)))
+                rating=_rating(row), imputation=imputation, censor=human.CENSORS.index(censor)))
     except ViewError as error:
         result.admission['game_refused'] = 1
         result.admission['encoded_rows_discarded'] = len(result)
