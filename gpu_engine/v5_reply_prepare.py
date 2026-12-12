@@ -51,23 +51,74 @@ _TREE = ("const p=require(process.argv[1]);"
 # not record the choice that was finally played (census 003). Only this message.
 SIMULATOR_REJECTION = frozenset({"[Unavailable choice] Can't switch: The active Pok\u00e9mon is trapped"})
 SIMULATOR_REJECTION_CAUSE = 'archive_simulator_rejected_recorded_choice'
+# Historically pinned inventories that contain archive games and predate the replay binding. They stay
+# readable under their own pins (reading is not gated); none of them can be prepared again here.
+HISTORICAL_UNBOUND_ARCHIVE_INVENTORIES = {
+    'a4c9a36078118cdda82db2036b7a977b4f55188a3e2f97bdfcf122350675ac6a':
+        'full declaration (003-live): 58,099 eligible Foul Play games, B-prime binding without replay_environment',
+}
+
+
+def _tree_files(dist):
+    """Exactly gender_policy.compiledTree's file set: regular .js/.json files (symlinks are not
+    followed or counted), sorted by path."""
+    files = []
+    def visit(directory):
+        for entry in os.scandir(directory):
+            if entry.is_dir(follow_symlinks=False): visit(entry.path)
+            elif entry.is_file(follow_symlinks=False) and re.search(r'\.(js|json)$', entry.name): files.append(entry.path)
+    visit(dist)
+    return sorted(files)
+
+
+def _tree_digest(dist, blobs=None):
+    """gender_policy.compiledTree's digest, computed in Python (cross-checked against Node at launch)."""
+    result = hashlib.sha256(); count = 0
+    for path in _tree_files(dist):
+        blob = blobs[path] if blobs is not None else Path(path).read_bytes()
+        result.update(os.path.relpath(path, dist).replace(os.sep, '/').encode() + b'\0')
+        result.update(hashlib.sha256(blob).digest()); count += 1
+    return result.hexdigest(), count
+
+
+@dataclass(frozen=True)
+class ReplayLaunch:
+    """Frozen launch configuration: the private, read-only copy the bridge process runs from.
+    The Popen arguments are built from this value only, never from the env's mutable config."""
+    node: str
+    bridge: str
+    showdown_root: str
+    identity: dict
+
+    @property
+    def argv(self):
+        return [self.node, self.bridge, '--showdown-root', self.showdown_root]
+
+
+_LAUNCHES = __import__('weakref').WeakKeyDictionary()   # env -> (binding, ReplayLaunch), set only by make_env
+_PROCESSES = __import__('weakref').WeakKeyDictionary()  # env -> (ReplayLaunch, process), set only at launch
 
 
 @dataclass(frozen=True)
 class ReplayEnvironment:
     """The replay simulator: bridge files, Showdown tree and node, bound to the PROCESS that replays.
 
-    Paths must be absolute and are held as real paths, so no symlink is followed later and
-    no PATH lookup happens; the node real path is enforced by ``make_env`` and launched as
-    is. Environments come only from ``make_env``, whose spawn hook records the identity
-    computed from the exact paths each bridge process is started with. The identity joins
-    the reconstruction resources, so it is in the declaration and every execution record
-    and is rechecked per source like the tables.
+    ``bridge`` and ``showdown_root`` name the staging SOURCE only. ``make_env`` copies the six
+    bridge files and the measured compiled tree once into a private, content-addressed,
+    read-only directory (per pod: the process temporary directory, or
+    ``POKEZERO_REPLAY_PRIVATE_ROOT``), verifies the copy, and launches Node on the copy from a
+    frozen launch value; the env's own configuration is never re-read for the launch. Every
+    launch and every after-replay check re-verify the copy and that the running process was
+    launched on it. Paths are absolute real paths; there is no PATH lookup and a bare or
+    relative node refuses. The identity joins the reconstruction resources, so it is in the
+    declaration and every execution record and is rechecked per source like the tables.
 
     Limits (recorded, not enforced): the local-import check covers the bridge's ``./``
     imports only and is not a general JavaScript dependency verifier; the compiled tree
-    digest measures regular ``.js``/``.json`` files under ``dist`` only; node is bound by
-    its real path and version, not by a hash of its binary.
+    digest measures regular ``.js``/``.json`` files under ``dist`` only, and only those are
+    copied (the rest of the simulator root, such as ``node_modules``, is linked to the source); node is bound by its real path and version, not by a hash of its binary; a
+    same-user process that deliberately re-permits and edits the private copy between two
+    verifications is outside the threat model.
     """
     bridge: Path
     showdown_root: Path
@@ -98,57 +149,160 @@ class ReplayEnvironment:
         return c.replay_environment(dict(bridge=files, showdown_compiled_tree_sha256=tree['sha256'],
                                          showdown_compiled_files=tree['files'], node_version=tree['node']))
 
+    def _private_copy(self):
+        """Copy the bridge and measured tree once into a content-addressed, read-only directory."""
+        import shutil, stat, tempfile
+        base = Path(os.environ.get('POKEZERO_REPLAY_PRIVATE_ROOT') or tempfile.gettempdir())/f'pokezero-v5-replay-{os.getuid()}'
+        base.mkdir(mode=0o700, parents=True, exist_ok=True)
+        info = base.lstat()
+        c.require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077,
+                  'private replay directory must be owned by this user and closed to others')
+        for name in BRIDGE_MODULES: c.require((self.bridge.parent/name).is_file(), 'replay bridge module missing')
+        c.require((self.showdown_root/'dist').is_dir(), 'compiled Showdown tree identity required')
+        blobs = {name: c.read_bytes(self.bridge.parent/name, limit=1 << 24) for name in BRIDGE_MODULES}
+        dist = self.showdown_root/'dist'
+        tree_blobs = {path: Path(path).read_bytes() for path in _tree_files(dist)}
+        tree_sha, count = _tree_digest(dist, tree_blobs)
+        bridge = {name: hashlib.sha256(blob).hexdigest() for name, blob in blobs.items()}
+        final = base/c.sha(dict(bridge=bridge, tree=tree_sha, files=count, root=str(self.showdown_root)))
+        if not final.exists():
+            staging = Path(tempfile.mkdtemp(dir=base))
+            (staging/'bridge').mkdir(); (staging/'showdown'/'dist').mkdir(parents=True)
+            for name, blob in blobs.items(): (staging/'bridge'/name).write_bytes(blob)
+            for path, blob in tree_blobs.items():
+                target = staging/'showdown'/'dist'/os.path.relpath(path, dist)
+                target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(blob)
+            # Everything outside dist (node_modules, config, package.json, ...) is neither measured nor copied:
+            # it is linked to the source root, exactly the recorded compiled-tree limit.
+            for name in sorted(os.listdir(self.showdown_root)):
+                if name != 'dist': os.symlink(self.showdown_root/name, staging/'showdown'/name)
+            for root, dirs, names in os.walk(staging, topdown=False):
+                for name in names:
+                    if not os.path.islink(os.path.join(root, name)): os.chmod(os.path.join(root, name), 0o444)
+                for name in dirs:
+                    if not os.path.islink(os.path.join(root, name)): os.chmod(os.path.join(root, name), 0o555)
+            os.chmod(staging, 0o555)
+            try:
+                os.rename(staging, final)
+            except OSError:
+                for root, dirs, names in os.walk(staging): os.chmod(root, 0o755)
+                shutil.rmtree(staging)
+        return final, dict(bridge=bridge, tree=tree_sha, files=count)
+
+    @c.entrance
+    def launch(self):
+        """The frozen launch value: a verified private copy and its identity (Node cross-checked)."""
+        root, expected = self._private_copy()
+        root = Path(os.path.realpath(root))
+        launch = ReplayLaunch(node=str(self.node), bridge=str(root/'bridge'/BRIDGE_MODULES[0]),
+                              showdown_root=str(root/'showdown'), identity=None)
+        measured = _verify_copy(launch)
+        c.require(measured == expected, 'private replay copy differs from its source')
+        identity = ReplayEnvironment(launch.bridge, launch.showdown_root, self.node).identity()
+        c.require((identity['bridge'], identity['showdown_compiled_tree_sha256'], identity['showdown_compiled_files'])
+                  == (expected['bridge'], expected['tree'], expected['files']), 'node and python tree measurements differ')
+        return ReplayLaunch(node=launch.node, bridge=launch.bridge, showdown_root=launch.showdown_root, identity=identity)
+
     @c.entrance
     def make_env(self, config, **observation_options):
-        """The only replay environment preparation accepts: real paths, and a spawn hook that records
-        the identity of the exact bridge, tree and node every bridge process is started with."""
+        """The only replay environment preparation accepts. The env's simulator launch is owned
+        here: a private verified copy and a frozen launch value, not the env's configuration."""
         from . import v5_fp_archive_views as replay
         c.require(type(config) is dict and type(config.get('showdown_root')) is str and type(config.get('node_binary')) is str
                   and Path(config['node_binary']).is_absolute()
                   and Path(os.path.realpath(config['showdown_root'])) == self.showdown_root
                   and Path(os.path.realpath(config['node_binary'])) == self.node,
                   'archive replay configuration names another simulator or a relative node')
+        launch = self.launch()
         env = replay.make_env(dict(config, showdown_root=str(self.showdown_root), node_binary=str(self.node),
-                                   bridge=str(self.bridge)), **observation_options)
-        spawn = env._start_bridge
-
-        def recorded_spawn():
-            # Computed from exactly what the spawn uses (no PATH lookup: the node is an absolute real path).
-            config = env.config
-            measured = ReplayEnvironment(config.resolved_bridge_path(), config.resolved_showdown_root(), config.node_binary)
-            c.require((measured.bridge, measured.showdown_root, measured.node, config.node_binary)
-                      == (self.bridge, self.showdown_root, self.node, str(self.node)), 'replay launch paths differ from the binding')
-            identity = measured.identity()
-            object.__setattr__(env, '_v5_replay_spawn', None)
-            spawn()
-            c.require(Path(os.path.realpath(config.resolved_bridge_path())) == self.bridge
-                      and Path(os.path.realpath(config.resolved_showdown_root())) == self.showdown_root,
-                      'replay launch paths changed while starting')
-            object.__setattr__(env, '_v5_replay_spawn', dict(identity=identity, process=env._process))
-        env._start_bridge = recorded_spawn
-        env._v5_replay_environment = self
+                                   bridge=launch.bridge), **observation_options)
+        env._start_bridge = lambda: _launch_process(env, launch)
+        _LAUNCHES[env] = (self, launch)
         return env
 
     @c.entrance
     def require_env(self, env, expected):
-        """Bind the live bridge process: spawn it now if none runs, then require its spawn-time
-        identity to equal the declared one. Returns the bound process for the after-replay check."""
-        c.require(getattr(env, '_v5_replay_environment', None) is self,
-                  'replay environment was not created by its binding')
+        """Bind the live bridge process: launch it now (from the private copy) if none runs, then
+        require it to be the process launched on this binding's verified copy."""
+        entry = _LAUNCHES.get(env)
+        c.require(entry is not None and entry[0] is self, 'replay environment was not created by its binding')
+        c.require(entry[1].identity == c.replay_environment(expected), 'private replay copy differs from its binding')
         process = env._process
         if process is None or process.poll() is not None:
-            env.close(); env._validate_runtime(); env._start_bridge()
+            env.close(); env._start_bridge()
             process = env._process
         return self.require_process(env, expected, process)
 
     @c.entrance
     def require_process(self, env, expected, process):
-        """The process that ran (or is running) the replay is the one recorded at its spawn."""
-        record = getattr(env, '_v5_replay_spawn', None)
-        c.require(record is not None and process is not None and record['process'] is process
-                  and env._process is process and record['identity'] == c.replay_environment(expected),
+        """The process that ran (or is running) the replay was launched on the private copy,
+        which still verifies."""
+        entry = _LAUNCHES.get(env); record = _PROCESSES.get(env)
+        c.require(entry is not None and entry[0] is self and record is not None and record[0] is entry[1]
+                  and process is not None and record[1] is process and env._process is process
+                  and list(getattr(process, 'args', None) or ()) == entry[1].argv
+                  and entry[1].identity == c.replay_environment(expected),
                   'running replay process differs from its binding')
+        expected_copy = dict(bridge=entry[1].identity['bridge'], tree=entry[1].identity['showdown_compiled_tree_sha256'],
+                             files=entry[1].identity['showdown_compiled_files'])
+        c.require(_verify_copy(entry[1]) == expected_copy, 'private replay copy changed')
+        c.require(process.poll() is None, 'replay bridge process is not running')
+        _probe(env)
         return process
+
+
+def _verify_copy(launch):
+    bridge = Path(launch.bridge).parent
+    files = {name: hashlib.sha256(c.read_bytes(bridge/name, limit=1 << 24)).hexdigest() for name in BRIDGE_MODULES}
+    tree, count = _tree_digest(Path(launch.showdown_root)/'dist')
+    return dict(bridge=files, tree=tree, files=count)
+
+
+def _launch_process(env, launch):
+    """Launch the bridge from the frozen launch value only, after re-verifying the private copy."""
+    expected = dict(bridge=launch.identity['bridge'], tree=launch.identity['showdown_compiled_tree_sha256'],
+                    files=launch.identity['showdown_compiled_files'])
+    c.require(_verify_copy(launch) == expected, 'private replay copy changed')
+    _PROCESSES.pop(env, None)
+    _spawn_bridge(env, launch)
+    c.require(list(getattr(env._process, 'args', None) or ()) == launch.argv, 'launched arguments differ from the binding')
+    _probe(env)
+    _PROCESSES[env] = (launch, env._process)
+
+
+PROBE_TIMEOUT_SECONDS = 60.0
+
+
+def _probe(env):
+    """Functional check of the implementation actually loaded: the reviewed bridge knows the guarded
+    trapped-switch command and rejects an unknown battle; a pre-guard bridge answers 'Unsupported
+    command type'. It runs only with no battle in progress (at launch and after a replay); events
+    read while waiting for the answer belong to no live battle and are discarded."""
+    import time
+    token = 'v5-replay-probe-' + os.urandom(8).hex()
+    env._send_command(dict(type='attempt_maybe_trapped_switches', battleId=token, submissionId=0,
+                           choices={'p1': 'switch 2'}))
+    deadline = time.monotonic() + PROBE_TIMEOUT_SECONDS; message = None
+    while message is None and time.monotonic() < deadline:
+        event = env._read_event(timeout=max(0.0, deadline - time.monotonic()))
+        if event is not None and event.get('type') == 'error' and event.get('errorOrigin') == 'command':
+            message = event.get('message')
+    c.require(message == f'No running battle for battleId {token}.',
+              'replay bridge process failed the guarded-command probe')
+
+
+def _spawn_bridge(env, launch):
+    """LocalShowdownEnv._start_bridge with every argument from the frozen launch value."""
+    import queue, threading
+    from pokezero import local_showdown as ls
+    env._process = subprocess.Popen(launch.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, bufsize=1, env={'PATH': os.environ.get('PATH', ''), 'POKEZERO_SHOWDOWN_ROOT': launch.showdown_root})
+    c.require(env._process.stdout is not None, 'bridge stdout was not created')
+    env._stdout_queue = queue.Queue()
+    env._stdout_thread = threading.Thread(target=ls._drain_stdout, args=(env._process.stdout, env._stdout_queue), daemon=True)
+    env._stdout_thread.start()
+    env._stderr_thread = threading.Thread(target=ls._drain_stderr, args=(env._process.stderr, env._stderr_lines), daemon=True)
+    env._stderr_thread.start()
 
 
 @c.entrance
@@ -285,6 +439,12 @@ def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=N
         from .v5_reply_calculator import Calculator
         c.require(type(calculator) is Calculator and calculator.target == binding['preparation'],
                   'explicit matching calculator required')
+    # Before any counted archive error: an inventory containing archive games prepares nothing (human
+    # sources included, so it can never publish a complete manifest) unless it binds the replay environment.
+    if 'replay_environment' not in binding['resources'] and any(g['origin'] == 'fp' for g in declared['games']):
+        c.require(dataset.sha256 not in HISTORICAL_UNBOUND_ARCHIVE_INVENTORIES,
+                  'historically pinned unbound archive inventory is readable, not re-preparable')
+        c.require(False, 'an inventory containing archive games requires a declaration that binds its replay environment (declare)')
     if game['origin'] == 'human':
         c.require(source['id'] == game['native_id'] and source['index'] == game['source_index']
             and type(source['log']) is str
@@ -320,7 +480,6 @@ def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=N
                     raise refusal from error
                 c.eligible_representation(bundle)
                 c.require(c.trajectory(bundle) == game['trajectory_sha256'], 'consumed archive trajectory differs')
-                c.require('replay_environment' in binding['resources'], 'archive replay requires a bound replay environment')
                 expected = binding['resources']['replay_environment']
                 process = _replay(environment).require_env(env, expected)
                 try:
