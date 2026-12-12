@@ -208,6 +208,15 @@ class World:
                     team_seed=TEAM_SEED, games=GAMES, constructor_seed=CONSTRUCTOR_SEED, policy_seed=POLICY_SEED)
 
     @classmethod
+    def mismatches(cls, header):
+        """The fields of a stored fixture header that differ from these games: every identity field except the bank's
+        metadata digest, which also covers the checkout's compiled-tree digest (a build detail); the constructed games'
+        digest (initial_sha256) is what pins the teams, their sets and the engine's starting state."""
+        mine = cls.identity()
+        stored = {k: v for k, v in header.items() if k != 'provenance'}
+        return sorted(k for k in set(mine) | set(stored) if k != 'metadata_sha256' and mine.get(k) != stored.get(k))
+
+    @classmethod
     def provenance(cls):
         """The fixture header's account of what produced it (not compared on load): source and Showdown commits, the
         tables, the seeds, the backend, and how to regenerate it."""
@@ -269,7 +278,7 @@ def main(argv=None):
         world.build()
         try:
             snap, identity = table_gate.load_snapshot(args.fixture, *world.templates())
-            if {k: v for k, v in identity.items() if k != 'provenance'} != world.identity():
+            if world.mismatches(identity):
                 raise SystemExit('the fixture was not recorded from the games this tree builds: ' + json.dumps(identity))
             encoded = table_gate.encode_snapshot(snap, world.engine_tables, world.full_bundle_a(), params=world.params(),
                                                  config=world.config())

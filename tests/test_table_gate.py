@@ -88,7 +88,10 @@ class TableGateTests(World, unittest.TestCase):
             self.assertTrue(set(m['expect']) <= set(m['tests']))
 
     def test_fixture_is_the_pinned_games(self):
-        self.assertEqual({k: v for k, v in self.stored_identity.items() if k != 'provenance'}, self.identity())
+        self.assertEqual(self.mismatches(self.stored_identity), [])
+        print('TABLE_GATE ' + json.dumps(dict(case='fixture:header', metadata_equal=self.stored_identity['metadata_sha256']
+                                              == self.identity()['metadata_sha256'], header=self.stored_identity),
+                                         sort_keys=True), file=sys.stderr, flush=True)
         self.assertEqual(self.stored_identity['provenance']['tables']['observation_tables_sha256'],
                          self.gate._digest(self.bundle_a.observation))
         encoded = self.encoded('a', self.bundle_a, full=False)

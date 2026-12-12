@@ -1,4 +1,4 @@
-"""The table byte-identity gate (gpu_engine.table_gate) in full, on recorded games of the pinned format, on CPU.
+"""The table byte-identity gate (gpu_engine.table_gate) in full: recorded games replayed through the engine step.
 
 Not in any CI selection: the gate replays the games through the public engine step, whose CPU compile needs far more
 memory than a hosted runner has. Run it on a large CPU machine (python -m unittest tests.test_table_gate_full) before a
@@ -31,7 +31,7 @@ import unittest
 import numpy as np
 
 from _showdown_root import requires_showdown
-from gpu_engine.table_gate_world import ORACLE_STEPS, POLICY_SEED, World, _emit, _progress, low_optimization
+from gpu_engine.table_gate_world import GAMES, ORACLE_STEPS, POLICY_SEED, World, _emit, _progress, low_optimization
 
 FIXTURE = Path(__file__).parent / 'fixtures' / 'table_gate' / 'states.npz'
 FIXTURE_STEPS = (0, 2, 5, 9, 14, 20, 28, 38)
@@ -265,7 +265,7 @@ class TableGateFullTests(World, unittest.TestCase):
         path = out or FIXTURE
         snap, identity = self.gate.load_snapshot(path, *self.templates())
         print('TABLE_GATE ' + json.dumps(dict(case='fixture_header', header=identity), sort_keys=True), file=sys.stderr, flush=True)
-        self.assertEqual({k: v for k, v in identity.items() if k != 'provenance'}, self.identity())
+        self.assertEqual(self.mismatches(identity), [])
         self.assertEqual(snap.steps.tolist(), steps)
         stored = self.gate.encode_snapshot(snap, self.engine_tables, self.bundle_a)
         replay = self.encoded('a', self.bundle_a, full=False)
