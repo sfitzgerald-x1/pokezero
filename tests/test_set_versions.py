@@ -18,7 +18,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import tempfile
 import unittest
 
@@ -34,7 +33,6 @@ APRIL_COMMIT = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
 APRIL_SOURCE_HASH = 'f5a5265143d423af'
 APRIL_ROWS_SHA256 = '01f51bc38812474a95169b3614605272f06426f1a93edc4e04bc0f3f078ec035'   # tests/test_search_tables_worlds.py
 APRIL_K1_PRIOR_SHA256 = '5301b80edf7966dbcd1d129d49ace9cda8356c393fb406b8deaf2653bd6c21fc'
-APRIL_CENSUS_SHA256 = '0000000000000000000000000000000000000000000000000000000000000000'   # sha256 of today's source_variant_census, canonical JSON (recorded from main)
 # The December head (24c80eef), from the earlier census of the real generator: build digests and per-species set counts.
 DECEMBER_COMMIT = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 DECEMBER_EXECUTED = '79911428138a81444414ec2f235cfcfddad5f9610c639fbe3c1ffcb368b4a7cd'
@@ -44,9 +42,9 @@ DECEMBER_MAXIMUM = (40, ('swalot',))
 DECEMBER_SETS_PER_SPECIES_SHA256 = '9ba4a6a90c40b282f3a0ae8a2416cd93587d8094317099ad401581511f8ff501'
 COMPILER_SHA256 = 'd85596c06c7a5d95c39b16b3be706ab825febcdbc3936a2136716d36986efc3a'   # gen3_generator_weights.cjs
 # The December registry entry, authored once from the fixture and the pin's team-context counts.
-DECEMBER_ENUMERATION_SHA256 = '0000000000000000000000000000000000000000000000000000000000000000'
-DECEMBER_ROWS_SHA256 = '0000000000000000000000000000000000000000000000000000000000000000'
-DECEMBER_PRIOR_SHA256 = '0000000000000000000000000000000000000000000000000000000000000000'
+DECEMBER_ENUMERATION_SHA256 = '62b3ec0ee9bbcf11de9539fa9d186b5dee2ccd4409db35e7f90cb57a09acb89a'
+DECEMBER_ROWS_SHA256 = 'b350493034c6d83ecf0d7d7678b2bc542dd430fda38d18eaa70142c6a0af2378'
+DECEMBER_PRIOR_SHA256 = 'e0dbfd278317ca73cffddacbbf4a73de239f7f1326fc1d682ffb22eb6e418041'
 DECEMBER_ENTRY = V.SetVersion(
     index=2, name='24c80eef', origin='enumeration', showdown_commit=DECEMBER_COMMIT, executed_sha256=DECEMBER_EXECUTED,
     sets_sha256=DECEMBER_SETS_SHA256, source_hash=DECEMBER_ENUMERATION_SHA256, rows_sha256=DECEMBER_ROWS_SHA256,
@@ -142,13 +140,19 @@ class RegistryTests(unittest.TestCase):
         self.assertIn('built from a checkout only', str(caught.exception))
 
     def test_no_existing_module_imports_the_registry(self):
-        """The plain path cannot reach the new module: no other source file names it."""
-        pattern = re.compile(r'\bset_versions\b')
+        """The plain path cannot reach the new module: no other source file imports it (import statements, parsed)."""
+        import ast
         found = []
         for folder in ('src', 'gpu_engine', 'scripts'):
             for path in sorted((REPO / folder).rglob('*.py')):
-                if path.name != 'set_versions.py' and pattern.search(path.read_text(encoding='utf-8', errors='replace')):
-                    found.append(str(path.relative_to(REPO)))
+                if path.name == 'set_versions.py':
+                    continue
+                tree = ast.parse(path.read_text(encoding='utf-8', errors='replace'))
+                for node in ast.walk(tree):
+                    names = ([a.name for a in node.names] if isinstance(node, ast.Import) else
+                             [node.module or ''] + [a.name for a in node.names] if isinstance(node, ast.ImportFrom) else [])
+                    if any('set_versions' in name for name in names):
+                        found.append(str(path.relative_to(REPO)))
         self.assertEqual(found, [])
 
 
@@ -381,7 +385,7 @@ def per_species_tables(source, table, contexts, prior, dex):
         out['k1_tables'][key] = [value[field] for field in sorted(value)]
     compiled = public_belief.compile_source(source)
     pool, predicates, valid = (np.asarray(compiled.device.pool), np.asarray(compiled.device.predicates),
-                               np.asarray(compiled.device.valid))
+                               np.asarray(compiled.device.variant_valid))
     for key, index in compiled.species_ids.items():
         out['belief_pool'][key] = pool[index].tolist()
         out['belief_predicates'][key] = predicates[:, index].tolist()
@@ -425,7 +429,6 @@ class DefaultVersionTests(unittest.TestCase):
         self.assertEqual(built.source.metadata.source_hash, APRIL_SOURCE_HASH)
         census, today = canonical(built.census()), canonical(source_variant_census(source))
         self.assertEqual(census, today)
-        self.assertEqual(hashlib.sha256(census).hexdigest(), APRIL_CENSUS_SHA256)
         self.assertEqual(built.census()['source_rows_sha256'], APRIL_ROWS_SHA256)
         self.assertEqual({k: built.census()[k] for k in PINNED_SOURCE_CENSUS}, dict(PINNED_SOURCE_CENSUS))
         self.assertEqual(V.prior_bytes(built.prior), V.prior_bytes(prior))

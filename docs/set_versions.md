@@ -1,0 +1,50 @@
+# Set-list versions
+
+`src/pokezero/set_versions.py` is a registry of Gen 3 random-battle generator versions and the loader of each version's
+set list and prior. It is stage 1 groundwork for encoding teams of more than one generator version. Nothing existing
+imports it: the default encoder, belief, calculator, search and training paths do not read it.
+
+## The registry
+
+A version is one upstream Showdown commit. Each entry records:
+
+- the commit and its executed generator build (`search_tables.executed_digest`);
+- the upstream `sets.json` hash;
+- the set list's identity: the randbat source hash for a port-built version, the enumeration file's sha256 otherwise;
+- the row census binding (`source_rows_sha256`);
+- the per-context weight table, the team-context counts and the prior (`set_posterior_law.prior_sha256`).
+
+Entries are numbered from 1. Index 0 means "no list": `registry.version(0)` and `build_set_list(registry, 0)` return
+`None`. `DEFAULT_REGISTRY` holds one entry, the default pin (`f76228a1`), whose hashes are written out in the module and
+checked against today's constants and a fresh build in `tests/test_set_versions.py`.
+
+## Two ways to build a set list
+
+- **Rule port** (the default version only). `build_set_list(DEFAULT_REGISTRY, 1, showdown_root=ROOT)` builds the source
+  through `search_tables.load_source` (files, commit, executed build and source hash verified), the default weight table
+  and context counts, and `set_posterior_tables.k1_prior`, and checks every recorded hash. The listed sets are the port's
+  rows in source order, including rows the generator never produces.
+- **Exact enumeration** (any other version). `build_set_list(registry, i, enumeration=FILE, contexts=COUNTS)` reads a file
+  recorded from that commit's own generator. The set list is every set the generator produces in any of the 16 team
+  contexts, in set-key order; the prior is `k1_prior` over the file's exact per-context weights and that version's own
+  team-context counts. No rule port is involved. `enumeration_version` authors a registry entry from the two files.
+
+Record an enumeration from a clean, built checkout (`npm ci && node build`) of the commit:
+
+```sh
+node scripts/set_versions_enumerate.cjs "$ROOT" enumeration-<commit>.json
+```
+
+The recorder reuses the exact enumerator of `scripts/gen3_generator_weights.cjs` unchanged and records the checkout's
+commit, executed build, `sets.json` hash and both scripts' hashes. The loader refuses a file whose self-hash, shape,
+set order, weight rows, context rows or build binding is wrong, a listed set that no context generates, context counts
+of another build or not covering exactly the context-dependent species, and a set whose prior weight is zero.
+
+`tests/fixtures/set_versions/enumeration-24c80eef.json` is the December head (`24c80eef`) recorded this way. It is
+checked against an earlier census of the real generator (per-species set counts, build digests) and against the
+`sets-24c80eef` search-table pin's committed weight table and prior hash.
+
+## Not here
+
+Lane placement across versions (a shared lane map), a version field on team rows, per-version device tables and
+per-version identity checks are later steps.
