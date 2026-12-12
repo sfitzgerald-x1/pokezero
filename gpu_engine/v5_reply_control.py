@@ -27,6 +27,8 @@ cosine to 10%. The loss is ``human_reply_train.loss_terms``: masked-action NLL f
 ``-log P(some legal move)`` for every partial class; the substituted class adds a label category,
 not a new loss. A diagnostic run (``diagnostic=...``) may cap steps and checkpoint more often to
 prove resume parity; it is marked ``registered=False`` and can never be reported as the control.
+Deterministic algorithms are enabled so that an interrupted and resumed run equals an uninterrupted one
+bit for bit; this fixes summation order only (the incumbent's own run did not have it).
 """
 from __future__ import annotations
 
@@ -312,10 +314,16 @@ def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnosti
     need(len(rows['train']) and len(rows['val']) and len(rows['train']) + len(rows['val']) == len(arrays['role']),
          'train and validation roles only')
     need(rows['train'].max() < rows['val'].min(), 'canonical role order required')
-    hr.set_exact(torch); torch.manual_seed(recipe['seed']); rng = np.random.default_rng(recipe['seed'])
+    hr.set_exact(torch)
+    # Exact resume needs a deterministic gradient: the band table's indexed backward accumulates in thread order
+    # otherwise (measured: two identical CPU runs differed only in the band parameter). Summation order only.
+    if str(device).startswith('cuda'):
+        need(os.environ.get('CUBLAS_WORKSPACE_CONFIG') in (':4096:8', ':16:8'), 'deterministic cuBLAS workspace required')
+    torch.use_deterministic_algorithms(True)
+    torch.manual_seed(recipe['seed']); rng = np.random.default_rng(recipe['seed'])
     computation = {k: v for k, v in diagnostic.items() if k != 'stop_at'}   # an operational stop is not part of the computation
     full_binding = dict(binding, schema=SCHEMA, recipe=recipe, population_sha256=population_sha256(arrays),
-                        diagnostic=computation or None)
+                        diagnostic=computation or None, deterministic_algorithms=True, device=str(device))
     HumanReply, embed_tokens = hr.build(torch)
     store = hr.Store(arrays, torch, device)
     probe = rows['val'][:4096]

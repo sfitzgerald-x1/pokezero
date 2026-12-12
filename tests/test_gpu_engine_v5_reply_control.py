@@ -265,8 +265,10 @@ class TrainTest(unittest.TestCase):
             self.assertEqual(report['total_steps'], 4)
 
     def test_resume_parity_and_binding_refusal(self):
-        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as a2, tempfile.TemporaryDirectory() as b:
             straight = self.run_train(a, max_steps=4, ckpt_every=2)
+            again = self.run_train(a2, max_steps=4, ckpt_every=2)
+            self.assertEqual(again['final_train_state_sha256'], straight['final_train_state_sha256'])   # deterministic
             stopped = self.run_train(b, max_steps=4, ckpt_every=2, stop_at=2)
             self.assertEqual(stopped['stopped_at'], 2)
             with self.assertRaises(ctl.ControlError):          # different population: never resumed
