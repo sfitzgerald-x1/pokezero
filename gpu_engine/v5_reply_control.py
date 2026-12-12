@@ -19,14 +19,14 @@ purpose='fit')`` (a declared hold-out game or a materialized non-fit role refuse
 The extractor and the base trunk are read once from their pinned bytes and loaded from a private copy.
 
 Numerics. The control mirrors the incumbent's exact-attention setting (``human_reply_train.set_exact``), so the
-attention fast path is OFF; its registered numerics are their own expected set, ``CONTROL_EXPECTED``, which differs
-from the v5 trainer's on that switch. A control fit has exactly ONE numerics record: the effective values read back
-from the process inside the fit (``control_numerics``), required to equal ``CONTROL_EXPECTED`` before the first
-update, re-read and required unchanged at every published generation and before ``control.pt`` is written, and
-compared on resume through the worker context. Track 1's publication-time recheck
-(``worker.effective_numerics`` inside ``v5_reply_train``'s own publish) is not called on this path by design: it
-requires the fast path ON, which the control's registered set forbids; the control's recheck takes its place at
-the same points, together with ``SourceArchive.verify_modules``.
+attention fast path is OFF; this is the one difference between the control's registered numerics and the v5
+trainer's. A control fit has exactly ONE numerics record, produced by track 1's own read-back
+(``v5_reply_worker.effective_numerics(..., mha_fastpath=False)``: the same fields and assertions, including the
+effective cuBLAS and cuBLASLt workspace sizes on an accelerator) inside the fit (``control_numerics``), before the
+first update; it is re-read and required unchanged at every published generation and before ``control.pt`` is
+written, and compared on resume through the worker context. ``v5_reply_train``'s own publish is not used: the
+control publishes through the same ``publish_generation`` and runs the same read-back with its expected fast path
+at the same points, together with ``SourceArchive.verify_modules``.
 
 Population. Everything the store does not carry is derived inside the entrance from verified rows,
 streamed one game at a time into preallocated arrays: each human train/validation game's declared source
@@ -242,16 +242,19 @@ def read_pins(path, sha256):
 
 
 @entrance
-def read_roster(path, pins):
+def read_roster(path, pins, pin_document):
     """The validation roster: sorted unique canonical ``human:``-prefixed game ids, whose membership digest
-    sha256(canonical(sorted ids)) must equal the pinned registered roster (the Captain's roster pin document,
-    whose own digest the pin record carries as ``pin_document_sha256``)."""
+    sha256(canonical(sorted ids)) must equal the pinned registered roster. The roster pin document itself is
+    rehashed against ``pin_document_sha256`` and must name the same membership digest and size."""
     raw = contract.pinned_bytes(path, limit=MAX_ROSTER, expected=pins['roster']['file_sha256'])
     games = json.loads(raw)
     need(type(games) is list and all(type(g) is str and g.startswith(ROSTER_PREFIX) for g in games) and games == sorted(set(games)),
          'roster file must be the sorted unique canonical human: game ids')
     need(len(games) == pins['roster']['games'] and roster_sha256(games) == pins['roster']['membership_sha256'],
          'validation roster differs from the pinned registered roster')
+    document = json.loads(contract.pinned_bytes(pin_document, limit=MAX_PINS, expected=pins['roster']['pin_document_sha256']))
+    need(type(document) is dict and document.get('roster_sha256') == pins['roster']['membership_sha256']
+         and document.get('games') == pins['roster']['games'], 'roster pin document differs from the pin record')
     return frozenset(games)
 
 
@@ -508,72 +511,22 @@ def census_of(arrays):
 
 # ---- the control's numerics ----------------------------------------------------------------------------------------------------
 
-# The registered control numerics: the v5 trainer's fp32 deterministic settings (``v5_reply_worker.configure``)
-# with the incumbent's exact-attention setting on top (``human_reply_train.set_exact``), so the attention fast
-# path is OFF. These values must hold during every update; anything else refuses.
-CONTROL_EXPECTED = types.MappingProxyType(dict(
-    default_dtype='torch.float32', deterministic_algorithms=True, deterministic_warn_only=False,
-    float32_matmul_precision='highest', matmul_tf32=False, cudnn_tf32=False, cudnn_benchmark=False,
-    cudnn_deterministic=True, mha_fastpath=False))
+# The registered control numerics are track 1's asserted set (``v5_reply_worker.effective_numerics``: fp32,
+# fatal deterministic algorithms, highest matmul precision, TF32 off, deterministic cuDNN, no autocast, cuBLAS,
+# no BLAS overrides, the deterministic cuBLAS workspace and a positive effective cuBLASLt workspace on an
+# accelerator) with ONE difference: the attention fast path is expected OFF, because the control mirrors the
+# incumbent's exact-attention setting (``human_reply_train.set_exact``).
+CONTROL_MHA_FASTPATH = False
 
 
 def control_numerics(device, threads):
-    """The numerics in force, read back from the process (the control fit's one numerics record)."""
-    import platform
-    import torch
+    """The control fit's one numerics record: track 1's own read-back, asserted, with the fast path expected OFF."""
     from . import v5_reply_worker as worker
-    cuda = device.startswith('cuda')
-    precision = {}
-    for scope, owner in (('matmul', torch.backends.cuda.matmul), ('cudnn', torch.backends.cudnn)):
-        try:
-            value = getattr(owner, 'fp32_precision', None)
-        except RuntimeError:
-            value = 'unreadable'
-        precision[scope] = None if value is None else str(value)
-    sdpa = {}
-    for name in ('flash', 'mem_efficient', 'math', 'cudnn'):
-        probe = getattr(torch.backends.cuda, name + '_sdp_enabled', None)
-        sdpa[name] = None if probe is None else bool(probe())
-    record = dict(
-        python=platform.python_version(), machine=platform.machine(), torch=torch.__version__, numpy=np.__version__,
-        cuda_runtime=torch.version.cuda if cuda else None, cudnn=torch.backends.cudnn.version() if cuda else None,
-        device=device, device_name=torch.cuda.get_device_name(torch.device(device)) if cuda else 'cpu',
-        capability=list(torch.cuda.get_device_capability(torch.device(device))) if cuda else None,
-        threads=torch.get_num_threads(), requested_threads=threads, default_dtype=str(torch.get_default_dtype()),
-        deterministic_algorithms=torch.are_deterministic_algorithms_enabled(),
-        deterministic_warn_only=torch.is_deterministic_algorithms_warn_only_enabled(),
-        float32_matmul_precision=torch.get_float32_matmul_precision(),
-        matmul_tf32=bool(torch.backends.cuda.matmul.allow_tf32), cudnn_tf32=bool(torch.backends.cudnn.allow_tf32),
-        fp32_precision=precision,
-        reduced_precision_reduction=dict(fp16=bool(torch.backends.cuda.matmul.allow_fp16_reduced_precision_reduction),
-                                         bf16=bool(torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction)),
-        cudnn_enabled=bool(torch.backends.cudnn.enabled), cudnn_benchmark=bool(torch.backends.cudnn.benchmark),
-        cudnn_deterministic=bool(torch.backends.cudnn.deterministic), sdpa=sdpa, autocast=worker.autocast_state(),
-        mha_fastpath=bool(worker._readback(torch.backends.mha, 'get_fastpath_enabled')),
-        preferred_blas=str(worker._readback(torch.backends.cuda, 'preferred_blas_library')),
-        blas_environment={name: os.environ.get(name) for name in worker.BLAS_ENVIRONMENT},
-        cublas_workspace_config=os.environ.get('CUBLAS_WORKSPACE_CONFIG') if cuda else None,
-        cublas_workspace_bytes=worker._readback(torch.backends.cuda, 'cublas_workspace_size') if cuda else None)
-    return record
-
-
-@entrance
-def require_control_numerics(record, device, threads):
-    """The registered control numerics (``CONTROL_EXPECTED``), with the v5 trainer's other runtime requirements."""
-    import torch
-    from . import v5_reply_worker as worker
-    need(type(record) is dict, 'control numerics record required')
-    differs = sorted(k for k, v in CONTROL_EXPECTED.items() if record.get(k) != v)
-    need(not differs, 'control numerics differ from the registered set: ' + ', '.join(differs))
-    need(record['threads'] == threads == record['requested_threads'], 'effective thread count differs from the request')
-    need(all(v is None or 'tf32' not in v.lower() for v in record['fp32_precision'].values()), 'TF32 must be off')
-    need(not any(record['autocast'].values()), 'an autocast context is refused; the control fits in float32')
-    need(record['preferred_blas'] == str(torch._C._BlasBackend.Cublas), 'the default BLAS library selection (cuBLAS) is required')
-    need(all(v is None for v in record['blas_environment'].values()), 'BLAS environment overrides are refused')
-    if device.startswith('cuda'):
-        setting = record['cublas_workspace_config']
-        need(setting in worker.CUBLAS_DETERMINISTIC and record['cublas_workspace_bytes'] == worker.CUBLAS_DETERMINISTIC[setting],
-             'the effective cuBLAS workspace differs from the deterministic setting')
+    try:
+        record = worker.effective_numerics(device, threads, mha_fastpath=CONTROL_MHA_FASTPATH)
+    except ValueError as error:
+        raise ControlError('control numerics differ from the registered set: ' + str(error)) from error
+    need(record['blas']['mha_fastpath'] is CONTROL_MHA_FASTPATH, 'control numerics differ from the registered set: mha_fastpath')
     return record
 
 
@@ -591,7 +544,7 @@ def _diagnostic(mode, overrides, device):
 
 
 @entrance
-def train_control(*, pins, pins_sha256, store, roster, extractor, base_checkpoint, source_archive, showdown_root, node,
+def train_control(*, pins, pins_sha256, store, roster, roster_pin, extractor, base_checkpoint, source_archive, showdown_root, node,
                   sources, mode, out, resume, device, threads, stop_after=None, diagnostic_overrides=None, log=print):
     """The single entrance to a matched-control fit (module docstring). Every identity comes from the pinned record.
 
@@ -602,7 +555,7 @@ def train_control(*, pins, pins_sha256, store, roster, extractor, base_checkpoin
     import torch
     fastpath = torch.backends.mha.get_fastpath_enabled()
     try:
-        return _entrance(pins=pins, pins_sha256=pins_sha256, store=store, roster=roster, extractor=extractor,
+        return _entrance(pins=pins, pins_sha256=pins_sha256, store=store, roster=roster, roster_pin=roster_pin, extractor=extractor,
                          base_checkpoint=base_checkpoint, source_archive=source_archive, showdown_root=showdown_root, node=node,
                          sources=sources, mode=mode, out=out, resume=resume, device=device, threads=threads, stop_after=stop_after,
                          diagnostic_overrides=diagnostic_overrides, log=log)
@@ -610,7 +563,7 @@ def train_control(*, pins, pins_sha256, store, roster, extractor, base_checkpoin
         torch.backends.mha.set_fastpath_enabled(fastpath)
 
 
-def _entrance(*, pins, pins_sha256, store, roster, extractor, base_checkpoint, source_archive, showdown_root, node,
+def _entrance(*, pins, pins_sha256, store, roster, roster_pin, extractor, base_checkpoint, source_archive, showdown_root, node,
               sources, mode, out, resume, device, threads, stop_after, diagnostic_overrides, log):
     from . import v5_reply_store, v5_reply_train as fit, v5_reply_worker as worker
     import torch
@@ -633,7 +586,7 @@ def _entrance(*, pins, pins_sha256, store, roster, extractor, base_checkpoint, s
     worker.configure(device, threads, recipe['seed'])
     hr.set_exact(torch)
     archive = worker.SourceArchive(source_archive, p['source_archive_sha256'])
-    validation_roster = read_roster(roster, p)
+    validation_roster = read_roster(roster, p, roster_pin)
     tables, model = load_encoder(extractor, p, showdown_root=showdown_root, node=node)
     base = load_base(base_checkpoint, p)
     s = p['store']
@@ -680,7 +633,7 @@ def _fit(arrays, base, *, torch, device, threads, out, resume, signature, archiv
          'population differs from its bound content digest')
     need(rows_sha256(arrays['row_id'], arrays['role']) == signature['rows_sha256'], 'population order differs from its binding')
     # The ONE numerics record: read back here, in the fit, and required to be the registered control set.
-    numerics = require_control_numerics(control_numerics(device, threads), device, threads)
+    numerics = control_numerics(device, threads)
     signature = contract.document(contract.canonical(dict(signature, worker=fit.worker_context(archive, numerics))))
     signature_sha256 = contract.sha(signature)
 
@@ -741,7 +694,9 @@ def _fit(arrays, base, *, torch, device, threads, out, resume, signature, archiv
         need(not differs, 'resume under a different worker context: ' + ', '.join(differs))
         need(document['signature_sha256'] == signature_sha256 and document['signature'] == signature,
              'control signature differs from the started run: refusing to resume')
-        need(not document['complete'], 'a completed control fit cannot be resumed')
+        recovering = bool(document['complete'])
+        if recovering:          # export recovery: the complete generation exists, its export was interrupted
+            need(not (out/'report.json').exists(), 'the control fit is already complete and exported')
         state = fit._load_torch(files['state.pt'])
         model.load_state_dict(state['model']); optimizer.load_state_dict(state['optimizer']); scheduler.load_state_dict(state['scheduler'])
         rng.bit_generator.state = state['numpy_rng']; torch.set_rng_state(state['torch_rng'])
@@ -751,13 +706,15 @@ def _fit(arrays, base, *, torch, device, threads, out, resume, signature, archiv
         step, losses, epoch0, lo0 = state['step'], list(state['losses']), state['epoch'], state['lo']
         order = None if state['order'] is None else state['order'].numpy()
         need(step == document['step'], 'generation state differs from its document')
-        best, history = document['best'], document['history']; resumed_from = step
+        best, history = document['best'], document['history']
+        resumed_from = document['resumed_from_step'] if recovering else step
         applied_lr = {int(k): v for k, v in document['applied_lr'].items()}
         selected = fit._load_torch(files['selected.pt'])
         need(selected['step'] == best['step'], 'selected model differs from the generation record')
         best_state = selected['model']; predictions_raw = files['predictions.npy']
-        log(dict(event='RESUMED', step=step))
+        log(dict(event='EXPORT_RECOVERY' if recovering else 'RESUMED', step=step))
     else:
+        recovering = False
         v, prob = validate()
         best = dict(step=0, **v); best_state = cpu_state(); predictions_raw = npy(prob)   # step 0 is eligible
         history = [dict(step=0, epoch=0., **v)]
@@ -774,13 +731,21 @@ def _fit(arrays, base, *, torch, device, threads, out, resume, signature, archiv
                  'predictions.npy': predictions_raw}
         document = dict(schema=fit.GENERATION_SCHEMA, signature=signature, signature_sha256=signature_sha256, step=step,
                         complete=complete, best=best, history=history, applied_lr={str(k): w for k, w in sorted(applied_lr.items())},
-                        previous=previous)
+                        resumed_from_step=resumed_from, previous=previous)
         previous = fit.publish_generation(out, document, files)
         return previous
 
     if not resume:
         out.mkdir(parents=True, exist_ok=True)
         publish(0, 0)          # binds the population and numerics before the first update
+    if recovering:
+        need(step == total, 'a complete generation must hold the final update')
+        final_sha = hashlib.sha256(b''.join(v.numpy().tobytes() for v in state['model'].values())).hexdigest()
+        return _export(model, out, torch=torch, recheck=recheck, signature=signature, registered=registered, recipe=recipe,
+                       best=best, best_state=best_state, predictions_raw=predictions_raw, generation=previous, history=history,
+                       applied_lr=applied_lr, report=dict(identity=identity, gender_blind_change=gender_blind_change,
+                       steps_per_epoch=spe, total_steps=total, resumed_from_step=resumed_from, final_train_state_sha256=final_sha,
+                       export_recovered=True))
     done = step >= total
     for epoch in range(epoch0, epochs):
         if done:
@@ -813,20 +778,35 @@ def _fit(arrays, base, *, torch, device, threads, out, resume, signature, archiv
         lo0 = 0; order = None if not done else order
     final_sha = hashlib.sha256(b''.join(v.detach().cpu().numpy().tobytes() for v in model.state_dict().values())).hexdigest()
     generation = publish(epoch, 0, complete=True)
+    return _export(model, out, torch=torch, recheck=recheck, signature=signature, registered=registered, recipe=recipe,
+                   best=best, best_state=best_state, predictions_raw=predictions_raw, generation=generation, history=history,
+                   applied_lr=applied_lr, report=dict(identity=identity, gender_blind_change=gender_blind_change,
+                   steps_per_epoch=spe, total_steps=total, resumed_from_step=resumed_from, final_train_state_sha256=final_sha,
+                   export_recovered=False))
+
+
+def _export(model, out, *, torch, recheck, signature, registered, recipe, best, best_state, predictions_raw, generation,
+            history, applied_lr, report):
+    """control.pt and report.json from the complete generation's contents (also the export-recovery path)."""
     model.load_state_dict(best_state)
     need(hr.gender_columns_zero(model), 'gender-blind run: the gender projection columns are not zero')
     best_sha = hashlib.sha256(b''.join(v.numpy().tobytes() for v in best_state.values())).hexdigest()
     recheck()                  # the source modules and numerics, again, before the export is written
-    tmp = out/'control.pt.tmp'
-    torch.save(dict(schema=SCHEMA, signature=signature, registered=registered, state_dict=best_state,
-                    generation_sha256=generation, predictions_sha256=hashlib.sha256(predictions_raw).hexdigest(),
-                    wrapper=dict(bands=recipe['bands'], history=recipe['history'], events=recipe['events'],
-                                 ignore_gender=recipe['ignore_gender'])), tmp)
-    os.replace(tmp, out/'control.pt')
-    report = dict(schema=SCHEMA, registered=registered, signature=signature, identity=identity,
-                  gender_blind_change=gender_blind_change, history=history, best=best, steps_per_epoch=spe, total_steps=total,
-                  resumed_from_step=resumed_from, final_train_state_sha256=final_sha, best_state_sha256=best_sha,
-                  generation_sha256=generation, predictions_sha256=hashlib.sha256(predictions_raw).hexdigest(),
+    predictions_sha256 = hashlib.sha256(predictions_raw).hexdigest()
+    control = dict(schema=SCHEMA, signature=signature, registered=registered, state_dict=best_state,
+                   generation_sha256=generation, predictions_sha256=predictions_sha256,
+                   wrapper=dict(bands=recipe['bands'], history=recipe['history'], events=recipe['events'],
+                                ignore_gender=recipe['ignore_gender']))
+    report = dict(report, schema=SCHEMA, registered=registered, signature=signature, history=history, best=best,
+                  best_state_sha256=best_sha, generation_sha256=generation, predictions_sha256=predictions_sha256,
                   applied_lr={str(k): w for k, w in sorted(applied_lr.items())})
-    _write(out/'report.json', json.dumps(report, sort_keys=True, indent=1).encode())
+    _export_files(out, control, report, torch)
     return report
+
+
+def _export_files(out, control, report, torch):
+    """control.pt, then report.json (the completion marker); each written atomically."""
+    tmp = out/'control.pt.tmp'
+    torch.save(control, tmp)
+    os.replace(tmp, out/'control.pt')
+    _write(out/'report.json', json.dumps(report, sort_keys=True, indent=1).encode())
