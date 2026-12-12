@@ -361,6 +361,23 @@ class RealBoundSourceTests(unittest.TestCase):
         self.assertEqual(W.request_field(self.new), {W.REQUEST_KEY: new_id})
         self.assertEqual(W.request_field(self.default), {})
 
+    def test_the_live_client_request_is_admitted_exactly_by_its_own_server(self):
+        """Requests the real depthn_live_actor.Client sends, judged by request_problem on real bound sources of both pins, and
+        the client's check of a response marked with the served source's request field."""
+        from pokezero import depthn_live_actor as live
+        from tests.test_depthn_live_actor import FakeServer, complete, refused, send, snapshot
+        W = self.W
+        for served, name in ((self.default, None), (self.default, 'pinned'), (self.new, NEW)):
+            for asked in (None, NEW):
+                ok = (served is self.new) == (asked == NEW)
+                reply = lambda r, served=served: (complete(r, **W.request_field(served)) if W.request_problem(r, served) is None
+                                                  else refused(r, 'bad_request'))
+                with self.subTest(served=name, asked=asked), FakeServer(send(reply)) as server:
+                    client = live.Client('127.0.0.1', server.port, rung='DN2W8', search_tables=asked)
+                    response = client.request(snapshot(), decision_index=1, started=live.clock())
+                    self.assertEqual(W.request_problem(server.requests[0], served) is None, ok)
+                    self.assertEqual((response['status'], response['cause']), ('COMPLETE', None) if ok else ('REFUSED', 'bad_request'))
+
     def test_origins_and_world_axis_follow_the_world_source(self):
         body = dict(a=1)
         self.assertIs(protocol.origin_document(body, self.default), body)

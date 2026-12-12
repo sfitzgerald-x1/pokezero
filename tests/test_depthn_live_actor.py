@@ -275,6 +275,60 @@ class ClientTests(unittest.TestCase):
         self.assertEqual([r['status'] for r in responses], ['COMPLETE']*2)
 
 
+
+class SearchTablesFieldTests(unittest.TestCase):
+    """The client's search_tables field: absent for the default pin, the pin's compact identity otherwise; a COMPLETE
+    response must name exactly the pin asked for (gpu_engine.search_world_source.request_problem is the server's half)."""
+    PIN = 'sets-24c80eef'
+
+    def call(self, server, **options):
+        client = live.Client('127.0.0.1', server.port, rung='DN2W8', **options)
+        return client.request(snapshot(), decision_index=3, started=live.clock())
+
+    def test_the_default_pin_sends_no_field(self):
+        for options in ({}, dict(search_tables=None), dict(search_tables='pinned')):
+            with self.subTest(options=options), FakeServer(send(complete)) as server:
+                response = self.call(server, **options)
+                self.assertEqual(response['status'], 'COMPLETE')
+                self.assertEqual(set(server.requests[0]), REQUEST_KEYS)
+
+    def test_another_pin_sends_its_compact_identity(self):
+        from gpu_engine.search_world_source import compact_identity
+        from pokezero import search_tables
+        pin = search_tables.search_table_pin(self.PIN)
+        echo = lambda request: complete(request, search_tables=request['search_tables'])
+        with FakeServer(send(echo)) as server:
+            response = self.call(server, search_tables=self.PIN)
+        sent = server.requests[0]
+        self.assertEqual(set(sent), REQUEST_KEYS | {'search_tables'})
+        self.assertEqual(sent['search_tables'], dict(name=self.PIN, sha256=pin.sha256))
+        self.assertEqual(sent['search_tables'], compact_identity(self.PIN))
+        self.assertEqual(response['status'], 'COMPLETE'); self.assertIsNone(response['cause'])
+
+    def test_a_complete_response_from_another_pin_is_a_server_error(self):
+        from pokezero import search_tables
+        other = dict(name=self.PIN, sha256=search_tables.search_table_pin(self.PIN).sha256)
+        cases = dict(
+            pinned_client_unmarked_response=(dict(search_tables=self.PIN), lambda r: complete(r)),
+            pinned_client_wrong_digest=(dict(search_tables=self.PIN), lambda r: complete(r, search_tables=dict(other, sha256='0'*64))),
+            default_client_marked_response=({}, lambda r: complete(r, search_tables=other)))
+        for name, (options, builder) in cases.items():
+            with self.subTest(case=name), FakeServer(send(builder)) as server:
+                response = self.call(server, **options)
+                self.assertEqual((response['status'], response['cause'], response['client_refused']), ('REFUSED', 'server_error', True))
+                self.assertIn('search tables', response['refusal'])
+
+    def test_server_refusals_pass_through_with_or_without_a_pin(self):
+        for options in ({}, dict(search_tables=self.PIN)):
+            with self.subTest(options=options), FakeServer(send(lambda r: refused(r, 'bad_request'))) as server:
+                response = self.call(server, **options)
+                self.assertEqual((response['status'], response['cause']), ('REFUSED', 'bad_request'))
+
+    def test_an_unknown_pin_is_refused_at_construction(self):
+        for name in ('sets-unknown', '', 3, dict(name=self.PIN)):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                live.Client('127.0.0.1', 9, rung='DN2W8', search_tables=name)
+
 class FakeSocket:
     """Deterministic socket on a fake clock: records every timeout; recv drips one byte per 1/8 s."""
     made = []

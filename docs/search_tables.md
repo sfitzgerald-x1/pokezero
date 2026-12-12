@@ -121,6 +121,12 @@ For `pinned`, these are exactly the default objects: the same files, `K1_PRIOR_S
 Not yet adapted under another pin: the damage-evidence likelihoods and the device posterior keep their default
 behaviour, and the network's own calculator and belief inputs stay on `pinned`.
 
+**Client.** `depthn_live_actor.Client(..., search_tables=NAME)` sends the pin's compact `{name, sha256}` identity as
+the request's `search_tables` field; with no name, or `pinned`, it sends no field and its requests are unchanged. A
+non-default server requires exactly that identity and a default server refuses any non-default one
+(`search_world_source.request_problem`). The client in turn treats a COMPLETE response that names another pin, or none
+when it asked for one, as a `server_error` and plays its raw decision.
+
 **Live proxy.** With `--probe-requests`, the proxy refuses any backend whose COMPLETE probe answer carries a `search_tables` marker, whatever its value: at start-up it exits, and on recovery or reload it quarantines the backend. Without `--probe-requests` the proxy is transparent and inspects no answer. The guarantee is the request contract: the wrong pin can never complete a request. A transparent pool mixing pins is an operator error; it fails loudly, with pin-mismatch refusals on the requests routed to the other pin.
 
 **Threat model.** These checks protect against accidental misuse through the public constructors and entry points with honestly constructed objects. The verification mark of a sealed pin is not an init field, so a pin rebuilt with replaced fields (`dataclasses.replace`) is unverified. `pin_of` re-checks the pin's descriptor, prior digest and team-model identity against the registry, the source's binding against the digest the pin recorded, and that the source's original is the very object the pin verified. Admission checks the catalog's compiled source binding against the genuine default encoder source's. Deliberate in-process forgery is out of scope and not fixed:
@@ -131,3 +137,34 @@ behaviour, and the network's own calculator and belief inputs stay on `pinned`.
 - hand-edited law snapshot rows.
 
 The `sets-24c80eef` team-context counts come from 16 seeds and 64,000,032 generated sets of the unmodified generator at that commit.
+
+## Moving to a new upstream snapshot
+
+A checklist for moving the search tables to a later Showdown commit. Times are estimates from the `sets-24c80eef`
+refresh: about 1.5–2 days end to end when the generator's set enumeration did not change, 3–4 days when it did (the
+Python port and its review dominate), and about 4 hours of compute either way.
+
+1. **Choose the commit and diff it.** Diff `data/random-battles/gen3/{sets.json,teams.ts}` (and every generator file the
+   Gen 3 generator inherits) against the current pin, and list every generator rule change. About half an hour.
+2. **Build a clean checkout of that commit** (`npm ci && node build`) in a CPU job, and record its file digests and its
+   executed-build digest (the files the generator actually loads). About half an hour.
+3. **Port enumeration changes.** If `teams.ts` changed which sets can be generated, add a `randbat.GEN3_RULES` version
+   for the commit (its own PR), as in [Rules versions](#rules-versions). Step 4's exact enumeration refuses any
+   mismatch, so a missed rule cannot pass silently. From nothing to about two days.
+4. **Generate the tables with that commit's own generator** (the commands under [Derived tables](#derived-tables)):
+   the variant manifest for the rules version, then the exact weight table and the joint team model. The weight table
+   is refused if any generated set is missing from the Python port's manifest. About half an hour.
+5. **Team-context counts.** Count the context-dependent species over a large sample of the unmodified generator (the
+   current pin used 16 seeds and about 64 million sets). About half an hour of CPU.
+6. **Register the pin** in `search_tables.py` with its pack files and hashes (a PR with review), with unit tests on real
+   checkouts of both the default and the new pin. Half a day to a day.
+7. **Qualify on CPU.** On positions from games generated at the new commit (unscored random play, one root per side per
+   game), run the search server's own preparation, completion and build under both pins and report, with explicit
+   denominators: served, refused by cause, no world by cause, error; the paired change per root; and that the root
+   encoding, the post-splice root-forward input and the pricer's root input are identical across pins wherever both
+   completed. The harness used for `sets-24c80eef` is not yet in this repository. About 1–1.5 hours of compute.
+8. **Compile and check on GPU.** The compiled-program key includes the world binding, so a new pin compiles cold (about
+   one GPU-hour, an estimate). Then run real model pricing on the step 7 positions under both pins. About 1.5 hours.
+
+Serving a new pin also needs the client to send it (see **Client** above) and the server started with
+`--search-tables NAME --search-tables-root ROOT`.
