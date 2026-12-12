@@ -242,7 +242,7 @@ def _restrictions(lines, seat, team, *, forced=False):
     if nick in persistent_pp: raise PrefixError('persistent_pp_change_unknown')
     if 'torment' in bags[seat] and last_seen and last is None: raise PrefixError('torment_last_move_unknown')
     if changed_moves: raise PrefixError('active_moves_changed')
-    # No completion support is claimed for these zero-cohort rare sequences:
+    # Completion of these sequences is not reconstructed:
     # retain the refusal for the rest of this stay rather than guessing duration.
     if forced_move: raise PrefixError('forced_sequence_unresolved')
     if recharge[seat]: raise PrefixError('active_recharge')
