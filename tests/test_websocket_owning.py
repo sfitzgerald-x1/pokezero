@@ -378,7 +378,7 @@ class OrderingTests(unittest.TestCase):
         async def main():
             d = Driver(gate=threading.Event())
             await opened(d, frame(request(1)))
-            d.socket.push(frame(*TURN(2)), frame(request(2)))   # both queued before the inference returns
+            await d.push(frame(*TURN(2)), frame(request(2)))   # both received before the inference returns
             d.gate.set()
             await d.settle()
             await d.stop()
@@ -733,11 +733,13 @@ class AdversarialTests(unittest.TestCase):
             await opened(d, frame(request(1)))
             many = '{' + ','.join(f'"x{i}":"gen3randombattle"' for i in range(4)) + '}'
             await d.push(*[f'|updatechallenges|{{"challengesFrom":{many},"challengeTo":null}}'] * 200)
-            await d.settle()
+            await d.push(frame(*TURN(2)), frame(request(2)))
+            await d.stop()
             return d
         d = run(main())
-        self.assertLessEqual(len(d.socket.sent), ws.MAX_CONTROL_SENDS + 5)
-        self.assertEqual(d.client.stop_cause[0], 'flood')
+        self.assertEqual(sum(t.startswith('|/reject') for t in d.socket.sent), ws.MAX_REJECTS)
+        self.assertGreater(d.client.refusals['challenge_ignored'], 0)
+        self.assertIn(f'{ROOM}|/choose move 1|2', d.socket.sent)   # the game was never touched
 
     def test_a_slow_fold_does_not_stop_the_deadline(self):
         async def main():
@@ -851,7 +853,7 @@ class AdversarialTests(unittest.TestCase):
             await d.stop()
             return d
         d = run(main())
-        self.assertEqual((d.records[0].cause, d.records[0].detail), ('flood', 'too many frames held during an inference'))
+        self.assertEqual((d.records[0].cause, d.records[0].detail), ('flood', 'too many frames held while the actor is busy'))
 
     def test_a_binary_message_ends_the_connection(self):
         async def main():
@@ -928,14 +930,16 @@ class AdversarialTests(unittest.TestCase):
         self.assertEqual((d.records[0].status, d.records[0].winner), ('COMPLETE', 'Alpha'))
         self.assertNotIn(f'{ROOM}|/forfeit', d.socket.sent)
 
-    def test_a_win_before_the_players_ends_the_game(self):
+    def test_a_win_before_the_players_are_verified_is_not_a_completed_game(self):
         async def main():
             d = Driver()
             await d.start()
             await d.push(*LOGIN, JOIN, frame('|win|Alpha'))
             await asyncio.wait_for(d.task, 5)
             return d
-        self.assertEqual(run(main()).records[0].status, 'COMPLETE')
+        d = run(main())
+        self.assertEqual((d.records[0].status, d.records[0].cause), ('REFUSED', 'unverified_room'))
+        self.assertNotIn(f'{ROOM}|/forfeit', d.socket.sent)
 
     def test_the_maybe_trapped_flag_is_checked_again_at_each_game(self):
         async def main():
@@ -948,6 +952,228 @@ class AdversarialTests(unittest.TestCase):
         d = run(main())
         self.assertEqual(d.socket.chooses(), [])
         self.assertEqual(d.records[0].cause, 'actor_error')
+
+
+class SecondReadTests(unittest.TestCase):
+    """The second adversarial read: each sequence, asserting on what was sent."""
+
+    def test_two_over_deadline_inferences_never_stall_the_loop(self):
+        gates = [threading.Event(), threading.Event()]
+        async def main():
+            calls = []
+            a = actor()
+            def decide(snapshot, rng):
+                n = len(calls)
+                calls.append(n)
+                if n < 2:
+                    gates[n].wait(10)
+                a.decide(snapshot, rng=rng)
+                return a.choice(snapshot)
+            d = Driver(a=a, decide=decide, decision_cap=10.)
+            await opened(d, frame(request(1)))
+            await d.advance(11)                                                  # default for 1
+            await d.push(frame(*TURN(2)), frame(request(2)), frame('|inactive|Beta has 30 seconds left.'))
+            gates[0].set()                                                       # inference 0 returns, inference 1 blocks
+            await d.settle()
+            await d.advance(11)                                                  # default for 2
+            await d.push(frame(*TURN(3)), frame(request(3)))
+            await d.advance(11)                                                  # default for 3, the worker still busy
+            await d.push(frame('|', '|win|Beta'))
+            gates[1].set()
+            await d.stop()
+            return d
+        d = run(main())
+        self.assertEqual(d.socket.chooses(), [f'{ROOM}|/choose move 1|{n}' for n in (1, 2, 3)])
+        self.assertEqual([s.kind for s in d.records[0].sends], ['watchdog_default'] * 3)
+        self.assertEqual((d.records[0].status, d.records[0].winner), ('COMPLETE', 'Beta'))
+
+    def test_a_new_game_gets_its_defaults_while_the_old_inference_still_runs(self):
+        gate = threading.Event()
+        async def main():
+            d = Driver(mode='challenge', games=2, gate=gate, decision_cap=10.)
+            await d.start()
+            await d.push('|challstr|4|abc', '|updateuser| Alpha|1|1|{}')
+            await d.push(JOIN, frame(*START), frame(request(3)))
+            await d.push(frame('|', '|win|Beta'))                              # game 1 ends mid-inference
+            room = 'battle-gen3randombattle-8'
+            await d.push(frame('|init|battle', room=room), frame(*START, room=room), frame(request(1), room=room))
+            await d.advance(11)
+            sent = list(d.socket.chooses())
+            gate.set()
+            await d.push(frame('|', '|win|Alpha', room=room))
+            await d.stop()
+            return d, sent
+        d, sent = run(main())
+        self.assertEqual(sent, ['battle-gen3randombattle-8|/choose move 1|1'])
+        self.assertEqual([r.status for r in d.records], ['COMPLETE', 'COMPLETE'])
+
+    def test_close_never_runs_under_a_decision(self):
+        gate = threading.Event()
+        async def main():
+            a = actor()
+            busy, overlaps = threading.Lock(), []
+            original_close = a.close_game
+            def close_game():
+                if busy.locked():
+                    overlaps.append('close under decide')
+                return original_close()
+            a.close_game = close_game
+            def decide(snapshot, rng):
+                with busy:
+                    gate.wait(10)
+                    a.decide(snapshot, rng=rng)
+                    return a.choice(snapshot)
+            d = Driver(a=a, decide=decide)
+            await opened(d, frame(request(1)))
+            await d.push(frame('|', '|win|Beta'))
+            gate.set()
+            await d.stop()
+            return d, overlaps
+        d, overlaps = run(main())
+        self.assertEqual((overlaps, d.a.status), ([], 'CLOSED'))
+
+    def test_frames_arriving_during_processing_cannot_starve_the_deadline(self):
+        async def main():
+            d = Driver(gate=threading.Event(), decision_cap=10.)
+            await opened(d, frame(request(1)))
+            original = d.client._global
+            async def chatty(line):   # every global line processed brings another one in
+                d.socket.push('|updateuser| Alpha|1|1|{}')
+                await asyncio.sleep(0)
+                return await original(line)
+            d.client._global = chatty
+            d.socket.push('|updateuser| Alpha|1|1|{}')
+            d.clock.now += 11
+            await d.settle(40)
+            sent = list(d.socket.chooses())
+            d.client._global = original
+            await d.stop()
+            return sent
+        self.assertEqual(run(main()), [f'{ROOM}|/choose move 1|1'])
+
+    def test_the_actor_is_closed_before_run_returns(self):
+        async def main():
+            d = Driver(gate=threading.Event())
+            await opened(d, frame(request(1)))
+            d.socket.push(EOF)
+            d.gate.set()
+            await asyncio.wait_for(d.task, 10)
+            return d.a.status
+        self.assertEqual(run(main()), 'CLOSED')
+
+    def test_no_forfeit_for_an_error_before_the_players_are_known(self):
+        async def main():
+            d = Driver()
+            await d.start()
+            await d.push(*LOGIN, JOIN, frame('|error|[Invalid choice] x'))
+            await d.stop()
+            return d
+        d = run(main())
+        self.assertEqual(d.records[0].cause, 'server_error_line')
+        self.assertNotIn(f'{ROOM}|/forfeit', d.socket.sent)
+        self.assertIn(f'{ROOM}|/leave', d.socket.sent)
+
+    def test_a_notice_never_extends_the_deadline(self):
+        async def main():
+            d = Driver(gate=threading.Event(), decision_cap=10.)
+            await opened(d, frame(request(1)))
+            await d.push(frame(NOTICE))                       # 300 s allowed: the 10 s cap still applies
+            await d.advance(10.5)
+            sent = list(d.socket.chooses())
+            await d.stop()
+            return sent
+        self.assertEqual(run(main()), [f'{ROOM}|/choose move 1|1'])
+
+    def test_the_choice_count_per_game_is_capped(self):
+        async def main():
+            d = Driver()
+            with mock.patch.object(ws, 'MAX_GAME_SENDS', 1):
+                await opened(d, frame(request(1)))
+                await d.push(frame(*TURN(2)), frame(request(2)))
+            await d.stop()
+            return d
+        d = run(main())
+        self.assertEqual((d.socket.chooses(), d.records[0].cause), ([f'{ROOM}|/choose move 1|1'], 'flood'))
+
+    def test_no_second_room_is_joined_while_a_game_runs(self):
+        async def main():
+            d = Driver(games=2)
+            await opened(d, frame(request(1)))
+            await d.push(frame('|init|battle', room='battle-gen3randombattle-9'), frame(*START, room='battle-gen3randombattle-9'))
+            await d.stop()
+            return d
+        d = run(main())
+        self.assertEqual(len(d.records), 1)
+        self.assertFalse(any('battle-gen3randombattle-9' in t for t in d.socket.sent))
+
+    def test_the_login_deadline_ends_at_the_join(self):
+        async def main():
+            d = Driver()
+            await d.start()
+            await d.push('|challstr|4|abc', '|updatechallenges|{"challengesFrom":{"beta":"gen3randombattle"},"challengeTo":null}',
+                         JOIN, frame(*START))
+            await d.advance(ws.LOGIN_SECONDS + 1)
+            await d.push(frame(request(1)))
+            await d.stop()
+            return d
+        d = run(main())
+        self.assertIn(f'{ROOM}|/choose move 1|1', d.socket.sent)
+
+    def test_a_seat_renamed_before_the_start_is_not_this_pairing(self):
+        async def main():
+            d = Driver()
+            await d.start()
+            await d.push(*LOGIN, JOIN, frame(*PLAYERS), frame('|player|p2|Mallory|3|'), frame(*START[5:]), frame(request(1)))
+            await d.stop()
+            return d
+        d = run(main())
+        self.assertEqual((d.socket.chooses(), d.records[0].cause), ([], 'wrong_players'))
+
+    def test_a_failed_begin_does_not_doom_the_next_game(self):
+        async def main():
+            starts = []
+            class Flaky(Backend):
+                def __init__(self, contract, log):
+                    starts.append(1)
+                    super().__init__(contract, log, fail_begin=len(starts) == 1)
+            a = LiveProtocolActor(ActorContract.champion(), backend_factory=lambda c, **k: Flaky(c, []),
+                                  policy_factory=lambda c: RawPolicy(c, lambda o, *, rng: PolicyDecision(0, 'f'), lambda: None))
+            d = Driver(a=a, mode='challenge', games=2)
+            await d.start()
+            await d.push('|challstr|4|abc', '|updateuser| Alpha|1|1|{}')
+            await d.push(JOIN, frame(*START), frame(request(1)))
+            room = 'battle-gen3randombattle-8'
+            await d.push(frame('|init|battle', room=room), frame(*START, room=room), frame(request(1), room=room))
+            await d.push(frame('|', '|win|Alpha', room=room))
+            await d.stop()
+            return d
+        d = run(main())
+        self.assertEqual([(r.status, r.cause) for r in d.records], [('REFUSED', 'actor_error'), ('COMPLETE', None)])
+        self.assertIn('battle-gen3randombattle-8|/choose move 1|1', d.socket.sent)
+
+    def test_a_failed_dial_is_a_named_refusal(self):
+        async def main():
+            d = Driver()
+            async def refused(*args):
+                raise ConnectionRefusedError('nothing listening')
+            with self.assertRaises(ws.Refused) as caught:
+                await d.client._run(refused)
+            return caught.exception.cause, d.client.stop_cause[0]
+        self.assertEqual(run(main()), ('connect_failed', 'connect_failed'))
+
+    def test_the_real_dial_falls_through_to_the_next_loopback_address(self):
+        from websockets.asyncio.server import serve
+        async def main():
+            async def handler(conn):
+                await conn.send('|challstr|4|abc')
+                await conn.wait_closed()
+            async with serve(handler, '127.0.0.1', 0) as server:
+                port = server.sockets[0].getsockname()[1]
+                conn = await ws._open_websocket(('::1', '127.0.0.1'), port, '/showdown/websocket')
+                first = await conn.recv()
+                await conn.close()
+            return first
+        self.assertEqual(run(main()), '|challstr|4|abc')
 
 
 class MaybeTrappedTests(unittest.TestCase):
