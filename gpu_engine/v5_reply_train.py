@@ -189,9 +189,12 @@ def train(args, *, store_validator=None, store_validator_identity=None):
         raise ValueError('prepared fitting population differs')
     base, payload = model_io.load_base(args.checkpoint, expected_sha256=args.checkpoint_sha256,
                                       layers=args.layers, expert_width=args.expert_width)
+    calculator_qualification_sha256 = None
     if hasattr(base, 'v5_calc'):
-        from .v5_reply_calculator import validate_binding
-        validate_binding(binding.get('calculator_preparation'))
+        from .v5_reply_calculator import require_qualified
+        calculator_qualification_sha256 = require_qualified(binding, payload,
+            qualification=getattr(args, 'calculator_preparation', None),
+            expected_sha256=getattr(args, 'calculator_preparation_sha256', None))
         if not any(k.startswith('v5_calc.') for k in sets['train']):
             raise ValueError('calculator preparation must finish before fitting')
     model = model_io.build(base, typed=True).to(args.device)
@@ -211,6 +214,7 @@ def train(args, *, store_validator=None, store_validator_identity=None):
     total_steps = per_epoch * args.epochs
     signature = dict(manifest_sha256=digest, store_sha256=store_sha256,
                      store_validator_identity=store_validator_identity,
+                     calculator_qualification_sha256=calculator_qualification_sha256,
                      binding=binding, checkpoint_sha256=args.checkpoint_sha256,
                      seed=args.seed, epochs=args.epochs, batch_size=args.batch_size, lr=args.lr,
                      type_lr=args.type_lr, type_dropout=args.type_dropout, width=base.config.width, layers=base.config.layers,
@@ -358,6 +362,13 @@ def export_selected(args):
         raise ValueError('selected fitting recipe differs')
     base, payload = model_io.load_base(args.checkpoint, expected_sha256=args.checkpoint_sha256,
         layers=signature['layers'], expert_width=signature['expert_width'])
+    if hasattr(base, 'v5_calc'):
+        from .v5_reply_calculator import require_qualified
+        qualified = require_qualified(signature['binding'], payload,
+            qualification=getattr(args, 'calculator_preparation', None),
+            expected_sha256=getattr(args, 'calculator_preparation_sha256', None))
+        if qualified != signature.get('calculator_qualification_sha256'):
+            raise ValueError('export calculator qualification differs from fitting')
     model = model_io.build(base, typed=True).eval()
     model.load_state_dict(selected['model'])
     exports = {name: model_io.export(model, payload, out / 'exports' / name, opponent_type=i, training_receipt=fitting)
@@ -373,6 +384,8 @@ def main():
     p.add_argument('--store', help='CPU-materialized mmap store; required for accelerator training')
     p.add_argument('--store-verification', help='fresh CPU byte-verification receipt for the store')
     p.add_argument('--store-verification-sha256', help='caller-selected digest of that receipt')
+    p.add_argument('--calculator-preparation', help='independently qualified calculator preparation contract')
+    p.add_argument('--calculator-preparation-sha256', help='caller-selected digest of the qualified contract')
     p.add_argument('--device', default='cuda:0')
     p.add_argument('--domain', choices=('human', 'foulplay', 'unified'), default='unified')
     p.add_argument('--epochs', type=int, default=8)

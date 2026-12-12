@@ -85,11 +85,6 @@ def build(args):
             raw = packing.columns(rows)
             arrays = packing.select_fitting_rows(raw) if binding['fit_only'] else raw
             census = dict(packing.replay_census(raw, len(arrays['label'])), **admission)
-            if calculator is not None and len(arrays['label']):
-                arrays = calculator(arrays)
-            record = packing.save_shard(out / name, arrays, split=split,
-                                        groups=[group] * len(arrays['label']), binding=binding,
-                                        census=census, source_groups=[group])
         except (ValueError, KeyError, IndexError, TypeError) as error:
             counts['rejected'] += 1
             counts.update({f'rejected:{key}': value for key, value in admission.items()})
@@ -99,6 +94,13 @@ def build(args):
             if counts['rejected'] >= args.max_errors:
                 raise RuntimeError('replay failure budget exhausted; diagnose before continuing') from error
             continue
+        # Calculator/configuration and publication failures are fatal, not
+        # evidence that a human replay belongs in the rejected population.
+        if calculator is not None and len(arrays['label']):
+            arrays = calculator(arrays)
+        record = packing.save_shard(out / name, arrays, split=split,
+                                    groups=[group] * len(arrays['label']), binding=binding,
+                                    census=census, source_groups=[group])
         records.append(record); counts.update(record['census'])
         with (out / 'manifest.jsonl').open('a') as f:
             f.write(json.dumps(record, sort_keys=True) + '\n')

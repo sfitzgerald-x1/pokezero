@@ -37,6 +37,50 @@ def validate_binding(binding):
         raise ValueError('calculator preparation recipe differs')
 
 
+def kernel_identity():
+    """Bind executable dependencies and the resolved encoder-column contract."""
+    import hashlib
+    import json
+    from pathlib import Path
+    from pokezero import damage_calc, v5_calc, v5_calc_classes, v5_calc_model
+    source = hashlib.sha256()
+    for module in (v5_calc_model, v5_calc, v5_calc_classes, damage_calc):
+        source.update(module.__name__.encode() + b'\0' + Path(module.__file__).read_bytes() + b'\0')
+    columns = dict(field=v5_calc.field_columns(), held=v5_calc.HELD_ITEM_COLUMN,
+                   layout=damage_calc.LAYOUT)
+    source.update(json.dumps(columns, sort_keys=True, separators=(',', ':')).encode() + b'\0')
+    source.update(Path(__file__).read_bytes())
+    return source.hexdigest()
+
+
+def require_qualified(binding, payload, *, qualification, expected_sha256):
+    """Require an independently pinned preparation contract without device init.
+
+    A well-formed recorded recipe is not qualification. The caller must select a
+    qualified contract independently of the store being consumed.
+    """
+    import hashlib
+    import json
+    from pathlib import Path
+    from pokezero import v5_calc_model as calc
+    if (not qualification or not isinstance(expected_sha256, str) or len(expected_sha256) != 64
+            or set(expected_sha256) - set('0123456789abcdef')):
+        raise ValueError('qualified calculator preparation and digest required')
+    raw = Path(qualification).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != expected_sha256:
+        raise ValueError('calculator qualification digest differs')
+    expected = json.loads(raw)
+    actual = binding.get('calculator_preparation')
+    validate_binding(expected)
+    validate_binding(actual)
+    if actual != expected or actual['kernel_sha256'] != kernel_identity():
+        raise ValueError('calculator preparation differs from qualified contract')
+    declared = payload.get('metadata', {}).get(calc.METADATA_KEY)
+    if declared is None or binding.get('calculator') != declared:
+        raise ValueError('prepared calculator declaration differs from checkpoint')
+    return expected_sha256
+
+
 class Calculator:
     """Reuse one fixed-shape JAX program across replay shards.
 
@@ -51,24 +95,18 @@ class Calculator:
             raise ValueError('calculator chunk must be an integer of at least two')
         if platform not in ('cpu', 'cuda'):
             raise ValueError('explicit CPU or CUDA calculator platform required')
-        import hashlib
-        from pathlib import Path
         import jax
         import jaxlib
-        from pokezero import damage_calc, v5_calc, v5_calc_model as calc
+        from pokezero import damage_calc, v5_calc_model as calc
         if jax.config.jax_enable_x64 or jax.config.jax_default_matmul_precision != 'highest':
             raise ValueError('calculator requires float32 and highest matmul precision')
         devices = jax.devices(platform)
         if len(devices) != 1:
             raise ValueError('calculator requires exactly one selected device')
         self.device, self.chunk, self.platform = devices[0], chunk, platform
-        source = hashlib.sha256()
-        for module in (calc, v5_calc, damage_calc):
-            source.update(module.__name__.encode() + b'\0' + Path(module.__file__).read_bytes() + b'\0')
-        source.update(Path(__file__).read_bytes())
         self.binding = dict(recipe=RECIPE, zero_policy=ZERO_POLICY, platform=platform,
                             chunk=chunk, tail_padding='repeat-first-row', jax=jax.__version__,
-                            jaxlib=jaxlib.__version__, kernel_sha256=source.hexdigest())
+                            jaxlib=jaxlib.__version__, kernel_sha256=kernel_identity())
         frozen = {key: jax.device_put(np.array(value, copy=True), self.device)
                   for key, value in tables.items()}
         ops = damage_calc.JaxOps()
@@ -86,8 +124,13 @@ class Calculator:
         total = len(data['label'])
         if total == 0:
             raise ValueError('nonempty calculator input required')
-        if any(len(data[key]) != total for key in ('categorical_ids', 'numeric_features')):
-            raise ValueError('calculator observation row count differs')
+        cats_all = np.asarray(data['categorical_ids'])
+        numeric_all = np.asarray(data['numeric_features'])
+        if (cats_all.shape != (total, 29, 41) or numeric_all.shape != (total, 29, 132)
+                or cats_all.dtype not in (np.dtype('int32'), np.dtype('int64'))
+                or numeric_all.dtype != np.dtype('float32') or not np.isfinite(numeric_all).all()
+                or (cats_all < 0).any() or (cats_all > np.iinfo(np.int32).max).any()):
+            raise ValueError('calculator observation shape, dtype or values differ')
         out = {}
         for start in range(0, total, self.chunk):
             cats = np.asarray(data['categorical_ids'][start:start+self.chunk])

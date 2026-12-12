@@ -35,7 +35,7 @@ class CalculatorPreparationTests(unittest.TestCase):
         numeric[:, 0, 0] = [1, 2, 3]
         numeric[:, :23, 34:36] = 9
         numeric[:, 23:, 34:36] = 7
-        cats = np.zeros((3, 29, 4), np.int32); cats[:, 0, 0] = [4, 5, 6]
+        cats = np.zeros((3, 29, 41), np.int32); cats[:, 0, 0] = [4, 5, 6]
         packet = dict(label=np.arange(3), categorical_ids=cats, numeric_features=numeric)
         tables = {'scale': np.array(2, np.float32)}; traces = []
         def features(c, n, t, ops):
@@ -75,6 +75,75 @@ class CalculatorPreparationTests(unittest.TestCase):
                 Calculator({}, chunk=chunk)
         with self.assertRaisesRegex(ValueError, 'platform'):
             Calculator({}, platform='default')
+
+
+    def test_kernel_dependencies_and_resolved_columns_bind_resume(self):
+        from gpu_engine.v5_reply_calculator import kernel_identity
+        from gpu_engine.v5_human_reply_data import input_identity
+        from pokezero import v5_calc, v5_calc_classes
+        baseline = kernel_identity()
+        with tempfile.TemporaryDirectory() as tmp:
+            dependency = Path(tmp) / 'classes.py'
+            dependency.write_bytes(Path(v5_calc_classes.__file__).read_bytes() + b'\n# dependency fixture\n')
+            with patch.object(v5_calc_classes, '__file__', str(dependency)):
+                changed = kernel_identity()
+            self.assertNotEqual(baseline, changed)
+            with patch.object(v5_calc, 'field_columns', return_value=dict(v5_calc.field_columns(), SELF_HAZARDS=123)):
+                self.assertNotEqual(baseline, kernel_identity())
+            args = SimpleNamespace(shard=0, shards=1, imputations=1)
+            old = dict(calculator_preparation=dict(kernel_sha256=baseline))
+            new = dict(calculator_preparation=dict(kernel_sha256=changed))
+            self.assertNotEqual(input_identity(args, 'a'*64, old), input_identity(args, 'a'*64, new))
+            shard = Path(tmp) / 'shard.npz'; arrays = dict(label=np.array([0]))
+            data.save_shard(shard, arrays, split='train', groups=['g'], binding=old)
+            with self.assertRaisesRegex(ValueError, 'differs'):
+                data.save_shard(shard, arrays, split='train', groups=['g'], binding=new)
+
+    def test_qualification_requires_exact_pinned_recipe_and_checkpoint(self):
+        import hashlib
+        from gpu_engine.v5_reply_calculator import RECIPE, ZERO_POLICY, kernel_identity, require_qualified
+        preparation = dict(recipe=RECIPE, zero_policy=ZERO_POLICY, platform='cpu', chunk=64,
+            tail_padding='repeat-first-row', jax='fixture', jaxlib='fixture', kernel_sha256=kernel_identity())
+        declaration = dict(version='fixture', tables='fixture')
+        payload = dict(metadata=dict(v5_calc=declaration))
+        binding = dict(calculator_preparation=preparation, calculator=declaration)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'qualified.json'; path.write_text(json.dumps(preparation))
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            def check(actual=binding, **kw):
+                return require_qualified(actual, payload, qualification=kw.get('qualification', path),
+                                         expected_sha256=kw.get('expected_sha256', digest))
+            # No JAX device discovery or initialization is needed to consume a pin.
+            with patch('jax.devices', side_effect=AssertionError('device initialization forbidden')):
+                self.assertEqual(check(), digest)
+                for change in ({'kernel_sha256': 'a'*64}, {'jax': 'other'}, {'jaxlib': 'other'},
+                               {'platform': 'cuda'}, {'chunk': 128}):
+                    with self.assertRaisesRegex(ValueError, 'qualified contract'):
+                        check(dict(binding, calculator_preparation=dict(preparation, **change)))
+            for kw in ({'qualification': None}, {'expected_sha256': None}, {'expected_sha256': 'f'*64}):
+                with self.assertRaises(ValueError):
+                    check(**kw)
+            with self.assertRaisesRegex(ValueError, 'declaration differs'):
+                check(dict(binding, calculator=dict(version='different')))
+            path.write_text('{}')
+            with self.assertRaisesRegex(ValueError, 'digest differs'):
+                check()
+
+    def test_calculator_rejects_wrong_observation_contract_before_execution(self):
+        import jax
+        from gpu_engine.v5_reply_calculator import Calculator
+        packet = dict(label=np.array([0]), categorical_ids=np.zeros((1, 29, 41), np.int32),
+                      numeric_features=np.zeros((1, 29, 132), np.float32))
+        with jax.default_matmul_precision('highest'), jax.enable_x64(False):
+            prepare = Calculator({}, chunk=2)
+            prepare.function = lambda *args: self.fail('invalid input reached execution')
+            for key, bad in (('categorical_ids', np.zeros((1,29,4), np.int32)),
+                             ('categorical_ids', packet['categorical_ids'].astype(np.float32)),
+                             ('numeric_features', packet['numeric_features'].astype(np.float16)),
+                             ('numeric_features', np.full((1,29,132), np.nan, np.float32)),
+                             ('categorical_ids', np.full((1,29,41), 2**32, np.int64))):
+                with self.assertRaisesRegex(ValueError, 'shape, dtype or values'):
+                    prepare(dict(packet, **{key: bad}))
 
 
 class DataTests(unittest.TestCase):
