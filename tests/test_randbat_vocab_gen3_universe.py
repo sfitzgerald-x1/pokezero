@@ -10,6 +10,7 @@ import string
 import unittest
 from pathlib import Path
 
+from pokezero.category_vocab import observation_only
 from _showdown_root import showdown_root
 from test_category_vocab_extension import legacy_row, _normalize
 from test_gen3_universe import EXPECTED_BATTLE_ITEMS
@@ -23,6 +24,12 @@ def _random_strings(n, seed=0):
     rng = random.Random(seed)
     alphabet = string.ascii_lowercase + ':_ -'
     return ['x' + ''.join(rng.choice(alphabet) for _ in range(rng.randint(1, 24))) for _ in range(n)]
+
+
+def setUpModule():
+    # These tests read rows of, and encode observations with, the latched vocabularies: observation-only use
+    # (category_vocab.observation_only).
+    unittest.enterModuleContext(observation_only())
 
 
 @unittest.skipUnless((ROOT / 'dist' / 'sim' / 'index.js').exists(), f'needs a built Showdown checkout under {ROOT}')
@@ -218,8 +225,7 @@ class Gen3UniverseLatchTests(unittest.TestCase):
                                                      include_turn_merged=turn_merged)
                         for spec in specs:
                             a = observation_from_player_state(state, category_vocab=base, spec=spec, dex=dex)
-                            b = observation_from_player_state(state, category_vocab=full, spec=spec, dex=dex,
-                                                              observation_only=True)
+                            b = observation_from_player_state(state, category_vocab=full, spec=spec, dex=dex)
                             for name in ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask',
                                          'legal_action_mask'):
                                 x, y = np.asarray(getattr(a, name)), np.asarray(getattr(b, name))

@@ -1,4 +1,7 @@
-"""Device catalogs and reverse lookups under the Gen 3 universe latch; plain vocabularies unchanged.
+"""Device catalogs and reverse lookups under the Gen 3 universe latch; plain vocabularies unchanged; the admission guard.
+
+Reading rows of an extended vocabulary is observation-only use, so the tests that do it enter
+category_vocab.observation_only(); AdmissionGuardTests and LatchedEntryPointTests check what happens without it.
 
 Oracles are independent of the code under test:
 - rows: `legacy_row` (test_category_vocab_extension's re-implementation of the pre-extension lookup) and the extension
@@ -6,7 +9,6 @@ Oracles are independent of the code under test:
 - names: the hand-written Gen 3 lists of test_gen3_universe and the closed universe loaded from the dex;
 - plain catalog bindings: digests pinned from main's unchanged code before this change.
 """
-import ast
 import importlib.util
 import json
 import unittest
@@ -19,10 +21,11 @@ from pokezero.category_vocab import (
     DYNAMIC_POWER_FAMILIES,
     DYNAMIC_POWER_MOVES,
     DYNAMIC_POWER_RANGE,
+    EXTENDED_VOCABULARY_REFUSAL,
     CategoryVocabulary,
-    admit_category_vocabulary,
     build_category_vocabulary,
     category_token_at,
+    observation_only,
 )
 from _showdown_root import showdown_root
 from test_category_vocab_extension import _normalize, _random_strings, legacy_row
@@ -39,6 +42,13 @@ EXTENSION = ('move:frustration', 'move:psybeam', 'species:jirachi', 'tt2_move:fr
 V4_ABILITIES = ('Natural Cure', 'Early Bird', 'Shed Skin', 'Trace', 'Pressure', 'Truant', 'Levitate', 'Arena Trap',
                 'Shadow Tag', 'Magnet Pull', 'Shield Dust')   # gpu_engine/v4_encoder.py compile_encoder's extra list
 NEW_ABILITIES = ('Damp', 'Illuminate', 'Lightning Rod', 'Rain Dish', 'Stench')
+
+
+REFUSED = 'extended category vocabulary refused'
+# The masks of an existing v4 encoder fixture (tests/test_depthn_phase_d_transform_constructor.py).
+ENCODER_MASKS = dict(exact_state=True, feature_pack_last_move=True, investment_belief_narrowing=False,
+                     item_belief_narrowing=False, stats_block=True, tier2_investment=True, tier2_residuals=True,
+                     transition_token_budget=0)
 
 
 def extension_row(vocabulary, token):
@@ -80,6 +90,7 @@ class DynamicPowerTests(unittest.TestCase):
     extended vocabulary's collapse; a plain vocabulary keeps hashing it exactly as before."""
 
     def setUp(self):
+        self.enterContext(observation_only())
         self.base = CategoryVocabulary(tokens=TOKENS, aliases=dict(ALIASES))
         self.ext = build_category_vocabulary(TOKENS, aliases=ALIASES, extension=EXTENSION)
 
@@ -112,7 +123,10 @@ class DynamicPowerTests(unittest.TestCase):
 
 
 class ReverseLookupCallSiteTests(unittest.TestCase):
-    """Each reverse lookup that bounded rows by len(tokens) accepts an extension row and still refuses a spare row."""
+    """The Python collection species map and the deep-line audit accept an extension row and still refuse a spare row.
+    The v5 opponent-move label and the own-request history are unchanged: their source files are in recorded source
+    digests, and both run only on collection paths, which the admission guard closes to extended vocabularies. They keep
+    refusing extension rows."""
 
     def setUp(self):
         self.ext = build_category_vocabulary(TOKENS, aliases=ALIASES, extension=EXTENSION)
@@ -146,19 +160,9 @@ class ReverseLookupCallSiteTests(unittest.TestCase):
             facts = SimpleNamespace(move_primary=np.asarray([[row, 0, 0, 0]], np.int32))
             core = SimpleNamespace(requests=[SimpleNamespace(actions=SimpleNamespace(facts=facts))] * 2)
             return _semantic(core, None, np.zeros((1, 2), np.int32), 0, 0, {'catalog': SimpleNamespace(vocabulary=self.ext)})
-        self.assertEqual(semantic(extension_row(self.ext, 'move:psybeam')), c.OpponentAction('MOVE', 'psybeam'))
+        self.assertIsNone(semantic(extension_row(self.ext, 'move:psybeam')))   # unchanged: extension rows refused
         self.assertEqual(semantic(2), c.OpponentAction('MOVE', 'surf'))
         self.assertIsNone(semantic(self.spare))
-
-    @unittest.skipUnless(HAS_JAX, 'requires JAX')
-    def test_v5_owning_history_own_request(self):
-        from gpu_engine.v5_owning_history import _category_text
-        self.assertEqual(_category_text(self.ext, extension_row(self.ext, 'species:jirachi'), 'species:'), 'jirachi')
-        self.assertEqual(_category_text(self.ext, 3, 'species:'), 'blissey')
-        with self.assertRaisesRegex(ValueError, 'own-request-unknown-category'):
-            _category_text(self.ext, self.spare, 'species:')
-        with self.assertRaisesRegex(ValueError, 'own-request-category-namespace'):
-            _category_text(self.ext, extension_row(self.ext, 'move:psybeam'), 'species:')
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -185,6 +189,12 @@ class SyntheticCatalogTests(unittest.TestCase):
         cls.ext = build_category_vocabulary(tokens, extension=('ability:stench', 'belief:possible_ability:raindish',
                                                                'belief:possible_item:chestoberry'))
 
+    def test_extended_vocabulary_is_refused_outside_the_observation_scope(self):
+        with self.assertRaisesRegex(ValueError, REFUSED):
+            self.abilities.compile_abilities(self.source, self.ext, ability_names=('Levitate',))
+        with self.assertRaisesRegex(ValueError, REFUSED):
+            self.items.compile_items(self.source, self.ext, item_names=('Choice Band',))
+
     def test_plain_name_spaces_are_the_source_and_extras(self):
         a = self.abilities.compile_abilities(self.source, self.plain, ability_names=('Levitate',))
         self.assertEqual(a.names, ('', 'levitate', 'limber', 'pressure', 'trace'))
@@ -196,10 +206,11 @@ class SyntheticCatalogTests(unittest.TestCase):
             i.item_id('Mail')
 
     def test_extended_name_spaces_add_every_enumerated_name(self):
-        a = self.abilities.compile_abilities(self.source, self.ext, ability_names=('Levitate',), observation_only=True)
+        self.enterContext(observation_only())
+        a = self.abilities.compile_abilities(self.source, self.ext, ability_names=('Levitate',))
         self.assertEqual(a.names, ('', 'damp', 'levitate', 'limber', 'pressure', 'raindish', 'stench', 'trace'))
         self.assertEqual(int(a.device.category[a.ability_id('Stench')]), extension_row(self.ext, 'ability:stench'))
-        i = self.items.compile_items(self.source, self.ext, item_names=('Choice Band',), observation_only=True)
+        i = self.items.compile_items(self.source, self.ext, item_names=('Choice Band',))
         self.assertEqual(i.names, ('', 'chestoberry', 'choiceband', 'leftovers', 'lumberry', 'mail'))
         self.assertEqual(int(i.device.category[i.item_id('Chesto Berry')]),
                          extension_row(self.ext, 'belief:possible_item:chestoberry'))
@@ -257,6 +268,7 @@ class DeviceCatalogTests(unittest.TestCase):
         cls.dex = load_showdown_dex_cached(ROOT)
         cls.universe = load_gen3_universe(ROOT)
         cls.mods = public_abilities, public_items, public_team
+        cls.enterClassContext(observation_only())   # compiling latched catalogs is observation-only use
         cls.vocab = {}
         cls.cat = {}
         for key in ((False, False), (True, True)):
@@ -269,10 +281,9 @@ class DeviceCatalogTests(unittest.TestCase):
     @classmethod
     def compile(cls, v):
         public_abilities, public_items, public_team = cls.mods
-        ack = {'observation_only': True} if v.extension else {}   # a plain vocabulary is compiled exactly as before
-        abilities = public_abilities.compile_abilities(cls.source, v, ability_names=V4_ABILITIES, **ack)
-        items = public_items.compile_items(cls.source, v, **ack)
-        species = public_team.compile_species(cls.source, cls.dex, v, abilities, **ack)
+        abilities = public_abilities.compile_abilities(cls.source, v, ability_names=V4_ABILITIES)
+        items = public_items.compile_items(cls.source, v)
+        species = public_team.compile_species(cls.source, cls.dex, v, abilities)
         return SimpleNamespace(abilities=abilities, items=items, species=species)
 
     def test_plain_bindings_equal_main(self):
@@ -366,6 +377,9 @@ class DeviceCatalogTests(unittest.TestCase):
 class DynamicPowerProtectionTests(unittest.TestCase):
     """The collapse rule only fills strings the base left unresolved, for Return and Frustration alike."""
 
+    def setUp(self):
+        self.enterContext(observation_only())
+
     def test_resolved_base_suffix_strings_keep_their_rows(self):
         # A suffixed string that the base enumerates as a literal token, and one that a base alias already resolves
         # onto another move: both keep their base rows, while the other suffixes collapse onto the extension row.
@@ -406,7 +420,8 @@ class DynamicPowerProtectionTests(unittest.TestCase):
 
 class IntegerRowTests(unittest.TestCase):
     """Reverse lookups take integer rows only. A fractional category raises TypeError, as the lookups did before this
-    change when they indexed the token tuple directly; it never truncates onto a valid row. Latch off and on."""
+    change when they indexed the token tuple directly; it never truncates onto a valid row. Latch off and on. (Reverse
+    lookups read the token tuples, not the row index, so they need no observation scope.)"""
 
     OWN = ('snorlax', 'blissey', 'skarmory', 'gengar', 'starmie', 'zapdos')
     FOE = ('zapdos', 'snorlax', 'blissey', 'skarmory', 'gengar', 'starmie')
@@ -455,121 +470,94 @@ class IntegerRowTests(unittest.TestCase):
                 _reverse_lookup(v, 2.75)
 
 
-REFUSED = 'extended category vocabulary refused'
-# The masks of an existing v4 encoder fixture (tests/test_depthn_phase_d_transform_constructor.py).
-ENCODER_MASKS = dict(exact_state=True, feature_pack_last_move=True, investment_belief_narrowing=False,
-                     item_belief_narrowing=False, stats_block=True, tier2_investment=True, tier2_residuals=True,
-                     transition_token_budget=0)
-
-
 class AdmissionGuardTests(unittest.TestCase):
-    """Fail-closed admission. Each guarded entry point refuses an extended vocabulary unless the caller passes exactly
-    observation_only=True. The arguments other than the vocabulary are placeholders: the guard runs first."""
+    """The guard itself: every string-to-row lookup of an extended vocabulary refuses outside observation_only(); a plain
+    vocabulary is unaffected; the scope is explicit and nothing outside the tests enters it."""
 
     def setUp(self):
         self.plain = CategoryVocabulary(tokens=TOKENS, aliases=dict(ALIASES))
         self.ext = build_category_vocabulary(TOKENS, aliases=ALIASES, extension=EXTENSION)
 
-    def refuses(self, call):
-        with self.assertRaisesRegex(ValueError, REFUSED):
-            call()
-        for not_true in (1, 'yes', None):   # only exactly True acknowledges
+    def lookups(self, v):
+        return (lambda: v.encode('move:psybeam'), lambda: v.encode('move:surf'), lambda: v.encode('unknown:x'),
+                lambda: v.is_enumerated('move:surf'), lambda: v._index)
+
+    def test_every_row_lookup_refuses_outside_the_scope(self):
+        self.assertIn('not battle-mechanics support', EXTENDED_VOCABULARY_REFUSAL)
+        for lookup in self.lookups(self.ext):
             with self.assertRaisesRegex(ValueError, REFUSED):
-                call(observation_only=not_true)
+                lookup()
+        with observation_only():
+            self.assertEqual(self.ext.encode('move:psybeam'), extension_row(self.ext, 'move:psybeam'))
+            self.assertTrue(self.ext.is_enumerated('move:surf'))
+            with observation_only():   # nesting restores the outer scope on exit
+                pass
+            self.assertEqual(self.ext.encode('move:surf'), 2)
+        for lookup in self.lookups(self.ext):   # the scope ends with the block
+            with self.assertRaisesRegex(ValueError, REFUSED):
+                lookup()
 
-    def test_shared_guard(self):
-        self.assertIs(admit_category_vocabulary(self.plain), self.plain)
-        self.assertIs(admit_category_vocabulary(self.ext, observation_only=True), self.ext)
-        self.refuses(lambda **k: admit_category_vocabulary(self.ext, **k))
-        self.assertIn('not battle-mechanics support', self.capture(lambda: admit_category_vocabulary(self.ext)))
+    def test_a_plain_vocabulary_is_unaffected(self):
+        self.assertIs(type(self.plain), CategoryVocabulary)
+        self.assertEqual(self.plain.encode('move:surf'), 2)
+        self.assertTrue(self.plain.is_enumerated('move:surf'))
+        self.assertEqual(set(vars(self.plain)), {'tokens', 'oov_buckets', 'aliases', '_index', '_oov_offset',
+                                                 '_observed_oov'})
 
-    def capture(self, call):
-        try:
-            call()
-        except ValueError as error:
-            return str(error)
-        self.fail('not refused')
-
-    @unittest.skipUnless(HAS_JAX, 'requires JAX')
-    def test_v4_encoder_refuses(self):
-        from gpu_engine import v4_encoder
-        self.refuses(lambda **k: v4_encoder.compile_encoder(None, None, self.ext, checkpoint_sha256='a' * 64,
-                                                            feature_masks=dict(ENCODER_MASKS), **k))
-
-    @unittest.skipUnless(HAS_JAX, 'requires JAX')
-    def test_move_catalog_refuses(self):
-        from gpu_engine import public_moves
-        self.refuses(lambda **k: public_moves.compile_moves(None, None, self.ext, **k))
-
-    @unittest.skipUnless(HAS_JAX, 'requires JAX')
-    def test_ability_catalog_refuses(self):
-        from gpu_engine import public_abilities
-        self.refuses(lambda **k: public_abilities.compile_abilities(None, self.ext, **k))
-
-    @unittest.skipUnless(HAS_JAX, 'requires JAX')
-    def test_item_catalog_refuses(self):
-        from gpu_engine import public_items
-        self.refuses(lambda **k: public_items.compile_items(None, self.ext, **k))
-
-    @unittest.skipUnless(HAS_JAX, 'requires JAX')
-    def test_species_catalog_refuses(self):
-        from gpu_engine import public_team
-        self.refuses(lambda **k: public_team.compile_species(None, None, self.ext, None, **k))
-
-    @unittest.skipUnless(HAS_JAX, 'requires JAX')
-    def test_type_catalog_refuses(self):
-        from gpu_engine import public_types
-        self.refuses(lambda **k: public_types.compile_types(None, None, self.ext, **k))
-
-    @unittest.skipUnless(HAS_JAX, 'requires JAX')
-    def test_action_catalog_refuses(self):
-        from gpu_engine import private_actions
-        self.refuses(lambda **k: private_actions.compile_actions(None, self.ext, **k))
-
-    def test_observation_encode_refuses(self):
-        from pokezero.showdown import observation_from_player_state
-        self.refuses(lambda **k: observation_from_player_state(None, category_vocab=self.ext, **k))
-
-    def test_local_showdown_env_refuses(self):
-        from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
+    def test_identity_and_reverse_lookups_need_no_scope(self):
+        from pokezero.category_vocab import category_identity_payload, copy_category_vocabulary
+        self.assertEqual(category_token_at(self.ext, extension_row(self.ext, 'move:psybeam')), 'move:psybeam')
+        self.assertEqual(category_identity_payload(self.ext)['extension'], EXTENSION)
+        copy = copy_category_vocabulary(self.ext)
+        self.assertEqual((copy.tokens, copy.extension, copy.size), (self.ext.tokens, self.ext.extension, self.ext.size))
         with self.assertRaisesRegex(ValueError, REFUSED):
-            LocalShowdownEnv(LocalShowdownConfig(category_vocab=self.ext, set_belief_source=False))
-        env = LocalShowdownEnv(LocalShowdownConfig(category_vocab=self.plain, set_belief_source=False))   # no bridge yet
-        self.assertIs(env.config.category_vocab, self.plain)
+            copy.encode('move:psybeam')
 
-    def test_no_source_outside_tests_passes_the_acknowledgement(self):
-        """Every observation_only keyword in src/, gpu_engine/ and scripts/ either forwards the caller's own
-        observation_only parameter or is False, and every observation_only parameter defaults to False."""
+    def test_no_source_outside_tests_enters_the_scope(self):
+        """No file under src/, gpu_engine/ or scripts/ other than category_vocab.py mentions observation_only or the
+        context variable behind it, so no play, search, collection or training path can enter the scope."""
         root = Path(__file__).resolve().parents[1]
-        forwarded = lambda n: isinstance(n, ast.Name) and n.id == 'observation_only'
-        false = lambda n: isinstance(n, ast.Constant) and n.value is False
-        offenders, seen = [], 0
+        offenders, scanned = [], 0
         for top in ('src', 'gpu_engine', 'scripts'):
             for path in sorted((root / top).rglob('*.py')):
-                text = path.read_text(encoding='utf-8')
-                if 'observation_only' not in text:
+                rel = path.relative_to(root).as_posix()
+                if rel == 'src/pokezero/category_vocab.py':
                     continue
-                for node in ast.walk(ast.parse(text)):
-                    if isinstance(node, ast.keyword) and node.arg == 'observation_only':
-                        seen += 1
-                        if not (forwarded(node.value) or false(node.value)):
-                            offenders.append(f'{path.relative_to(root)}:{node.value.lineno}')
-                    elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-                        a = node.args
-                        positional = list(zip(a.args[len(a.args) - len(a.defaults):], a.defaults))
-                        for arg, default in positional + list(zip(a.kwonlyargs, a.kw_defaults)):
-                            if arg.arg == 'observation_only':
-                                seen += 1
-                                if default is None or not false(default):
-                                    offenders.append(f'{path.relative_to(root)}:{arg.lineno}')
+                scanned += 1
+                text = path.read_text(encoding='utf-8')
+                if 'observation_only' in text or '_OBSERVATION_ONLY' in text:
+                    offenders.append(rel)
         self.assertEqual(offenders, [])
-        self.assertGreaterEqual(seen, 16)   # the guarded definitions and the encoder's forwarding calls were found
+        self.assertGreater(scanned, 500)
+
+
+def _april_state(turn_merged=False):
+    """The first turn-boundary state of the first April capture, as the p1 seat sees it."""
+    from pokezero.belief import PublicBattleBeliefEngine
+    from pokezero.randbat import load_gen3_randbat_source_cached
+    from pokezero.showdown import _ReplayParser, normalize_for_player
+    from test_randbat_vocab_gen3_universe import CAPTURE_ROOT
+    path = sorted(CAPTURE_ROOT.glob('lines-*.log'))[0]
+    engine = PublicBattleBeliefEngine(format_id='gen3randombattle', set_source=load_gen3_randbat_source_cached(ROOT))
+    parser = _ReplayParser(battle_id=path.stem)
+    fed = 0
+    for line in (line for line in path.read_text(encoding='utf-8').splitlines() if line):
+        parser.feed([line])
+        for event in parser.public_events[fed:]:
+            engine.ingest_event(event)
+        fed = len(parser.public_events)
+        if line.startswith('|turn|'):
+            return normalize_for_player(parser.snapshot(), player_id='p1', configured_showdown_slot='p1',
+                                        format_id='gen3randombattle', belief_engine=engine,
+                                        include_turn_merged=turn_merged)
+    raise AssertionError('no turn boundary')
 
 
 @unittest.skipUnless(HAS_SHOWDOWN and HAS_JAX, f'needs JAX and a built Showdown checkout under {ROOT}')
-class AcknowledgedCompilationTests(unittest.TestCase):
-    """With observation_only=True the latched vocabulary compiles: the catalogs PR 5 widened, the move, type and
-    action catalogs, and the whole v4 encoder (which forwards the acknowledgement to its catalogs)."""
+class LatchedEntryPointTests(unittest.TestCase):
+    """Each play, search, collection or training entry point that builds from a vocabulary, with the real latched
+    vocabulary: refused without the acknowledgement, accepted inside observation_only() (the catalogs and the v4
+    encoder compile; the Python observation encoder encodes)."""
 
     @classmethod
     def setUpClass(cls):
@@ -577,36 +565,91 @@ class AcknowledgedCompilationTests(unittest.TestCase):
         from pokezero.dex import load_showdown_dex_cached
         from pokezero.randbat import load_gen3_randbat_source_cached
         from pokezero.randbat_vocab import gen3_category_vocabulary
-        cls.raw = load_gen3_randbat_source_cached(ROOT)
-        cls.source = public_belief.compile_source(cls.raw)
+        cls.source = public_belief.compile_source(load_gen3_randbat_source_cached(ROOT))
         cls.dex = load_showdown_dex_cached(ROOT)
         cls.vocab = gen3_category_vocabulary(ROOT, include_gen3_universe=True)
         cls.plain = gen3_category_vocabulary(ROOT)
         assert cls.vocab.extension and not cls.plain.extension
 
-    def test_move_type_and_action_catalogs_accept_with_the_acknowledgement(self):
-        from gpu_engine import private_actions, public_abilities, public_moves, public_team, public_types
-        v = self.vocab
-        moves = public_moves.compile_moves(self.source, self.dex, v, observation_only=True)
-        self.assertEqual(int(moves.device.last_category[moves.ids['surf']]), expected_row(v, 'move:surf'))
-        abilities = public_abilities.compile_abilities(self.source, v, ability_names=V4_ABILITIES, observation_only=True)
-        species = public_team.compile_species(self.source, self.dex, v, abilities, observation_only=True)
-        public_types.compile_types(species, self.dex, v, observation_only=True)
-        actions = private_actions.compile_actions(self.dex, v, observation_only=True)
-        self.assertEqual(int(actions.device.category_count), v.size)
-
-    def test_v4_encoder_accepts_with_the_acknowledgement_and_refuses_without(self):
-        from gpu_engine import v4_encoder
-        compile_ = lambda v, **k: v4_encoder.compile_encoder(self.source, self.dex, v, checkpoint_sha256='a' * 64,
-                                                             feature_masks=dict(ENCODER_MASKS), **k)
+    def check(self, build):
+        """build(v) refuses the latched vocabulary outside the scope and returns a result inside it."""
         with self.assertRaisesRegex(ValueError, REFUSED):
-            compile_(self.vocab)
-        catalog = compile_(self.vocab, observation_only=True)
+            build(self.vocab)
+        with observation_only():
+            return build(self.vocab)
+
+    def species(self, v):
+        from gpu_engine import public_abilities, public_team
+        abilities = public_abilities.compile_abilities(self.source, v, ability_names=V4_ABILITIES)
+        return public_team.compile_species(self.source, self.dex, v, abilities)
+
+    def test_move_catalog(self):
+        from gpu_engine import public_moves
+        moves = self.check(lambda v: public_moves.compile_moves(self.source, self.dex, v))
+        with observation_only():
+            self.assertEqual(int(moves.device.last_category[moves.ids['surf']]), self.vocab.encode('move:surf'))
+
+    def test_ability_catalog(self):
+        from gpu_engine import public_abilities
+        abilities = self.check(lambda v: public_abilities.compile_abilities(self.source, v, ability_names=V4_ABILITIES))
+        self.assertEqual(abilities.ability_id('Damp'), abilities.ids['damp'])
+
+    def test_item_catalog(self):
+        from gpu_engine import public_items
+        items = self.check(lambda v: public_items.compile_items(self.source, v))
+        self.assertEqual(items.item_id('Chesto Berry'), items.ids['chestoberry'])
+
+    def test_species_catalog(self):
+        from gpu_engine import public_abilities, public_team
+        with observation_only():
+            abilities = public_abilities.compile_abilities(self.source, self.vocab, ability_names=V4_ABILITIES)
+        species = self.check(lambda v: public_team.compile_species(self.source, self.dex, v, abilities))
+        self.assertGreater(species.species_id('Jirachi'), 0)
+
+    def test_type_catalog(self):
+        from gpu_engine import public_types
+        with observation_only():
+            species = self.species(self.vocab)
+        self.check(lambda v: public_types.compile_types(species, self.dex, v))
+
+    def test_action_catalog(self):
+        from gpu_engine import private_actions
+        actions = self.check(lambda v: private_actions.compile_actions(self.dex, v))
+        self.assertEqual(int(actions.device.category_count), self.vocab.size)
+
+    def test_v4_encoder(self):
+        from gpu_engine import v4_encoder
+        compile_ = lambda v: v4_encoder.compile_encoder(self.source, self.dex, v, checkpoint_sha256='a' * 64,
+                                                        feature_masks=dict(ENCODER_MASKS))
+        catalog = self.check(compile_)
         self.assertEqual(catalog.abilities.ability_id('Damp'), catalog.abilities.ids['damp'])
         self.assertEqual(catalog.items.item_id('Chesto Berry'), catalog.items.ids['chestoberry'])
-        plain = compile_(self.plain)
+        plain = compile_(self.plain)   # a plain vocabulary needs no scope and is not widened
         with self.assertRaisesRegex(ValueError, 'ability outside frozen public namespace'):
             plain.abilities.ability_id('Damp')
+
+    def test_python_observation_encoder(self):
+        from pokezero.showdown import V2_REPLAY_OBSERVATION_SPEC, observation_from_player_state
+        state = _april_state()
+        encode = lambda v: observation_from_player_state(state, category_vocab=v, spec=V2_REPLAY_OBSERVATION_SPEC,
+                                                         dex=self.dex)
+        latched = self.check(encode)
+        self.assertEqual(np.asarray(latched.categorical_ids).tobytes(),
+                         np.asarray(encode(self.plain).categorical_ids).tobytes())
+
+    def test_local_showdown_env_observation(self):
+        from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
+        from pokezero.showdown import V2_REPLAY_OBSERVATION_SPEC
+        state = _april_state()
+        def observe(v):
+            env = LocalShowdownEnv(LocalShowdownConfig(showdown_root=str(ROOT), category_vocab=v,
+                                                       observation_spec=V2_REPLAY_OBSERVATION_SPEC,
+                                                       set_belief_source=False))
+            env._state_for_player = lambda player, **_: state   # the env's own encode path, without a live battle
+            return env.observe('p1')
+        latched = self.check(observe)
+        self.assertEqual(np.asarray(latched.categorical_ids).tobytes(),
+                         np.asarray(observe(self.plain).categorical_ids).tobytes())
 
 
 # A real own request whose ability (Damp) and item (Chesto Berry) have extension rows in the latched vocabulary.
@@ -633,24 +676,27 @@ DAMP_CHESTO_REQUEST = {
 
 @unittest.skipUnless(HAS_SHOWDOWN and HAS_JAX, f'needs JAX and a built Showdown checkout under {ROOT}')
 class OwnRequestHistoryTests(unittest.TestCase):
-    """The real own-request inverse (gpu_engine/v5_owning_history.py _request), not only its extracted helper, on a
-    request whose Damp and Chesto Berry rows are extension rows; the inverse re-parses its own output and must match."""
+    """The real own-request inverse (gpu_engine/v5_owning_history.py _request), on a request whose Damp and Chesto Berry
+    have extension rows. _request is unchanged from the previous code and runs only on collection paths, so it must
+    keep refusing those rows (fail closed); the same request without them round-trips."""
 
-    def test_request_with_damp_and_chesto_berry_round_trips(self):
-        from gpu_engine import private_actions, v5_owning_history
+    @classmethod
+    def setUpClass(cls):
+        from gpu_engine import private_actions
         from pokezero.dex import load_showdown_dex_cached
         from pokezero.randbat_vocab import gen3_category_vocabulary
-        v = gen3_category_vocabulary(ROOT, include_gen3_universe=True)
-        dex = load_showdown_dex_cached(ROOT)
-        for token in ('belief:possible_ability:damp', 'belief:possible_item:chestoberry'):
-            self.assertGreaterEqual(v.encode(token), v.base_size, token)   # the fixture exercises extension rows
-            self.assertEqual(category_token_at(v, v.encode(token)), token)
-        actions = private_actions.compile_actions(dex, v, observation_only=True)
-        facts = private_actions.parse_action_facts(DAMP_CHESTO_REQUEST, owner_side=0, vocabulary=v, catalog=actions)
+        cls.vocab = gen3_category_vocabulary(ROOT, include_gen3_universe=True)
+        cls.dex = load_showdown_dex_cached(ROOT)
+        with observation_only():
+            cls.actions = private_actions.compile_actions(cls.dex, cls.vocab)
+
+    def inverse(self, request):
+        from gpu_engine import private_actions, v5_owning_history
+        facts = private_actions.parse_action_facts(request, owner_side=0, vocabulary=self.vocab, catalog=self.actions)
         batch = lambda nt: type(nt)(*(np.asarray(x)[None] for x in nt))
         facts = facts._replace(request=batch(facts.request), team=batch(facts.team),
                                mechanics=np.asarray(facts.mechanics)[None])
-        mons = DAMP_CHESTO_REQUEST['side']['pokemon']
+        mons = request['side']['pokemon']
         engine_moves = ('', *sorted({m for mon in mons for m in mon['moves']}))
         original = np.zeros((1, 6, 4), np.int32)
         for i, mon in enumerate(mons):
@@ -659,15 +705,34 @@ class OwnRequestHistoryTests(unittest.TestCase):
             requests=[SimpleNamespace(actions=SimpleNamespace(facts=facts, admitted=np.asarray([True])))],
             orders=[SimpleNamespace(request_to_physical=np.asarray([[0, 1, 2, 3, 4, 5]], np.int32))],
             originals=[SimpleNamespace(moves=original)])
-        text = v5_owning_history._request(core, 0, 0, SimpleNamespace(vocabulary=v, actions=actions),
+        return v5_owning_history._request(core, 0, 0, SimpleNamespace(vocabulary=self.vocab, actions=self.actions),
                                           {'vocabulary': {'moves': list(engine_moves)}})
-        out = json.loads(text)
+
+    def test_request_with_damp_and_chesto_berry_is_refused(self):
+        self.enterContext(observation_only())
+        for token in ('belief:possible_ability:damp', 'belief:possible_item:chestoberry'):
+            self.assertGreaterEqual(self.vocab.encode(token), self.vocab.base_size, token)   # extension rows
+            self.assertEqual(category_token_at(self.vocab, self.vocab.encode(token)), token)
+        with self.assertRaisesRegex(ValueError, 'own-request-unknown-category'):
+            self.inverse(DAMP_CHESTO_REQUEST)
+
+    def test_the_same_request_with_base_rows_round_trips(self):
+        self.enterContext(observation_only())
+        def base(prefix, *preferred):   # a name whose row is a base row (the April names; else the first base name)
+            names = [t[len(prefix):] for t in self.vocab.tokens if t.startswith(prefix)]
+            return next((n for n in preferred if n in names), names[0])
+        request = json.loads(json.dumps(DAMP_CHESTO_REQUEST))
+        golduck, snorlax = request['side']['pokemon']
+        golduck['baseAbility'] = base('belief:possible_ability:', 'swiftswim', 'cloudnine')
+        snorlax['baseAbility'] = base('belief:possible_ability:', 'immunity', 'thickfat')
+        golduck['item'] = snorlax['item'] = base('belief:possible_item:', 'leftovers')
+        out = json.loads(self.inverse(request))
         rows = out['side']['pokemon']
-        self.assertEqual([r['baseAbility'] for r in rows], ['damp', 'immunity'])
-        self.assertEqual([r['item'] for r in rows], ['leftovers', 'chestoberry'])
+        self.assertEqual([r['baseAbility'] for r in rows], [golduck['baseAbility'], snorlax['baseAbility']])
+        self.assertEqual([r['item'] for r in rows], [golduck['item'], snorlax['item']])
         self.assertEqual([r['ident'] for r in rows], ['p1: golduck', 'p1: snorlax'])
         self.assertEqual([r['condition'] for r in rows], ['262/262', '404/404 slp'])
-        self.assertEqual([r['moves'] for r in rows], [mon['moves'] for mon in mons])
+        self.assertEqual([r['moves'] for r in rows], [mon['moves'] for mon in request['side']['pokemon']])
         self.assertEqual([m['id'] for m in out['active'][0]['moves']], ['surf', 'icebeam', 'hypnosis', 'psychic'])
         self.assertEqual(out['rqid'], 7)
 

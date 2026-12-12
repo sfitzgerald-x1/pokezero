@@ -18,7 +18,7 @@ from . import encoder_numeric as en
 import numpy as np
 
 from pokezero.belief import _CALLER_MOVES, _NEVER_PRESSURED_POOL_MOVES, _called_move_source
-from pokezero.category_vocab import admit_category_vocabulary, normalize_category_value
+from pokezero.category_vocab import normalize_category_value
 from pokezero.dex import normalize_id
 from pokezero import showdown as reference
 
@@ -94,24 +94,8 @@ def _static_category(vocabulary, label):
     return 1 + len(vocabulary.tokens) + value % vocabulary.oov_buckets
 
 
-def _enumerated_names(vocabulary, *prefixes):
-    """Ids an EXTENDED vocabulary enumerates under ``prefixes`` (base and extension rows alike).
-
-    A plain vocabulary gives the empty set, so every catalog compiled from it keeps its pre-extension name space and
-    binding. Under the Gen 3 universe latch this is every Gen 3 ability (``belief:possible_ability:``) or battle item
-    (``belief:possible_item:``), so a wire name the vocabulary has a row for is never refused by the catalog.
-    """
-    if not vocabulary.extension:
-        return frozenset()
-    return frozenset(normalize_id(token[len(prefix):]) for token in (*vocabulary.tokens, *vocabulary.extension)
-                     for prefix in prefixes if token.startswith(prefix)) - {""}
-
-
-def compile_moves(source, dex, vocabulary, *, observation_only=False) -> MoveCatalog:
-    """Freeze one move-ID namespace, derived source predicates and policy rows.
-
-    An extended vocabulary is refused unless ``observation_only=True`` (category_vocab.admit_category_vocabulary)."""
-    admit_category_vocabulary(vocabulary, observation_only=observation_only, consumer="public move catalog")
+def compile_moves(source, dex, vocabulary) -> MoveCatalog:
+    """Freeze one move-ID namespace, derived source predicates and policy rows."""
     names = ("",) + tuple(sorted(({normalize_id(name) for name in dex.moves} |
         {normalize_id(m) for rows in source.variants for variant in rows for m in variant.moves} |
         {"struggle", "sleeptalk", "snore", "metronome", "mirrormove", "assist", "naturepower", "copycat"}) - {""}))
@@ -272,3 +256,17 @@ def last_move_categories(state: MoveState, tables: MoveTables, arrived_by_baton)
                   tables.last_category[jnp.clip(state.last_id, 0, tables.last_category.shape[0] - 1)], 0))
     bound = jnp.all(state.binding == tables.binding, axis=-1) & jnp.all(valid, axis=-1)
     return jnp.where(bound[:, None], value, 0), bound
+
+
+# Appended at the end of the module so that no existing line moves (traced functions keep their source locations).
+def _enumerated_names(vocabulary, *prefixes):
+    """Ids an EXTENDED vocabulary enumerates under ``prefixes`` (base and extension rows alike).
+
+    A plain vocabulary gives the empty set, so every catalog compiled from it keeps its pre-extension name space and
+    binding: the ability and item catalogs add these names to their name spaces only under the Gen 3 universe latch,
+    where this is every Gen 3 ability (``belief:possible_ability:``) or battle item (``belief:possible_item:``).
+    """
+    if not vocabulary.extension:
+        return frozenset()
+    return frozenset(normalize_id(token[len(prefix):]) for token in (*vocabulary.tokens, *vocabulary.extension)
+                     for prefix in prefixes if token.startswith(prefix)) - {""}

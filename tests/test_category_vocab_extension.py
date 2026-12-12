@@ -18,8 +18,14 @@ from pokezero.category_vocab import (
     build_category_vocabulary,
     category_identity_payload,
     copy_category_vocabulary,
+    observation_only,
 )
 from _showdown_root import requires_showdown, showdown_root
+
+
+def setUpModule():
+    # These tests read rows of extended vocabularies, which is observation-only use (category_vocab.observation_only).
+    unittest.enterModuleContext(observation_only())
 
 TOKENS = ('move:psychic', 'move:surf', 'species:mr. mime', 'species:unown', 'status:par', 'type:water')
 ALIASES = {'species:Unown-B': 'species:Unown', 'species:unown-c': 'species:unown-b', 'move:surf': 'move:psybeam',

@@ -15,7 +15,6 @@ import jax.numpy as j
 import numpy as np
 
 from pokezero import v5_contract as c, v5_data
-from pokezero.category_vocab import category_token_at
 from pokezero.v5_model import MODEL_INPUTS
 from . import engine_retained_encoder_driver as driver, engine_private_actions as actions
 from . import private_requests, source_provenance, v5_model, v5_observation
@@ -228,8 +227,8 @@ def _semantic(core, routes, choices, row, owner, runtime):
     if choice < 4:
         category = int(np.asarray(core.requests[owner].actions.facts.move_primary)[row,choice])
         vocabulary = runtime['catalog'].vocabulary
-        label = category_token_at(vocabulary,category)   # base or extension row; None for padding/spare rows
-        if label is None:return None
+        if not 1 <= category <= len(vocabulary.tokens):return None
+        label = vocabulary.tokens[category-1]
         if not label.startswith('move:') or not label[5:]:return None
         return c.OpponentAction('MOVE',label[5:])
     physical = int(np.asarray(routes[owner].physical_switch_target)[row])

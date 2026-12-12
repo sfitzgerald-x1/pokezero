@@ -17,7 +17,6 @@ from . import encoder_numeric as en
 import numpy as np
 
 from pokezero import showdown as reference
-from pokezero.category_vocab import admit_category_vocabulary
 from pokezero.dex import normalize_id, resolve_move_base_power, resolve_move_effect, ShowdownDex
 from . import private_requests, private_team
 from .public_moves import _static_category
@@ -61,10 +60,7 @@ class ActionCatalog:
     device: ActionTables
 
 
-def compile_actions(dex,vocabulary,*,hp_limit=DEFAULT_HP_LIMIT,observation_only=False):
-    # An extended vocabulary is refused unless observation_only=True (category_vocab.admit_category_vocabulary). The
-    # request source (engine_request_source.compile_request_source) builds its action catalog here without it.
-    admit_category_vocabulary(vocabulary,observation_only=observation_only,consumer='private action catalog')
+def compile_actions(dex,vocabulary,*,hp_limit=DEFAULT_HP_LIMIT):
     if type(hp_limit) is not int or not 1<=hp_limit<=2048:
         raise ValueError('action HP table limit must be an integer in1..2048')
     # Own a frozen species snapshot as well as the compiled move tables, so a
