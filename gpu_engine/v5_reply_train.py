@@ -36,9 +36,12 @@ from . import v5_reply_worker as worker
 GENERATION_SCHEMA = 'pokezero.reply.generation.v1'
 SIGNATURE_SCHEMA = 'pokezero.reply.fit-signature.v2'
 FIT_ROLES = ('train', 'validation')
-BUILD_PIN_SCHEMA = 'pokezero.reply.build-pin.v1'
-BUILD_PIN_KEYS = ('schema', 'build_commit', 'build_source_archive_sha256', 'closure_table_sha256')
+BUILD_PIN_SCHEMA = 'pokezero.reply.build-pin.v2'
+BUILD_PIN_KEYS = ('schema', 'purpose', 'build_commit', 'build_source_archive_sha256', 'closure_table_sha256')
+BUILD_PIN_PURPOSES = ('registered', 'diagnostic')
 MAX_BUILD_PIN = 4096
+REGISTERED_PINS_SCHEMA = 'pokezero.reply.registered-pins.v1'
+MAX_PINS_FILE = 1024 * 1024
 PROHIBITED_ROLES = ('holdout',)
 POINTER_SCHEMA = 'pokezero.reply.pointer.v1'
 POINTER = 'CURRENT.json'
@@ -166,10 +169,13 @@ def require_build_head(binding, *, build_pin, build_pin_sha256):
     """The store's preparation archive must be the pinned build head's; returns the verified pin record.
 
     ``build_pin`` is the raw bytes of a small JSON record
-    ``{schema, build_commit, build_source_archive_sha256, closure_table_sha256}``
+    ``{schema, purpose, build_commit, build_source_archive_sha256, closure_table_sha256}``
     selected independently of the store and rehashed against
-    ``build_pin_sha256``. A caller-supplied expected binding is otherwise only
+    ``build_pin_sha256``; ``purpose`` (``registered`` or ``diagnostic``) is
+    covered by that digest. A caller-supplied expected binding is otherwise only
     compared with itself; this ties its ``source_archive_sha256`` to the pin.
+    The digest of a registered pin is never the job's own: launchers take it
+    from the Captain's pins file (``registered_build_pin_sha256``).
     """
     import re
     c.digest(build_pin_sha256)
@@ -178,14 +184,39 @@ def require_build_head(binding, *, build_pin, build_pin_sha256):
     pin = c.document(build_pin, max_bytes=MAX_BUILD_PIN)
     require(type(pin) is dict and set(pin) == set(BUILD_PIN_KEYS) and pin['schema'] == BUILD_PIN_SCHEMA,
             'malformed build-head pin')
+    require(pin['purpose'] in BUILD_PIN_PURPOSES, 'build-head pin requires an explicit purpose')
     require(type(pin['build_commit']) is str and re.fullmatch('[0-9a-f]{40}', pin['build_commit']) is not None,
             'build-head pin requires a full build commit')
     c.digest(pin['build_source_archive_sha256']); c.digest(pin['closure_table_sha256'])
     require(type(binding) is dict and binding.get('source_archive_sha256') == pin['build_source_archive_sha256'],
             'store binding names a different build source archive than the pinned build head')
-    return dict(build_pin_sha256=build_pin_sha256, build_commit=pin['build_commit'],
+    return dict(build_pin_sha256=build_pin_sha256, purpose=pin['purpose'], build_commit=pin['build_commit'],
                 build_source_archive_sha256=pin['build_source_archive_sha256'],
                 closure_table_sha256=pin['closure_table_sha256'])
+
+
+def registered_build_pin_sha256(pins_file, pins_file_sha256):
+    """Launcher side: the registered build-pin digest, read from the Captain's pinned pins file.
+
+    The pins file is a JSON document ``{schema, registered_build_pin_sha256, ...}``
+    rehashed against its own externally supplied digest. A registered fit's
+    expected build-pin digest comes only from here, never from the job's pin.
+    """
+    document = c.document(c.pinned_bytes(pins_file, limit=MAX_PINS_FILE, expected=pins_file_sha256),
+                          max_bytes=MAX_PINS_FILE)
+    require(type(document) is dict and document.get('schema') == REGISTERED_PINS_SCHEMA,
+            'the Captain\'s registered pins file is required')
+    return c.digest(document.get('registered_build_pin_sha256'))
+
+
+def _snapshot(value):
+    """A detached canonical copy of a caller's JSON value; non-JSON values are left for validation to refuse."""
+    if type(value) is not dict:
+        return value
+    try:
+        return c.document(model_io.canonical(value))
+    except (TypeError, ValueError) as error:
+        raise model_io.ReplyError('the expected binding must be a JSON document') from error
 
 
 def require_fit_roles(store, *, store_sha256, dataset_sha256, manifest_sha256, expected_binding):
@@ -385,6 +416,9 @@ def _validate_entrance(**kw):
     if kw['mode'] == 'registered':
         require(kw['build_pin'] is not None and kw['build_pin_sha256'] is not None,
                 'a registered fit requires the pinned build head')
+        pinned = require_build_head(kw['expected_binding'], build_pin=kw['build_pin'],
+                                    build_pin_sha256=kw['build_pin_sha256'])
+        require(pinned['purpose'] == 'registered', 'a registered fit refuses a diagnostic-purpose build pin')
         require(overrides is None, 'registered fits use the exact arm recipe')
         require(device.startswith('cuda:'), 'registered fits require an explicit accelerator')
     else:
@@ -422,8 +456,12 @@ def train(*, store, store_sha256, dataset_sha256, manifest_sha256, expected_bind
     tree was extracted from, pinned by ``source_archive_sha256``.
     ``build_pin``/``build_pin_sha256`` name the pinned build head the store was
     prepared at (``require_build_head``): required for a registered fit; a
-    diagnostic fit without them records the build head as absent.
+    diagnostic fit without them records the build head as absent. A registered
+    fit refuses a diagnostic-purpose pin.
     """
+    # Detached snapshots: the caller's dictionaries are never consulted again.
+    expected_binding = _snapshot(expected_binding)
+    expected_target = _snapshot(expected_target)
     _validate_entrance(**{k: v for k, v in locals().items()})
     if build_pin is None and build_pin_sha256 is None:
         build = None
@@ -456,6 +494,8 @@ def train(*, store, store_sha256, dataset_sha256, manifest_sha256, expected_bind
         declared = source.dataset.read(); binding = declared['binding']
         require(binding == expected_binding and binding['checkpoint_sha256'] == checkpoint_sha256,
                 'store binding names a different base checkpoint')
+        require(build is None or binding['source_archive_sha256'] == build['build_source_archive_sha256'],
+                'loaded store declaration names a different build source archive than the pinned build head')
         guard = _RoleGuard(source)
         return _fit(guard, source, out=out, resume=resume, receipt=receipt, binding=binding,
                     repack=declared.get('repack'),
@@ -644,17 +684,27 @@ def _fit(guard, source, *, out, resume, receipt, binding, repack, checkpoint, ch
 
 def _result(out, status, guard):
     document, _, digest = read_generation(out)
-    return c.document(model_io.canonical(dict(status=status, generation_sha256=digest, step=document['step'],
+    # The mode is reported, but a receipt is not evidence of it: consumers require the
+    # verified generation's signature.mode (selected_state(..., mode=...)).
+    return c.document(model_io.canonical(dict(status=status, mode=document['signature']['mode'],
+        generation_sha256=digest, step=document['step'],
         complete=document['complete'], best=document['best'], validations=document['validations'],
         roles_read=dict(guard.reads), fitting=document['fitting'], build=document['signature']['build'],
         fit_source_archive_sha256=document['signature']['worker']['source_archive_sha256'])))
 
 
-def selected_state(out, *, generation_sha256):
-    """The completed generation's verified selected checkpoint and predictions."""
+def selected_state(out, *, generation_sha256, mode=None):
+    """The completed generation's verified selected checkpoint and predictions.
+
+    With ``mode``, the verified generation's ``signature.mode`` must equal it;
+    a registered consumer passes ``mode='registered'`` rather than trusting a
+    receipt or the presence of a build pin.
+    """
     c.digest(generation_sha256)
+    require(mode is None or mode in model_io.MODES, 'explicit fit mode required')
     document, files, digest = read_generation(out)
     require(digest == generation_sha256, 'current generation differs from its pin')
+    require(mode is None or document['signature']['mode'] == mode, 'the verified generation was fitted in another mode')
     require(document['complete'] is True and document['best'] is not None, 'completed fit with a selection required')
     selected = _load_torch(files['selected.pt'])
     require(selected['step'] == document['best']['step'] and selected['score'] == document['best']['score'],
@@ -662,6 +712,17 @@ def selected_state(out, *, generation_sha256):
     predictions = np.load(io.BytesIO(files['predictions.npy']), allow_pickle=False)
     predictions.setflags(write=False)
     return copy.deepcopy(document), selected, predictions
+
+
+def build_pin_arguments(mode, *, build_pin, build_pin_sha256, pins_file, pins_file_sha256):
+    """(pin bytes, expected digest) for the CLI: a registered digest comes only from the pins file."""
+    raw = None if build_pin is None else c.read_bytes(build_pin, limit=MAX_BUILD_PIN)
+    if mode == 'registered':
+        require(pins_file is not None and pins_file_sha256 is not None,
+                'a registered fit takes its build-pin digest from the Captain\'s pins file')
+        return raw, registered_build_pin_sha256(pins_file, pins_file_sha256)     # a job-supplied digest is ignored
+    require(pins_file is None and pins_file_sha256 is None, 'the registered pins file is for registered fits only')
+    return raw, build_pin_sha256
 
 
 def main(argv=None):
@@ -681,8 +742,12 @@ def main(argv=None):
     p.add_argument('--source-archive', required=True, help='the launcher-verified source archive of this worker')
     p.add_argument('--source-archive-sha256', required=True)
     p.add_argument('--build-pin', help='the pinned build-head record (required for registered fits)')
-    p.add_argument('--build-pin-sha256')
+    p.add_argument('--build-pin-sha256', help='diagnostic fits only; ignored for a registered fit')
+    p.add_argument('--pins-file', help="the Captain's registered pins file (registered fits)")
+    p.add_argument('--pins-file-sha256')
     args = p.parse_args(argv)
+    build_pin, build_pin_sha256 = build_pin_arguments(args.mode, build_pin=args.build_pin,
+        build_pin_sha256=args.build_pin_sha256, pins_file=args.pins_file, pins_file_sha256=args.pins_file_sha256)
     binding = c.document(c.pinned_bytes(args.binding, limit=c.MAX_DOCUMENT, expected=args.binding_sha256))
     target = qualification = None
     if args.target is not None:
@@ -698,8 +763,7 @@ def main(argv=None):
         diagnostic_overrides=None if args.overrides is None else json.loads(args.overrides),
         device=args.device, threads=args.threads, checkpoint_every=args.checkpoint_every, stop_after=None,
         source_archive=args.source_archive, source_archive_sha256=args.source_archive_sha256,
-        build_pin=None if args.build_pin is None else c.read_bytes(args.build_pin, limit=MAX_BUILD_PIN),
-        build_pin_sha256=args.build_pin_sha256)
+        build_pin=build_pin, build_pin_sha256=build_pin_sha256)
     print(json.dumps(result, sort_keys=True), flush=True)
     return INTERRUPTED_EXIT_CODE if result['status'] == 'interrupted' else 0
 
