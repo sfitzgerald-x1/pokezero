@@ -102,7 +102,7 @@ const sets = JSON.parse(fs.readFileSync(root + '/dist/data/random-battles/gen3/s
 const moves = {};
 for (const m of gen3.moves.all()) {
   if (!m.exists || m.gen > 3) continue;
-  const sec = [m.secondary, ...(m.secondaries || [])].filter(Boolean).map(s => ({chance: s.chance ?? 100,
+  const sec = (m.secondaries || (m.secondary ? [m.secondary] : [])).map(s => ({chance: s.chance ?? 100,
     status: s.status || null, volatileStatus: s.volatileStatus || null, boosts: s.boosts || null,
     self: s.self ? {boosts: s.self.boosts || null} : null}));
   moves[m.id] = {id: m.id, name: m.name, type: m.type, category: m.category, basePower: m.basePower,
@@ -270,8 +270,10 @@ def build_scenarios(move_id, facts, *, lanes=DEFAULT_LANES, steps=DEFAULT_STEPS)
         matchup.append(defender(sid));matchup_labels.append(f'x1 {species[sid]["name"]}')
 
     # Ability holders the move's effects meet, with items that interact (Lum Berry, White Herb).
+    # Effect-specific holders first (a drop meets Keen Eye before a damaging move meets Sturdy): the generic damage
+    # group only fills the seats the move's own effects leave.
     wanted = []
-    for kind in sorted(kinds):
+    for kind in sorted(kinds, key=lambda k: (k == 'damage', k)):
         for ability in ABILITY_GROUPS.get(kind, ()):
             if ability not in wanted:wanted.append(ability)
     ability_team, ability_labels, ataken = [], [], set(s['species'].lower() for s in attack_team)
@@ -472,6 +474,8 @@ def outcomes(lines, move_name):
 # ---------------------------------------------------------------------------------------------------- one scenario
 
 def run_scenario(ep, engine, showdown, metadata, scenario, move_name, device=None):
+    """One scenario's lanes through both engines (and, with ``device``, the device public step: its state must equal the
+    plain step's on every request and its public carry the B2 fold of Showdown's channels)."""
     lanes = scenario['lanes']
     if lanes > engine.lanes:raise ValueError('scenario lanes exceed the engine batch')
     vocab = metadata['vocabulary']
@@ -501,19 +505,34 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move_name, device=Non
         members = [l for l in range(lanes) if json.dumps(lane_teams(scenario, l), sort_keys=True) == key]
         battles[key] = members
     if len(orders) == 1:
-        started = showdown.ask(cmd='start', format=FORMAT, seed=[1, 2, 3, 4], cases=lanes, sets=lane_sets[0], initial_ties=ties)
+        started = showdown.ask(cmd='start', format=FORMAT, seed=[1, 2, 3, 4], cases=lanes, sets=lane_sets[0], initial_ties=ties,
+                               **({'device': True} if device is not None else {}))
         snaps = started['snapshots'];audits = [started['audit']] * lanes
+        channels0 = started.get('channels') or [None] * lanes
         bridges = [(showdown, list(range(lanes)))]
     else:
         bridges = []
+        channels0 = [None] * lanes
         for key, members in battles.items():
             bridge = showdown if not bridges else showdown.spawn()
             started = bridge.ask(cmd='start', format=FORMAT, seed=[1, 2, 3, 4], cases=len(members),
-                                 sets=orders[key]['sets'], initial_ties=[ties[l] for l in members])
-            for j, l in enumerate(members):snaps[l] = started['snapshots'][j];audits[l] = started['audit']
+                                 sets=orders[key]['sets'], initial_ties=[ties[l] for l in members],
+                                 **({'device': True} if device is not None else {}))
+            for j, l in enumerate(members):
+                snaps[l] = started['snapshots'][j];audits[l] = started['audit']
+                if device is not None:channels0[l] = started['channels'][j]
             bridges.append((bridge, members))
-    state = engine.start_rows(rows, initial_ties=ties + [ties[0]] * (engine.lanes - lanes))
+    lane_ties = ties + [ties[0]] * (engine.lanes - lanes)
+    state = engine.start_rows(rows, initial_ties=lane_ties)
     arrays, mask = engine.views(state)
+    if device is not None:
+        dev = device.dev
+        pstate, trackers = engine.start_public_rows(rows, initial_ties=lane_ties)
+        initial_equal = dev.trees_equal(state, pstate)
+        device.reset([0, 1] * engine.lanes)
+        device.feed([c for i in range(lanes) for c in channels0[i]] + [None] * (2 * (engine.lanes - lanes)))
+        host_trackers, host_b2 = engine.inner.jax.device_get(trackers), device.b2.host()
+        host_state = engine.inner.jax.device_get(pstate)
     unmapped, roles, outcome = Counter(), Counter(), Counter()
     recs = []
     for i in range(lanes):
@@ -523,6 +542,10 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move_name, device=Non
                    tail=snaps[i]['log_tail'])
         if initial_random:rec.update(status='UNRESOLVED_INITIAL_CHANCE', live=False, detail=initial_random[:3])
         elif d:rec.update(status='INITIAL_MISMATCH', live=False, first_divergence=dict(step='initial', diffs=d))
+        rec['case_id'] = f"{scenario['name']}:{i}"
+        if device is not None:
+            rec['device'] = dict(status=None, state_equal=initial_equal, steps_compared=0, steps=[], refusal=None, numeric=0)
+            if rec['live']:device.compare(scenario, rec, 'initial', host_trackers, host_b2, i, vocab, channels0[i], state=host_state)
         recs.append(rec)
     truncated = 0
     for step in range(scenario['steps']):
@@ -554,6 +577,15 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move_name, device=Non
             for j, l in enumerate(members):results[l] = reply['results'][j]
         result = engine.advance(state, actions, tapes, auxes);state = result.state
         arrays, mask = engine.views(state);invalid = np.asarray(result.invalid_actions)
+        compared = []
+        if device is not None:
+            public = engine.advance_public(pstate, trackers, actions, tapes, auxes)
+            pstate, trackers = public.step.state, public.trackers
+            step_equal = (dev.trees_equal(result.state, pstate) and dev.trees_equal(result.invalid_actions, public.step.invalid_actions)
+                          and dev.trees_equal(result.placeholder_moves, public.step.placeholder_moves))
+            device.feed([c for i in range(lanes) for c in (results[i]['channels'] if live[i] else [None, None])]
+                        + [None] * (2 * (engine.lanes - lanes)))
+            host_trackers, host_b2 = engine.inner.jax.device_get(trackers), device.b2.host()
         for i, rec in enumerate(recs):
             if not live[i]:continue
             sd = results[i]
@@ -567,20 +599,38 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move_name, device=Non
             rec['tail'] = sd['snapshot']['log_tail']
             uses, counts = outcomes(fresh, move_name)
             rec['uses'] += uses;outcome.update(counts)
-            snaps[i] = sd['snapshot'];rec['steps'] += 1
+            snaps[i] = sd['snapshot'];rec['steps'] += 1;compared.append(i)
             d = compare_full(ep, engine, ep.lane_view(arrays, i), sd['snapshot'], vocab, mask[i], unmapped)
             if d:
                 rec.update(status='MISMATCH', live=False, first_divergence=dict(step=step, choices=choices[i],
                            engine_actions=actions[i], tape=tapes[i], diffs=d, showdown_lines=fresh));continue
             if sd['snapshot']['ended'] or bool(arrays['done'][i]):rec['live'] = False
+        if device is not None:
+            for i, rec in enumerate(recs):
+                if not live[i]:continue
+                rec['device']['state_equal'] &= step_equal
+                if i in compared and rec['device']['status'] is None:
+                    device.compare(scenario, rec, step, host_trackers, host_b2, i, vocab, results[i]['channels'])
     for bridge, _ in bridges[1:]:bridge.close()
     for rec in recs:
         if rec['status'] is None:rec['status'] = 'EXACT'
         for key in ('live', 'last', 'tail'):rec.pop(key)
+        if device is not None:
+            d = rec['device']
+            if not d['state_equal']:d['status'] = 'STATE_DIVERGED'
+            elif d['status'] is None:
+                d['status'] = ('NOT_COMPARED' if not d['steps_compared']
+                               else 'MISMATCH' if any(x['diffs'] for x in d['steps']) else 'EXACT')
+            elif d['status'] == 'B2_LIMIT' and any(x['diffs'] for x in d['steps']):d['status'] = 'MISMATCH'
+            d['first_open'] = next(({**x, 'diffs': x['diffs'][:6], 'channels': None} for x in d['steps'] if x['diffs']), None)
+            d['steps'] = len(d['steps'])
     counts = Counter(r['status'] for r in recs)
+    device_counts = dict(Counter(r['device']['status'] for r in recs)) if device is not None else None
     return dict(name=scenario['name'], covers=scenario.get('covers', {}), lanes=lanes, steps=scenario['steps'],
                 sets=lane_sets[0], status_counts=dict(counts), requests_compared=sum(r['steps'] for r in recs),
-                uses=sum(r['uses'] for r in recs), outcomes=dict(outcome), coupled_roles=dict(roles),
+                uses=sum(r['uses'] for r in recs), outcomes=dict(outcome), coupled_roles=dict(roles), device=device_counts,
+                device_not_exact=[dict(lane=r['lane'], **{k: r['device'][k] for k in ('status', 'state_equal', 'refusal', 'first_open')})
+                                  for r in recs if device is not None and r['device']['status'] != 'EXACT'][:8],
                 unmapped_volatiles=dict(unmapped), log_tail_truncations=truncated,
                 not_exact=[r for r in recs if r['status'] != 'EXACT'][:16])
 
@@ -622,8 +672,18 @@ def record(move, facts, scenarios, verdict_value, detail, provenance):
     m = facts['moves'][move]
     outcome = Counter()
     for s in scenarios:outcome.update(s['outcomes'])
+    device_counts = Counter()
+    for s in scenarios:device_counts.update(s.get('device') or {})
+    device_ran = bool(device_counts)
+    confirmed = device_ran and set(device_counts) == {'EXACT'}
+    scope = None
+    if verdict_value == 'PROVEN':
+        scope = (f"proven on {provenance.get('backend', '?')} (step_with_chance); "
+                 + ('device-confirmed (step_with_public, same lanes)' if confirmed
+                    else 'device leg open: ' + json.dumps(dict(device_counts)) if device_ran else 'not device-confirmed'))
     return dict(schema=RECORD_SCHEMA, harness_version=HARNESS_VERSION, move=move, name=m['name'],
-        verdict=verdict_value, detail=detail, provenance=provenance,
+        verdict=verdict_value, scope=scope, device_confirmed=confirmed, device_lanes=dict(device_counts) or None,
+        detail=detail, provenance=provenance,
         move_data=dict(type=m['type'], category=m['category'], base_power=m['basePower'], accuracy=m['accuracy'],
                        target=m['target'], secondaries=m['secondaries'], status=m['status'],
                        volatile=m['volatileStatus'], boosts=m['boosts']),
@@ -668,23 +728,43 @@ class Engine:
         self.inner = ep.Engine(metadata, lanes)
         self.lanes, self.destiny_bond, self.explicit_genders = lanes, self.inner.destiny_bond, None
 
+    def enable_device(self, belief_tables, compiler_options=None):
+        self.inner.enable_device(belief_tables, compiler_options)
+
+    def _raw_rows(self, rows):
+        inner = self.inner
+        from gpu_engine.team_pool import FIELDS
+        pool = {name: np.asarray([[[m[name] for m in team] for team in lane] for lane in rows]) for name in FIELDS}
+        flat = {name: v.reshape((-1,) + v.shape[2:]) for name, v in pool.items()}
+        pairs = np.arange(2 * self.lanes).reshape(self.lanes, 2)
+        state = inner.transition.state_from_pool(flat, pairs, seed=0)
+        if self.explicit_genders is not None:
+            import jax.numpy as jnp
+            state = state._replace(gender=jnp.asarray(np.asarray(self.explicit_genders), jnp.int32).reshape(state.gender.shape))
+        return state
+
+    def _per_lane(self, rows):
+        return bool(rows) and isinstance(rows[0][0], list)     # [lane][side][slot]
+
     def start_rows(self, rows, initial_ties):
         inner = self.inner
-        inner.explicit_genders = self.explicit_genders
-        if rows and isinstance(rows[0][0], list):     # per-lane rows: [lane][side][slot]
-            from gpu_engine.team_pool import FIELDS
-            pool = {name: np.asarray([[[m[name] for m in team] for team in lane] for lane in rows]) for name in FIELDS}
-            flat = {name: v.reshape((-1,) + v.shape[2:]) for name, v in pool.items()}
-            pairs = np.arange(2 * self.lanes).reshape(self.lanes, 2)
-            state = inner.transition.state_from_pool(flat, pairs, seed=0)
-            if self.explicit_genders is not None:
-                import jax.numpy as jnp
-                state = state._replace(gender=jnp.asarray(np.asarray(self.explicit_genders), jnp.int32).reshape(state.gender.shape))
-            return inner.jax.block_until_ready(inner.transition.initialize(state, inner.table,
+        inner.explicit_genders = None if self._per_lane(rows) else self.explicit_genders
+        if self._per_lane(rows):
+            return inner.jax.block_until_ready(inner.transition.initialize(self._raw_rows(rows), inner.table,
                 tie_coin=inner._initial_coin(initial_ties)))
         return inner.start(rows, initial_ties=initial_ties)
 
+    def start_public_rows(self, rows, initial_ties):
+        inner = self.inner
+        inner.explicit_genders = None if self._per_lane(rows) else self.explicit_genders
+        if self._per_lane(rows):
+            init = inner.transition.initialize_with_public(self._raw_rows(rows), inner.table, belief_tables=inner.belief_tables,
+                tie_coin=inner._initial_coin(initial_ties))
+            return inner.jax.block_until_ready((init.state, init.trackers))
+        return inner.start_public(rows, initial_ties=initial_ties)
+
     def advance(self, *a):return self.inner.advance(*a)
+    def advance_public(self, *a):return self.inner.advance_public(*a)
     def views(self, state):return self.inner.views(state)
 
 
@@ -700,6 +780,9 @@ def main(argv=None):
     parser.add_argument('--steps', type=int, default=DEFAULT_STEPS)
     parser.add_argument('--patch', action='append', default=[])
     parser.add_argument('--source-commit', default=None, help='the engine source commit (default: git rev-parse HEAD)')
+    parser.add_argument('--device', action='store_true', help='also run the device public step (step_with_public) on every '
+                        'lane: state equal to the plain step, public carry equal to the B2 fold (effect_probe_device)')
+    parser.add_argument('--device-low-optimization', action='store_true', help='compile step_with_public with LOW_OPTIMIZATION')
     args = parser.parse_args(argv)
     if args.patch and args.records:parser.error('a patched run never writes records')
     out = Path(args.out);out.mkdir(parents=True, exist_ok=False)
@@ -709,19 +792,33 @@ def main(argv=None):
     facts = load_facts(args.node, args.showdown_root)
     engine = Engine(ep, metadata, args.lanes)
     showdown = Bridge(args.node, args.showdown_root)
+    plans = {move: build_scenarios(move, facts, lanes=args.lanes, steps=args.steps) for move in args.moves}
+    device = None
+    if args.device:
+        # B2's catalog and the device belief tables over every authored set of the run (and of the committed probes).
+        device = ep.Device.for_scenarios([dict(teams=t) for plan in plans.values() for sc in plan
+                                          for t in {json.dumps(lane_teams(sc, l), sort_keys=True): lane_teams(sc, l)
+                                                    for l in range(sc['lanes'])}.values()],
+                                         showdown, args.showdown_root, metadata, args.lanes)
+        engine.enable_device(device.belief_tables, ep.LOW_OPTIMIZATION if args.device_low_optimization else None)
     source = args.source_commit or _git_head()
     sd_head = _showdown_head(args.showdown_root)
+    import jax
     provenance = dict(engine_source=source or None, showdown_commit=sd_head, compiled_tree=metadata.get('compiled_tree', {}).get('sha256'),
-                      format=FORMAT, seed=SEED, engine_step='transition.step_with_chance (jit, CPU)', patched=patched)
+                      format=FORMAT, seed=SEED, engine_step='transition.step_with_chance (jit)', backend=jax.default_backend(),
+                      device_leg=('transition.step_with_public' + (' (low-optimisation compile)' if args.device_low_optimization else '')
+                                  if args.device else 'not run: the device public step (transition.step_with_public) is not compared'),
+                      patched=patched)
     summary = dict(provenance=provenance, moves={})
     try:
         for move in args.moves:
             t0 = time.time()
             if move not in facts['moves']:raise KeyError(f'not a Gen 3 move: {move}')
-            scenarios = build_scenarios(move, facts, lanes=args.lanes, steps=args.steps)
+            scenarios = plans[move]
             results = []
             for scenario in scenarios:
-                try:results.append(run_scenario(ep, engine, showdown, metadata, scenario, facts['moves'][move]['name']))
+                try:results.append(run_scenario(ep, engine, showdown, metadata, scenario, facts['moves'][move]['name'],
+                                                device=device))
                 except Exception as error:
                     import traceback
                     results.append(dict(name=scenario['name'], covers=scenario.get('covers', {}), lanes=scenario['lanes'],
@@ -736,7 +833,7 @@ def main(argv=None):
             if args.records:
                 Path(args.records).mkdir(parents=True, exist_ok=True)
                 (Path(args.records) / f'{move}.json').write_text(json.dumps(rec, indent=1, default=str) + '\n')
-            summary['moves'][move] = dict(verdict=value, seconds=rec['seconds'], battles=rec['compared']['battles'],
+            summary['moves'][move] = dict(verdict=value, scope=rec['scope'], seconds=rec['seconds'], battles=rec['compared']['battles'],
                 requests=rec['compared']['requests_compared'], uses=rec['compared']['uses'], detail=_short(detail))
             print(json.dumps(dict(move=move, **summary['moves'][move]), default=str), flush=True)
             (out / 'summary.json').write_text(json.dumps(summary, indent=1, default=str) + '\n')

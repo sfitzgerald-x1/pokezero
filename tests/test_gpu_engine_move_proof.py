@@ -93,6 +93,7 @@ class ScenarioTests(unittest.TestCase):
             self.assertTrue(any(x.startswith(ability) for x in drop), (ability, drop))
         self.assertTrue(any(x.startswith(a) for a in ('White Smoke', 'Hyper Cutter') for x in drop), drop)
         self.assertEqual(len(drop), 6)
+        self.assertFalse(any(x.startswith(('Sturdy', 'Wonder Guard')) for x in drop[:5]), drop)   # effect holders first
         confusion = {s['name']: s for s in mp.build_scenarios('waterpulse', facts())}['abilities']['covers']['defenders']
         self.assertTrue(any(x.startswith('Own Tempo') for x in confusion), confusion)
 
@@ -228,6 +229,8 @@ class RecordTests(unittest.TestCase):
             self.assertEqual(rec['move'], path.stem)
             self.assertIn(rec['verdict'], ('PROVEN',), path.name)
             self.assertEqual(rec['provenance']['patched'], [], path.name)
+            self.assertIn(rec['provenance']['backend'], ('cpu', 'gpu'), path.name)
+            self.assertTrue(rec['scope'].startswith(f"proven on {rec['provenance']['backend']}"), path.name)
             self.assertGreaterEqual(rec['compared']['uses'], mp.MIN_USES, path.name)
             self.assertTrue(rec['compared']['scenarios'] and rec['not_compared'], path.name)
 

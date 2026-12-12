@@ -223,6 +223,13 @@ doubles the chance (Dunsparce's Headbutt: 60%):
   secondary volatileStatus, no Gen 3 override), on a Special Psychic move.
   Not in the April pool; the December generator deals it. Probes
   `psybeam*.json`.
+- Mechanics batch 1 (table rows from Showdown's Gen 3 data; each proven by
+  `gpu_engine/move_proof.py`, records in `gpu_engine/move_proofs/`): Mud-Slap,
+  Rock Smash (target drops on the secondary roll), Icy Wind and Rock Tomb (Mud
+  Shot's Speed path), Water Pulse and Dynamic Punch (Signal Beam's confusion
+  entry), Blizzard (10% freeze), Leer and Flash (Charm's primary drop path),
+  Swagger (primary Atk +2, then confusion, an appended move-effects field).
+  Keen Eye now deletes a foe's accuracy drop, primary or secondary.
 - A faint's clearVolatile now also ends the fainted active's confusion and
   Choice lock at the step end (before, only its departure did), so a
   forced-replacement request sees neither, as in Showdown.
