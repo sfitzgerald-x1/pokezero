@@ -37,7 +37,20 @@ What is kept from the earlier design, unchanged in substance:
   actor before that is established. Forfeit is sent only for the room this client joined, once its players are verified;
   frames for other rooms are counted and ignored, and too many end the connection. The configured opponent's challenge
   is found in the whole challenge list; other challenges are rejected only while idle (a bounded number), else ignored
-  and counted. An actor with maybe-trapped switches enabled is refused.
+  and counted.
+- **Maybe-trapped switches** follow the actor's own setting (fixed for the client's life). With it on, a switch the
+  request marks maybeTrapped is TENTATIVE, a state of the same machine: from its decision until its outcome is known,
+  nothing is folded (frames are held, bounded), so the actor's snapshot stays current. The server either accepts it
+  silently (the next battle event shows it: the choice is confirmed to the actor, then the held frames are folded) or
+  refuses it: `|error|[Unavailable choice] Can't switch: The active Pokémon is trapped`, then the request re-sent
+  with a new rqid, `"update": true` and `trapped: true`, which keeps the refused request's deadline (the server does
+  not restart the turn timer). The re-sent request must be an actionable move request with a legal move, else the
+  game is refused; the actor re-decides among its moves (`retry_trapped_switch`) on the held snapshot, under the same
+  deadline and the same stuck/late rules (no retry starts after the deadline: the game is refused), then the held
+  frames are folded (the actor filters the refusal it now expects) and the move is sent if still current. A battle
+  event before the re-sent request is refused; the game ending before it is recorded without folding the refusal.
+  Every choice the server accepts is confirmed to the actor before the next update is folded, as the bridge's
+  acknowledgement does. The precomputed default is never a maybe-trapped switch.
 - **Requests.** Each `|request|` must be for this client's seat, with an integer rqid greater than every earlier one,
   else the game is refused before anything can be sent; team preview is refused. A request is acted on only if at least
   one battle event was received since the previous request (the flag resets at every request); a request without one
@@ -60,8 +73,9 @@ default attempted, which may be suppressed, then it exits and must be restarted)
 (it trusts the server to deliver a complete update before the request, as observed in local captures); a frame that
 arrives while the client is folding earlier ones is timed from when the client reads it, so the time it waited is not
 counted against its deadline (the reserve must cover it; the longest fold of each game is recorded); a timer notice sent
-before its request is not applied (the fixed cap is used; the pinned server sends the request first); maybe-trapped
-switches are off.
+before its request is not applied (the fixed cap is used; the pinned server sends the request first); while a
+maybe-trapped switch's outcome is unknown, frames are classified as they arrive (notices applied, requests and refusals
+recognised) but folded into the actor only once the outcome is known.
 """
 from __future__ import annotations
 
@@ -86,6 +100,7 @@ FORMAT = 'gen3randombattle'
 MAX_MESSAGE_BYTES = 1 << 18      # one websocket message
 MAX_LIBRARY_QUEUE = (256, 128)   # frames the websocket library buffers before it stops reading the socket (high, low)
 MAX_GAME_LINES = 50_000          # lines per game, dropped lines included
+MAX_HELD_LINES = 2000            # lines held while a maybe-trapped switch's outcome is unknown (folded once it is)
 MAX_PREFIX_LINES = 400           # lines held before the room's players are verified (folded once they are)
 MAX_DRAIN_FRAMES = 512           # frames folded in one settle or drain; more is a flood (the game is refused, nothing sent)
 QUIET_SECONDS = 0.02             # a settle or drain ends only after this long with no frame (the library's reader catches up)
@@ -120,6 +135,10 @@ NOT_EVENTS = frozenset({'request', 'error', 't:', 'inactive', 'inactiveoff', 'pl
 # The server's replies to a choice that carried an OUTDATED rqid (server/room-battle.ts, choose(): the choice is ignored
 # and the game is unaffected). Every choice this client sends carries its rqid, so a stale choice can only draw one of
 # these; it is counted, never taken as a rejection of the current request, and nothing is resent.
+# The server's reply to a switch the simulator refused because the active Pokémon turned out to be trapped
+# (sim/side.ts, chooseSwitch -> emitChoiceError with an update): this error, then the request re-sent with a new rqid,
+# `"update": true` and `trapped: true` (server/room-battle.ts: a re-sent request does not restart the turn timer).
+TRAPPED_SWITCH_ERROR = "|error|[Unavailable choice] Can't switch: The active Pokémon is trapped"
 STALE_CHOICE_REPLIES = frozenset({
     "|error|[Invalid choice] Sorry, too late to make a different move; the next turn has already started",
     "|error|[Invalid choice] There's nothing to choose",
@@ -331,12 +350,12 @@ def default_choice(packet: dict) -> str:
     raise Refused('unsupported_request', 'no legal action in the request')
 
 
-def _legal(packet: dict) -> frozenset:
+def _legal(packet: dict, *, allow_maybe_trapped: bool = False) -> frozenset:
     from .showdown import _legal_action_mask
     from .live_protocol_actor import _request_targets
     targets = _request_targets(packet)
     return frozenset(f'move {a + 1}' if a < 4 else f'switch {targets[a - 4] + 1}'
-                     for a, ok in enumerate(_legal_action_mask(packet)) if ok)
+                     for a, ok in enumerate(_legal_action_mask(packet, allow_maybe_trapped=allow_maybe_trapped)) if ok)
 
 
 # ----- the client -----
@@ -351,7 +370,7 @@ class WebsocketOwningClient:
     def __init__(self, actor, *, username: str, websocket_url: str, opponent: str, mode: str, games: int = 1,
                  timer: bool = True, on_game: Callable | None = None, stream_start: int = 1, decide: Callable | None = None,
                  battle_tag: str | None = None, clock: Callable = time.monotonic, resolve: Callable = socket.getaddrinfo,
-                 decision_cap: float = DECISION_CAP_SECONDS, poll: float = POLL_SECONDS):
+                 decision_cap: float = DECISION_CAP_SECONDS, poll: float = POLL_SECONDS, retry: Callable | None = None):
         if mode not in ('challenge', 'accept'):
             raise ValueError("mode is 'challenge' or 'accept'")
         if type(username) is not str or not to_id(username) or type(opponent) is not str or not to_id(opponent):
@@ -360,12 +379,15 @@ class WebsocketOwningClient:
             raise ValueError('the opponent must be another user')
         if type(games) is not int or games < 1:
             raise ValueError('a positive game count is required')
-        self._require_no_maybe_trapped(actor)
+        flag = getattr(actor, 'allow_maybe_trapped_switches', False)
+        if type(flag) is not bool:
+            raise ValueError("the actor's maybe-trapped switch flag must be a bool")
+        self.maybe_trapped = flag                # the actor's setting, fixed for this client's life
         local_endpoint(websocket_url, resolve=resolve)    # refuse early; the dial checks again
         self.url, self.resolve = websocket_url, resolve
         self.actor, self.username, self.opponent, self.mode = actor, username, opponent, mode
         self.games, self.timer, self.on_game, self.stream_id = games, timer, on_game, stream_start
-        self.decide_fn, self.battle_tag, self.clock = decide, battle_tag, clock
+        self.decide_fn, self.retry_fn, self.battle_tag, self.clock = decide, retry, battle_tag, clock
         self.decision_cap, self.poll = decision_cap, poll
         self.records: list[GameRecord] = []
         self.refusals: Counter = Counter()      # connection-level counters, fixed keys (REFUSAL_KEYS)
@@ -383,10 +405,9 @@ class WebsocketOwningClient:
         self.conn = None
         self.decision = None                     # the decide() future while one runs (or after one got stuck)
 
-    @staticmethod
-    def _require_no_maybe_trapped(actor):
-        if getattr(actor, 'allow_maybe_trapped_switches', False):
-            raise ValueError('maybe-trapped switches are not supported by this transport: build the actor without them')
+    def _require_same_flag(self):
+        if getattr(self.actor, 'allow_maybe_trapped_switches', False) is not self.maybe_trapped:
+            raise Refused('actor_changed', "the actor's maybe-trapped switch setting changed after construction")
 
     def _count(self, key):
         self.refusals[key if key in REFUSAL_KEYS else 'other'] += 1
@@ -569,7 +590,8 @@ class WebsocketOwningClient:
         self.records.append(record)
         self.game = dict(room=room, record=record, began=False, started=False, live=False, seats={}, timer_on=False,
                          timer_off=False, last_rqid=None, event_since_request=False, current=None, prefix=[],
-                         lines=0, identity_ok=False, identity_conflict=False, last_frame_at=at)
+                         lines=0, identity_ok=False, identity_conflict=False, last_frame_at=at,
+                         pending=None, holding=False, held=[])
         if FORMAT not in room.split('-'):
             raise Refused('unsupported_format', f'room {room} is not {FORMAT}')
         if self.timer:
@@ -620,10 +642,32 @@ class WebsocketOwningClient:
         classified = self._classify(lines, at)
         if classified is None:
             return
-        lines, terminal = classified
+        lines, terminal, event = classified
+        g = self.game
+        p = g['pending']
+        if g['holding']:
+            # A maybe-trapped switch is pending (deciding, sent, or refused and being re-decided): nothing is folded,
+            # so the actor's snapshot stays current for its retry. Released on its outcome.
+            g['held'].extend(lines)
+            if len(g['held']) > MAX_HELD_LINES:
+                raise Refused('flood', 'too many lines held during a maybe-trapped switch')
+            if terminal is not None and p is not None and p['rejected']:
+                # The game ended before the refused switch was re-decided: the held rejection cannot be folded without
+                # its retry, so the game is recorded without folding them (the actor closes as aborted).
+                g['record'].counts['terminal_during_trapped_retry'] += 1
+                g['held'], g['holding'], g['pending'] = [], False, None
+                g['record'].terminal = terminal
+                g['record'].winner = terminal.split('|')[2] if kind(terminal) == 'win' else None
+                self._end_game('COMPLETE')
+                self._send(f"{g['room']}|/leave")
+                return
+            if terminal is None and not (event and p is not None and not p['rejected']):
+                return
+            lines, g['held'], g['holding'] = g['held'], [], False   # accepted (a battle event, no refusal), or the end
+        if p is not None and (event or terminal is not None) and not p['rejected']:
+            self._confirm(g, p)
         if not lines:
             return
-        g = self.game
         self._fold(lines, at)
         if terminal is not None:
             g['record'].terminal = terminal
@@ -641,7 +685,7 @@ class WebsocketOwningClient:
         g = self.game
         lines = self._forwarded(lines)
         if not lines:
-            return [], None
+            return [], None, False
         if g['identity_conflict'] or (not g['identity_ok'] and any(l == '|start' or l.startswith('|request|') for l in lines)):
             if not self._identity():
                 self._end_game('REFUSED', 'wrong_players', 'the room does not pair this client with its opponent')
@@ -653,10 +697,18 @@ class WebsocketOwningClient:
             g['record'].counts['stale_choice_replies'] += len(stale)
             lines = [line for line in lines if line not in STALE_CHOICE_REPLIES]
             if not lines:
-                return [], None
-        errors = [line for line in lines if kind(line) == 'error']
+                return [], None, False
+        p = g['pending']
+        if p is not None and p['tentative'] and not p['rejected'] and TRAPPED_SWITCH_ERROR in lines:
+            p['rejected'] = True   # the simulator refused the maybe-trapped switch: the re-sent request comes next
+            g['record'].counts['trapped_rejections'] += 1
+            expected = TRAPPED_SWITCH_ERROR
+        else:
+            expected = None
+        errors = [line for line in lines if kind(line) == 'error' and line != expected]
         if errors:
             raise Refused('server_error_line', ' '.join(errors)[:1000])
+        event = False
         terminal = None
         for index, line in enumerate(lines):
             k = kind(line)
@@ -686,10 +738,12 @@ class WebsocketOwningClient:
                 lines = lines[:index + 1]   # nothing after a terminal is the game's
                 break
             elif g['live'] and k not in NOT_EVENTS and line != '|':
-                g['event_since_request'] = True
+                g['event_since_request'] = event = True
         if terminal is not None and not (g['identity_ok'] and g['started']):
             raise Refused('unverified_room', 'the game ended before its players and start were verified')
-        return lines, terminal
+        if p is not None and p['rejected'] and not p['rerequested'] and event and terminal is None:
+            raise Refused('trapped_retry_protocol', 'a battle event before the request re-sent after a refused switch')
+        return lines, terminal, event
 
     def _fold(self, lines, at):
         """Feed lines to the actor (its begin first). Nothing is folded before the room's players are verified."""
@@ -708,7 +762,7 @@ class WebsocketOwningClient:
         started = self.clock()
         if not g['began']:
             g['began'] = True   # a begin that raises still gets its actor closed
-            self._require_no_maybe_trapped(self.actor)
+            self._require_same_flag()
             stream_id, self.stream_id = self.stream_id, self.stream_id + 1   # consumed even if begin fails
             self.actor.begin_game(battle_id=battle_id, owner=owner, seed=self._seed(), stream_id=stream_id)
         self.actor.accept_owner_stream(battle_id=battle_id, owner=owner, generation=self.actor.generation,
@@ -736,6 +790,24 @@ class WebsocketOwningClient:
             raise Refused('unsupported_request', 'team preview is not supported')
         g['last_rqid'] = rqid
         actionable = bool(_actionable(packet))
+        p = g['pending']
+        if p is not None and p['rejected'] and not p['rerequested']:
+            # The request the server re-sends after refusing a maybe-trapped switch: the same turn (no battle event in
+            # between, the timer not restarted), so it keeps the refused request's deadline. It must be an actionable
+            # move request that now says trapped, with a legal move; anything else is refused, nothing sent.
+            active = (packet.get('active') or [{}])[0] if isinstance(packet.get('active'), list) else {}
+            legal = _legal(packet)
+            if not (actionable and packet.get('update') is True and not packet.get('forceSwitch')
+                    and isinstance(active, dict) and active.get('trapped') is True
+                    and any(x.startswith('move ') for x in legal)):
+                raise Refused('trapped_retry_incompatible',
+                              f'request {rqid} after a refused maybe-trapped switch is not a trapped move request')
+            p['rerequested'] = True
+            g['event_since_request'] = False
+            g['current'] = dict(rqid=rqid, actionable=True, answered=False, received_at=at, legal=legal,
+                                need_notice=False, notice=True, deadline=p['deadline'], noticed=p['noticed'],
+                                decision_started=False, default=default_choice(packet), turn=p['turn'], retry=True)
+            return
         if actionable and not g['event_since_request']:
             raise Refused('request_without_update', f'request {rqid} arrived without a battle update since the previous one')
         g['event_since_request'] = False
@@ -745,7 +817,8 @@ class WebsocketOwningClient:
         # With the timer on, or requested by this client (the server may turn it on just after the first request, as
         # observed locally), the request's own notice is awaited, briefly, so the deadline fallback has its bank.
         need_notice = g['timer_on'] or (self.timer and not g['timer_off'])
-        g['current'] = dict(rqid=rqid, actionable=True, answered=False, received_at=at, legal=_legal(packet),
+        g['current'] = dict(rqid=rqid, actionable=True, answered=False, received_at=at,
+                            legal=_legal(packet, allow_maybe_trapped=self.maybe_trapped),
                             need_notice=need_notice, notice=not need_notice, deadline=at + self.decision_cap,
                             noticed=False, decision_started=False, default=default_choice(packet), turn=None)
 
@@ -787,6 +860,9 @@ class WebsocketOwningClient:
             c = g['current']
             if c is None or c['answered']:
                 return
+            if c.get('retry'):
+                self._serve_retry(g, c)
+                continue
             if not self._settle(g, c):
                 continue                          # it died while settling; a newer one may be current
             if self.clock() >= c['deadline']:     # never start a decision after the deadline
@@ -798,15 +874,78 @@ class WebsocketOwningClient:
                 continue
             choice, started, ready = decided
             late = ready >= c['deadline']
+            # A switch the request marks maybe-trapped is tentative: the server may refuse it. Until its outcome is
+            # known nothing is folded, so the actor's snapshot stays current for the retry (held, then released).
+            tentative = self.maybe_trapped and self.actor.tentative_switch(c['snapshot'])
+            if tentative:
+                g['holding'] = True
             if not self._drain(g, c):
                 if self._running(g):
                     g['record'].counts['superseded'] += 1
+                self._release_held(g)
                 continue
             if late or self.clock() >= c['deadline']:   # checked again immediately before the send
                 g['record'].counts['late_decisions'] += 1
                 self._default(g, c, 'late_decision')    # the deadline policy, never the late model choice
+                self._release_held(g)
                 continue
-            self._send_choice(g, c, choice, 'decision', started, ready)
+            kind_ = 'tentative_switch' if tentative else 'decision'
+            if self._send_choice(g, c, choice, kind_, started, ready) and self.maybe_trapped:
+                g['pending'] = dict(choice=choice, kind=kind_, tentative=tentative, rejected=False, rerequested=False,
+                                    rqid=c['rqid'], snapshot=c['snapshot'], deadline=c['deadline'],
+                                    noticed=c['noticed'], turn=c['turn'])
+                if tentative:
+                    g['record'].counts['tentative_switches'] += 1
+            else:
+                self._release_held(g)
+
+    def _serve_retry(self, g, c):
+        """The server refused a maybe-trapped switch and re-sent the request (trapped now). The actor re-decides among
+        its moves (`retry_trapped_switch`) on the refused request's snapshot, which is still current because nothing
+        was folded meanwhile; the deadline is the refused request's. Then the held frames (the refusal, the re-sent
+        request, anything after) are folded and the move is sent if the request is still current."""
+        p = g['pending']
+        if self.clock() >= c['deadline']:   # no decision is started after the deadline
+            raise Refused('trapped_retry_expired', 'the deadline passed before the refused switch could be re-decided')
+        owner = g['record'].owner
+        snapshot = p['snapshot']
+        rng = random.Random(f"{self._seed()}:{owner}:{p['rqid']}:trapped")
+        started = self.clock()
+        c['decision_started'] = True
+        if self.retry_fn is not None:
+            _, ready = self._await_helper(g, c, self.retry_fn, snapshot, rng)
+        else:
+            _, ready = self._await_helper(g, c, lambda: self.actor.retry_trapped_switch(snapshot, rng=rng))
+        choice = self.actor.choice(snapshot)   # read before anything is folded
+        g['record'].counts['trapped_retries'] += 1
+        g['pending'] = None
+        self._release_held(g)                  # the actor filters the refusal it now expects
+        if not self._drain(g, c):
+            if self._running(g):
+                g['record'].counts['superseded'] += 1
+            return
+        if ready >= c['deadline'] or self.clock() >= c['deadline']:
+            g['record'].counts['late_decisions'] += 1
+            self._default(g, c, 'late_decision')
+            return
+        if self._send_choice(g, c, choice, 'trapped_retry', started, ready):
+            g['pending'] = dict(choice=choice, kind='trapped_retry', tentative=False, rejected=False, rerequested=False,
+                                rqid=c['rqid'], snapshot=None, deadline=c['deadline'], noticed=c['noticed'], turn=c['turn'])
+
+    def _confirm(self, g, p):
+        """A choice the server accepted (a battle event followed it, with no refusal): the actor is told, as the
+        bridge's acknowledgement does, before anything after it is folded."""
+        g['pending'] = None
+        self.actor.confirm_choice(p['choice'])
+        g['record'].counts['confirmed_choices'] += 1
+
+    def _release_held(self, g):
+        """Fold what was held during a maybe-trapped switch (no terminal is ever among it)."""
+        if not self._running(g):
+            return
+        lines, g['held'], g['holding'] = g['held'], [], False
+        if lines:
+            self._fold(lines, self.clock())
 
     def _expired(self, g, c, reason):
         """The request expired before its decision started: nothing runs on the actor, so the frames buffered are
@@ -896,9 +1035,16 @@ class WebsocketOwningClient:
             return None
         started = self.clock()
         c['decision_started'] = True
-        self.decision = decision = _daemon_call(self._decide_call, snapshot, rng)
+        c['snapshot'] = snapshot
+        choice, ready = self._await_helper(g, c, self._decide_call, snapshot, rng)
+        return choice, started, ready
+
+    def _await_helper(self, g, c, fn, *args):
+        """Run fn(*args) on the helper (daemon) thread and wait for it until the request's deadline. Not returned by
+        then: the stuck path. It raised: that exception. Completed just after the wait timed out: a late result."""
+        self.decision = decision = _daemon_call(fn, *args)
         try:
-            choice = decision.result(timeout=max(0., c['deadline'] - self.clock()))
+            result = decision.result(timeout=max(0., c['deadline'] - self.clock()))
         except BaseException as error:
             if not decision.done():
                 if isinstance(error, TimeoutError):
@@ -910,9 +1056,9 @@ class WebsocketOwningClient:
                 raise own                # decide() itself raised (whatever the exception): the game fails with it
             if not isinstance(error, TimeoutError):
                 raise                    # an interrupt after the decision completed
-            choice = decision.result()   # the wait timed out and the decision completed just after: a late decision
+            result = decision.result()   # the wait timed out and the decision completed just after: a late decision
         self.decision = None
-        return choice, started, self.clock()
+        return result, self.clock()
 
     def _stuck(self, g, c):
         """decide() did not return by the deadline: send the default if the request is still current (checked on the
@@ -1003,6 +1149,7 @@ class WebsocketOwningClient:
         record.status = 'ENDING'
         g['current'] = None
         g['prefix'] = []
+        g['held'], g['holding'], g['pending'] = [], False, None
         interrupted = None
         if g['began']:
             try:
