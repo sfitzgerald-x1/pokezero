@@ -38,6 +38,25 @@ class Turn500LexicalTests(unittest.TestCase):
             line=TURN_500_WARNING.replace('500 turns',f'{left} turns' if left!=1 else '1 turn')
             with self.subTest(line=line):self.assertIn(line,TURN_LIMIT_WARNINGS);self.assertEqual(classify(line),'text')
         self.assertEqual(classify(TURN_LIMIT_MESSAGE),'text')
+        # The exact literal of the simulator's message, so a changed constant cannot pass unnoticed.
+        self.assertEqual(TURN_LIMIT_MESSAGE,'|message|It is turn 1000. You have hit the turn limit!')
+        self.assertIn('`It is turn 1000. You have hit the turn limit!`',source)
+        # The same texts under another line kind, or as chat, raw or host output, are not the simulator's lines.
+        message=TURN_LIMIT_MESSAGE[len('|message|'):]
+        warning=TURN_500_WARNING[len('|bigerror|'):]
+        for line in ('|bigerror|'+message,'|message|'+warning,'|error|'+warning,'|c|Census One|'+message,
+                     '|c| Census One|'+warning,'|chat|Census One|'+message,'|raw|'+message,'|html|'+message,
+                     TURN_LIMIT_MESSAGE.replace('!',''),TURN_LIMIT_MESSAGE+' ',TURN_LIMIT_MESSAGE.replace('. ','.  '),
+                     TURN_LIMIT_MESSAGE.replace('It is','it is'),TURN_LIMIT_MESSAGE+'|[from] ability: Pressure',
+                     TURN_LIMIT_MESSAGE.replace('1000','1001'),TURN_LIMIT_MESSAGE.replace('!','.'),
+                     TURN_500_WARNING.replace('500 turns','901 turns'),TURN_500_WARNING.replace('500 turns','90 seconds'),
+                     TURN_500_WARNING.replace('500 turns','400 turns')+' Good luck.',TURN_LIMIT_MESSAGE+'!',
+                     '|message|'+warning.replace('500 turns','400 turns'),
+                     '|c|Census One|'+TURN_500_WARNING.replace('500 turns','400 turns'),
+                     '|c:|1797055361|Census One|'+TURN_LIMIT_MESSAGE,TURN_500_WARNING.replace('500 turns','010 turns'),
+                     TURN_500_WARNING.replace('500 turns','400 turns')+' trailing',
+                     '|c| Alice|'+TURN_500_WARNING.replace('500 turns','400 turns'),'|c:|123|Alice|'+TURN_LIMIT_MESSAGE):
+            with self.subTest(line=line):self.assertIsNone(classify(line))
         for line in ('|bigerror|', '|bigerror|arbitrary fatal error',
             "|bigerror|Warning: One player isn't adhering to a 510 EV limit, and the other player is.",
             TURN_500_WARNING.replace('500 turns','600 turns'),TURN_500_WARNING.replace('500 turns','15 turns'),
