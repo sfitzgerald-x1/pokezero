@@ -209,6 +209,21 @@ class HappyPathTests(unittest.TestCase):
         self.assertIn(f'{ROOM}|/timer on', d.socket.sent)
         self.assertEqual(d.records[0].counts['notice_timeouts'], 0)
 
+    def test_a_timer_turned_on_just_after_the_first_request_still_gives_it_its_notice(self):
+        # Observed locally: the server can start the battle before this client's /timer on takes effect, so the first
+        # request arrives before 'Battle timer is ON' and its notice follows. The choice waits for that notice.
+        async def main():
+            d = Driver(timer=True)
+            await opened(d, frame(request(1)))
+            early = list(d.socket.chooses())
+            await d.push(frame("|inactive|Battle timer is ON: inactive players will automatically lose when time's up."),
+                         frame(NOTICE))
+            await d.stop()
+            return d, early
+        d, early = run(main())
+        self.assertEqual((early, d.socket.chooses()), ([], [f'{ROOM}|/choose move 1|1']))
+        self.assertEqual(d.records[0].counts['notice_timeouts'], 0)
+
     def test_a_missing_notice_is_waited_for_briefly_then_counted(self):
         async def main():
             d = Driver(timer=True)

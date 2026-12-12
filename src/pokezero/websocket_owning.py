@@ -421,6 +421,7 @@ class WebsocketOwningClient:
         record = GameRecord(room=room, username=self.username, started_at=self.clock())
         self.records.append(record)
         g = self.game = dict(room=room, record=record, began=False, started=False, live=False, seats={}, timer_on=False,
+                             timer_off=False,
                              last_rqid=None, event_since_request=False, current=None, inference=None, held=[],
                              lines=0, identity_ok=False, pending_feed=[])
         if FORMAT not in room.split('-'):
@@ -477,7 +478,7 @@ class WebsocketOwningClient:
             elif line.startswith('|inactive|Battle timer is ON'):
                 g['timer_on'] = True
             elif line.startswith('|inactiveoff|'):
-                g['timer_on'] = False
+                g['timer_on'], g['timer_off'] = False, True
                 if g['current'] is not None:
                     g['current']['notice'] = True   # no notice is coming: no wait for one
                     g['current']['deadline'] = g['current']['received_at'] + self.decision_cap
@@ -531,8 +532,11 @@ class WebsocketOwningClient:
         if not actionable:
             g['current'] = None
             return
+        # With the timer on, or requested by this client (the server may turn it on just after the first request, as
+        # observed locally), the request's own notice is awaited, briefly, so the deadline fallback has its bank.
         g['current'] = dict(rqid=rqid, packet=packet, actionable=True, answered=False, received_at=at,
-                            notice=not g['timer_on'], deadline=at + self.decision_cap, default=default_choice(packet),
+                            notice=not (g['timer_on'] or (self.timer and not g['timer_off'])),
+                            deadline=at + self.decision_cap, default=default_choice(packet),
                             turn=None, grace_until=None, started=False)
 
     def _notice(self, line, at):
