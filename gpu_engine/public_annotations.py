@@ -13,6 +13,15 @@ import re
 # It is a public warning, not a terminal, state assignment or generic error.
 TURN_500_WARNING = ("|bigerror|You will auto-tie if the battle doesn't end in "
                     "500 turns (on turn 1000).")
+# The same emitter repeats the warning every 100 turns from turn 500, every 10
+# turns from 900 and every turn from 990 (turns left: 500..100, 90..10, 9..1;
+# '1 turn' singular). At turn 1000 the battle prints the limit message and then
+# ties. Each is an exact public text line with no state assignment.
+TURN_LIMIT_WARNINGS = frozenset(
+    "|bigerror|You will auto-tie if the battle doesn't end in "
+    + (f'{left} turns' if left != 1 else '1 turn') + ' (on turn 1000).'
+    for left in (*range(100, 501, 100), *range(10, 91, 10), *range(1, 10)))
+TURN_LIMIT_MESSAGE = '|message|It is turn 1000. You have hit the turn limit!'
 
 # Pinned Gen3 Custom Game with the single Sleep Clause Mod override emits
 # these literal setup announcements before installing the initial active slots.
@@ -52,7 +61,7 @@ def classify(line):
         # Generic proc consumers still inspect the raw line after classification.
         # No display text may impersonate one of their attribution tags.
         return None if any(tag in line for tag in ('[from]','[of]')) else 'text'
-    if line==TURN_500_WARNING:return 'text'
+    if line in TURN_LIMIT_WARNINGS or line==TURN_LIMIT_MESSAGE:return 'text'
     # Showdown f76228a1 emits these exact diagnostics in battle-actions.ts:1331
     # and abilities.ts:4185. Keep the raw line and its shared consumers, with
     # no failure, ability reveal or secondary-effect event inferred from it.
