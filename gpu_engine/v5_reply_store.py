@@ -75,7 +75,7 @@ class Snapshot:
         c.require(indices.ndim == 1 and indices.dtype.kind in 'iu'
             and len(indices) <= c.MAX_ROWS and ((indices >= 0) & (indices < self.count(role))).all(),
             'bounded in-role minibatch indices required')
-        declared = self.dataset.read(); layout = c.row_layout(declared['binding'])
+        declared = self.dataset._declared; layout = c.row_layout(declared['binding'])
         output = {k: np.empty((len(indices),)+shape, dtype) for k, (shape, dtype) in layout.items()}
         records, stops = self._index[role]
         grouped = {}
@@ -103,7 +103,7 @@ def snapshot(manifest, *, dataset, expected_sha256):
     c.keys(obj, ('schema', 'dataset_sha256', 'records'))
     c.require(obj['schema'] == data.MANIFEST_SCHEMA and obj['dataset_sha256'] == dataset.sha256
         and type(obj['records']) is list, 'manifest dataset differs')
-    declared = dataset.read(); records = obj['records']
+    declared = dataset._declared; records = obj['records']
     c.require(len(records) == len(declared['games']), 'complete dataset role inventory required')
     temporary = tempfile.TemporaryDirectory(prefix='reply-snapshot-')
     target = Path(temporary.name)

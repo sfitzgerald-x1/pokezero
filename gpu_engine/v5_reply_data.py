@@ -7,6 +7,7 @@ a manifest entry must also equal its committed record, not merely its NPZ hash.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import copy
 import hashlib
 import io
 import math
@@ -33,10 +34,14 @@ class Dataset:
     expected_binding: dict
 
     def __post_init__(self):
-        c.declaration(self.raw, expected_sha256=self.sha256, expected_binding=self.expected_binding)
+        declared = c.declaration(self.raw, expected_sha256=self.sha256, expected_binding=self.expected_binding)
+        # Validate the all-role inventory once, not once per shard or minibatch.
+        # The cached tree is private; public inspection returns an owned copy.
+        object.__setattr__(self, '_declared', declared)
+        object.__setattr__(self, 'expected_binding', copy.deepcopy(self.expected_binding))
 
     def read(self):
-        return c.declaration(self.raw, expected_sha256=self.sha256, expected_binding=self.expected_binding)
+        return copy.deepcopy(self._declared)
 
 
 @c.entrance
@@ -92,7 +97,7 @@ def content_digest(arrays, record):
 @c.entrance
 def verify_committed_record(record_raw, arrays_raw, *, dataset, manifest_entry=None):
     """One verifier for recovery, direct loading, materialization and training."""
-    declared = dataset.read()
+    declared = dataset._declared
     record = c.document(record_raw); c.keys(record, RECORD_KEYS)
     if manifest_entry is not None:
         c.require(record == manifest_entry, 'manifest entry differs from committed record')
@@ -109,9 +114,10 @@ def verify_committed_record(record_raw, arrays_raw, *, dataset, manifest_entry=N
     n = c.integer(record['rows'], high=c.MAX_ROWS)
     c.require(n == len(arrays['label']) and fitting.all(), 'stored rows must be exactly fitting targets')
     census = record['census']
-    c.keys(census, ('attempted', 'encoded', 'discarded', 'filtered', 'fitting', 'full', 'partial', 'causes'))
+    c.keys(census, ('attempted', 'encoded', 'discarded', 'filtered', 'fitting', 'full', 'partial', 'causes', 'count_known'))
+    c.require(type(census['count_known']) is bool, 'typed admission count coverage required')
     for name, value in census.items():
-        if name != 'causes': c.integer(value)
+        if name not in ('causes', 'count_known'): c.integer(value)
     c.require(type(census['causes']) is dict and all(type(k) is str and 0 < len(k) <= 160
         and type(v) is int and 0 <= v <= census['attempted'] for k, v in census['causes'].items()),
         'bounded cause census required')
@@ -120,6 +126,8 @@ def verify_committed_record(record_raw, arrays_raw, *, dataset, manifest_entry=N
         and census['fitting'] == n == census['full'] + census['partial']
         and census['partial'] == int(partial.sum()), 'committed admission census does not reconcile')
     c.require(record['status'] in ('accepted', 'refused', 'excluded'), 'explicit source status required')
+    if record['status'] == 'accepted':
+        c.require(census['count_known'], 'accepted decision count must be established')
     if record['status'] != 'accepted':
         c.require(n == 0 and census['encoded'] == 0, 'refused or excluded source has retained rows')
     c.require(content_digest(arrays, record) == c.digest(record['content_sha256']),
@@ -154,7 +162,7 @@ def initialize(directory, *, dataset):
 @c.entrance
 def save_shard(directory, arrays, *, dataset, ordinal, census, status='accepted'):
     directory = initialize(directory, dataset=dataset)
-    declared = dataset.read(); c.integer(ordinal, high=len(declared['games'])-1)
+    declared = dataset._declared; c.integer(ordinal, high=len(declared['games'])-1)
     game = declared['games'][ordinal]
     c.rows(arrays, dataset=declared, source_ordinals=[ordinal], role=game['role'])
     buffer = io.BytesIO(); np.savez_compressed(buffer, **arrays); raw = buffer.getvalue()
@@ -189,7 +197,7 @@ def recover_manifest(directory, *, dataset, complete=False):
         records.append(record)
     c.require(len({r['ordinal'] for r in records}) == len(records), 'duplicate committed game')
     if complete:
-        c.require([r['ordinal'] for r in records] == list(range(len(dataset.read()['games']))),
+        c.require([r['ordinal'] for r in records] == list(range(len(dataset._declared['games']))),
                   'dataset roles are not completely accounted for')
     return records
 
@@ -209,7 +217,7 @@ def publish_manifest(directory, *, dataset):
 @c.entrance
 def columns(rows, *, dataset, ordinal):
     """Normalize encoder output once. Verification never coerces loaded dtypes."""
-    declared = dataset.read(); game = declared['games'][ordinal]
+    declared = dataset._declared; game = declared['games'][ordinal]
     view = declared['binding']; layout = c.row_layout(dict(view, calculator=None, preparation=None))
     arrays = {k: np.empty((len(rows),)+shape, dtype) for k, (shape, dtype) in layout.items()}
     for i, row in enumerate(rows):

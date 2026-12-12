@@ -74,7 +74,8 @@ def sha(obj):
 
 
 @entrance
-def document(raw):
+def document(raw, *, max_string=4096):
+    integer(max_string, low=1, high=MAX_DOCUMENT)
     require(type(raw) is bytes and len(raw) <= MAX_DOCUMENT, 'bounded JSON bytes required')
     def pairs(items):
         out = {}
@@ -93,7 +94,7 @@ def document(raw):
             require(len(value) <= 1000000, 'JSON item limit')
             for item in value: walk(item, depth+1)
         elif isinstance(value, str):
-            require(len(value) <= 4096, 'JSON string limit')
+            require(len(value) <= max_string, 'JSON string limit')
     walk(obj)
     return obj
 
@@ -144,13 +145,13 @@ def binding(value, *, expected):
 
 
 def seed(value):
-    require(type(value) is list and len(value) == 4, 'four-word battle seed required')
+    require(type(value) is list and len(value) == 2, 'battle and opponent seed pair required')
     return tuple(integer(x, high=2**32-1) for x in value)
 
 
 def game_identity(origin, native_id):
     require(origin in ('human', 'fp') and type(native_id) is str
-        and re.fullmatch('[a-z0-9][a-z0-9_-]{0,191}', native_id) is not None,
+        and re.fullmatch('[a-z0-9][a-z0-9_.:-]{0,255}', native_id) is not None,
         'canonical native game identity required')
     return origin + ':' + native_id
 
@@ -164,7 +165,7 @@ def declaration(raw, *, expected_sha256, expected_binding):
     binding(obj['binding'], expected=expected_binding)
     require(type(obj['clusters']) is list and type(obj['games']) is list and obj['games'],
             'explicit cluster and game inventories required')
-    clusters, used_seeds = {}, set()
+    clusters, used_seeds, used_battle, used_opponent = {}, set(), set(), set()
     for cluster in obj['clusters']:
         keys(cluster, ('id', 'seeds'))
         require(type(cluster['seeds']) is list and cluster['seeds'], 'nonempty seed cluster required')
@@ -172,19 +173,24 @@ def declaration(raw, *, expected_sha256, expected_binding):
         require(seeds == sorted(set(seeds)), 'canonical unique cluster seeds required')
         name = 'seed:' + sha(cluster['seeds'])
         require(cluster['id'] == name and name not in clusters
-            and not (set(seeds) & used_seeds), 'duplicate or inconsistent seed cluster')
+            and not (set(seeds) & used_seeds)
+            and not ({s[0] for s in seeds} & used_battle)
+            and not ({s[1] for s in seeds} & used_opponent), 'duplicate or inconsistent seed cluster')
         clusters[name] = set(seeds); used_seeds.update(seeds)
+        used_battle.update(s[0] for s in seeds); used_opponent.update(s[1] for s in seeds)
     games, contents, source_indices, group_roles, used_clusters = set(), set(), set(), {}, set()
     for ordinal, game in enumerate(obj['games']):
         keys(game, ('ordinal', 'origin', 'native_id', 'game_id', 'source_index',
-                    'source_sha256', 'role', 'seed', 'split_group'))
+                    'source_sha256', 'input_sha256', 'imputations', 'role', 'seed', 'split_group'))
         require(type(game['ordinal']) is int and game['ordinal'] == ordinal, 'stable source ordinal required')
         name = game_identity(game['origin'], game['native_id'])
         require(game['game_id'] == name and name not in games, 'duplicate or inconsistent game identity')
-        content = digest(game['source_sha256'])
+        content = digest(game['source_sha256']); digest(game['input_sha256'])
         require(content not in contents, 'duplicate source content across dataset roles')
         index = (game['origin'], integer(game['source_index']))
-        require(index not in source_indices, 'duplicate source index')
+        require(game['origin'] == 'fp' or index not in source_indices, 'duplicate human source index')
+        integer(game['imputations'], low=1, high=64)
+        require(game['origin'] == 'human' or game['imputations'] == 1, 'archive has one exact reconstruction')
         role = game['role']; require(role in ROLES, 'unknown dataset role')
         group = game['split_group']
         if game['origin'] == 'human':
@@ -282,7 +288,12 @@ def rows(arrays, *, dataset, source_ordinals, role):
     for game in np.unique(arrays['game']):
         require(int(game) in source_ordinals, 'row game absent from committed source set')
         selected = arrays['game'] == game; declared = dataset['games'][int(game)]
-        require((arrays['replay'][selected] == declared['source_index']).all(), 'row source index differs')
+        require((arrays['replay'][selected] == declared['source_index']).all()
+            and (arrays['imputation'][selected] < declared['imputations']).all(), 'row source index or imputation differs')
+        ratings = arrays['rating'][selected]
+        types = np.full(len(ratings), 5) if declared['origin'] == 'fp' else np.where(
+            ratings <= 0, 1, np.where(ratings < 1200, 2, np.where(ratings < 1500, 3, 4)))
+        require(np.array_equal(arrays['opponent_type'][selected], types), 'opponent type differs from source')
         for i in np.flatnonzero(selected):
             expected = row_id(declared['game_id'], arrays['seat'][i], arrays['decision'][i], arrays['imputation'][i])
             require(arrays['row_id'][i].tobytes() == expected, 'stable row identity differs')

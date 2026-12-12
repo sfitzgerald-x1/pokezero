@@ -25,7 +25,7 @@ def fixture(*, calculator=False, roles=('train', 'validation', 'holdout')):
         bench_order='reconstructed-request', calculator={'calc': {'rung': {'M': 10}}} if calculator else None,
         preparation=target if calculator else None, fitting_population=c.FITTING_POPULATION, censors=list(c.CENSORS))
     games = [dict(ordinal=i, origin='human', native_id=f'game-{i}', game_id=f'human:game-{i}',
-        source_index=i, source_sha256=hashlib.sha256(str(i).encode()).hexdigest(), role=role,
+        source_index=i, source_sha256=hashlib.sha256(str(i).encode()).hexdigest(), input_sha256='0'*64, imputations=1, role=role,
         seed=None, split_group=f'human:game-{i}') for i, role in enumerate(roles)]
     doc = dict(schema=c.SCHEMA, binding=view, roles=list(c.ROLES), clusters=[], games=games)
     raw = c.canonical(doc)
@@ -53,7 +53,7 @@ def census(values):
     partial = np.isin(values['censor'], [c.CENSORS.index(k) for k in c.PARTIAL_CENSORS])
     n = len(partial)
     return dict(attempted=n, encoded=n, discarded=0, filtered=0, fitting=n,
-                full=n-int(partial.sum()), partial=int(partial.sum()), causes={})
+                full=n-int(partial.sum()), partial=int(partial.sum()), causes={}, count_known=True)
 
 
 class DeclarationTests(unittest.TestCase):
@@ -79,10 +79,10 @@ class DeclarationTests(unittest.TestCase):
 
     def test_seed_cluster_roles_are_checked_before_any_rows(self):
         ds = fixture(); doc = ds.read()
-        seeds = [[1, 2, 3, 4], [1, 2, 3, 5]]; group = 'seed:'+c.sha(seeds)
+        seeds = [[1, 4], [2, 5]]; group = 'seed:'+c.sha(seeds)
         doc['clusters'] = [dict(id=group, seeds=seeds)]
         for i in (0, 1):
-            doc['games'][i].update(origin='fp', game_id='fp:game-'+str(i), seed=seeds[i], split_group=group)
+            doc['games'][i].update(origin='fp', game_id='fp:game-'+str(i), source_index=0, seed=seeds[i], split_group=group)
         raw = c.canonical(doc)
         with self.assertRaisesRegex(c.DatasetError, 'crosses'):
             data.Dataset(raw, hashlib.sha256(raw).hexdigest(), ds.expected_binding)
