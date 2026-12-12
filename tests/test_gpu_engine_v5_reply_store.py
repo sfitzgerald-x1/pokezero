@@ -148,7 +148,7 @@ class StoreTests(unittest.TestCase):
 
     def test_inventory_limits_are_independent_of_bounded_record_limits(self):
         for i in range(3):
-            values = arrays(self.dataset, i); stats = census(values)
+            values = arrays(self.dataset, i, n=4); stats = census(values)
             stats['causes'] = {str(k)+'x'*140: 0 for k in range(12)}
             data.save_shard(self.build, values, dataset=self.dataset, ordinal=i, census=stats)
         self.manifest_sha = data.publish_manifest(self.build, dataset=self.dataset)
