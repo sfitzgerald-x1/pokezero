@@ -104,9 +104,10 @@ class KubeClient:
         """Delete exactly the Job with this UID. False if it is already gone.
 
         The UID precondition makes the API server refuse (409) if the name now
-        belongs to a different object.
+        belongs to a different object. Foreground propagation keeps the Job visible,
+        with a deletionTimestamp, until its pods are gone.
         """
-        options = {'kind': 'DeleteOptions', 'apiVersion': 'v1', 'propagationPolicy': 'Background',
+        options = {'kind': 'DeleteOptions', 'apiVersion': 'v1', 'propagationPolicy': 'Foreground',
                    'preconditions': {'uid': uid}}
         try:
             self._request('DELETE', self._jobs(name), options)

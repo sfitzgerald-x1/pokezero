@@ -24,18 +24,23 @@ MAX_JOB_BYTES = 256 * 1024
 ANNOTATION = 'job-manager'          # annotation and label key prefix
 MANAGED_BY = 'app.kubernetes.io/managed-by'
 RUN_LABEL = f'{ANNOTATION}/run'
-MANAGER_ENV = ('JOB_RUN', 'JOB_SLOT', 'JOB_ATTEMPT', 'JOB_MARKER_DIR', 'JOB_NODE')
+GENERATION_ANNOTATION = f'{ANNOTATION}/generation'
+DIGEST_ANNOTATION = f'{ANNOTATION}/spec'
+FIELD_ENV = {'JOB_NODE': 'spec.nodeName', 'JOB_POD': 'metadata.name'}
+MANAGER_ENV = ('JOB_RUN', 'JOB_GENERATION', 'JOB_MARKER_DIR') + tuple(FIELD_ENV)
 DEVICE_ENV = (('NVIDIA_VISIBLE_DEVICES', 'void'), ('CUDA_VISIBLE_DEVICES', ''))
-RESERVED_ENV = MANAGER_ENV + tuple(name for name, _ in DEVICE_ENV)
-DEADLINE_BOUNDS = (60, 7 * 86400)
-TTL_BOUNDS = (60, 7 * 86400)        # a template's own value; the rendered Job always carries JOB_TTL_SECONDS
-JOB_TTL_SECONDS = 3600
+RESERVED_ENV = MANAGER_ENV + tuple(name for name, _ in DEVICE_ENV) + ('JOB_COMPLETION_INDEX',)
+DEADLINE_BOUNDS = (600, 7 * 86400)
+# A backstop only: the manager deletes finished Jobs itself. A short TTL would let a Failed Job
+# vanish while the manager is down, and the run would then be re-created.
+JOB_TTL_SECONDS = 7 * 86400
 GRACE_BOUNDS = (0, 120)
-DEFAULT_GRACE_SECONDS = 30
-MARKER_FAILED_EXIT = 86             # the wrapper's exit code when it cannot publish its start marker
+GENERATION_BOUNDS = (1, 20)
+BACKOFF_BOUNDS = (0, 20)
+# Disruptions (eviction, preemption, node loss) are replaced without counting; every other
+# non-zero exit counts against its index's back-off.
 POD_FAILURE_POLICY = {'rules': [
-    {'action': 'FailJob', 'onPodConditions': [{'type': 'DisruptionTarget', 'status': 'True'}]},
-    {'action': 'FailJob', 'onExitCodes': {'operator': 'NotIn', 'values': [0]}},
+    {'action': 'Ignore', 'onPodConditions': [{'type': 'DisruptionTarget', 'status': 'True'}]},
 ]}
 # The only toleration a managed pod may carry: CPU-only pods may share nodes whose GPUs are taken.
 ALLOWED_TOLERATIONS = ({'key': 'nvidia.com/gpu', 'operator': 'Exists', 'effect': 'NoSchedule'},)
@@ -129,7 +134,7 @@ class Caps:
 
 # Compiled-in ceiling. The manager refuses to start with caps above it, so raising
 # a cap needs a reviewed code change rather than an edited argument.
-CEILING = Caps(pods=8, cpu=Decimal(64), memory=quantity('256Gi'), gpus=0)
+CEILING = Caps(pods=12, cpu=Decimal(64), memory=quantity('256Gi'), gpus=0)
 POD_CEILING = Caps(pods=1, cpu=Decimal(16), memory=quantity('128Gi'), gpus=0)
 EPHEMERAL_CEILING = quantity('40Gi')
 
@@ -163,10 +168,8 @@ class RunSpec:
     avoid_nodes: list = field(default_factory=list)
     spread: bool = False
     avoid_pod_labels: list = field(default_factory=list)
-    max_attempts_per_slot: int = 10
-    max_wall_hours: float | None = None
-    pending_timeout_minutes: float = 30.0
-    grace_seconds: int = DEFAULT_GRACE_SECONDS
+    max_generations: int = 1
+    backoff_per_index: int = 6
     digest: str = ''
 
 
@@ -222,7 +225,7 @@ def parse_fields(raw, policy: Policy | None) -> tuple:
     if not isinstance(raw, dict):
         return None, ['spec must be a JSON object']
     known = {'version', 'run_id', 'template', 'slots', 'per_pod', 'done_marker', 'pause_marker', 'marker_dir',
-             'pod_shared_mount', 'placement', 'max_attempts_per_slot', 'max_wall_hours', 'pending_timeout_minutes'}
+             'pod_shared_mount', 'placement', 'max_generations', 'backoff_per_index'}
     if set(raw) - known:
         errors.append(f'unknown fields: {sorted(str(k)[:40] for k in set(raw) - known)}')
     if not _is_int(raw.get('version')) or raw.get('version') != SPEC_VERSION:
@@ -277,27 +280,23 @@ def parse_fields(raw, policy: Policy | None) -> tuple:
     if not isinstance(protected, list) or len(protected) > 8 or not all(_label_map(s, 16) and s for s in protected):
         errors.append('placement.avoid_pod_labels must be a list of at most 8 non-empty label maps')
         protected = []
-    attempts = raw.get('max_attempts_per_slot', 10)
-    if not _is_int(attempts) or not 1 <= attempts <= 100:
-        errors.append('max_attempts_per_slot must be an integer from 1 to 100')
-    wall = raw.get('max_wall_hours')
-    if wall is not None and (not _is_number(wall) or not 0 < wall <= 24 * 60):
-        errors.append('max_wall_hours must be above 0 and at most 1440')
-    pending = raw.get('pending_timeout_minutes', 30)
-    if not _is_number(pending) or not 1 <= pending <= 24 * 60:
-        errors.append('pending_timeout_minutes must be from 1 to 1440')
+    generations = raw.get('max_generations', 1)
+    if not _is_int(generations) or not GENERATION_BOUNDS[0] <= generations <= GENERATION_BOUNDS[1]:
+        errors.append(f'max_generations must be an integer from {GENERATION_BOUNDS[0]} to {GENERATION_BOUNDS[1]}')
+    backoff = raw.get('backoff_per_index', 6)
+    if not _is_int(backoff) or not BACKOFF_BOUNDS[0] <= backoff <= BACKOFF_BOUNDS[1]:
+        errors.append(f'backoff_per_index must be an integer from {BACKOFF_BOUNDS[0]} to {BACKOFF_BOUNDS[1]}')
+    paths = [p for p in (done, markers, pause) if p]
+    if len(set(paths)) != len(paths):
+        errors.append('done_marker, pause_marker and marker_dir must differ')
     template = raw.get('template')
     if not isinstance(template, dict):
         errors.append('template must be a Job manifest object')
     if errors:
         return None, errors
-    pod = ((template.get('spec') or {}).get('template') or {}).get('spec') if isinstance(template.get('spec'), dict) else None
-    grace = pod.get('terminationGracePeriodSeconds', DEFAULT_GRACE_SECONDS) if isinstance(pod, dict) else DEFAULT_GRACE_SECONDS
     return RunSpec(run_id=run_id, template=template, slots=slots, cpu=cpu, memory=memory, done_marker=done,
                    marker_dir=markers, pod_shared_mount=mount, pause_marker=pause, only_nodes=only, avoid_nodes=avoid,
-                   spread=spread, avoid_pod_labels=protected, max_attempts_per_slot=attempts, max_wall_hours=wall,
-                   pending_timeout_minutes=float(pending),
-                   grace_seconds=grace if _is_int(grace) and GRACE_BOUNDS[0] <= grace <= GRACE_BOUNDS[1] else GRACE_BOUNDS[1],
+                   spread=spread, avoid_pod_labels=protected, max_generations=generations, backoff_per_index=backoff,
                    digest=spec_digest(raw)), []
 
 
@@ -313,10 +312,7 @@ def parse_spec(raw, policy: Policy) -> tuple:
         errors = check_template(spec.template)
         if errors:
             return None, errors
-        name = policy.pool()[0]
-        # Two trial renders: without and with an avoid-list, so the affinity merge path is exercised too.
-        prepare_job(spec, policy, slot=0, attempt=1, name=name, holder='validation', avoid=[])
-        prepare_job(spec, policy, slot=0, attempt=1, name=name, holder='validation', avoid=['validation-node'])
+        prepare_job(spec, policy, generation=1, name=policy.pool()[0], holder='validation')
         return spec, []
     except Refused as refusal:
         return None, refusal.reasons
@@ -328,7 +324,7 @@ def parse_spec(raw, policy: Policy) -> tuple:
 
 TEMPLATE_JOB_KEYS = {'apiVersion', 'kind', 'metadata', 'spec'}
 TEMPLATE_META_KEYS = {'labels', 'annotations'}
-TEMPLATE_SPEC_KEYS = {'activeDeadlineSeconds', 'backoffLimit', 'ttlSecondsAfterFinished', 'template'}
+TEMPLATE_SPEC_KEYS = {'activeDeadlineSeconds', 'template'}
 TEMPLATE_POD_META_KEYS = {'labels'}
 TEMPLATE_POD_KEYS = {'restartPolicy', 'terminationGracePeriodSeconds', 'nodeSelector', 'affinity', 'tolerations',
                      'volumes', 'containers'}
@@ -364,10 +360,6 @@ def check_template(template) -> list:
     spec = template['spec']
     if not _keys(spec, 'template spec', TEMPLATE_SPEC_KEYS, {'activeDeadlineSeconds', 'template'}, errors):
         return errors
-    if 'backoffLimit' in spec and (not _is_int(spec['backoffLimit']) or spec['backoffLimit'] != 0):
-        errors.append('template spec.backoffLimit must be 0 when present')
-    if 'ttlSecondsAfterFinished' in spec:
-        _bounded_int(spec['ttlSecondsAfterFinished'], TTL_BOUNDS, 'template spec.ttlSecondsAfterFinished', errors)
     pod_template = spec['template']
     if not _keys(pod_template, 'pod template', {'metadata', 'spec'}, {'spec'}, errors):
         return errors
@@ -398,6 +390,8 @@ def check_template(template) -> list:
     for key in ('command', 'args'):
         if key in container and (not isinstance(container[key], list) or not all(isinstance(v, str) for v in container[key])):
             errors.append(f'container {key} must be a list of strings')
+    if isinstance(container.get('command'), list) and not container['command']:
+        errors.append('container command must be a non-empty list of strings')
     if 'volumes' in pod and not isinstance(pod['volumes'], list):
         errors.append('pod volumes must be a list')
     if 'affinity' in pod and not isinstance(pod['affinity'], dict):
@@ -407,24 +401,42 @@ def check_template(template) -> list:
 
 # ----- rendering -----
 
-WRAPPER = r'''set -u
-d="$JOB_MARKER_DIR"
-p="$d/s${JOB_SLOT}-a${JOB_ATTEMPT}"
+# The pod wrapper. Markers and logs are best-effort diagnostics: nothing in the manager depends on
+# them, and a storage problem never stops the workload from starting. Output is teed to the
+# container log and to 4 MiB parts on the shared volume; only the first two and the last two parts
+# are kept (about 16 MiB, middle truncated). TERM and INT are forwarded to the whole process group.
+WRAPPER = r"""set -u
+d="$JOB_MARKER_DIR/g$JOB_GENERATION/i${JOB_COMPLETION_INDEX:-0}"
+p="$d/$JOB_POD"
+cf="/tmp/.job-wrap-code.$$"
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
-if ! { mkdir -p "$d" && printf '{"event":"start","node":"%s","slot":%s,"attempt":%s,"time":"%s"}\n' "$JOB_NODE" "$JOB_SLOT" "$JOB_ATTEMPT" "$(now)" > "$p.start.tmp" && mv -f "$p.start.tmp" "$p.start.json"; }; then
-  echo "job-wrap: cannot publish the start marker; the workload was not started" >&2
-  exit 86
-fi
+mkdir -p "$p.log" 2>/dev/null && logging=1 || logging=0
+{ printf '{"event":"start","node":"%s","pod":"%s","time":"%s"}\n' "$JOB_NODE" "$JOB_POD" "$(now)" > "$p.start.tmp" && mv -f "$p.start.tmp" "$p.start.json"; } 2>/dev/null || true
+prune() {
+  set -- "$p.log"/part-*
+  [ -e "$1" ] || return 0
+  n=$#; i=0
+  for f do i=$((i + 1)); if [ "$i" -gt 2 ] && [ "$i" -le $((n - 2)) ]; then rm -f "$f"; fi; done
+}
 signal=""
-"$@" &
-child=$!
-trap 'signal=TERM; kill -TERM "$child" 2>/dev/null' TERM
-trap 'signal=INT; kill -INT "$child" 2>/dev/null' INT
-wait "$child"; code=$?
-while kill -0 "$child" 2>/dev/null; do wait "$child"; code=$?; done
-printf '{"event":"exit","code":%s,"signal":"%s","time":"%s"}\n' "$code" "$signal" "$(now)" > "$p.exit.tmp" && mv -f "$p.exit.tmp" "$p.exit.json"
+trap 'signal=TERM; trap "" TERM INT; kill -TERM 0 2>/dev/null' TERM
+trap 'signal=INT; trap "" TERM INT; kill -INT 0 2>/dev/null' INT
+if [ "$logging" = 1 ]; then
+  { "$@"; echo $? > "$cf"; } 2>&1 | tee -p /dev/stderr | { split -b 4194304 -d -a 5 - "$p.log/part-" 2>/dev/null; cat > /dev/null; } &
+else
+  { "$@"; echo $? > "$cf"; } &
+fi
+work=$!
+if [ "$logging" = 1 ]; then ( while :; do sleep 30; prune 2>/dev/null; done ) & pruner=$!; else pruner=""; fi
+wait "$work"
+while kill -0 "$work" 2>/dev/null; do wait "$work"; done
+[ -n "$pruner" ] && kill "$pruner" 2>/dev/null
+[ "$logging" = 1 ] && prune 2>/dev/null
+code=$(cat "$cf" 2>/dev/null) || code=""
+case "$code" in ''|*[!0-9]*) if [ -n "$signal" ]; then code=143; else code=70; fi ;; esac
+{ printf '{"event":"exit","code":%s,"signal":"%s","time":"%s"}\n' "$code" "$signal" "$(now)" > "$p.exit.tmp" && mv -f "$p.exit.tmp" "$p.exit.json"; } 2>/dev/null || true
 exit "$code"
-'''
+"""
 
 
 def _node_terms(affinity: dict, expressions: list) -> None:
@@ -440,20 +452,19 @@ def _node_terms(affinity: dict, expressions: list) -> None:
         term.setdefault('matchExpressions', []).extend(copy.deepcopy(expressions))
 
 
-def render_job(spec: RunSpec, policy: Policy, *, slot: int, attempt: int, name: str, holder: str,
-               avoid: list) -> dict:
-    """The Job the manager would create for one attempt of one slot. ``check_template`` must pass first."""
+def render_job(spec: RunSpec, policy: Policy, *, generation: int, name: str, holder: str) -> dict:
+    """One generation of a run as one Indexed Job. ``check_template`` must pass first."""
     job = copy.deepcopy(spec.template)
     meta = job.setdefault('metadata', {})
     meta['name'] = name
     meta['labels'] = {**meta.get('labels', {}), MANAGED_BY: policy.name, RUN_LABEL: spec.run_id}
     meta['annotations'] = {**meta.get('annotations', {}), f'{ANNOTATION}/run': spec.run_id,
-                           f'{ANNOTATION}/slot': str(slot), f'{ANNOTATION}/attempt': str(attempt),
-                           f'{ANNOTATION}/holder': holder, f'{ANNOTATION}/spec': spec.digest[:16]}
+                           GENERATION_ANNOTATION: str(generation), DIGEST_ANNOTATION: spec.digest,
+                           f'{ANNOTATION}/holder': holder}
     job_spec = job['spec']
-    job_spec['backoffLimit'] = 0
-    job_spec['ttlSecondsAfterFinished'] = JOB_TTL_SECONDS
-    job_spec['podFailurePolicy'] = copy.deepcopy(POD_FAILURE_POLICY)
+    job_spec.update(completionMode='Indexed', completions=spec.slots, parallelism=spec.slots,
+                    backoffLimitPerIndex=spec.backoff_per_index, maxFailedIndexes=0,
+                    podFailurePolicy=copy.deepcopy(POD_FAILURE_POLICY), ttlSecondsAfterFinished=JOB_TTL_SECONDS)
     pod_template = job_spec['template']
     pod_meta = pod_template.setdefault('metadata', {})
     pod_meta['labels'] = {**pod_meta.get('labels', {}), MANAGED_BY: policy.name, RUN_LABEL: spec.run_id}
@@ -465,18 +476,15 @@ def render_job(spec: RunSpec, policy: Policy, *, slot: int, attempt: int, name: 
     container.pop('args', None)
     container['env'] = list(container.get('env', [])) + [{'name': n, 'value': v} for n, v in DEVICE_ENV] + [
         {'name': 'JOB_RUN', 'value': spec.run_id},
-        {'name': 'JOB_SLOT', 'value': str(slot)},
-        {'name': 'JOB_ATTEMPT', 'value': str(attempt)},
+        {'name': 'JOB_GENERATION', 'value': str(generation)},
         {'name': 'JOB_MARKER_DIR', 'value': posixpath.join(spec.pod_shared_mount, spec.marker_dir)},
-        {'name': 'JOB_NODE', 'valueFrom': {'fieldRef': {'fieldPath': 'spec.nodeName'}}},
-    ]
+    ] + [{'name': n, 'valueFrom': {'fieldRef': {'fieldPath': f}}} for n, f in FIELD_ENV.items()]
     affinity = pod.get('affinity', {})
     expressions = []
     if spec.only_nodes:
         expressions.append({'key': 'kubernetes.io/hostname', 'operator': 'In', 'values': sorted(set(spec.only_nodes))})
-    excluded = sorted(set(spec.avoid_nodes) | set(avoid))
-    if excluded:
-        expressions.append({'key': 'kubernetes.io/hostname', 'operator': 'NotIn', 'values': excluded})
+    if spec.avoid_nodes:
+        expressions.append({'key': 'kubernetes.io/hostname', 'operator': 'NotIn', 'values': sorted(set(spec.avoid_nodes))})
     _node_terms(affinity, expressions)
     anti = []
     if spec.spread:
@@ -492,23 +500,22 @@ def render_job(spec: RunSpec, policy: Policy, *, slot: int, attempt: int, name: 
     return job
 
 
-def prepare_job(spec: RunSpec, policy: Policy, *, slot: int, attempt: int, name: str, holder: str,
-                avoid: list) -> bytes:
+def prepare_job(spec: RunSpec, policy: Policy, *, generation: int, name: str, holder: str) -> bytes:
     """Shape-check, render, serialise once, and validate the parsed bytes. Returns the exact bytes to send."""
     errors = check_template(spec.template)
     if errors:
         raise Refused(errors)
-    if not isinstance(avoid, list) or not all(isinstance(n, str) and DNS_SUBDOMAIN.fullmatch(n) for n in avoid):
-        raise Refused(['avoid-list contains an invalid node name'])
+    if not _is_int(generation) or not 1 <= generation <= GENERATION_BOUNDS[1] + 1000:
+        raise Refused(['generation out of range'])
     try:
-        job = render_job(spec, policy, slot=slot, attempt=attempt, name=name, holder=holder, avoid=avoid)
+        job = render_job(spec, policy, generation=generation, name=name, holder=holder)
         data = json.dumps(job, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
     except (KeyError, IndexError, TypeError, AttributeError, ValueError, RecursionError) as error:
         raise Refused([f'template could not be rendered ({type(error).__name__})']) from None
     if len(data) > MAX_JOB_BYTES:
         raise Refused([f'rendered Job larger than {MAX_JOB_BYTES} bytes'])
     sent = json.loads(data)
-    errors = validate_job(sent, spec, policy, name=name, slot=slot, attempt=attempt)
+    errors = validate_job(sent, spec, policy, name=name, generation=generation)
     hits = word_hits(data.decode('utf-8'), policy.deny_words)
     if hits:
         errors.append(f'{hits} deny-listed word(s) appear in the rendered Job')
@@ -650,11 +657,11 @@ def _container(container, spec: RunSpec, volumes: dict, policy: Policy, errors: 
         errors.append('container image must be pinned by sha256 digest')
     _string_list(container['command'], 'container command', errors, non_empty=True)
     names = set()
-    node_entry = {'name': 'JOB_NODE', 'valueFrom': {'fieldRef': {'fieldPath': 'spec.nodeName'}}}
+    field_entries = [{'name': n, 'valueFrom': {'fieldRef': {'fieldPath': f}}} for n, f in FIELD_ENV.items()]
     env = container['env']
     for index, entry in enumerate(env if isinstance(env, list) else [None]):
-        if entry == node_entry:
-            env_name = 'JOB_NODE'
+        if entry in field_entries:
+            env_name = entry['name']
         elif (isinstance(entry, dict) and set(entry) == {'name', 'value'} and isinstance(entry['name'], str)
               and ENV_NAME.fullmatch(entry['name']) and isinstance(entry['value'], str) and len(entry['value']) <= 65536):
             env_name = entry['name']
@@ -664,7 +671,7 @@ def _container(container, spec: RunSpec, volumes: dict, policy: Policy, errors: 
         if env_name in names:
             errors.append(f'container env {index}: duplicate name')
         names.add(env_name)
-    if not set(RESERVED_ENV) <= names:
+    if not (set(RESERVED_ENV) - {'JOB_COMPLETION_INDEX'}) <= names or 'JOB_COMPLETION_INDEX' in names:
         errors.append('container env must carry the manager variables')
     for env_name, value in DEVICE_ENV:
         if isinstance(env, list) and {'name': env_name, 'value': value} not in env:
@@ -720,7 +727,7 @@ def _container(container, spec: RunSpec, volumes: dict, policy: Policy, errors: 
             errors.append('pod_shared_mount must be a writable mount of the whole shared volume')
 
 
-def validate_job(job, spec: RunSpec, policy: Policy, *, name: str, slot: int, attempt: int) -> list:
+def validate_job(job, spec: RunSpec, policy: Policy, *, name: str, generation: int) -> list:
     """Allow-list validation of the exact Job object to be created. Returns refusal reasons."""
     errors: list = []
     if not _keys(job, 'job', TEMPLATE_JOB_KEYS, TEMPLATE_JOB_KEYS, errors):
@@ -736,24 +743,28 @@ def validate_job(job, spec: RunSpec, policy: Policy, *, name: str, slot: int, at
         elif meta['labels'].get(MANAGED_BY) != policy.name or meta['labels'].get(RUN_LABEL) != spec.run_id:
             errors.append('metadata.labels must carry the manager and run labels')
         notes = meta['annotations']
-        expected = {f'{ANNOTATION}/run': spec.run_id, f'{ANNOTATION}/slot': str(slot),
-                    f'{ANNOTATION}/attempt': str(attempt)}
+        expected = {f'{ANNOTATION}/run': spec.run_id, GENERATION_ANNOTATION: str(generation),
+                    DIGEST_ANNOTATION: spec.digest}
         if (not isinstance(notes, dict) or len(notes) > 64 or not all(
                 isinstance(k, str) and LABEL_KEY.fullmatch(k) and isinstance(v, str) and len(v) <= 1024
                 for k, v in notes.items())):
             errors.append('metadata.annotations must be a map of short strings')
         elif any(notes.get(k) != v for k, v in expected.items()):
-            errors.append('metadata.annotations must carry the run, slot and attempt')
+            errors.append('metadata.annotations must carry the run, generation and spec digest')
     job_spec = job['spec']
-    required = {'backoffLimit', 'activeDeadlineSeconds', 'ttlSecondsAfterFinished', 'podFailurePolicy', 'template'}
+    required = {'completionMode', 'completions', 'parallelism', 'backoffLimitPerIndex', 'maxFailedIndexes',
+                'activeDeadlineSeconds', 'ttlSecondsAfterFinished', 'podFailurePolicy', 'template'}
     if not _keys(job_spec, 'spec', required, required, errors):
         return errors
-    if not _is_int(job_spec.get('backoffLimit')) or job_spec.get('backoffLimit') != 0:
-        errors.append('spec.backoffLimit must be 0')
-    _bounded_int(job_spec.get('activeDeadlineSeconds'), DEADLINE_BOUNDS, 'spec.activeDeadlineSeconds', errors)
-    if job_spec.get('ttlSecondsAfterFinished') != JOB_TTL_SECONDS:
-        errors.append(f'spec.ttlSecondsAfterFinished must be {JOB_TTL_SECONDS}')
-    if job_spec.get('podFailurePolicy') != POD_FAILURE_POLICY:
+    if job_spec['completionMode'] != 'Indexed':
+        errors.append('spec.completionMode must be Indexed')
+    for key, value in (('completions', spec.slots), ('parallelism', spec.slots),
+                       ('backoffLimitPerIndex', spec.backoff_per_index), ('maxFailedIndexes', 0),
+                       ('ttlSecondsAfterFinished', JOB_TTL_SECONDS)):
+        if not _is_int(job_spec[key]) or job_spec[key] != value:
+            errors.append(f'spec.{key} must be {value}')
+    _bounded_int(job_spec['activeDeadlineSeconds'], DEADLINE_BOUNDS, 'spec.activeDeadlineSeconds', errors)
+    if job_spec['podFailurePolicy'] != POD_FAILURE_POLICY:
         errors.append('spec.podFailurePolicy must be the manager policy')
     template = job_spec.get('template')
     if not _keys(template, 'spec.template', {'metadata', 'spec'}, {'metadata', 'spec'}, errors):
