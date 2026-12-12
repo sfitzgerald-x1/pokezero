@@ -13,6 +13,7 @@ import json
 from .fp_reply_data import Mismatch
 from .g3rb_views import CENSORS, KINDS
 from .v5_reply_views import decode_choice
+from .v5_reply_prefix import locked as prefix_locked
 
 
 def make_env(config, **observation_options):
@@ -174,10 +175,7 @@ def _replay_bundle(env, bundle, factory, *, collect_labels):
                     require(tuple(observation['legal_action_mask']) == legal
                             and decode_choice(showdown_choice_for_action(state, action), observation) == action, 'v5 mask or route differs')
                     forced = any(request.get('forceSwitch', ()))
-                    moves = (request.get('active') or [{}])[0].get('moves', [])
-                    # This describes pre-decision availability, not the chosen label.
-                    locked = not forced and bool(moves) and sum(
-                        not m.get('disabled', False) and m.get('pp', 1) > 0 for m in moves) == 1
+                    locked = prefix_locked(observation['legal_action_mask'], forced=forced)
                     records.append(dict(obs=observation, label=action, forced=forced, locked=locked,
                         turn=env._latest_turn, kind=KINDS.index('switch' if forced else 'move'), seat=int(foe[1])-1,
                         replay=int(row['cluster_index']), decision=round_index, vintage=1, rating=0.,

@@ -24,7 +24,7 @@ import re
 
 import numpy as np
 
-from . import g3rb_views as human
+from . import g3rb_views as human, v5_reply_prefix as prefix_rules
 
 SCHEMA = 'pokezero.reply.views.v5'
 
@@ -35,6 +35,17 @@ class ViewError(ValueError):
 
 class AvailabilityError(ViewError):
     """Prefix cannot establish availability; censor without creating an input."""
+
+    def __init__(self, cause):
+        self.cause = cause
+        super().__init__(cause)
+
+
+class AdmissionRows(list):
+    """Rows and their non-optional census, including decisions with no input."""
+    def __init__(self, admission):
+        super().__init__()
+        self.admission = admission
 
 
 def _checked(function):
@@ -144,7 +155,10 @@ class Session:
         import jax.numpy as j
         from pokezero.policy_opponent_view import public_policy_lines
         from . import v4_encoder, fp_reply_data, fp_reply_train
-        _lines(lines)
+        try:
+            lines = prefix_rules.normalize_lines(lines)
+        except prefix_rules.PrefixError as error:
+            raise ViewError(error.cause) from None
         if not isinstance(request, dict):
             raise ViewError('request object required')
         # Ladder-only setup is absent from sampled search worlds and carries no
@@ -245,61 +259,25 @@ def human_encoding_lines(lines):
     return result
 
 
-HUMAN_ADMISSION_POLICY = 'retrospective-own-team-prefix-availability-v2'
+HUMAN_ADMISSION_POLICY = 'original-team-per-lane-prefix-availability-v3'
 
 
 @_checked
 def human_request(tables, team, prefix, seat, kind):
-    """Prefix-only availability, including Struggle when all moves are disabled.
-
-    The inherited PP reconstruction omits Pressure's extra PP cost. Require an
-    ordinary usable move even under double consumption, or no usable moves even
-    under single consumption. The ambiguous interval and unsupported PP changes
-    are censored before encoding, independent of the eventual action. This does
-    not claim exact PP counts for the inherited ordinary-request recipe.
-    """
-    _lines(prefix)
-    if seat not in ('p1', 'p2') or kind not in ('move', 'switch'):
-        raise ViewError('explicit seat and request kind required')
-    request = human.request(tables, team, prefix, seat, kind, struggle=False)
-    if kind == 'switch':
-        return request
-    moves = request['active'][0]['moves']
-    if (not 1 <= len(moves) <= 4 or any(type(m['disabled']) is not bool
-            or type(m['pp']) is not int or type(m['maxpp']) is not int
-            or not 0 <= m['pp'] <= m['maxpp'] or m['maxpp'] <= 0 for m in moves)):
-        raise ViewError('unestablished request availability')
-    active = [m for m in request['side']['pokemon'] if m['active']]
-    if len(active) != 1:
-        raise ViewError('exactly one active required')
-    who = human.ident(active[0]['ident'])
-    # Restoration and replaced moves invalidate even the bounds on remaining
-    # PP. Keep this refusal prefix-only and local to the currently active mon.
-    for line in prefix:
-        parts = line.split('|')
-        if len(parts) < 3 or human.ident(parts[2]) != who:
-            continue
-        if (parts[1] in ('-transform', '-restorepp', '-setpp')
-                or any(x in line.lower() for x in ('leppa', 'spite', 'mimic'))):
-            raise AvailabilityError('unsupported prefix PP change')
-    usable = [m for m in moves if not m['disabled'] and m['pp'] > 0]
-    if not usable:
-        request['active'][0]['moves'] = [dict(human.STRUGGLE)]
-    elif not any(2 * m['pp'] > m['maxpp'] for m in usable):
-        # pp=maxpp-direct uses; Pressure can at most double direct consumption.
-        raise AvailabilityError('prefix PP bounds do not establish availability')
-    return request
+    """Every non-disabled move lane must have prefix-established availability."""
+    try:
+        return prefix_rules.request(tables, team, prefix, seat, kind)
+    except prefix_rules.PrefixError as error:
+        raise AvailabilityError(error.cause) from None
 
 
 @_checked
-def human_rows(tables, factory, row, *, imputations=1, admission=None):
-    """Keep legacy seat/imputation skips; all other failures reject the replay.
+def human_decisions(tables, row, *, imputations=1, admission=None):
+    """One admission route, available without an encoder for cause censuses.
 
-    Each retained seat uses its retrospectively sampled own team and the public
-    prefix. No peer's private sample is an input. Unestablished request availability
-    is censored before encoding and counted; undecodable labels retain a censored
-    row and never rewrite the request. Optional counters also
-    include attempts that precede a later whole-replay failure.
+    Every candidate has a stable ordinal and cause; the census is always returned
+    on the sequence, even when no candidate can be encoded. This is not a label
+    dataset: accepted records still require the sole human_rows encoding route.
     """
     if type(imputations) is not int or not 1 <= imputations <= 64:
         raise ViewError('positive bounded imputation count required')
@@ -308,7 +286,8 @@ def human_rows(tables, factory, row, *, imputations=1, admission=None):
     if (not isinstance(row.get('id'), str) or not 0 < len(row['id']) <= 256
             or type(row.get('index')) is not int or row['index'] < 0
             or row.get('vintage') not in human.VINTAGES
-            or not np.isfinite(float(row.get('rating') or 0))):
+            or type(row.get('rating', 0)) not in (int, float)
+            or not np.isfinite(row.get('rating', 0))):
         raise ViewError('typed human replay identity required')
     if admission is None:
         admission = {}
@@ -318,44 +297,81 @@ def human_rows(tables, factory, row, *, imputations=1, admission=None):
     def count(reason, seat):
         for key in (reason, f'{reason}:{seat}'):
             admission[key] = admission.get(key, 0) + 1
-    lines = [x for x in row['log'].split('\n') if x.startswith('|') and not x.startswith('|request|')]
-    _lines(lines)
+    raw = row['log'].splitlines()
+    try:
+        lines = prefix_rules.normalize_lines(raw)
+    except prefix_rules.PrefixError as error:
+        failure = ViewError(error.cause); failure.cause = error.cause
+        failure.admission = dict(admission, game_refused=1, decision_attempted=0, decision_discarded=0)
+        raise failure from None
+    lines = [x for x in lines if x.startswith('|') and not x.startswith('|request|')]
     facts, lead = human.facts(lines)
+    refusals = prefix_rules.original_team_refusals(lines)
     points = human.decisions(lines)
-    result = []
+    result = AdmissionRows(admission)
+    result.lines = lines
     for imputation in range(imputations):
         for seat in ('p1', 'p2'):
             seed = int(hashlib.sha256(f'{row["id"]}:{seat}:{imputation}'.encode()).hexdigest()[:16], 16)
             count('seat_imputation_attempted', seat)
-            team = human.draw_team(tables, facts[seat], lead.get(seat), random.Random(seed))
+            causes = refusals[seat]
+            team = None if causes else human.draw_team(tables, facts[seat], lead.get(seat), random.Random(seed))
             if team is None:
-                count('seat_team_unmatched', seat)
-                continue
-            count('seat_team_supported', seat)
-            session = factory.session(seat, f'{row["id"]}:{seat}:{imputation}')
+                causes = causes or ('seat_team_unmatched',)
+                for cause in causes: count(cause, seat)
+            else:
+                count('seat_team_supported', seat)
             for ordinal, (end, owner, kind, label, _locked, censor, turn) in enumerate(points):
                 if owner != seat:
                     continue
                 count('decision_attempted', seat)
-                prefix = human.seat_lines(lines[:end], seat)
-                try:
-                    request = human_request(tables, team, prefix, seat, kind)
-                except AvailabilityError:
-                    # No guessed request or encoded row enters supervision.
-                    count('request_availability_unestablished', seat)
-                    continue
-                obs = session.encode(human_encoding_lines(lines[:end]), request)
-                count('decision_encoded', seat)
-                choice = human.choice(request, label) if censor == 'none' and label else None
-                action = decode_choice(choice, obs)
-                if censor == 'none' and action is None:
-                    censor = 'label_undecodable'
-                    count('struggle_availability_unestablished' if label == 'move struggle'
-                          else 'label_undecodable', seat)
-                moves = (request.get('active') or [{}])[0].get('moves', [])
-                prefix_locked = kind == 'move' and sum(not m['disabled'] and m['pp'] > 0 for m in moves) == 1
-                result.append(dict(obs=obs, label=-1 if censor != 'none' else action,
-                    forced=kind == 'switch', locked=prefix_locked, turn=turn, kind=human.KINDS.index(kind),
-                    seat=int(seat[1]) - 1, decision=ordinal, replay=int(row['index']), vintage=human.VINTAGES.index(row['vintage']),
-                    rating=float(row.get('rating') or 0), imputation=imputation, censor=human.CENSORS.index(censor)))
+                request = None; reasons = causes
+                if not reasons:
+                    try:
+                        request = human_request(tables, team, human.seat_lines(lines[:end], seat), seat, kind)
+                    except AvailabilityError as error:
+                        reasons = (error.cause,)
+                        count('request_availability_unestablished', seat)
+                if reasons:
+                    count('decision_discarded', seat)
+                    for cause in reasons: count('censor:'+cause, seat)
+                elif censor != 'none':
+                    count('censor:'+str(censor), seat)
+                result.append(dict(request=request, causes=reasons, end=end, seat=seat, kind=kind,
+                    label=label, censor=censor, turn=turn, decision=ordinal, imputation=imputation,
+                    legacy_contested=kind == 'move' and not _locked and censor == 'none'))
+    return result
+
+
+@_checked
+def human_rows(tables, factory, row, *, imputations=1, admission=None):
+    decisions = human_decisions(tables, row, imputations=imputations, admission=admission)
+    result = AdmissionRows(decisions.admission); sessions = {}
+    try:
+        for decision in decisions:
+            if decision['causes']: continue
+            seat, imputation = decision['seat'], decision['imputation']
+            key = seat, imputation
+            if key not in sessions: sessions[key] = factory.session(seat, f'{row["id"]}:{seat}:{imputation}')
+            request = decision['request']
+            obs = sessions[key].encode(human_encoding_lines(decisions.lines[:decision['end']]), request)
+            result.admission['decision_encoded'] = result.admission.get('decision_encoded', 0)+1
+            censor, label = decision['censor'], decision['label']
+            choice = human.choice(request, label) if censor == 'none' and label else None
+            action = decode_choice(choice, obs)
+            if censor == 'none' and action is None:
+                censor = 'label_undecodable'
+                name = 'censor:'+censor
+                result.admission[name] = result.admission.get(name, 0)+1
+            forced = decision['kind'] == 'switch'
+            result.append(dict(obs=obs, label=-1 if censor != 'none' else action,
+                forced=forced, locked=prefix_rules.locked(obs['legal_action_mask'], forced=forced),
+                turn=decision['turn'], kind=human.KINDS.index(decision['kind']), seat=int(seat[1])-1,
+                decision=decision['decision'], replay=row['index'], vintage=human.VINTAGES.index(row['vintage']),
+                rating=float(row.get('rating', 0)), imputation=imputation, censor=human.CENSORS.index(censor)))
+    except ViewError as error:
+        result.admission['game_refused'] = 1
+        result.admission['encoded_rows_discarded'] = len(result)
+        error.admission = result.admission
+        raise
     return result
