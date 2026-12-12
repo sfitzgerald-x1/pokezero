@@ -114,7 +114,9 @@ For `pinned`, these are exactly the default objects: the same files, `K1_PRIOR_S
 **What changes for the network.**
 - **Invariant by design:** B2's encoding of the root, which the root encoder produces from the owning lines and own request.
 - **Measured, not guaranteed by design:** in the December-generator qualification, the complete post-splice root-forward
-  input and the pricer's root input were identical across the two pins on all 56 roots both pins completed.
+  input and the pricer's root input were identical across the two pins on all 61 roots both pins completed. (Corrected
+  2026-12-12: an earlier count of 56 came from positions whose own request was paired with a later prefix; the 61 are
+  the same 300 positions packed correctly.)
 - **World-dependent:** the simulated child observations below the root, which come from the sampled worlds (the point of
   the refresh).
 
