@@ -347,7 +347,7 @@ class EntranceTest(unittest.TestCase):
     def build_pin(self, **change):
         """(path, digest) of an authored build-head pin naming the store binding's source archive."""
         from gpu_engine import v5_reply_train as fit
-        doc = dict(schema=fit.BUILD_PIN_SCHEMA, build_commit='a' * 40,
+        doc = dict(schema=fit.BUILD_PIN_SCHEMA, purpose='diagnostic', build_commit='a' * 40,
                    build_source_archive_sha256=self.env['pins']['binding']['source_archive_sha256'], closure_table_sha256='c' * 64)
         doc.update(change)
         path = Path(self.tmp.name)/('build-pin-%d.json' % len(list(Path(self.tmp.name).glob('build-pin-*.json'))))
@@ -357,11 +357,45 @@ class EntranceTest(unittest.TestCase):
     def with_build(self, digest):
         return self.pins(dict(self.pins_doc, build_pin_sha256=digest))
 
+    def registered_pins(self, digest):
+        """(path, digest) of an authored Captain's registered pins file naming ``digest``."""
+        from gpu_engine import v5_reply_train as fit
+        path = Path(self.tmp.name)/('registered-pins-%d.json' % len(list(Path(self.tmp.name).glob('registered-pins-*.json'))))
+        path.write_bytes(contract.canonical(dict(schema=fit.REGISTERED_PINS_SCHEMA, registered_build_pin_sha256=digest)))
+        return path, hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def registered(self, purpose='registered', named=None, **kw):
+        """Registered-request keyword arguments with a build pin of ``purpose`` and a pins file naming ``named``."""
+        path, digest = self.build_pin(purpose=purpose); pins, sha = self.with_build(digest)
+        file, file_sha = self.registered_pins(digest if named is None else named)
+        return self.kwargs(self.out('r'), mode='registered', device='cuda:0', diagnostic_overrides=None, pins=pins, pins_sha256=sha,
+                           build_pin=path, registered_pins=file, registered_pins_sha256=file_sha, **kw)
+
+    def refused_before_configuration(self, kwargs, message):
+        from gpu_engine import v5_reply_worker as worker
+        with mock.patch.object(worker, 'configure', side_effect=AssertionError('configured')):
+            with self.assertRaisesRegex(ValueError, message):
+                ctl.train_control(**kwargs)
+        self.assertFalse(self.out('r').exists())
+
+    def test_a_registered_fit_refuses_a_diagnostic_purpose_pin(self):
+        self.refused_before_configuration(self.registered(purpose='diagnostic'), 'diagnostic-purpose build pin')
+
+    def test_a_registered_fit_takes_its_build_pin_digest_from_the_captains_pins_file(self):
+        self.refused_before_configuration(self.registered(named='9' * 64), "not the Captain's registered build pin")
+        kw = self.registered(); kw.update(registered_pins=None, registered_pins_sha256=None)
+        self.refused_before_configuration(kw, "Captain's registered pins file")
+        kw = self.registered(); kw.update(registered_pins_sha256='0' * 64)
+        self.refused_before_configuration(kw, 'digest differs')
+        path, digest = self.build_pin(); file, file_sha = self.registered_pins(digest)
+        self.refused_before_configuration(self.kwargs(self.out('r'), registered_pins=file, registered_pins_sha256=file_sha),
+                                          'registered fits only')
+
     def test_a_correct_build_pin_passes_and_is_bound(self):
         path, digest = self.build_pin()
         pins, sha = self.with_build(digest)
         report = ctl.train_control(**self.kwargs(self.out(), pins=pins, pins_sha256=sha, build_pin=path))
-        self.assertEqual(report['signature']['build'], dict(build_pin_sha256=digest, build_commit='a' * 40,
+        self.assertEqual(report['signature']['build'], dict(build_pin_sha256=digest, purpose='diagnostic', build_commit='a' * 40,
             build_source_archive_sha256=self.env['pins']['binding']['source_archive_sha256'], closure_table_sha256='c' * 64))
         control = self.torch.load(self.out()/'control.pt', map_location='cpu', weights_only=False)
         self.assertEqual(control['signature']['build'], report['signature']['build'])
@@ -582,11 +616,9 @@ class EntranceTest(unittest.TestCase):
         self.assertEqual(dict(ctl.REGISTERED_ROSTER), dict(membership_sha256='5c667db16ab5ff96a04667af8fe8fd094c844569775f9d119f061b4c35636b66',
                          games=872, pin_document_sha256='e5c925e20e82a46dea2183d547d80c5b6146070c0003d8357bc3174cb7bc5999'))
         from gpu_engine import v5_reply_worker as worker
-        path, digest = self.build_pin(); pins, sha = self.with_build(digest)      # past the build-head requirement
-        with mock.patch.object(worker, 'configure', side_effect=AssertionError('configured')):
+        with mock.patch.object(worker, 'configure', side_effect=AssertionError('configured')):   # past the build-head requirement
             with self.assertRaisesRegex(ctl.ControlError, 'registered roster'):
-                ctl.train_control(**self.kwargs(self.out('r'), mode='registered', device='cuda:0', diagnostic_overrides=None,
-                                                pins=pins, pins_sha256=sha, build_pin=path))
+                ctl.train_control(**self.registered())
         self.assertFalse(self.out('r').exists())
 
     def test_a_declared_holdout_game_refuses_before_any_snapshot(self):

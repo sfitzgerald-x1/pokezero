@@ -19,8 +19,11 @@ purpose='fit')`` (a declared hold-out game or a materialized non-fit role refuse
 The extractor and the base trunk are read once from their pinned bytes and loaded from a private copy. The build
 head (``v5_reply_train.require_build_head``) is checked before any store access: the pinned record carries the build
 pin's digest, the entrance reads the pin's bytes once, and the returned build identity (pin digest, build commit,
-build source archive, closure table) is bound in the signature and ``control.pt``; a registered fit requires it, a
-diagnostic fit without one records it absent.
+build source archive, closure table) is bound in the signature and ``control.pt``; a registered fit requires it with
+purpose 'registered' and with the digest named by the Captain's registered pins file
+(``v5_reply_train.registered_build_pin_sha256``, read by the entrance from the file the launcher passes), never the
+job's own; a diagnostic fit without one records it absent. Resume and export recovery read the selected state only
+from a verified generation whose signature (mode included) equals the entrance's.
 
 Numerics. The control mirrors the incumbent's exact-attention setting (``human_reply_train.set_exact``), so the
 attention fast path is OFF; this is the one difference between the control's registered numerics and the v5
@@ -551,7 +554,8 @@ def _diagnostic(mode, overrides, device):
 
 @entrance
 def train_control(*, pins, pins_sha256, store, roster, roster_pin, extractor, base_checkpoint, source_archive, showdown_root, node,
-                  sources, mode, out, resume, device, threads, build_pin=None, stop_after=None, diagnostic_overrides=None,
+                  sources, mode, out, resume, device, threads, build_pin=None, registered_pins=None, registered_pins_sha256=None,
+                  stop_after=None, diagnostic_overrides=None,
                   log=print):
     """The single entrance to a matched-control fit (module docstring). Every identity comes from the pinned record.
 
@@ -565,13 +569,15 @@ def train_control(*, pins, pins_sha256, store, roster, roster_pin, extractor, ba
         return _entrance(pins=pins, pins_sha256=pins_sha256, store=store, roster=roster, roster_pin=roster_pin, extractor=extractor,
                          base_checkpoint=base_checkpoint, source_archive=source_archive, showdown_root=showdown_root, node=node,
                          sources=sources, mode=mode, out=out, resume=resume, device=device, threads=threads, build_pin=build_pin,
+                         registered_pins=registered_pins, registered_pins_sha256=registered_pins_sha256,
                          stop_after=stop_after, diagnostic_overrides=diagnostic_overrides, log=log)
     finally:
         torch.backends.mha.set_fastpath_enabled(fastpath)
 
 
 def _entrance(*, pins, pins_sha256, store, roster, roster_pin, extractor, base_checkpoint, source_archive, showdown_root, node,
-              sources, mode, out, resume, device, threads, build_pin, stop_after, diagnostic_overrides, log):
+              sources, mode, out, resume, device, threads, build_pin, registered_pins, registered_pins_sha256, stop_after,
+              diagnostic_overrides, log):
     from . import v5_reply_store, v5_reply_train as fit, v5_reply_worker as worker
     import torch
     diagnostic = _diagnostic(mode, diagnostic_overrides, device)
@@ -588,6 +594,13 @@ def _entrance(*, pins, pins_sha256, store, roster, roster_pin, extractor, base_c
     # pin's bytes are read once here and checked by the v5 trainer's own require_build_head before any store access.
     if mode == 'registered':
         need(p['build_pin_sha256'] is not None and build_pin is not None, 'a registered control fit requires the pinned build head')
+        # The registered build-pin digest comes from the Captain's pins file (via the launcher), never from the job.
+        need(registered_pins is not None and registered_pins_sha256 is not None,
+             "a registered control fit takes its build-pin digest from the Captain's registered pins file")
+        need(fit.registered_build_pin_sha256(registered_pins, registered_pins_sha256) == p['build_pin_sha256'],
+             "the pinned record's build pin is not the Captain's registered build pin")
+    else:
+        need(registered_pins is None and registered_pins_sha256 is None, 'the registered pins file is for registered fits only')
     if p['build_pin_sha256'] is None:
         need(build_pin is None, 'a build pin requires its digest in the pinned record')
         build = None                                    # a diagnostic fit without a build head records it absent
@@ -595,6 +608,7 @@ def _entrance(*, pins, pins_sha256, store, roster, roster_pin, extractor, base_c
         need(build_pin is not None, 'the pinned record names a build head: its pin is required')
         build = fit.require_build_head(p['store']['binding'], build_pin=contract.read_bytes(build_pin, limit=fit.MAX_BUILD_PIN),
                                        build_pin_sha256=p['build_pin_sha256'])
+        need(mode != 'registered' or build['purpose'] == 'registered', 'a registered control fit refuses a diagnostic-purpose build pin')
     if mode == 'registered':
         need(all(p['roster'][k] == v for k, v in REGISTERED_ROSTER.items()),
              'a registered control fit selects on the pinned registered roster (872 human: game ids)')
@@ -710,6 +724,7 @@ def _fit(arrays, base, *, torch, device, threads, out, resume, signature, archiv
         recorded = document['signature'].get('worker') if type(document.get('signature')) is dict else None
         differs = worker.context_differences(recorded, signature['worker'])
         need(not differs, 'resume under a different worker context: ' + ', '.join(differs))
+        need(document['signature'].get('mode') == signature['mode'], 'the verified generation was fitted in another mode')
         need(document['signature_sha256'] == signature_sha256 and document['signature'] == signature,
              'control signature differs from the started run: refusing to resume')
         recovering = bool(document['complete'])
