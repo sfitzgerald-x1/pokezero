@@ -215,7 +215,7 @@ class RealBoundSourceTests(unittest.TestCase):
                 W.pin_of(source)
 
     def test_substituted_source_rows_never_bind_under_the_pin(self):
-        src = self.new.original
+        src = ST.load_source(NEW, NEW_ROOT)   # the loader's own (unfrozen) source, as bind receives it
         key = next(k for k, u in src.universes.items() if len(u.variants) > 1)
         universes = dict(src.universes)
         universes[key] = dataclasses.replace(universes[key], variants=tuple(reversed(universes[key].variants)))
