@@ -27,8 +27,9 @@ GEN3_UNIVERSE_COUNTS = MappingProxyType(dict(
     abilities=GEN3_ABILITY_COUNT,
     # Standard Gen 3 held items (berries, Poke Balls, evolution items, fossils, ...).
     items=106,
-    # Items with an in-battle effect: a battle event handler other than the take-item guard (which only Mail has).
-    battle_items=80,
+    # Items with an in-battle effect: a set battle event handler other than the take-item guard (which only Mail has).
+    # The 20 berries that only make Pokeblocks (onEat: false) have none.
+    battle_items=60,
     # Species and formes, including Castform's three battle-only weather formes.
     species=392,
     # Species and formes a team can start with (battle-only formes excluded).
@@ -43,9 +44,9 @@ const root = process.argv[1];
 const {Moves} = require(root + '/dist/data/moves.js');
 const {Dex} = require(root + '/dist/sim');
 const gen3 = Dex.forGen(3);
-// Item objects carry every handler key, most of them undefined; count only the handler functions (this drops the
-// numeric ...Priority/...Order companions but keeps e.g. Quick Claw's onFractionalPriority).
-const handlers = obj => Object.keys(obj).filter(k => /^on[A-Z]/.test(k) && typeof obj[k] === 'function').sort();
+// Item objects carry every handler key, mostly undefined, and berries without a battle effect say `onEat: false`;
+// count only the keys that are set (Quick Claw's Gen 3 effect is a bare priority value, not a function).
+const handlers = obj => Object.keys(obj).filter(k => /^on[A-Z]/.test(k) && obj[k] !== undefined && obj[k] !== false).sort();
 const out = {moves: [], abilities: [], items: [], species: []};
 // Iterate the base move keys and resolve each through gen3: .all() collapses Hidden Power's typed forms onto one id.
 for (const key of Object.keys(Moves).sort()) {

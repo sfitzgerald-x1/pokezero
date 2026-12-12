@@ -82,6 +82,7 @@ class Gen3UniverseDexTests(unittest.TestCase):
         self.assertIn('mail', self.u.items)
         self.assertNotIn('mail', self.u.battle_items)
         self.assertNotIn('pokeball', self.u.battle_items)
+        self.assertNotIn('razzberry', self.u.battle_items)   # Pokeblock-only berry: no battle effect
         for species in ('deoxysattack', 'unown', 'castform', 'jirachi', 'bulbasaur'):
             self.assertIn(species, self.u.team_species)
         self.assertIn('castformsunny', self.u.species)
