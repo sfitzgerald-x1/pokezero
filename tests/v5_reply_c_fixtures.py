@@ -163,7 +163,7 @@ def train_kwargs(env, checkpoint, checkpoint_sha256, out, **overrides):
     kw = dict(store=env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
               manifest_sha256=env['manifest_sha256'], expected_binding=env['expected_binding'],
               checkpoint=checkpoint, checkpoint_sha256=checkpoint_sha256, arm_name='U-v5', mode='diagnostic',
-              out=out, resume=False, expected_target=None, qualification=None,
+              out=out, resume=False, expected_target=None, qualification=None, qualification_sha256=None,
               diagnostic_overrides=dict(epochs=3, batch_size=4, validate_every=4), device='cpu', threads=1,
               checkpoint_every=2, stop_after=None)
     kw.update(overrides)
