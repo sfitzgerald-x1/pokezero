@@ -347,7 +347,7 @@ class DeviceCatalogTests(unittest.TestCase):
             for line, name in zip(lines, ('damp', 'raindish')):
                 facts = public_switch_protocol.lexical_facts(line, registry, species_catalog=latched.species,
                                                              abilities=latched.abilities)
-                self.assertEqual(facts.ability, latched.abilities.ids[name])
+                self.assertEqual(facts.confirmed_ability, latched.abilities.ids[name])
                 with self.assertRaisesRegex(ValueError, 'ability outside frozen public namespace'):
                     public_switch_protocol.lexical_facts(line, registry, species_catalog=plain.species,
                                                          abilities=plain.abilities)
