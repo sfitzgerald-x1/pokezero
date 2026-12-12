@@ -7,7 +7,8 @@ commit. The pin also names the rules version of this repository's Python port of
 
 - `pinned` is the commit that every model input, training run and evaluation uses. It remains the default
   everywhere.
-- `sets-24c80eef` is a later commit. Its tables can be loaded and verified offline, but nothing in this repository serves them yet: the search server serves only `pinned`.
+- `sets-24c80eef` is a later commit. The search server can draw its hidden worlds from it (law 3 only, below); every model
+  input stays on `pinned`.
 
 ## Rules versions
 
@@ -77,12 +78,26 @@ At the pinned commit, the same commands reproduce the existing team model byte f
 
 For `pinned`, these are exactly the default objects: the same files, `K1_PRIOR_SHA256`, and the default team-model path.
 
-**Only the default pin is served.**
+**Serving another pin's worlds** (`--search-tables NAME --search-tables-root ROOT`):
 
-- The search server refuses to start with `--search-tables` naming any other pin, or with `--search-tables-root` at all.
-- No repository code path draws worlds from another pin. The only route to a non-default world source is to build one by hand from the offline loader above, which nothing serves.
-- Serving another pin needs the encoder source and the world source carried separately through prepare and sampling. That work, and the identity plumbing it needs, comes in a later change.
+- **Two sources.** The encoder-bound source is always `pinned`: B2 admits the root against it and builds the network's
+  inputs from it, so those inputs are byte-identical to a default server's. The world source is the pin's, registered
+  with its world tables and bound with the pin's identity (`compile_source(search_tables=...)`), so its bindings, ranges,
+  AOT keys and world origins never coincide with the default's.
+- **No mask by position.** The B2 belief mask indexes the encoder source's variants and is never read on the world axis.
+  Each revealed opponent's support is rebuilt from the world source (`_world_axis`): every variant of the species, kept
+  where it agrees with the public facts (revealed moves, ability, item, level), weighted by the law-3 posterior folded
+  over the world source with the pin's own K1 prior. The owner's own team is matched against the world source too: an
+  own set the pin's tables cannot express refuses the root (`OWN_STATIC_IV_FACTS_UNAVAILABLE_OR_AMBIGUOUS`).
+- **Law 3 only.** Another pin needs `--set-posterior-law 3` and the `model`, `law3` or `law3-uncapped` world prior. Joint
+  generation, oracle requests, public-level worlds, a supplied encoder law snapshot and the device public-world
+  samplers (`plan_starts`, `sample_worlds`) are refused for it at configuration time or at the entry point.
+- **Records.** Response and header records carry the pin's name and digest; the default records are unchanged. Prepare
+  workers receive the pin explicitly; a default worker payload is exactly the historical one.
 
-**Live proxy.** With `--probe-requests`, the proxy refuses any backend whose COMPLETE probe answer carries a `search_tables` marker, whatever its value: at start-up it exits, and on recovery or reload it quarantines the backend. Without `--probe-requests` the proxy is transparent and inspects no answer, so it cannot detect such a backend.
+Not yet adapted under another pin: the damage-evidence likelihoods and the device posterior keep their default
+behaviour, and the network's own calculator and belief inputs stay on `pinned` by design.
+
+**Live proxy.** A pinned backend is served directly, not behind the live proxy. With `--probe-requests`, the proxy refuses any backend whose COMPLETE probe answer carries a `search_tables` marker, whatever its value: at start-up it exits, and on recovery or reload it quarantines the backend. Without `--probe-requests` the proxy is transparent and inspects no answer, so it cannot detect such a backend.
 
 The `sets-24c80eef` team-context counts come from 16 seeds and 64,000,032 generated sets of the unmodified generator at that commit.
