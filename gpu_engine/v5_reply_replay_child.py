@@ -95,7 +95,7 @@ def main(spec_path):
     c.require(start['binding'] == binding and start['replay_environment'] == expected
               and start['source_archive_sha256'] == binding['source_archive_sha256'],
               'replay child loaded something other than the binding')
-    games = out/'games'; games.mkdir()
+    games = out/'games'; games.mkdir(); bound = []
     for done, game in enumerate(spec['games']):
         ordinal = game['ordinal']; declared = dataset._declared['games'][ordinal]
         source = c.document(game['source_raw'].encode(), max_string=16*1024*1024)
@@ -105,13 +105,15 @@ def main(spec_path):
         buffer = io.BytesIO(); np.savez(buffer, __keep__=np.asarray(keep, dtype=bool), **arrays); blob = buffer.getvalue()
         _atomic(games/f'{ordinal:08d}.npz', blob)
         result = dict(ordinal=ordinal, status=status, refusal=refusal, ledger=ledger, encoded=len(rows), guarded_commands=guarded,
-                      annotation=prep.annotation_columns([code for code, kept in zip(codes, keep) if kept]),
-                      inconsistent=sum(code[0] == 'i' for code in codes),
+                      annotation=(columns := prep.annotation_columns([code for code, kept in zip(codes, keep) if kept])),
+                      inconsistent=columns['availability'].count('i'),
+                      result_sha256=prep.result_digest(ordinal, declared['game_id'], arrays, columns),
                       npz_sha256=hashlib.sha256(blob).hexdigest())
         _atomic(games/f'{ordinal:08d}.json', c.canonical(result))
+        bound.append(dict(ordinal=ordinal, result_sha256=result['result_sha256']))
         _atomic(out/'heartbeat.json', json.dumps(dict(games_replayed=done + 1, games=len(spec['games']),
                                                       pid=os.getpid(), t=time.time())).encode())
-    end = record(observed()); end['games'] = [g['ordinal'] for g in spec['games']]
+    end = record(observed()); end['games'] = [g['ordinal'] for g in spec['games']]; end['results'] = bound
     end['seconds'] = time.monotonic() - started
     _atomic(out/'END.json', c.canonical(end))
 

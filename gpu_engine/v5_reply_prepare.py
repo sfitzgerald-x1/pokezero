@@ -545,7 +545,8 @@ def _run_child(environment, *, mode, spec, timeout):
     return (START, END, out directory). A timeout or a non-crash failure is operational."""
     import tempfile
     snapshot, _ = environment._private_copy()
-    work = Path(tempfile.mkdtemp(prefix='v5-replay-child-')); home = work/'home'; home.mkdir(); out = work/'out'; out.mkdir()
+    work = Path(tempfile.mkdtemp(prefix='v5-replay-child-')); _own(work)
+    home = work/'home'; home.mkdir(); out = work/'out'; out.mkdir()
     python = os.path.abspath(sys.executable)
     full = dict(spec, mode=mode, out=str(out), cwd=os.path.realpath(snapshot), python=python,
                 python_realpath=os.path.realpath(python), environment=child_environment(home, environment.node),
@@ -569,12 +570,43 @@ def _run_child(environment, *, mode, spec, timeout):
                              + (done.stderr or '')[-600:]) from error
         c.require(done.returncode == 0, 'replay child failed after writing its records')
         _require_child_record(start, full); _require_child_record(end, full)
-        c.require({k: v for k, v in start.items() if k not in ('games', 'seconds')}
-                  == {k: v for k, v in end.items() if k not in ('games', 'seconds')}, 'replay child START and END records differ')
+        c.require({k: v for k, v in start.items() if k not in ('games', 'seconds', 'results')}
+                  == {k: v for k, v in end.items() if k not in ('games', 'seconds', 'results')},
+                  'replay child START and END records differ')
     except BaseException:
         _remove_work(out)
         raise
     return start, end, out
+
+
+SCRATCH_PREFIXES = ('v5-replay-child-', 'v5-replay-dataset-')
+SCRATCH_GRACE_SECONDS = 600
+
+
+def _own(scratch):
+    (Path(scratch)/'owner.pid').write_text(str(os.getpid()))
+
+
+def _clear_stale_scratch():
+    """Cleanup after a batch is best-effort: an abruptly killed parent leaves its scratch behind. At its start the
+    entrance removes scratch whose owning process is gone (or, with no owner record, older than the grace period);
+    scratch of a live owner, such as a concurrent worker on the same pod, is never touched."""
+    import shutil, tempfile, time
+    removed = []
+    for path in Path(tempfile.gettempdir()).iterdir():
+        if not path.name.startswith(SCRATCH_PREFIXES) or path.is_symlink() or not path.is_dir(): continue
+        try:
+            owner = int((path/'owner.pid').read_text())
+        except (OSError, ValueError):
+            owner = None
+        if owner is not None:
+            try: os.kill(owner, 0); continue   # alive (or not ours to signal): keep
+            except ProcessLookupError: pass
+            except PermissionError: continue
+        elif time.time() - path.stat().st_mtime < SCRATCH_GRACE_SECONDS:
+            continue
+        shutil.rmtree(path, ignore_errors=True); removed.append(path.name)
+    return removed
 
 
 def _remove_work(out):
@@ -630,8 +662,14 @@ def prepare_archive_batch(directory, *, dataset, ordinals, source_raws, staging,
     child's request annotation (data.FP_ANNOTATION_CODES), sealed in its execution record; `inconsistent` rows
     (Struggle beside another usable move) are counted per game in `outcomes`, never refused. Each child's
     temporary directory (fresh HOME, spec, uncompressed arrays) and the staged declaration are removed once
-    the batch is consumed, committed or refused."""
+    the batch is consumed, committed or refused. That cleanup is best-effort on abrupt parent death; each call
+    first clears scratch whose owning process is gone (_clear_stale_scratch).
+
+    Each game's result (ordinal, game identity, row ids, arrays and annotation) is bound by one digest in the
+    child's END record; the parent recomputes it from what it received, checks the annotation's meaning against
+    the rows (data.check_fp_annotation) and the child's inconsistent count, and seals only that digest."""
     c.require(not refused, 'archive preparation accepts no environment, option or root: ' + ', '.join(sorted(refused)))
+    _clear_stale_scratch()
     c.require(type(staging) is ReplayStaging and type(session) is SourceSession, 'staging location and source session required')
     declared = dataset._declared; binding = declared['binding']
     c.require(declared['purpose'] == 'prepared', 'preparation requires a prepared dataset declaration')
@@ -652,22 +690,22 @@ def prepare_archive_batch(directory, *, dataset, ordinals, source_raws, staging,
         _archive_content(c.document(raw, max_string=16*1024*1024), game)
         games.append((ordinal, game, raw))
     committed = {r['ordinal'] for r in data.recover_manifest(directory, dataset=dataset)}   # re-verified from disk
-    records = []; token = object(); _VERIFIED_ARCHIVE_ARRAYS[token] = {}
+    records = []; token = object(); _VERIFIED_RESULTS[token] = {}
     try:
         return _archive_batches(directory, dataset=dataset, games=games, committed=committed, records=records,
                                 staging=staging, session=session, token=token)
     finally:
-        _VERIFIED_ARCHIVE_ARRAYS.pop(token, None)
+        _VERIFIED_RESULTS.pop(token, None)
 
 
 def _archive_batches(directory, *, dataset, games, committed, records, staging, session, token):
-    declared = dataset._declared; binding = declared['binding']; verified = _VERIFIED_ARCHIVE_ARRAYS[token]
+    declared = dataset._declared; binding = declared['binding']; verified = _VERIFIED_RESULTS[token]
     for ordinal, game, raw in games:
         if ordinal in committed or game['role'] not in ('excluded', 'retired', 'unused'): continue
         arrays, keep = data.columns([], dataset=dataset, ordinal=ordinal)
         ledger = dict(decision_attempted=0, decision_encoded=0, decision_discarded=0,
                       decision_count_known=False, **{'censor:role_not_materialized': 0})
-        verified[ordinal] = data.array_digest(arrays)   # the entrance's own empty accounting record
+        verified[ordinal] = result_digest(ordinal, game['game_id'], arrays, annotation_columns([]))   # entrance's own record
         records.append(_commit(directory, dataset=dataset, ordinal=ordinal, arrays=arrays, keep=keep, ledger=ledger,
                                status='excluded', encoded=0, inputs_sha256=data.array_digest(arrays), verified=token,
                                annotation=_annotation(annotation_columns([]), arrays)))
@@ -696,7 +734,8 @@ def _replay_batches(directory, *, dataset, pending, records, staging, session, e
                     vocabulary=str(staging.vocabulary), games=[dict(ordinal=o, source_raw=r.decode()) for o, _, r in batch])
         if state['raw_path'] is None:
             import tempfile
-            state['raw_path'] = Path(tempfile.mkdtemp(prefix='v5-replay-dataset-'))/'dataset.json'
+            scratch = Path(tempfile.mkdtemp(prefix='v5-replay-dataset-')); _own(scratch)
+            state['raw_path'] = scratch/'dataset.json'
             state['raw_path'].write_bytes(dataset.raw)
         spec['dataset'] = str(state['raw_path'])
         timeout = CHILD_SETUP_SECONDS + CHILD_SECONDS_PER_GAME * len(batch)
@@ -718,6 +757,9 @@ def _consume_batch(directory, *, dataset, batch, records, start, end, out, token
                   and start['source_archive_sha256'] == binding['source_archive_sha256'],
                   'replay child loaded something other than the binding')
         c.require(end.get('games') == [o for o, _, _ in batch], 'replay child END record names other games')
+        bound = end.get('results')
+        c.require(type(bound) is list and [r.get('ordinal') for r in bound] == [o for o, _, _ in batch],
+                  'replay child END record does not bind its game results')
         results = []
         for ordinal, game, raw in batch:   # every result verified before ANY game of the batch is committed
             result = c.document(c.read_bytes(out/'games'/f'{ordinal:08d}.json', limit=c.MAX_DOCUMENT))
@@ -730,13 +772,20 @@ def _consume_batch(directory, *, dataset, batch, records, start, end, out, token
                       and result['refusal'].get('type') in ('archive_reader', 'simulator_rejection', 'view'),
                       'untyped replay child outcome')
             arrays = data.read_arrays(blob); keep = arrays.pop('__keep__')
-            data.check_fp_annotation(_annotation(result.get('annotation'), arrays), arrays)
+            columns = result.get('annotation')
+            c.require(next(r['result_sha256'] for r in bound if r['ordinal'] == ordinal)
+                      == result_digest(ordinal, game['game_id'], arrays, columns),
+                      "replay child result differs from the digest its END record binds")
+            data.check_fp_annotation(_annotation(columns, arrays), arrays)
+            c.require(result['inconsistent'] == columns['availability'].count('i'),
+                      "replay child inconsistent count differs from its annotation")
             results.append((ordinal, result, arrays, keep))
         starts.append(c.sha(start))
         outcomes += [dict(ordinal=o, status=r['status'], refusal=r['refusal'], guarded_commands=r['guarded_commands'],
                           inconsistent=r['inconsistent']) for o, r, _, _ in results]
-        for ordinal, result, arrays, keep in results:
-            verified[ordinal] = data.array_digest(arrays)   # exactly the arrays the verified child returned
+        for ordinal, result, arrays, keep in results:   # exactly what the verified child returned and its END bound
+            verified[ordinal] = result_digest(ordinal, dataset._declared['games'][ordinal]['game_id'], arrays,
+                                              result['annotation'])
         for ordinal, result, arrays, keep in results:
             records.append(_commit(directory, dataset=dataset, ordinal=ordinal, arrays=arrays, keep=keep,
                                    ledger=result['ledger'], status=result['status'], encoded=result['encoded'],
@@ -959,9 +1008,24 @@ class PreparedSource:
     def context(self): return c.document(self._context)
 
 
-# token -> {ordinal: arrays digest} for one prepare_archive_batch call: exactly the arrays its verified child
-# returned (or the entrance's own empty accounting record), and only while that call runs.
-_VERIFIED_ARCHIVE_ARRAYS = {}
+# token -> {ordinal: result digest} for one prepare_archive_batch call: the digest of exactly what its verified child
+# returned for that game (ordinal, game identity, row ids, arrays and annotation; see result_digest), or of the
+# entrance's own empty accounting record, and only while that call runs.
+_VERIFIED_RESULTS = {}
+RESULT_SCHEMA = 'pokezero.reply.fp-child-result.v1'
+
+
+def result_digest(ordinal, game_id, arrays, columns):
+    """One game's child result: bound by the child in its END record, recomputed by the parent from what it received,
+    and required again at sealing. `columns` are the annotation's code columns (None only for an unbound record)."""
+    return c.sha(dict(schema=RESULT_SCHEMA, ordinal=ordinal, game_id=game_id,
+                      row_ids_sha256=hashlib.sha256(np.ascontiguousarray(arrays['row_id']).tobytes()).hexdigest(),
+                      arrays_sha256=data.array_digest(arrays), annotation=columns))
+
+
+def _columns(execution):
+    annotation = execution.get('annotations') if type(execution) is dict else None
+    return None if annotation is None else {k: annotation[k] for k in data.FP_ANNOTATION_CODES}
 
 
 def _seal(arrays, *, dataset, ordinal, census, status, execution, verified=None):
@@ -970,8 +1034,11 @@ def _seal(arrays, *, dataset, ordinal, census, status, execution, verified=None)
     verify_replay_bundle in any other process (diagnostic primitives) cannot be sealed, saved or published."""
     game = dataset._declared['games'][ordinal]
     if game['origin'] != 'human':
-        c.require(verified is not None and _VERIFIED_ARCHIVE_ARRAYS.get(verified, {}).get(ordinal) == data.array_digest(arrays),
+        c.require(verified is not None and _VERIFIED_RESULTS.get(verified, {}).get(ordinal)
+                  == result_digest(ordinal, game['game_id'], arrays, _columns(execution)),
                   "archive rows are sealed only from the entrance's verified child result")
+        if data.fp_annotated(dataset._declared, game):
+            data.check_fp_annotation(execution['annotations'], arrays)
     buffer = io.BytesIO(); np.savez_compressed(buffer, **arrays)
     result = object.__new__(PreparedSource)
     object.__setattr__(result, 'arrays_raw', buffer.getvalue())

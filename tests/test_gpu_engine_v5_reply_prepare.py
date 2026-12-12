@@ -748,7 +748,7 @@ class PreparationTests(unittest.TestCase):
         with self.fake_node(), self.assertRaisesRegex(c.DatasetError, 'load check failed: Error: Cannot find module'):
             self.env_for(environment)
 
-    def commit_inventory(self, directory, *, bound=True):
+    def commit_inventory(self, directory, *, bound=True, code='om00000'):
         """A complete set of committed bundles through the public commit path (prep._seal, data.save_prepared).
         For these publisher tests the archive arrays are registered as the entrance would register its verified
         child results (a test-only stand-in for prepare_archive_batch's verification)."""
@@ -766,10 +766,10 @@ class PreparationTests(unittest.TestCase):
             execution = dict(schema='pokezero.reply.prepared-source.v1', source_archive_sha256=view['source_archive_sha256'],
                              resources_sha256=c.sha(view['resources']), target=None,
                              inputs_sha256=data.array_digest(values), outputs_sha256=data.array_digest(values))
-            token = object(); prep._VERIFIED_ARCHIVE_ARRAYS[token] = {i: data.array_digest(values)}
-            self.addCleanup(prep._VERIFIED_ARCHIVE_ARRAYS.pop, token, None)
             if data.fp_annotated(self.ds.read(), game):
-                execution['annotations'] = prep._annotation(prep.annotation_columns(['om00000'] * len(values['label'])), values)
+                execution['annotations'] = prep._annotation(prep.annotation_columns([code] * len(values['label'])), values)
+            token = object(); self.addCleanup(prep._VERIFIED_RESULTS.pop, token, None)
+            prep._VERIFIED_RESULTS[token] = {i: prep.result_digest(i, game['game_id'], values, prep._columns(execution))}
             prepared = prep._seal(values, dataset=self.ds, ordinal=i, census=census(values),
                                   status='excluded' if game['role'] in ('excluded', 'retired', 'unused') else 'accepted',
                                   execution=execution, verified=token)
@@ -846,7 +846,7 @@ class PreparationTests(unittest.TestCase):
         self.staging = prep.ReplayStaging(environment.bridge, self.root/'showdown', self.root/'node', self.root/'ckpt', self.root/'vocab')
         return environment, raws
 
-    def fake_child(self, *, crash=0, mutate_start=None, outcome=None, calls=None):
+    def fake_child(self, *, crash=0, mutate_start=None, outcome=None, calls=None, tamper=None, labels=None):
         """Stands in for _run_child: what a well-behaved child writes, deterministic per ordinal."""
         from test_gpu_engine_v5_reply_contract import arrays as fixture_arrays
         import io, tempfile, numpy as np_
@@ -862,16 +862,21 @@ class PreparationTests(unittest.TestCase):
             start = dict(binding=binding, replay_environment=binding['resources']['replay_environment'],
                          source_archive_sha256=binding['source_archive_sha256'])
             if mutate_start: mutate_start(start)
+            bound = []
             for game in spec['games']:
                 o = game['ordinal']; values = fixture_arrays(self.ds, o, n=4); values['opponent_type'][:] = 5
+                if labels is not None: values['label'][:] = labels
                 buffer = io.BytesIO(); np_.savez(buffer, __keep__=np_.ones(4, bool), **values); blob = buffer.getvalue()
                 (out/'games'/f'{o:08d}.npz').write_bytes(blob)
                 result = dict(ordinal=o, status='accepted', refusal=None, encoded=4, guarded_commands=0, npz_sha256=hashlib.sha256(blob).hexdigest(),
                               annotation=prep.annotation_columns(['om0000' + '0'] * 4), inconsistent=0,
                               ledger=dict(decision_attempted=4, decision_encoded=4, decision_discarded=0, decision_count_known=True))
                 if outcome: outcome(result)
+                result['result_sha256'] = prep.result_digest(o, self.ds.read()['games'][o]['game_id'], values, result['annotation'])
+                bound.append(dict(ordinal=o, result_sha256=result['result_sha256']))
+                if tamper: tamper(result)   # after the child bound its result: a handoff fault
                 (out/'games'/f'{o:08d}.json').write_bytes(c.canonical(result))
-            return start, dict(start, games=[g['ordinal'] for g in spec['games']]), out
+            return start, dict(start, games=[g['ordinal'] for g in spec['games']], results=bound), out
         return patch.object(prep, '_run_child', side_effect=run)
 
     def batch(self, raws, ordinals, directory='archive-build', **extra):
@@ -1078,12 +1083,12 @@ class PreparationTests(unittest.TestCase):
         stranger = object()   # an unregistered token
         with self.assertRaisesRegex(c.DatasetError, "sealed only from the entrance's verified child result"):
             prep._seal(values, verified=stranger, **kwargs)
-        token = object(); prep._VERIFIED_ARCHIVE_ARRAYS[token] = {ordinal: '0'*64}   # verified, but other arrays
+        token = object(); prep._VERIFIED_RESULTS[token] = {ordinal: '0'*64}   # verified, but other arrays
         try:
             with self.assertRaisesRegex(c.DatasetError, "sealed only from the entrance's verified child result"):
                 prep._seal(values, verified=token, **kwargs)
         finally:
-            prep._VERIFIED_ARCHIVE_ARRAYS.pop(token)
+            prep._VERIFIED_RESULTS.pop(token)
         self.assertEqual(list(self.root.rglob('record.json')), [])
 
     def test_parent_replay_rows_cannot_be_saved_as_prepared(self):
@@ -1218,9 +1223,9 @@ class PreparationTests(unittest.TestCase):
             changed = c.document(record_raw); change(changed)
             with self.assertRaisesRegex(c.DatasetError, reason):
                 data.verify_committed_record(c.canonical(changed), arrays_raw, dataset=self.ds)
-        refused(lambda r: r['execution'].pop('annotations'), 'exact object fields')
-        refused(lambda r: r['execution']['annotations'].update(row_ids_sha256='0'*64), 'annotation differs from its rows')
-        refused(lambda r: r['execution']['annotations'].update(availability='x'*record['rows']), 'annotation differs from its rows')
+        refused(lambda r: r['execution'].pop('annotations'), 'without its request annotation is refused')
+        refused(lambda r: r['execution']['annotations'].update(row_ids_sha256='0'*64), 'joined to other rows')
+        refused(lambda r: r['execution']['annotations'].update(availability='x'*record['rows']), 'unknown code')
         refused(lambda r: r['execution']['annotations'].update(trapped='1'*record['rows']), 'content|differs')   # sealed by the digest
         # a human record carries none (and refuses one); a Foul Play record of an unbound inventory carries none
         self.assertFalse(data.fp_annotated(self.ds.read(), dict(origin='human')))
@@ -1233,9 +1238,10 @@ class PreparationTests(unittest.TestCase):
                          ledger=dict(decision_attempted=0, decision_encoded=0, decision_discarded=0, decision_count_known=True),
                          inputs_sha256='0'*64, annotation=dict())
 
-    def test_trainer_side_modules_never_read_the_annotation(self):
-        """The annotation lives in the record's execution only; fitting reads arrays. No trainer-side module
-        names the field (checked on every one present at this head)."""
+    def test_trainer_side_modules_never_use_the_annotation_as_a_feature(self):
+        """The annotation is excluded from model features and training decisions: it lives in the record's
+        execution only (the loader verifies it and the manifest digest includes it). No trainer-side module names
+        the field (checked on every one present at this head)."""
         import re as re_
         root = Path(prep.__file__).parent
         names = ('v5_reply_store.py', 'v5_reply_calculator.py', 'v5_reply_train.py', 'v5_reply_worker.py', 'v5_reply_model.py',
@@ -1245,6 +1251,127 @@ class PreparationTests(unittest.TestCase):
         for name in present:
             text = (root/name).read_text()
             self.assertIsNone(re_.search(r"['\"]annotations['\"]|FP_ANNOTATION|check_fp_annotation", text), name)
+
+    # ---------------------------------------------------------------- B8: the child-to-parent annotation handoff
+
+    def batch_refused(self, reason, **child):
+        environment, raws = self.archive_inventory()
+        with self.fake_child(**child), self.assertRaisesRegex(c.DatasetError, reason):
+            self.batch(raws, sorted(raws))
+        self.assertEqual([r for r in data.recover_manifest(self.root/'archive-build', dataset=self.ds)
+                          if r['status'] != 'excluded'], [])   # nothing of the batch is committed
+
+    def test_reviewer_case_valid_codes_wrong_content_same_arrays_is_refused_before_commit(self):
+        """Four move labels with chosen_kind `wwww`: valid codes, consistent digest, contradicting its rows."""
+        self.batch_refused('chosen_kind contradicts the row label',
+                           outcome=lambda r: r.update(annotation=prep.annotation_columns(['ow00000'] * 4)), labels=0)
+
+    def test_an_annotation_changed_after_the_child_bound_it_is_refused(self):
+        self.batch_refused('differs from the digest its END record binds',
+                           tamper=lambda r: r.update(annotation=prep.annotation_columns(['om00011'] * 4)))
+
+    def test_an_inconsistent_count_that_differs_from_the_annotation_is_refused(self):
+        self.batch_refused('inconsistent count differs', tamper=lambda r: r.update(inconsistent=1))
+
+    def test_an_end_record_that_binds_no_results_is_refused(self):
+        environment, raws = self.archive_inventory()
+        real = prep._run_child
+        with self.fake_child() as patched:
+            inner = patched.side_effect
+            def unbound(*a, **k):
+                start, end, out = inner(*a, **k); end.pop('results'); return start, end, out
+            patched.side_effect = unbound
+            with self.assertRaisesRegex(c.DatasetError, 'does not bind its game results'):
+                self.batch(raws, sorted(raws))
+
+    def test_each_semantic_check_refuses_with_its_named_cause(self):
+        """Mutation rows, one per check, on otherwise valid annotations of four rows."""
+        row_ids = np.arange(4 * 32, dtype=np.uint8).reshape(4, 32)
+        def arrays_(labels=(0, 0, 4, 5), forced=(False, False, False, True)):
+            return dict(label=np.asarray(labels), forced=np.asarray(forced), row_id=row_ids)
+        good = ['om00000', 'im00000', 'ow00000', 'ow00000']
+        data.check_fp_annotation(prep._annotation(prep.annotation_columns(good), arrays_()), arrays_())
+        rows = (('chosen_kind contradicts the row label', ['ow00000', 'im00000', 'ow00000', 'ow00000'], {}),
+                ('chosen_kind contradicts the row label', ['om00000', 'im00000', 'om00000', 'ow00000'], {}),
+                ('contradicts the forced-switch flag', ['om00000', 'im00000', 'ow00000', 'iw00000'], {}),
+                ('Struggle choice without Struggle availability', ['os00000', 'im00000', 'ow00000', 'ow00000'], {}),
+                ('move choice from a Struggle-only request', ['sm00100', 'im00000', 'ow00000', 'ow00000'], {}),
+                ('length differs from its rows', good[:3], {}),
+                ('unknown code', ['xm00000', 'im00000', 'ow00000', 'ow00000'], {}),
+                ('joined to other rows', good, dict(row_ids=True)))
+        for reason, codes, change in rows:
+            with self.subTest(reason=reason, codes=codes):
+                annotation = prep._annotation(prep.annotation_columns(codes), arrays_())
+                if change.get('row_ids'): annotation['row_ids_sha256'] = '0' * 64
+                with self.assertRaisesRegex(c.DatasetError, reason):
+                    data.check_fp_annotation(annotation, arrays_())
+        # a request that offers Struggle beside another move is counted, never refused
+        data.check_fp_annotation(prep._annotation(prep.annotation_columns(['is00000', 'im00000', 'ow00000', 'ow00000']),
+                                                  arrays_()), arrays_())
+
+    def test_sealing_rechecks_meaning_even_for_a_registered_result(self):
+        from test_gpu_engine_v5_reply_contract import census
+        ordinal, values = self.parent_rows()
+        game = self.ds.read()['games'][ordinal]; view = self.ds.read()['binding']
+        execution = dict(schema='pokezero.reply.prepared-source.v1', source_archive_sha256=view['source_archive_sha256'],
+                         resources_sha256=c.sha(view['resources']), target=None, inputs_sha256=data.array_digest(values),
+                         outputs_sha256=data.array_digest(values),
+                         annotations=prep._annotation(prep.annotation_columns(['ow00000'] * 4), values))
+        token = object(); self.addCleanup(prep._VERIFIED_RESULTS.pop, token, None)
+        prep._VERIFIED_RESULTS[token] = {ordinal: prep.result_digest(ordinal, game['game_id'], values, prep._columns(execution))}
+        with self.assertRaisesRegex(c.DatasetError, 'chosen_kind contradicts the row label'):
+            prep._seal(values, dataset=self.ds, ordinal=ordinal, census=census(values), status='accepted',
+                       execution=execution, verified=token)
+
+    def test_the_entrance_clears_stale_scratch_first(self):
+        environment, raws = self.archive_inventory()
+        with self.fake_child(), patch.object(prep, '_clear_stale_scratch', return_value=[]) as cleared:
+            self.batch(raws, sorted(raws))
+        cleared.assert_called_once_with()
+
+    def test_an_old_bound_record_without_the_annotation_refuses_with_a_clear_message(self):
+        environment, raws = self.archive_inventory()
+        with self.fake_child():
+            self.batch(raws, sorted(raws))
+        o = self.replayed()[0]; bundle = self.root/'archive-build'/f'{o:08d}.bundle'
+        record = c.document((bundle/'record.json').read_bytes()); record['execution'].pop('annotations')
+        with self.assertRaisesRegex(c.DatasetError, 'without its request annotation is refused'):
+            data.verify_committed_record(c.canonical(record), (bundle/'rows.npz').read_bytes(), dataset=self.ds)
+
+    def test_two_stores_differing_only_in_annotation_give_byte_identical_training_batches(self):
+        from gpu_engine import v5_reply_store as store
+        batches = {}
+        for name, code in (('plain', 'om00000'), ('other', 'im5a011')):
+            build = self.commit_inventory(f'{name}-build', code=code)
+            manifest = data.publish_manifest(build, dataset=self.ds)
+            store_sha = store.materialize(build/'manifest.json', self.root/f'{name}-store', dataset=self.ds, manifest_sha256=manifest)
+            with store.load_store(self.root/f'{name}-store', store_sha256=store_sha, dataset_sha256=self.ds.sha256,
+                                  expected_binding=self.ds.expected_binding, purpose='fit') as loaded:
+                batches[name] = {role: loaded.batch(role, np.arange(loaded.count(role))) for role in ('train', 'validation')}
+            batches[name + '-manifest'] = manifest
+        for role in ('train', 'validation'):
+            self.assertEqual(sorted(batches['plain'][role]), sorted(batches['other'][role]))
+            for key in batches['plain'][role]:
+                self.assertEqual(np.ascontiguousarray(batches['plain'][role][key]).tobytes(),
+                                 np.ascontiguousarray(batches['other'][role][key]).tobytes(), (role, key))
+        self.assertNotEqual(batches['plain-manifest'], batches['other-manifest'])   # the run signature does differ
+
+    def test_stale_scratch_of_dead_owners_is_cleared_and_live_scratch_is_kept(self):
+        import subprocess as sp, sys as sys_, time
+        base = self.root/'tmp'; base.mkdir()
+        dead = sp.Popen([sys_.executable, '-c', 'pass']); dead.wait()
+        def scratch(name, owner=None, age=0):
+            path = base/name; path.mkdir(); (path/'payload').write_text('x')
+            if owner is not None: (path/'owner.pid').write_text(str(owner))
+            if age: os.utime(path, (time.time() - age, time.time() - age))
+            return path
+        dead_child = scratch('v5-replay-child-dead', dead.pid); dead_data = scratch('v5-replay-dataset-dead', dead.pid)
+        live = scratch('v5-replay-child-live', os.getpid()); fresh = scratch('v5-replay-child-fresh')
+        old = scratch('v5-replay-child-old', age=prep.SCRATCH_GRACE_SECONDS + 60); other = scratch('unrelated-dir', dead.pid)
+        with patch('tempfile.gettempdir', return_value=str(base)):
+            removed = prep._clear_stale_scratch()
+        self.assertEqual(sorted(removed), sorted([dead_child.name, dead_data.name, old.name]))
+        self.assertTrue(live.exists() and fresh.exists() and other.exists())
 
     def test_declared_replay_environment_shape_is_exact(self):
         environment, identity = self.bound()

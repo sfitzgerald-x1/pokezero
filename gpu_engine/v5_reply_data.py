@@ -3,6 +3,11 @@
 All loaders, recovery and store construction consume this verifier. A digest
 covers actual arrays and the declared role, binding, census and source groups;
 a manifest entry must also equal its committed record, not merely its NPZ hash.
+
+Compatibility covers historical UNBOUND inventories only. A replay-bound Foul Play
+record without its request annotation is refused explicitly; the annotation is never
+optional for it. The annotation is excluded from model features and training
+decisions, but the record and manifest digests, and so the run signature, include it.
 """
 from __future__ import annotations
 
@@ -28,8 +33,14 @@ RECORD_KEYS = ('schema', 'ordinal', 'split', 'dataset_sha256', 'binding_sha256',
 EXECUTION_KEYS = ('schema', 'source_archive_sha256', 'resources_sha256', 'target', 'inputs_sha256', 'outputs_sha256')
 # The Foul Play request annotation (closed schema): one character per committed row in each column, in row order,
 # joined to the rows by row_ids_sha256 over the arrays' stable row ids. Derived by the replay child from the request
-# the replay consumed for that decision; sealed in the record's execution, so content_sha256 covers it. It is never
-# a row array: fitting, loading and training read arrays only.
+# the replay consumed for that decision; sealed in the record's execution, so content_sha256 covers it. It is
+# excluded from model features and training decisions: it is never a row array, so batches are byte-identical
+# with or without it. It is not invisible to training: the loader verifies every record, and the record and
+# manifest digests (and so the run signature) include it.
+# Compatibility covers historical UNBOUND inventories only: a replay-bound Foul Play record without the annotation
+# is refused explicitly; the annotation is never optional for it (PREREG 22:45).
+ANNOTATION_MISSING = ('a replay-bound Foul Play record without its request annotation is refused '
+                      '(compatibility covers historical unbound inventories only)')
 FP_ANNOTATION_SCHEMA = 'pokezero.reply.fp-request-annotation.v1'
 FP_ANNOTATION_CODES = dict(availability='osi', chosen_kind='wsm', move_disabled='0123456789abcdef',
                            move_pp_zero='0123456789abcdef', pp_omitted='01', trapped='01', maybe_trapped='01')
@@ -41,12 +52,27 @@ def fp_annotated(declared, game):
 
 
 def check_fp_annotation(annotation, arrays):
+    """Shape, join and meaning: each refusal names its cause. A request that offers Struggle beside another usable
+    move is recorded as `i` and counted, never refused; an annotation that contradicts its own rows is corrupt."""
     c.keys(annotation, ('schema', 'row_ids_sha256') + tuple(FP_ANNOTATION_CODES))
     n = len(arrays['label'])
-    c.require(annotation['schema'] == FP_ANNOTATION_SCHEMA
-              and annotation['row_ids_sha256'] == hashlib.sha256(np.ascontiguousarray(arrays['row_id']).tobytes()).hexdigest()
-              and all(type(annotation[k]) is str and len(annotation[k]) == n and set(annotation[k]) <= set(codes)
-                      for k, codes in FP_ANNOTATION_CODES.items()), 'Foul Play request annotation differs from its rows')
+    c.require(annotation['schema'] == FP_ANNOTATION_SCHEMA, 'Foul Play request annotation schema differs')
+    c.require(all(type(annotation[k]) is str and len(annotation[k]) == n for k in FP_ANNOTATION_CODES),
+              'Foul Play request annotation length differs from its rows')
+    c.require(all(set(annotation[k]) <= set(codes) for k, codes in FP_ANNOTATION_CODES.items()),
+              'Foul Play request annotation holds an unknown code')
+    c.require(annotation['row_ids_sha256'] == hashlib.sha256(np.ascontiguousarray(arrays['row_id']).tobytes()).hexdigest(),
+              'Foul Play request annotation is joined to other rows')
+    labels = [int(x) for x in arrays['label']]; forced = [bool(x) for x in arrays['forced']]
+    chosen, available = annotation['chosen_kind'], annotation['availability']
+    c.require(all((kind == 'w') == (label >= 4) for kind, label in zip(chosen, labels)),
+              'Foul Play request annotation chosen_kind contradicts the row label')
+    c.require(all(not f or (kind == 'w' and avail == 'o') for f, kind, avail in zip(forced, chosen, available)),
+              'Foul Play request annotation contradicts the forced-switch flag')
+    c.require(all(kind != 's' or avail in 'si' for kind, avail in zip(chosen, available)),
+              'Foul Play request annotation records a Struggle choice without Struggle availability')
+    c.require(all(avail != 's' or label >= 4 or kind == 's' for avail, label, kind in zip(available, labels, chosen)),
+              'Foul Play request annotation records a move choice from a Struggle-only request')
 
 
 @dataclass(frozen=True, init=False)
@@ -145,6 +171,7 @@ def verify_committed_record(record_raw, arrays_raw, *, dataset, manifest_entry=N
     execution = record['execution']
     if declared['purpose'] == 'prepared':
         annotated = fp_annotated(declared, game)
+        if annotated: c.require(type(execution) is dict and 'annotations' in execution, ANNOTATION_MISSING)
         c.keys(execution, EXECUTION_KEYS + (('annotations',) if annotated else ()))
         if annotated: check_fp_annotation(execution['annotations'], arrays)
         c.require(execution['schema'] == 'pokezero.reply.prepared-source.v1'
