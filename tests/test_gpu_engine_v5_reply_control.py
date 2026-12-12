@@ -383,7 +383,8 @@ class EntranceTest(unittest.TestCase):
         self.assertEqual(control['generation_sha256'], digest)
 
     def test_a_record_claiming_the_fast_path_on_is_refused(self):
-        record = ctl.control_numerics('cpu', 1)
+        record = dict(ctl.control_numerics('cpu', 1), **ctl.CONTROL_EXPECTED, threads=1, requested_threads=1)
+        self.assertEqual(ctl.require_control_numerics(record, 'cpu', 1), record)
         with self.assertRaisesRegex(ctl.ControlError, 'mha_fastpath'):
             ctl.require_control_numerics(dict(record, mha_fastpath=True), 'cpu', 1)
         with self.assertRaisesRegex(ctl.ControlError, 'thread'):
