@@ -14,20 +14,28 @@ import urllib.request
 from pathlib import Path
 
 SERVICE_ACCOUNT_DIR = Path('/var/run/secrets/kubernetes.io/serviceaccount')
+MAX_RESPONSE_BYTES = 1024 * 1024
+DEFINITE_REJECTIONS = (400, 401, 403, 404, 405, 409, 410, 413, 415, 422)
 
 
 class ApiError(Exception):
     """A non-success API response. Carries the status code and the API reason."""
 
     def __init__(self, status: int, reason: str, message: str = ''):
-        super().__init__(f'{status} {reason}: {message}'[:500])
+        super().__init__(f'{status} {reason}'[:200])
         self.status = status
-        self.reason = reason
+        self.reason = str(reason)[:100]
+        self.message = str(message)[:300]
+
+    @property
+    def definite(self) -> bool:
+        """True when the server definitely did not apply the request."""
+        return self.status in DEFINITE_REJECTIONS
 
 
 class KubeClient:
     def __init__(self, base_url: str, namespace: str, *, token_path: Path | None = None,
-                 ca_path: Path | None = None, timeout: float = 20.0):
+                 ca_path: Path | None = None, timeout: float = 10.0):
         self.base_url = base_url.rstrip('/')
         self.namespace = namespace
         self.token_path = token_path
@@ -47,23 +55,30 @@ class KubeClient:
         return cls(f'https://{host}:{port}', ns, token_path=SERVICE_ACCOUNT_DIR / 'token',
                    ca_path=SERVICE_ACCOUNT_DIR / 'ca.crt')
 
-    def _request(self, method: str, path: str, body: dict | None = None):
+    def _request(self, method: str, path: str, body=None):
         headers = {'Accept': 'application/json'}
         if self.token_path is not None:
             headers['Authorization'] = 'Bearer ' + self.token_path.read_text().strip()
         data = None
         if body is not None:
-            data = json.dumps(body).encode()
+            data = body if isinstance(body, bytes) else json.dumps(body).encode()
             headers['Content-Type'] = 'application/json'
         request = urllib.request.Request(self.base_url + path, data=data, method=method, headers=headers)
         try:
             with urllib.request.urlopen(request, timeout=self.timeout, context=self._context) as response:
-                payload = response.read()
-                return json.loads(payload) if payload else {}
+                payload = response.read(MAX_RESPONSE_BYTES + 1)
+                if len(payload) > MAX_RESPONSE_BYTES:
+                    raise ApiError(response.status, 'ResponseTooLarge')
+                try:
+                    return json.loads(payload) if payload else {}
+                except ValueError:
+                    raise ApiError(response.status, 'InvalidResponse') from None
         except urllib.error.HTTPError as error:
             reason, message = error.reason or '', ''
             try:
-                status = json.loads(error.read() or b'{}')
+                status = json.loads(error.read(MAX_RESPONSE_BYTES) or b'{}')
+                if not isinstance(status, dict):
+                    status = {}
                 reason = status.get('reason') or reason
                 message = status.get('message') or ''
             except ValueError:
@@ -81,8 +96,9 @@ class KubeClient:
                 return None
             raise
 
-    def create_job(self, manifest: dict) -> dict:
-        return self._request('POST', self._jobs(), manifest)
+    def create_job(self, data: bytes) -> dict:
+        """POST exactly these bytes. Raises ApiError or a transport error (OSError)."""
+        return self._request('POST', self._jobs() + '?fieldValidation=Strict', data)
 
     def delete_job(self, name: str, uid: str) -> bool:
         """Delete exactly the Job with this UID. False if it is already gone.

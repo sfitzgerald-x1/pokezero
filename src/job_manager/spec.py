@@ -1,7 +1,10 @@
-"""Run specs, instance caps and the Job template checks.
+"""Run specs, instance caps and the Job validator.
 
-Everything here is pure: no API calls, no clock. A spec that fails any check is
-refused with the list of reasons; the manager never repairs a template.
+Everything here is pure: no API calls, no clock. Validation is an allow-list
+at every level of the Job: any field not named here is refused. Templates are
+shape-checked before rendering, and the rendered Job is validated again on the
+exact bytes that are sent (``prepare_job``), so nothing changes between the
+check and the create.
 """
 from __future__ import annotations
 
@@ -10,35 +13,108 @@ import hashlib
 import json
 import posixpath
 import re
+import unicodedata
 from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 POOL_SIZE = 32
 SPEC_VERSION = 1
-RUN_ID = re.compile(r'[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])')
+MAX_SPEC_BYTES = 256 * 1024
+MAX_JOB_BYTES = 256 * 1024
 ANNOTATION = 'job-manager'          # annotation and label key prefix
 MANAGED_BY = 'app.kubernetes.io/managed-by'
-INJECTED_ENV = ('JOB_RUN', 'JOB_SLOT', 'JOB_ATTEMPT', 'JOB_MARKER_DIR', 'JOB_NODE')
-MIN_DEADLINE_SECONDS = 60
-MAX_DEADLINE_SECONDS = 7 * 86400
+RUN_LABEL = f'{ANNOTATION}/run'
+MANAGER_ENV = ('JOB_RUN', 'JOB_SLOT', 'JOB_ATTEMPT', 'JOB_MARKER_DIR', 'JOB_NODE')
+DEVICE_ENV = (('NVIDIA_VISIBLE_DEVICES', 'void'), ('CUDA_VISIBLE_DEVICES', ''))
+RESERVED_ENV = MANAGER_ENV + tuple(name for name, _ in DEVICE_ENV)
+DEADLINE_BOUNDS = (60, 7 * 86400)
+TTL_BOUNDS = (60, 7 * 86400)        # a template's own value; the rendered Job always carries JOB_TTL_SECONDS
 JOB_TTL_SECONDS = 3600
+GRACE_BOUNDS = (0, 120)
+DEFAULT_GRACE_SECONDS = 30
+MARKER_FAILED_EXIT = 86             # the wrapper's exit code when it cannot publish its start marker
+POD_FAILURE_POLICY = {'rules': [
+    {'action': 'FailJob', 'onPodConditions': [{'type': 'DisruptionTarget', 'status': 'True'}]},
+    {'action': 'FailJob', 'onExitCodes': {'operator': 'NotIn', 'values': [0]}},
+]}
+# The only toleration a managed pod may carry: CPU-only pods may share nodes whose GPUs are taken.
+ALLOWED_TOLERATIONS = ({'key': 'nvidia.com/gpu', 'operator': 'Exists', 'effect': 'NoSchedule'},)
+
+RUN_ID = re.compile(r'[a-z0-9][a-z0-9-]{1,38}[a-z0-9]')
+DNS_SUBDOMAIN = re.compile(r'(?=.{1,253}$)[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*')
+DNS_LABEL = re.compile(r'[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?')
+ENV_NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,127}')
+LABEL_KEY = re.compile(r'([a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?')
+LABEL_VALUE = re.compile(r'([A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?)?')
+PINNED_IMAGE = re.compile(r'[a-z0-9][a-z0-9._/:-]{0,254}@sha256:[0-9a-f]{64}')
+QUANTITY = re.compile(r'(0|[1-9][0-9]{0,15})(\.[0-9]{1,9})?(m|k|M|G|T|Ki|Mi|Gi|Ti)?')
+SCALES = {None: Decimal(1), 'm': Decimal('0.001'), 'k': Decimal(10) ** 3, 'M': Decimal(10) ** 6,
+          'G': Decimal(10) ** 9, 'T': Decimal(10) ** 12, 'Ki': Decimal(2) ** 10, 'Mi': Decimal(2) ** 20,
+          'Gi': Decimal(2) ** 30, 'Ti': Decimal(2) ** 40}
+SELECTOR_OPERATORS = ('In', 'NotIn', 'Exists', 'DoesNotExist')
+
+
+class Refused(Exception):
+    """A spec or rendered Job failed validation."""
+
+    def __init__(self, reasons):
+        super().__init__('; '.join(str(r) for r in reasons))
+        self.reasons = [str(r) for r in reasons]
 
 
 def quantity(value) -> Decimal:
-    """A Kubernetes quantity in base units (cores or bytes)."""
-    match = re.fullmatch(r'(\d+(?:\.\d+)?)([a-zA-Z]*)', str(value).strip())
-    if not match:
-        raise ValueError(f'invalid quantity {value!r}')
-    scales = {'': 1, 'm': Decimal('0.001'),
-              **{s: 1000 ** i for i, s in enumerate(('k', 'M', 'G', 'T', 'P'), 1)},
-              **{s + 'i': 1024 ** i for i, s in enumerate('KMGTP', 1)}}
-    if match[2] not in scales:
-        raise ValueError(f'invalid quantity suffix in {value!r}')
-    try:
-        return Decimal(match[1]) * scales[match[2]]
-    except InvalidOperation as error:
-        raise ValueError(f'invalid quantity {value!r}') from error
+    """Strictly parse a Kubernetes quantity string: ASCII digits, an optional fraction, an optional known suffix.
 
+    Exponents, signs, whitespace, other suffixes and non-string values are refused (ValueError).
+    """
+    if not isinstance(value, str) or not value.isascii():
+        raise ValueError('quantity must be an ASCII string')
+    match = QUANTITY.fullmatch(value)
+    if not match:
+        raise ValueError('invalid quantity')
+    return Decimal(match[1] + (match[2] or '')) * SCALES[match[3]]
+
+
+def load_json_bytes(data: bytes, limit: int = MAX_SPEC_BYTES):
+    """Parse untrusted JSON: size-capped, UTF-8, no duplicate keys, no NaN or Infinity. Raises Refused."""
+    if not isinstance(data, (bytes, bytearray)) or len(data) > limit:
+        raise Refused([f'file larger than {limit} bytes'])
+
+    def pairs(items):
+        keys = [k for k, _ in items]
+        if len(keys) != len(set(keys)):
+            raise ValueError('duplicate key')
+        return dict(items)
+
+    def constant(name):
+        raise ValueError('non-finite number')
+
+    try:
+        return json.loads(bytes(data).decode('utf-8'), object_pairs_hook=pairs, parse_constant=constant)
+    except (ValueError, RecursionError) as error:
+        raise Refused([f'invalid JSON ({type(error).__name__})']) from None
+
+
+# ----- deny-listed words -----
+
+def fold(text: str) -> str:
+    return unicodedata.normalize('NFKC', text).casefold()
+
+
+def word_hits(text: str, words) -> int:
+    """How many deny-listed words (already folded) occur in the folded text."""
+    folded = fold(text)
+    return sum(1 for w in words if w and w in folded)
+
+
+def scrub(text, words) -> str:
+    """Text safe to write to refusal files, the journal and logs: withheld if it contains a listed word."""
+    text = str(text)[:300]
+    hits = word_hits(text, words)
+    return f'[withheld: contains {hits} deny-listed word(s)]' if hits else text
+
+
+# ----- caps and policy -----
 
 @dataclass(frozen=True)
 class Caps:
@@ -47,8 +123,7 @@ class Caps:
     memory: Decimal
     gpus: int
 
-    def exceeds(self, other: 'Caps') -> list[str]:
-        """Names of the fields where self is larger than other."""
+    def exceeds(self, other: 'Caps') -> list:
         return [name for name in ('pods', 'cpu', 'memory', 'gpus') if getattr(self, name) > getattr(other, name)]
 
 
@@ -56,6 +131,7 @@ class Caps:
 # a cap needs a reviewed code change rather than an edited argument.
 CEILING = Caps(pods=8, cpu=Decimal(64), memory=quantity('256Gi'), gpus=0)
 POD_CEILING = Caps(pods=1, cpu=Decimal(16), memory=quantity('128Gi'), gpus=0)
+EPHEMERAL_CEILING = quantity('40Gi')
 
 
 @dataclass(frozen=True)
@@ -63,11 +139,12 @@ class Policy:
     """Per-instance rules, fixed at start from the manager's arguments."""
     name: str
     caps: Caps
-    deny_words: tuple[str, ...]
+    deny_words: tuple                 # folded with ``fold``
     data_claim: str | None = None
     data_hostpath: str | None = None
+    state_subpath: str = ''           # the manager's own state directory, relative to the shared-volume root
 
-    def pool(self) -> list[str]:
+    def pool(self) -> list:
         return [f'{self.name}-w{i:02d}' for i in range(POOL_SIZE)]
 
 
@@ -82,275 +159,262 @@ class RunSpec:
     marker_dir: str
     pod_shared_mount: str
     pause_marker: str | None = None
-    only_nodes: list[str] = field(default_factory=list)
-    avoid_nodes: list[str] = field(default_factory=list)
+    only_nodes: list = field(default_factory=list)
+    avoid_nodes: list = field(default_factory=list)
     spread: bool = False
-    avoid_pod_labels: list[dict] = field(default_factory=list)
+    avoid_pod_labels: list = field(default_factory=list)
     max_attempts_per_slot: int = 10
     max_wall_hours: float | None = None
     pending_timeout_minutes: float = 30.0
+    grace_seconds: int = DEFAULT_GRACE_SECONDS
     digest: str = ''
 
-    def pod_caps(self) -> Caps:
-        return Caps(pods=1, cpu=self.cpu, memory=self.memory, gpus=0)
 
-
-def spec_digest(raw: dict) -> str:
+def spec_digest(raw) -> str:
     return hashlib.sha256(json.dumps(raw, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
-def _relative_path(value, name: str, errors: list[str]) -> str | None:
-    if not isinstance(value, str) or not value:
-        errors.append(f'{name} must be a non-empty relative path')
+def _is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_number(value) -> bool:
+    return (_is_int(value) or isinstance(value, float)) and value == value and abs(value) != float('inf')
+
+
+def under(path: str, root: str) -> bool:
+    """Lexically, is the relative or absolute path equal to or below root?"""
+    return path == root or path.startswith(root.rstrip('/') + '/')
+
+
+def _relative_path(value, name: str, errors: list, policy):
+    if not isinstance(value, str) or not value or len(value) > 512 or '\x00' in value or not value.isascii():
+        errors.append(f'{name} must be a non-empty ASCII relative path of at most 512 characters')
         return None
     normal = posixpath.normpath(value)
-    if value.startswith('/') or normal == '.' or normal.startswith('..') or '\x00' in value:
-        errors.append(f'{name} must stay inside the shared volume')
+    if value.startswith('/') or normal != value or normal == '.' or normal.split('/')[0] == '..':
+        errors.append(f'{name} must be a normalised path inside the shared volume')
+        return None
+    if policy is not None and policy.state_subpath and under(normal, policy.state_subpath):
+        errors.append(f'{name} must not be inside the manager state directory')
         return None
     return normal
 
 
-def _string_list(value, name: str, errors: list[str]) -> list[str]:
+def _node_list(value, name: str, errors: list) -> list:
     if value is None:
         return []
-    if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
-        errors.append(f'{name} must be a list of non-empty strings')
+    if not isinstance(value, list) or len(value) > 256 or not all(isinstance(v, str) and DNS_SUBDOMAIN.fullmatch(v) for v in value):
+        errors.append(f'{name} must be a list of at most 256 node names')
         return []
     return list(value)
 
 
-def parse_spec(raw, policy: Policy) -> tuple[RunSpec | None, list[str]]:
-    """Validate a run spec. Returns (spec, []) or (None, reasons)."""
-    errors: list[str] = []
+def _label_map(value, limit: int = 64) -> bool:
+    return (isinstance(value, dict) and len(value) <= limit and all(
+        isinstance(k, str) and LABEL_KEY.fullmatch(k) and isinstance(v, str) and LABEL_VALUE.fullmatch(v)
+        for k, v in value.items()))
+
+
+def parse_fields(raw, policy: Policy | None) -> tuple:
+    """Field-level checks of a spec. With ``policy`` the instance caps and path rules are checked too."""
+    errors: list = []
     if not isinstance(raw, dict):
         return None, ['spec must be a JSON object']
     known = {'version', 'run_id', 'template', 'slots', 'per_pod', 'done_marker', 'pause_marker', 'marker_dir',
              'pod_shared_mount', 'placement', 'max_attempts_per_slot', 'max_wall_hours', 'pending_timeout_minutes'}
-    unknown = sorted(set(raw) - known)
-    if unknown:
-        errors.append(f'unknown fields: {unknown}')
-    if raw.get('version') != SPEC_VERSION:
+    if set(raw) - known:
+        errors.append(f'unknown fields: {sorted(str(k)[:40] for k in set(raw) - known)}')
+    if not _is_int(raw.get('version')) or raw.get('version') != SPEC_VERSION:
         errors.append(f'version must be {SPEC_VERSION}')
     run_id = raw.get('run_id')
     if not isinstance(run_id, str) or not RUN_ID.fullmatch(run_id):
         errors.append('run_id must be 3-40 lowercase letters, digits or dashes')
     slots = raw.get('slots')
-    if not isinstance(slots, int) or isinstance(slots, bool) or not 1 <= slots <= policy.caps.pods:
-        errors.append(f'slots must be an integer from 1 to {policy.caps.pods}')
+    max_pods = policy.caps.pods if policy else POOL_SIZE
+    if not _is_int(slots) or not 1 <= slots <= max_pods:
+        errors.append(f'slots must be an integer from 1 to {max_pods}')
     per_pod = raw.get('per_pod')
     cpu = memory = None
-    if not isinstance(per_pod, dict) or set(per_pod) - {'cpu', 'memory', 'gpus'}:
-        errors.append('per_pod must be an object with cpu, memory and gpus')
+    if not isinstance(per_pod, dict) or set(per_pod) != {'cpu', 'memory', 'gpus'}:
+        errors.append('per_pod must have exactly cpu, memory and gpus')
     else:
         try:
-            cpu, memory = quantity(per_pod.get('cpu')), quantity(per_pod.get('memory'))
+            cpu, memory = quantity(per_pod['cpu']), quantity(per_pod['memory'])
         except ValueError as error:
             errors.append(f'per_pod: {error}')
-        if per_pod.get('gpus', 0) != 0:
+        if not _is_int(per_pod['gpus']) or per_pod['gpus'] != 0:
             errors.append('GPU jobs are not supported')
     if cpu is not None and memory is not None:
-        pod = Caps(pods=1, cpu=cpu, memory=memory, gpus=0)
         if cpu <= 0 or memory <= 0:
             errors.append('per_pod cpu and memory must be positive')
-        over = pod.exceeds(POD_CEILING)
+        over = Caps(pods=1, cpu=cpu, memory=memory, gpus=0).exceeds(POD_CEILING)
         if over:
             errors.append(f'per_pod exceeds the per-pod ceiling in {over}')
-        if isinstance(slots, int) and not isinstance(slots, bool):
-            total = Caps(pods=slots, cpu=cpu * slots, memory=memory * slots, gpus=0)
-            over = total.exceeds(policy.caps)
+        if policy is not None and _is_int(slots):
+            over = Caps(pods=slots, cpu=cpu * slots, memory=memory * slots, gpus=0).exceeds(policy.caps)
             if over:
                 errors.append(f'slots x per_pod exceeds the instance caps in {over}')
-    done = _relative_path(raw.get('done_marker'), 'done_marker', errors)
-    markers = _relative_path(raw.get('marker_dir'), 'marker_dir', errors)
+    done = _relative_path(raw.get('done_marker'), 'done_marker', errors, policy)
+    markers = _relative_path(raw.get('marker_dir'), 'marker_dir', errors, policy)
     pause = None
     if raw.get('pause_marker') is not None:
-        pause = _relative_path(raw.get('pause_marker'), 'pause_marker', errors)
+        pause = _relative_path(raw.get('pause_marker'), 'pause_marker', errors, policy)
     mount = raw.get('pod_shared_mount')
-    if not isinstance(mount, str) or not mount.startswith('/') or posixpath.normpath(mount) != mount:
-        errors.append('pod_shared_mount must be a normalised absolute path')
-    placement = raw.get('placement') or {}
+    if (not isinstance(mount, str) or not mount.isascii() or not mount.startswith('/') or len(mount) > 256
+            or posixpath.normpath(mount) != mount or mount.startswith('//') or mount == '/'):
+        errors.append('pod_shared_mount must be a normalised absolute path other than /')
+    placement = raw.get('placement', {})
     if not isinstance(placement, dict) or set(placement) - {'only_nodes', 'avoid_nodes', 'spread', 'avoid_pod_labels'}:
-        errors.append('placement accepts only_nodes, avoid_nodes, spread and avoid_pod_labels')
+        errors.append('placement accepts only only_nodes, avoid_nodes, spread and avoid_pod_labels')
         placement = {}
-    only = _string_list(placement.get('only_nodes'), 'placement.only_nodes', errors)
-    avoid = _string_list(placement.get('avoid_nodes'), 'placement.avoid_nodes', errors)
+    only = _node_list(placement.get('only_nodes'), 'placement.only_nodes', errors)
+    avoid = _node_list(placement.get('avoid_nodes'), 'placement.avoid_nodes', errors)
     spread = placement.get('spread', False)
     if not isinstance(spread, bool):
         errors.append('placement.spread must be true or false')
-    protected = placement.get('avoid_pod_labels') or []
-    if not isinstance(protected, list) or not all(
-            isinstance(s, dict) and s and all(isinstance(k, str) and isinstance(v, str) for k, v in s.items())
-            for s in protected):
-        errors.append('placement.avoid_pod_labels must be a list of non-empty label maps')
+    protected = placement.get('avoid_pod_labels', [])
+    if not isinstance(protected, list) or len(protected) > 8 or not all(_label_map(s, 16) and s for s in protected):
+        errors.append('placement.avoid_pod_labels must be a list of at most 8 non-empty label maps')
         protected = []
     attempts = raw.get('max_attempts_per_slot', 10)
-    if not isinstance(attempts, int) or isinstance(attempts, bool) or not 1 <= attempts <= 100:
+    if not _is_int(attempts) or not 1 <= attempts <= 100:
         errors.append('max_attempts_per_slot must be an integer from 1 to 100')
     wall = raw.get('max_wall_hours')
-    if wall is not None and (not isinstance(wall, (int, float)) or isinstance(wall, bool) or wall <= 0):
-        errors.append('max_wall_hours must be positive')
+    if wall is not None and (not _is_number(wall) or not 0 < wall <= 24 * 60):
+        errors.append('max_wall_hours must be above 0 and at most 1440')
     pending = raw.get('pending_timeout_minutes', 30)
-    if not isinstance(pending, (int, float)) or isinstance(pending, bool) or not 1 <= pending <= 24 * 60:
+    if not _is_number(pending) or not 1 <= pending <= 24 * 60:
         errors.append('pending_timeout_minutes must be from 1 to 1440')
     template = raw.get('template')
     if not isinstance(template, dict):
         errors.append('template must be a Job manifest object')
     if errors:
         return None, errors
-    spec = RunSpec(run_id=run_id, template=template, slots=slots, cpu=cpu, memory=memory, done_marker=done,
-                   marker_dir=markers, pod_shared_mount=mount, pause_marker=pause, only_nodes=only,
-                   avoid_nodes=avoid, spread=spread, avoid_pod_labels=protected, max_attempts_per_slot=attempts,
-                   max_wall_hours=wall, pending_timeout_minutes=float(pending), digest=spec_digest(raw))
-    errors = check_template(spec, policy)
-    if not errors:
-        # A full trial render runs the visible-word check over everything the Job would carry.
-        errors = check_rendered(render_job(spec, policy, slot=0, attempt=1, name=policy.pool()[0],
-                                           holder='validation', avoid=[]), policy)
-    return (spec, []) if not errors else (None, errors)
+    pod = ((template.get('spec') or {}).get('template') or {}).get('spec') if isinstance(template.get('spec'), dict) else None
+    grace = pod.get('terminationGracePeriodSeconds', DEFAULT_GRACE_SECONDS) if isinstance(pod, dict) else DEFAULT_GRACE_SECONDS
+    return RunSpec(run_id=run_id, template=template, slots=slots, cpu=cpu, memory=memory, done_marker=done,
+                   marker_dir=markers, pod_shared_mount=mount, pause_marker=pause, only_nodes=only, avoid_nodes=avoid,
+                   spread=spread, avoid_pod_labels=protected, max_attempts_per_slot=attempts, max_wall_hours=wall,
+                   pending_timeout_minutes=float(pending),
+                   grace_seconds=grace if _is_int(grace) and GRACE_BOUNDS[0] <= grace <= GRACE_BOUNDS[1] else GRACE_BOUNDS[1],
+                   digest=spec_digest(raw)), []
 
 
-def _is_gpu_resource(key: str) -> bool:
-    return 'gpu' in key.lower()
+def parse_spec(raw, policy: Policy) -> tuple:
+    """Validate a run spec completely, including trial renders. Returns (spec, []) or (None, reasons).
+
+    Never raises: any unexpected failure is itself a refusal.
+    """
+    try:
+        spec, errors = parse_fields(raw, policy)
+        if spec is None:
+            return None, errors
+        errors = check_template(spec.template)
+        if errors:
+            return None, errors
+        name = policy.pool()[0]
+        # Two trial renders: without and with an avoid-list, so the affinity merge path is exercised too.
+        prepare_job(spec, policy, slot=0, attempt=1, name=name, holder='validation', avoid=[])
+        prepare_job(spec, policy, slot=0, attempt=1, name=name, holder='validation', avoid=['validation-node'])
+        return spec, []
+    except Refused as refusal:
+        return None, refusal.reasons
+    except Exception as error:   # fail closed on anything unexpected, including RecursionError
+        return None, [f'validation failed ({type(error).__name__})']
 
 
-def check_template(spec: RunSpec, policy: Policy) -> list[str]:
-    """Structural and safety checks on the declared Job template."""
-    errors: list[str] = []
-    job = spec.template
-    if job.get('apiVersion') != 'batch/v1' or job.get('kind') != 'Job':
-        return ['template must be a batch/v1 Job']
-    if set(job) - {'apiVersion', 'kind', 'metadata', 'spec'}:
-        errors.append('template has unexpected top-level fields')
-    meta = job.get('metadata') or {}
-    for key in (meta.get('labels') or {}):
-        if key == MANAGED_BY or key.startswith(ANNOTATION + '/'):
-            errors.append(f'template label {key} is reserved')
-    for key in (meta.get('annotations') or {}):
-        if key.startswith(ANNOTATION + '/'):
-            errors.append(f'template annotation {key} is reserved')
-    job_spec = job.get('spec') or {}
-    for key in ('completionMode', 'manualSelector', 'selector', 'podFailurePolicy', 'successPolicy', 'podReplacementPolicy',
-                'managedBy', 'backoffLimitPerIndex', 'maxFailedIndexes'):
-        if key in job_spec:
-            errors.append(f'template spec.{key} is not supported')
-    for key in ('completions', 'parallelism'):
-        if job_spec.get(key, 1) != 1:
-            errors.append(f'template spec.{key} must be 1')
-    if job_spec.get('suspend'):
-        errors.append('template must not be suspended')
-    deadline = job_spec.get('activeDeadlineSeconds')
-    if not isinstance(deadline, int) or isinstance(deadline, bool) or not MIN_DEADLINE_SECONDS <= deadline <= MAX_DEADLINE_SECONDS:
-        errors.append(f'template spec.activeDeadlineSeconds must be {MIN_DEADLINE_SECONDS}-{MAX_DEADLINE_SECONDS}')
-    pod_template = job_spec.get('template') or {}
-    pod_meta = pod_template.get('metadata') or {}
-    for key in (pod_meta.get('labels') or {}):
-        if key == MANAGED_BY or key.startswith(ANNOTATION + '/'):
-            errors.append(f'pod label {key} is reserved')
-    pod = pod_template.get('spec')
-    if not isinstance(pod, dict):
-        return errors + ['template has no pod spec']
-    if pod.get('restartPolicy') != 'Never':
-        errors.append('pod restartPolicy must be Never')
-    for key in ('nodeName', 'initContainers', 'ephemeralContainers'):
-        if pod.get(key):
-            errors.append(f'pod {key} is not allowed')
-    for key in ('hostNetwork', 'hostPID', 'hostIPC'):
-        if pod.get(key):
-            errors.append(f'pod {key} is not allowed')
-    for key in ('serviceAccountName', 'serviceAccount'):
-        if pod.get(key) not in (None, 'default'):
-            errors.append(f'pod {key} must be absent or default')
-    if pod.get('automountServiceAccountToken'):
-        errors.append('pod must not mount a service account token')
-    volumes = {}
-    for volume in pod.get('volumes') or []:
-        name = volume.get('name')
-        sources = set(volume) - {'name'}
-        volumes[name] = volume
-        if sources == {'emptyDir'}:
-            continue
-        if sources == {'persistentVolumeClaim'}:
-            claim = (volume['persistentVolumeClaim'] or {}).get('claimName')
-            if policy.data_claim is None or claim != policy.data_claim:
-                errors.append(f'volume {name}: claim is not on the allow-list')
-            if set(volume['persistentVolumeClaim'] or {}) - {'claimName', 'readOnly'}:
-                errors.append(f'volume {name}: unexpected claim fields')
-            continue
-        if sources == {'hostPath'}:
-            path = (volume['hostPath'] or {}).get('path') or ''
-            root = policy.data_hostpath
-            if (root is None or posixpath.normpath(path) != path
-                    or not (path == root or path.startswith(root.rstrip('/') + '/'))):
-                errors.append(f'volume {name}: host path is not on the allow-list')
-            continue
-        errors.append(f'volume {name}: only emptyDir, the shared claim or the shared host path are allowed')
-    containers = pod.get('containers') or []
-    if len(containers) != 1:
+# ----- template shape (before rendering) -----
+
+TEMPLATE_JOB_KEYS = {'apiVersion', 'kind', 'metadata', 'spec'}
+TEMPLATE_META_KEYS = {'labels', 'annotations'}
+TEMPLATE_SPEC_KEYS = {'activeDeadlineSeconds', 'backoffLimit', 'ttlSecondsAfterFinished', 'template'}
+TEMPLATE_POD_META_KEYS = {'labels'}
+TEMPLATE_POD_KEYS = {'restartPolicy', 'terminationGracePeriodSeconds', 'nodeSelector', 'affinity', 'tolerations',
+                     'volumes', 'containers'}
+TEMPLATE_CONTAINER_KEYS = {'name', 'image', 'command', 'args', 'env', 'resources', 'volumeMounts'}
+
+
+def _keys(obj, where: str, allowed: set, required: set, errors: list) -> bool:
+    """Allow-list one object level. False if it is not an object at all."""
+    if not isinstance(obj, dict):
+        errors.append(f'{where} must be an object')
+        return False
+    extra = set(obj) - allowed
+    if extra:
+        errors.append(f'{where}: fields not allowed: {sorted(str(k)[:40] for k in extra)}')
+    missing = required - set(obj)
+    if missing:
+        errors.append(f'{where}: missing {sorted(missing)}')
+    return True
+
+
+def check_template(template) -> list:
+    """Allow-list the declared template before it is rendered. The rendered Job is checked again."""
+    errors: list = []
+    if not _keys(template, 'template', TEMPLATE_JOB_KEYS, TEMPLATE_JOB_KEYS - {'metadata'}, errors):
+        return errors
+    if 'metadata' in template:
+        meta = template['metadata']
+        if _keys(meta, 'template metadata', TEMPLATE_META_KEYS, set(), errors):
+            for key in ('labels', 'annotations'):
+                value = meta.get(key, {})
+                if not isinstance(value, dict) or any(k == MANAGED_BY or str(k).startswith(ANNOTATION + '/') for k in value):
+                    errors.append(f'template metadata.{key} must be a map without reserved keys')
+    spec = template['spec']
+    if not _keys(spec, 'template spec', TEMPLATE_SPEC_KEYS, {'activeDeadlineSeconds', 'template'}, errors):
+        return errors
+    if 'backoffLimit' in spec and (not _is_int(spec['backoffLimit']) or spec['backoffLimit'] != 0):
+        errors.append('template spec.backoffLimit must be 0 when present')
+    if 'ttlSecondsAfterFinished' in spec:
+        _bounded_int(spec['ttlSecondsAfterFinished'], TTL_BOUNDS, 'template spec.ttlSecondsAfterFinished', errors)
+    pod_template = spec['template']
+    if not _keys(pod_template, 'pod template', {'metadata', 'spec'}, {'spec'}, errors):
+        return errors
+    if 'metadata' in pod_template:
+        pod_meta = pod_template['metadata']
+        if _keys(pod_meta, 'pod template metadata', TEMPLATE_POD_META_KEYS, set(), errors):
+            labels = pod_meta.get('labels', {})
+            if not isinstance(labels, dict) or any(k == MANAGED_BY or str(k).startswith(ANNOTATION + '/') for k in labels):
+                errors.append('pod template labels must be a map without reserved keys')
+    pod = pod_template['spec']
+    if not _keys(pod, 'pod', TEMPLATE_POD_KEYS, {'restartPolicy', 'containers'}, errors):
+        return errors
+    containers = pod['containers']
+    if not isinstance(containers, list) or len(containers) != 1:
         return errors + ['pod must have exactly one container']
     container = containers[0]
-    command = container.get('command')
-    if not isinstance(command, list) or not command or not all(isinstance(c, str) for c in command):
-        errors.append('container command must be an explicit list of strings')
-    args = container.get('args', [])
-    if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
-        errors.append('container args must be a list of strings')
-    security = container.get('securityContext') or {}
-    if security.get('privileged') or security.get('allowPrivilegeEscalation'):
-        errors.append('container must not be privileged')
-    if (security.get('capabilities') or {}).get('add'):
-        errors.append('container must not add capabilities')
-    if container.get('envFrom'):
-        errors.append('container envFrom is not allowed')
-    for env in container.get('env') or []:
-        if env.get('name') in INJECTED_ENV:
-            errors.append(f'env {env.get("name")} is reserved')
-        source = env.get('valueFrom') or {}
-        if 'secretKeyRef' in source or 'configMapKeyRef' in source:
-            errors.append(f'env {env.get("name")}: secret and config-map references are not allowed')
-    resources = container.get('resources') or {}
-    requests, limits = resources.get('requests') or {}, resources.get('limits') or {}
-    for key in set(requests) | set(limits):
-        if _is_gpu_resource(key):
-            errors.append('GPU resources are not supported')
-    try:
-        for key, expected in (('cpu', spec.cpu), ('memory', spec.memory)):
-            if key not in requests or key not in limits:
-                errors.append(f'container must set {key} requests and limits')
-            elif quantity(requests[key]) != expected or quantity(limits[key]) != expected:
-                errors.append(f'container {key} must equal per_pod {key} in requests and limits')
-    except ValueError as error:
-        errors.append(f'container resources: {error}')
-    shared_mounts = [m for m in container.get('volumeMounts') or [] if m.get('mountPath') == spec.pod_shared_mount]
-    if len(shared_mounts) != 1:
-        errors.append('pod_shared_mount must be exactly one container mount')
+    if not _keys(container, 'container', TEMPLATE_CONTAINER_KEYS, {'name', 'image', 'command', 'resources'}, errors):
+        return errors
+    env = container.get('env', [])
+    if not isinstance(env, list):
+        errors.append('container env must be a list')
     else:
-        mount = shared_mounts[0]
-        volume = volumes.get(mount.get('name')) or {}
-        is_root = ((policy.data_claim is not None
-                    and (volume.get('persistentVolumeClaim') or {}).get('claimName') == policy.data_claim)
-                   or (policy.data_hostpath is not None and (volume.get('hostPath') or {}).get('path') == policy.data_hostpath))
-        if not is_root or mount.get('subPath') or mount.get('subPathExpr') or mount.get('readOnly'):
-            errors.append('pod_shared_mount must be a writable mount of the whole shared volume')
+        for index, entry in enumerate(env):
+            if not isinstance(entry, dict) or set(entry) != {'name', 'value'}:
+                errors.append(f'container env {index}: only literal name/value pairs are allowed')
+            elif entry['name'] in RESERVED_ENV:
+                errors.append(f'container env {index}: {entry["name"]} is set by the manager')
+    for key in ('command', 'args'):
+        if key in container and (not isinstance(container[key], list) or not all(isinstance(v, str) for v in container[key])):
+            errors.append(f'container {key} must be a list of strings')
+    if 'volumes' in pod and not isinstance(pod['volumes'], list):
+        errors.append('pod volumes must be a list')
+    if 'affinity' in pod and not isinstance(pod['affinity'], dict):
+        errors.append('pod affinity must be an object')
     return errors
 
 
-def visible_hits(obj, words: tuple[str, ...]) -> list[str]:
-    """Deny-list words found anywhere in a manifest's keys or values."""
-    text = json.dumps(obj, sort_keys=True).lower()
-    return sorted({w for w in words if w in text})
-
-
-def check_rendered(job: dict, policy: Policy) -> list[str]:
-    hits = visible_hits(job, policy.deny_words)
-    # Never echo the words themselves into refusal files or logs.
-    return [f'{len(hits)} deny-listed word(s) appear in the rendered Job'] if hits else []
-
+# ----- rendering -----
 
 WRAPPER = r'''set -u
-d="$JOB_MARKER_DIR"; mkdir -p "$d"
+d="$JOB_MARKER_DIR"
 p="$d/s${JOB_SLOT}-a${JOB_ATTEMPT}"
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
-printf '{"event":"start","node":"%s","slot":%s,"attempt":%s,"time":"%s"}\n' "$JOB_NODE" "$JOB_SLOT" "$JOB_ATTEMPT" "$(now)" > "$p.start.tmp" && mv "$p.start.tmp" "$p.start.json"
+if ! { mkdir -p "$d" && printf '{"event":"start","node":"%s","slot":%s,"attempt":%s,"time":"%s"}\n' "$JOB_NODE" "$JOB_SLOT" "$JOB_ATTEMPT" "$(now)" > "$p.start.tmp" && mv -f "$p.start.tmp" "$p.start.json"; }; then
+  echo "job-wrap: cannot publish the start marker; the workload was not started" >&2
+  exit 86
+fi
 signal=""
 "$@" &
 child=$!
@@ -358,12 +422,12 @@ trap 'signal=TERM; kill -TERM "$child" 2>/dev/null' TERM
 trap 'signal=INT; kill -INT "$child" 2>/dev/null' INT
 wait "$child"; code=$?
 while kill -0 "$child" 2>/dev/null; do wait "$child"; code=$?; done
-printf '{"event":"exit","code":%s,"signal":"%s","time":"%s"}\n' "$code" "$signal" "$(now)" > "$p.exit.tmp" && mv "$p.exit.tmp" "$p.exit.json"
+printf '{"event":"exit","code":%s,"signal":"%s","time":"%s"}\n' "$code" "$signal" "$(now)" > "$p.exit.tmp" && mv -f "$p.exit.tmp" "$p.exit.json"
 exit "$code"
 '''
 
 
-def _node_terms(affinity: dict, expressions: list[dict]) -> None:
+def _node_terms(affinity: dict, expressions: list) -> None:
     """AND the expressions into every required node-selector term."""
     if not expressions:
         return
@@ -377,46 +441,36 @@ def _node_terms(affinity: dict, expressions: list[dict]) -> None:
 
 
 def render_job(spec: RunSpec, policy: Policy, *, slot: int, attempt: int, name: str, holder: str,
-               avoid: list[str]) -> dict:
-    """The exact Job the manager would create for one attempt of one slot."""
+               avoid: list) -> dict:
+    """The Job the manager would create for one attempt of one slot. ``check_template`` must pass first."""
     job = copy.deepcopy(spec.template)
     meta = job.setdefault('metadata', {})
-    for key in ('name', 'generateName', 'namespace', 'uid', 'resourceVersion', 'creationTimestamp', 'ownerReferences',
-                'managedFields', 'finalizers'):
-        meta.pop(key, None)
-    job.pop('status', None)
     meta['name'] = name
-    labels = {**(meta.get('labels') or {}), MANAGED_BY: policy.name, f'{ANNOTATION}/run': spec.run_id}
-    meta['labels'] = labels
-    meta['annotations'] = {**(meta.get('annotations') or {}), f'{ANNOTATION}/run': spec.run_id,
+    meta['labels'] = {**meta.get('labels', {}), MANAGED_BY: policy.name, RUN_LABEL: spec.run_id}
+    meta['annotations'] = {**meta.get('annotations', {}), f'{ANNOTATION}/run': spec.run_id,
                            f'{ANNOTATION}/slot': str(slot), f'{ANNOTATION}/attempt': str(attempt),
                            f'{ANNOTATION}/holder': holder, f'{ANNOTATION}/spec': spec.digest[:16]}
     job_spec = job['spec']
     job_spec['backoffLimit'] = 0
     job_spec['ttlSecondsAfterFinished'] = JOB_TTL_SECONDS
-    job_spec['podFailurePolicy'] = {'rules': [
-        {'action': 'FailJob', 'onPodConditions': [{'type': 'DisruptionTarget', 'status': 'True'}]},
-        {'action': 'FailJob', 'onExitCodes': {'operator': 'NotIn', 'values': [0]}},
-    ]}
+    job_spec['podFailurePolicy'] = copy.deepcopy(POD_FAILURE_POLICY)
     pod_template = job_spec['template']
     pod_meta = pod_template.setdefault('metadata', {})
-    pod_meta['labels'] = {**(pod_meta.get('labels') or {}), MANAGED_BY: policy.name, f'{ANNOTATION}/run': spec.run_id}
+    pod_meta['labels'] = {**pod_meta.get('labels', {}), MANAGED_BY: policy.name, RUN_LABEL: spec.run_id}
     pod = pod_template['spec']
-    pod.pop('serviceAccount', None)
-    pod.pop('serviceAccountName', None)
     pod['automountServiceAccountToken'] = False
     container = pod['containers'][0]
-    original = list(container.get('command') or []) + list(container.get('args') or [])
+    original = list(container.get('command', [])) + list(container.get('args', []))
     container['command'] = ['/bin/sh', '-c', WRAPPER, 'job-wrap', *original]
     container.pop('args', None)
-    container['env'] = list(container.get('env') or []) + [
+    container['env'] = list(container.get('env', [])) + [{'name': n, 'value': v} for n, v in DEVICE_ENV] + [
         {'name': 'JOB_RUN', 'value': spec.run_id},
         {'name': 'JOB_SLOT', 'value': str(slot)},
         {'name': 'JOB_ATTEMPT', 'value': str(attempt)},
         {'name': 'JOB_MARKER_DIR', 'value': posixpath.join(spec.pod_shared_mount, spec.marker_dir)},
         {'name': 'JOB_NODE', 'valueFrom': {'fieldRef': {'fieldPath': 'spec.nodeName'}}},
     ]
-    affinity = pod.setdefault('affinity', {})
+    affinity = pod.get('affinity', {})
     expressions = []
     if spec.only_nodes:
         expressions.append({'key': 'kubernetes.io/hostname', 'operator': 'In', 'values': sorted(set(spec.only_nodes))})
@@ -426,13 +480,317 @@ def render_job(spec: RunSpec, policy: Policy, *, slot: int, attempt: int, name: 
     _node_terms(affinity, expressions)
     anti = []
     if spec.spread:
-        anti.append({'labelSelector': {'matchLabels': {f'{ANNOTATION}/run': spec.run_id}},
-                     'topologyKey': 'kubernetes.io/hostname'})
+        anti.append({'labelSelector': {'matchLabels': {RUN_LABEL: spec.run_id}}, 'topologyKey': 'kubernetes.io/hostname'})
     for selector in spec.avoid_pod_labels:
         anti.append({'labelSelector': {'matchLabels': dict(selector)}, 'topologyKey': 'kubernetes.io/hostname'})
     if anti:
-        pod_anti = affinity.setdefault('podAntiAffinity', {})
-        pod_anti.setdefault('requiredDuringSchedulingIgnoredDuringExecution', []).extend(anti)
-    if not affinity:
-        pod.pop('affinity')
+        affinity.setdefault('podAntiAffinity', {}).setdefault('requiredDuringSchedulingIgnoredDuringExecution', []).extend(anti)
+    if affinity:
+        pod['affinity'] = affinity
+    else:
+        pod.pop('affinity', None)
     return job
+
+
+def prepare_job(spec: RunSpec, policy: Policy, *, slot: int, attempt: int, name: str, holder: str,
+                avoid: list) -> bytes:
+    """Shape-check, render, serialise once, and validate the parsed bytes. Returns the exact bytes to send."""
+    errors = check_template(spec.template)
+    if errors:
+        raise Refused(errors)
+    if not isinstance(avoid, list) or not all(isinstance(n, str) and DNS_SUBDOMAIN.fullmatch(n) for n in avoid):
+        raise Refused(['avoid-list contains an invalid node name'])
+    try:
+        job = render_job(spec, policy, slot=slot, attempt=attempt, name=name, holder=holder, avoid=avoid)
+        data = json.dumps(job, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
+    except (KeyError, IndexError, TypeError, AttributeError, ValueError, RecursionError) as error:
+        raise Refused([f'template could not be rendered ({type(error).__name__})']) from None
+    if len(data) > MAX_JOB_BYTES:
+        raise Refused([f'rendered Job larger than {MAX_JOB_BYTES} bytes'])
+    sent = json.loads(data)
+    errors = validate_job(sent, spec, policy, name=name, slot=slot, attempt=attempt)
+    hits = word_hits(data.decode('utf-8'), policy.deny_words)
+    if hits:
+        errors.append(f'{hits} deny-listed word(s) appear in the rendered Job')
+    if errors:
+        raise Refused(errors)
+    return data
+
+
+# ----- the allow-list validator of the rendered Job -----
+
+def _bounded_int(value, bounds, where: str, errors: list) -> None:
+    if not _is_int(value) or not bounds[0] <= value <= bounds[1]:
+        errors.append(f'{where} must be an integer from {bounds[0]} to {bounds[1]}')
+
+
+def _string_list(value, where: str, errors: list, *, non_empty=False, limit=4096) -> None:
+    if (not isinstance(value, list) or len(value) > limit or not all(isinstance(v, str) for v in value)
+            or (non_empty and not value)):
+        errors.append(f'{where} must be a{" non-empty" if non_empty else ""} list of strings')
+
+
+def _abs_path(value) -> bool:
+    return (isinstance(value, str) and value.isascii() and value.startswith('/') and not value.startswith('//')
+            and posixpath.normpath(value) == value and '\x00' not in value)
+
+
+def _match_expressions(value, where: str, errors: list) -> None:
+    if not isinstance(value, list) or len(value) > 32:
+        errors.append(f'{where} must be a list')
+        return
+    for index, expression in enumerate(value):
+        if _keys(expression, f'{where} {index}', {'key', 'operator', 'values'}, {'key', 'operator'}, errors):
+            if not isinstance(expression['key'], str) or not LABEL_KEY.fullmatch(expression['key']):
+                errors.append(f'{where} {index}: invalid key')
+            if expression['operator'] not in SELECTOR_OPERATORS:
+                errors.append(f'{where} {index}: invalid operator')
+            if 'values' in expression:
+                _string_list(expression['values'], f'{where} {index} values', errors, limit=512)
+
+
+def _pod_term(term, where: str, errors: list) -> None:
+    if _keys(term, where, {'labelSelector', 'topologyKey'}, {'labelSelector', 'topologyKey'}, errors):
+        if term['topologyKey'] != 'kubernetes.io/hostname':
+            errors.append(f'{where}: topologyKey must be kubernetes.io/hostname')
+        selector = term['labelSelector']
+        if _keys(selector, f'{where} labelSelector', {'matchLabels', 'matchExpressions'}, set(), errors):
+            if 'matchLabels' in selector and not _label_map(selector['matchLabels'], 16):
+                errors.append(f'{where}: matchLabels must be a label map')
+            if 'matchExpressions' in selector:
+                _match_expressions(selector['matchExpressions'], f'{where} matchExpressions', errors)
+
+
+def _affinity(affinity, errors: list) -> None:
+    if not _keys(affinity, 'pod affinity', {'nodeAffinity', 'podAffinity', 'podAntiAffinity'}, set(), errors):
+        return
+    if 'nodeAffinity' in affinity:
+        node = affinity['nodeAffinity']
+        keys = {'requiredDuringSchedulingIgnoredDuringExecution', 'preferredDuringSchedulingIgnoredDuringExecution'}
+        if _keys(node, 'nodeAffinity', keys, set(), errors):
+            if 'requiredDuringSchedulingIgnoredDuringExecution' in node:
+                required = node['requiredDuringSchedulingIgnoredDuringExecution']
+                if _keys(required, 'nodeAffinity required', {'nodeSelectorTerms'}, {'nodeSelectorTerms'}, errors):
+                    terms = required['nodeSelectorTerms']
+                    if not isinstance(terms, list) or not 1 <= len(terms) <= 8:
+                        errors.append('nodeSelectorTerms must be a list of 1 to 8 terms')
+                    else:
+                        for index, term in enumerate(terms):
+                            if _keys(term, f'nodeSelectorTerm {index}', {'matchExpressions'}, {'matchExpressions'}, errors):
+                                _match_expressions(term['matchExpressions'], f'nodeSelectorTerm {index}', errors)
+            if 'preferredDuringSchedulingIgnoredDuringExecution' in node:
+                preferred = node['preferredDuringSchedulingIgnoredDuringExecution']
+                for index, entry in enumerate(preferred if isinstance(preferred, list) else [None]):
+                    if _keys(entry, f'nodeAffinity preferred {index}', {'weight', 'preference'}, {'weight', 'preference'}, errors):
+                        _bounded_int(entry['weight'], (1, 100), f'nodeAffinity preferred {index} weight', errors)
+                        if _keys(entry['preference'], f'nodeAffinity preferred {index} preference', {'matchExpressions'},
+                                 {'matchExpressions'}, errors):
+                            _match_expressions(entry['preference']['matchExpressions'],
+                                               f'nodeAffinity preferred {index}', errors)
+    for kind in ('podAffinity', 'podAntiAffinity'):
+        if kind not in affinity:
+            continue
+        block = affinity[kind]
+        keys = {'requiredDuringSchedulingIgnoredDuringExecution', 'preferredDuringSchedulingIgnoredDuringExecution'}
+        if not _keys(block, kind, keys, set(), errors):
+            continue
+        required = block.get('requiredDuringSchedulingIgnoredDuringExecution', [])
+        for index, term in enumerate(required if isinstance(required, list) else [None]):
+            _pod_term(term, f'{kind} required {index}', errors)
+        preferred = block.get('preferredDuringSchedulingIgnoredDuringExecution', [])
+        for index, entry in enumerate(preferred if isinstance(preferred, list) else [None]):
+            if _keys(entry, f'{kind} preferred {index}', {'weight', 'podAffinityTerm'}, {'weight', 'podAffinityTerm'}, errors):
+                _bounded_int(entry['weight'], (1, 100), f'{kind} preferred {index} weight', errors)
+                _pod_term(entry['podAffinityTerm'], f'{kind} preferred {index}', errors)
+
+
+def _volume(volume, index: int, policy: Policy, errors: list):
+    where = f'volume {index}'
+    if not isinstance(volume, dict) or not isinstance(volume.get('name'), str) or not DNS_LABEL.fullmatch(volume['name']):
+        errors.append(f'{where} must be an object with a valid name')
+        return None
+    sources = set(volume) - {'name'}
+    if sources == {'emptyDir'}:
+        empty = volume['emptyDir']
+        if _keys(empty, f'{where} emptyDir', {'medium', 'sizeLimit'}, set(), errors):
+            if empty.get('medium', '') not in ('', 'Memory'):
+                errors.append(f'{where}: emptyDir medium must be empty or Memory')
+            if 'sizeLimit' in empty:
+                try:
+                    if quantity(empty['sizeLimit']) > POD_CEILING.memory:
+                        errors.append(f'{where}: emptyDir sizeLimit above the per-pod memory ceiling')
+                except ValueError as error:
+                    errors.append(f'{where}: sizeLimit: {error}')
+    elif sources == {'persistentVolumeClaim'}:
+        claim = volume['persistentVolumeClaim']
+        if _keys(claim, f'{where} claim', {'claimName', 'readOnly'}, {'claimName'}, errors):
+            if policy.data_claim is None or claim['claimName'] != policy.data_claim:
+                errors.append(f'{where}: claim is not the shared volume')
+            if 'readOnly' in claim and not isinstance(claim['readOnly'], bool):
+                errors.append(f'{where}: readOnly must be a boolean')
+    elif sources == {'hostPath'}:
+        host = volume['hostPath']
+        if _keys(host, f'{where} hostPath', {'path', 'type'}, {'path'}, errors):
+            if policy.data_hostpath is None or host['path'] != policy.data_hostpath:
+                errors.append(f'{where}: host path must be exactly the shared volume root')
+            if host.get('type', 'Directory') != 'Directory':
+                errors.append(f'{where}: host path type must be Directory')
+    else:
+        errors.append(f'{where}: only emptyDir, the shared claim or the shared host path are allowed')
+    return volume['name']
+
+
+def _container(container, spec: RunSpec, volumes: dict, policy: Policy, errors: list) -> None:
+    if not _keys(container, 'container', {'name', 'image', 'command', 'env', 'resources', 'volumeMounts'},
+                 {'name', 'image', 'command', 'env', 'resources'}, errors):
+        return
+    if not isinstance(container['name'], str) or not DNS_LABEL.fullmatch(container['name']):
+        errors.append('container name must be a DNS label')
+    if not isinstance(container['image'], str) or not PINNED_IMAGE.fullmatch(container['image']):
+        errors.append('container image must be pinned by sha256 digest')
+    _string_list(container['command'], 'container command', errors, non_empty=True)
+    names = set()
+    node_entry = {'name': 'JOB_NODE', 'valueFrom': {'fieldRef': {'fieldPath': 'spec.nodeName'}}}
+    env = container['env']
+    for index, entry in enumerate(env if isinstance(env, list) else [None]):
+        if entry == node_entry:
+            env_name = 'JOB_NODE'
+        elif (isinstance(entry, dict) and set(entry) == {'name', 'value'} and isinstance(entry['name'], str)
+              and ENV_NAME.fullmatch(entry['name']) and isinstance(entry['value'], str) and len(entry['value']) <= 65536):
+            env_name = entry['name']
+        else:
+            errors.append(f'container env {index}: only literal name/value pairs are allowed')
+            continue
+        if env_name in names:
+            errors.append(f'container env {index}: duplicate name')
+        names.add(env_name)
+    if not set(RESERVED_ENV) <= names:
+        errors.append('container env must carry the manager variables')
+    for env_name, value in DEVICE_ENV:
+        if isinstance(env, list) and {'name': env_name, 'value': value} not in env:
+            errors.append(f'container env must set {env_name} to hide devices')
+    resources = container['resources']
+    if _keys(resources, 'container resources', {'requests', 'limits'}, {'requests', 'limits'}, errors):
+        requests, limits = resources['requests'], resources['limits']
+        allowed = {'cpu', 'memory', 'ephemeral-storage'}
+        ok = _keys(requests, 'resources.requests', allowed, {'cpu', 'memory'}, errors)
+        ok = _keys(limits, 'resources.limits', allowed, {'cpu', 'memory'}, errors) and ok
+        if ok:
+            if set(requests) != set(limits):
+                errors.append('resources requests and limits must name the same resources')
+            try:
+                for key in sorted(set(requests) & set(limits) & allowed):
+                    if quantity(requests[key]) != quantity(limits[key]):
+                        errors.append(f'resources {key}: requests must equal limits')
+                if 'cpu' in requests and quantity(requests['cpu']) != spec.cpu:
+                    errors.append('resources cpu must equal per_pod cpu')
+                if 'memory' in requests and quantity(requests['memory']) != spec.memory:
+                    errors.append('resources memory must equal per_pod memory')
+                if 'ephemeral-storage' in limits and quantity(limits['ephemeral-storage']) > EPHEMERAL_CEILING:
+                    errors.append('resources ephemeral-storage above the ceiling')
+            except ValueError as error:
+                errors.append(f'resources: {error}')
+    mounts = container.get('volumeMounts', [])
+    paths, shared = set(), []
+    for index, mount in enumerate(mounts if isinstance(mounts, list) else [None]):
+        where = f'volumeMount {index}'
+        if not _keys(mount, where, {'name', 'mountPath', 'readOnly'}, {'name', 'mountPath'}, errors):
+            continue
+        if mount['name'] not in volumes:
+            errors.append(f'{where}: unknown volume')
+        if not _abs_path(mount['mountPath']):
+            errors.append(f'{where}: mountPath must be a normalised absolute path')
+        elif mount['mountPath'] in paths:
+            errors.append(f'{where}: duplicate mountPath')
+        else:
+            paths.add(mount['mountPath'])
+        if 'readOnly' in mount and not isinstance(mount['readOnly'], bool):
+            errors.append(f'{where}: readOnly must be a boolean')
+        if mount['mountPath'] == spec.pod_shared_mount:
+            shared.append(mount)
+    if len(shared) != 1:
+        errors.append('pod_shared_mount must be exactly one container mount')
+    else:
+        volume = volumes.get(shared[0].get('name')) or {}
+        claim = volume.get('persistentVolumeClaim') if isinstance(volume.get('persistentVolumeClaim'), dict) else {}
+        host = volume.get('hostPath') if isinstance(volume.get('hostPath'), dict) else {}
+        is_root = ((policy.data_claim is not None and claim.get('claimName') == policy.data_claim)
+                   or (policy.data_hostpath is not None and host.get('path') == policy.data_hostpath))
+        if not is_root or shared[0].get('readOnly') or claim.get('readOnly'):
+            errors.append('pod_shared_mount must be a writable mount of the whole shared volume')
+
+
+def validate_job(job, spec: RunSpec, policy: Policy, *, name: str, slot: int, attempt: int) -> list:
+    """Allow-list validation of the exact Job object to be created. Returns refusal reasons."""
+    errors: list = []
+    if not _keys(job, 'job', TEMPLATE_JOB_KEYS, TEMPLATE_JOB_KEYS, errors):
+        return errors
+    if job['apiVersion'] != 'batch/v1' or job['kind'] != 'Job':
+        errors.append('job must be a batch/v1 Job')
+    meta = job['metadata']
+    if _keys(meta, 'metadata', {'name', 'labels', 'annotations'}, {'name', 'labels', 'annotations'}, errors):
+        if meta['name'] != name or name not in policy.pool():
+            errors.append('metadata.name must be the assigned pool name')
+        if not _label_map(meta['labels']):
+            errors.append('metadata.labels must be valid labels')
+        elif meta['labels'].get(MANAGED_BY) != policy.name or meta['labels'].get(RUN_LABEL) != spec.run_id:
+            errors.append('metadata.labels must carry the manager and run labels')
+        notes = meta['annotations']
+        expected = {f'{ANNOTATION}/run': spec.run_id, f'{ANNOTATION}/slot': str(slot),
+                    f'{ANNOTATION}/attempt': str(attempt)}
+        if (not isinstance(notes, dict) or len(notes) > 64 or not all(
+                isinstance(k, str) and LABEL_KEY.fullmatch(k) and isinstance(v, str) and len(v) <= 1024
+                for k, v in notes.items())):
+            errors.append('metadata.annotations must be a map of short strings')
+        elif any(notes.get(k) != v for k, v in expected.items()):
+            errors.append('metadata.annotations must carry the run, slot and attempt')
+    job_spec = job['spec']
+    required = {'backoffLimit', 'activeDeadlineSeconds', 'ttlSecondsAfterFinished', 'podFailurePolicy', 'template'}
+    if not _keys(job_spec, 'spec', required, required, errors):
+        return errors
+    if not _is_int(job_spec.get('backoffLimit')) or job_spec.get('backoffLimit') != 0:
+        errors.append('spec.backoffLimit must be 0')
+    _bounded_int(job_spec.get('activeDeadlineSeconds'), DEADLINE_BOUNDS, 'spec.activeDeadlineSeconds', errors)
+    if job_spec.get('ttlSecondsAfterFinished') != JOB_TTL_SECONDS:
+        errors.append(f'spec.ttlSecondsAfterFinished must be {JOB_TTL_SECONDS}')
+    if job_spec.get('podFailurePolicy') != POD_FAILURE_POLICY:
+        errors.append('spec.podFailurePolicy must be the manager policy')
+    template = job_spec.get('template')
+    if not _keys(template, 'spec.template', {'metadata', 'spec'}, {'metadata', 'spec'}, errors):
+        return errors
+    pod_meta = template['metadata']
+    if _keys(pod_meta, 'pod metadata', {'labels'}, {'labels'}, errors):
+        labels = pod_meta['labels']
+        if not _label_map(labels) or labels.get(MANAGED_BY) != policy.name or labels.get(RUN_LABEL) != spec.run_id:
+            errors.append('pod labels must be valid and carry the manager and run labels')
+    pod = template['spec']
+    allowed = TEMPLATE_POD_KEYS | {'automountServiceAccountToken'}
+    if not _keys(pod, 'pod', allowed, {'restartPolicy', 'automountServiceAccountToken', 'containers'}, errors):
+        return errors
+    if pod['restartPolicy'] != 'Never':
+        errors.append('pod restartPolicy must be Never')
+    if pod['automountServiceAccountToken'] is not False:
+        errors.append('pod must not mount a service account token')
+    if 'terminationGracePeriodSeconds' in pod:
+        _bounded_int(pod['terminationGracePeriodSeconds'], GRACE_BOUNDS, 'pod terminationGracePeriodSeconds', errors)
+    if 'nodeSelector' in pod and not _label_map(pod['nodeSelector'], 16):
+        errors.append('pod nodeSelector must be a label map')
+    if 'affinity' in pod:
+        _affinity(pod['affinity'], errors)
+    if 'tolerations' in pod:
+        tolerations = pod['tolerations']
+        if not isinstance(tolerations, list) or not all(t in ALLOWED_TOLERATIONS for t in tolerations):
+            errors.append('pod tolerations must be from the allowed list')
+    volumes = {}
+    raw_volumes = pod.get('volumes', [])
+    for index, volume in enumerate(raw_volumes if isinstance(raw_volumes, list) else [None]):
+        volume_name = _volume(volume, index, policy, errors)
+        if volume_name is not None:
+            if volume_name in volumes:
+                errors.append(f'volume {index}: duplicate name')
+            volumes[volume_name] = volume
+    containers = pod['containers']
+    if not isinstance(containers, list) or len(containers) != 1:
+        return errors + ['pod must have exactly one container']
+    _container(containers[0], spec, volumes, policy, errors)
+    return errors
