@@ -1,0 +1,625 @@
+"""Byte-identity gate for the tables the encoder, the belief and the calculator read.
+
+A change that rebuilds those tables (a new layout, a version axis, a lane map) must leave every model input of an
+existing game exactly as it was. This module checks that on recorded decision states, on CPU:
+
+- ``record`` plays a batch of games on the device engine with a seeded uniform-random legal policy for both seats and
+  keeps the engine actions and the decision mask of every step. The recording is a pure function of the constructed
+  games, the policy seed and the source; it stores actions, not encodings, so it carries no table.
+- ``encode`` replays a recording under one table ``Bundle``: the public trackers (belief fold included) are rebuilt
+  from the bundle's belief tables, and every decision is encoded for its seat. With calculator tables it computes the
+  v5 calculator features of every decision row, and with model parameters it runs the v5 actor forward on them.
+- ``compare`` (and ``gate``, which encodes both bundles) compares two encodings byte for byte per channel: categorical
+  ids, numeric features, the remaining encoder outputs (token types, attention, legal mask, targets, error bits),
+  calculator features, policy logits and value. The report gives states compared, bytes compared and differing bytes
+  per channel, and the first differences located by game, step, seat and position.
+
+The engine itself never reads these tables, so a replay reproduces the recorded games exactly whatever the bundle;
+``encode`` checks this (decision masks and the final engine state) and refuses a replay that drifts.
+The bundle's tables are arguments of the compiled programs, so bundles of equal shapes share one compilation.
+Nothing here is imported by a training, collection or serving path.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import hashlib
+from typing import NamedTuple
+
+import jax
+import jax.numpy as j
+import numpy as np
+
+from . import benchmark_device_selfplay as sampling
+from . import engine_device_observation as encoder
+from . import engine_device_trackers as trackers
+from . import transition
+
+SCHEMA = 'pokezero.table_gate.v1'
+OBSERVATION_FIELDS = ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask',
+                      'switch_targets', 'move_targets', 'error')
+CHANNELS = dict(categorical_ids=('categorical_ids',), numeric_features=('numeric_features',),
+                structure=('token_type_ids', 'attention_mask', 'legal_action_mask', 'switch_targets', 'move_targets',
+                           'error'))
+OUTPUT_FIELDS = ('policy_logits', 'value', 'value_logits')
+BELIEF_TOKENS = slice(23, 29)
+MAX_STEPS = 400
+ROWS = 16   # rows per calculator / actor call (the last call is padded with copies of its first row)
+
+
+class Bundle(NamedTuple):
+    """The tables one encoding reads: the device encoder's tables (``engine_device_observation.compile_tables``, the
+    belief tables and the set-posterior law's K1 tables inside) and, when the calculator layer is declared, the v5
+    calculator's merged tables (``v5_calc_model.build``: the calculator's vocabulary-row tables and the K1 class
+    tables)."""
+    observation: object
+    calc: object = None
+
+
+@dataclass(frozen=True)
+class Recording:
+    """Recorded games: per step t, the engine actions of both seats ``actions[t]`` [B,2] and the decision mask
+    ``requested[t]`` [B,2]; the constructed games before initialisation; a digest of the final engine state; and the
+    public facts the finished games revealed (``final_public``: tracker species, observed moves and the
+    physical-to-public slot map, [B,2,6,...]), for choosing perturbations that must matter."""
+    engine_tables: object
+    initial: object
+    actions: np.ndarray
+    requested: np.ndarray
+    final_digest: str
+    final_public: dict
+    capped: np.ndarray
+    policy_seed: int
+    compiler_options: object = None
+
+    @property
+    def states(self):
+        return int(self.requested.sum())
+
+
+@dataclass
+class Encoded:
+    """One bundle's encoding of a recording's decision states, in (step, game, seat) order."""
+    game: np.ndarray
+    step: np.ndarray
+    seat: np.ndarray
+    observation: dict
+    calc: dict | None = None
+    outputs: dict | None = None
+    census: dict = field(default_factory=dict)
+
+    @property
+    def states(self):
+        return int(len(self.game))
+
+
+@dataclass
+class Report:
+    states: int
+    channels: dict
+    differences: list
+    census: dict
+
+    @property
+    def bytes_compared(self):
+        return sum(c['bytes'] for c in self.channels.values())
+
+    @property
+    def differing_bytes(self):
+        return sum(c['differing_bytes'] for c in self.channels.values())
+
+    @property
+    def identical(self):
+        return self.differing_bytes == 0
+
+    def summary(self):
+        return dict(schema=SCHEMA, states=self.states, bytes_compared=self.bytes_compared,
+                    differing_bytes=self.differing_bytes, channels=self.channels, differences=self.differences,
+                    census=self.census)
+
+    def text(self):
+        lines = [f'{self.states} decision states compared; {self.bytes_compared} bytes compared; '
+                 f'{self.differing_bytes} bytes differ.']
+        for name, c in self.channels.items():
+            lines.append(f'  {name}: {c["bytes"]} bytes compared, {c["differing_bytes"]} differ '
+                         f'({c["differing_states"]} states)')
+        for d in self.differences:
+            lines.append(f'  first difference: {d}')
+        return '\n'.join(lines)
+
+
+# ------------------------------------------------------------------------------------------------ the full-gate rule
+
+# The full gate (replaying the games through the engine step under both bundles) is required, beyond the encoder-only
+# check over the stored fixture, when a change touches a file below: the engine step's public hooks and belief fold that
+# read the belief tables (FULL_GATE_STEP_FILES), or what those tables and the constructed games are built from
+# (FULL_GATE_SOURCE_FILES). Engine mechanics outside these files change states, not tables, and are the engine fidelity
+# tests' concern.
+FULL_GATE_STEP_FILES = (
+    'gpu_engine/transition.py', 'gpu_engine/engine_device_public_hooks.py', 'gpu_engine/engine_device_law.py',
+    'gpu_engine/engine_device_visible_belief.py', 'gpu_engine/engine_device_negative_items.py',
+    'gpu_engine/engine_device_damage_history.py', 'gpu_engine/engine_device_trackers.py',
+    'gpu_engine/engine_device_public_port.py', 'gpu_engine/device_set_posterior.py', 'gpu_engine/device_set_posterior_out.py',
+    'gpu_engine/public_belief_features.py', 'gpu_engine/lane_index.py')
+FULL_GATE_SOURCE_FILES = (
+    'gpu_engine/engine_device_belief.py', 'gpu_engine/engine_device_observation.py', 'gpu_engine/public_belief.py',
+    'gpu_engine/v4_encoder.py', 'gpu_engine/v5_device_backend.py', 'gpu_engine/team_pool.py', 'gpu_engine/generate_teams.cjs',
+    'gpu_engine/gender.py', 'gpu_engine/gender_policy.cjs', 'gpu_engine/state.py',
+    'src/pokezero/randbat.py', 'src/pokezero/set_posterior.py', 'src/pokezero/set_posterior_law.py',
+    'src/pokezero/set_posterior_law_fold.py', 'src/pokezero/set_posterior_tables.py', 'src/pokezero/generator_weights.py',
+    'src/pokezero/data/gen3_generator_weights.json', 'src/pokezero/data/set_posterior_p1_contexts.json')
+# The belief-table fields (engine_device_belief.Tables) the step files read: a change to how any of them is compiled, or
+# to their values in a new table set, needs the full gate.
+FOLD_TABLE_FIELDS = ('species_initial_mask', 'move_mask', 'ability_mask', 'item_mask', 'source_species', 'species_types',
+                     'public_move', 'public_pressure', 'public_foe_targeted', 'source_move_evidence', 'nonproc_items',
+                     'early_bird', 'engine_ability', 'stall_moves', 'law', 'law_valid', 'law_strike', 'posterior')
+
+
+def full_gate_required(changed):
+    """The changed repository paths (relative, '/'-separated) that require the full gate; empty when the encoder-only
+    check over the stored fixture suffices."""
+    files = set(FULL_GATE_STEP_FILES) | set(FULL_GATE_SOURCE_FILES)
+    return sorted(p for p in changed if p in files)
+
+
+# ------------------------------------------------------------------------------------------------ compiled programs
+
+def _static_key(value):
+    try:
+        hash(value)
+        return value
+    except TypeError:
+        return ('id', id(value))
+
+
+def _with_tables(fn, compiler_options=None):
+    """jax.jit(fn) whose keyword ``tables`` pytree is split into array leaves (traced arguments) and every other leaf
+    (static), so tables of equal shapes, dtypes and static leaves reuse one compiled program. As arguments rather than
+    closure constants the tables also stay out of the compiled program, which keeps a CPU compile of the engine step
+    within reach. ``compiler_options``: XLA options for the compile (e.g. a lower optimization level on CPU)."""
+    cache = {}
+
+    def call(*args, tables):
+        leaves, tree = jax.tree.flatten(tables)
+        dynamic = tuple(isinstance(x, (jax.Array, np.ndarray)) for x in leaves)
+        statics = tuple(None if d else x for d, x in zip(dynamic, leaves))
+        arrays = [x for d, x in zip(dynamic, leaves) if d]
+        signature = tuple((np.shape(x), str(getattr(x, 'dtype', type(x)))) for x in jax.tree.leaves((arrays, args)))
+        key = (tree, dynamic, tuple(_static_key(x) for x in statics), jax.tree.structure((arrays, args)), signature)
+        if key not in cache:
+            def run(arrays, *inner):
+                it = iter(arrays)
+                rebuilt = jax.tree.unflatten(tree, [next(it) if d else s for d, s in zip(dynamic, statics)])
+                return fn(*inner, tables=rebuilt)
+            jitted = jax.jit(run)
+            cache[key] = jitted if compiler_options is None else \
+                jitted.lower(arrays, *args).compile(compiler_options=dict(compiler_options))
+        return cache[key](arrays, *args)
+    return call
+
+
+class _Targets(NamedTuple):
+    switch_targets: object
+    move_targets: object
+
+
+class _Programs:
+    """The device programs of one engine table set (closed over; the engine never reads a bundle's tables)."""
+
+    def __init__(self, engine_tables, compiler_options=None):
+        self.engine_tables, self.compiler_options = engine_tables, compiler_options
+        table = engine_tables
+
+        def initialize(state, *, tables):
+            out = transition.initialize_with_public(state, table, belief_tables=tables.belief)
+            return out.state, out.trackers
+
+        def observe(state, public, *, tables):
+            b = state.hp.shape[0]
+            masks = transition.action_mask(state, table)
+            requested = sampling.request_seats(state)
+            views = [encoder.encode(state, trackers.readout(public, j.full(b, s, j.int32)), tables,
+                                    observer_sides=j.full(b, s, j.int32), legal_action_mask=masks[:, s]) for s in range(2)]
+            out = {}
+            for name in OBSERVATION_FIELDS:
+                values = [getattr(v, name) for v in views]
+                out[name] = None if values[0] is None else j.stack(values, axis=1)
+            return requested, out
+
+        def advance(state, public, actions, *, tables):
+            out = transition.step_with_public(state, actions, table, public, belief_tables=tables.belief)
+            return out.step.state, out.trackers, out.step.invalid_actions
+
+        def engine_actions(state, switch_targets, move_targets, actions):
+            b = actions.shape[0]
+            return j.stack([encoder.map_actions(_Targets(switch_targets[:, s], None if move_targets is None
+                                                         else move_targets[:, s]), state, j.full(b, s, j.int32),
+                                                actions[:, s]) for s in range(2)], axis=1)
+
+        # The options apply to the engine programs only; the encoder compiles at the default level, as in production.
+        self.initialize = _with_tables(initialize, compiler_options)
+        self.observe = _with_tables(observe)
+        self.advance = _with_tables(advance, compiler_options)
+        self.engine_actions = jax.jit(engine_actions)
+
+
+_PROGRAMS = {}
+
+
+def _programs(engine_tables, compiler_options=None):
+    key = (id(engine_tables), None if compiler_options is None else tuple(sorted(compiler_options.items())))
+    if key not in _PROGRAMS or _PROGRAMS[key].engine_tables is not engine_tables:
+        _PROGRAMS[key] = _Programs(engine_tables, compiler_options)
+    return _PROGRAMS[key]
+
+
+def _digest(tree):
+    h = hashlib.sha256()
+    for leaf in jax.tree.leaves(jax.device_get(tree)):
+        a = np.ascontiguousarray(np.asarray(leaf))
+        h.update(str((a.shape, a.dtype.str)).encode())
+        h.update(a.tobytes())
+    return h.hexdigest()
+
+
+# ------------------------------------------------------------------------------------------------ record and replay
+
+def record(engine_tables, initial, bundle, *, policy_seed, max_steps=MAX_STEPS, compiler_options=None, progress=None):
+    """Play the constructed games ``initial`` (a BattleState batch before initialisation) to the end, or to
+    ``max_steps`` steps, with a uniform-random legal action for each seat at every step (numpy generator seeded with
+    ``policy_seed``), encoding with ``bundle`` only to read each seat's legal request lanes. ``progress``: an optional
+    callable given a short text after initialisation and every 25 steps. ``compiler_options``: XLA options for the
+    engine programs (initialisation and step; kept in the recording, so its replays compile the same way); the encoder
+    always compiles at the default level."""
+    if type(bundle) is not Bundle:
+        raise ValueError('a table Bundle is required')
+    p = _programs(engine_tables, compiler_options)
+    rng = np.random.default_rng(policy_seed)
+    tables = bundle.observation
+    state, public = p.initialize(initial, tables=tables)
+    note = progress or (lambda text: None)
+    note('record: initialised')
+    actions, requested = [], []
+    for t in range(max_steps):
+        if t % 25 == 0:
+            note(f'record: step {t}')
+        asked, view = p.observe(state, public, tables=tables)
+        asked = np.asarray(asked)
+        if not asked.any():
+            break
+        legal = np.asarray(view['legal_action_mask'])
+        chosen = np.zeros(asked.shape, np.int32)
+        for row in range(asked.shape[0]):
+            for seat in range(2):
+                lanes = np.flatnonzero(legal[row, seat])
+                if len(lanes):
+                    chosen[row, seat] = lanes[rng.integers(len(lanes))]
+        engine = p.engine_actions(state, view['switch_targets'], view['move_targets'], j.asarray(chosen))
+        live = ~np.asarray(state.done)
+        state, public, invalid = p.advance(state, public, engine, tables=tables)
+        if np.any(np.asarray(invalid) & live):
+            raise ValueError('the recorded policy produced an invalid engine action')
+        actions.append(np.asarray(engine, np.int32))
+        requested.append(asked)
+    capped = ~np.asarray(state.done)
+    final_public = {name: np.asarray(getattr(public, name)) for name in ('species', 'observed_moves', 'physical_to_public')}
+    return Recording(engine_tables, initial, np.stack(actions), np.stack(requested), _digest(state), final_public,
+                     capped, int(policy_seed), compiler_options)
+
+
+def _census(numeric):
+    """Belief-token counts of an encoding under the set-posterior law: tokens of a known species (a prior lane set),
+    tokens on the law's fallback (reason 2) and tokens with the conflict bit."""
+    belief = numeric[:, BELIEF_TOKENS]
+    known = (belief[..., 64:128] != 0).any(-1)
+    reason = np.rint(belief[..., 130] * 3).astype(np.int32)
+    return dict(belief_tokens_known=int(known.sum()), reason_2=int((known & (reason == 2)).sum()),
+                conflict=int((known & (belief[..., 131] != 0)).sum()))
+
+
+def _replay(recording, bundle, progress):
+    """Yield (step, state, public, requested, view) of every recorded step replayed under ``bundle``, checking the
+    replay against the recording (decision masks, valid actions, the final engine state)."""
+    if type(recording) is not Recording or type(bundle) is not Bundle:
+        raise ValueError('a Recording and a table Bundle are required')
+    p = _programs(recording.engine_tables, recording.compiler_options)
+    tables = bundle.observation
+    state, public = p.initialize(recording.initial, tables=tables)
+    note = progress or (lambda text: None)
+    for t in range(len(recording.actions)):
+        if t % 25 == 0:
+            note(f'replay: step {t}')
+        asked, view = p.observe(state, public, tables=tables)
+        asked = np.asarray(asked)
+        if not np.array_equal(asked, recording.requested[t]):
+            raise ValueError(f'replay drifted from the recording at step {t}')
+        yield t, state, public, asked, view
+        live = ~np.asarray(state.done)
+        state, public, invalid = p.advance(state, public, j.asarray(recording.actions[t]), tables=tables)
+        if np.any(np.asarray(invalid) & live):
+            raise ValueError(f'replay produced an invalid engine action at step {t}')
+    if _digest(state) != recording.final_digest:
+        raise ValueError('replay ended in another engine state than the recording')
+
+
+class _Rows:
+    def __init__(self):
+        self.rows = {name: [] for name in OBSERVATION_FIELDS}
+        self.game, self.step, self.seat = [], [], []
+
+    def add(self, t, asked, view):
+        at = np.argwhere(asked)
+        if not len(at):
+            return
+        host = {k: (None if v is None else np.asarray(v)) for k, v in view.items()}
+        for name in OBSERVATION_FIELDS:
+            if host[name] is not None:
+                self.rows[name].append(host[name][at[:, 0], at[:, 1]])
+        self.game.append(at[:, 0]); self.step.append(np.full(len(at), t)); self.seat.append(at[:, 1])
+
+    def finish(self, bundle, params, config, compute_dtype, note):
+        observation = {name: np.concatenate(v) for name, v in self.rows.items() if v}
+        out = Encoded(np.concatenate(self.game).astype(np.int32), np.concatenate(self.step).astype(np.int32),
+                      np.concatenate(self.seat).astype(np.int32), observation)
+        out.census = _census(observation['numeric_features'])
+        if bundle.calc is not None or params is not None:
+            note('encode: calculator and actor rows')
+            out.calc, out.outputs = _rows(observation, bundle.calc, params, config, compute_dtype)
+        return out
+
+
+def encode(recording, bundle, *, params=None, config=None, compute_dtype='bfloat16', progress=None):
+    """Replay ``recording`` under ``bundle``: every decision state encoded for its seat; with ``bundle.calc`` the v5
+    calculator features of every decision row; with ``params`` (v5 actor parameters with the calculator layer's
+    weights when ``bundle.calc`` is set, never its tables: the bundle's tables are attached here) and ``config`` the
+    actor's policy logits, value and value logits. ``progress``: as for ``record``."""
+    if (params is None) != (config is None):
+        raise ValueError('actor parameters and their configuration go together')
+    rows = _Rows()
+    for t, _, _, asked, view in _replay(recording, bundle, progress):
+        rows.add(t, asked, view)
+    return rows.finish(bundle, params, config, compute_dtype, progress or (lambda text: None))
+
+
+# ------------------------------------------------------------------------------------------------ stored states
+
+@dataclass
+class Snapshot:
+    """Engine states and public tracker carries of chosen recorded steps (the whole batch of games at each step), as
+    host arrays: a stored fixture an encoder-only gate reads without running the engine step. The belief fold's state
+    is part of the tracker carry, so it is the recording bundle's; an encoder-only gate covers the tables the encoder
+    reads, not the ones the fold reads."""
+    steps: np.ndarray
+    requested: np.ndarray
+    states: list
+    publics: list
+
+
+def snapshot(recording, bundle, steps, *, progress=None):
+    """The (state, public) batches of ``steps`` of ``recording`` replayed under ``bundle``."""
+    wanted = sorted({int(t) for t in steps})
+    if not wanted or wanted[0] < 0 or wanted[-1] >= len(recording.actions):
+        raise ValueError('snapshot steps must be recorded steps')
+    states, publics, asked_at = [], [], []
+    for t, state, public, asked, _ in _replay(recording, bundle, progress):
+        if t in wanted:
+            states.append(jax.device_get(state)); publics.append(jax.device_get(public)); asked_at.append(asked)
+    return Snapshot(np.asarray(wanted, np.int32), np.stack(asked_at), states, publics)
+
+
+def save_snapshot(path, snap, **identity):
+    """Write a Snapshot as one compressed npz: every leaf under its tree path, and ``identity`` (JSON) beside it."""
+    import json
+    arrays = dict(steps=snap.steps, requested=snap.requested,
+                  identity=np.frombuffer(json.dumps(identity, sort_keys=True).encode(), np.uint8))
+    for k, (state, public) in enumerate(zip(snap.states, snap.publics)):
+        for prefix, tree in (('state', state), ('public', public)):
+            for key, leaf in _flat(tree).items():
+                arrays[f'{k}/{prefix}{key}'] = np.asarray(leaf)
+    with open(path, 'wb') as stream:
+        np.savez_compressed(stream, **arrays)
+
+
+def load_snapshot(path, state_template, public_template):
+    """(Snapshot, identity) of a saved npz. The templates (e.g. jax.eval_shape of the initialisation) give the tree
+    structure; every stored path, shape and dtype must match them exactly."""
+    import json
+    with np.load(path, allow_pickle=False) as data:
+        stored = {k: data[k] for k in data.files}
+    identity = json.loads(stored.pop('identity').tobytes())
+    steps, requested = stored.pop('steps'), stored.pop('requested')
+    states, publics = [], []
+    for k in range(len(steps)):
+        trees = []
+        for prefix, template in (('state', state_template), ('public', public_template)):
+            paths, tree = jax.tree_util.tree_flatten_with_path(template)
+            leaves = []
+            for path, leaf in paths:
+                value = stored.pop(f'{k}/{prefix}{jax.tree_util.keystr(path)}')
+                if value.shape != tuple(leaf.shape) or value.dtype != np.dtype(leaf.dtype):
+                    raise ValueError(f'stored {prefix} leaf {jax.tree_util.keystr(path)} differs from the template')
+                leaves.append(value)
+            trees.append(jax.tree.unflatten(tree, leaves))
+        states.append(trees[0]); publics.append(trees[1])
+    if stored:
+        raise ValueError('stored snapshot has leaves the template lacks: ' + ', '.join(sorted(stored)[:3]))
+    return Snapshot(steps, requested, states, publics), identity
+
+
+def encode_snapshot(snap, engine_tables, bundle, *, params=None, config=None, compute_dtype='bfloat16'):
+    """Encode a Snapshot's decision states under ``bundle`` (the encoder only; no engine step), with the calculator and
+    actor rows as ``encode`` computes them."""
+    if type(bundle) is not Bundle or (params is None) != (config is None):
+        raise ValueError('a table Bundle, and actor parameters with their configuration together, are required')
+    p = _programs(engine_tables)
+    rows = _Rows()
+    for t, state, public, wanted in zip(snap.steps, snap.states, snap.publics, snap.requested):
+        asked, view = p.observe(jax.tree.map(j.asarray, state), jax.tree.map(j.asarray, public), tables=bundle.observation)
+        if not np.array_equal(np.asarray(asked), wanted):
+            raise ValueError(f'stored decision mask differs at step {int(t)}')
+        rows.add(int(t), np.asarray(asked), view)
+    return rows.finish(bundle, params, config, compute_dtype, lambda text: None)
+
+
+def save_encoded(path, encoded):
+    """Write an Encoded as one npz, so two source trees can be compared: encode under each tree in its own process,
+    save, then ``compare(load_encoded(a), load_encoded(b))``."""
+    import json
+    arrays = dict(game=encoded.game, step=encoded.step, seat=encoded.seat,
+                  census=np.frombuffer(json.dumps(encoded.census, sort_keys=True).encode(), np.uint8))
+    for prefix, group in (('observation', encoded.observation), ('calc', encoded.calc), ('outputs', encoded.outputs)):
+        for name, value in (group or {}).items():
+            arrays[f'{prefix}/{name}'] = np.asarray(value)
+    with open(path, 'wb') as stream:
+        np.savez_compressed(stream, **arrays)
+
+
+def load_encoded(path):
+    import json
+    with np.load(path, allow_pickle=False) as data:
+        stored = {k: data[k] for k in data.files}
+    groups = {}
+    for key in [k for k in stored if '/' in k]:
+        prefix, name = key.split('/', 1)
+        groups.setdefault(prefix, {})[name] = stored[key]
+    return Encoded(stored['game'], stored['step'], stored['seat'], groups.get('observation', {}), groups.get('calc'),
+                   groups.get('outputs'), json.loads(stored['census'].tobytes()))
+
+
+def digest(encoded):
+    """sha256 over an encoding's states and every channel's bytes, in a fixed order (a pinned oracle for a fixture)."""
+    h = hashlib.sha256()
+    for name in ('game', 'step', 'seat'):
+        h.update(np.ascontiguousarray(getattr(encoded, name)).tobytes())
+    groups = [encoded.observation] + [g for g in (encoded.calc, encoded.outputs) if g is not None]
+    for group in groups:
+        for name in sorted(group):
+            a = np.ascontiguousarray(group[name])
+            h.update(f'{name}{a.shape}{a.dtype.str}'.encode()); h.update(a.tobytes())
+    return h.hexdigest()
+
+
+def _flat(tree):
+    return {jax.tree_util.keystr(path): leaf for path, leaf in jax.tree_util.tree_leaves_with_path(tree)}
+
+
+_ROW_PROGRAMS = {}
+
+
+def _row_program(config, compute_dtype, with_calc, with_model):
+    key = (id(config), compute_dtype, with_calc, with_model)
+    if key in _ROW_PROGRAMS and _ROW_PROGRAMS[key][0] is config:
+        return _ROW_PROGRAMS[key][1]
+    from pokezero import damage_calc as dc, v5_calc_model as layer
+    from . import v5_model
+
+    def run(inputs, params, calc_tables):
+        features = None
+        if with_calc:
+            size = config.category_vocab_size if config is not None else None
+            cats, numeric = inputs['categorical_ids'][:, 0], inputs['numeric_features'][:, 0]
+            if size is not None:
+                cats = j.clip(cats, 0, size - 1)
+            numeric = j.where(j.isfinite(numeric), numeric, 0)
+            features = layer.features_of(cats, numeric, calc_tables, dc.JaxOps())
+        outputs = None
+        if with_model:
+            full = dict(params)
+            if with_calc:
+                full.update({layer.TABLE_PREFIX + k: v for k, v in calc_tables.items()})
+            o = v5_model.forward(full, inputs, config, compute_dtype=compute_dtype, calc_features=features)
+            outputs = dict(policy_logits=o.policy_logits, value=o.value, value_logits=o.value_logits)
+        return features, outputs
+    _ROW_PROGRAMS[key] = (config, jax.jit(run))
+    return _ROW_PROGRAMS[key][1]
+
+
+def _rows(observation, calc_tables, params, config, compute_dtype):
+    with_calc, with_model = calc_tables is not None, params is not None
+    if with_model and with_calc and not any(k.startswith('v5_calc.blocks.') for k in params):
+        raise ValueError('calculator tables with an actor need the actor\'s calculator layer weights')
+    if any(k.startswith('v5_calc_table.') for k in (params or {})):
+        raise ValueError('actor parameters must not carry calculator tables; the bundle supplies them')
+    program = _row_program(config, compute_dtype, with_calc, with_model)
+    n = len(observation['categorical_ids'])
+    calc_parts, output_parts = [], []
+    device_tables = None if calc_tables is None else {k: j.asarray(np.ascontiguousarray(v)) for k, v in calc_tables.items()}
+    device_params = None if params is None else {k: j.asarray(v) for k, v in params.items()}
+    for start in range(0, n, ROWS):
+        index = np.arange(start, start + ROWS)
+        index = np.where(index < n, index, start)
+        inputs = dict(numeric_features=j.asarray(observation['numeric_features'][index][:, None]),
+                      categorical_ids=j.asarray(observation['categorical_ids'][index][:, None]),
+                      token_type_ids=j.asarray(observation['token_type_ids'][index][:, None]),
+                      attention_mask=j.asarray(observation['attention_mask'][index][:, None]),
+                      history_mask=j.ones((ROWS, 1), bool))
+        features, outputs = jax.device_get(program(inputs, device_params, device_tables))
+        keep = min(ROWS, n - start)
+        if features is not None:
+            calc_parts.append({k: np.asarray(v)[:keep] for k, v in _flat(features).items()})
+        if outputs is not None:
+            output_parts.append({k: np.asarray(v)[:keep] for k, v in outputs.items() if v is not None})
+    join = lambda parts: None if not parts else {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
+    return join(calc_parts), join(output_parts)
+
+
+def gate(recording, bundle_a, bundle_b, *, params=None, config=None, compute_dtype='bfloat16', examples=5):
+    """Encode ``recording`` under both bundles and compare them byte for byte (``compare``)."""
+    a = encode(recording, bundle_a, params=params, config=config, compute_dtype=compute_dtype)
+    b = encode(recording, bundle_b, params=params, config=config, compute_dtype=compute_dtype)
+    return compare(a, b, examples=examples)
+
+
+# ------------------------------------------------------------------------------------------------ comparison
+
+def _bits(a):
+    a = np.ascontiguousarray(a)
+    return a.view({1: np.uint8, 2: np.uint16, 4: np.uint32, 8: np.uint64}[a.dtype.itemsize]) if a.dtype.kind != 'b' \
+        else a.view(np.uint8)
+
+
+def _compare_arrays(a, b, what):
+    a, b = np.asarray(a), np.asarray(b)
+    if a.shape != b.shape or a.dtype != b.dtype:
+        raise ValueError(f'{what}: shape or dtype differs ({a.shape} {a.dtype} vs {b.shape} {b.dtype})')
+    x, y = np.ascontiguousarray(a).view(np.uint8), np.ascontiguousarray(b).view(np.uint8)
+    unequal = _bits(a) != _bits(b)
+    return x.size, int(np.count_nonzero(x != y)), unequal
+
+
+def compare(a, b, *, examples=5):
+    """Byte-for-byte comparison of two encodings of the same recording (``Report``)."""
+    if not (np.array_equal(a.game, b.game) and np.array_equal(a.step, b.step) and np.array_equal(a.seat, b.seat)):
+        raise ValueError('the encodings are not of the same decision states')
+    if (a.calc is None) != (b.calc is None) or (a.outputs is None) != (b.outputs is None):
+        raise ValueError('both encodings must carry the same channels')
+    groups = {name: {f: (a.observation.get(f), b.observation.get(f)) for f in fields}
+              for name, fields in CHANNELS.items()}
+    if a.calc is not None:
+        if set(a.calc) != set(b.calc):
+            raise ValueError('calculator feature names differ')
+        groups['calc_features'] = {k: (a.calc[k], b.calc[k]) for k in sorted(a.calc)}
+    if a.outputs is not None:
+        for name in OUTPUT_FIELDS:
+            if name in a.outputs or name in b.outputs:
+                groups[name] = {name: (a.outputs.get(name), b.outputs.get(name))}
+    channels, differences = {}, []
+    for channel, fields in groups.items():
+        total = differing = 0
+        states = np.zeros(a.states, bool)
+        for name, (x, y) in fields.items():
+            if (x is None) != (y is None):
+                raise ValueError(f'{name}: present in one encoding only')
+            if x is None:
+                continue
+            size, count, unequal = _compare_arrays(x, y, name)
+            total += size; differing += count
+            if count:
+                states |= unequal.reshape(len(unequal), -1).any(-1)
+                for position in np.argwhere(unequal)[:max(0, examples - sum(d['channel'] == channel for d in differences))]:
+                    n = int(position[0])
+                    differences.append(dict(channel=channel, field=name, state=n, game=int(a.game[n]),
+                                            step=int(a.step[n]), seat=int(a.seat[n]),
+                                            position=[int(v) for v in position[1:]],
+                                            a=np.asarray(x)[tuple(position)].item(), b=np.asarray(y)[tuple(position)].item()))
+        channels[channel] = dict(bytes=int(total), differing_bytes=int(differing), differing_states=int(states.sum()))
+    return Report(a.states, channels, differences, dict(a=a.census, b=b.census))

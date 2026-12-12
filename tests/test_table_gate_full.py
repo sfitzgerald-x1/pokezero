@@ -1,0 +1,283 @@
+"""The table byte-identity gate (gpu_engine.table_gate) in full, on recorded games of the pinned format, on CPU.
+
+Not in any CI selection: the gate replays the games through the public engine step, whose CPU compile needs far more
+memory than a hosted runner has. Run it on a large CPU machine (python -m unittest tests.test_table_gate_full) before a
+change to the encoder, belief or calculator tables, and quote its numbers. tests/test_table_gate.py is the nightly
+encoder-only subset over a stored fixture of these states.
+
+Fixture: gpu_engine/table_gate_world.py. Eight games played on the device engine by a seeded uniform-random legal policy for
+both seats; bundle A from the unchanged production preparation.
+
+- the recording is a set of real, distinct decision states (not one state repeated);
+- the gate's encoding equals the production encoder, engine step, calculator and actor called directly, compiled here
+  and not through the gate's programs (an independent oracle);
+- the self-gate (bundle A against a second, independently compiled bundle of the same tables) is 0 differing bytes in
+  every channel, the actor's policy logits and value included;
+- the gate can fail: one K1 prior lane, one belief fact-mask bit (read by the belief fold in the engine step), one
+  calculator class-table entry and one category vocabulary row, each changed in bundle B only, each give differing
+  bytes in the channel that reads it;
+- the stored fixture of the nightly subset is these states: encoded from storage, it equals the replay's rows; with
+  POKEZERO_TABLE_GATE_FIXTURE_OUT set, the fixture is written there instead.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import unittest
+
+import numpy as np
+
+from _showdown_root import requires_showdown
+from gpu_engine.table_gate_world import ORACLE_STEPS, POLICY_SEED, World, _emit, _progress, low_optimization
+
+FIXTURE = Path(__file__).parent / 'fixtures' / 'table_gate' / 'states.npz'
+FIXTURE_STEPS = (0, 2, 5, 9, 14, 20, 28, 38)
+
+
+@requires_showdown('the gate plays games on the pinned generator\'s teams and tables')
+class TableGateFullTests(World, unittest.TestCase):
+    _cache = {}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.build()
+        cls.recording = cls.gate.record(cls.engine_tables, cls.initial, cls.bundle_a, policy_seed=POLICY_SEED,
+                                        compiler_options=low_optimization(), progress=_progress)
+        _progress(f'setup: recorded {cls.recording.states} decision states in {len(cls.recording.actions)} steps')
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.cleanup()
+
+    @classmethod
+    def encoded(cls, name, bundle, *, full):
+        key = ('encoded', name, full)
+        if key not in cls._cache:
+            options = dict(params=cls.params(), config=cls.config()) if full else {}
+            cls._cache[key] = cls.gate.encode(cls.recording, bundle, progress=_progress, **options)
+        return cls._cache[key]
+
+    def gate_against_a(self, name, bundle_b, *, full):
+        a = self.encoded('a', self.full_bundle_a() if full else self.bundle_a, full=full)
+        b = self.gate.encode(self.recording, bundle_b, progress=_progress,
+                             **(dict(params=self.params(), config=self.config()) if full else {}))
+        report = self.gate.compare(a, b)
+        _emit(name, report)
+        return report
+
+
+    # ------------------------------------------------------------------------------------------- the recording
+
+    def test_recording_is_many_distinct_real_decision_states(self):
+        r = self.recording
+        self.assertGreaterEqual(r.states, 200)
+        self.assertLessEqual(int(r.capped.sum()), 2)                     # the games end
+        self.assertGreaterEqual(len(r.actions), 20)
+        encoded = self.encoded('a', self.bundle_a, full=False)
+        self.assertEqual(encoded.states, r.states)
+        rows = [hashlib.sha256(encoded.observation['numeric_features'][n].tobytes()
+                               + encoded.observation['categorical_ids'][n].tobytes()).hexdigest() for n in range(encoded.states)]
+        # Decision states are distinct (a recorder that repeats one state fails here).
+        self.assertGreaterEqual(len(set(rows)), int(0.9 * encoded.states))
+        self.assertEqual(len({(int(g), int(s), int(t)) for g, s, t in zip(encoded.game, encoded.seat, encoded.step)}),
+                         encoded.states)
+        print('TABLE_GATE ' + json.dumps(dict(case='recording', states=r.states, steps=len(r.actions), games=GAMES,
+                                              capped=int(r.capped.sum()), distinct_states=len(set(rows)),
+                                              census=encoded.census), sort_keys=True), file=sys.stderr, flush=True)
+
+    # ------------------------------------------------------------------------------------------- independent oracle
+
+    def test_gate_encoding_equals_direct_production_calls(self):
+        """The first ORACLE_STEPS steps rebuilt with the production calls only (initialize/step with public trackers,
+        the device encoder with the tracker readout, v5_model.calc_features and v5_model.forward), compiled here and not
+        through the gate's programs: every channel bytewise equal to the gate's encoding of the same states."""
+        import jax
+        from pokezero import v5_calc_model as cm
+        from gpu_engine import benchmark_device_selfplay as sampling, engine_device_observation as encoder
+        from gpu_engine import engine_device_trackers as trackers, transition, v5_model
+        j = self.j
+        tables, table = self.prepared.observation_tables, self.engine_tables
+        encoded = self.encoded('a', self.full_bundle_a(), full=True)
+        options = low_optimization()
+
+        def compiled(fn, *args):
+            return jax.jit(fn).lower(*args).compile(compiler_options=options)
+
+        def observe(state, public, t):
+            b = state.hp.shape[0]
+            masks = transition.action_mask(state, table)
+            return sampling.request_seats(state), [encoder.encode(state, trackers.readout(public, j.full(b, s, j.int32)), t,
+                                                                  observer_sides=j.full(b, s, j.int32),
+                                                                  legal_action_mask=masks[:, s]) for s in range(2)]
+        # The observation tables are arguments here, as the effect probe passes its belief tables (constants multiply the
+        # step's CPU compile); the engine tables are closed over as the collectors do. The engine programs compile with
+        # the gate's low-optimization options, the encoder at the default level.
+        initialize = compiled(lambda s, t: transition.initialize_with_public(s, table, belief_tables=t.belief), self.initial, tables)
+        state, public = initialize(self.initial, tables)
+        observe = jax.jit(observe)
+        step = compiled(lambda s, p, a, t: transition.step_with_public(s, a, table, p, belief_tables=t.belief),
+                        state, public, j.asarray(self.recording.actions[0]), tables)
+        fields = ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask', 'switch_targets', 'error')
+        seen = {f: [] for f in fields}
+        for t in range(ORACLE_STEPS):
+            asked, views = observe(state, public, tables)
+            asked = np.asarray(asked)
+            np.testing.assert_array_equal(asked, self.recording.requested[t])
+            for row, seat in np.argwhere(asked):
+                for f in fields:
+                    seen[f].append(np.asarray(getattr(views[seat], f))[row])
+            out = step(state, public, j.asarray(self.recording.actions[t]), tables)
+            state, public = out.step.state, out.trackers
+        n = len(seen['numeric_features'])
+        self.assertGreaterEqual(n, 16)
+        for f in fields:
+            mine = np.stack(seen[f])
+            self.assertEqual(mine.tobytes(), np.ascontiguousarray(encoded.observation[f][:n]).tobytes(), f)
+        # The calculator and the actor on the first 16 decision rows, from the oracle's own rows.
+        config, calc = self.config(), self.full_bundle_a().calc
+        params = dict(self.params(), **{cm.TABLE_PREFIX + k: v for k, v in calc.items()})
+        inputs = dict(numeric_features=j.asarray(np.stack(seen['numeric_features'][:16])[:, None]),
+                      categorical_ids=j.asarray(np.stack(seen['categorical_ids'][:16])[:, None]),
+                      token_type_ids=j.asarray(np.stack(seen['token_type_ids'][:16])[:, None]),
+                      attention_mask=j.asarray(np.stack(seen['attention_mask'][:16])[:, None]),
+                      history_mask=j.ones((16, 1), bool))
+        features = jax.jit(lambda p, x: v5_model.calc_features(p, x, config))(params, inputs)
+        flat = {jax.tree_util.keystr(k): np.asarray(v) for k, v in jax.tree_util.tree_leaves_with_path(features)}
+        self.assertEqual(set(flat), set(encoded.calc))
+        for k, v in flat.items():
+            self.assertEqual(v.tobytes(), np.ascontiguousarray(encoded.calc[k][:16]).tobytes(), k)
+        output = jax.jit(lambda p, x: v5_model.forward(p, x, config, compute_dtype='bfloat16'))(params, inputs)
+        for name in ('policy_logits', 'value', 'value_logits'):
+            self.assertEqual(np.asarray(getattr(output, name)).tobytes(), encoded.outputs[name][:16].tobytes(), name)
+        self.assertTrue(np.isfinite(np.asarray(output.policy_logits)).any())
+
+    # ------------------------------------------------------------------------------------------- the self-gate
+
+    def test_self_gate_replay_is_byte_identical(self):
+        """The replay under a second, independently compiled set of encoder and belief tables (the fold reads them in the
+        engine step) gives the same bytes; encoder channels only (the calculator and actor are in the self-gate below)."""
+        from gpu_engine import engine_device_observation as encoder
+        report = self.gate_against_a('self_replay', self.gate.Bundle(encoder.compile_tables(self.metadata, catalog=self.catalog)),
+                                     full=False)
+        self.assertEqual(report.states, self.recording.states)
+        self.assertEqual(set(report.channels), {'categorical_ids', 'numeric_features', 'structure'})
+        self.assertEqual(report.differing_bytes, 0)
+        self.assertGreater(report.bytes_compared, 0)
+
+    def test_self_gate_is_byte_identical_in_every_channel(self):
+        from gpu_engine import engine_device_observation as encoder
+        again = self.gate.Bundle(encoder.compile_tables(self.metadata, catalog=self.catalog), self.calc_tables())
+        report = self.gate_against_a('self', again, full=True)
+        n = report.states
+        self.assertEqual(n, self.recording.states)
+        expected = dict(categorical_ids=n * 29 * 41 * 4, numeric_features=n * 29 * 132 * 4, policy_logits=n * 9 * 4,
+                        value=n * 4, value_logits=n * self.config().value_bins * 4)
+        for channel, size in expected.items():
+            self.assertEqual(report.channels[channel]['bytes'], size, channel)
+        self.assertGreater(report.channels['calc_features']['bytes'], 0)
+        self.assertGreater(report.channels['structure']['bytes'], 0)
+        self.assertEqual(set(report.channels), {'categorical_ids', 'numeric_features', 'structure', 'calc_features',
+                                                'policy_logits', 'value', 'value_logits'})
+        for channel, c in report.channels.items():
+            self.assertEqual(c['differing_bytes'], 0, channel)
+        self.assertTrue(report.identical)
+        self.assertEqual(report.differences, [])
+
+    # ------------------------------------------------------------------------------------------- the gate can fail
+
+    def test_fail_one_k1_prior_lane(self):
+        """One K1 prior lane (lanes 64-127) of the species game 0's second seat leads with."""
+        belief = self.bundle_a.observation.belief
+        lead = int(np.asarray(self.initial.species)[0, 1, 0])
+        sid = int(np.asarray(belief.source_species)[lead])
+        p1 = np.array(belief.law_p1)
+        lane = int(np.argmax(p1[sid]))
+        self.assertGreater(p1[sid, lane], 0)
+        p1[sid, lane] *= np.float32(0.5)
+        bundle = self.gate.Bundle(self.bundle_a.observation._replace(belief=belief._replace(law_p1=self.j.asarray(p1))))
+        report = self.gate_against_a('k1_prior_lane', bundle, full=False)
+        self.assertGreater(report.channels['numeric_features']['differing_bytes'], 0)
+        self.assertEqual(report.channels['categorical_ids']['differing_bytes'], 0)
+        self.assertTrue(any(d['channel'] == 'numeric_features' and d['position'][0] in range(23, 29)
+                            and 64 <= d['position'][1] < 128 for d in report.differences))
+
+    def test_fail_one_belief_fact_mask_bit(self):
+        """One move fact-mask bit: the first move a mon revealed in the games, cleared for that mon's true set."""
+        public = self.recording.final_public
+        row, side, slot, k = next(tuple(int(x) for x in at) for at in np.argwhere(public['observed_moves'] > 0)
+                                  if public['species'][at[0], at[1], at[2]] > 0)
+        move = int(public['observed_moves'][row, side, slot, k])
+        species = int(public['species'][row, side, slot])
+        physical = int(np.flatnonzero(public['physical_to_public'][row, side] == slot)[0])
+        self.assertEqual(int(np.asarray(self.initial.species)[row, side, physical]), species)
+        variant = int(self.true_variant(row, side, physical))
+        belief = self.bundle_a.observation.belief
+        mask = np.array(belief.move_mask)
+        bit = np.uint32(1 << (variant % 32))
+        self.assertTrue(mask[species, move, variant // 32] & bit)
+        mask[species, move, variant // 32] &= ~bit
+        bundle = self.gate.Bundle(self.bundle_a.observation._replace(belief=belief._replace(move_mask=self.j.asarray(mask))))
+        report = self.gate_against_a('fact_mask_bit', bundle, full=False)
+        self.assertGreater(report.channels['numeric_features']['differing_bytes'], 0)
+
+    def test_fail_one_calculator_class_table_entry(self):
+        """One defender-class max HP of the K1 class tables, for the true set of game 0's second-seat lead."""
+        from pokezero.randbat import canonical_gen3_randbat_species_id
+        lead = int(np.asarray(self.initial.species)[0, 1, 0])
+        name = canonical_gen3_randbat_species_id(self.metadata['vocabulary']['species'][lead])
+        s = sorted(self.k1()['species']).index(name) + 1
+        variant = int(self.true_variant(0, 1, 0))
+        calc = {k: np.array(v, copy=True) for k, v in self.full_bundle_a().calc.items()}
+        d = int(calc['k.var_def'][s, variant])
+        self.assertGreaterEqual(d, 0)
+        calc['k.def_max_hp'][s, d] += 37
+        report = self.gate_against_a('calc_class_entry', self.bundle_a._replace(calc=calc), full=True)
+        self.assertGreater(report.channels['calc_features']['differing_bytes'], 0)
+        for channel in ('categorical_ids', 'numeric_features', 'structure'):
+            self.assertEqual(report.channels[channel]['differing_bytes'], 0, channel)
+
+    def test_fail_one_category_vocabulary_row_and_the_actor_sees_it(self):
+        """One species' category row remapped to another species' row: names differ, and so do the actor's outputs."""
+        observation = self.bundle_a.observation
+        own, foe = (int(np.asarray(self.initial.species)[0, side, 0]) for side in (0, 1))
+        rows = np.array(observation.species)
+        other = foe if rows[foe] != rows[own] else next(i for i in range(1, len(rows)) if rows[i] and rows[i] != rows[own])
+        rows[own] = rows[other]
+        bundle = self.full_bundle_a()._replace(observation=observation._replace(species=self.j.asarray(rows)))
+        report = self.gate_against_a('category_row', bundle, full=True)
+        self.assertGreater(report.channels['categorical_ids']['differing_bytes'], 0)
+        self.assertGreater(report.channels['policy_logits']['differing_bytes'], 0)
+        self.assertGreater(report.channels['value']['differing_bytes'], 0)
+
+    # ------------------------------------------------------------------------------------------- the stored fixture
+
+    def test_stored_fixture_is_these_states(self):
+        """The nightly subset's fixture: written here when POKEZERO_TABLE_GATE_FIXTURE_OUT is set, else the committed one.
+        Encoded from storage (the encoder alone), its rows equal the replay's rows at the stored steps, byte for byte."""
+        steps = [t for t in FIXTURE_STEPS if t < len(self.recording.actions)]
+        out = os.environ.get('POKEZERO_TABLE_GATE_FIXTURE_OUT')
+        if out:
+            self.gate.save_snapshot(out, self.gate.snapshot(self.recording, self.bundle_a, steps), **self.identity(),
+                                    provenance=self.provenance())
+        path = out or FIXTURE
+        snap, identity = self.gate.load_snapshot(path, *self.templates())
+        print('TABLE_GATE ' + json.dumps(dict(case='fixture_header', header=identity), sort_keys=True), file=sys.stderr, flush=True)
+        self.assertEqual({k: v for k, v in identity.items() if k != 'provenance'}, self.identity())
+        self.assertEqual(snap.steps.tolist(), steps)
+        stored = self.gate.encode_snapshot(snap, self.engine_tables, self.bundle_a)
+        replay = self.encoded('a', self.bundle_a, full=False)
+        at = np.isin(replay.step, snap.steps)
+        for name in ('game', 'step', 'seat'):
+            np.testing.assert_array_equal(getattr(stored, name), getattr(replay, name)[at])
+        for name, value in stored.observation.items():
+            self.assertEqual(np.ascontiguousarray(value).tobytes(), np.ascontiguousarray(replay.observation[name][at]).tobytes(), name)
+        print('TABLE_GATE ' + json.dumps(dict(case='fixture', path=Path(path).name, bytes=Path(path).stat().st_size,
+                                              states=stored.states, steps=steps, observation_sha256=self.gate.digest(stored)),
+                                         sort_keys=True), file=sys.stderr, flush=True)
+
+
+if __name__ == '__main__':
+    unittest.main()
