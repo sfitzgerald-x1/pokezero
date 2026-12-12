@@ -5,7 +5,7 @@ executed build, source hash) and hands device_public_worlds.compile_source an un
 (seal()): the descriptor, prior digest and team model are checked against the trusted pin registry, the frozen source's
 ordered variant census and species coverage against the pin's authenticated generator manifest, and the sealed WorldPin
 records the final binding digest and holds the frozen original it verified. The verification mark is not an init field,
-so a copy or dataclasses.replace of a sealed pin is unverified. There is no registry of sources.
+so a pin rebuilt with replaced fields (dataclasses.replace) is unverified. There is no registry of sources.
 
 pin_of(source) is the verified pin of a bound source, None for a default source. It re-checks the pin's descriptor, prior
 digest and team-model identity against the registry, the source's binding against the recorded digest, and that the

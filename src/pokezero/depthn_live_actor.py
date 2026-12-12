@@ -81,6 +81,7 @@ import struct
 import threading
 import time
 import uuid
+from types import MappingProxyType
 
 from . import phase_d_search_server as wire
 from . import foulplay_oracle
@@ -239,9 +240,11 @@ class Client:
     oracle_mode=None
     oracle_lambda=None
     reply_scope=None
+    search_tables=None   # the request's search-table pin identity {name, sha256}; None sends no field (the default pin)
 
     def __init__(self,host,port,*,rung,deadline_seconds=3.,reserve_seconds=.15,retry_on_timeout=False,search_depth=None,
-                 reply_model=None,battle_tag=None,oracle_mode=None,oracle_lambda=None,reply_scope=None,retry_wire_budget_seconds=None,ladder_timer=False):
+                 reply_model=None,battle_tag=None,oracle_mode=None,oracle_lambda=None,reply_scope=None,retry_wire_budget_seconds=None,ladder_timer=False,
+                 search_tables=None):
         if (rung not in CLIENT_RUNGS or type(host)is not str or not host or type(port)is not int or not 0<port<65536
                 or any(type(x)not in (int,float)or not math.isfinite(x)for x in (deadline_seconds,reserve_seconds))
                 or not 0<deadline_seconds<=60 or not 0<=reserve_seconds<deadline_seconds):
@@ -281,6 +284,7 @@ class Client:
         self.oracle_mode = oracle_mode
         self.oracle_lambda = oracle_lambda
         self.reply_scope = reply_scope
+        self.search_tables = request_search_tables(search_tables)
         self._oracle_lock = threading.Lock()
         self._bound_oracle = None
         # A slow lookup or a second dead address must never spend a decision's budget:
@@ -317,6 +321,10 @@ class Client:
     def battle_id(self,snapshot):
         """The battle id this client sends: the game's own, namespaced by battle_tag when set."""
         return snapshot.battle_id if self.battle_tag is None else f'{snapshot.battle_id}~{self.battle_tag}'
+
+    def tables(self):
+        """The request's search_tables field: the pin a non-default server must serve, absent for the default pin."""
+        return {} if self.search_tables is None else dict(search_tables=dict(self.search_tables))
 
     def mode(self):
         return {**({}if self.search_depth is None else dict(search_depth=self.search_depth,reply_model=self.reply_model)),
@@ -378,7 +386,7 @@ class Client:
         owning_root=dict(schema=wire.SCHEMA,battle_id=battle,owner=snapshot.owner,
             stream_id=snapshot.stream_id,decision_index=decision_index,generation=snapshot.generation,
             prefix_sha256=snapshot.prefix_sha256,lines=list(snapshot.lines),own_request_line=snapshot.own_request_line,
-            rung=self.rung,budget_seconds=budget,**self.mode(),**extra)
+            rung=self.rung,budget_seconds=budget,**self.mode(),**self.tables(),**extra)
         if not self.retry_on_timeout:return self._attempt(owning_root,budget)
         cap=started+2*self.deadline-self.reserve if hard_deadline is None else hard_deadline
         first=self._attempt(owning_root,0.,deadline=min(started+self.deadline-self.reserve,cap))
@@ -473,6 +481,10 @@ class Client:
             if key in request and (type(response.get(key)) is not type(request[key]) or response.get(key)!=request[key]):
                 raise ValueError(f'response {key} differs from the request')
         status,cause=response.get('status'),response.get('cause')
+        # A COMPLETE response names the search tables its worlds came from exactly when it served a non-default pin; it must
+        # be the pin asked for (absent for the default), never another server's.
+        if status=='COMPLETE' and response.get('search_tables')!=request.get('search_tables'):
+            raise ValueError('response search tables differ from the request')
         if self.oracle_mode is not None or request.get("reply_model") == "FP":
             action_oracle = self.oracle_mode is not None and "action" in foulplay_oracle.MODE_KEYS[self.oracle_mode]
             if not action_oracle and _contains_field(response, "oracle_coverage"):
@@ -501,6 +513,18 @@ class Client:
         return dict(schema=wire.SCHEMA,request_id=request['request_id'],rung=self.rung,status='REFUSED',
             action_index=None,q_values=None,refusal=(type(error).__name__+': '+str(error))[:1000],cause=cause,
             requested_worlds=None,constructed_worlds=None,decision_seconds=None,client_refused=True,**self.mode())
+
+
+def request_search_tables(name):
+    """A client's search_tables field from a registered pin name (pokezero.search_tables): None or the default pin sends no
+    field, so a default client's requests are unchanged; any other registered pin sends its compact {name, sha256} identity,
+    which a non-default search server requires exactly and a default server refuses."""
+    if name is None:return None
+    from . import search_tables
+    try:pin=search_tables.search_table_pin(name)
+    except search_tables.SearchTableError as error:raise ValueError(str(error))from None
+    if pin.name==search_tables.DEFAULT_SEARCH_TABLES:return None
+    return MappingProxyType(dict(name=pin.name,sha256=pin.sha256))
 
 
 def request_kind(legal_action_mask):
