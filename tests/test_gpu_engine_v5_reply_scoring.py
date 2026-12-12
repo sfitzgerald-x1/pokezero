@@ -255,8 +255,8 @@ class PredictionTests(Base):
         with self.assertRaises(ValueError):          # a synthetic callable cannot produce a registered artifact
             scoring.produce_predictions(session, participant='H-v5', forward=forward)
 
-    def test_legacy_participants_have_no_producer_yet_and_synthetic_ones_need_a_synthetic_session(self):
-        session = self.open([coverage('matched-control', kind='legacy-checked')], purpose='registered')
+    def test_legacy_participants_need_their_own_producer_and_synthetic_ones_a_synthetic_session(self):
+        session = self.open([coverage('matched-control', kind='matched-control')], purpose='registered')
         with self.assertRaises(ValueError):
             scoring.produce_predictions(session, participant='matched-control', forward=forward)
         with self.assertRaises(ValueError):

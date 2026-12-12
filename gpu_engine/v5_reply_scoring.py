@@ -59,8 +59,11 @@ REPORT_SCHEMA = 'pokezero.reply.registered-report.v1'
 ROLE = 'validation'
 PURPOSES = ('registered', 'synthetic')
 ORIGINS = ('human', 'fp')
-KINDS = ('v5-export', 'legacy-checked', 'synthetic')
-PRODUCERS = ('served-export', 'synthetic-callable', 'array-serializer')
+KINDS = ('v5-export', 'legacy-incumbent', 'matched-control', 'synthetic')
+PRODUCERS = ('served-export', 'legacy-incumbent-cache', 'matched-control-population', 'synthetic-callable',
+             'array-serializer')
+CHECKED_PRODUCER = {'v5-export': 'served-export', 'legacy-incumbent': 'legacy-incumbent-cache',
+                    'matched-control': 'matched-control-population'}   # the only producer registered sessions accept
 TYPES = ('unknown', 'unrated', 'below_1200', '1200_1499', '1500_plus', 'foulplay')   # v5_reply_model.TYPES
 NAME = re.compile('[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}')
 CAUSE = re.compile('[a-z][a-z0-9_]{0,63}')
@@ -365,6 +368,7 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
         empty_primary=not len(primary))
     st = dict(purpose=purpose, origin=origin, dataset_sha256=dataset_sha256, store_sha256=store_sha256,
               binding=c.document(c.canonical(expected_binding)), directory=str(directory),
+              declared_raw=c.canonical(declared),
               expected_target=expected_target, qualification=qualification,
               columns={k: _frozen(v) for k, v in columns.items()}, unit=_frozen(unit), origin_rows=_frozen(origin_rows),
               scope=_frozen(scope), full=_frozen(full), union=_frozen(union), primary=_frozen(primary),
@@ -422,6 +426,11 @@ def _freeze_cells(columns, unit, take, origin):
     return cells, original
 
 
+def _declared(st):
+    """A copy of the verified declaration the session was opened on."""
+    return c.document(st['declared_raw'], max_string=1 << 20, max_bytes=c.MAX_INVENTORY)
+
+
 def _participant(st, name):
     for p in st['participants']:
         if p['name'] == name:
@@ -469,7 +478,7 @@ def produce_predictions(session, *, participant, served=None, forward=None, batc
         require(callable(forward) and served is None, 'a synthetic participant is produced from a forward callable')
         producer, run, export = 'synthetic-callable', forward, None
     else:
-        raise ScoringError('no checked producer exists yet for legacy participants')
+        raise ScoringError('legacy participants are produced by v5_reply_legacy.produce_incumbent / produce_control')
     from . import v5_reply_store as store
     source = store.load_store(st['directory'], store_sha256=st['store_sha256'], dataset_sha256=st['dataset_sha256'],
                               expected_binding=st['binding'], purpose='inspect',
@@ -544,9 +553,11 @@ def bind(session, raw, *, expected_sha256):
     p = _participant(st, header['participant'].get('name'))
     require(header['participant'] == _manifest(p), 'prediction manifest differs from the declared participant')
     require(header['producer'] in PRODUCERS, 'unknown prediction producer')
+    if p['kind'] in CHECKED_PRODUCER and header['producer'] != 'array-serializer':
+        require(header['producer'] == CHECKED_PRODUCER[p['kind']], 'prediction producer differs from the participant kind')
     if st['purpose'] == 'registered':
-        require(header['producer'] == 'served-export' and p['kind'] == 'v5-export',
-                'registered sessions accept only checked served-export predictions')
+        require(p['kind'] in CHECKED_PRODUCER and header['producer'] == CHECKED_PRODUCER[p['kind']],
+                'registered sessions accept only checked producer predictions')
     row_id, logits = arrays['row_id'], arrays['logits']
     n = header['rows']
     require(type(n) is int and row_id.dtype == np.uint8 and row_id.shape == (n, 32) and logits.dtype == np.float32
