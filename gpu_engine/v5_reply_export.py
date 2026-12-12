@@ -40,7 +40,8 @@ def export(run, out, *, generation_sha256, checkpoint, checkpoint_sha256, datase
     require(purpose == signature['mode'], 'a diagnostic fit exports only for diagnostic serving')
     serving_io.check_calculator(calculator, serving, purpose)
     installed = serving_io.declaration(precision=serving['precision'],
-                                       calculator_executable_sha256=serving['calculator_executable_sha256'])
+                                       calculator_executable_sha256=serving['calculator_executable_sha256'],
+                                       qualified_serving_sha256=serving['qualified_serving_sha256'])
     require(installed == serving, 'installed serving implementation differs from the selected one')
     fitting = document['fitting']
     require(signature['bench_augmentation'] == augmentation.POLICY and fitting['steps'] > 0

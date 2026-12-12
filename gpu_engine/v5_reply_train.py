@@ -128,6 +128,25 @@ def tensor_batch(arrays, device):
     return result
 
 
+def calculator_identity(binding, repack, qualification):
+    """Calculator declaration, repack provenance and the qualified executable identity.
+
+    The fit loader has already verified the qualification bytes against the
+    pinned target; the executable and qualified-serving digests are carried so
+    an export and its serving loader must name the same executable.
+    """
+    if binding['calculator'] is None:
+        require(repack is None and qualification is None, 'calculator-off fit carries calculator provenance')
+        return dict(declaration=None, preparation=None, qualification_sha256=None, executable_sha256=None,
+                    executable_identity_sha256=None, qualified_serving_sha256=None, repack=None)
+    proof = c.document(qualification)
+    require(type(repack) is dict, 'calculator-on fit requires its feature-repack provenance')
+    return dict(declaration=binding['calculator'], preparation=binding['preparation'],
+                qualification_sha256=model_io.sha_bytes(qualification), executable_sha256=proof['executable_sha256'],
+                executable_identity_sha256=proof['executable_identity_sha256'],
+                qualified_serving_sha256=proof['serving_sha256'], repack=repack)
+
+
 def source_identity():
     from . import v5_reply_data, v5_reply_store, v5_reply_calculator
     modules = (model_io, augmentation, metrics, c, v5_reply_data, v5_reply_store, v5_reply_calculator)
@@ -369,18 +388,19 @@ def train(*, store, store_sha256, dataset_sha256, manifest_sha256, expected_bind
         receipt = source.fitting_receipt()
         require(receipt['dataset_sha256'] == dataset_sha256 and receipt['manifest_sha256'] == manifest_sha256,
                 'store manifest differs from its pin')
-        binding = source.dataset.read()['binding']
+        declared = source.dataset.read(); binding = declared['binding']
         require(binding == expected_binding and binding['checkpoint_sha256'] == checkpoint_sha256,
                 'store binding names a different base checkpoint')
         guard = _RoleGuard(source)
         return _fit(guard, source, out=out, resume=resume, receipt=receipt, binding=binding,
+                    repack=declared.get('repack'),
                     checkpoint=checkpoint, checkpoint_sha256=checkpoint_sha256, store_sha256=store_sha256,
                     recipe=recipe, resolved=resolved, mode=mode, overrides=diagnostic_overrides,
                     validate_every=validate_every, seed=seed, qualification=qualification, device=device,
                     threads=threads, checkpoint_every=checkpoint_every, stop_after=stop_after)
 
 
-def _fit(guard, source, *, out, resume, receipt, binding, checkpoint, checkpoint_sha256, store_sha256,
+def _fit(guard, source, *, out, resume, receipt, binding, repack, checkpoint, checkpoint_sha256, store_sha256,
          recipe, resolved, mode, overrides, validate_every, seed, qualification, device, threads,
          checkpoint_every, stop_after):
     import signal
@@ -416,8 +436,7 @@ def _fit(guard, source, *, out, resume, receipt, binding, checkpoint, checkpoint
     selection_score(val_domains, recipe.domain)    # refuses an empty selection domain before fitting
     batch_size = resolved['batch_size']; epochs = resolved['epochs']
     per_epoch = math.ceil(len(eligible) / batch_size); total = per_epoch * epochs
-    calculator = dict(declaration=binding['calculator'], preparation=binding['preparation'],
-                      qualification_sha256=None if qualification is None else model_io.sha_bytes(qualification))
+    calculator = calculator_identity(binding, repack, qualification)
     signature = dict(schema=SIGNATURE_SCHEMA, mode=mode, arm=resolved, recipe=dict(model_io.RECIPE),
         overrides=overrides, typed=typed, validate_every=validate_every, total_steps=total, per_epoch=per_epoch,
         fit=dict(receipt, store_sha256=store_sha256), binding_sha256=c.sha(binding), calculator=calculator,

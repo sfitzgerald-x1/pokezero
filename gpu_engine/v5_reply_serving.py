@@ -40,32 +40,55 @@ def implementation_sha256(modules=SERVING_MODULES):
     return result.hexdigest()
 
 
-def declaration(*, precision, calculator_executable_sha256):
-    """The installed serving implementation, as an export or loader must name it."""
+def declaration(*, precision, calculator_executable_sha256, qualified_serving_sha256):
+    """The installed serving implementation, as an export or loader must name it.
+
+    Calculator-on serving also names the qualified executable and the serving
+    identity its qualification covers; both come from the pinned qualification.
+    """
     import jax
     import jaxlib
     require(precision in PRECISIONS, 'explicit serving precision required')
+    require((calculator_executable_sha256 is None) == (qualified_serving_sha256 is None),
+            'calculator executable and qualified serving identities travel together')
     if calculator_executable_sha256 is not None:
-        c.digest(calculator_executable_sha256)
+        c.digest(calculator_executable_sha256); c.digest(qualified_serving_sha256)
         require(precision == 'float32', 'calculator-on serving is qualified only at float32')
     return dict(schema=SERVING_SCHEMA, implementation_sha256=implementation_sha256(), jax=jax.__version__,
                 jaxlib=jaxlib.__version__, precision=precision,
-                calculator_executable_sha256=calculator_executable_sha256)
+                calculator_executable_sha256=calculator_executable_sha256,
+                qualified_serving_sha256=qualified_serving_sha256)
+
+
+CALCULATOR_KEYS = ('declaration', 'preparation', 'qualification_sha256', 'executable_sha256',
+                   'executable_identity_sha256', 'qualified_serving_sha256', 'repack')
+SERVING_KEYS = ('schema', 'implementation_sha256', 'jax', 'jaxlib', 'precision', 'calculator_executable_sha256',
+                'qualified_serving_sha256')
 
 
 def check_calculator(calculator, serving, purpose):
     """Calculator-on serving requires its qualification and the same executable identity."""
-    c.keys(calculator, ('declaration', 'preparation', 'qualification_sha256'))
-    c.keys(serving, ('schema', 'implementation_sha256', 'jax', 'jaxlib', 'precision', 'calculator_executable_sha256'))
+    c.keys(calculator, CALCULATOR_KEYS)
+    c.keys(serving, SERVING_KEYS)
     if calculator['declaration'] is None:
-        require(calculator['preparation'] is None and calculator['qualification_sha256'] is None
-                and serving['calculator_executable_sha256'] is None, 'calculator-off export carries calculator identity')
+        require(all(calculator[k] is None for k in CALCULATOR_KEYS)
+                and serving['calculator_executable_sha256'] is None and serving['qualified_serving_sha256'] is None,
+                'calculator-off export carries calculator identity')
         require(purpose == 'diagnostic', 'registered serving requires the calculator-on declaration')
     else:
-        c.digest(calculator['qualification_sha256'])
-        require(type(calculator['preparation']) is dict and calculator['preparation'].get('mode') == 'production',
-                'calculator-on serving requires a production preparation target')
-        c.digest(serving['calculator_executable_sha256'])
+        for key in ('qualification_sha256', 'executable_sha256', 'executable_identity_sha256', 'qualified_serving_sha256'):
+            c.digest(calculator[key])
+        preparation = calculator['preparation']
+        require(type(preparation) is dict and preparation.get('mode') == 'production'
+                and preparation.get('qualification_sha256') == calculator['qualification_sha256'],
+                'calculator-on serving requires a production preparation target and its qualification')
+        require(type(calculator['repack']) is dict and calculator['repack'].get('schema') == c.REPACK_SCHEMA,
+                'calculator-on serving requires feature-repack provenance')
+        require(serving['calculator_executable_sha256'] == calculator['executable_sha256']
+                and serving['qualified_serving_sha256'] == calculator['qualified_serving_sha256'],
+                'serving must name the qualified calculator executable and serving identity')
+        require(serving['precision'] == preparation['precision'] and serving['jax'] == preparation['jax']
+                and serving['jaxlib'] == preparation['jaxlib'], 'serving runtime differs from the qualified target')
 
 
 def load_served(directory, *, export_sha256, purpose, opponent_type, base_checkpoint_sha256, dataset_sha256,
@@ -89,7 +112,8 @@ def load_served(directory, *, export_sha256, purpose, opponent_type, base_checkp
     require(receipt['serving'] == serving, 'export serving implementation differs')
     check_calculator(calculator, serving, purpose)
     installed = declaration(precision=serving['precision'],
-                            calculator_executable_sha256=serving['calculator_executable_sha256'])
+                            calculator_executable_sha256=serving['calculator_executable_sha256'],
+                            qualified_serving_sha256=serving['qualified_serving_sha256'])
     require(installed == serving, 'installed serving implementation differs from the selected one')
     evaluator = ev.load_v2(directory/'reply.npz', expected_archive_sha256=receipt['archive_sha256'],
         expected_checkpoint_sha256=receipt['checkpoint_sha256'],
