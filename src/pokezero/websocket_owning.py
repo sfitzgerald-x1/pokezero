@@ -454,6 +454,8 @@ class WebsocketOwningClient:
                 g['started'] = True
             if k in ('inactive', 'inactiveoff'):
                 g['record'].timer_lines += 1
+            if k == '-message' and 'due to inactivity' in line:
+                g['record'].counts['inactivity_messages'] += 1   # a player lost on the battle timer
             kept.append(line)
         return tuple(kept)
 
