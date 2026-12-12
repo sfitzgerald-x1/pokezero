@@ -142,6 +142,7 @@ def control_block(n_train=40, n_val=10, seed=3):
                            rating=1000 + i % 700))
     arrays = {k: np.stack([np.asarray(r[k]) for r in rows]) for k in rows[0]}
     arrays['row_id'] = np.stack([np.frombuffer(contract.row_id('human:g', i % 2, i, 0), np.uint8) for i in range(len(rows))])
+    assert arrays['row_id'].shape[1] == 32
     arrays['game'] = np.zeros(len(rows), np.int64); arrays['role'] = (np.arange(len(rows)) >= n_train).astype(np.int64)
     return arrays
 
@@ -199,6 +200,26 @@ class ContentDigestTest(unittest.TestCase):
             ctl.content_sha256(other)
         other = dict(self.arrays); other['token_type_ids'] = other['token_type_ids'][:, :22]
         self.assertNotEqual(ctl.content_sha256(other), ctl.content_sha256(self.arrays))
+
+    def test_row_identities_are_exactly_32_bytes(self):
+        self.assertEqual(self.arrays['row_id'].shape[1], 32)
+        self.assertEqual(len(contract.row_id('human:g', 0, 0, 0)), 32)
+        for bad in (self.arrays['row_id'][:, :16], self.arrays['row_id'].view(np.int8), self.arrays['row_id'].reshape(-1),
+                    np.concatenate([self.arrays['row_id'], self.arrays['row_id'][:, :1]], 1)):
+            other = dict(self.arrays, row_id=np.ascontiguousarray(bad))
+            with self.subTest(shape=bad.shape, dtype=str(bad.dtype)):
+                with self.assertRaisesRegex(ctl.ControlError, '32 bytes'):
+                    ctl.content_sha256(other)
+                with self.assertRaisesRegex(ctl.ControlError, '32 bytes'):
+                    ctl.rows_sha256(other['row_id'], self.arrays['role'])
+
+    def test_fields_must_share_rows_and_declared_widths(self):
+        for name, value in (('label', self.arrays['label'][:-1]), ('legal', self.arrays['legal'][:, :8]),
+                            ('bench_perm', self.arrays['bench_perm'][:, :4])):
+            with self.subTest(name), self.assertRaisesRegex(ctl.ControlError, 'shape'):
+                ctl.content_sha256(dict(self.arrays, **{name: np.ascontiguousarray(value)}))
+        with self.assertRaises(ctl.ControlError):
+            ctl.rows_sha256(self.arrays['row_id'], self.arrays['role'][:-1])
 
     def test_the_validation_digest_is_the_validation_rows_alone(self):
         val = self.arrays['role'] == 1
