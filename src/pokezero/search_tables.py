@@ -22,14 +22,16 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
+import selectors
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
 from .generator_weights import EXECUTED_PIN, SHOWDOWN_PIN
-from .node_json import run_node_json
 from .randbat import GEN3_RULES_24C80EEF, GEN3_RULES_F76228A1, Gen3RandbatSource
 
 SETS = 'data/random-battles/gen3/sets.json'
@@ -40,6 +42,7 @@ KINDS = ('generator_weights', 'team_model')
 MAX_FILE_BYTES = 4 * 1024 * 1024
 MAX_DEPTH = 8
 MAX_INTEGER_DIGITS = 64
+MAX_SUBPROCESS_OUTPUT = 1024 * 1024   # bytes of stdout + stderr a verification subprocess may produce
 
 
 class SearchTableError(ValueError):
@@ -251,26 +254,75 @@ console.log(JSON.stringify(hash.digest('hex')));
 '''
 
 
-def executed_digest(showdown_root: Path | str) -> str:
-    """The executed generator build of a checkout, by the offline compiler's definition."""
+def _run_bounded(args: list[str], *, what: str, timeout: float, limit: int = MAX_SUBPROCESS_OUTPUT) -> tuple[int, bytes]:
+    """Run a verification subprocess with its combined output bounded at the pipe: past `limit` bytes, or past the
+    timeout, it is killed and refused. Returns (exit code, stdout)."""
     try:
-        value = run_node_json(EXECUTED_DIGEST_SCRIPT, str(showdown_root), what='executed Gen 3 generator build')
+        proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except Exception as error:
-        raise _refuse(f'executed generator build unreadable ({type(error).__name__})') from None
-    _require(type(value) is str and len(value) == 64, 'executed generator build unreadable')
+        raise _refuse(f'{what}: cannot start ({type(error).__name__})') from None
+    buffers = {proc.stdout.fileno(): bytearray(), proc.stderr.fileno(): bytearray()}
+    selector = selectors.DefaultSelector()
+    try:
+        for stream in (proc.stdout, proc.stderr):
+            selector.register(stream, selectors.EVENT_READ)
+        deadline = time.monotonic() + timeout
+        while selector.get_map():
+            left = deadline - time.monotonic()
+            _require(left > 0, f'{what}: timed out')
+            for key, _ in selector.select(left):
+                chunk = os.read(key.fd, 65536)
+                if not chunk:
+                    selector.unregister(key.fileobj)
+                    continue
+                buffers[key.fd] += chunk
+                _require(sum(map(len, buffers.values())) <= limit, f'{what}: output exceeds {limit} bytes')
+        code = proc.wait(timeout=max(.1, deadline - time.monotonic()))
+        return code, bytes(buffers[proc.stdout.fileno()])
+    except SearchTableError:
+        raise
+    except Exception as error:
+        raise _refuse(f'{what}: failed ({type(error).__name__})') from None
+    finally:
+        selector.close()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        proc.stdout.close()
+        proc.stderr.close()
+
+
+def _resolve(showdown_root: Any, what: str) -> Path:
+    try:
+        root = Path(showdown_root).expanduser().resolve(strict=True)
+        _require(root.is_dir(), f'{what}: no checkout')
+        return root
+    except SearchTableError:
+        raise
+    except Exception as error:
+        raise _refuse(f'{what}: no checkout ({type(error).__name__})') from None
+
+
+def executed_digest(showdown_root: Any) -> str:
+    """The executed generator build of a checkout, by the offline compiler's definition."""
+    root = _resolve(showdown_root, 'executed generator build')
+    code, stdout = _run_bounded(['node', '-e', EXECUTED_DIGEST_SCRIPT, str(root)], what='executed generator build', timeout=120.)
+    _require(code == 0, 'executed generator build unreadable')
+    value = _strict_json(stdout, 'executed generator build')
+    _require(type(value) is str and len(value) == 64 and all(c in '0123456789abcdef' for c in value),
+             'executed generator build unreadable')
     return value
 
 
 def _git_head(root: Path) -> str | None:
     if not (root / '.git').exists():
         return None
+    code, stdout = _run_bounded(['git', '-C', str(root), 'rev-parse', 'HEAD'], what='git checkout', timeout=30.)
+    _require(code == 0, 'git checkout unreadable')
     try:
-        result = subprocess.run(['git', '-C', str(root), 'rev-parse', 'HEAD'], capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.SubprocessError) as error:
-        raise _refuse(f'git checkout unreadable ({type(error).__name__})') from None
-    if result.returncode:
-        raise _refuse('git checkout unreadable')
-    return result.stdout.strip()
+        return stdout.decode('ascii').strip()
+    except UnicodeDecodeError:
+        raise _refuse('git checkout unreadable') from None
 
 
 def verify_root(name: Any, showdown_root: Any) -> SearchTablePin:
@@ -286,8 +338,7 @@ def verify_root(name: Any, showdown_root: Any) -> SearchTablePin:
 
 
 def _verify_root(pin: SearchTablePin, showdown_root: Any) -> SearchTablePin:
-    root = Path(showdown_root).expanduser().resolve(strict=True)
-    _require(root.is_dir(), f'search-table pin {pin.name}: no checkout')
+    root = _resolve(showdown_root, f'search-table pin {pin.name}')
     for relative, expected in ((SETS, pin.sets_sha256), (GENERATOR, pin.generator_sha256),
                                (BUILT_GENERATOR, pin.built_generator_sha256)):
         path = root / relative
@@ -303,11 +354,13 @@ def load_source(name: Any, showdown_root: Any, *, cache_dir: Path | str | None =
     """The randbat source of a verified checkout, enumerated under the pin's rules. Refused unless the files and commit
     verify, the executed generator build is the pin's, and the resulting source hash (sets, generator, built simulator
     and data sources, resolved dex) is the pin's. A missing or changed build, including an inherited generator, cannot pass."""
-    pin = verify_root(name, showdown_root)
+    pin = search_table_pin(name)
+    root = _resolve(showdown_root, f'search-table pin {pin.name}')   # one absolute path for every check and the load
+    verify_root(pin.name, root)
     try:
-        _require(executed_digest(showdown_root) == pin.executed_sha256,
+        _require(executed_digest(root) == pin.executed_sha256,
                  f'search-table pin {pin.name}: executed generator build differs from the pin')
-        source = Gen3RandbatSource.from_showdown_root(showdown_root, rules=pin.rules, cache_dir=cache_dir)
+        source = Gen3RandbatSource.from_showdown_root(root, rules=pin.rules, cache_dir=cache_dir)
         _require(bool(source.move_metadata) and bool(source.species_metadata),
                  f'search-table pin {pin.name}: resolved dex metadata missing')
         _require(source.metadata.source_hash == pin.source_hash, f'search-table pin {pin.name}: source hash differs from the pin')

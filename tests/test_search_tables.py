@@ -6,6 +6,7 @@ movepool, the Poison checker's Bug waiver)."""
 import hashlib
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -154,8 +155,7 @@ class PinTests(unittest.TestCase):
                 with self.assertRaises(search_tables.SearchTableError):
                     search_tables.load_source('test', root, cache_dir=root / 'cache')
                 (root / '.git').mkdir()
-                with mock.patch.object(search_tables.subprocess, 'run',
-                                       return_value=mock.Mock(returncode=0, stdout='d' * 40 + '\n')):
+                with mock.patch.object(search_tables, '_run_bounded', return_value=(0, b'd' * 40 + b'\n')):
                     with self.assertRaisesRegex(ValueError, 'is not commit'):
                         search_tables.verify_root('test', root)
                 (root / '.git').rmdir()
@@ -209,29 +209,43 @@ class FilesystemFailureTests(unittest.TestCase):
                             with self.assertRaises(search_tables.SearchTableError):
                                 search_tables.verify_root('test', root)
                 (root / '.git').mkdir()
-                with mock.patch.object(search_tables.subprocess, 'run', side_effect=PermissionError('denied')):
+                with mock.patch.object(search_tables.subprocess, 'Popen', side_effect=PermissionError('denied')):
                     with self.assertRaises(search_tables.SearchTableError):
                         search_tables.verify_root('test', root)
             with mock.patch.object(search_tables.Path, 'resolve', side_effect=PermissionError('denied')):
                 with self.assertRaises(search_tables.SearchTableError):
                     search_tables.verify_root('pinned', root)
-            with mock.patch.object(search_tables, 'run_node_json', side_effect=OSError('no node')):
-                with self.assertRaisesRegex(search_tables.SearchTableError, 'executed generator build unreadable'):
+            with mock.patch.object(search_tables.subprocess, 'Popen', side_effect=OSError('no node')):
+                with self.assertRaisesRegex(search_tables.SearchTableError, 'executed generator build'):
                     search_tables.executed_digest(root)
-            with mock.patch.object(search_tables, 'run_node_json', return_value=['not', 'a', 'digest']):
-                with self.assertRaises(search_tables.SearchTableError):
-                    search_tables.executed_digest(root)
+            for stdout in (b'["not", "a", "digest"]', b'"' + b'g' * 64 + b'"', b'not json'):
+                with mock.patch.object(search_tables, '_run_bounded', return_value=(0, stdout)):
+                    with self.assertRaises(search_tables.SearchTableError):
+                        search_tables.executed_digest(root)
             with mock.patch.object(search_tables, '_read_bytes', side_effect=MemoryError()):
                 with self.assertRaises(search_tables.SearchTableError):
                     search_tables.pack_payload('pinned', 'team_model')
+
+    def test_verification_subprocess_output_is_bounded_at_the_pipe(self):
+        run = search_tables._run_bounded
+        self.assertEqual(run([sys.executable, '-c', 'print(123)'], what='t', timeout=60), (0, b'123\n'))
+        for stream in ('stdout', 'stderr'):
+            flood = f'import sys; sys.{stream}.write("x" * (8 << 20)); sys.{stream}.flush()'
+            with self.subTest(stream=stream), self.assertRaisesRegex(search_tables.SearchTableError, 'output exceeds'):
+                run([sys.executable, '-c', flood], what='t', timeout=60)
+        with self.assertRaisesRegex(search_tables.SearchTableError, 'timed out'):
+            run([sys.executable, '-c', 'import time; time.sleep(30)'], what='t', timeout=.5)
+        with self.assertRaisesRegex(search_tables.SearchTableError, 'cannot start'):
+            run(['/nonexistent/binary'], what='t', timeout=5)
 
     def test_load_source_refuses_a_build_other_than_the_pins(self):
         pin = search_tables.SEARCH_TABLE_PINS['pinned']
         with mock.patch.object(search_tables, 'verify_root', return_value=pin), \
                 mock.patch.object(search_tables, 'executed_digest', return_value='0' * 64), \
                 mock.patch.object(search_tables.Gen3RandbatSource, 'from_showdown_root') as load:
-            with self.assertRaisesRegex(search_tables.SearchTableError, 'executed generator build differs'):
-                search_tables.load_source('pinned', '/nowhere')
+            with tempfile.TemporaryDirectory() as directory, \
+                    self.assertRaisesRegex(search_tables.SearchTableError, 'executed generator build differs'):
+                search_tables.load_source('pinned', directory)
             load.assert_not_called()
 
 
