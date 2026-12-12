@@ -397,6 +397,19 @@ class _exact:
         return False
 
 
+def _validation_predictions_sha256(net, torch, arrays, batch_size):
+    """sha256 of the .npy (float32) of ``human_reply_train.predict`` over the block's validation rows, in block
+    order, each row with its own band: what a v3 ``control.pt`` records as ``predictions_sha256``."""
+    from . import human_reply_train as hr, v5_reply_control as vc
+    val = np.flatnonzero(np.asarray(arrays['role']) == vc.ROLE_CODES.index('validation'))
+    sub = {k: np.asarray(arrays[k])[val] for k in ('categorical_ids', 'numeric_features', 'token_type_ids',
+                                                   'attention_mask', 'legal', 'label', 'partial', 'band')}
+    _, embed_tokens = hr.build(torch)
+    prob = hr.predict(net, hr.Store(sub, torch, 'cpu'), np.arange(len(val)), torch, embed_tokens, size=batch_size)
+    buffer = io.BytesIO(); np.save(buffer, np.ascontiguousarray(prob, np.float32), allow_pickle=False)
+    return hashlib.sha256(buffer.getvalue()).hexdigest()
+
+
 def _build_on(torch, base, wrapper, state_dict):
     from . import human_reply_train as hr
     require(wrapper.get('history') is False, 'history wrappers have no checked producer')
@@ -596,8 +609,9 @@ def produce_control(session, *, participant, control_pt, pins, pins_sha256, rost
     require((order == 'fresh') == (participant == CONTROL_FRESH_ORDER),
             'the fresh bench order is produced only for the sensitivity participant, the population order otherwise')
     saved = torch.load(io.BytesIO(raw), map_location='cpu', weights_only=False)
-    require(type(saved) is dict and set(saved) == {'schema', 'signature', 'registered', 'state_dict', 'wrapper'}
-            and saved['schema'] == vc.SCHEMA, 'not a v2 matched-control checkpoint')
+    require(type(saved) is dict and set(saved) == {'schema', 'signature', 'registered', 'state_dict', 'generation_sha256',
+                                                   'predictions_sha256', 'wrapper'}
+            and saved['schema'] == vc.SCHEMA, 'not a v3 matched-control checkpoint')
     signature = saved['signature']
     require(type(signature) is dict and signature.get('schema') == vc.SIGNATURE_SCHEMA, 'control signature required')
     require(signature['pins_sha256'] == c.digest(pins_sha256), 'control was fitted under another pinned record')
@@ -668,6 +682,7 @@ def produce_control(session, *, participant, control_pt, pins, pins_sha256, rost
     with _exact(torch):
         net = _build_on(torch, base, saved['wrapper'], saved['state_dict'])
         logits = _forward(net, torch, inputs, band, batch_size) if rows_in else np.zeros((0, 9), np.float32)
+        reproduced = _validation_predictions_sha256(net, torch, arrays, batch_size) == saved['predictions_sha256']
     perms = np.stack([r['perm'] for r in rows_in]).astype(np.int64) if rows_in else np.zeros((0, SLOTS), np.int64)
     logits = unpermute_logits(logits, perms) if rows_in else logits
     require(np.isfinite(logits).all(), 'nonfinite control output')
@@ -675,7 +690,11 @@ def produce_control(session, *, participant, control_pt, pins, pins_sha256, rost
     export = dict(model='matched-control', checkpoint_sha256=sha, signature_sha256=c.sha(signature),
                   pins_sha256=signature['pins_sha256'], mode=signature['mode'], rows_sha256=signature['rows_sha256'],
                   population_sha256=signature['population_sha256'], validation_sha256=signature['validation_sha256'],
-                  band=band, order=order, order_record=order_record,
+                  band=band, order=order, order_record=order_record, generation_sha256=saved['generation_sha256'],
+                  predictions_sha256=saved['predictions_sha256'],
+                  # Cross-check only (not a refusal): the trainer's selected validation probabilities, recomputed here
+                  # on CPU over every validation row in block order with each row's own band; another device may differ.
+                  predictions_reproduced_bitwise=bool(reproduced),
                   bench_perm_sha256=hashlib.sha256(np.ascontiguousarray(perms).tobytes()).hexdigest(),
                   inputs='control block rebuilt through v5_reply_control.materialize; '
                          + ('trainer block bench order' if order == 'population'

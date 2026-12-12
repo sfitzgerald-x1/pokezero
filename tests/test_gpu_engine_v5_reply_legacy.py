@@ -588,11 +588,12 @@ class ControlTest(LegacyBase):
         return path, hashlib.sha256(path.read_bytes()).hexdigest()
 
     @staticmethod
-    def control(signature, state, registered=True, schema=None):
+    def control(signature, state, registered=True, schema=None, predictions_sha256='7' * 64):
         import io
         import torch
         buffer = io.BytesIO()
         torch.save(dict(schema=schema or vc.SCHEMA, signature=signature, registered=registered, state_dict=state,
+                        generation_sha256='8' * 64, predictions_sha256=predictions_sha256,
                         wrapper=dict(bands=True, history=False, events=32, ignore_gender=True)), buffer)
         return buffer.getvalue()
 
@@ -659,6 +660,23 @@ class ControlTest(LegacyBase):
         for row, j in enumerate(sel):
             expected[row, 4 + self.arrays['bench_perm'][j]] = model[row, 4:]
         np.testing.assert_array_equal(bound.logits()[human], expected)
+        self.assertFalse(header['export']['predictions_reproduced_bitwise'])       # the fixture records a placeholder
+        val = np.flatnonzero(self.arrays['role'] == 1)
+        sub = {k: self.arrays[k][val] for k in ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask',
+                                                 'legal', 'label', 'partial', 'band')}
+        import io
+        import torch
+        HumanReply, embed_tokens = hr.build(torch)
+        net = HumanReply(copy.deepcopy(self.base_model), bands=True, history=False, events=32, ignore_gender=True)
+        net.load_state_dict(self.state)
+        with legacy._exact(torch):
+            prob = hr.predict(net, hr.Store(sub, torch, 'cpu'), np.arange(len(val)), torch, embed_tokens, size=64)
+        buffer = io.BytesIO(); np.save(buffer, np.ascontiguousarray(prob, np.float32), allow_pickle=False)
+        raw2 = self.control(self.signature, self.state, predictions_sha256=hashlib.sha256(buffer.getvalue()).hexdigest())
+        sha2 = hashlib.sha256(raw2).hexdigest()
+        raw = self.produce(self.session(sha=sha2), control_pt=(raw2, sha2))
+        header = json.loads(np.load(io.BytesIO(raw))['header'].tobytes())
+        self.assertTrue(header['export']['predictions_reproduced_bitwise'])
 
     def test_wrong_validation_digest_is_refused(self):
         raw, sha = self.signed(validation_sha256='0' * 64)
@@ -696,7 +714,7 @@ class ControlTest(LegacyBase):
     def test_foreign_control_checkpoint_is_refused(self):
         with self.assertRaises(ValueError):             # another checkpoint than the declared participant
             self.produce(self.session(sha=hashlib.sha256(b'another control').hexdigest()))
-        raw = self.control(self.signature, self.state, schema='pokezero.reply.matched-control.v1')
+        raw = self.control(self.signature, self.state, schema='pokezero.reply.matched-control.v2')
         sha = hashlib.sha256(raw).hexdigest()
         with self.assertRaises(ValueError):             # not the v2 contract
             self.produce(self.session(sha=sha), control_pt=(raw, sha))
