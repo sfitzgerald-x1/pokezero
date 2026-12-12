@@ -36,6 +36,9 @@ def fixture(*, calculator=False, roles=('train', 'validation', 'holdout'), purpo
         canonical_sha256=hashlib.sha256(('canonical-'+str(i)).encode()).hexdigest(), trajectory_sha256=None,
         seed=None, split_group=f'human:game-{i}') for i, role in enumerate(roles)]
     doc = dict(schema=c.SCHEMA, binding=view, purpose=purpose, roles=list(c.ROLES), clusters=[], games=games)
+    if calculator:  # calculator-on declarations exist only as prepared feature repacks
+        doc.update(purpose='prepared', repack=dict(schema=c.REPACK_SCHEMA, source_dataset_sha256='8'*64,
+            source_manifest_sha256='9'*64, source_content_sha256=['a'*64]*len(games)))
     raw = c.canonical(doc)
     return data.Dataset(raw, hashlib.sha256(raw).hexdigest(), view)
 
@@ -55,6 +58,16 @@ def arrays(dataset, ordinal=0, n=3):
     for i in range(n):
         result['row_id'][i] = np.frombuffer(c.row_id(doc['games'][ordinal]['game_id'], 0, i, 0), np.uint8)
     return result
+
+
+def qualification(target):
+    """An authored loaded-executable qualification document for a production target."""
+    from gpu_engine import v5_reply_repack
+    return dict(schema='pokezero.reply.calculator-qualification.v2',
+        target={k: v for k, v in target.items() if k != 'qualification_sha256'},
+        scope='loaded-executable-preparer/full-server', passed=True, evidence_sha256='9'*64,
+        preparer_sha256=hashlib.sha256(Path(v5_reply_repack.__file__).read_bytes()).hexdigest(),
+        serving_sha256='8'*64, executable_sha256='7'*64, executable_identity_sha256='6'*64)
 
 
 def census(values):
@@ -209,18 +222,18 @@ class TargetTests(unittest.TestCase):
         from unittest.mock import patch
         target = fixture(calculator=True).expected_binding['preparation']
         target = dict(target, mode='production', platform='cuda', device_class='test-accelerator')
-        proof = dict(schema='pokezero.reply.calculator-qualification.v2',
-            target={k: v for k, v in target.items() if k != 'qualification_sha256'},
-            scope='public-jit-preparer/full-server', passed=True, evidence_sha256='9'*64,
-            preparer_sha256=hashlib.sha256(Path(calc.__file__).read_bytes()).hexdigest(), serving_sha256='8'*64)
+        proof = qualification(target)
         raw = c.canonical(proof); target['qualification_sha256'] = hashlib.sha256(raw).hexdigest()
         # No accelerator discovery is performed by the consumption boundary.
         with patch('jax.devices', side_effect=AssertionError('device discovery')):
             calc.require_fit_target(target, expected_target=target, qualification=raw)
-        proof['scope'] = 'small-aot-function'; raw = c.canonical(proof)
-        target['qualification_sha256'] = hashlib.sha256(raw).hexdigest()
-        with self.assertRaises(calc.CalculatorError):
-            calc.require_fit_target(target, expected_target=target, qualification=raw)
+        legacy = {k: v for k, v in proof.items() if k not in ('executable_sha256', 'executable_identity_sha256')}
+        for changed in (dict(proof, scope='small-aot-function'), dict(proof, scope='public-jit-preparer/full-server'),
+                        dict(legacy, scope='public-jit-preparer/full-server'), legacy,
+                        dict(proof, preparer_sha256=hashlib.sha256(Path(calc.__file__).read_bytes()).hexdigest())):
+            raw = c.canonical(changed); target['qualification_sha256'] = hashlib.sha256(raw).hexdigest()
+            with self.subTest(changed=sorted(changed.items())), self.assertRaises(calc.CalculatorError):
+                calc.require_fit_target(target, expected_target=target, qualification=raw)
 
     def test_gpu_qualification_probe_is_not_a_fitting_capability(self):
         target = fixture(calculator=True).expected_binding['preparation']
@@ -321,10 +334,7 @@ class IdentityMutationTests(unittest.TestCase):
         diagnostic = fixture(calculator=True); values = arrays(diagnostic)
         doc = diagnostic.read(); doc['purpose'] = 'prepared'
         target = doc['binding']['preparation']; target.update(mode='production', platform='cuda', device_class='test-accelerator')
-        proof = dict(schema='pokezero.reply.calculator-qualification.v2',
-            target={k: v for k, v in target.items() if k != 'qualification_sha256'},
-            scope='public-jit-preparer/full-server', passed=True, evidence_sha256='9'*64,
-            preparer_sha256=hashlib.sha256(Path(calc.__file__).read_bytes()).hexdigest(), serving_sha256='8'*64)
+        proof = qualification(target)
         raw = c.canonical(proof); target['qualification_sha256'] = hashlib.sha256(raw).hexdigest()
         production = self.declare(doc)
         calc.require_fit_target(target, expected_target=target, qualification=raw)

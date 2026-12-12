@@ -60,9 +60,20 @@ def validate_target(target):
     return target
 
 
+QUALIFICATION_SCHEMA = 'pokezero.reply.calculator-qualification.v2'
+QUALIFICATION_SCOPE = 'loaded-executable-preparer/full-server'
+QUALIFICATION_KEYS = ('schema', 'target', 'scope', 'passed', 'evidence_sha256', 'preparer_sha256',
+                      'serving_sha256', 'executable_sha256', 'executable_identity_sha256')
+
+
 @boundary
 def require_fit_target(target, *, expected_target, qualification):
-    """No device discovery; check externally selected target and evidence bytes."""
+    """No device discovery; check externally selected target and evidence bytes.
+
+    The pinned qualification is the authority for the one serialized executable
+    that may produce fit-capable features (by its bytes and identity digests),
+    loaded by the feature repack, never a fresh compilation of the kernel.
+    """
     validate_target(target)
     contract.require(target == expected_target and target['mode'] == 'production',
                      'diagnostic or different calculator target cannot be fitted or exported')
@@ -70,14 +81,15 @@ def require_fit_target(target, *, expected_target, qualification):
         and hashlib.sha256(qualification).hexdigest() == target['qualification_sha256'],
         'independently pinned calculator qualification required')
     proof = contract.document(qualification)
-    contract.keys(proof, ('schema', 'target', 'scope', 'passed', 'evidence_sha256',
-                         'preparer_sha256', 'serving_sha256'))
-    contract.require(proof['schema'] == 'pokezero.reply.calculator-qualification.v2'
+    contract.keys(proof, QUALIFICATION_KEYS)
+    contract.require(proof['schema'] == QUALIFICATION_SCHEMA
         and proof['target'] == {k: v for k, v in target.items() if k != 'qualification_sha256'}
-        and proof['scope'] == 'public-jit-preparer/full-server' and proof['passed'] is True,
-        'qualification does not cover preparation and full serving')
-    for k in ('evidence_sha256', 'preparer_sha256', 'serving_sha256'): contract.digest(proof[k])
-    contract.require(proof['preparer_sha256'] == hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        and proof['scope'] == QUALIFICATION_SCOPE and proof['passed'] is True,
+        'qualification does not cover the loaded preparer and full serving')
+    for k in ('evidence_sha256', 'preparer_sha256', 'serving_sha256', 'executable_sha256',
+              'executable_identity_sha256'): contract.digest(proof[k])
+    preparer = Path(__file__).with_name('v5_reply_repack.py').read_bytes()
+    contract.require(proof['preparer_sha256'] == hashlib.sha256(preparer).hexdigest(),
                      'qualified preparer implementation differs')
     return proof
 
@@ -138,8 +150,10 @@ class Calculator:
         import jaxlib
         from pokezero import damage_calc, v5_calc_model as layer, v5_calc_classes
         validate_target(target)
-        if target['mode'] == 'production':
-            require_fit_target(target, expected_target=target, qualification=qualification)
+        # A fresh compilation is diagnostic only. Production features come only
+        # from the qualified serialized executable that v5_reply_repack loads.
+        contract.require(target['mode'] == 'diagnostic',
+                         'production calculator features come only from the loaded qualified executable')
         contract.require(target['kernel_sha256'] == kernel_identity()
             and target['tables_sha256'] == v5_calc_classes.tables_sha256(tables)
             and target['jax'] == jax.__version__ and target['jaxlib'] == jaxlib.__version__,

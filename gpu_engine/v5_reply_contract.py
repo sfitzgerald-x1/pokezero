@@ -230,7 +230,11 @@ def game_identity(origin, native_id):
 def declaration(raw, *, expected_sha256, expected_binding):
     require(hashlib.sha256(raw).hexdigest() == digest(expected_sha256), 'dataset declaration digest differs')
     obj = document(raw, max_bytes=MAX_INVENTORY)
-    keys(obj, ('schema', 'binding', 'purpose', 'roles', 'clusters', 'games'))
+    # Calculator-on declarations exist only as feature repacks of a committed
+    # calculator-off dataset; they alone carry (and must carry) the repack binding.
+    calculator_on = (type(obj) is dict and type(obj.get('binding')) is dict
+                     and obj['binding'].get('preparation') is not None)
+    keys(obj, ('schema', 'binding', 'purpose', 'roles', 'clusters', 'games') + (('repack',) if calculator_on else ()))
     require(obj['purpose'] in ('prepared', 'diagnostic', 'authored'), 'explicit dataset purpose required')
     require(obj['schema'] == SCHEMA and obj['roles'] == list(ROLES), 'complete role namespace required')
     binding(obj['binding'], expected=expected_binding)
@@ -298,7 +302,24 @@ def declaration(raw, *, expected_sha256, expected_binding):
     for cluster in obj['clusters']:
         require(sorted(cluster_members[cluster['id']]) == cluster['members'], 'frozen cluster membership differs')
     require(used_clusters == set(clusters), 'unreferenced seed cluster')
+    if calculator_on:
+        repack_binding(obj['repack'], purpose=obj['purpose'], games=len(obj['games']))
     return obj
+
+
+REPACK_SCHEMA = 'pokezero.reply.feature-repack.v1'
+
+
+def repack_binding(value, *, purpose, games):
+    """The calculator-off dataset and each of its committed records a repack consumed."""
+    require(purpose == 'prepared', 'calculator-on rows exist only in a prepared feature repack')
+    keys(value, ('schema', 'source_dataset_sha256', 'source_manifest_sha256', 'source_content_sha256'))
+    require(value['schema'] == REPACK_SCHEMA, 'feature repack binding required')
+    digest(value['source_dataset_sha256']); digest(value['source_manifest_sha256'])
+    contents = value['source_content_sha256']
+    require(type(contents) is list and len(contents) == games, 'one committed source record per declared game')
+    for item in contents: digest(item)
+    return value
 
 
 def calculator_layout(candidates):

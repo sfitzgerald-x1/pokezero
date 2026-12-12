@@ -191,6 +191,8 @@ def save_shard(directory, arrays, *, dataset, ordinal, census, status='accepted'
     """Raw-array publication is permanently diagnostic, including repacked arrays."""
     c.require(dataset._declared['purpose'] in ('diagnostic', 'authored'),
               'raw arrays cannot publish a fit-capable dataset')
+    c.require(dataset._declared['binding']['preparation'] is None,
+              'calculator-on rows are published only by the feature repack')
     return _save(directory, arrays, dataset=dataset, ordinal=ordinal, census=census,
                  status=status, execution=None)
 
@@ -202,6 +204,8 @@ def save_prepared(directory, prepared, *, dataset):
     context = prepared.context
     c.require(context['dataset_sha256'] == dataset.sha256 and dataset._declared['purpose'] == 'prepared',
               'prepared source cannot be relabelled or repacked into another recipe')
+    c.require(dataset._declared['binding']['preparation'] is None,
+              'calculator-on rows are published only by the feature repack')
     return _save(directory, read_arrays(prepared.arrays_raw), dataset=dataset,
         ordinal=context['ordinal'], census=context['census'], status=context['status'],
         execution=context['execution'])

@@ -134,6 +134,8 @@ def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=N
     """
     declared = dataset._declared; c.integer(ordinal, high=len(declared['games'])-1)
     game = declared['games'][ordinal]; binding = declared['binding']
+    c.require(binding['preparation'] is None,
+              'calculator-on rows are published only by the feature repack of a committed calculator-off record')
     c.require(type(source_raw) is bytes and hashlib.sha256(source_raw).hexdigest() == game['input_sha256'],
               'consumed source metadata differs from declaration')
     source = c.document(source_raw, max_string=16*1024*1024)
@@ -141,12 +143,7 @@ def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=N
     observed = view_binding(factory, tables=tables, session=session,
                             calculator=binding['calculator'], preparation=binding['preparation'])
     c.binding(observed, expected=binding)
-    if binding['preparation'] is None:
-        c.require(calculator is None, 'unexpected calculator')
-    else:
-        from .v5_reply_calculator import Calculator
-        c.require(type(calculator) is Calculator and calculator.target == binding['preparation'],
-                  'explicit matching calculator required')
+    c.require(calculator is None, 'unexpected calculator')
     if game['origin'] == 'human':
         c.require(source['id'] == game['native_id'] and source['index'] == game['source_index']
             and type(source['log']) is str
@@ -189,17 +186,6 @@ def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=N
             rows, ledger, status = [], error.admission, 'refused'
     arrays, keep = data.columns(rows, dataset=dataset, ordinal=ordinal)
     inputs_sha256 = data.array_digest(arrays)
-    if binding['calculator'] is not None:
-        if len(arrays['label']):
-            from .v5_reply_calculator import PreparedFeatures
-            computed = calculator(arrays)
-            c.require(type(computed) is PreparedFeatures and computed.receipt['target'] == binding['preparation']
-                and computed.receipt['inputs_sha256'] == inputs_sha256, 'calculator execution identity differs')
-            arrays = computed.arrays()
-            c.require(data.array_digest(arrays) == computed.receipt['outputs_sha256'], 'calculator output identity differs')
-        else:
-            arrays.update({k: np.empty((0,)+shape, dtype) for k, (shape, dtype) in c.row_layout(binding).items()
-                           if k.startswith('v5_calc.')})
     _, partial = c.rows(arrays, dataset=declared, source_ordinals=[ordinal], role=game['role'])
     stats = dict(attempted=ledger['decision_attempted'], encoded=len(rows),
         discarded=ledger['decision_discarded'], filtered=len(rows)-int(keep.sum()),
