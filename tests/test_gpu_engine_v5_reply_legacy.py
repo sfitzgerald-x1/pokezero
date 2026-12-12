@@ -814,9 +814,13 @@ class ControlTest(LegacyBase):
                                        scored_forward=True, band=0)
 
     def test_served_tolerance_function(self):
+        import warnings
         legal = np.array([[1, 1, 0, 0, 1, 0, 0, 0, 0]], bool)
         a = np.array([[.5, .3, 0, 0, .2, 0, 0, 0, 0]]); b = a.copy(); b[0, 2] = .9     # illegal lanes never count
-        self.assertTrue(self.tolerance(a, b, legal)['passed'])
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            self.assertTrue(self.tolerance(a, b, legal)['passed'])
+        self.assertEqual([str(w.message) for w in caught if issubclass(w.category, RuntimeWarning)], [])   # legal lanes only
         b = a.copy(); b[0, 0] = .5 + 2e-5; b[0, 1] = .3 - 2e-5
         out = self.tolerance(a, b, legal)
         self.assertFalse(out['passed']); self.assertAlmostEqual(out['max_legal_probability_difference'], 2e-5)
