@@ -225,13 +225,14 @@ class GameRecord:
     timer_lines: int = 0
     started_at: float = 0.
     ended_at: float | None = None
+    close: str | None = None            # the actor's close receipt status
 
     def to_dict(self) -> dict:
         send = [s.sent_at - s.received_at for s in self.sends]
         return dict(room=self.room, username=self.username, owner=self.owner, status=self.status, winner=self.winner,
                     terminal=self.terminal, cause=self.cause, detail=self.detail, sends=[s.to_dict() for s in self.sends],
                     dropped=dict(sorted(self.dropped.items())), counts=dict(sorted(self.counts.items())),
-                    timer_lines=self.timer_lines, max_send_seconds=max(send) if send else None,
+                    timer_lines=self.timer_lines, close=self.close, max_send_seconds=max(send) if send else None,
                     seconds=None if self.ended_at is None else self.ended_at - self.started_at)
 
 
@@ -599,7 +600,8 @@ class WebsocketOwningClient:
             if not (g['identity_ok'] and g['started']):
                 await self._refuse('unverified_room', 'the game ended before its players and start were verified')
                 return
-            await self._finish(terminal)   # a terminal ends the game at once; the actor is closed as queued work
+            g['feeds'].append((lines, at))   # the actor still folds the frames up to the terminal, then is closed
+            await self._finish(terminal)     # the game ends at once; feeding and closing are queued work
             return
         # Feeding the actor is queued work (the worker may be busy with an inference or an earlier game's close).
         if len(g['feeds']) >= MAX_HELD_FRAMES:
@@ -697,7 +699,7 @@ class WebsocketOwningClient:
                     self.actor.begin_game(battle_id=battle_id, owner=owner, seed=seed, stream_id=stream_id)
                 self.actor.accept_owner_stream(battle_id=battle_id, owner=owner, generation=self.actor.generation,
                                                prefix_sha256=self.actor.prefix_sha256, lines=lines, received_at=at)
-            self.work = dict(kind='feed', future=self._submit(feed), room=g['room'])
+            self.work = dict(kind='feed', future=self._submit(feed), game=g)
             return
         c = g['current']
         if c is None or c['answered'] or c['started'] or not g['began']:
@@ -717,17 +719,17 @@ class WebsocketOwningClient:
                 return None   # the actor has not been fed this request (it cannot happen once feeds are empty)
             started = clock()
             return _turn(snapshot.lines), started, decide(snapshot, rng)
-        self.work = dict(kind='decide', future=self._submit(decision), rqid=rqid, room=g['room'], superseded=False)
+        self.work = dict(kind='decide', future=self._submit(decision), rqid=rqid, game=g, superseded=False)
 
     async def _collected(self, work):
         g = self.game
         try:
             result = work['future'].result()
         except Exception as error:
-            if g is not None and g['room'] == work['room'] and g['record'].status == 'RUNNING':
+            if g is work['game'] and g['record'].status == 'RUNNING':
                 await self._refuse('actor_error', f'{type(error).__name__}: {error}'[:1000])
             return
-        if work['kind'] != 'decide' or g is None or g['room'] != work['room'] or g['record'].status != 'RUNNING':
+        if work['kind'] != 'decide' or g is not work['game'] or g['record'].status != 'RUNNING':
             return
         ready = self.clock()
         c = g['current']
@@ -753,7 +755,7 @@ class WebsocketOwningClient:
         c = None if g is None or g['record'].status != 'RUNNING' else g['current']
         if c is not None and not c['answered']:
             times.append(c['deadline'])
-            if c['grace_until'] is not None and not c['started']:
+            if c['grace_until'] is not None and not c['started'] and not c['notice']:
                 times.append(c['grace_until'])
         return min(times) if times else None
 
@@ -815,7 +817,12 @@ class WebsocketOwningClient:
         record.status, record.cause, record.detail, record.ended_at = status, cause, (detail or None), self.clock()
         g['current'] = None
         if g['began']:
-            # Queued on the worker thread: it runs after any call still in flight, never under it.
+            # Queued on the worker thread, in order after any call still in flight, never under it. A completed game's
+            # remaining frames (through its terminal) are fed first, so the actor closes on its terminal.
+            if status == 'COMPLETE' and g['record'].owner is not None:
+                owner, battle_id = g['record'].owner, self._battle_id()
+                for lines, at in g['feeds']:
+                    self._submit(self._late_feed, battle_id, owner, lines, at)
             self._submit(self._close_actor, record)
         g['feeds'] = []
         if self.on_game is not None:
@@ -829,10 +836,18 @@ class WebsocketOwningClient:
         elif self.mode == 'challenge':
             self.want_challenge = True
 
+    def _late_feed(self, battle_id, owner, lines, at):
+        try:
+            self.actor.accept_owner_stream(battle_id=battle_id, owner=owner, generation=self.actor.generation,
+                                           prefix_sha256=self.actor.prefix_sha256, lines=lines, received_at=at)
+        except Exception:
+            pass   # the game is already recorded; the close below still runs
+
     def _close_actor(self, record):
         try:
             if getattr(self.actor, 'status', None) in ('ACTIVE', 'POISONED'):
-                self.actor.close_game()
+                receipt = self.actor.close_game()
+                record.close = str(receipt.get('status'))[:80] if isinstance(receipt, dict) else None
         except Exception as error:
             record.detail = (record.detail or '') + f' close_game: {type(error).__name__}'
 

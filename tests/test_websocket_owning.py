@@ -761,6 +761,7 @@ class AdversarialTests(unittest.TestCase):
         d, sent = run(main())
         self.assertEqual(sent, [f'{ROOM}|/choose move 1|1'])     # the default, while the fold was still running
         self.assertEqual(d.records[0].sends[0].kind, 'watchdog_default')
+        self.assertLess(d.records[0].sends[0].sent_at - d.records[0].sends[0].received_at, .6)   # not after the fold
 
     def test_no_forfeit_before_the_players_are_known(self):
         async def main():
@@ -1053,7 +1054,14 @@ class SecondReadTests(unittest.TestCase):
 
     def test_the_actor_is_closed_before_run_returns(self):
         async def main():
-            d = Driver(gate=threading.Event())
+            gate = threading.Event()
+            a = actor()
+            def decide(snapshot, rng):
+                gate.wait(10)
+                __import__('time').sleep(.3)   # still deciding when the connection ends
+                a.decide(snapshot, rng=rng)
+                return a.choice(snapshot)
+            d = Driver(a=a, decide=decide, gate=gate)
             await opened(d, frame(request(1)))
             d.socket.push(EOF)
             d.gate.set()
@@ -1174,6 +1182,72 @@ class SecondReadTests(unittest.TestCase):
                 await conn.close()
             return first
         self.assertEqual(run(main()), '|challstr|4|abc')
+
+
+class ThirdReadTests(unittest.TestCase):
+    def test_the_actor_folds_the_terminal_and_closes_on_it(self):
+        async def main():
+            d = Driver()
+            await opened(d, frame(request(1)))
+            await d.push(frame('|', '|move|p1a: Mon0|Body Slam|p2a: Foe', '|-damage|p2a: Foe|0 fnt', '|faint|p2a: Foe', '|', '|win|Alpha'))
+            await d.stop()
+            return d
+        d = run(main())
+        self.assertEqual((d.records[0].status, d.records[0].close), ('COMPLETE', 'TERMINAL_UNQUALIFIED'))
+
+    def test_a_decision_from_an_earlier_game_never_reaches_a_later_game_in_a_reused_room(self):
+        gate = threading.Event()
+        async def main():
+            d = Driver(mode='challenge', games=3, gate=gate)
+            await d.start()
+            await d.push('|challstr|4|abc', '|updateuser| Alpha|1|1|{}')
+            await d.push(JOIN, frame(*START), frame(request(1)))
+            await d.push(frame('|', '|win|Beta'))                                    # game 1 ends mid-decision
+            other = 'battle-gen3randombattle-8'
+            await d.push(frame('|init|battle', room=other), frame(*START, room=other), frame('|', '|win|Alpha', room=other))
+            await d.push(JOIN, frame(*START), frame(request(1)))                     # game 3 reuses room 7
+            gate.set()
+            await d.settle()
+            await d.stop()
+            return d
+        d = run(main())
+        self.assertLessEqual(d.socket.chooses().count(f'{ROOM}|/choose move 1|1'), 1)
+        game3 = d.records[2]
+        self.assertTrue(all(s.kind == 'decision' and s.started_at is not None for s in game3.sends))
+
+    def test_no_hot_loop_while_the_grace_has_passed_and_the_worker_is_busy(self):
+        async def main():
+            Backend2.slow = 1.0
+            a = LiveProtocolActor(ActorContract.champion(), backend_factory=lambda c, **k: Backend2(c, []),
+                                  policy_factory=lambda c: RawPolicy(c, lambda o, *, rng: PolicyDecision(0, 'f'), lambda: None))
+            d = Driver(a=a, timer=True)
+            await opened(d)
+            passes = []
+            original = d.client._deadlines
+            async def counted():
+                passes.append(1)
+                return await original()
+            d.client._deadlines = counted
+            d.socket.push(frame(request(1)))
+            await asyncio.sleep(.05)
+            d.clock.now += 1
+            await asyncio.sleep(.8)
+            Backend2.slow = 0.
+            await d.stop()
+            return len(passes)
+        self.assertLess(run(main()), 2000)
+
+    def test_control_messages_are_capped(self):
+        async def main():
+            d = Driver()
+            with mock.patch.object(ws, 'MAX_CONTROL_SENDS', 1):
+                await d.start()
+                await d.push(*LOGIN)
+            await d.settle()
+            return d
+        d = run(main())
+        self.assertEqual(d.client.stop_cause, ('flood', 'too many control messages to send'))
+        self.assertEqual(d.socket.sent, ['|/trn Alpha,0,'])
 
 
 class MaybeTrappedTests(unittest.TestCase):
