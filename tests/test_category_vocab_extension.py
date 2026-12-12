@@ -155,7 +155,10 @@ class PinnedVocabularyIdentityTests(unittest.TestCase):
             self.assertEqual(self.vocabularies[key].size, CHAMPION_CONTRACT['categorical_vocab_size'])
 
     def test_extended_real_vocabulary_keeps_every_row(self):
-        for key, v in self.vocabularies.items():
+        for key, cached in self.vocabularies.items():
+            # A private copy: encoding unknown strings records them as drift on the (process-cached) vocabulary, which
+            # other tests in the same process check is empty.
+            v = CategoryVocabulary(cached.tokens, cached.oov_buckets, dict(cached.aliases))
             extended = CategoryVocabulary(v.tokens, v.oov_buckets, dict(v.aliases),
                                           ('move:psybeam', 'belief:possible_move:psybeam', 'move:hiddenpowerwater'))
             for token in (*v.tokens, *v.aliases):
