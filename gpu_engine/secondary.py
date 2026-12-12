@@ -43,15 +43,19 @@ EFFECTS = {
 
 EXTRA_CHANCES = {"silverwind": 10, "ancientpower": 10, "mudshot": 100,
     # Fidelity patch B (apply_chance_effects): data/moves.ts secondary chances, no gen3-8 override.
-    "irontail": 30, "steelwing": 10, "meteormash": 20, "signalbeam": 10}
+    "irontail": 30, "steelwing": 10, "meteormash": 20, "signalbeam": 10,
+    # Psybeam: data/moves.ts secondary {chance: 10, volatileStatus: 'confusion'}, no gen3-8 override; out of the April
+    # pool, dealt by the December generator.
+    "psybeam": 10}
 
 # Fidelity patch B. secondary.boosts on the target (data/moves.ts irontail: def -1), secondary.self.boosts
 # on the user (steelwing: def +1; meteormash: atk +1, gen5's 100 BP/85% inherited), and secondary
-# volatileStatus confusion (signalbeam; Bug is a Physical type in Gen 3, data/mods/gen3/scripts.ts:5-13).
+# volatileStatus confusion (signalbeam; Bug is a Physical type in Gen 3, data/mods/gen3/scripts.ts:5-13; psybeam, the same
+# one-entry secondary on a Special Psychic move).
 # Stage order: atk def spa spd spe acc eva.
 TARGET_DROPS = {"irontail": [0, -1, 0, 0, 0, 0, 0]}
 SELF_BOOSTS = {"steelwing": [0, 1, 0, 0, 0, 0, 0], "meteormash": [1, 0, 0, 0, 0, 0, 0]}
-CONFUSION_MOVES = ("signalbeam",)
+CONFUSION_MOVES = ("signalbeam", "psybeam")
 # Fidelity tier D: the 1/3 contact-status abilities besides Static (data/mods/gen3/abilities.ts poisonpoint 135-144,
 # flamebody 21-30, overriding gen4's 3/10).
 CONTACT_STATUS = {"poisonpoint": m.PSN, "flamebody": m.BRN}
@@ -80,7 +84,7 @@ class SecondaryTable(NamedTuple):
     # Fidelity patch B (appended; every field above keeps its position and value).
     target_drops: jax.Array      # [M,7], secondary.boosts on the target (Iron Tail)
     self_boosts: jax.Array       # [M,7], secondary.self.boosts on the user (Steel Wing, Meteor Mash)
-    confusion: jax.Array         # [M], secondary volatileStatus confusion (Signal Beam)
+    confusion: jax.Array         # [M], secondary volatileStatus confusion (Signal Beam, Psybeam)
     own_tempo: jax.Array         # [A], onTryAddVolatile refuses confusion
     # Fidelity tier D (appended): the other contact-status abilities (data/mods/gen3/abilities.ts).
     contact_status: jax.Array    # [A], Poison Point psn / Flame Body brn at 1/3 (0: none; Static keeps `static`)
@@ -400,7 +404,8 @@ def apply(state, side, move, roll, table, *, eligible, effective_weather=0, subs
 
 def apply_chance_effects(state, side, move, roll, duration_roll, table, *, eligible, substitute_hit=False,
                          _device_public=None):
-    """Fidelity patch B: Iron Tail, Steel Wing, Meteor Mash and Signal Beam's chance secondaries.
+    """Fidelity patch B: Iron Tail, Steel Wing, Meteor Mash and Signal Beam's chance secondaries (and Psybeam's, the same
+    10% confusion entry as Signal Beam's; every rule below that names Signal Beam applies to it unchanged).
 
     Called right after apply() (whose AST-pinned call is unchanged) with the same eligibility (a hit
     that was not missed, protected or type-immune) and the same side's [0,100) roll: each of these

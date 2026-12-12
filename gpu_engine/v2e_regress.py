@@ -964,6 +964,8 @@ ALLOWED = {
                       glob=()),
     'meteormash': dict(user=('boosts',), target=(), glob=()),
     'headbutt': ALL, 'needlearm': ALL, 'signalbeam': ALL, 'confusion': ALL,
+    # PSY: Psybeam's 10% confusion, Signal Beam's entry on a Special Psychic move (out of the April pool).
+    'psybeam': ALL,
     # M1. Hyper Beam's own changes (the counter and the bag bit) are explained only by recharge_rule, a post-state
     # check on an involved side; nothing else may change. A recharge turn (a pre-state counter) decides whether the
     # side acts at all, so, like a sleep landing, it may change anything (no capture carries one).
@@ -1220,6 +1222,8 @@ PLUGINS = {
     'B': dict(irontail=move('irontail'), signalbeam=move('signalbeam'), steelwing=move('steelwing'),
               meteormash=move('meteormash'), headbutt=move('headbutt'), needlearm=move('needlearm'),
               confusion=confusion_active),
+    # PSY: Psybeam's confusion secondary (Signal Beam's row; captures from the April pool never deal it).
+    'PSY': dict(psybeam=move('psybeam'), confusion=confusion_active),
     'M1': dict(hyperbeam=move('hyperbeam'), trick=move('trick'), recharge=counter('recharge_counter')),
     'M2': dict(perishsong=move('perishsong'), yawn=move('yawn'), wrap=move('wrap'), perish=counter('perish_counter'),
                drowsy=counter('yawn_counter'), partial_trap=counter('partial_trap_counter')),
