@@ -93,7 +93,7 @@ def law_of_tables(observation_tables):
 
 
 def compile_source(source, metadata, *, expected_source_hash,
-                   expected_source_rows_sha256, set_posterior_law=None, law_prior=None, search_tables=None):
+                   expected_source_rows_sha256, set_posterior_law=None, law_prior=None):
     """Freeze the genuine original source once, independently of any game pool.
 
     The existing source census binds the ordered variant axis; a copied source
@@ -102,8 +102,7 @@ def compile_source(source, metadata, *, expected_source_hash,
 
     set_posterior_law (2 or 3; None off): revealed variants are drawn from the law's weights over its support, with
     the frozen K1 prior (set_posterior_tables.k1_prior; `law_prior` replaces it only for a literal test source). The
-    law joins the binding when declared, so an off binding is unchanged. search_tables (a non-default pin's identity) joins
-    it the same way.
+    law joins the binding when declared, so an off binding is unchanged.
     """
     census = contract.source_variant_census(source)
     if (source.metadata.source_hash != expected_source_hash or
@@ -140,19 +139,6 @@ def compile_source(source, metadata, *, expected_source_hash,
     document = (SCHEMA, expected_source_hash, expected_source_rows_sha256, namespaces)
     if law is not None:
         document += (('set_posterior_law', law.version, law.prior_sha256),)
-    # A non-default search-table pin (pokezero.search_tables) joins the binding, so its worlds, ranges and AOT keys never
-    # coincide with the default's; the default binding is unchanged.
-    if search_tables is not None:
-        from pokezero import search_tables as ST
-        name = search_tables.get('name') if type(search_tables) is dict else None
-        try:
-            pin = ST.search_table_pin(name)
-        except ValueError:
-            raise ValueError('search-table identity must be a registered pin') from None
-        if (pin.name == ST.DEFAULT_SEARCH_TABLES or search_tables != pin.identity()
-                or expected_source_hash != pin.source_hash or source.metadata.source_hash != pin.source_hash):
-            raise ValueError('search-table identity must be a non-default pin\'s own, bound to that pin\'s source')
-        document += (('search_tables', sorted(search_tables.items())),)
     binding = hashlib.sha256(json.dumps(document, sort_keys=True,
         separators=(',', ':')).encode()).hexdigest()
     return Source(expected_source_hash, expected_source_rows_sha256, binding,

@@ -7,8 +7,7 @@ commit. The pin also names the rules version of this repository's Python port of
 
 - `pinned` is the commit that every model input, training run and evaluation uses. It remains the default
   everywhere.
-- `sets-24c80eef` is a later commit. It may be selected only explicitly, and only for search-side consumers.
-- The search server can select a non-default pin explicitly (`--search-tables NAME --search-tables-root PATH`); the default is unchanged.
+- `sets-24c80eef` is a later commit. Its tables can be loaded and verified offline, but nothing in this repository serves them yet: the search server serves only `pinned`.
 
 ## Rules versions
 
@@ -70,7 +69,7 @@ At the pinned commit, the same commands reproduce the existing team model byte f
 
 ## World tables and the search server
 
-`search_tables.world_tables(name, root)` loads everything a world would be drawn from under one pin, after `load_source` has verified the checkout:
+`search_tables.world_tables(name, root)` loads everything a world would be drawn from under one pin, after `load_source` has verified the checkout (files, commit, executed build, source hash):
 
 - the randbat source;
 - the exact K1 prior over that source's variants, built from the pin's own generator weights and team-context counts (which must cover exactly its context-dependent species) and checked against the pin's recorded hash;
@@ -78,14 +77,12 @@ At the pinned commit, the same commands reproduce the existing team model byte f
 
 For `pinned`, these are exactly the default objects: the same files, `K1_PRIOR_SHA256`, and the default team-model path.
 
-**Only the default pin is served.** A server started with `--search-tables` naming another pin refuses to start, as does one given `--search-tables-root` without one. The reason: the encoder must keep the pinned source while the worlds use another, and that separation is not yet carried through prepare and sampling.
+**Only the default pin is served.**
 
-The identity pieces are already in place and checked:
+- The search server refuses to start with `--search-tables` naming any other pin, or with `--search-tables-root` at all.
+- No repository code path draws worlds from another pin. The only route to a non-default world source is to build one by hand from the offline loader above, which nothing serves.
+- Serving another pin needs the encoder source and the world source carried separately through prepare and sampling. That work, and the identity plumbing it needs, comes in a later change.
 
-- **Binding:** a non-default identity joins the bound source's binding, and only when it is the registered pin's own identity bound to that pin's source.
-- **Registration:** world tables are registered only for their own pin's source, K1 prior and team model, never for the default source. Re-registering an equivalent set is a no-op.
-- **Law snapshots:** a supplied encoder law snapshot is refused for registered worlds.
-- **Joint generation** is refused with registered tables.
-- **Receipts:** world-origin receipts and response identities name the pin, and the live proxy compares it across backends. Default receipts and identities are unchanged.
+**Live proxy.** With `--probe-requests`, the proxy refuses any backend whose COMPLETE probe answer carries a `search_tables` marker, whatever its value: at start-up it exits, and on recovery or reload it quarantines the backend. Without `--probe-requests` the proxy is transparent and inspects no answer, so it cannot detect such a backend.
 
 The `sets-24c80eef` team-context counts come from 16 seeds and 64,000,032 generated sets of the unmodified generator at that commit.

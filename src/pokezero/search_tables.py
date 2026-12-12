@@ -7,8 +7,8 @@ model input, training run and evaluation is built on; it stays the default every
 is selected only explicitly, and only for search-side consumers (world construction and the
 evidence that weights it); nothing here changes any model input.
 
-Only the default pin is served by the search server; another pin's world tables can be loaded and verified (world_tables)
-but no server draws from them yet. ``load_source`` binds a checkout to a pin in four ways and
+Only the default pin is served: the search server refuses any other, and no repository code path draws worlds from another
+pin's tables. world_tables loads and verifies them offline. ``load_source`` binds a checkout to a pin in four ways and
 refuses otherwise: the table and generator files byte for byte; the checkout's git commit when it is
 a git checkout; the executed generator build, which is every JS/JSON file the Gen 3 generator actually
 loads, including inherited generators and dependencies (``EXECUTED_DIGEST_SCRIPT``, the same definition as

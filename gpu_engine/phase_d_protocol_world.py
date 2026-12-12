@@ -787,66 +787,7 @@ def _generator_backline(inputs):
     return inputs.world_prior in LAW3_PRIORS+('model',) and _law(inputs)==3
 
 
-# Search-table pins (pokezero.search_tables): world tables registered by source hash. A world source of the default pin is
-# never registered, so every default lookup below takes exactly the path it took before pins existed.
-_WORLD_TABLES={}
-
-
-def _tables_identity(tables):
-    from pokezero import set_posterior_law as LAW
-    return (tables.pin.sha256,tables.source.metadata.source_hash,LAW.prior_sha256(tables.k1_prior),tables.team_model_path)
-
-
-def register_world_tables(tables):
-    """Serve `tables` (search_tables.WorldTables of a non-default pin) for worlds drawn from its source. The tables must be
-    the pin's own: its source hash, its K1 digest and its team model; never the default source. Registering an equivalent
-    verified set again is a no-op; a different set for the same source, or a source whose default prior or weights this
-    process already computed, is refused."""
-    from pokezero import search_tables as ST
-    from pokezero.determinization import generator_team_rules
-    pin=ST.search_table_pin(tables.pin.name)
-    if pin.name==ST.DEFAULT_SEARCH_TABLES or tables.pin!=pin:
-        raise ValueError('only a registered non-default search-table pin is registered')
-    key=tables.source.metadata.source_hash
-    if key!=pin.source_hash or key==ST.SEARCH_TABLE_PINS[ST.DEFAULT_SEARCH_TABLES].source_hash:
-        raise ValueError('world tables must carry their own pin\'s source')
-    identity=_tables_identity(tables)
-    if identity[2]!=pin.k1_prior_sha256:raise ValueError('world tables must carry their own pin\'s K1 prior')
-    if generator_team_rules(tables.team_model_path).sha256!=ST.PACK[pin.name]['team_model'][1]:
-        raise ValueError('world tables must carry their own pin\'s team model')
-    held=_WORLD_TABLES.get(key)
-    if held is not None:
-        if _tables_identity(held)!=identity:raise ValueError('another world table set for this source')
-        return held
-    if key in _K1_PRIORS or key in _GENERATOR_WEIGHTS:
-        raise ValueError('this source\'s prior was already computed without its world tables')
-    _WORLD_TABLES[key]=tables
-    return tables
-
-
-def world_tables_for(source):
-    """The registered non-default world tables of `source` (a randbat source or a bound device Source), else None."""
-    if not _WORLD_TABLES:return None   # nothing registered: every default path is untouched, whatever the source object is
-    original=getattr(source,'original',source)
-    key=getattr(getattr(original,'metadata',None),'source_hash',None)
-    return None if key is None else _WORLD_TABLES.get(key)
-
-
-def _team_rules(source):
-    from pokezero.determinization import generator_team_rules
-    tables=None if source is None else world_tables_for(source)
-    return generator_team_rules() if tables is None else generator_team_rules(tables.team_model_path)
-
-
-def origin_document(body,source):
-    """A world's origin document: `body` unchanged for the default pin; for another pin's registered world source, the pin's
-    sha256 and the bound source's binding join it, so identical sampled teams never share an origin across pins."""
-    tables=world_tables_for(source)
-    if tables is None:return body
-    return dict(body,search_tables=tables.pin.sha256,world_source_binding=source.binding_sha256)
-
-
-def backline_record(prior,catalog,source=None):
+def backline_record(prior,catalog):
     """The random backline a run draws under `prior` for `catalog`, for its records (the server header, each response): {}
     unless the backline is generator-weighted (law3, law3-uncapped, model under a law-3 catalog); then backline 'capped' (the
     generator's team rules, with the pinned team model's sha256 as team_model_sha256) or 'uncapped'. law3 and model (law 3)
@@ -854,15 +795,17 @@ def backline_record(prior,catalog,source=None):
     declared=getattr(getattr(catalog,'masks',None),'set_posterior_law',None)
     if not(prior in LAW3_PRIORS or(prior=='model'and declared==3)):return{}
     if prior=='law3-uncapped':return dict(backline='uncapped')
-    return dict(backline='capped',team_model_sha256=_team_rules(source).sha256)
+    from pokezero.determinization import generator_team_rules
+    return dict(backline='capped',team_model_sha256=generator_team_rules().sha256)
 
 
 def _backline(inputs,source):
     """The random backline's sampler arguments (determinization._sample_hidden_backline): the generator's draw under its
     team rules (law3, model under law 3), its weights alone (law3-uncapped), or the uniform draw ({})."""
     if not _generator_backline(inputs):return {}
+    from pokezero.determinization import generator_team_rules
     weights=dict(hidden_weights=_generator_weights(source.original))
-    return weights if inputs.world_prior=='law3-uncapped' else dict(weights,hidden_rules=_team_rules(source))
+    return weights if inputs.world_prior=='law3-uncapped' else dict(weights,hidden_rules=generator_team_rules())
 
 
 _GENERATOR_WEIGHTS={}
@@ -883,12 +826,8 @@ def _k1_prior(source):
     """The frozen K1 prior of a bound source (set_posterior_tables.k1_prior, hash-pinned), once per process."""
     key=source.metadata.source_hash
     if key not in _K1_PRIORS:
-        tables=world_tables_for(source)
-        if tables is not None:
-            _K1_PRIORS[key]=tables.k1_prior   # the pin's prior, hash-pinned when its tables were built
-        else:
-            from pokezero.set_posterior_tables import k1_prior
-            _K1_PRIORS[key]=k1_prior(source)
+        from pokezero.set_posterior_tables import k1_prior
+        _K1_PRIORS[key]=k1_prior(source)
     return _K1_PRIORS[key]
 
 
@@ -1311,7 +1250,6 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
             public_source=catalog.source.source_hash,sampled_teams=dict(start.player_teams))
         if inputs.experimental_public_level_worlds:
             body.update(experimental_public_level_worlds=True,source_teams=dict(source_start.player_teams))
-        body=origin_document(body,inputs.source)
         digest=hashlib.sha256(json.dumps(body,sort_keys=True,separators=(',',':')).encode()).hexdigest()
         if inputs.batch_host_states and host and type(physical) is BattleState and all(
                 type(leaf) is np.ndarray and leaf.dtype in _STATE_DTYPES for leaf in physical):
@@ -1480,9 +1418,6 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
         raise ValueError('world range must satisfy 0 <= start <= stop <= count')
     if detached.source_binding_sha256!=source.binding_sha256:
         raise live.Refusal('SAME_PUBLIC_ROOT_SOURCE_BINDING_REQUIRED')
-    if law_state is not None and world_tables_for(source) is not None:
-        # An encoder snapshot indexes the encoder source's variants; another pin's worlds fold over their own source.
-        raise ValueError('a supplied law snapshot cannot serve worlds of a non-default search-table pin')
     joint_baseline = 0
     if joint_plan is not None:
         from pokezero.joint_serving import validate_plan

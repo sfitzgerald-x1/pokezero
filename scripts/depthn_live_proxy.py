@@ -37,7 +37,10 @@ is forwarded); when no backend accepts, the client's connection is closed, which
   --expect-matmul-precision, its reply_prior record's reply_archive_sha256 ('none' without a reply model) given by
   --expect-reply-archive-sha256, its views mode given by --expect-reply-views, and whether it was built with peer view b
   (--expect-peer-view-b on/off), and all backends must agree on those, on tree_commit, on the reply scope a tree-scope backend's record
-  names, and on the whole pricer identity (evaluator, W, K, buckets, precision); otherwise the proxy exits non-zero. (The rung is the request's own, echoed; a backend serving another rung
+  names, and on the whole pricer identity (evaluator, W, K, buckets, precision); otherwise the proxy exits non-zero. A COMPLETE probe
+  answer carrying a search_tables marker (a backend drawing worlds from a non-default search-table pin, whatever the marker's value)
+  is refused: at startup the proxy exits; on recovery or reload the backend is quarantined. Without --probe-requests the proxy is
+  transparent and inspects no answer, so it cannot detect such a backend; only probed pools are protected. (The rung is the request's own, echoed; a backend serving another rung
   refuses the probe as a bad request, which fails it. requested_worlds is the W check.)
 - Health (r5a: a preempted pod's two servers, ranked first again after every --cooldown because they held no battles, added two
   0.25 s connect timeouts to every new battle's first decision for an hour). A backend whose connection setup fails (refused, or no
@@ -353,16 +356,7 @@ def identity(answer):
         **({'reply_below_root': 'on'} if answer.get('reply_below_root') is True else {}),
         **({'reply_scope': reply['scope']} if 'scope' in reply else {}),   # tree scope only: a root-scope identity is unchanged
         **({'world_prior': answer['world_prior']} if 'world_prior' in answer else {}),   # only a prior drawing other worlds than archived
-        **{k: answer[k] for k in ('backline', 'team_model_sha256') if k in answer},   # a generator-weighted prior's backline
-        **({'search_tables': _search_tables(answer['search_tables'])} if 'search_tables' in answer else {}))   # a non-default pin
-
-
-def _search_tables(value):
-    """A response's non-default search-table pin marker ({name, sha256}); anything else is an identity no backend shares."""
-    if (type(value) is dict and set(value) == {'name', 'sha256'} and type(value['name']) is str and value['name']
-            and type(value['sha256']) is str and len(value['sha256']) == 64):
-        return f"{value['name']}:{value['sha256']}"
-    return 'malformed'
+        **{k: answer[k] for k in ('backline', 'team_model_sha256') if k in answer})   # a generator-weighted prior's backline
 
 
 NEXT_ROOT = ('constructor_refused', 'depthn_refused', 'class_refused')
@@ -370,6 +364,11 @@ NEXT_ROOT = ('constructor_refused', 'depthn_refused', 'class_refused')
 
 class ProbeFailed(Exception):
     """No COMPLETE identity answer from a backend (transport, a foreign answer, or refusals only): no verdict on its identity."""
+
+
+class TablesRefused(Exception):
+    """A COMPLETE probe answer carrying a search_tables marker (any value, valid or not): a backend serving worlds from another
+    search-table pin. Only the default pin is served, so it is refused outright, never compared."""
 
 
 async def probe_backend(backend, requests, *, timeout):
@@ -386,6 +385,8 @@ async def probe_backend(backend, requests, *, timeout):
         if answer.get('status') == 'COMPLETE':
             if type(answer.get('reply_below_root', False)) is not bool:
                 raise ProbeFailed('COMPLETE response has a non-boolean reply_below_root marker')
+            if 'search_tables' in answer:
+                raise TablesRefused('COMPLETE response names a non-default search-table pin; only the default pin is served')
             return identity(answer)
         if answer.get('cause') not in NEXT_ROOT:break
     raise ProbeFailed(f'no COMPLETE identity probe (tried {tried}; last refusal {answer.get("refusal")!r})')
@@ -402,7 +403,7 @@ async def check_identity(backends, requests, expect, *, timeout=120.):
     found = {}
     for host, port in backends:
         try:mine = await probe_backend((host, port), requests, timeout=timeout)
-        except ProbeFailed as error:raise SystemExit(f'backend {host}:{port}: {error}') from None
+        except (ProbeFailed, TablesRefused) as error:raise SystemExit(f'backend {host}:{port}: {error}') from None
         wrong = differences(mine, expect)
         if wrong:raise SystemExit(f'backend {host}:{port}: identity differs from the expected (found, expected): {wrong}')
         found[(host, port)] = mine
@@ -446,7 +447,9 @@ async def run(listen, backends, *, wait_ready_seconds=0., report_seconds=60., lo
         """True when `b` may serve: without --probe-requests always; with, its probe answers COMPLETE with the expected identity and
         the pool's (else, a COMPLETE with another identity: quarantined, False). ProbeFailed (no verdict) passes through."""
         if probe_requests is None:return True
-        mine = await probe_backend(b, probe_requests, timeout=probe_timeout);wrong = differences(mine, expect)
+        try:mine = await probe_backend(b, probe_requests, timeout=probe_timeout)
+        except TablesRefused as error:pool.quarantine(b, str(error));return False
+        wrong = differences(mine, expect)
         if not wrong and json.dumps(mine, sort_keys=True) == json.dumps(identity, sort_keys=True):return True
         pool.quarantine(b, f'identity differs: {wrong}' if wrong else "identity differs from the pool's");return False
 
