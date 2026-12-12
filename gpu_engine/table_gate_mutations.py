@@ -20,15 +20,31 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 GATE = 'gpu_engine/table_gate.py'
+WORLD = 'gpu_engine/table_gate_world.py'
+RULE = 'gpu_engine/table_gate_rule.py'
 L = 'tests.test_table_gate.TableGateTests.'
+C = 'tests.test_table_gate.ComparatorTests.'
+K = 'tests.test_table_gate.CommandLineTests.'
+R = 'tests.test_table_gate.RuleTests.'
 FAILS = tuple(L + t for t in ('test_fail_one_k1_prior_lane', 'test_fail_one_species_pool_mask_bit',
                               'test_fail_one_calculator_class_table_entry',
                               'test_fail_one_category_vocabulary_row_and_the_actor_sees_it'))
-ALL = (L + 'test_fixture_is_the_pinned_games', L + 'test_full_gate_rule_names_real_files_and_fields_the_step_reads',
-       L + 'test_mutation_table_sites_are_unique',
-       L + 'test_oracles_direct_encoder_and_pinned_digest', L + 'test_self_gate_is_byte_identical_in_every_channel') + FAILS
-SELF, ORACLE, FIXTURE = (L + 'test_self_gate_is_byte_identical_in_every_channel', L + 'test_oracles_direct_encoder_and_pinned_digest',
-                         L + 'test_fixture_is_the_pinned_games')
+SELF, ORACLE, FIXTURE = (L + 'test_self_gate_is_byte_identical_in_every_channel',
+                         L + 'test_oracles_direct_encoder_calculator_actor_and_pinned_digest', L + 'test_fixture_is_the_pinned_games')
+DISJOINT, MEASURED = L + 'test_bundles_share_no_array', L + 'test_full_gate_rule_matches_the_measured_reads'
+FLIP, ZERO = C + 'test_every_field_one_flipped_byte_is_found_counted_and_located', C + 'test_negative_zero_is_a_difference'
+CLASSIFIED = R + 'test_every_belief_table_field_is_classified'
+STEP = 'tests.test_table_gate_full.TableGateRuleStepTests.test_full_gate_rule_matches_the_engine_step'
+ABSENT, CHANNEL, ROWS, COORDS, EMPTY, HEADER = (K + t for t in (
+    'test_refuses_absent_arrays', 'test_refuses_a_missing_channel_or_field', 'test_refuses_a_row_count_other_than_the_state_count',
+    'test_refuses_duplicate_or_malformed_coordinates', 'test_refuses_zero_states',
+    'test_refuses_headers_that_do_not_name_the_same_states_and_actor'))
+ALL = (FIXTURE, MEASURED, L + 'test_mutation_table_sites_are_unique', ORACLE, DISJOINT, SELF) + FAILS + (
+    FLIP, ZERO, C + 'test_identical_needs_a_measurement', C + 'test_encoder_only_profile_takes_the_observation_alone',
+    C + 'test_profiles_cover_the_whole_encoder_output', K + 'test_compare_measures_valid_encodings',
+    ABSENT, CHANNEL, ROWS, COORDS, EMPTY, HEADER, CLASSIFIED, R + 'test_a_new_field_fails_closed',
+    R + 'test_a_removed_classification_fails_closed', R + 'test_a_contradicted_classification_is_refused',
+    R + 'test_a_removed_dependency_is_refused', R + 'test_triggers_are_the_step_and_source_files', STEP)
 CALC, ROW = FAILS[2], FAILS[3]
 
 MUTATIONS = (
@@ -36,36 +52,89 @@ MUTATIONS = (
     dict(id='m1-counter-zeroed', property='the gate counts differing bytes', change='differing-byte counter returns 0', file=GATE,
          old='return x.size, int(np.count_nonzero(x != y)), unequal',
          new='return x.size, 0, unequal',
-         tests=FAILS, expect=FAILS),
+         tests=FAILS + (FLIP,), expect=FAILS + (FLIP,)),
     dict(id='m2-shape-compare', property='the gate compares bytes, not shapes', change='byte comparison replaced by a shape comparison', file=GATE,
          old='    unequal = _bits(a) != _bits(b)\n    return x.size, int(np.count_nonzero(x != y)), unequal',
          new='    unequal = np.zeros(a.shape, bool)\n    return x.size, int(np.count_nonzero(np.asarray(x.shape) != np.asarray(y.shape))), unequal',
-         tests=FAILS, expect=FAILS),
+         tests=FAILS + (FLIP, ZERO), expect=FAILS + (FLIP, ZERO)),
     dict(id='m3-same-state', property='the stored states are distinct decision states', change='the stored states come back as the first state repeated N times', file=GATE,
          old='    return Snapshot(steps, requested, states, publics), identity',
          new='    return Snapshot(steps, np.repeat(requested[:1], len(steps), 0), [states[0]] * len(steps), [publics[0]] * len(steps)), identity',
          tests=(FIXTURE,), expect=(FIXTURE,)),
     dict(id='m4-actor-skipped', property='the actor outputs are compared', change='actor-forward channels skipped in the comparison', file=GATE,
-         old='    if a.outputs is not None:\n        for name in OUTPUT_FIELDS:',
-         new='    if False:\n        for name in OUTPUT_FIELDS:',
-         tests=(SELF, ROW), expect=(SELF, ROW)),
+         old="    if spec['outputs'] is not None:\n        for name in OUTPUT_FIELDS:",
+         new="    if False:\n        for name in OUTPUT_FIELDS:",
+         tests=(SELF, ROW, FLIP), expect=(SELF, ROW, FLIP)),
     dict(id='m5-calc-skipped', property='the calculator features are compared', change='calculator channel skipped in the comparison', file=GATE,
-         old='    if a.calc is not None:\n        if set(a.calc) != set(b.calc):',
-         new='    if False:\n        if set(a.calc) != set(b.calc):',
-         tests=(SELF, CALC), expect=(SELF, CALC)),
+         old="    if spec['calc'] is not None:\n        groups['calc_features']",
+         new="    if False:\n        groups['calc_features']",
+         tests=(SELF, CALC, FLIP), expect=(SELF, CALC, FLIP)),
     dict(id='m6-wrong-observer', property='the gate encodes as the production encoder does (independent oracle)', change="gate encodes seat 0's view for both seats (the same in both bundles)", file=GATE,
          old='views = [encoder.encode(state, trackers.readout(public, j.full(b, s, j.int32)), tables,',
          new='views = [encoder.encode(state, trackers.readout(public, j.full(b, 0, j.int32)), tables,',
          tests=(ORACLE, SELF), expect=(ORACLE,)),
+    # The three breaks the first review found surviving.
+    dict(id='m7-fields-suppressed', property='every field is compared byte for byte (review: suppressed fields kept their byte counts)',
+         change='differences in legal_action_mask, move_targets and value_logits suppressed; their bytes still counted', file=GATE,
+         old='            size, count, unequal = _compare_arrays(x, y, name)',
+         new="            size, count, unequal = _compare_arrays(x, x if name in ('legal_action_mask', 'move_targets', 'value_logits') else y, name)",
+         tests=(FLIP, SELF), expect=(FLIP,)),
+    dict(id='m8-trigger-removed', property='the full-gate rule names every dependency (review: entries removed from the trigger lists)',
+         change='source_move_evidence and gpu_engine/device_set_posterior_out.py removed from the rule',
+         edits=((RULE, "    'source_move_evidence': (FOLD, ''),\n", ''),
+                (RULE, "    'gpu_engine/device_set_posterior_out.py': (STEP, ''),\n", '')),
+         tests=(CLASSIFIED, MEASURED), expect=(CLASSIFIED, MEASURED)),
+    dict(id='m9-cached-bundles', property='the determinism control compares two separately built bundles, and the production calculator is exercised (review: one cached bundle for both sides, production calc_features raising)',
+         change='bundle B is bundle A itself, and v5_model.calc_features raises',
+         edits=((WORLD, '        return cls.gate.Bundle(encoder.compile_tables(cls.metadata, catalog=cls.compile_catalog()), cls.calc_tables())',
+                 '        return cls.full_bundle_a()'),
+                ('gpu_engine/v5_model.py', '    from pokezero import damage_calc_model as calc_model, v5_calc_model as v5_layer\n    _, v5_params, v5_tables = v5_layer.split_archive(params)',
+                 "    raise RuntimeError('mutated: production calc_features')\n    from pokezero import damage_calc_model as calc_model, v5_calc_model as v5_layer\n    _, v5_params, v5_tables = v5_layer.split_archive(params)")),
+         tests=(DISJOINT, ORACLE, SELF), expect=(DISJOINT, ORACLE)),
+    # The profile's refusals (each guard removed in turn).
+    dict(id='m10-zero-states-admitted', property='a comparison of zero states is refused', change='the zero-state guard removed', file=GATE,
+         old="    if n == 0:\n        raise Refused(f'{side}: zero decision states",
+         new="    if False:\n        raise Refused(f'{side}: zero decision states",
+         tests=(EMPTY,), expect=(EMPTY,)),
+    dict(id='m11-missing-field-admitted', property='a missing field or channel is refused', change='absent groups and fields skipped instead of refused', file=GATE,
+         old="    if not group:\n        raise Refused(f'{side}: the {what} channel is missing')",
+         new="    if not group:\n        return",
+         tests=(ABSENT, CHANNEL), expect=(ABSENT, CHANNEL)),
+    dict(id='m12-row-count-admitted', property='a row count other than the state count is refused', change='the row-count guard removed', file=GATE,
+         old="        if value.ndim == 0 or value.shape[0] != n:",
+         new="        if value.ndim == 0:",
+         tests=(ROWS,), expect=(ROWS,)),
+    dict(id='m13-coordinates-admitted', property='duplicate or out-of-order coordinates are refused', change='the ordering guard removed', file=GATE,
+         old='    if any(k1 >= k2 for k1, k2 in zip(keys, keys[1:])):',
+         new='    if False:',
+         tests=(COORDS,), expect=(COORDS,)),
+    dict(id='m14-header-ignored', property='both encodings must name the same states and actor parameters', change='the header comparison removed', file=GATE,
+         old='        if a.header[name] != b.header[name]:',
+         new='        if False:',
+         tests=(HEADER,), expect=(HEADER,)),
+    dict(id='m15-step-file-removed', property='every file where the engine step reads belief-table data is a step file (measured on the step itself)',
+         change='gpu_engine/mechanics.py removed from the rule (the nightly build never runs it; only the step trace sees it)',
+         file=RULE, old="    'gpu_engine/mechanics.py': (STEP, ''),\n", new='',
+         tests=(STEP, MEASURED), expect=(STEP,)),
 )
 
 
-def site_line(m, root=ROOT):
-    """The 1-based line of a break's site; refuses unless the site occurs exactly once."""
-    text = (root / m['file']).read_text()
-    if text.count(m['old']) != 1:
-        raise ValueError(m['id'] + ': the site of the break is not unique')
-    return text[:text.index(m['old'])].count('\n') + 1
+def edits(m):
+    """A break's edits: (file, old, new) triples."""
+    if m.get('edits'):
+        return tuple(m['edits'])
+    if m.get('file'):
+        return ((m['file'], m['old'], m['new']),)
+    return ()
+
+
+def site_line(edit, root=ROOT):
+    """The 1-based line of an edit's site; refuses unless the site occurs exactly once."""
+    path, old, _ = edit if isinstance(edit, tuple) else (edit['file'], edit['old'], edit['new'])
+    text = (root / path).read_text()
+    if text.count(old) != 1:
+        raise ValueError(f'{path}: the site of the break is not unique ({text.count(old)} occurrences)')
+    return text[:text.index(old)].count('\n') + 1
 
 
 def drive(names):
@@ -96,18 +165,19 @@ def drive(names):
             self.passed.append(test.id())
     result = Result()
     suite.run(result)
-    failed = {t.id() for t, _ in result.failures}
-    errored = {t.id() for t, _ in result.errors}
+    owner = lambda t: getattr(t, 'test_case', t).id()   # a subtest's result belongs to its test
+    failed = {owner(t) for t, _ in result.failures}
+    errored = {owner(t) for t, _ in result.errors}
     skipped = {t.id() for t, _ in result.skipped}
     outcome = {}
     for name in names:
         tid = next((i for i in collected if i == name or i.endswith('.' + name.split('.', 1)[-1])), None)
         if name in collection or tid is None:
             outcome[name] = 'not_run'
+        elif tid in errored:
+            outcome[name] = 'errored'   # an exception other than an assertion failure, even beside failed assertions
         elif tid in failed:
             outcome[name] = 'failed'
-        elif tid in errored:
-            outcome[name] = 'errored'
         elif tid in skipped:
             outcome[name] = 'skipped'
         elif tid in result.passed:
@@ -119,9 +189,10 @@ def drive(names):
 
 
 def verdict(m, outcome):
-    """detected: every expected test failed by assertion and every other named test passed; clean: the control's tests
-    all passed; broken: a named test was not run (collection or setup error); errored: an expected test raised rather
-    than failed; survived: an expected test passed; otherwise mixed."""
+    """Four classes (plus the control's clean and a residual mixed): detected: every expected test ran and failed by
+    assertion and every other named test passed; broken: a named test was not run (import, syntax, collection or setup
+    error); errored: an expected test ran but raised another exception; survived: an expected test passed; clean: the
+    control's tests all passed; otherwise mixed."""
     if any(v == 'not_run' for v in outcome.values()):
         return 'broken'
     if not m['expect']:
@@ -142,11 +213,11 @@ def run(m, *, timeout=1800):
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder) / 'source'
         shutil.copytree(ROOT, work, ignore=shutil.ignore_patterns('.git', '__pycache__'))
-        line = None
-        if m.get('file'):
-            line = site_line(m, work)
-            path = work / m['file']
-            path.write_text(path.read_text().replace(m['old'], m['new']))
+        line = []
+        for edit in edits(m):
+            line.append(f'{edit[0]}:{site_line(edit, work)}')
+            path = work / edit[0]
+            path.write_text(path.read_text().replace(edit[1], edit[2]))
         env = dict(os.environ, PYTHONPATH=os.pathsep.join(str(work / p) for p in ('src', '.', 'tests', 'scripts')))
         started = time.monotonic()
         p = subprocess.run([sys.executable, '-m', 'gpu_engine.table_gate_mutations', '--driver', *m['tests']], cwd=work,
@@ -156,7 +227,7 @@ def run(m, *, timeout=1800):
     except (ValueError, IndexError):
         driven = dict(outcome={t: 'not_run' for t in m['tests']}, collection={'driver': (p.stdout + p.stderr)[-1500:]},
                       details=[])
-    return dict(id=m['id'], property=m['property'], change=m['change'], file=m.get('file'), line=line,
+    return dict(id=m['id'], property=m['property'], change=m['change'], sites=line,
                 expect=list(m['expect']), outcome=driven['outcome'], verdict=verdict(m, driven['outcome']),
                 seconds=round(time.monotonic() - started, 1), collection=driven['collection'], details=driven['details'],
                 gate_lines=[l for l in p.stderr.splitlines() if l.startswith('TABLE_GATE ')])
@@ -180,6 +251,10 @@ def main(argv=None):
         print(json.dumps({k: v for k, v in rows[-1].items() if k not in ('details', 'gate_lines')}, sort_keys=True), flush=True)
         if args.out:
             Path(args.out).write_text(json.dumps(rows, indent=1, sort_keys=True) + '\n')
+    totals = {}
+    for r in rows:
+        totals[r['verdict']] = totals.get(r['verdict'], 0) + 1
+    print(json.dumps(dict(totals=totals), sort_keys=True), flush=True)
     return 0 if all(r['verdict'] in ('detected', 'clean') for r in rows) else 1
 
 

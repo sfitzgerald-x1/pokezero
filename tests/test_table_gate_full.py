@@ -1,9 +1,22 @@
 """The table byte-identity gate (gpu_engine.table_gate) in full: recorded games replayed through the engine step.
 
-Not in any CI selection: the gate replays the games through the public engine step, whose CPU compile needs far more
-memory than a hosted runner has. Run it on a large CPU machine (python -m unittest tests.test_table_gate_full) before a
-change to the encoder, belief or calculator tables, and quote its numbers. tests/test_table_gate.py is the nightly
-encoder-only subset over a stored fixture of these states.
+PROVISIONAL: this full gate has not yet had its first clean run in base-versus-head form, and until it has, it is not an
+admission criterion for any change; a change that relies on it says that it ran on the provisional gate.
+
+Not in any CI selection: the gate replays the games through the public engine step, whose compile does not fit a hosted
+runner; it runs on an accelerator. tests/test_table_gate.py is the nightly encoder-only subset over a stored fixture of
+these states.
+
+Base versus head, on a common recording: the games are recorded once (in the base tree), and the same decision
+coordinates, actions and actor parameters are replayed in each tree:
+
+    # base tree (the base commit, with this change's new gate files copied in)
+    python -m gpu_engine.table_gate_world record recording.npz
+    python -m gpu_engine.table_gate_world replay recording.npz base.npz
+    # changed tree
+    POKEZERO_TABLE_GATE_RECORDING=recording.npz POKEZERO_TABLE_GATE_BASE=base.npz python -m unittest tests.test_table_gate_full
+
+Without POKEZERO_TABLE_GATE_BASE the base-versus-head test skips; a run that is to count must have it run.
 
 Fixture: gpu_engine/table_gate_world.py. Eight games played on the device engine by a seeded uniform-random legal policy for
 both seats; bundle A from the unchanged production preparation.
@@ -11,8 +24,10 @@ both seats; bundle A from the unchanged production preparation.
 - the recording is a set of real, distinct decision states (not one state repeated);
 - the gate's encoding equals the production encoder, engine step, calculator and actor called directly, compiled here
   and not through the gate's programs (an independent oracle);
-- the self-gate (bundle A against a second, independently compiled bundle of the same tables) is 0 differing bytes in
-  every channel, the actor's policy logits and value included;
+- base versus head: the changed tree's encoding of the common recording (encoder, calculator, actor) is 0 differing
+  bytes against the base tree's, under the 'complete' profile;
+- the determinism control (bundle A against a second, independently compiled bundle of the same tables, in this tree)
+  is 0 differing bytes in every channel; it is not the gate: a change in the shared compiler moves both of its sides;
 - the gate can fail: one K1 prior lane, one belief fact-mask bit (read by the belief fold in the engine step), one
   calculator class-table entry and one category vocabulary row, each changed in bundle B only, each give differing
   bytes in the channel that reads it;
@@ -44,8 +59,15 @@ class TableGateFullTests(World, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.build()
-        cls.recording = cls.gate.record(cls.engine_tables, cls.initial, cls.bundle_a, policy_seed=POLICY_SEED,
-                                        compiler_options=low_optimization(), progress=_progress)
+        common = os.environ.get('POKEZERO_TABLE_GATE_RECORDING')
+        if common and Path(common).exists():
+            cls.recording, _ = cls.gate.load_recording(common, cls.engine_tables, cls.initial)
+            _progress('setup: loaded the common recording')
+        else:
+            cls.recording = cls.gate.record(cls.engine_tables, cls.initial, cls.bundle_a, policy_seed=POLICY_SEED,
+                                            compiler_options=low_optimization(), progress=_progress)
+            if common:
+                cls.gate.save_recording(common, cls.recording, **cls.identity())
         _progress(f'setup: recorded {cls.recording.states} decision states in {len(cls.recording.actions)} steps')
 
     @classmethod
@@ -64,9 +86,15 @@ class TableGateFullTests(World, unittest.TestCase):
         a = self.encoded('a', self.full_bundle_a() if full else self.bundle_a, full=full)
         b = self.gate.encode(self.recording, bundle_b, progress=_progress,
                              **(dict(params=self.params(), config=self.config()) if full else {}))
-        report = self.gate.compare(a, b)
+        report = self.gate.compare(a, b, profile='complete' if full else 'encoder-only')
         _emit(name, report)
         return report
+
+    @classmethod
+    def bundle_b(cls):
+        if 'bundle_b' not in cls._cache:
+            cls._cache['bundle_b'] = cls.independent_bundle()
+        return cls._cache['bundle_b']
 
 
     # ------------------------------------------------------------------------------------------- the recording
@@ -120,7 +148,7 @@ class TableGateFullTests(World, unittest.TestCase):
         observe = jax.jit(observe)
         step = compiled(lambda s, p, a, t: transition.step_with_public(s, a, table, p, belief_tables=t.belief),
                         state, public, j.asarray(self.recording.actions[0]), tables)
-        fields = ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask', 'switch_targets', 'error')
+        fields = tuple(self.gate.OBSERVATION_SCHEMA)
         seen = {f: [] for f in fields}
         for t in range(ORACLE_STEPS):
             asked, views = observe(state, public, tables)
@@ -154,23 +182,39 @@ class TableGateFullTests(World, unittest.TestCase):
             self.assertEqual(np.asarray(getattr(output, name)).tobytes(), encoded.outputs[name][:16].tobytes(), name)
         self.assertTrue(np.isfinite(np.asarray(output.policy_logits)).any())
 
-    # ------------------------------------------------------------------------------------------- the self-gate
+    # ------------------------------------------------------------------------------------------- base versus head
+
+    def test_base_versus_head_on_a_common_recording(self):
+        """The gate: the base tree's encoding of the common recording (table_gate_world replay, in the base tree) against
+        this tree's, under the 'complete' profile: encoder, calculator and actor, the same decision coordinates, actions
+        and actor parameters. 0 differing bytes."""
+        base = os.environ.get('POKEZERO_TABLE_GATE_BASE')
+        if not base:
+            self.skipTest('POKEZERO_TABLE_GATE_BASE (the base tree\'s replay of the common recording) is not set')
+        head = self.encoded('a', self.full_bundle_a(), full=True)
+        base = self.gate.load_encoded(base)
+        self.assertEqual(base.header.get('states_from'), self.gate.recording_digest(self.recording))
+        report = self.gate.compare(base, head, profile='complete')
+        _emit('base_versus_head', report)
+        self.assertEqual(report.states, self.recording.states)
+        for channel, c in report.channels.items():
+            self.assertEqual(c['differing_bytes'], 0, channel)
+        self.assertTrue(report.identical)
+
+    # ------------------------------------------------------------------------------------------- determinism control
 
     def test_self_gate_replay_is_byte_identical(self):
-        """The replay under a second, independently compiled set of encoder and belief tables (the fold reads them in the
-        engine step) gives the same bytes; encoder channels only (the calculator and actor are in the self-gate below)."""
-        from gpu_engine import engine_device_observation as encoder
-        report = self.gate_against_a('self_replay', self.gate.Bundle(encoder.compile_tables(self.metadata, catalog=self.catalog)),
-                                     full=False)
+        """Determinism control, not the gate: the replay under a second, independently compiled set of encoder and belief
+        tables (the fold reads them in the engine step) gives the same bytes; encoder channels only."""
+        report = self.gate_against_a('self_replay', self.bundle_b()._replace(calc=None), full=False)
         self.assertEqual(report.states, self.recording.states)
         self.assertEqual(set(report.channels), {'categorical_ids', 'numeric_features', 'structure'})
         self.assertEqual(report.differing_bytes, 0)
         self.assertGreater(report.bytes_compared, 0)
 
     def test_self_gate_is_byte_identical_in_every_channel(self):
-        from gpu_engine import engine_device_observation as encoder
-        again = self.gate.Bundle(encoder.compile_tables(self.metadata, catalog=self.catalog), self.calc_tables())
-        report = self.gate_against_a('self', again, full=True)
+        """Determinism control, not the gate, in every channel."""
+        report = self.gate_against_a('self', self.bundle_b(), full=True)
         self.assertEqual(set(report.channels), {'categorical_ids', 'numeric_features', 'structure', 'calc_features',
                                                 'policy_logits', 'value', 'value_logits'})
         n = report.states
@@ -281,6 +325,47 @@ class TableGateFullTests(World, unittest.TestCase):
         print('TABLE_GATE ' + json.dumps(dict(case='fixture', path=Path(path).name, bytes=Path(path).stat().st_size,
                                               states=stored.states, steps=steps, observation_sha256=self.gate.digest(stored)),
                                          sort_keys=True), file=sys.stderr, flush=True)
+
+
+
+@requires_showdown('the rule is measured on the pinned generator\'s tables')
+class TableGateRuleStepTests(World, unittest.TestCase):
+    """The full-gate rule against the engine step itself (traced, not compiled; minutes and several GB, so not in the
+    nightly subset, which measures the initialisation and the encoder): every field the step reads is fold-read and
+    every fold-read field is read by it; every file where it reads or computes on belief-table data is a step file and
+    every step file is one; the engine state never depends on the belief tables."""
+    _cache = {}
+
+    @classmethod
+    def setUpClass(cls):
+        from gpu_engine import table_gate_rule as rule
+        with rule.watch_build() as cls.seen_build:
+            cls.build()
+        with rule.watch_build() as cls.seen_calculator:
+            cls.full_bundle_a()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.cleanup()
+
+    def test_full_gate_rule_matches_the_engine_step(self):
+        from gpu_engine import table_gate_rule as rule
+        snap, _ = self.gate.load_snapshot(FIXTURE, *self.templates())
+        measured = self.measure_reads(snap.states[1], snap.publics[1], step=True, progress=_progress)
+        files = dict(step=measured['step_files'], build=rule.build_files(self.seen_build), encoder=measured['encoder_files'],
+                     calculator=rule.build_files(self.seen_calculator))
+        print('TABLE_GATE ' + json.dumps(dict(case='rule:measured_with_step', fold=sorted(measured['fold']),
+                                              encoder=sorted(measured['encoder']), seconds=measured['seconds'],
+                                              equations=measured['equations'], counts=rule.counts(),
+                                              files={k: sorted(v) for k, v in files.items()}), sort_keys=True),
+              file=sys.stderr, flush=True)
+        self.assertEqual(measured['state_outputs_on_tables'], dict(init=0, step=0))
+        try:
+            rule.check_fields(rule.schema_fields(), rule.BELIEF_FIELDS, fold_reads=measured['fold'],
+                              encoder_reads=measured['encoder'])
+            rule.check_files(rule.FILES, **files)
+        except rule.Refused as refusal:
+            self.fail(str(refusal))
 
 
 if __name__ == '__main__':

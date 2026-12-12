@@ -9,10 +9,15 @@ existing game exactly as it was. This module checks that on recorded decision st
 - ``encode`` replays a recording under one table ``Bundle``: the public trackers (belief fold included) are rebuilt
   from the bundle's belief tables, and every decision is encoded for its seat. With calculator tables it computes the
   v5 calculator features of every decision row, and with model parameters it runs the v5 actor forward on them.
-- ``compare`` (and ``gate``, which encodes both bundles) compares two encodings byte for byte per channel: categorical
-  ids, numeric features, the remaining encoder outputs (token types, attention, legal mask, targets, error bits),
-  calculator features, policy logits and value. The report gives states compared, bytes compared and differing bytes
-  per channel, and the first differences located by game, step, seat and position.
+- ``compare`` (and ``gate``, which encodes both bundles) admits two encodings under a named comparison profile
+  (``PROFILES``; it refuses an incomplete or malformed comparison instead of reporting on less) and compares them
+  byte for byte per channel: categorical ids, numeric features, the remaining encoder outputs (token types, attention,
+  legal mask, targets, error bits), calculator features, policy logits, value and value logits. The report gives states
+  compared, bytes compared and differing bytes per channel, and the first differences located by game, step, seat and
+  position. A zero-difference report is evidence about the compared states and the branches they activate only.
+- ``save_recording``/``load_recording`` carry one recording's decision coordinates and actions between a base tree and
+  a changed tree, so the full gate compares base against head on a common recording (PROVISIONAL until its first clean
+  run; see docs/table_gate.md).
 
 The engine itself never reads these tables, so a replay reproduces the recorded games exactly whatever the bundle;
 ``encode`` checks this (decision masks and the final engine state) and refuses a replay that drifts.
@@ -36,7 +41,7 @@ from . import transition
 
 SCHEMA = 'pokezero.table_gate.v1'
 OBSERVATION_FIELDS = ('numeric_features', 'categorical_ids', 'token_type_ids', 'attention_mask', 'legal_action_mask',
-                      'switch_targets', 'move_targets', 'error')
+                      'switch_targets', 'move_targets', 'error')   # the encoder outputs the gate keeps (OBSERVATION_SCHEMA)
 CHANNELS = dict(categorical_ids=('categorical_ids',), numeric_features=('numeric_features',),
                 structure=('token_type_ids', 'attention_mask', 'legal_action_mask', 'switch_targets', 'move_targets',
                            'error'))
@@ -78,7 +83,9 @@ class Recording:
 
 @dataclass
 class Encoded:
-    """One bundle's encoding of a recording's decision states, in (step, game, seat) order."""
+    """One bundle's encoding of a recording's decision states, in (step, game, seat) order. ``header``: what the states
+    and the actor parameters are (``states_from``: a digest of the stored fixture or of the recording; ``params``: a
+    digest of the actor parameters and configuration, empty without an actor), which ``compare`` requires equal."""
     game: np.ndarray
     step: np.ndarray
     seat: np.ndarray
@@ -86,10 +93,15 @@ class Encoded:
     calc: dict | None = None
     outputs: dict | None = None
     census: dict = field(default_factory=dict)
+    header: dict = field(default_factory=dict)
 
     @property
     def states(self):
         return int(len(self.game))
+
+
+class Refused(ValueError):
+    """A comparison the profile does not admit: it is not a measurement, so it neither passes nor fails."""
 
 
 @dataclass
@@ -98,6 +110,7 @@ class Report:
     channels: dict
     differences: list
     census: dict
+    profile: str = ''
 
     @property
     def bytes_compared(self):
@@ -109,15 +122,16 @@ class Report:
 
     @property
     def identical(self):
-        return self.differing_bytes == 0
+        """0 differing bytes over a nonempty comparison (a comparison of nothing is never identical)."""
+        return self.states > 0 and self.bytes_compared > 0 and self.differing_bytes == 0
 
     def summary(self):
-        return dict(schema=SCHEMA, states=self.states, bytes_compared=self.bytes_compared,
+        return dict(schema=SCHEMA, profile=self.profile, states=self.states, bytes_compared=self.bytes_compared,
                     differing_bytes=self.differing_bytes, channels=self.channels, differences=self.differences,
                     census=self.census)
 
     def text(self):
-        lines = [f'{self.states} decision states compared; {self.bytes_compared} bytes compared; '
+        lines = [f'{self.states} decision states compared ({self.profile} profile); {self.bytes_compared} bytes compared; '
                  f'{self.differing_bytes} bytes differ.']
         for name, c in self.channels.items():
             lines.append(f'  {name}: {c["bytes"]} bytes compared, {c["differing_bytes"]} differ '
@@ -129,36 +143,12 @@ class Report:
 
 # ------------------------------------------------------------------------------------------------ the full-gate rule
 
-# The full gate (replaying the games through the engine step under both bundles) is required, beyond the encoder-only
-# check over the stored fixture, when a change touches a file below: the engine step's public hooks and belief fold that
-# read the belief tables (FULL_GATE_STEP_FILES), or what those tables and the constructed games are built from
-# (FULL_GATE_SOURCE_FILES). Engine mechanics outside these files change states, not tables, and are the engine fidelity
-# tests' concern.
-FULL_GATE_STEP_FILES = (
-    'gpu_engine/transition.py', 'gpu_engine/engine_device_public_hooks.py', 'gpu_engine/engine_device_law.py',
-    'gpu_engine/engine_device_visible_belief.py', 'gpu_engine/engine_device_negative_items.py',
-    'gpu_engine/engine_device_damage_history.py', 'gpu_engine/engine_device_trackers.py',
-    'gpu_engine/engine_device_public_port.py', 'gpu_engine/device_set_posterior.py', 'gpu_engine/device_set_posterior_out.py',
-    'gpu_engine/public_belief_features.py', 'gpu_engine/lane_index.py')
-FULL_GATE_SOURCE_FILES = (
-    'gpu_engine/engine_device_belief.py', 'gpu_engine/engine_device_observation.py', 'gpu_engine/public_belief.py',
-    'gpu_engine/v4_encoder.py', 'gpu_engine/v5_device_backend.py', 'gpu_engine/team_pool.py', 'gpu_engine/generate_teams.cjs',
-    'gpu_engine/gender.py', 'gpu_engine/gender_policy.cjs', 'gpu_engine/state.py',
-    'src/pokezero/randbat.py', 'src/pokezero/set_posterior.py', 'src/pokezero/set_posterior_law.py',
-    'src/pokezero/set_posterior_law_fold.py', 'src/pokezero/set_posterior_tables.py', 'src/pokezero/generator_weights.py',
-    'src/pokezero/data/gen3_generator_weights.json', 'src/pokezero/data/set_posterior_p1_contexts.json')
-# The belief-table fields (engine_device_belief.Tables) the step files read: a change to how any of them is compiled, or
-# to their values in a new table set, needs the full gate.
-FOLD_TABLE_FIELDS = ('species_initial_mask', 'move_mask', 'ability_mask', 'item_mask', 'source_species', 'species_types',
-                     'public_move', 'public_pressure', 'public_foe_targeted', 'source_move_evidence', 'nonproc_items',
-                     'early_bird', 'engine_ability', 'stall_moves', 'law', 'law_valid', 'law_strike', 'posterior')
-
-
 def full_gate_required(changed):
-    """The changed repository paths (relative, '/'-separated) that require the full gate; empty when the encoder-only
-    check over the stored fixture suffices."""
-    files = set(FULL_GATE_STEP_FILES) | set(FULL_GATE_SOURCE_FILES)
-    return sorted(p for p in changed if p in files)
+    """The changed repository paths that require the full gate (``table_gate_rule``: the classified step and source
+    files); empty when the encoder-only check over the stored fixture suffices for the paths. It reads paths, not
+    values: see ``table_gate_rule`` for what it cannot see."""
+    from . import table_gate_rule
+    return table_gate_rule.full_gate_required(changed)
 
 
 # ------------------------------------------------------------------------------------------------ compiled programs
@@ -356,10 +346,11 @@ class _Rows:
                 self.rows[name].append(host[name][at[:, 0], at[:, 1]])
         self.game.append(at[:, 0]); self.step.append(np.full(len(at), t)); self.seat.append(at[:, 1])
 
-    def finish(self, bundle, params, config, compute_dtype, note):
+    def finish(self, bundle, params, config, compute_dtype, note, header):
         observation = {name: np.concatenate(v) for name, v in self.rows.items() if v}
         out = Encoded(np.concatenate(self.game).astype(np.int32), np.concatenate(self.step).astype(np.int32),
-                      np.concatenate(self.seat).astype(np.int32), observation)
+                      np.concatenate(self.seat).astype(np.int32), observation,
+                      header=dict(header, params=params_digest(params, config, compute_dtype)))
         out.census = _census(observation['numeric_features'])
         if bundle.calc is not None or params is not None:
             note('encode: calculator and actor rows')
@@ -377,7 +368,40 @@ def encode(recording, bundle, *, params=None, config=None, compute_dtype='bfloat
     rows = _Rows()
     for t, _, _, asked, view in _replay(recording, bundle, progress):
         rows.add(t, asked, view)
-    return rows.finish(bundle, params, config, compute_dtype, progress or (lambda text: None))
+    return rows.finish(bundle, params, config, compute_dtype, progress or (lambda text: None),
+                       dict(kind='replay', states_from=recording_digest(recording)))
+
+
+def save_recording(path, recording, **identity):
+    """Write a Recording's decision coordinates and actions (not its games or tables) as one npz, so that a base tree and
+    a changed tree replay the SAME actions: record once, then ``load_recording`` in each tree. ``identity`` (JSON)
+    is stored beside it."""
+    import json
+    meta = dict(identity, final_digest=recording.final_digest, policy_seed=int(recording.policy_seed),
+                initial_sha256=_digest(recording.initial), compiler_options=recording.compiler_options,
+                recording_sha256=recording_digest(recording))
+    with open(path, 'wb') as stream:
+        np.savez_compressed(stream, actions=recording.actions, requested=recording.requested, capped=recording.capped,
+                            **{'public/' + k: np.asarray(v) for k, v in recording.final_public.items()},
+                            meta=np.frombuffer(json.dumps(meta, sort_keys=True, default=str).encode(), np.uint8))
+
+
+def load_recording(path, engine_tables, initial):
+    """(Recording, meta) of a ``save_recording`` file, bound to this tree's ``engine_tables`` and constructed games
+    ``initial``: refuses unless ``initial`` is the recording's games. A replay that drifts from the recorded decision
+    masks or final engine state refuses later (``encode``)."""
+    import json
+    with np.load(path, allow_pickle=False) as data:
+        stored = {k: data[k] for k in data.files}
+    meta = json.loads(stored['meta'].tobytes())
+    if _digest(initial) != meta['initial_sha256']:
+        raise Refused('the recording was not made from the games this tree builds')
+    final_public = {k.split('/', 1)[1]: v for k, v in stored.items() if k.startswith('public/')}
+    recording = Recording(engine_tables, initial, stored['actions'], stored['requested'], meta['final_digest'], final_public,
+                          stored['capped'], int(meta['policy_seed']), meta['compiler_options'])
+    if recording_digest(recording) != meta['recording_sha256']:
+        raise Refused('the recording file does not reproduce its own digest')
+    return recording, meta
 
 
 # ------------------------------------------------------------------------------------------------ stored states
@@ -457,15 +481,37 @@ def encode_snapshot(snap, engine_tables, bundle, *, params=None, config=None, co
         if not np.array_equal(np.asarray(asked), wanted):
             raise ValueError(f'stored decision mask differs at step {int(t)}')
         rows.add(int(t), np.asarray(asked), view)
-    return rows.finish(bundle, params, config, compute_dtype, lambda text: None)
+    return rows.finish(bundle, params, config, compute_dtype, lambda text: None,
+                       dict(kind='fixture', states_from=snapshot_digest(snap)))
+
+
+def params_digest(params, config, compute_dtype='bfloat16'):
+    """What an encoding's actor was: a digest of its parameters, configuration and precision ('' without an actor)."""
+    if params is None:
+        return ''
+    return hashlib.sha256((_digest(params) + repr(config) + compute_dtype).encode()).hexdigest()
+
+
+def recording_digest(recording):
+    """A digest of a recording's decision coordinates and actions: the constructed games, the actions and decision
+    masks of every step, the final engine state and the policy seed."""
+    return hashlib.sha256('|'.join((_digest(recording.initial), _digest((recording.actions, recording.requested,
+                                                                         recording.capped)),
+                                    recording.final_digest, str(recording.policy_seed))).encode()).hexdigest()
+
+
+def snapshot_digest(snap):
+    """A digest of a stored fixture's states (steps, decision masks, engine states and tracker carries)."""
+    return _digest((snap.steps, snap.requested, snap.states, snap.publics))
 
 
 def save_encoded(path, encoded):
     """Write an Encoded as one npz, so two source trees can be compared: encode under each tree in its own process,
-    save, then ``compare(load_encoded(a), load_encoded(b))``."""
+    save, then ``compare(load_encoded(a), load_encoded(b), profile='complete')``."""
     import json
     arrays = dict(game=encoded.game, step=encoded.step, seat=encoded.seat,
-                  census=np.frombuffer(json.dumps(encoded.census, sort_keys=True).encode(), np.uint8))
+                  census=np.frombuffer(json.dumps(encoded.census, sort_keys=True).encode(), np.uint8),
+                  header=np.frombuffer(json.dumps(encoded.header, sort_keys=True).encode(), np.uint8))
     for prefix, group in (('observation', encoded.observation), ('calc', encoded.calc), ('outputs', encoded.outputs)):
         for name, value in (group or {}).items():
             arrays[f'{prefix}/{name}'] = np.asarray(value)
@@ -474,15 +520,23 @@ def save_encoded(path, encoded):
 
 
 def load_encoded(path):
+    """The Encoded a ``save_encoded`` file holds. Absent fields stay absent (``validate`` decides what is required);
+    a file without decision coordinates, or with an unknown group, refuses."""
     import json
     with np.load(path, allow_pickle=False) as data:
         stored = {k: data[k] for k in data.files}
+    missing = [k for k in ('game', 'step', 'seat') if k not in stored]
+    if missing:
+        raise Refused(f'{path}: no decision coordinates ({", ".join(missing)} absent)')
     groups = {}
     for key in [k for k in stored if '/' in k]:
         prefix, name = key.split('/', 1)
+        if prefix not in ('observation', 'calc', 'outputs'):
+            raise Refused(f'{path}: unknown group {prefix}')
         groups.setdefault(prefix, {})[name] = stored[key]
+    text = lambda k: json.loads(stored[k].tobytes()) if k in stored else {}
     return Encoded(stored['game'], stored['step'], stored['seat'], groups.get('observation', {}), groups.get('calc'),
-                   groups.get('outputs'), json.loads(stored['census'].tobytes()))
+                   groups.get('outputs'), text('census'), text('header'))
 
 
 def digest(encoded):
@@ -562,14 +616,43 @@ def _rows(observation, calc_tables, params, config, compute_dtype):
     return join(calc_parts), join(output_parts)
 
 
-def gate(recording, bundle_a, bundle_b, *, params=None, config=None, compute_dtype='bfloat16', examples=5):
-    """Encode ``recording`` under both bundles and compare them byte for byte (``compare``)."""
+def gate(recording, bundle_a, bundle_b, *, profile, params=None, config=None, compute_dtype='bfloat16', examples=5):
+    """Encode ``recording`` under both bundles in this tree and compare them byte for byte (``compare``)."""
     a = encode(recording, bundle_a, params=params, config=config, compute_dtype=compute_dtype)
     b = encode(recording, bundle_b, params=params, config=config, compute_dtype=compute_dtype)
-    return compare(a, b, examples=examples)
+    return compare(a, b, profile=profile, examples=examples)
 
 
 # ------------------------------------------------------------------------------------------------ comparison
+
+# Comparison profiles: what an encoding must carry before two of them are compared at all. Each channel's fields, dtypes
+# and per-state shapes are fixed; a missing, extra, empty or misshapen field, a row count other than the state count,
+# zero states, decision coordinates that are not distinct (step, game, seat) triples in order, or headers that do not
+# name the same states and actor parameters refuse the comparison (Refused) instead of reporting on less.
+# - 'complete': the encoder's model inputs, the v5 calculator features and the actor's three outputs. The command line
+#   (table_gate_world compare) and every base-versus-head comparison use it.
+# - 'encoder-only': the encoder's model inputs only, and nothing else may be present; for the in-tree replay checks that
+#   do not run the calculator and the actor.
+OBSERVATION_SCHEMA = dict(
+    numeric_features=('float32', (29, 132)), categorical_ids=('int32', (29, 41)), token_type_ids=('int32', (29,)),
+    attention_mask=('bool', (29,)), legal_action_mask=('bool', (9,)), switch_targets=('int32', (5,)),
+    move_targets=('int32', (4,)), error=('int32', ()))
+CALC_SCHEMA = {
+    "['cell_mine']": ('bool', (6, 4, 6)), "['cell_theirs']": ('bool', (6, 10, 6)), "['field']": ('float16', (7,)),
+    "['index']['action_move']": ('int32', (4,)), "['index']['action_ok']": ('bool', (4,)),
+    "['index']['has_opp_active']": ('bool', ()), "['index']['has_own_active']": ('bool', ()),
+    "['index']['opp_active']": ('int32', ()), "['index']['own_active']": ('int32', ()),
+    "['index']['switch_ok']": ('bool', (5,)), "['index']['switch_own']": ('int32', (5,)),
+    "['mine']": ('float16', (6, 4, 6, 44)), "['mon']": ('float16', (12, 17)), "['mon_present']": ('bool', (12,)),
+    "['move_desc']": ('float16', (12, 10, 7)), "['pair']": ('float16', (6, 6, 9)), "['pair_present']": ('bool', (6, 6)),
+    "['theirs']": ('float16', (6, 10, 6, 48))}
+OUTPUT_SCHEMA = dict(policy_logits=('float32', (9,)), value=('float32', ()), value_logits=('float32', (101,)))
+HEADER_FIELDS = ('kind', 'states_from', 'params')
+PROFILES = {
+    'complete': dict(observation=OBSERVATION_SCHEMA, calc=CALC_SCHEMA, outputs=OUTPUT_SCHEMA, header=HEADER_FIELDS),
+    'encoder-only': dict(observation=OBSERVATION_SCHEMA, calc=None, outputs=None, header=('kind', 'states_from')),
+}
+
 
 def _bits(a):
     a = np.ascontiguousarray(a)
@@ -580,37 +663,94 @@ def _bits(a):
 def _compare_arrays(a, b, what):
     a, b = np.asarray(a), np.asarray(b)
     if a.shape != b.shape or a.dtype != b.dtype:
-        raise ValueError(f'{what}: shape or dtype differs ({a.shape} {a.dtype} vs {b.shape} {b.dtype})')
+        raise Refused(f'{what}: shape or dtype differs ({a.shape} {a.dtype} vs {b.shape} {b.dtype})')
     x, y = np.ascontiguousarray(a).view(np.uint8), np.ascontiguousarray(b).view(np.uint8)
     unequal = _bits(a) != _bits(b)
     return x.size, int(np.count_nonzero(x != y)), unequal
 
 
-def compare(a, b, *, examples=5):
-    """Byte-for-byte comparison of two encodings of the same recording (``Report``)."""
+def _check_group(group, schema, n, what, side):
+    if schema is None:
+        if group:
+            raise Refused(f'{side}: the profile takes no {what} channel, but it is present')
+        return
+    if not group:
+        raise Refused(f'{side}: the {what} channel is missing')
+    missing = sorted(set(schema) - set(group))
+    extra = sorted(set(group) - set(schema))
+    if missing:
+        raise Refused(f'{side}: missing {what} field(s): ' + ', '.join(missing))
+    if extra:
+        raise Refused(f'{side}: unexpected {what} field(s): ' + ', '.join(extra))
+    for name, (dtype, trailing) in schema.items():
+        value = group[name]
+        if value is None:
+            raise Refused(f'{side}: missing {what} field(s): {name}')
+        value = np.asarray(value)
+        if value.ndim == 0 or value.shape[0] != n:
+            raise Refused(f'{side}: {what} field {name} has {value.shape[0] if value.ndim else 0} rows for {n} states')
+        if value.shape[1:] != tuple(trailing) or value.dtype != np.dtype(dtype):
+            raise Refused(f'{side}: {what} field {name} is {value.dtype}{list(value.shape[1:])}, '
+                          f'the profile requires {dtype}{list(trailing)}')
+        if value.size == 0:
+            raise Refused(f'{side}: {what} field {name} is empty')
+
+
+def validate(encoded, profile, side='encoding'):
+    """Refuse an encoding the profile does not admit (see PROFILES); returns its state count."""
+    if profile not in PROFILES:
+        raise Refused(f'unknown comparison profile {profile!r}')
+    spec = PROFILES[profile]
+    coords = []
+    for name in ('game', 'step', 'seat'):
+        value = getattr(encoded, name, None)
+        value = None if value is None else np.asarray(value)
+        if value is None or value.ndim != 1 or value.dtype.kind not in 'iu':
+            raise Refused(f'{side}: malformed decision coordinates ({name} must be a 1-D integer array)')
+        coords.append(value.astype(np.int64))
+    game, step, seat = coords
+    n = len(game)
+    if not (len(step) == len(seat) == n):
+        raise Refused(f'{side}: malformed decision coordinates (game, step and seat lengths differ)')
+    if n == 0:
+        raise Refused(f'{side}: zero decision states; a comparison of nothing is not a measurement')
+    if (game < 0).any() or (step < 0).any() or not np.isin(seat, (0, 1)).all():
+        raise Refused(f'{side}: malformed decision coordinates (negative game or step, or a seat other than 0 and 1)')
+    keys = list(zip(step.tolist(), game.tolist(), seat.tolist()))
+    if any(k1 >= k2 for k1, k2 in zip(keys, keys[1:])):
+        raise Refused(f'{side}: duplicate or out-of-order decision coordinates (distinct (step, game, seat) in order required)')
+    header = getattr(encoded, 'header', None) or {}
+    for name in spec['header']:
+        if not isinstance(header.get(name), str) or not header.get(name):
+            raise Refused(f'{side}: the header does not name its {name}')
+    _check_group(encoded.observation, spec['observation'], n, 'observation', side)
+    _check_group(encoded.calc, spec['calc'], n, 'calculator', side)
+    _check_group(encoded.outputs, spec['outputs'], n, 'actor output', side)
+    return n
+
+
+def compare(a, b, *, profile, examples=5):
+    """Byte-for-byte comparison of two encodings of the same decision states under the same actor parameters
+    (``Report``), after both are admitted by ``profile`` (``validate``); refuses otherwise."""
+    validate(a, profile, 'base'); validate(b, profile, 'head')
     if not (np.array_equal(a.game, b.game) and np.array_equal(a.step, b.step) and np.array_equal(a.seat, b.seat)):
-        raise ValueError('the encodings are not of the same decision states')
-    if (a.calc is None) != (b.calc is None) or (a.outputs is None) != (b.outputs is None):
-        raise ValueError('both encodings must carry the same channels')
-    groups = {name: {f: (a.observation.get(f), b.observation.get(f)) for f in fields}
-              for name, fields in CHANNELS.items()}
-    if a.calc is not None:
-        if set(a.calc) != set(b.calc):
-            raise ValueError('calculator feature names differ')
-        groups['calc_features'] = {k: (a.calc[k], b.calc[k]) for k in sorted(a.calc)}
-    if a.outputs is not None:
+        raise Refused('the encodings are not of the same decision states')
+    for name in PROFILES[profile]['header']:
+        if a.header[name] != b.header[name]:
+            raise Refused(f'the encodings differ in their header {name} ({a.header[name]} vs {b.header[name]}): '
+                          'not the same states and actor parameters')
+    spec = PROFILES[profile]
+    groups = {name: {f: (a.observation[f], b.observation[f]) for f in fields} for name, fields in CHANNELS.items()}
+    if spec['calc'] is not None:
+        groups['calc_features'] = {k: (a.calc[k], b.calc[k]) for k in sorted(spec['calc'])}
+    if spec['outputs'] is not None:
         for name in OUTPUT_FIELDS:
-            if name in a.outputs or name in b.outputs:
-                groups[name] = {name: (a.outputs.get(name), b.outputs.get(name))}
+            groups[name] = {name: (a.outputs[name], b.outputs[name])}
     channels, differences = {}, []
     for channel, fields in groups.items():
         total = differing = 0
         states = np.zeros(a.states, bool)
         for name, (x, y) in fields.items():
-            if (x is None) != (y is None):
-                raise ValueError(f'{name}: present in one encoding only')
-            if x is None:
-                continue
             size, count, unequal = _compare_arrays(x, y, name)
             total += size; differing += count
             if count:
@@ -622,4 +762,4 @@ def compare(a, b, *, examples=5):
                                             position=[int(v) for v in position[1:]],
                                             a=np.asarray(x)[tuple(position)].item(), b=np.asarray(y)[tuple(position)].item()))
         channels[channel] = dict(bytes=int(total), differing_bytes=int(differing), differing_states=int(states.sum()))
-    return Report(a.states, channels, differences, dict(a=a.census, b=b.census))
+    return Report(a.states, channels, differences, dict(a=a.census, b=b.census), profile)
