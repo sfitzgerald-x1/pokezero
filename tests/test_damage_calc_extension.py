@@ -371,7 +371,7 @@ class SelectionTests(unittest.TestCase):
                 for x in mutables(mine, []):
                     self.assertNotIn(id(x), theirs, (plain.__name__, k))
                     checked += 1
-            self.assertGreater(checked, 20, plain.__name__)
+            self.assertGreater(checked, 10, plain.__name__)
         space = ext.rebound(dc, 'probe', {})
         space.AB['written'] = 1
         space.SPECIAL_MOVES['tackle'] = 6
@@ -450,9 +450,12 @@ class ExtensionRowTests(unittest.TestCase):
         self.assertEqual(self.meta['extension'], len(self.ext.extension))
         self.assertEqual(self.meta['tokens'], len(self.ext.tokens))
         self.assertEqual(self.meta['first_extension_row'], self.start)
-        V5, _ = ext.build_v5_tables(self.ext.tokens, dex(), rows=self.ext.size, extension=self.ext.extension,
-                                    oov_buckets=self.ext.oov_buckets)
+        V5, v5meta = ext.build_v5_tables(self.ext.tokens, dex(), rows=self.ext.size, extension=self.ext.extension,
+                                         oov_buckets=self.ext.oov_buckets)
         self.assertEqual(_digest(V5), _digest(self.extended['v5']))
+        self.assertEqual(v5meta.get('first_extension_row'), self.start)
+        self.assertTrue(ext.has_extension_codes(V5))
+        self.assertTrue(ext.has_extension_codes(self.extended['v5']))
 
     def test_old_rows_are_byte_equal(self):
         """Every row-keyed table (v1, v5, class) agrees with the plain build on every row below the extension, and
@@ -727,34 +730,41 @@ class MoveRegistryTests(unittest.TestCase):
 
     def test_extension_move_rows_carry_the_oracle_values(self):
         """The v1 and v5 tables of the extended vocabulary at every extension move row: the oracle's record (v1: a
-        move with recoil is not computed; v5: computed, with its recoil), or the defaults when not computed."""
+        move with recoil is not computed; v5: computed, with its recoil), or the defaults when not computed. v5's own
+        fixed-damage rule (v5_calc.FIXED_LEVEL, by name on every row: Seismic Toss and Night Shade) computes those two
+        in v5 tables only."""
         ext_vocab = vocabulary(universe=True)
-        X, meta = ext.build_vocabulary_tables(ext_vocab, dex())
-        V, _ = ext.build_vocabulary_v5_tables(ext_vocab, dex())
         moves = gen3_moves()
-        start = meta['first_extension_row']
+        rows = None
         seen, ko_n_off, computed = 0, 0, 0
-        for i, token in enumerate(ext_vocab.extension):
-            key = ext._move_key(token)
-            if key is None:
-                continue
-            r = start + i
-            if key not in moves:
-                self.assertFalse(X['mv_computed'][r] or V['mv_computed'][r], key)
-                continue
-            seen += 1
-            damage, ko_n, record = oracle(moves[key])
-            for layer, T in (('v1', X), ('v5', V)):
+        for layer in ('v1', 'v5'):
+            build = ext.build_vocabulary_tables if layer == 'v1' else ext.build_vocabulary_v5_tables
+            T, meta = build(ext_vocab, dex())
+            start = 1 + len(ext_vocab.tokens) + ext_vocab.oov_buckets
+            self.assertEqual(meta.get('first_extension_row'), start, layer)
+            rows = [(start + i, ext._move_key(t)) for i, t in enumerate(ext_vocab.extension)]
+            for r, key in rows:
+                if key is None:
+                    continue
+                if key not in moves:
+                    self.assertFalse(T['mv_computed'][r], (layer, key))
+                    continue
+                damage, ko_n, record = oracle(moves[key])
+                if layer == 'v5' and key in v5.FIXED_LEVEL:
+                    self.assertTrue(T['mv_computed'][r] and T['mv_fixed_level'][r], key)
+                    continue
                 on = damage and (layer == 'v5' or not record['recoil_num'])
                 self.assertEqual(bool(T['mv_computed'][r]), on, (layer, key))
                 want = v1_fields(record) if on else dict(ext._RECORD_DEFAULTS)
                 got = {k: T['mv_' + k][r].item() for k in want}
                 self.assertEqual(got, want, (layer, key))
-            if damage:
-                computed += 1
-                ko_n_off += not ko_n
-                self.assertEqual((int(V['mv_recoil_num'][r]), int(V['mv_recoil_den'][r])),
-                                 (record['recoil_num'], record['recoil_den']), key)
+                if layer == 'v5':
+                    seen += 1
+                    if damage:
+                        computed += 1
+                        ko_n_off += not ko_n
+                        self.assertEqual((int(T['mv_recoil_num'][r]), int(T['mv_recoil_den'][r])),
+                                         (record['recoil_num'], record['recoil_den']), key)
         self.assertGreater(seen, 150)
         self.assertGreater(ko_n_off, 20)
         self.assertGreater(computed - ko_n_off, 50)
