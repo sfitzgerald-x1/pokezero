@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -237,6 +238,47 @@ class FilesystemFailureTests(unittest.TestCase):
             run([sys.executable, '-c', 'import time; time.sleep(30)'], what='t', timeout=.5)
         with self.assertRaisesRegex(search_tables.SearchTableError, 'cannot start'):
             run(['/nonexistent/binary'], what='t', timeout=5)
+
+    def test_bounded_runner_cleans_up_every_exit_and_keeps_one_deadline(self):
+        import subprocess as real
+        started = []
+        def popen(*args, **kwargs):
+            started.append(real.Popen(*args, **kwargs)); return started[-1]
+        sleeper = [sys.executable, '-c', 'import time; time.sleep(30)']
+        for failure in ('construct', 'register', 'select', 'close'):
+            with self.subTest(failure=failure), mock.patch.object(search_tables.subprocess, 'Popen', side_effect=popen):
+                if failure == 'construct':
+                    patch = mock.patch.object(search_tables.selectors, 'DefaultSelector', side_effect=RuntimeError('no selector'))
+                else:
+                    broken = mock.MagicMock()
+                    getattr(broken, failure).side_effect = OSError('broken selector')
+                    broken.get_map.return_value = {1: None}
+                    if failure == 'close':
+                        broken.select.side_effect = search_tables._refuse('t: timed out')
+                    patch = mock.patch.object(search_tables.selectors, 'DefaultSelector', return_value=broken)
+                with patch, self.assertRaises(search_tables.SearchTableError):
+                    search_tables._run_bounded(sleeper, what='t', timeout=30)
+                child = started[-1]
+                self.assertIsNotNone(child.returncode)
+                self.assertTrue(child.stdout.closed and child.stderr.closed)
+        # A child that closes both streams and stays alive is refused at the whole-call deadline, not later.
+        quiet = [sys.executable, '-c', 'import os, time; os.close(1); os.close(2); time.sleep(30)']
+        with mock.patch.object(search_tables.subprocess, 'Popen', side_effect=popen):
+            began = time.monotonic()
+            with self.assertRaisesRegex(search_tables.SearchTableError, 'timed out'):
+                search_tables._run_bounded(quiet, what='t', timeout=1.)
+            self.assertLess(time.monotonic() - began, 3.)
+            self.assertIsNotNone(started[-1].returncode)
+            self.assertTrue(started[-1].stdout.closed and started[-1].stderr.closed)
+        interrupted = mock.MagicMock()
+        interrupted.get_map.return_value = {1: None}
+        interrupted.select.side_effect = KeyboardInterrupt
+        with mock.patch.object(search_tables.subprocess, 'Popen', side_effect=popen), \
+                mock.patch.object(search_tables.selectors, 'DefaultSelector', return_value=interrupted):
+            with self.assertRaises(KeyboardInterrupt):
+                search_tables._run_bounded(sleeper, what='t', timeout=30)
+            self.assertIsNotNone(started[-1].returncode)
+            self.assertTrue(started[-1].stdout.closed and started[-1].stderr.closed)
 
     def test_load_source_refuses_a_build_other_than_the_pins(self):
         pin = search_tables.SEARCH_TABLE_PINS['pinned']

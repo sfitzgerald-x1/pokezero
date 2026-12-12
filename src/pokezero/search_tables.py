@@ -255,41 +255,52 @@ console.log(JSON.stringify(hash.digest('hex')));
 
 
 def _run_bounded(args: list[str], *, what: str, timeout: float, limit: int = MAX_SUBPROCESS_OUTPUT) -> tuple[int, bytes]:
-    """Run a verification subprocess with its combined output bounded at the pipe: past `limit` bytes, or past the
-    timeout, it is killed and refused. Returns (exit code, stdout)."""
+    """Run a verification subprocess under one whole-call deadline (taken before launch) with its combined output
+    bounded at the pipe. Past `limit` bytes, the deadline, or any failure after a successful start, the child is killed
+    if alive, reaped and both pipes closed, and the call refuses. Returns (exit code, stdout)."""
+    deadline = time.monotonic() + timeout
     try:
         proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except Exception as error:
         raise _refuse(f'{what}: cannot start ({type(error).__name__})') from None
-    buffers = {proc.stdout.fileno(): bytearray(), proc.stderr.fileno(): bytearray()}
-    selector = selectors.DefaultSelector()
     try:
-        for stream in (proc.stdout, proc.stderr):
-            selector.register(stream, selectors.EVENT_READ)
-        deadline = time.monotonic() + timeout
-        while selector.get_map():
-            left = deadline - time.monotonic()
-            _require(left > 0, f'{what}: timed out')
-            for key, _ in selector.select(left):
-                chunk = os.read(key.fd, 65536)
-                if not chunk:
-                    selector.unregister(key.fileobj)
-                    continue
-                buffers[key.fd] += chunk
-                _require(sum(map(len, buffers.values())) <= limit, f'{what}: output exceeds {limit} bytes')
-        code = proc.wait(timeout=max(.1, deadline - time.monotonic()))
-        return code, bytes(buffers[proc.stdout.fileno()])
-    except SearchTableError:
-        raise
-    except Exception as error:
-        raise _refuse(f'{what}: failed ({type(error).__name__})') from None
+        try:
+            selector = selectors.DefaultSelector()
+            try:
+                out, err = bytearray(), bytearray()
+                buffers = {proc.stdout.fileno(): out, proc.stderr.fileno(): err}
+                selector.register(proc.stdout, selectors.EVENT_READ)
+                selector.register(proc.stderr, selectors.EVENT_READ)
+                while selector.get_map():
+                    left = deadline - time.monotonic()
+                    _require(left > 0, f'{what}: timed out')
+                    for key, _ in selector.select(left):
+                        chunk = os.read(key.fd, 65536)
+                        if chunk:
+                            buffers[key.fd] += chunk
+                            _require(len(out) + len(err) <= limit, f'{what}: output exceeds {limit} bytes')
+                        else:
+                            selector.unregister(key.fileobj)
+                left = deadline - time.monotonic()
+                _require(left > 0, f'{what}: timed out')
+                try:
+                    return proc.wait(timeout=left), bytes(out)
+                except subprocess.TimeoutExpired:
+                    raise _refuse(f'{what}: timed out') from None
+            finally:
+                selector.close()
+        except SearchTableError:
+            raise
+        except Exception as error:
+            raise _refuse(f'{what}: failed ({type(error).__name__})') from None
     finally:
-        selector.close()
-        if proc.poll() is None:
-            proc.kill()
+        try:
+            if proc.poll() is None:
+                proc.kill()
             proc.wait()
-        proc.stdout.close()
-        proc.stderr.close()
+        finally:
+            proc.stdout.close()
+            proc.stderr.close()
 
 
 def _resolve(showdown_root: Any, what: str) -> Path:
