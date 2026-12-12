@@ -107,6 +107,8 @@ def registry():
     group('signalbeam','Ordinary damage plus 10% confusion for 2-5 moves (the attacker\'s draws[s][7]): Own Tempo, Shield '
         'Dust, a Substitute hit, a fainted or already confused target block it; 50% 40 BP typeless self-hit, snap-out, '
         'Lum Berry and Own Tempo cures, Baton Pass carry','secondary','fidelity_b')
+    group('psybeam','Ordinary Special Psychic damage plus Signal Beam\'s 10% confusion entry (the same table row, blocks and '
+        'clock; out of the April pool, dealt by the December generator)','secondary','fidelity_b psybeam')
     # Fidelity patch M1.
     group('hyperbeam','Ordinary damage plus mustrecharge after a hit (Substitute and KO included): the next action is '
         'the priority-0 recharge pseudo-move, ahead of sleep, freeze, flinch, confusion and Truant, with only that '
