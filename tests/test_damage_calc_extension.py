@@ -688,7 +688,7 @@ class MoveRegistryTests(unittest.TestCase):
                  (dict(census['ember'], **{'secondary.status': 'slp'}), 'unclassified value'),
                  (dict(census['tackle'], multihit=4), 'unclassified value'),
                  (dict(census['tackle'], status='par'), 'unclassified dex field'),
-                 (dict(census['thunderwave'], newStatusField=1), 'unclassified dex field on status move'),
+                 (dict(census['thunderwave'], newStatusField=1), 'on status move'),
                  (dict(census['tackle'], critRatio=3), 'unclassified value'))
         for fields, message in cases:
             with self.assertRaises(Exception, msg=message) as caught:
@@ -806,7 +806,7 @@ for (const c of cases) {
     const a = b.p1.active[0], d = b.p2.active[0];
     const att0 = a.hp, def0 = d.hp;
     b.makeChoices('move 1', 'move 1');
-    const lines = b.log.slice();
+    const lines = b.log.filter((l, i) => i === 0 || !b.log[i - 1].startsWith('|split|'));   // one copy of each split line
     const hits = lines.filter(l => l.startsWith('|-damage|p2a') && !l.includes('[from]')).length;
     if (!hits) continue;
     row = {seed, hits, hitcount: lines.filter(l => l.startsWith('|-hitcount|')).map(l => +l.split('|')[3]),
