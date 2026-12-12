@@ -274,17 +274,20 @@ class PredictionTests(Base):
             scoring.bind(b, raw, expected_sha256=hashlib.sha256(raw).hexdigest())
         validation = set(validation_ordinals(self.dataset))
 
-        def relabel(ordinal, values):           # same row identities, a changed move label
-            if ordinal == min(validation):
-                for i in range(len(values['label'])):
-                    lanes = np.flatnonzero(values['legal_action_mask'][i, :4])
-                    if (i != STRUGGLE_DECISION and values['censor'][i] == 0 and values['label'][i] < 4
-                            and len(lanes) >= 2):
-                        values['label'][i] = next(int(x) for x in lanes if x != values['label'][i])
-                        return
-                raise AssertionError('no relabelable row')
+        changed = []
+
+        def relabel(ordinal, values):           # same row identities, one changed move label
+            if changed or ordinal not in validation:
+                return
+            for i in range(len(values['label'])):
+                lanes = np.flatnonzero(values['legal_action_mask'][i, :4])
+                if i != STRUGGLE_DECISION and values['censor'][i] == 0 and values['label'][i] < 4 and len(lanes) >= 2:
+                    values['label'][i] = next(int(x) for x in lanes if x != values['label'][i])
+                    changed.append((ordinal, i))
+                    return
         with tempfile.TemporaryDirectory() as tmp:
             gen2 = build(tmp, mutate=relabel)
+            self.assertEqual(len(changed), 1)
             ann2 = registered_annotation(self.fx, gen2['dataset'])
             second = self.open([coverage('a')], env=gen2, annotation=ann2)
             self.assertTrue(np.array_equal(a.rows()['row_id'], second.rows()['row_id']))
