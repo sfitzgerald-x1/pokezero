@@ -3,12 +3,16 @@ import copy
 import unittest
 import numpy as np
 from gpu_engine import v5_reply_prefix as p, v5_reply_views as views
-from tests.test_gpu_engine_g3rb_views import RequestTests
+from tests import test_gpu_engine_g3rb_views as fixtures
 
 
 class PrefixAvailabilityTests(unittest.TestCase):
     def setUp(self):
-        self.tables = RequestTests().tables(); self.team = RequestTests().team()
+        self.tables = fixtures.RequestTests().tables(); self.team = fixtures.RequestTests().team()
+        # OwnMoveHistory deliberately refuses incomplete teams. The inherited
+        # request-only fixture has three; add three distinct initial identities.
+        for name in ('Snorlax', 'Jynx', 'Blissey'):
+            self.team.append(dict(self.team[1], nick=name, species=name.lower(), details=f'{name}, L80'))
         self.start = ['|start', '|switch|p1a: Gengar|Gengar, L80|230/230',
             '|switch|p2a: Aero|Aerodactyl, L80|230/230']
 
