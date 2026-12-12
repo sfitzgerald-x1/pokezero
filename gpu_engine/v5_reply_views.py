@@ -305,8 +305,15 @@ def human_rows(tables, factory, row, *, imputations=1, admission=None):
         raise ViewError('positive bounded imputation count required')
     if not isinstance(row, dict) or not isinstance(row.get('log'), str) or len(row['log']) > 16 * 1024 * 1024:
         raise ViewError('bounded human replay required')
+    if (not isinstance(row.get('id'), str) or not 0 < len(row['id']) <= 256
+            or type(row.get('index')) is not int or row['index'] < 0
+            or row.get('vintage') not in human.VINTAGES
+            or not np.isfinite(float(row.get('rating') or 0))):
+        raise ViewError('typed human replay identity required')
     if admission is None:
         admission = {}
+    if not isinstance(admission, dict):
+        raise ViewError('admission counter object required')
 
     def count(reason, seat):
         for key in (reason, f'{reason}:{seat}'):
