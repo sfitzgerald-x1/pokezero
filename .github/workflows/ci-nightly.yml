@@ -159,6 +159,7 @@ jobs:
           tests.test_search_tables_worlds
           tests.test_category_vocab_extension
           tests.test_gen3_universe
+          tests.test_randbat_vocab_gen3_universe
 
   mark-tested:
     needs: [source, light, extended, depthn, search-serving, learner-and-adapters]
