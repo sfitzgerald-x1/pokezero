@@ -510,8 +510,8 @@ class EntranceTest(unittest.TestCase):
         self.assertEqual(report['best']['step'], 0)
 
     def test_a_nonfinite_validation_score_refuses_selection(self):
-        nan = lambda model, store, rows, *a, **k: np.full((len(rows), 9), np.nan, np.float32)
-        with mock.patch.object(ctl.hr, 'predict', nan), self.assertRaisesRegex(ctl.ControlError, 'finite'):
+        nan = lambda probs, labels, partial=None: np.full(len(labels), np.nan)     # the selection score only
+        with mock.patch.object(ctl.hr, 'label_nll', nan), self.assertRaisesRegex(ctl.ControlError, 'finite'):
             ctl.train_control(**self.kwargs(self.out()))
 
     def test_loss_counts_each_partial_class_as_some_legal_move(self):
