@@ -199,9 +199,9 @@ class Base(unittest.TestCase):
         cls.tmp.cleanup()
 
     @staticmethod
-    def build_pin(env, archive=None, purpose='registered'):
+    def build_pin(env, archive=None, purpose='registered', commit='a' * 40):
         """An authored BUILD-head pin record for ``env``'s store (the Captain fixes the real one)."""
-        raw = c.canonical(dict(schema='pokezero.reply.build-pin.v2', purpose=purpose, build_commit='a' * 40,
+        raw = c.canonical(dict(schema='pokezero.reply.build-pin.v2', purpose=purpose, build_commit=commit,
                                build_source_archive_sha256=archive or env['expected_binding']['source_archive_sha256'],
                                closure_table_sha256='e' * 64))
         return raw, hashlib.sha256(raw).hexdigest()
@@ -223,7 +223,7 @@ class Base(unittest.TestCase):
         kw = dict(build_pin=pin[0], build_pin_sha256=pin[1])
         if heads and purpose == 'registered':
             pins = self.pins_file(pin[1])
-            kw = dict(build_pin=pin[0], pins_file=pins[0], pins_file_sha256=pins[1])
+            kw = dict(build_pin=pin[0], registered_pins=pins[0], registered_pins_sha256=pins[1])
         return scoring.open_session(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
                                     expected_binding=env['expected_binding'], annotation=annotation or self.annotation,
                                     participants=participants, purpose=purpose, origin=origin, legacy=legacy,
@@ -306,32 +306,51 @@ class BoundaryTests(Base):
 
         def registered(pin, pins=None, **kw):
             pins = pins or self.pins_file(pin[1])
+            args = dict(build_pin=pin[0], registered_pins=pins[0], registered_pins_sha256=pins[1])
+            args.update(kw)
             return scoring.open_session(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
                                         expected_binding=env['expected_binding'], annotation=self.annotation, participants=part,
-                                        purpose='registered', build_pin=pin[0], pins_file=pins[0], pins_file_sha256=pins[1],
-                                        fit_head=self.FIT_HEAD, **kw)
+                                        purpose='registered', fit_head=self.FIT_HEAD, **args)
+        import os
+        before = sorted(os.walk(env['store']))
         with mock.patch('gpu_engine.v5_reply_store.snapshot', side_effect=AssertionError('snapshot acquired')):
             with self.assertRaises(ValueError) as caught:      # registered without a pin
                 self.open(part, purpose='registered', heads=False)
+            self.assertIn('pins file', str(caught.exception))
+            with self.assertRaises(ValueError) as caught:      # an authority but no pin bytes
+                registered((None, None), pins=self.pins_file(self.build_pin(env)[1]))
             self.assertIn('BUILD-head pin', str(caught.exception))
             with self.assertRaises(ValueError) as caught:      # a store built by another head
                 registered(self.build_pin(env, archive='0' * 64))
             self.assertIn('different build source archive', str(caught.exception))
             pin = self.build_pin(env)
-            with self.assertRaises(ValueError):                 # the Captain's pins file names another pin
-                registered(pin, pins=self.pins_file('0' * 64))
-            with self.assertRaises(ValueError) as caught:      # a job-supplied digest is refused for registered sessions
-                registered(pin, build_pin_sha256=pin[1])
+            with self.assertRaises(ValueError) as caught:      # missing authority: no pins file
+                registered(pin, registered_pins=None, registered_pins_sha256=None, build_pin_sha256=pin[1])
             self.assertIn('pins file', str(caught.exception))
+            other = self.build_pin(env, commit='c' * 40)        # another valid registered pin (another build commit)
+            with self.assertRaises(ValueError) as caught:      # the pins file authorizes another registered pin
+                registered(pin, pins=self.pins_file(other[1]))
+            self.assertIn('digest', str(caught.exception))
+            with self.assertRaises(ValueError) as caught:      # a caller digest may only repeat the authority
+                registered(pin, build_pin_sha256=other[1])
+            self.assertIn("Captain's registered build pin", str(caught.exception))
+            path, sha = self.pins_file(pin[1])
+            path.write_bytes(c.canonical(dict(schema='pokezero.reply.registered-pins.v1', registered_build_pin_sha256=pin[1],
+                                              extra=1)))
+            with self.assertRaises(ValueError):                 # the pins file must be exactly the two fields
+                registered(pin, pins=(path, hashlib.sha256(path.read_bytes()).hexdigest()))
             with self.assertRaises(ValueError) as caught:      # a diagnostic-purpose pin in a registered session
                 registered(self.build_pin(env, purpose='diagnostic'))
             self.assertIn('diagnostic', str(caught.exception))
             with self.assertRaises(ValueError):                 # a pins file in a synthetic session
+                pins = self.pins_file(pin[1])
                 scoring.open_session(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
                                      expected_binding=env['expected_binding'], annotation=self.annotation,
                                      participants=[coverage('a')], purpose='synthetic', build_pin=pin[0],
-                                     build_pin_sha256=pin[1], pins_file=self.pins_file(pin[1])[0],
-                                     pins_file_sha256=self.pins_file(pin[1])[1])
+                                     build_pin_sha256=pin[1], registered_pins=pins[0], registered_pins_sha256=pins[1])
+        self.assertEqual(sorted(os.walk(env['store'])), before)   # nothing written in any refused case
+        repeated = registered(pin, build_pin_sha256=pin[1])      # a caller digest may repeat the authority
+        self.assertEqual(repeated.heads['build']['build_pin_sha256'], pin[1])
         session = self.open(part, purpose='registered')
         heads = session.heads
         self.assertEqual(heads['build']['purpose'], 'registered')

@@ -213,12 +213,13 @@ MAX_PINS_FILE = 1024 * 1024
 
 
 def _registered_build_pin_sha256_stub(pins_file, pins_file_sha256):
-    """Stand-in for track 1's ``v5_reply_train.registered_build_pin_sha256`` (31eee633), same contract: the
-    registered build-pin digest read from the Captain's pinned pins file, never from the job."""
+    """Stand-in for track 1's ``v5_reply_train.registered_build_pin_sha256`` (a695a0ee), same contract: the pins
+    file is exactly ``{schema: pokezero.reply.registered-pins.v1, registered_build_pin_sha256}``, read once against
+    its own digest; returns the registered build-pin digest."""
     document = c.document(c.pinned_bytes(pins_file, limit=MAX_PINS_FILE, expected=pins_file_sha256), max_bytes=MAX_PINS_FILE)
-    require(type(document) is dict and document.get('schema') == REGISTERED_PINS_SCHEMA,
-            'the Captain\'s registered pins file is required')
-    return c.digest(document.get('registered_build_pin_sha256'))
+    require(type(document) is dict and set(document) == {'schema', 'registered_build_pin_sha256'}
+            and document['schema'] == REGISTERED_PINS_SCHEMA, 'the Captain\'s registered pins file is required')
+    return c.digest(document['registered_build_pin_sha256'])
 
 
 def _registered_build_pin_sha256(pins_file, pins_file_sha256):
@@ -392,15 +393,15 @@ def _read_scalars(directory, *, store_sha256, dataset_sha256, expected_binding, 
 @entrance
 def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, annotation, participants,
                  purpose='registered', origin='human', legacy=None, expected_target=None, qualification=None,
-                 build_pin=None, build_pin_sha256=None, pins_file=None, pins_file_sha256=None, fit_head=None):
+                 build_pin=None, build_pin_sha256=None, registered_pins=None, registered_pins_sha256=None, fit_head=None):
     """The checked entrance: verified rows, units, annotation, coverage and the frozen cell plan.
 
     Two heads (Captain's ruling, 15:09 UTC). BUILD: ``build_pin`` (bytes or path) with ``build_pin_sha256`` is
     checked by ``v5_reply_train.require_build_head`` (a local stub of the same signature until it exists) BEFORE
     the store snapshot is taken: the store's binding must name the pinned build source archive. A registered session refuses a
-    diagnostic-purpose pin, and its expected pin digest comes ONLY from the Captain's registered pins file
-    (``pins_file`` with ``pins_file_sha256``, read by ``v5_reply_train.registered_build_pin_sha256``); a
-    job-supplied ``build_pin_sha256`` is refused there. Synthetic sessions take the caller's digest and no pins file. FIT: ``fit_head``
+    diagnostic-purpose pin, and resolves its expected pin digest ONLY from the Captain's registered pins file
+    (``registered_pins`` with ``registered_pins_sha256``, read once by ``v5_reply_train.registered_build_pin_sha256``):
+    a caller digest may only repeat it. A synthetic session that passes a pins file is refused. FIT: ``fit_head``
     ``{commit, source_archive_sha256}`` names the code that fits and scores (as the launcher records it). Both are
     required for registered sessions, recorded when present for synthetic ones, and enter the session identity
     and every report with the closure-table digest.
@@ -412,12 +413,15 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
     require(purpose in PURPOSES and origin in ORIGINS, 'explicit session purpose and scored origin required')
     build = None
     if purpose == 'registered':
-        require(build_pin_sha256 is None, 'a registered session takes its BUILD-pin digest only from the Captain\'s pins file')
-        require(build_pin is not None and pins_file is not None and pins_file_sha256 is not None,
-                'registered sessions require the BUILD-head pin and the Captain\'s registered pins file')
-        build_pin_sha256 = _registered_build_pin_sha256(pins_file, pins_file_sha256)
+        require(registered_pins is not None and registered_pins_sha256 is not None,
+                'a registered session takes its BUILD-pin digest from the Captain\'s registered pins file')
+        authority = _registered_build_pin_sha256(registered_pins, registered_pins_sha256)
+        require(build_pin_sha256 is None or build_pin_sha256 == authority,
+                'the supplied build-pin digest is not the Captain\'s registered build pin')
+        build_pin_sha256 = authority
     else:
-        require(pins_file is None and pins_file_sha256 is None, 'the registered pins file is for registered sessions only')
+        require(registered_pins is None and registered_pins_sha256 is None,
+                'the registered pins file is for registered sessions only')
     if build_pin is not None or build_pin_sha256 is not None or purpose == 'registered':
         require(build_pin is not None and build_pin_sha256 is not None, 'registered sessions require the BUILD-head pin')
         build = _require_build_head(expected_binding, build_pin=build_pin, build_pin_sha256=build_pin_sha256,
