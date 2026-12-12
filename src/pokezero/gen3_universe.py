@@ -37,9 +37,9 @@ GEN3_UNIVERSE_COUNTS = MappingProxyType(dict(
 ))
 
 # What counts as a battle item. An item affects a Gen 3 battle when the dex gives it at least one event-handler
-# FUNCTION (including onTakeItem: Mail's refuses Trick and Thief), or when its Gen 3 effect is implemented in the Gen 3
-# battle scripts instead of a handler. Numeric companion keys (...Priority, ...Order) and `onEat: false` (the berries
-# that only make Pokeblocks) are not effects.
+# FUNCTION (including onTakeItem: Mail's makes Trick fail against it, though Thief and Covet still steal it), or when
+# its Gen 3 effect is implemented in the Gen 3 battle scripts instead of a handler. Numeric companion keys
+# (...Priority, ...Order) and `onEat: false` (the berries that only make Pokeblocks) are not effects.
 GEN3_BATTLE_ITEM_RULE = 'an event-handler function in the Gen 3 dex, or an effect in the Gen 3 battle scripts'
 # Items whose Gen 3 effect lives in data/mods/gen3/scripts.ts rather than in an item handler. The loader checks that each
 # is still referenced there, so a move of the effect upstream is noticed rather than silently dropping the item.
