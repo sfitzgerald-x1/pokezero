@@ -115,7 +115,8 @@ def compile_moves(source, dex, vocabulary) -> MoveCatalog:
         source_binding=np.asarray(source.device.binding).tolist(),
         caller_moves=sorted(_CALLER_MOVES), never_pressured=sorted(_NEVER_PRESSURED_POOL_MOVES),
         vocabulary_tokens=vocabulary.tokens, oov_buckets=vocabulary.oov_buckets,
-        vocabulary_aliases=dict(vocabulary.aliases), capacity=CAPACITY)
+        vocabulary_aliases=dict(vocabulary.aliases), capacity=CAPACITY,
+        **({"vocabulary_extension": vocabulary.extension} if vocabulary.extension else {}))
     digest = hashlib.sha256(json.dumps(contract, sort_keys=True, separators=(",", ":")).encode()).digest()
     binding = np.frombuffer(digest, dtype=">u4").astype(np.uint32)
     return MoveCatalog(names, MappingProxyType(ids), MoveTables(

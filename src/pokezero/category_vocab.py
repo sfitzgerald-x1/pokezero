@@ -3,9 +3,15 @@
 Replaces the legacy ``stable_category_id`` 1,000,000-bucket hash: every categorical token
 string the encoder emits is mapped to a small, stable embedding-row index by direct lookup in
 an enumerated, sorted vocabulary. Row 0 is padding; rows ``1..len(tokens)`` are the closed
-vocabulary; the final ``oov_buckets`` rows are a graceful-degradation safety net for any string
+vocabulary; the next ``oov_buckets`` rows are a graceful-degradation safety net for any string
 not in the closed universe (collisions only ever occur among genuinely out-of-vocabulary
 strings, which the lean encoding makes vanishingly rare).
+
+An optional ``extension`` appends further enumerated rows AFTER the spare block, in the given
+order, so adding strings never moves a base row or a spare row: every row index of a
+vocabulary without an extension is unchanged in the same vocabulary with one. The identity
+payloads (:func:`category_identity_payload`) leave the extension out when it is empty, so every
+existing identity is byte-for-byte unchanged.
 """
 
 from __future__ import annotations
@@ -31,6 +37,8 @@ class CategoryVocabulary:
     oov_buckets: int = 16
     # alias token -> base token (e.g. cosmetic-forme species collapsed onto the base species).
     aliases: Mapping[str, str] = field(default_factory=dict)
+    # Extension tokens, enumerated in this order at rows after the spare block (see the module docstring).
+    extension: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.oov_buckets < 1:
@@ -43,7 +51,16 @@ class CategoryVocabulary:
             if normalized in index:
                 raise ValueError(f"duplicate category token after normalization: {normalized!r}.")
             index[normalized] = row
-        # Resolve aliases to the base token's row (base must be in the vocabulary).
+        extension_offset = 1 + len(self.tokens) + self.oov_buckets
+        object.__setattr__(self, "extension", tuple(self.extension))
+        for position, token in enumerate(self.extension):
+            normalized = normalize_category_value(token)
+            if not normalized or normalized != token:
+                raise ValueError("category vocabulary extension tokens must be non-empty and normalized.")
+            if normalized in index:
+                raise ValueError(f"duplicate category token in extension: {normalized!r}.")
+            index[normalized] = extension_offset + position
+        # Resolve aliases to the target token's row (base or extension; it must be in the vocabulary).
         for alias, base in self.aliases.items():
             base_row = index.get(normalize_category_value(base))
             if base_row is not None:
@@ -57,8 +74,19 @@ class CategoryVocabulary:
 
     @property
     def size(self) -> int:
-        """Total embedding rows: padding + vocabulary + OOV buckets."""
+        """Total embedding rows: padding + vocabulary + OOV buckets + extension."""
+        return 1 + len(self.tokens) + self.oov_buckets + len(self.extension)
+
+    @property
+    def base_size(self) -> int:
+        """Rows of the vocabulary without its extension (padding + vocabulary + OOV buckets)."""
         return 1 + len(self.tokens) + self.oov_buckets
+
+    def without_extension(self) -> "CategoryVocabulary":
+        """The base vocabulary: the same tokens, spare rows and aliases into base tokens, no extension."""
+        base = {normalize_category_value(t) for t in self.tokens}
+        aliases = {k: v for k, v in self.aliases.items() if normalize_category_value(v) in base}
+        return CategoryVocabulary(tokens=self.tokens, oov_buckets=self.oov_buckets, aliases=aliases)
 
     @property
     def observed_oov_tokens(self) -> frozenset[str]:
@@ -104,7 +132,28 @@ def build_category_vocabulary(
     *,
     oov_buckets: int = 16,
     aliases: Mapping[str, str] | None = None,
+    extension: Iterable[str] = (),
 ) -> CategoryVocabulary:
-    """Build a vocabulary from category strings (deduped + sorted for a stable row order)."""
+    """Build a vocabulary from category strings (deduped + sorted for a stable row order).
+
+    ``extension`` strings that are not base tokens are appended after the spare block in the given order (first
+    occurrence kept); strings already among the base tokens are dropped from it.
+    """
     sorted_tokens = tuple(sorted({normalize_category_value(t) for t in tokens if normalize_category_value(t)}))
-    return CategoryVocabulary(tokens=sorted_tokens, oov_buckets=oov_buckets, aliases=dict(aliases or {}))
+    base = set(sorted_tokens)
+    ordered: dict[str, None] = {}
+    for token in extension:
+        normalized = normalize_category_value(token)
+        if normalized and normalized not in base:
+            ordered.setdefault(normalized, None)
+    return CategoryVocabulary(tokens=sorted_tokens, oov_buckets=oov_buckets, aliases=dict(aliases or {}),
+                              extension=tuple(ordered))
+
+
+def category_identity_payload(vocabulary: CategoryVocabulary) -> dict:
+    """The fields every category-vocabulary identity hashes: tokens, spare-row count and aliases, plus the extension
+    only when it is non-empty, so a vocabulary without an extension hashes exactly as before extensions existed."""
+    payload = {"tokens": vocabulary.tokens, "oov_buckets": vocabulary.oov_buckets, "aliases": dict(vocabulary.aliases)}
+    if vocabulary.extension:
+        payload["extension"] = vocabulary.extension
+    return payload

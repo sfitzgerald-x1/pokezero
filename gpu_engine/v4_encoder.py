@@ -341,7 +341,8 @@ def compile_encoder(source,dex,vocabulary,*,checkpoint_sha256,feature_masks):
     dex=ShowdownDex(MappingProxyType({k:replace(v,boosts=MappingProxyType(dict(v.boosts))) for k,v in dex.moves.items()}),
         MappingProxyType({k:replace(v,base_stats=MappingProxyType(dict(v.base_stats))) for k,v in dex.species.items()}),
         MappingProxyType({k:MappingProxyType(dict(v)) for k,v in dex.type_chart.items()}))
-    vocabulary=CategoryVocabulary(tuple(vocabulary.tokens),vocabulary.oov_buckets,dict(vocabulary.aliases))
+    vocabulary=CategoryVocabulary(tuple(vocabulary.tokens),vocabulary.oov_buckets,dict(vocabulary.aliases),
+        tuple(vocabulary.extension))
     moves=public_moves.compile_moves(source,dex,vocabulary)
     abilities=public_abilities.compile_abilities(source,vocabulary,
         ability_names=('Natural Cure','Early Bird','Shed Skin','Trace','Pressure','Truant','Levitate','Arena Trap','Shadow Tag','Magnet Pull','Shield Dust'))

@@ -15,6 +15,7 @@ from . import encoder_numeric as en
 import numpy as np
 
 from pokezero import showdown as reference
+from pokezero.category_vocab import category_identity_payload
 from pokezero.determinization import _gender_from_details
 
 from .private_requests import parse_action_request
@@ -60,8 +61,8 @@ class TeamFeaturePatch(NamedTuple):
 
 
 def vocabulary_binding(vocabulary):
-    payload = json.dumps({"tokens": vocabulary.tokens, "oov_buckets": vocabulary.oov_buckets,
-                          "aliases": dict(vocabulary.aliases)}, sort_keys=True, separators=(",", ":")).encode()
+    # The extension joins the payload only when non-empty: every existing binding is unchanged.
+    payload = json.dumps(category_identity_payload(vocabulary), sort_keys=True, separators=(",", ":")).encode()
     return jnp.asarray(np.frombuffer(hashlib.sha256(payload).digest(), dtype=">u4").astype(np.uint32))
 
 
