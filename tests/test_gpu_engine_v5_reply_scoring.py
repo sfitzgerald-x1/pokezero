@@ -1,5 +1,6 @@
 """Registered scoring session: authored stores, synthetic predictions and the reviewer's triggers as mutations."""
 import hashlib
+from pathlib import Path
 import tempfile
 import types
 import unittest
@@ -142,12 +143,35 @@ def oracle(batch):
     return out
 
 
+FIT_RUNS = {}
+
+
+def fit_run(mode='registered', arm='H-v5'):
+    """A completed fit run directory (trainer's own generation publisher) whose signature has ``mode`` and ``arm``:
+    what ``v5_reply_train.selected_state`` verifies. Returns (directory, generation digest)."""
+    key = (mode, arm)
+    if key not in FIT_RUNS:
+        import io as _io
+        from gpu_engine import v5_reply_train as fit
+        directory = tempfile.mkdtemp(prefix='fit-run-')
+        buffer = _io.BytesIO(); np.save(buffer, np.zeros((2, 9), np.float32), allow_pickle=False)
+        document = dict(schema=fit.GENERATION_SCHEMA, signature=dict(mode=mode, arm=dict(name=arm)), step=4, complete=True,
+                        best=dict(step=2, score=1.5))
+        digest = fit.publish_generation(directory, document, {
+            'state.pt': fit._torch_bytes(dict()), 'selected.pt': fit._torch_bytes(dict(model={}, step=2, score=1.5)),
+            'predictions.npy': buffer.getvalue()})
+        FIT_RUNS[key] = (directory, digest)
+    return FIT_RUNS[key]
+
+
 class FakeServed:
     """A loaded served export's interface: its receipt (whose canonical digest is the export digest) and forward."""
     kind = 'v5-reply'
 
-    def __init__(self, mode, fn=forward, arm='H-v5', archive='9', purpose='registered', fit_mode='registered'):
-        self.receipt = dict(opponent_type=mode, archive_sha256=archive * 64, arm=arm, purpose=purpose, mode=fit_mode)
+    def __init__(self, mode, fn=forward, arm='H-v5', archive='9', purpose='registered', fit_mode='registered',
+                 generation=None):
+        self.receipt = dict(opponent_type=mode, archive_sha256=archive * 64, arm=arm, purpose=purpose, mode=fit_mode,
+                            generation_sha256=generation or fit_run('registered', 'H-v5')[1])
         self._fn = fn
 
     @property
@@ -184,19 +208,31 @@ class Base(unittest.TestCase):
 
     FIT_HEAD = dict(commit='b' * 40, source_archive_sha256='f' * 64)
 
+    @classmethod
+    def pins_file(cls, pin_sha256):
+        """The Captain's registered pins file naming ``pin_sha256`` (authored here)."""
+        path = Path(tempfile.mkdtemp(prefix='pins-'))/'registered-pins.json'
+        path.write_bytes(c.canonical(dict(schema='pokezero.reply.registered-pins.v1', registered_build_pin_sha256=pin_sha256)))
+        return path, hashlib.sha256(path.read_bytes()).hexdigest()
+
     def open(self, participants, *, env=None, purpose='synthetic', annotation=None, origin='human', legacy=None, heads=None):
         env = env or self.env
         if heads is None:
             heads = purpose == 'registered'
         pin = self.build_pin(env) if heads else (None, None)
+        kw = dict(build_pin=pin[0], build_pin_sha256=pin[1])
+        if heads and purpose == 'registered':
+            pins = self.pins_file(pin[1])
+            kw = dict(build_pin=pin[0], pins_file=pins[0], pins_file_sha256=pins[1])
         return scoring.open_session(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
                                     expected_binding=env['expected_binding'], annotation=annotation or self.annotation,
                                     participants=participants, purpose=purpose, origin=origin, legacy=legacy,
-                                    build_pin=pin[0], build_pin_sha256=pin[1], fit_head=self.FIT_HEAD if heads else None)
+                                    fit_head=self.FIT_HEAD if heads else None, **kw)
 
     def produce(self, session, name, fn=forward, served=None):
+        run = fit_run()[0] if served is not None and session.purpose == 'registered' else None
         raw = scoring.produce_predictions(session, participant=name, forward=None if served else fn, served=served,
-                                          batch_size=64)
+                                          batch_size=64, fit_run=run)
         return scoring.bind(session, raw, expected_sha256=hashlib.sha256(raw).hexdigest())
 
     def rows(self, session, **select):
@@ -267,28 +303,35 @@ class BoundaryTests(Base):
     def test_registered_sessions_need_the_build_head_and_record_both_heads(self):
         part = [coverage('H-v5', kind='v5-export', model_sha256=FakeServed('unknown').sha256)]
         env = self.env
+
+        def registered(pin, pins=None, **kw):
+            pins = pins or self.pins_file(pin[1])
+            return scoring.open_session(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
+                                        expected_binding=env['expected_binding'], annotation=self.annotation, participants=part,
+                                        purpose='registered', build_pin=pin[0], pins_file=pins[0], pins_file_sha256=pins[1],
+                                        fit_head=self.FIT_HEAD, **kw)
         with mock.patch('gpu_engine.v5_reply_store.snapshot', side_effect=AssertionError('snapshot acquired')):
             with self.assertRaises(ValueError) as caught:      # registered without a pin
                 self.open(part, purpose='registered', heads=False)
             self.assertIn('BUILD-head pin', str(caught.exception))
-            wrong = self.build_pin(env, archive='0' * 64)       # a store built by another head
-            with self.assertRaises(ValueError) as caught:
-                scoring.open_session(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
-                                     expected_binding=env['expected_binding'], annotation=self.annotation, participants=part,
-                                     purpose='registered', build_pin=wrong[0], build_pin_sha256=wrong[1], fit_head=self.FIT_HEAD)
+            with self.assertRaises(ValueError) as caught:      # a store built by another head
+                registered(self.build_pin(env, archive='0' * 64))
             self.assertIn('different build source archive', str(caught.exception))
-            raw, _ = self.build_pin(env)
-            with self.assertRaises(ValueError):                 # a pin whose bytes differ from its digest
-                scoring.open_session(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
-                                     expected_binding=env['expected_binding'], annotation=self.annotation, participants=part,
-                                     purpose='registered', build_pin=raw, build_pin_sha256='0' * 64, fit_head=self.FIT_HEAD)
-            diagnostic = self.build_pin(env, purpose='diagnostic')
-            with self.assertRaises(ValueError) as caught:       # a diagnostic-purpose pin in a registered session
-                scoring.open_session(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
-                                     expected_binding=env['expected_binding'], annotation=self.annotation, participants=part,
-                                     purpose='registered', build_pin=diagnostic[0], build_pin_sha256=diagnostic[1],
-                                     fit_head=self.FIT_HEAD)
+            pin = self.build_pin(env)
+            with self.assertRaises(ValueError):                 # the Captain's pins file names another pin
+                registered(pin, pins=self.pins_file('0' * 64))
+            with self.assertRaises(ValueError) as caught:      # a job-supplied digest is refused for registered sessions
+                registered(pin, build_pin_sha256=pin[1])
+            self.assertIn('pins file', str(caught.exception))
+            with self.assertRaises(ValueError) as caught:      # a diagnostic-purpose pin in a registered session
+                registered(self.build_pin(env, purpose='diagnostic'))
             self.assertIn('diagnostic', str(caught.exception))
+            with self.assertRaises(ValueError):                 # a pins file in a synthetic session
+                scoring.open_session(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
+                                     expected_binding=env['expected_binding'], annotation=self.annotation,
+                                     participants=[coverage('a')], purpose='synthetic', build_pin=pin[0],
+                                     build_pin_sha256=pin[1], pins_file=self.pins_file(pin[1])[0],
+                                     pins_file_sha256=self.pins_file(pin[1])[1])
         session = self.open(part, purpose='registered')
         heads = session.heads
         self.assertEqual(heads['build']['purpose'], 'registered')
@@ -339,7 +382,7 @@ class PredictionTests(Base):
         raw = scoring.serialize_arrays(session, participant='H-v5', row_id=ids, logits=permuted)
         with self.assertRaises(ValueError):
             scoring.bind(session, raw, expected_sha256=hashlib.sha256(raw).hexdigest())
-        raw = scoring.produce_predictions(session, participant='H-v5', served=FakeServed('unknown'), batch_size=50)
+        raw = scoring.produce_predictions(session, participant='H-v5', served=FakeServed('unknown'), batch_size=50, fit_run=fit_run()[0])
         ok = scoring.bind(session, raw, expected_sha256=hashlib.sha256(raw).hexdigest())
         self.assertEqual(ok.producer, 'served-export')
         np.testing.assert_array_equal(ok.logits()[covered], outputs)
@@ -350,7 +393,7 @@ class PredictionTests(Base):
         with self.assertRaises(ValueError):
             scoring.bind(session, tampered, expected_sha256=hashlib.sha256(tampered).hexdigest())
         with self.assertRaises(ValueError):          # served mode differs from the manifest
-            scoring.produce_predictions(session, participant='H-v5', served=FakeServed('foulplay'))
+            scoring.produce_predictions(session, participant='H-v5', served=FakeServed('foulplay'), fit_run=fit_run()[0])
         with self.assertRaises(ValueError):          # a synthetic callable cannot produce a registered artifact
             scoring.produce_predictions(session, participant='H-v5', forward=forward)
 
@@ -363,14 +406,14 @@ class PredictionTests(Base):
                       FakeServed('unknown', purpose='diagnostic'),      # a diagnostic export
                       FakeServed('unknown', fit_mode='diagnostic')):    # an export of a diagnostic fit
             with self.subTest(receipt=other.receipt), self.assertRaises(ValueError):
-                scoring.produce_predictions(session, participant='H-v5', served=other, batch_size=50)
+                scoring.produce_predictions(session, participant='H-v5', served=other, batch_size=50, fit_run=fit_run()[0])
         unrelated = self.open([coverage('H-v5', kind='v5-export', model_sha256='0' * 64)], purpose='registered')
         with self.assertRaises(ValueError):          # an unrelated declared digest refuses
-            scoring.produce_predictions(unrelated, participant='H-v5', served=declared, batch_size=50)
+            scoring.produce_predictions(unrelated, participant='H-v5', served=declared, batch_size=50, fit_run=fit_run()[0])
         # binding rechecks the export record: an artifact whose export names another export is refused
         from gpu_engine.v5_reply_data import read_arrays
         import io
-        raw = scoring.produce_predictions(session, participant='H-v5', served=declared, batch_size=50)
+        raw = scoring.produce_predictions(session, participant='H-v5', served=declared, batch_size=50, fit_run=fit_run()[0])
         arrays = read_arrays(raw)
         header = c.document(arrays['header'].tobytes())
         for change in (dict(export_sha256='8' * 64), dict(arm='U-v5'), dict(purpose='diagnostic'), dict(opponent_type='foulplay')):
@@ -385,6 +428,22 @@ class PredictionTests(Base):
         ok = scoring.produce_predictions(synthetic, participant='H-v5', batch_size=50,
                                          served=FakeServed('unknown', purpose='diagnostic', fit_mode='diagnostic'))
         scoring.bind(synthetic, ok, expected_sha256=hashlib.sha256(ok).hexdigest())   # diagnostic exports: synthetic only
+
+    def test_registered_fit_mode_comes_from_the_verified_generation(self):
+        """The fit mode is read with v5_reply_train.selected_state(..., mode='registered'), not from the receipt."""
+        run, digest = fit_run('diagnostic', 'H-v5')
+        served = FakeServed('unknown', generation=digest)             # the receipt claims a registered fit
+        session = self.open([coverage('H-v5', kind='v5-export', model_sha256=served.sha256)], purpose='registered')
+        with self.assertRaises(ValueError) as caught:
+            scoring.produce_predictions(session, participant='H-v5', served=served, batch_size=50, fit_run=run)
+        self.assertIn('another mode', str(caught.exception))
+        with self.assertRaises(ValueError):                           # no fit run at all
+            scoring.produce_predictions(session, participant='H-v5', served=served, batch_size=50)
+        other_arm, digest = fit_run('registered', 'U-v5')
+        served = FakeServed('unknown', generation=digest)
+        session = self.open([coverage('H-v5', kind='v5-export', model_sha256=served.sha256)], purpose='registered')
+        with self.assertRaises(ValueError):                           # the verified fit is another arm
+            scoring.produce_predictions(session, participant='H-v5', served=served, batch_size=50, fit_run=other_arm)
 
     def test_uniform_legal_is_reserved(self):
         with self.assertRaises(ValueError):

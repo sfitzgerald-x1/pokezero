@@ -208,6 +208,37 @@ def _require_build_head(binding, *, build_pin, build_pin_sha256, purpose):
                 checked_by='v5_reply_train.require_build_head' if real else 'local stand-in (track 1 v2 contract)')
 
 
+REGISTERED_PINS_SCHEMA = 'pokezero.reply.registered-pins.v1'   # track 1, 31eee633
+MAX_PINS_FILE = 1024 * 1024
+
+
+def _registered_build_pin_sha256_stub(pins_file, pins_file_sha256):
+    """Stand-in for track 1's ``v5_reply_train.registered_build_pin_sha256`` (31eee633), same contract: the
+    registered build-pin digest read from the Captain's pinned pins file, never from the job."""
+    document = c.document(c.pinned_bytes(pins_file, limit=MAX_PINS_FILE, expected=pins_file_sha256), max_bytes=MAX_PINS_FILE)
+    require(type(document) is dict and document.get('schema') == REGISTERED_PINS_SCHEMA,
+            'the Captain\'s registered pins file is required')
+    return c.digest(document.get('registered_build_pin_sha256'))
+
+
+def _registered_build_pin_sha256(pins_file, pins_file_sha256):
+    from . import v5_reply_train as fit
+    return (getattr(fit, 'registered_build_pin_sha256', None) or _registered_build_pin_sha256_stub)(pins_file, pins_file_sha256)
+
+
+def _selected_state(out, *, generation_sha256, mode):
+    """``v5_reply_train.selected_state(out, generation_sha256=..., mode=...)``: the verified generation must have
+    been fitted in ``mode`` (track 1, 31eee633). Where this tree's function predates the ``mode`` argument, its
+    verified document's ``signature.mode`` is checked here, identically."""
+    import inspect
+    from . import v5_reply_train as fit
+    if 'mode' in inspect.signature(fit.selected_state).parameters:
+        return fit.selected_state(out, generation_sha256=generation_sha256, mode=mode)
+    document, selected, predictions = fit.selected_state(out, generation_sha256=generation_sha256)
+    require(document['signature']['mode'] == mode, 'the verified generation was fitted in another mode')
+    return document, selected, predictions
+
+
 FIT_HEAD_KEYS = ('commit', 'source_archive_sha256')
 
 
@@ -361,13 +392,15 @@ def _read_scalars(directory, *, store_sha256, dataset_sha256, expected_binding, 
 @entrance
 def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, annotation, participants,
                  purpose='registered', origin='human', legacy=None, expected_target=None, qualification=None,
-                 build_pin=None, build_pin_sha256=None, fit_head=None):
+                 build_pin=None, build_pin_sha256=None, pins_file=None, pins_file_sha256=None, fit_head=None):
     """The checked entrance: verified rows, units, annotation, coverage and the frozen cell plan.
 
     Two heads (Captain's ruling, 15:09 UTC). BUILD: ``build_pin`` (bytes or path) with ``build_pin_sha256`` is
     checked by ``v5_reply_train.require_build_head`` (a local stub of the same signature until it exists) BEFORE
     the store snapshot is taken: the store's binding must name the pinned build source archive. A registered session refuses a
-    diagnostic-purpose pin; its pin digest must come from the Captain's record, never from the job. FIT: ``fit_head``
+    diagnostic-purpose pin, and its expected pin digest comes ONLY from the Captain's registered pins file
+    (``pins_file`` with ``pins_file_sha256``, read by ``v5_reply_train.registered_build_pin_sha256``); a
+    job-supplied ``build_pin_sha256`` is refused there. Synthetic sessions take the caller's digest and no pins file. FIT: ``fit_head``
     ``{commit, source_archive_sha256}`` names the code that fits and scores (as the launcher records it). Both are
     required for registered sessions, recorded when present for synthetic ones, and enter the session identity
     and every report with the closure-table digest.
@@ -378,6 +411,13 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
     """
     require(purpose in PURPOSES and origin in ORIGINS, 'explicit session purpose and scored origin required')
     build = None
+    if purpose == 'registered':
+        require(build_pin_sha256 is None, 'a registered session takes its BUILD-pin digest only from the Captain\'s pins file')
+        require(build_pin is not None and pins_file is not None and pins_file_sha256 is not None,
+                'registered sessions require the BUILD-head pin and the Captain\'s registered pins file')
+        build_pin_sha256 = _registered_build_pin_sha256(pins_file, pins_file_sha256)
+    else:
+        require(pins_file is None and pins_file_sha256 is None, 'the registered pins file is for registered sessions only')
     if build_pin is not None or build_pin_sha256 is not None or purpose == 'registered':
         require(build_pin is not None and build_pin_sha256 is not None, 'registered sessions require the BUILD-head pin')
         build = _require_build_head(expected_binding, build_pin=build_pin, build_pin_sha256=build_pin_sha256,
@@ -555,7 +595,7 @@ def _manifest(p):
 
 
 @entrance
-def produce_predictions(session, *, participant, served=None, forward=None, batch_size=512):
+def produce_predictions(session, *, participant, served=None, forward=None, batch_size=512, fit_run=None):
     """The checked producer: each batch's row identities with the model output for that same batch.
 
     A ``v5-export`` participant is served through ``served`` (a loaded served
@@ -575,6 +615,13 @@ def produce_predictions(session, *, participant, served=None, forward=None, batc
         export = dict(export_sha256=c.sha(receipt), archive_sha256=receipt['archive_sha256'], arm=receipt['arm'],
                       opponent_type=receipt['opponent_type'], purpose=receipt['purpose'], fit_mode=receipt['mode'],
                       device=_served_device())
+        if st['purpose'] == 'registered':
+            # the fit mode is read from the verified generation the export names, never trusted from the receipt
+            require(fit_run is not None, 'a registered v5 participant needs its fit run for the mode check')
+            document, _selected, _predictions = _selected_state(fit_run, generation_sha256=receipt['generation_sha256'],
+                                                                mode='registered')
+            require(document['signature']['arm']['name'] == p['name'], 'the verified fit is another arm')
+            export['generation_sha256'] = receipt['generation_sha256']
         _check_export(st, p, 'served-export', export)
         producer, run = 'served-export', served.policy_logits
     elif p['kind'] == 'synthetic':
@@ -623,7 +670,8 @@ def _check_export(st, p, producer, export):
     stand in for each other."""
     require(type(export) is dict, 'export record required')
     if producer == 'served-export':
-        c.keys(export, ('export_sha256', 'archive_sha256', 'arm', 'opponent_type', 'purpose', 'fit_mode', 'device'))
+        keys = ('export_sha256', 'archive_sha256', 'arm', 'opponent_type', 'purpose', 'fit_mode', 'device')
+        c.keys(export, keys + (('generation_sha256',) if st['purpose'] == 'registered' else ()))
         require(export['export_sha256'] == p['model_sha256'], 'served export differs from the participant\'s declared export digest')
         require(export['arm'] == p['name'], 'served export is another arm than the participant')
         require(export['opponent_type'] == p['mode'], 'served mode differs from the participant manifest')
