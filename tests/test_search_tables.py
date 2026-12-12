@@ -110,6 +110,24 @@ class PinTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unknown search-table pin'):
             search_tables.search_table_pin('latest')
 
+    def test_every_pin_names_a_bound_self_consistent_pack(self):
+        for name, pin in search_tables.SEARCH_TABLE_PINS.items():
+            weights = search_tables.pack_payload(name, 'generator_weights')
+            model = search_tables.pack_payload(name, 'team_model')
+            self.assertEqual((weights['showdown_commit'], model['showdown_commit']), (pin.showdown_commit,) * 2)
+            self.assertTrue(weights['complete'])
+            self.assertTrue(all(0 < len(row['variant_ids']) <= 64 and set(row['contexts']) == {str(i) for i in range(16)}
+                                for row in weights['species'].values()))
+        new = search_tables.pack_payload('sets-24c80eef', 'team_model')
+        tyranitar = next(b for b in new['bases'] if b['name'] == 'Tyranitar')
+        self.assertIn('Farfetch\u2019d', tyranitar['incompatible'])
+        with mock.patch.object(search_tables, 'PACK', {'pinned': {'team_model': ('gen3_team_model.json', '0' * 64)}}):
+            with self.assertRaisesRegex(ValueError, 'hash mismatch'):
+                search_tables.pack_payload('pinned', 'team_model')
+        with mock.patch.object(search_tables, 'PACK', {'sets-24c80eef': search_tables.PACK['pinned']}):
+            with self.assertRaisesRegex(ValueError, 'another generator build'):
+                search_tables.pack_payload('sets-24c80eef', 'team_model')
+
     def test_verify_root_checks_every_file_byte_for_byte(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

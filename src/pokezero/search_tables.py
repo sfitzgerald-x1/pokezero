@@ -14,6 +14,7 @@ the source the pin names.
 from __future__ import annotations
 
 import hashlib
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -60,6 +61,36 @@ SEARCH_TABLE_PINS = MappingProxyType({
         built_generator_sha256='008c886906e480e7df1573411d8f44686ab2f98df0802774c8c49436fc24fcfa',
         executed_sha256='79911428138a81444414ec2f235cfcfddad5f9610c639fbe3c1ffcb368b4a7cd'),
 })
+
+
+DATA = Path(__file__).with_name('data')
+# Generator tables derived offline for each pin (scripts/search_tables_generate.cjs): exact per-variant P1 weights
+# over the variant list exported under the pin's rules, and the joint team model. The pinned files are the
+# existing tables every current consumer reads; they are listed here only so a pin names all of its parts.
+PACK = MappingProxyType({
+    'pinned': MappingProxyType({
+        'generator_weights': ('gen3_generator_weights.json', '22c41e107150650a76d274946acad097a14d017806f9c07d472e3565b1df2528'),
+        'team_model': ('gen3_team_model.json', '74d83850ba3cb47ced59caa136e2775d8dc6d7ee664e06dd8e3e80dce35d7aa9'),
+    }),
+    'sets-24c80eef': MappingProxyType({
+        'generator_weights': ('gen3_generator_weights-24c80eef.json',
+                              '5d58b2631adf7dda32d5abdebec2b77e7cf9eb8da86700915158b32e57df479e'),
+        'team_model': ('gen3_team_model-24c80eef.json', 'e26b323f0d62c71bdb17a203157821bb6acf193c8b95fe86b1d1456fd9fc1655'),
+    }),
+})
+
+
+def pack_payload(name: str, kind: str) -> dict:
+    """A pin's derived table, after checking its self-hash, its recorded hash and its commit/build binding."""
+    pin = search_table_pin(name)
+    filename, expected = PACK[name][kind]
+    payload = json.loads((DATA / filename).read_text())
+    digest = payload.pop('sha256')
+    if digest != expected or digest != hashlib.sha256(json.dumps(payload, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest():
+        raise ValueError(f'search-table pin {name}: {kind} hash mismatch')
+    if payload['showdown_commit'] != pin.showdown_commit or payload['executed_sha256'] != pin.executed_sha256:
+        raise ValueError(f'search-table pin {name}: {kind} is bound to another generator build')
+    return payload
 
 
 def search_table_pin(name: str) -> SearchTablePin:
