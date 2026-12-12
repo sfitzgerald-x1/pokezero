@@ -70,101 +70,68 @@ class ServerTests(unittest.TestCase):
                               vocabulary='/v.json', expected_vocabulary_sha256='b' * 64))
         self.assertEqual(list(captured['kwargs']), ['workers', 'device', 'redaction', 'cpus', 'timeout_seconds', 'warm_in', 'jax_config'])
 
-class _View(dict):
-    pass
+class ServerPinTests(unittest.TestCase):
+    def test_worker_payload_carries_a_non_default_pin_and_its_checkout_whatever_its_path(self):
+        for root in ('pinned', '/abs/checkout'):
+            args = S.parser().parse_args(['--showdown-root', '/sd', '--node-binary', '/node', '--metadata', '/m.json',
+                                          '--expected-metadata-sha256', 'a' * 64, '--vocabulary', '/v.json',
+                                          '--expected-vocabulary-sha256', 'b' * 64, '--port', '1', '--warmup-requests', '/w.jsonl',
+                                          '--search-tables', NEW, '--search-tables-root', root])
+            args.prepare_workers, args.prepare_cpus, args.compilation_cache = 2, None, None
+            captured = {}
+            class Pool:
+                def __init__(self, *a, **kw):captured.update(args=a, kwargs=kw)
+                def start(self, wait):return self
+            with mock.patch('gpu_engine.prepare_pool.PreparePool', Pool), mock.patch.object(S, 'warm_in_requests', return_value=()):
+                S.make_pool(args)
+            payload = captured['args'][1]
+            self.assertEqual((payload['search_tables'], payload['search_tables_root']), (NEW, root))
 
+    def test_compilation_cache_is_pin_specific_and_the_default_unchanged(self):
+        self.assertEqual(S.compilation_cache_dir(NS(compilation_cache='/c', search_tables='pinned')), '/c')
+        self.assertIsNone(S.compilation_cache_dir(NS(compilation_cache=None, search_tables=NEW)))
+        self.assertEqual(S.compilation_cache_dir(NS(compilation_cache='/c', search_tables=NEW)),
+                         f'/c/search-tables-{NEW}-{PIN.sha256[:16]}')
 
-@dataclasses.dataclass(frozen=True)
-class _Detached:
-    view: object
-    source_binding_sha256: str = 'b'
+    def test_warm_in_requests_name_a_non_default_pin(self):
+        rows = [dict(battle_id='b', owner='p1', stream_id=1, decision_index=0, generation=1, prefix_sha256='x', lines=['|request|{}'],
+                     own_request_line='|request|{}')]
+        with mock.patch.object(S, 'read_requests', return_value=rows), mock.patch.object(S, 'read_warm_in', return_value=()):
+            default = S.warm_in_requests(NS(warmup_requests='w', search_tables='pinned'))
+            pinned = S.warm_in_requests(NS(warmup_requests='w', search_tables=NEW))
+        self.assertNotIn('search_tables', default[0][0])
+        self.assertEqual(pinned[0][0]['search_tables'], PIN.identity())
 
-
-def _fake_world_source(hash_='world-hash', variants=None):
-    variants = {'alpha': 3, 'beta': 40} if variants is None else variants
-    def universe_for(name):
-        return None if name not in variants else NS(variants=tuple(range(variants[name])))
-    return NS(vocabulary={'species': ['', 'alpha', 'beta', 'gamma']}, binding_sha256='b',
-              original=NS(metadata=NS(source_hash=hash_), universe_for=universe_for))
-
-
-class SeparationTests(unittest.TestCase):
-    """The encoder source and another pin's world source are two things: nothing on the world side reads a B2 mask by position."""
-
-    def registered(self, source):
-        tables = NS(pin=NS(name=NEW, sha256='p' * 64))
-        return mock.patch.dict(protocol._WORLD_TABLES, {source.original.metadata.source_hash: tables}, clear=True)
-
-    def test_nothing_registered_leaves_every_default_path_unchanged(self):
-        source = _fake_world_source()
-        with mock.patch.dict(protocol._WORLD_TABLES, {}, clear=True):
-            self.assertIsNone(protocol.world_tables_for(source))
-            detached = _Detached(_View(belief_mask=np.ones((1, 6, 2), np.uint32)))
-            self.assertIs(protocol._world_axis(detached, source), detached)
-            body = dict(a=1)
-            self.assertIs(protocol.origin_document(body, source), body)
-
-    def test_world_axis_rebuilds_support_from_the_world_source_never_from_the_b2_mask(self):
-        source = _fake_world_source()
-        species = np.array([[1, 2, 3, 0, 1, 0]]); present = np.array([[1, 1, 1, 0, 0, 1]])
-        b2 = np.full((1, 6, 2), 0x5, np.uint32)   # encoder-axis bits: must not survive
-        detached = _Detached(_View(species=species, present=present, belief_mask=b2))
-        with self.registered(source):
-            view = protocol._world_axis(detached, source).view
-        mask = np.asarray(view['belief_mask'])
-        self.assertEqual(mask.dtype, np.uint32)
-        self.assertEqual(mask[0, 0].tolist(), [0b111, 0])                       # alpha: all 3 world variants
-        self.assertEqual(mask[0, 1].tolist(), [0xffffffff, (1 << 8) - 1])       # beta: all 40, across both words
-        self.assertEqual(mask[0, 2].tolist(), [0, 0])                           # gamma: no universe in the world source
-        self.assertEqual(mask[0, 4].tolist(), [0, 0])                           # not present
-        self.assertEqual(mask[0, 5].tolist(), [0, 0])                           # species index 0
-        self.assertIs(view['species'], species)
-        self.assertEqual(b2.tolist(), np.full((1, 6, 2), 0x5).tolist())         # the caller's root is not mutated
-
-    def test_origin_documents_differ_across_pins(self):
-        source = _fake_world_source()
-        with self.registered(source):
-            doc = protocol.origin_document(dict(a=1), source)
-        self.assertEqual(doc, dict(a=1, search_tables='p' * 64, world_source_binding='b'))
-
-    def test_device_samplers_refuse_another_pin(self):
-        source = _fake_world_source()
-        with self.registered(source):
-            with self.assertRaises(ValueError):plans.plan_starts(None, source, None)
-            from gpu_engine import phase_d_live_worlds as live
-            with self.assertRaises(ValueError):live.sample_worlds(None, source, None, count=32, seed=1)
-
-    def test_world_range_refuses_every_mode_outside_law_3_for_another_pin(self):
-        source = _fake_world_source()
-        detached = _Detached(_View())
-        base = dict(start=0, stop=1, lines=(), catalog=None, source=source, metadata={}, config=None, battle_id='x', seed=1,
-                    count=32)
-        with self.registered(source):
-            for extra in (dict(law_state=b'{}'), dict(joint_plan=object()), dict(truth=object()), dict(condition=object())):
-                with self.subTest(extra=list(extra)), self.assertRaises(ValueError) as caught:
-                    protocol.world_range(None, detached, **base, **extra)
-                self.assertIn('non-default search-table pin', str(caught.exception))
-
-    def test_constructor_refuses_a_split_source_outside_law_3(self):
-        from gpu_engine.phase_d_protocol_constructor import ProtocolConstructor
-        world, encoder = _fake_world_source(), _fake_world_source('encoder-hash')
-        law3 = NS(masks=NS(set_posterior_law=3)); law2 = NS(masks=NS(set_posterior_law=2))
-        base = dict(metadata={}, owning_config=None, count=32, source=world, encoder_source=encoder)
-        with mock.patch.dict(protocol._WORLD_TABLES, {}, clear=True), self.assertRaises(ValueError):
-            ProtocolConstructor(catalog=law3, world_prior='model', **base)   # an unregistered world source
-        with self.registered(world):
-            for catalog, extra in ((law2, dict(world_prior='model')), (law3, dict(world_prior='legacy')),
-                                   (law3, dict(world_prior='archived')), (law3, dict(world_prior='joint')),
-                                   (law3, dict(world_prior='model', joint_generator=True)),
-                                   (law3, dict(world_prior='model', allow_oracle=True))):
-                with self.subTest(extra=extra), self.assertRaises(ValueError):
-                    ProtocolConstructor(catalog=catalog, **base, **extra)
+    def test_load_inputs_separated_default_is_load_inputs_itself(self):
+        from gpu_engine import phase_d_protocol_constructor as C
+        args, out = object(), (1, 2, 3, 4)
+        with mock.patch.object(C, 'load_inputs', return_value=out) as load:
+            self.assertEqual(C.load_inputs_separated(args), (1, 2, 2, 3, 4))
+        load.assert_called_once_with(args)
 
     def test_load_inputs_serves_the_default_pin_only(self):
         from gpu_engine.phase_d_protocol_constructor import load_inputs
         for args in (NS(search_tables=NEW), NS(search_tables='pinned', search_tables_root='/c')):
             with self.subTest(args=vars(args)), self.assertRaises(ValueError):
                 load_inputs(args)
+
+    def test_a_world_pin_cannot_be_made_by_hand(self):
+        from gpu_engine.search_world_source import WorldPin, PinRefusal
+        with self.assertRaises(PinRefusal):
+            WorldPin(NEW, PIN.sha256, PIN.source_hash, 'r', {}, PIN.k1_prior_sha256, 'p', 't')
+
+    def test_known_non_default_hashes_refuse_without_a_verified_pin(self):
+        from gpu_engine import search_world_source as W
+        self.assertEqual(W.KNOWN_NON_DEFAULT, frozenset({PIN.source_hash}))
+        raw = NS(metadata=NS(source_hash=PIN.source_hash))
+        for source in (raw, NS(source_hash=PIN.source_hash, original=raw, pin=None)):
+            with self.subTest(source=source):
+                with self.assertRaises(W.PinRefusal):W.pin_of(source)
+                with self.assertRaises(W.PinRefusal):W.refuse_device(source)
+        with self.assertRaises(W.PinRefusal):
+            plans.compile_source(raw, {}, expected_source_hash=PIN.source_hash, expected_source_rows_sha256='r')
+        self.assertIsNone(W.pin_of(NS(source_hash=DEFAULT.source_hash, original=NS(metadata=NS(source_hash=DEFAULT.source_hash)))))
+        self.assertIsNone(W.pin_of(object()))
 
 
 ROOT = os.environ.get('POKEZERO_SHOWDOWN_ROOT')
@@ -208,6 +175,166 @@ class RealNewPinTests(unittest.TestCase):
         for name, root in ((NEW, ROOT), ('pinned', NEW_ROOT)):
             with self.subTest(name=name), self.assertRaises(ST.SearchTableError):
                 ST.world_tables(name, root)
+
+
+@unittest.skipUnless(ROOT and NEW_ROOT, 'needs built checkouts of both pins (and POKEZERO_SEARCH_TABLES_ROOT_24C80EEF)')
+class RealBoundSourceTests(unittest.TestCase):
+    """Real bound sources of both pins: the pin is intrinsic to the bound source, and every entry admits it the same way."""
+
+    @classmethod
+    def setUpClass(cls):
+        from gpu_engine import search_world_source as W
+        generator = Path(__file__).resolve().parents[1] / 'gpu_engine' / 'generate_teams.cjs'
+        out = subprocess.run(['node', str(generator), ROOT, '1', '0', DEFAULT.showdown_commit], capture_output=True, text=True,
+                             timeout=300, check=True).stdout
+        cls.metadata = dict(vocabulary=json.loads(out.splitlines()[0])['vocabulary'])
+        raw = Gen3RandbatSource.from_showdown_root(ROOT, use_cache=False)
+        cls.default = plans.compile_source(raw, cls.metadata, expected_source_hash=DEFAULT.source_hash,
+                                           expected_source_rows_sha256=DEFAULT_ROWS_SHA256)
+        cls.new = W.bind(NEW, NEW_ROOT, cls.metadata)
+        cls.W = W
+        cls.law3 = NS(source=cls.default.original, masks=NS(set_posterior_law=3))
+
+    def test_bind_carries_the_verified_pin_into_the_source_and_its_binding(self):
+        W = self.W
+        self.assertIsNone(self.default.pin)
+        self.assertIsNone(W.pin_of(self.default))
+        self.assertEqual(self.default.binding_sha256, DEFAULT_BINDING_SHA256)
+        pin = W.pin_of(self.new)
+        self.assertIs(type(pin), W.WorldPin)
+        self.assertEqual((pin.name, pin.sha256, pin.source_hash), (NEW, PIN.sha256, PIN.source_hash))
+        self.assertNotEqual(self.new.binding_sha256, self.default.binding_sha256)
+        with self.assertRaises(TypeError):pin.k1_prior['alakazam'] = ()
+        self.assertIs(protocol._k1_prior(self.new), pin.k1_prior)
+
+    def test_a_pin_never_moves_to_another_source_or_off_its_own(self):
+        W = self.W
+        for source in (dataclasses.replace(self.default, pin=self.new.pin), dataclasses.replace(self.new, pin=None),
+                       dataclasses.replace(self.new, source_rows_sha256='0' * 64)):
+            with self.subTest(source=source.binding_sha256), self.assertRaises(W.PinRefusal):
+                W.pin_of(source)
+
+    def test_substituted_source_rows_never_bind_under_the_pin(self):
+        from types import MappingProxyType
+        src = self.new.original
+        key = next(k for k, u in src.universes.items() if len(u.variants) > 1)
+        universes = dict(src.universes)
+        universes[key] = dataclasses.replace(universes[key], variants=tuple(reversed(universes[key].variants)))
+        mutated = dataclasses.replace(src, universes=MappingProxyType(universes))
+        rows = source_variant_census(mutated)['source_rows_sha256']
+        self.assertNotEqual(rows, self.new.source_rows_sha256)
+        for pin in (self.new.pin, None):
+            with self.subTest(pin=pin), self.assertRaises(ValueError):
+                plans.compile_source(mutated, self.metadata, expected_source_hash=PIN.source_hash,
+                                     expected_source_rows_sha256=rows, world_pin=pin)
+        with self.assertRaises(ValueError):   # a pin only onto its own source hash
+            plans.compile_source(self.default.original, self.metadata, expected_source_hash=DEFAULT.source_hash,
+                                 expected_source_rows_sha256=DEFAULT_ROWS_SHA256, world_pin=self.new.pin)
+
+    def test_device_samplers_and_detach_paths_refuse_another_pin(self):
+        from gpu_engine import phase_d_live_worlds as live
+        for call in (lambda: plans.plan_starts(None, self.new, None),
+                     lambda: live.sample_worlds(None, self.new, None, count=32, seed=1),
+                     lambda: plans.detach_root(None, self.new, row=0, owner=0),
+                     lambda: plans.detach_roots(None, self.new, rows=(0,), owners=(0,))):
+            with self.assertRaises(self.W.PinRefusal):call()
+
+    def test_one_admission_for_another_pin(self):
+        W, new, default, law3 = self.W, self.new, self.default, self.law3
+        for prior in W.SUPPORTED_PRIORS:
+            self.assertIs(W.admit(new, catalog=law3, world_prior=prior, encoder_source=default), new.pin)
+            self.assertIs(W.admit(new, catalog=law3, world_prior=prior), new.pin)
+        bad = [dict(encoder_source=new), dict(encoder_source=object()),
+               dict(catalog=NS(source=default.original, masks=NS(set_posterior_law=2))),
+               dict(catalog=NS(source=new.original, masks=NS(set_posterior_law=3))),
+               dict(world_prior='archived'), dict(world_prior='joint'), dict(world_prior='legacy'), dict(world_prior=None),
+               dict(joint_plan=object()), dict(law_state=b'{}'), dict(truth=object()), dict(condition=object()),
+               dict(experimental_public_level_worlds=True), dict(joint_generator=True), dict(allow_oracle=True)]
+        for extra in bad:
+            kwargs = dict(dict(catalog=law3, world_prior='model'), **extra)
+            with self.subTest(extra=list(extra)), self.assertRaises(W.PinRefusal):
+                W.admit(new, **kwargs)
+        self.assertIsNone(W.admit(default, catalog=NS(source=default.original, masks=NS(set_posterior_law=2)),
+                                  world_prior='archived', joint_plan=object(), law_state=b'{}'))
+
+    def test_constructor_admits_another_pin_only_with_a_separate_default_encoder_source(self):
+        from gpu_engine.phase_d_protocol_constructor import ProtocolConstructor
+        base = dict(metadata={}, owning_config=None, count=32, source=self.new, functions=NS(catalog=self.law3), catalog=self.law3)
+        for extra in (dict(world_prior='model'),                                   # encoder omitted: the pinned world source itself
+                      dict(world_prior='model', encoder_source=self.new),
+                      dict(world_prior='archived', encoder_source=self.default),
+                      dict(world_prior='joint', encoder_source=self.default),
+                      dict(world_prior='model', encoder_source=self.default, joint_generator=True),
+                      dict(world_prior='model', encoder_source=self.default, allow_oracle=True),
+                      dict(world_prior='model', encoder_source=self.default, experimental_public_level_worlds=True)):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                ProtocolConstructor(**base, **extra)
+        with self.assertRaises(ValueError):   # a separate encoder source needs a pinned world source
+            ProtocolConstructor(**dict(base, source=self.default), world_prior='model', encoder_source=self.default.original)
+
+    def test_world_range_and_sample_refuse_every_unsupported_mode(self):
+        detached = NS(source_binding_sha256=self.new.binding_sha256)
+        base = dict(start=0, stop=1, lines=(), catalog=self.law3, source=self.new, metadata={}, config=None, battle_id='x', seed=1,
+                    count=32)
+        for extra in (dict(), dict(world_prior='archived'), dict(world_prior='joint'), dict(world_prior='model', law_state=b'{}'),
+                      dict(world_prior='model', joint_plan=object()), dict(world_prior='model', truth=object()),
+                      dict(world_prior='model', condition=object()), dict(world_prior='law3', catalog=NS(source=self.default.original,
+                                                                                                       masks=NS(set_posterior_law=2)))):
+            with self.subTest(extra=list(extra)), self.assertRaises(self.W.PinRefusal):
+                protocol.world_range(None, detached, **dict(base, **extra))
+        with self.assertRaises(self.W.PinRefusal):
+            protocol.sample(None, detached, lines=(), catalog=self.law3, source=self.new, metadata={}, config=None, battle_id='x',
+                            seed=1, count=32)
+
+    def test_law_snapshots_are_admitted_only_for_their_own_prior_and_law_both_ways(self):
+        lines = ('|turn|1',)
+        def inputs(source):return NS(source=source, catalog=self.law3, world_prior='model', lines=lines)
+        def state(source):
+            prior, law = protocol._expected_law_digests(inputs(source))
+            return dict(owner='p1', law=3, game_sha256=protocol.game_lines_sha256(lines), prior_sha256=prior, law_sha256=law)
+        self.assertNotEqual(state(self.new)['prior_sha256'], state(self.default)['prior_sha256'])
+        for source in (self.new, self.default):
+            protocol.check_law_state(inputs(source), state(source), 'p1')
+        for here, there in ((self.default, self.new), (self.new, self.default)):
+            with self.subTest(here=here.binding_sha256), self.assertRaises(ValueError):
+                protocol.check_law_state(inputs(here), state(there), 'p1')
+        mixed = dict(state(self.default), law_sha256=state(self.new)['law_sha256'])
+        with self.assertRaises(ValueError):protocol.check_law_state(inputs(self.default), mixed, 'p1')
+
+    def test_memo_entries_are_scoped_by_source_prior_catalog_and_snapshot(self):
+        one = NS(source=self.default, world_prior='model', catalog=self.law3, law_state=None)
+        self.assertNotEqual(protocol._memo_scope(one), protocol._memo_scope(NS(**dict(vars(one), source=self.new))))
+        self.assertNotEqual(protocol._memo_scope(one), protocol._memo_scope(NS(**dict(vars(one), world_prior='law3'))))
+        self.assertNotEqual(protocol._memo_scope(one), protocol._memo_scope(NS(**dict(vars(one), law_state=b'{}'))))
+
+    def test_the_request_names_exactly_the_tables_served(self):
+        W, default_id, new_id = self.W, DEFAULT.identity(), PIN.identity()
+        self.assertIsNone(W.request_problem({}, self.default))
+        self.assertIsNone(W.request_problem({W.REQUEST_KEY: default_id}, self.default))
+        self.assertIn('NOT_SERVED', W.request_problem({W.REQUEST_KEY: new_id}, self.default))
+        self.assertIsNone(W.request_problem({W.REQUEST_KEY: new_id}, self.new))
+        for sent in ({}, {W.REQUEST_KEY: default_id}, {W.REQUEST_KEY: dict(new_id, sha256='0' * 64)}, {W.REQUEST_KEY: None}):
+            with self.subTest(sent=sent):self.assertIn('REQUIRED', W.request_problem(sent, self.new))
+        self.assertEqual(W.request_field(self.new), {W.REQUEST_KEY: new_id})
+        self.assertEqual(W.request_field(self.default), {})
+
+    def test_origins_and_world_axis_follow_the_world_source(self):
+        body = dict(a=1)
+        self.assertIs(protocol.origin_document(body, self.default), body)
+        self.assertEqual(protocol.origin_document(body, self.new),
+                         dict(a=1, search_tables=PIN.sha256, world_source_binding=self.new.binding_sha256))
+        names = list(self.new.vocabulary['species'])
+        index = next(i for i, n in enumerate(names) if i and self.new.original.universe_for(n) is not None)
+        count = len(self.new.original.universe_for(names[index]).variants)
+        view = dict(species=np.array([[index, 0, 0, 0, 0, 0]]), present=np.array([[1, 0, 0, 0, 0, 0]]),
+                    belief_mask=np.full((1, 6, 2), 1, np.uint32))
+        detached = NS(view=view)
+        self.assertIs(protocol._world_axis(detached, self.default), detached)
+        with mock.patch.object(protocol, 'replace', lambda d, view: NS(view=view)):
+            mask = np.asarray(protocol._world_axis(detached, self.new).view['belief_mask'])
+        bits = (1 << count) - 1
+        self.assertEqual(mask[0, 0].tolist(), [bits & 0xffffffff, bits >> 32])
+        self.assertEqual(mask[0, 1:].tolist(), [[0, 0]] * 5)
 
 
 if __name__ == '__main__':

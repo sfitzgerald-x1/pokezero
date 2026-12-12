@@ -175,6 +175,7 @@ MODE_KEYS=('search_depth','reply_model')   # a request's optional per-request mo
 REPLY_SCOPES=('tree','root')   # module docstring, Reply scope: tree, the one configured opponent model everywhere; root, the old rule
 DEFAULT_REPLY_SCOPE='tree'
 SCOPE_KEY='reply_scope'   # a request's optional reply scope (any search; absent: the search's default)
+SEARCH_TABLES_KEY='search_tables'   # a request's optional search-table pin (search_world_source.request_problem)
 FATAL=(MemoryError,)
 WARMUP_BUDGET=3600.
 _DEFAULT=object()   # _price's below: the search's default mode's below-root reply model
@@ -184,6 +185,7 @@ def protocol_request(request):
     """Project only the owning protocol and an explicitly supplied, validated oracle."""
     p={k:request[k] for k in PROTOCOL_KEYS}
     if 'oracle' in request:p['oracle']=request['oracle']
+    if SEARCH_TABLES_KEY in request:p[SEARCH_TABLES_KEY]=request[SEARCH_TABLES_KEY]   # checked again by prepare_root
     return p
 
 
@@ -603,10 +605,10 @@ class DepthNLiveSearch:
         if prior!='archived':
             from .phase_d_protocol_world import draws_as_archived,backline_record
             if not draws_as_archived(prior,constructor.catalog):field=dict(world_prior=prior,**backline_record(prior,constructor.catalog,getattr(constructor,'source',None)))
-        from .phase_d_protocol_world import world_tables_for
+        from .search_world_source import pin_of
         source=getattr(constructor,'source',None)
-        tables=None if source is None else world_tables_for(source)
-        if tables is not None:field=dict(field,search_tables=dict(name=tables.pin.name,sha256=tables.pin.sha256))
+        pin=None if source is None else pin_of(source)
+        if pin is not None:field=dict(field,search_tables=pin.identity())
         self._world_prior_memo=(constructor,field)
         return field
 
@@ -616,7 +618,7 @@ class DepthNLiveSearch:
         process_many cannot tell a client's from the server's, so a client-sent `_arrival_monotonic` is only safe behind
         scripts/depthn_live_server's ArrivalQueue, which overwrites it with the server's own arrival time before any batch."""
         if not isinstance(request,dict):return'MALFORMED_REQUEST: a JSON object required'
-        keys=set(request)-{ARRIVAL,'oracle',SCOPE_KEY}-set(MODE_KEYS);want=set(PROTOCOL_KEYS)|set(OURS)
+        keys=set(request)-{ARRIVAL,'oracle',SCOPE_KEY,SEARCH_TABLES_KEY}-set(MODE_KEYS);want=set(PROTOCOL_KEYS)|set(OURS)
         if keys!=want:return'MALFORMED_REQUEST: missing '+','.join(sorted(want-keys))+'; unexpected '+','.join(sorted(map(str,keys-want)))
         if SCOPE_KEY in request and(type(request[SCOPE_KEY])is not str or request[SCOPE_KEY]not in REPLY_SCOPES):
             return f'MALFORMED_REQUEST: reply_scope (one of {list(REPLY_SCOPES)})'
@@ -652,6 +654,9 @@ class DepthNLiveSearch:
                 if not self._hosts_reply():row['reply_prior']=None   # an oracle's root operator is recorded on any server
         if isinstance(request,dict)and type(request.get('rung'))is str:row['rung']=request['rung']   # the client matches its own rung
         if problem is None and request['rung']!=self.rung:problem=f'RUNG_NOT_SERVED: {request["rung"]!r} (this server serves {self.rung})'
+        if problem is None:   # a request names exactly the search tables this server serves (none: the default)
+            from .search_world_source import request_problem
+            problem=request_problem(request,getattr(getattr(self,'constructor',None),'source',None))
         if problem is None:
             mode,problem=self._mode(request)
             # The oracle prices the root opponent decision only, at any served depth and under any served reply model (O
@@ -1061,9 +1066,11 @@ class DepthNLiveSearch:
         # Stock B1 attempts supply the first mapper input whose restore succeeds and the first owner readout independently.
         trace_release.caches()   # a JAX that moved jit's tracing caches fails here, not after the lowering
         keys=PROTOCOL_KEYS[2:];pool=[];listed=[]
+        from .search_world_source import request_field
+        pin_field=request_field(getattr(getattr(self,'constructor',None),'source',None))   # {} for the default search tables
         for r in requests:
             if not isinstance(r,dict)or any(k not in r for k in keys):raise ValueError('saved requests with '+', '.join(keys)+' required')
-            pool.append({k:r[k]for k in keys})
+            pool.append(dict({k:r[k]for k in keys},**pin_field))   # every warmup request names the served search tables
         if not pool:raise ValueError('at least one saved request required')
         passes=[list(p)for p in warm_in]if warm_in and isinstance(warm_in[0],(list,tuple))else[list(warm_in)]if warm_in else[]
         passes=[(p,False)for p in passes if p]
@@ -1074,7 +1081,7 @@ class DepthNLiveSearch:
             listed.append([])
             for r in one:
                 if not isinstance(r,dict)or any(k not in r for k in keys):raise ValueError('warm-in requests with '+', '.join(keys)+' required')
-                listed[-1].append(dict({k:r[k]for k in keys},schema=SCHEMA,request_id=f'warm-in-{j}'));j+=1
+                listed[-1].append(dict({k:r[k]for k in keys},schema=SCHEMA,request_id=f'warm-in-{j}',**pin_field));j+=1
         started=time.perf_counter();self.carry=None;self.warming=True;self.reply_completed=0;self.reply_warm=None;self.replies_warm={}
         # No full (gen-2) collection while the programs trace: each would rescan the trace's own growing live state (tens of
         # millions of objects) and find little garbage. Young collections go on; the thresholds come back only after

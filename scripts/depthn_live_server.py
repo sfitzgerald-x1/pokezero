@@ -759,7 +759,7 @@ def build(args):
         raise ValueError(f'--compilation-cache needs whole-entry cache writes: {atomic_compilation_cache.STATUS["reason"]}')
     if args.compilation_cache:
         from pokezero.owning_worker_runtime import configure_compilation_cache
-        configure_compilation_cache(args.compilation_cache)
+        configure_compilation_cache(compilation_cache_dir(args))
     if len(jax.devices())!=1 or jax.devices()[0].platform!='gpu':raise ValueError('ONE visible GPU required')
     from pokezero import v5_gumbel
     from gpu_engine import constructor_worlds as cw
@@ -882,15 +882,35 @@ def make_pool(args):
     from gpu_engine.prepare_pool import PreparePool
     payload={k:getattr(args,k)for k in CONSTRUCTOR_ARGUMENTS if k not in('world_prior','allow_oracle','experimental_public_level_worlds')+SEARCH_TABLE_ARGUMENTS}
     # A default worker payload is the one before search-table pins existed; a non-default selection travels explicitly.
-    payload.update({k:getattr(args,k)for k in SEARCH_TABLE_ARGUMENTS if getattr(args,k,None)not in(None,'pinned')})
+    if getattr(args,'search_tables','pinned')!='pinned':   # name and checkout travel together, the checkout whatever its path
+        payload.update(search_tables=args.search_tables,search_tables_root=args.search_tables_root)
     payload.update(world_prior=getattr(args,'world_prior','archived'),allow_oracle=bool(getattr(args,'allow_oracle',False)),
         experimental_public_level_worlds=getattr(args,'experimental_public_level_worlds',False))
     redaction={**({'redact_private_reveals':True}if args.redact_private_reveals or args.peer_view_b else{}),**({'peer_view_b':True}if args.peer_view_b else{})}
-    cache={}if not args.compilation_cache else dict(jax_enable_compilation_cache=True,jax_compilation_cache_dir=str(Path(args.compilation_cache).resolve()),
+    cache={}if not args.compilation_cache else dict(jax_enable_compilation_cache=True,jax_compilation_cache_dir=str(Path(compilation_cache_dir(args)).resolve()),
         jax_persistent_cache_min_compile_time_secs=0.)   # the workers' prepare uses the server's persistent cache (written whole, as the server)
     return PreparePool('scripts.depthn_live_server:worker_constructor',payload,workers=args.prepare_workers,device='cpu',redaction=redaction,
         cpus=prepare_cpu_sets(args.prepare_cpus,args.prepare_workers)if args.prepare_cpus else None,
         timeout_seconds=args.prepare_timeout_seconds,warm_in=warm_in_requests(args),jax_config=cache).start(wait=False)
+
+
+def search_tables_pin_field(args):
+    """The request field naming a non-default --search-tables pin, {} for the default."""
+    name=getattr(args,'search_tables','pinned')
+    if name=='pinned':return {}
+    from pokezero import search_tables
+    return {'search_tables':search_tables.search_table_pin(name).identity()}
+
+
+def compilation_cache_dir(args):
+    """The persistent JAX compilation directory: --compilation-cache for the default search tables, unchanged; a pin-specific
+    subdirectory of it for another pin, so no compiled entry is shared across pins."""
+    if not args.compilation_cache:return None
+    name=getattr(args,'search_tables','pinned')
+    if name=='pinned':return args.compilation_cache
+    from pokezero import search_tables
+    pin=search_tables.search_table_pin(name)
+    return str(Path(args.compilation_cache)/f'search-tables-{pin.name}-{pin.sha256[:16]}')
 
 
 def warm_in_requests(args):
@@ -898,8 +918,9 @@ def warm_in_requests(args):
     go back in a battle): the warmup requests, then --prepare-warm-in's (its bytes held to the sha256), as protocol requests
     (warm-in-<j> request ids)."""
     keys=live.PROTOCOL_KEYS[2:];passes=(read_requests(args.warmup_requests),list(read_warm_in(args)));out=[];j=0
+    pin=search_tables_pin_field(args)   # a non-default server's requests name its pin (search_world_source.request_problem)
     for rows in passes:
-        if rows:out.append(tuple(dict({k:r[k]for k in keys},schema=original.SCHEMA,request_id=f'warm-in-{j+i}')for i,r in enumerate(rows)));j+=len(rows)
+        if rows:out.append(tuple(dict({k:r[k]for k in keys},schema=original.SCHEMA,request_id=f'warm-in-{j+i}',**pin)for i,r in enumerate(rows)));j+=len(rows)
     return tuple(out)
 
 
