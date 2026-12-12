@@ -143,12 +143,14 @@ class IncumbentTest(LegacyBase):
         cls.planted, cls.position_of = {}, {}
         position = 0
         first, second = cached_games[0], cached_games[1]
-        rows_first = [i for i in human if r['game'][i] == first]
-        full_moves = [i for i in rows_first if 0 <= r['label'][i] < 4 and r['legal_action_mask'][i][:4].sum() >= 2]
-        cls.absent, cls.label_differs = rows_first[0], full_moves[0]
-        illegal = [i for i in rows_first if not r['legal_action_mask'][i].all() and i not in (rows_first[0], full_moves[0])]
-        cls.legal_differs = illegal[0]
-        cls.split_differs = [i for i in rows_first if i not in (cls.absent, cls.label_differs, cls.legal_differs)][0]
+        pool = [i for i in human if r['game'][i] in cached_games and r['game'][i] != second]
+        cls.absent = pool[0]
+        cls.label_differs = next(i for i in pool if i != cls.absent and 0 <= r['label'][i] < 4
+                                 and r['legal_action_mask'][i][:4].sum() >= 2)
+        used = {cls.absent, cls.label_differs}
+        cls.legal_differs = next(i for i in pool if i not in used and not r['legal_action_mask'][i].all())
+        used.add(cls.legal_differs)
+        cls.split_differs = next(i for i in pool if i not in used)
         cls.ambiguous = [i for i in human if r['game'][i] == second][0]
         source_index = {g['ordinal']: g['source_index'] for g in cls.dataset.read()['games']}
         for g in reversed(cached_games):                               # cache order differs from session order

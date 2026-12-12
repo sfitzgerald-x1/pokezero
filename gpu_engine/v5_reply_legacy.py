@@ -515,13 +515,13 @@ def produce_control(session, *, participant, control_pt, expected_binding, base_
                                 expected_binding=st['binding'], purpose='fit', expected_target=st['expected_target'],
                                 qualification=st['qualification'])
     try:
-        order, ids, roles = _human_block(snapshot, declared)
+        block, ids, roles = _human_block(snapshot, declared)
         require(vc.rows_sha256(ids, roles) == binding['rows_sha256'], 'control block order differs from its binding')
         n_train = int((roles == 0).sum())
         covered = take[~p['skip_rows'][take]]
         want = {cols['row_id'][i].tobytes(): int(i) for i in covered}
         found, position = {}, n_train
-        for ordinal, rows in order[sc.ROLE]:
+        for ordinal, rows in block[sc.ROLE]:
             part = snapshot.batch(sc.ROLE, rows.astype(np.int64))
             keys = [part['row_id'][k].tobytes() for k in range(len(rows))]
             if any(k in want for k in keys):
