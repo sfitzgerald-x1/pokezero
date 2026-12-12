@@ -1121,6 +1121,10 @@ def materialize_protocol(root,start,*,inputs,seed,key=None):
     """Typed mapping of the owning root and either a sampled start or an explicit oracle roster."""
     if type(root)is not PublicRoot or type(start)is not BattleStartOverride or type(inputs)is not ProtocolInputs:
         raise ValueError('typed genuine public root/start/protocol inputs required')
+    if world_tables_for(inputs.source) is not None and (inputs.joint_plan is not None or inputs.law_state is not None
+            or inputs.truth is not None or inputs.condition is not None or inputs.experimental_public_level_worlds):
+        # Another pin's worlds: drawn from its own source under law 3 only; no encoder snapshot, joint plan, oracle or level mode.
+        raise ValueError('worlds of a non-default search-table pin take no joint plan, law snapshot, oracle or public-level mode')
     detached=inputs.root;catalog=inputs.catalog;metadata=inputs.metadata;owner=detached.address.owner;foe=1-owner
     diagnostics=[]
     try:
@@ -1499,9 +1503,11 @@ def world_range(root,detached,*,start,stop,lines,catalog,source,metadata,config,
         raise ValueError('world range must satisfy 0 <= start <= stop <= count')
     if detached.source_binding_sha256!=source.binding_sha256:
         raise live.Refusal('SAME_PUBLIC_ROOT_SOURCE_BINDING_REQUIRED')
-    if law_state is not None and world_tables_for(source) is not None:
-        # An encoder snapshot indexes the encoder source's variants; another pin's worlds fold over their own source.
-        raise ValueError('a supplied law snapshot cannot serve worlds of a non-default search-table pin')
+    if world_tables_for(source) is not None and (law_state is not None or joint_plan is not None or truth is not None
+            or condition is not None or experimental_public_level_worlds):
+        # An encoder snapshot indexes the encoder source's variants; another pin's worlds fold over their own source, under
+        # law 3 only, without joint plans, oracle requests or public-level worlds.
+        raise ValueError('worlds of a non-default search-table pin take no joint plan, law snapshot, oracle or public-level mode')
     joint_baseline = 0
     if joint_plan is not None:
         from pokezero.joint_serving import validate_plan

@@ -326,6 +326,10 @@ def vocabulary_from_document(document,contract):
 
 def load_inputs(args):
     """Same pinned static catalog/source/config for host coverage and GPU search."""
+    # Search-side set-table pins: load_inputs serves the default only; load_inputs_separated serves another pin's worlds.
+    name=getattr(args,'search_tables',None)
+    if name not in (None,'pinned') or getattr(args,'search_tables_root',None) is not None:
+        raise ValueError('load_inputs serves the default search-table pin only; use load_inputs_separated for another pin')
     import subprocess
     from pokezero.live_protocol_actor import ActorContract
     from pokezero.dex import load_showdown_dex_cached
@@ -351,10 +355,6 @@ def load_inputs(args):
         vocab,checkpoint_sha256=contract.checkpoint_sha256,feature_masks=encoder_masks)
     bound=device_public_worlds.compile_source(source,metadata,expected_source_hash=contract.belief_set_source_hash,
         expected_source_rows_sha256=v5_contract.source_variant_census(source)['source_rows_sha256'])
-    # Search-side set-table pins: load_inputs serves the default only; load_inputs_separated serves another pin's worlds.
-    name=getattr(args,'search_tables',None)
-    if name not in (None,'pinned') or getattr(args,'search_tables_root',None) is not None:
-        raise ValueError('load_inputs serves the default search-table pin only; use load_inputs_separated for another pin')
     masks=contract.encoder_masks();masks['opponent_tendency_stats_block']=masks.pop('stats_block')
     config=LocalShowdownConfig(showdown_root=args.showdown_root,node_binary=args.node_binary,observation_spec=v5_contract.V4_SPEC,
         category_vocab=vocab,feature_masks=ObservationFeatureMasks(**masks),set_belief_source=True)

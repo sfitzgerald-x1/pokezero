@@ -454,7 +454,7 @@ def parser():
         'same fold and beliefs, without the 1-2 s first-reveal spike; the header records eager_peer_fold')
     p.add_argument('--search-tables',default='pinned',help='search-side set-table pin (pokezero.search_tables): the tables and '
         'generator the hidden worlds are drawn from. pinned (default) is the model\'s own; another pin needs --search-tables-root and '
-        'would change the worlds only, never a model input. Only the default is served for now: another pin refuses the start')
+        'changes the worlds only, never a model input, and serves law 3 only (see check_search_tables_arguments)')
     p.add_argument('--search-tables-root',default=None,help='the verified built Showdown checkout of a non-default --search-tables pin')
     from gpu_engine.public_opponent_levels import WARNING as public_level_warning
     p.add_argument('--experimental-public-level-worlds',action='store_true',help='Off by default. '+public_level_warning)
