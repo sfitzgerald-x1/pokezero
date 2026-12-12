@@ -161,7 +161,7 @@ def seed(value):
 
 def game_identity(origin, native_id):
     require(origin in ('human', 'fp') and type(native_id) is str
-        and re.fullmatch('[a-z0-9][a-z0-9_.:-]{0,255}', native_id) is not None,
+        and re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.:/-]{0,255}', native_id) is not None,
         'canonical native game identity required')
     return origin + ':' + native_id
 
@@ -188,7 +188,7 @@ def declaration(raw, *, expected_sha256, expected_binding):
             and not ({s[1] for s in seeds} & used_opponent), 'duplicate or inconsistent seed cluster')
         clusters[name] = set(seeds); used_seeds.update(seeds)
         used_battle.update(s[0] for s in seeds); used_opponent.update(s[1] for s in seeds)
-    games, contents, source_indices, group_roles, used_clusters = set(), set(), set(), {}, set()
+    games, contents, group_roles, used_clusters = set(), set(), {}, set()
     for ordinal, game in enumerate(obj['games']):
         keys(game, ('ordinal', 'origin', 'native_id', 'game_id', 'source_index',
                     'source_sha256', 'input_sha256', 'imputations', 'role', 'seed', 'split_group'))
@@ -197,8 +197,9 @@ def declaration(raw, *, expected_sha256, expected_binding):
         require(game['game_id'] == name and name not in games, 'duplicate or inconsistent game identity')
         content = digest(game['source_sha256']); digest(game['input_sha256'])
         require(content not in contents, 'duplicate source content across dataset roles')
-        index = (game['origin'], integer(game['source_index']))
-        require(game['origin'] == 'fp' or index not in source_indices, 'duplicate human source index')
+        # Legacy cache indices are local to their original source, not game
+        # identities. Only the canonical game/content identities deduplicate.
+        integer(game['source_index'])
         integer(game['imputations'], low=1, high=64)
         require(game['origin'] == 'human' or game['imputations'] == 1, 'archive has one exact reconstruction')
         role = game['role']; require(role in ROLES, 'unknown dataset role')
@@ -210,7 +211,7 @@ def declaration(raw, *, expected_sha256, expected_binding):
             require(group in clusters and value in clusters[group], 'seed differs from frozen cluster map')
             used_clusters.add(group)
         require(group_roles.setdefault(group, role) == role, 'replay or seed cluster crosses dataset roles')
-        games.add(name); contents.add(content); source_indices.add(index)
+        games.add(name); contents.add(content)
     require(used_clusters == set(clusters), 'unreferenced seed cluster')
     return obj
 

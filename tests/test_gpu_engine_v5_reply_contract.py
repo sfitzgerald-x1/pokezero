@@ -74,13 +74,27 @@ class DeclarationTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(c.DatasetError):
                 c.declaration(raw, expected_sha256=hashlib.sha256(raw).hexdigest(), expected_binding=ds.expected_binding)
 
-    def test_duplicate_game_index_content_or_noncanonical_group_refuses(self):
+    def test_duplicate_game_content_or_noncanonical_group_refuses(self):
         ds = fixture()
-        for key in ('game_id', 'source_index', 'source_sha256', 'split_group'):
+        for key in ('game_id', 'source_sha256', 'split_group'):
             doc = ds.read(); doc['games'][1][key] = doc['games'][0][key]
             raw = c.canonical(doc)
             with self.subTest(key=key), self.assertRaises(c.DatasetError):
                 data.Dataset(raw, hashlib.sha256(raw).hexdigest(), ds.expected_binding)
+
+    def test_native_archive_identity_is_case_sensitive_not_a_file_path(self):
+        native = 'capture/arm:STAGE:0001.a0'
+        self.assertEqual(c.game_identity('fp', native), 'fp:'+native)
+        self.assertNotEqual(c.game_identity('fp', native), c.game_identity('fp', native.lower()))
+        for bad in ('', 'bad\nidentity', '../escape', 'native?query'):
+            with self.assertRaises(c.DatasetError): c.game_identity('fp', bad)
+
+    def test_legacy_cache_index_is_not_a_game_identity(self):
+        ds = fixture(); doc = ds.read()
+        doc['games'][1]['source_index'] = doc['games'][0]['source_index']
+        raw = c.canonical(doc)
+        accepted = data.Dataset(raw, hashlib.sha256(raw).hexdigest(), ds.expected_binding)
+        self.assertNotEqual(accepted.read()['games'][0]['game_id'], accepted.read()['games'][1]['game_id'])
 
     def test_seed_cluster_roles_are_checked_before_any_rows(self):
         ds = fixture(); doc = ds.read()
