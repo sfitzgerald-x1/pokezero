@@ -172,8 +172,9 @@ class PrefixAvailabilityTests(unittest.TestCase):
         req = p.request(self.tables,self.team,prefix,'p1','switch')
         from pokezero.showdown import _legal_action_mask
         self.assertTrue(any(_legal_action_mask(req)[4:])); self.assertNotIn('active',req)
-        with self.assertRaisesRegex(p.PrefixError,'active_transformed'):
-            p.request(self.tables,self.team,self.start+['|-transform|p1a: Gengar|p2a: Aero'],'p1','switch')
+        for after in ([], ['|faint|p1a: Gengar']):
+            with self.subTest(after=after), self.assertRaisesRegex(p.PrefixError,'active_transformed'):
+                p.request(self.tables,self.team,self.start+['|-transform|p1a: Gengar|p2a: Aero']+after,'p1','switch')
 
     def test_persistent_pp_change_survives_member_switches(self):
         for event in ('|-restorepp|p1a: Gengar|Thunderbolt|5','|-setpp|p1a: Gengar|Thunderbolt|10'):

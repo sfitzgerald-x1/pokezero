@@ -171,8 +171,8 @@ class TeamTests(unittest.TestCase):
             def filter_variants(self, revealed_moves=(), revealed_ability=None, revealed_item=None):
                 return [v for v in variants if set(revealed_moves) <= set(v.moves)]
         req = RequestTests.tables(RequestTests())
-        dex = NS(species_info=lambda s: NS(name=s.title(), base_stats=dict(hp=60, atk=60, **{'def': 60}, spa=60, spd=60, spe=60)),
-                 move_info=req.dex.move_info)
+        dex = NS(species_info=lambda s: NS(name=s.title(), **vars(req.dex.species_info(s))),
+                 type_chart={}, move_info=req.dex.move_info)
         fixed = dict(magneton='N', tauros='M', chansey='F', jynx='F', starmie='N')
         gender = {s: dict(gender=fixed.get(s, ''), base=(base or {}).get(s, s)) for s in species}
         return NS(universes={s: Universe() for s in species}, dex=dex, gender=gender, rw=req.rw, gen=req.gen)

@@ -191,7 +191,8 @@ def _restrictions(lines, seat, team, *, forced=False):
                 nick = who[1]; member = next((m for m in team if m['nick'] == nick), None)
                 item = items.get(nick, '')
                 choice = last = encore = disabled = None; uncertain_choice = False; baton = False
-                changed_moves = forced_move = transformed = last_seen = False
+                changed_moves = forced_move = last_seen = False
+                if kind != 'faint': transformed = False
         for op, side, value in active.project_line(line, catalog=catalog).facts:
             if side < 0:
                 continue
@@ -374,8 +375,8 @@ def request(tables, team, prefix, seat, kind):
     if seat not in ('p1', 'p2') or kind not in ('move', 'switch'):
         raise PrefixError('malformed_request_identity')
     req = human.request(tables, team, prefix, seat, kind, struggle=False)
-    _current_abilities(prefix, req, forced=kind == 'switch')
     bags, choice, encore, disabled, last = _restrictions(prefix, seat, team, forced=kind == 'switch')
+    _current_abilities(prefix, req, forced=kind == 'switch')
     if kind == 'switch': return req
     # Do not use inherited PP-derived disabled flags. Structural restrictions
     # and each lane's bounded cost are independently interpreted below.

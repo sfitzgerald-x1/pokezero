@@ -165,6 +165,28 @@ class AdmissionLedgerTests(unittest.TestCase):
         self.assertEqual(rows.admission['decision_discarded'], 1)
         self.assertEqual(rows.admission['decision_attempted'], 2)
 
+    def test_early_encore_keeps_move_partial_supervision_and_prefix_identical(self):
+        from unittest.mock import patch
+        suffix = ['|move|p2a: Snorlax|Encore|p1a: Gengar', '|-start|p1a: Gengar|Encore',
+                  '|move|p1a: Gengar|Thunderbolt|p2a: Snorlax']
+        row = dict(id='ledger', index=1, vintage='strict',log='\n'.join(self.prefix+suffix))
+        obs = dict(legal_action_mask=np.ones(9,bool),switch_targets=np.arange(1,6))
+        factory = SimpleNamespace(session=lambda *_:SimpleNamespace(encode=lambda *_:obs))
+        with patch.object(human,'draw_team',side_effect=[self.team,None]):
+            rows = views.human_rows(self.tables,factory,row)
+        self.assertEqual(rows[0]['label'],-1)
+        self.assertEqual(views.CENSORS[rows[0]['censor']], 'executed_move_substituted')
+        self.assertIn('executed_move_substituted',views.PARTIAL_CENSORS)
+        self.assertEqual(rows.admission['censor:executed_move_substituted:p1'],1)
+        self.assertEqual(rows.admission['decision_retained'],1)
+        with patch.object(human,'draw_team',side_effect=[self.team,None]):
+            before = views.human_decisions(self.tables,row)
+        row['log'] = '\n'.join(self.prefix+['|move|p1a: Gengar|Thunderbolt|p2a: Snorlax'])
+        with patch.object(human,'draw_team',side_effect=[self.team,None]):
+            after = views.human_decisions(self.tables,row)
+        self.assertTrue(before[0]['legacy_contested'])
+        self.assertEqual(before[0]['request'],after[0]['request'])
+
     def test_encoder_refusal_discards_prior_rows_and_all_remaining_candidates(self):
         from unittest.mock import Mock, patch
         row = dict(id='ledger', index=1, vintage='strict',
