@@ -1,8 +1,9 @@
 """Authored fixtures for the reply trainer, export and serving tests.
 
-A tiny digest-bound v5 checkpoint and a fit-capable (prepared-purpose,
+A tiny digest-bound v5 checkpoint, a fit-capable (prepared-purpose,
 calculator-off) store built through the dataset layer's own publisher,
-verifier and materializer. No private data or real replays are used.
+verifier and materializer, and a source archive of this tree in the
+launcher's layout. No private data or real replays are used.
 """
 import hashlib
 from pathlib import Path
@@ -13,6 +14,8 @@ from gpu_engine import v5_reply_contract as c, v5_reply_data as data, v5_reply_s
 from gpu_engine import v5_reply_prepare as prep
 
 VOCAB = 16
+NON_FIT_EXCLUDED = ('excluded', 'retired', 'unused')
+_SOURCE_ARCHIVE = []
 
 
 def config():
@@ -52,10 +55,9 @@ def write_checkpoint(directory, seed=19):
 def binding(checkpoint_sha256, resources=None):
     from pokezero.posterior_law_flag import run_declaration
     cfg = config()
-    resources = dict(dict(source_sha256='a'*64, dex_sha256='b'*64, encoder_binding='d'*64, adapter_binding='e'*64,
-                          reconstruction_sha256='c'*64), **(resources or {}))
     return dict(schema=c.VIEW_SCHEMA, view='b', source_archive_sha256='3'*64,
-        resources=resources,
+        resources=dict(dict(source_sha256='a'*64, dex_sha256='b'*64, encoder_binding='d'*64, adapter_binding='e'*64,
+                            reconstruction_sha256='c'*64), **(resources or {})),
         checkpoint_sha256=checkpoint_sha256, category_vocabulary_sha256=cfg.category_vocabulary_sha256,
         category_vocab_size=VOCAB, label_vocabulary_sha256=cfg.label_vocabulary.sha256, self_moves=True,
         set_posterior_law=3, law_sha256=run_declaration(3)[1], law_prior_sha256='7'*64,
@@ -63,9 +65,11 @@ def binding(checkpoint_sha256, resources=None):
         calculator=None, preparation=None, fitting_population=c.FITTING_POPULATION, censors=list(c.CENSORS))
 
 
-# (origin, role, rows, rating)
+# (origin, role, rows, rating). The retired game is declared but never materialized,
+# as in a registered store; a hold-out game makes a mixed inventory a fit refuses.
 DEFAULT_GAMES = (('human', 'train', 12, 1300.), ('human', 'train', 10, 0.), ('fp', 'train', 9, 0.),
-                 ('human', 'validation', 8, 1600.), ('fp', 'validation', 7, 0.), ('human', 'holdout', 6, 900.))
+                 ('human', 'validation', 8, 1600.), ('fp', 'validation', 7, 0.), ('human', 'retired', 0, 900.))
+HOLDOUT_GAME = ('human', 'holdout', 6, 900.)
 
 
 def human_source(i, rating):
@@ -161,7 +165,7 @@ def build_store(directory, checkpoint_sha256, games=DEFAULT_GAMES, *, resources=
     view = binding(checkpoint_sha256, resources)
     dataset = declaration(view, games, sources=sources)
     build = directory/'build'
-    for ordinal, (_, _, n, rating) in enumerate(games):
+    for ordinal, (_, role, n, rating) in enumerate(games):
         values = rows(dataset, ordinal, n, rating, seed=ordinal)
         if mutate is not None:
             mutate(ordinal, values)
@@ -169,7 +173,7 @@ def build_store(directory, checkpoint_sha256, games=DEFAULT_GAMES, *, resources=
                          resources_sha256=c.sha(view['resources']), target=None,
                          inputs_sha256=data.array_digest(values), outputs_sha256=data.array_digest(values))
         prepared = prep._seal(values, dataset=dataset, ordinal=ordinal, census=census(values),
-                              status='accepted', execution=execution)
+                              status='excluded' if role in NON_FIT_EXCLUDED else 'accepted', execution=execution)
         data.save_prepared(build, prepared, dataset=dataset)
     manifest_sha256 = data.publish_manifest(build, dataset=dataset)
     store_sha256 = store.materialize(build/'manifest.json', directory/'store', dataset=dataset,
@@ -178,12 +182,37 @@ def build_store(directory, checkpoint_sha256, games=DEFAULT_GAMES, *, resources=
                 manifest_sha256=manifest_sha256, expected_binding=view, dataset=dataset)
 
 
+def source_archive():
+    """(path, sha256) of a gzipped tar of this tree's Python sources, paths relative to its root.
+
+    Built once per process, like the launcher's archive of the committed tree.
+    """
+    if not _SOURCE_ARCHIVE:
+        import atexit
+        import shutil
+        import tarfile
+        import tempfile
+        from gpu_engine.v5_reply_worker import tree_root
+        root = tree_root()
+        directory = Path(tempfile.mkdtemp(prefix='reply-source-'))
+        atexit.register(shutil.rmtree, directory, True)
+        path = directory/'source.tgz'
+        with tarfile.open(path, 'w:gz', compresslevel=1) as archive:
+            for top in ('gpu_engine', 'src', 'tests'):
+                for file in sorted((root/top).rglob('*.py')):
+                    if '__pycache__' not in file.parts:
+                        archive.add(file, arcname=file.relative_to(root).as_posix(), recursive=False)
+        _SOURCE_ARCHIVE.append((path, hashlib.sha256(path.read_bytes()).hexdigest()))
+    return _SOURCE_ARCHIVE[0]
+
+
 def train_kwargs(env, checkpoint, checkpoint_sha256, out, **overrides):
+    archive, archive_sha256 = source_archive()
     kw = dict(store=env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
               manifest_sha256=env['manifest_sha256'], expected_binding=env['expected_binding'],
               checkpoint=checkpoint, checkpoint_sha256=checkpoint_sha256, arm_name='U-v5', mode='diagnostic',
               out=out, resume=False, expected_target=None, qualification=None, qualification_sha256=None,
               diagnostic_overrides=dict(epochs=3, batch_size=4, validate_every=4), device='cpu', threads=1,
-              checkpoint_every=2, stop_after=None)
+              checkpoint_every=2, stop_after=None, source_archive=archive, source_archive_sha256=archive_sha256)
     kw.update(overrides)
     return kw

@@ -9,7 +9,11 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 import hashlib
 import io
+import json
+import os
 from pathlib import Path
+import re
+import subprocess
 
 import numpy as np
 
@@ -38,6 +42,134 @@ class SourceSession:
         return self.sha256
 
 
+# The archive replay simulator: the bridge script and every local module it imports.
+BRIDGE_MODULES = c.BRIDGE_MODULES
+_LOCAL_IMPORT = re.compile(r"""from\s+["']\./([^"']+)["']""")
+_TREE = ("const p=require(process.argv[1]);"
+         "console.log(JSON.stringify(Object.assign(p.compiledTree(process.argv[2]),{node:process.version})));")
+# A simulator rejection of a recorded choice during exact replay: the archive did
+# not record the choice that was finally played (census 003). Only this message.
+SIMULATOR_REJECTION = frozenset({"[Unavailable choice] Can't switch: The active Pok\u00e9mon is trapped"})
+SIMULATOR_REJECTION_CAUSE = 'archive_simulator_rejected_recorded_choice'
+
+
+@dataclass(frozen=True)
+class ReplayEnvironment:
+    """The replay simulator: bridge files, Showdown tree and node, bound to the PROCESS that replays.
+
+    Paths must be absolute and are held as real paths, so no symlink is followed later and
+    no PATH lookup happens; the node real path is enforced by ``make_env`` and launched as
+    is. Environments come only from ``make_env``, whose spawn hook records the identity
+    computed from the exact paths each bridge process is started with. The identity joins
+    the reconstruction resources, so it is in the declaration and every execution record
+    and is rechecked per source like the tables.
+
+    Limits (recorded, not enforced): the local-import check covers the bridge's ``./``
+    imports only and is not a general JavaScript dependency verifier; the compiled tree
+    digest measures regular ``.js``/``.json`` files under ``dist`` only; node is bound by
+    its real path and version, not by a hash of its binary.
+    """
+    bridge: Path
+    showdown_root: Path
+    node: Path
+
+    @c.entrance
+    def __post_init__(self):
+        for name in ('bridge', 'showdown_root', 'node'):
+            value = getattr(self, name)
+            c.require(isinstance(value, (str, Path)) and str(value) and Path(value).is_absolute(),
+                      'absolute replay environment paths required')
+            object.__setattr__(self, name, Path(os.path.realpath(value)))
+        c.require(self.bridge.name == BRIDGE_MODULES[0], 'replay bridge entry script required')
+
+    @c.entrance
+    def identity(self):
+        files = {}
+        for name in BRIDGE_MODULES:
+            c.require((self.bridge.parent/name).is_file(), 'replay bridge module missing')
+            blob = c.read_bytes(self.bridge.parent/name, limit=1 << 24)
+            files[name] = hashlib.sha256(blob).hexdigest()
+            imported = set(_LOCAL_IMPORT.findall(blob.decode('utf-8')))
+            c.require(imported <= set(BRIDGE_MODULES), 'replay bridge imports an unbound local module')
+        tree = json.loads(subprocess.run([str(self.node), '-e', _TREE, str(Path(__file__).with_name('gender_policy.cjs')),
+            str(self.showdown_root/'dist')], check=True, capture_output=True, text=True, timeout=300).stdout)
+        c.require(set(tree) == {'sha256', 'files', 'node'} and re.fullmatch('[0-9a-f]{64}', tree['sha256']) is not None
+                  and type(tree['files']) is int and tree['files'] > 0, 'compiled Showdown tree identity required')
+        return c.replay_environment(dict(bridge=files, showdown_compiled_tree_sha256=tree['sha256'],
+                                         showdown_compiled_files=tree['files'], node_version=tree['node']))
+
+    @c.entrance
+    def make_env(self, config, **observation_options):
+        """The only replay environment preparation accepts: real paths, and a spawn hook that records
+        the identity of the exact bridge, tree and node every bridge process is started with."""
+        from . import v5_fp_archive_views as replay
+        c.require(type(config) is dict and type(config.get('showdown_root')) is str and type(config.get('node_binary')) is str
+                  and Path(config['node_binary']).is_absolute()
+                  and Path(os.path.realpath(config['showdown_root'])) == self.showdown_root
+                  and Path(os.path.realpath(config['node_binary'])) == self.node,
+                  'archive replay configuration names another simulator or a relative node')
+        env = replay.make_env(dict(config, showdown_root=str(self.showdown_root), node_binary=str(self.node),
+                                   bridge=str(self.bridge)), **observation_options)
+        spawn = env._start_bridge
+
+        def recorded_spawn():
+            # Computed from exactly what the spawn uses (no PATH lookup: the node is an absolute real path).
+            config = env.config
+            measured = ReplayEnvironment(config.resolved_bridge_path(), config.resolved_showdown_root(), config.node_binary)
+            c.require((measured.bridge, measured.showdown_root, measured.node, config.node_binary)
+                      == (self.bridge, self.showdown_root, self.node, str(self.node)), 'replay launch paths differ from the binding')
+            identity = measured.identity()
+            object.__setattr__(env, '_v5_replay_spawn', None)
+            spawn()
+            c.require(Path(os.path.realpath(config.resolved_bridge_path())) == self.bridge
+                      and Path(os.path.realpath(config.resolved_showdown_root())) == self.showdown_root,
+                      'replay launch paths changed while starting')
+            object.__setattr__(env, '_v5_replay_spawn', dict(identity=identity, process=env._process))
+        env._start_bridge = recorded_spawn
+        env._v5_replay_environment = self
+        return env
+
+    @c.entrance
+    def require_env(self, env, expected):
+        """Bind the live bridge process: spawn it now if none runs, then require its spawn-time
+        identity to equal the declared one. Returns the bound process for the after-replay check."""
+        c.require(getattr(env, '_v5_replay_environment', None) is self,
+                  'replay environment was not created by its binding')
+        process = env._process
+        if process is None or process.poll() is not None:
+            env.close(); env._validate_runtime(); env._start_bridge()
+            process = env._process
+        return self.require_process(env, expected, process)
+
+    @c.entrance
+    def require_process(self, env, expected, process):
+        """The process that ran (or is running) the replay is the one recorded at its spawn."""
+        record = getattr(env, '_v5_replay_spawn', None)
+        c.require(record is not None and process is not None and record['process'] is process
+                  and env._process is process and record['identity'] == c.replay_environment(expected),
+                  'running replay process differs from its binding')
+        return process
+
+
+@c.entrance
+def declare(document):
+    """Declare a NEW prepared inventory. One containing archive games that will be replayed
+    (fitting roles) must bind its replay environment now, not on its first replay.
+    Previously pinned stores remain readable under their own pins through ``data``."""
+    raw = c.canonical(document); sha = hashlib.sha256(raw).hexdigest()
+    dataset = data.Dataset(raw, sha, document.get('binding') if type(document) is dict else None)
+    declared = dataset._declared
+    replayed = any(g['origin'] == 'fp' and g['role'] in ('train', 'validation') for g in declared['games'])
+    c.require(declared['purpose'] != 'prepared' or not replayed or 'replay_environment' in declared['binding']['resources'],
+              'a new inventory with replayed archive games must declare its replay environment')
+    return dataset
+
+
+def simulator_rejection(error):
+    from pokezero.local_showdown import LocalShowdownError
+    return type(error) is LocalShowdownError and str(error) in SIMULATOR_REJECTION
+
+
 def _resource_value(value):
     """Canonical sets are unordered; tuple/list variant order remains significant.
 
@@ -59,8 +191,8 @@ def _resource_value(value):
 
 
 @c.entrance
-def resource_identity(tables, factory):
-    """Hash the actual reconstruction objects, including dex trapping callbacks."""
+def resource_identity(tables, factory, replay=None):
+    """Hash the actual reconstruction objects, including dex trapping callbacks, and the replay simulator."""
     source = tables.source.metadata.source_hash
     import re
     c.require(type(source) is str and re.fullmatch('[0-9a-f]{16}', source) is not None,
@@ -77,7 +209,13 @@ def resource_identity(tables, factory):
         encoder_binding=encoder.astype('>u4').tobytes().hex(), adapter_binding=adapter.astype('>u4').tobytes().hex(),
         reconstruction_sha256=c.sha(_resource_value(dict(gen=tables.gen, gender=tables.gender,
             universes={k: asdict(v) for k, v in tables.universes.items()},
-            move_metadata=tables.source.move_metadata, species_metadata=tables.source.species_metadata))))
+            move_metadata=tables.source.move_metadata, species_metadata=tables.source.species_metadata))),
+        **({} if replay is None else dict(replay_environment=_replay(replay).identity())))
+
+
+def _replay(replay):
+    c.require(type(replay) is ReplayEnvironment, 'verified replay environment required')
+    return replay
 
 
 @dataclass(frozen=True, init=False)
@@ -103,13 +241,13 @@ def _seal(arrays, *, dataset, ordinal, census, status, execution):
 
 
 @c.entrance
-def view_binding(factory, *, tables, session, calculator=None, preparation=None):
+def view_binding(factory, *, tables, session, calculator=None, preparation=None, replay=None):
     from pokezero.posterior_law_flag import run_declaration
     config = factory.config; actor = factory.contract
     prior = np.asarray(factory.tail.tables.law_prior)
     c.require(type(session) is SourceSession, 'verified worker source session required')
     result = dict(schema=views.SCHEMA, view='b', source_archive_sha256=session.verify(),
-        resources=resource_identity(tables, factory),
+        resources=resource_identity(tables, factory, replay),
         checkpoint_sha256=actor.checkpoint_sha256,
         category_vocabulary_sha256=config.category_vocabulary_sha256,
         category_vocab_size=config.category_vocab_size,
@@ -125,7 +263,7 @@ def view_binding(factory, *, tables, session, calculator=None, preparation=None)
 
 @c.entrance
 def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=None,
-                   session, calculator=None, env=None):
+                   session, calculator=None, env=None, environment=None):
     """Commit one entire source or counted refusal; operational failures propagate.
 
     ``source_raw`` is the independently pinned input row, not a path to reopen.
@@ -141,7 +279,7 @@ def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=N
     source = c.document(source_raw, max_string=16*1024*1024)
     c.require(declared['purpose'] == 'prepared', 'preparation requires a prepared dataset declaration')
     observed = view_binding(factory, tables=tables, session=session,
-                            calculator=binding['calculator'], preparation=binding['preparation'])
+                            calculator=binding['calculator'], preparation=binding['preparation'], replay=environment)
     c.binding(observed, expected=binding)
     c.require(calculator is None, 'unexpected calculator')
     if game['origin'] == 'human':
@@ -179,7 +317,18 @@ def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=N
                     raise refusal from error
                 c.eligible_representation(bundle)
                 c.require(c.trajectory(bundle) == game['trajectory_sha256'], 'consumed archive trajectory differs')
-                rows = replay.replay_bundle(env, bundle, factory)
+                c.require('replay_environment' in binding['resources'], 'archive replay requires a bound replay environment')
+                expected = binding['resources']['replay_environment']
+                process = _replay(environment).require_env(env, expected)
+                try:
+                    rows = replay.replay_bundle(env, bundle, factory)
+                except Exception as error:
+                    environment.require_process(env, expected, process)   # no restart onto another simulator
+                    if not simulator_rejection(error): raise
+                    refusal = views.ViewError(SIMULATOR_REJECTION_CAUSE)
+                    views.reject_game(refusal, {}, attempted=len(bundle['opponent_moves']), count_known=True)
+                    raise refusal from error
+                environment.require_process(env, expected, process)
             ledger = rows.admission
         except views.ViewError as error:
             c.require(type(error.admission) is dict, 'refused view lacks admission accounting')
@@ -195,7 +344,7 @@ def prepare_source(directory, *, dataset, ordinal, source_raw, factory, tables=N
     # Recheck resources after reconstruction as well as before it. Resource caches
     # are external mutable objects; their declared names alone are not identities.
     c.binding(view_binding(factory, tables=tables, session=session,
-        calculator=binding['calculator'], preparation=binding['preparation']), expected=binding)
+        calculator=binding['calculator'], preparation=binding['preparation'], replay=environment), expected=binding)
     execution = dict(schema='pokezero.reply.prepared-source.v1',
         source_archive_sha256=binding['source_archive_sha256'], resources_sha256=c.sha(binding['resources']),
         target=binding['preparation'], inputs_sha256=inputs_sha256, outputs_sha256=data.array_digest(arrays))

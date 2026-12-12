@@ -1,34 +1,42 @@
 """Matched-data control: the incumbent's recipe on frozen A's admitted human rows, with corrected requests.
 
 Registration (PREREG.md): the 05:16 UTC matched-control reconstruction amendment, the 06:50 UTC
-encoder-drift amendment and the "Mandatory matched-data control" recipe. This is the incumbent's
-architecture, encoder, redaction, optimizer, loss and schedule applied to v5's admitted human
-population. It is NOT a replication of the incumbent and borrows nothing from the v5 trainer.
+encoder-drift amendment, the 09:12 UTC deterministic-algorithms note and the "Mandatory matched-data
+control" recipe. This is the incumbent's architecture, encoder, redaction, optimizer, loss and schedule
+applied to v5's admitted human population. The control is not a replication of the served model: it
+uses seed 0 (the served F-s1 is seed 1), current-source v4 observations of corrected requests, the
+whole-block bench shuffle and deterministic algorithms. It borrows nothing from the v5 trainer's recipe.
 
-Data. The rows come from a verified v5 reply store (``v5_reply_store.load_store(purpose='fit')``):
-exactly its human ``train`` and ``validation`` rows, with their stable row identities, decision
-ordinals, legal masks, full labels and all three move-partial targets (``cant``,
-``fainted_before_acting``, ``executed_move_substituted``). Archive (FP) rows are not part of the
-human control and are counted, never consumed. Each human game is re-encoded through the OLD v4
-observation interface (``g3rb_views`` + ``policy_opponent_view``) from frozen A's own pre-decision
-requests (``reconstruct``). Every legal bit and full label must agree with the store; a single
-disagreement fails the whole population. The incumbent redaction (``redact_own_credit``) and the
-seed-0 whole-block bench permutation (``human_reply_train.shuffle_bench``) are applied once to the
-control population in canonical order (train rows, then validation rows, each in store order).
+Entrance. ``train_control`` is the only route to a control fit, and the only route to a registered one.
+It takes no arrays. Its identities come from ONE pinned record (``read_pins``; the record's own digest is
+a parameter): the store, dataset, manifest and dataset binding, the validation roster (file and
+membership digests), the incumbent extractor, the base trunk and the source archive. Each is verified
+against bytes. The fit then runs exactly the new model's trainer boundary by calling its code:
+``v5_reply_worker.configure`` (fatal deterministic float32 numerics, clean accelerator entrance),
+``v5_reply_worker.SourceArchive`` and ``v5_reply_train.worker_context`` (a resume under another worker
+context refuses), then the incumbent's own ``human_reply_train.set_exact`` (its run disabled the attention
+fast path, which the worker records enabled at configuration; the effective settings are read back and
+bound separately as ``incumbent_exact``), and ``v5_reply_train.require_fit_roles`` BEFORE ``v5_reply_store.load_store(purpose=
+'fit')`` (a declared hold-out game or a materialized non-fit role refuses before any record is decoded).
 
-Selection. Validation is the v5-admissible subset of the original base-only validation roster:
-every validation row's game must be in the caller's frozen roster (canonical game ids), and a
-validation game outside it refuses. The best checkpoint is the lowest full-label validation NLL over
-step 0, every 300 updates and completion, strict ``<`` so the earlier step wins ties.
+Population. Everything the store does not carry is derived inside the entrance from verified rows,
+streamed one game at a time into preallocated arrays: each human train/validation game's declared source
+bytes (``input_sha256``) are re-encoded through the OLD v4 observation interface from frozen A's own
+pre-decision requests (``reconstruct``); every legal bit and full label must agree with the store and
+every admitted row must be reconstructed, or the fit refuses. Then the incumbent finalization: float32,
+own-credit redaction, the seed-0 whole-block bench permutation (train rows, then validation rows, each
+in store order). Validation games must be in the pinned roster and training games outside it.
+``content_sha256`` binds the finalized population (every fitting input and target with its dtype and
+shape) and its validation subset; both are written to the run before the first update, rechecked against
+the arrays the loop receives, required equal on resume, and carried in ``control.pt`` for the scoring
+producer.
 
-Training. ``RECIPE`` is fixed and checked: seed 0, 8 epochs, batch 512, trunk 6e-5, new 3e-4,
-AdamW weight decay 0.01, gradient clip 1, band dropout 0.15, FIXED 200-update linear warm-up, then
-cosine to 10%. The loss is ``human_reply_train.loss_terms``: masked-action NLL for full labels and
-``-log P(some legal move)`` for every partial class; the substituted class adds a label category,
-not a new loss. A diagnostic run (``diagnostic=...``) may cap steps and checkpoint more often to
-prove resume parity; it is marked ``registered=False`` and can never be reported as the control.
-Deterministic algorithms are enabled so that an interrupted and resumed run equals an uninterrupted one
-bit for bit; this fixes summation order only (the incumbent's own run did not have it).
+Training. ``RECIPE`` is immutable and checked against an independent reference: seed 0, 8 epochs,
+batch 512, trunk 6e-5, new 3e-4, AdamW weight decay 0.01, gradient clip 1, band dropout 0.15, FIXED
+200-update linear warm-up, then cosine to 10%; validation every 300 updates and at completion, strict
+``<`` with step 0 eligible. Selection refuses when no full-label validation row exists or a validation
+NLL is not finite. A diagnostic run (``mode='diagnostic'``) may cap steps, shrink the batch and checkpoint
+more often; it is never registered. A registered run requires an accelerator and no overrides.
 """
 from __future__ import annotations
 
@@ -38,6 +46,7 @@ import json
 import math
 import os
 from pathlib import Path
+import types
 
 import numpy as np
 
@@ -45,19 +54,36 @@ from . import human_reply_train as hr
 from . import v5_reply_contract as contract
 from . import v5_reply_views as frozen
 
-SCHEMA = 'pokezero.reply.matched-control.v1'
+SCHEMA = 'pokezero.reply.matched-control.v2'
+PINS_SCHEMA = 'pokezero.reply.matched-control.pins.v1'
+CONTENT_SCHEMA = 'pokezero.reply.matched-control.content.v1'
+SIGNATURE_SCHEMA = 'pokezero.reply.matched-control.signature.v1'
 PARTIAL = ('cant', 'fainted_before_acting', 'executed_move_substituted')
-RECIPE = dict(seed=0, epochs=8, batch=512, lr=6e-5, new_lr=3e-4, weight_decay=0.01, clip=1.0,
-              band_dropout=0.15, warmup=200, final_lr_fraction=0.1, eval_every=300, ckpt_every=300,
-              bands=True, history=False, events=32, ignore_gender=True)
-DIAGNOSTIC_KEYS = ('max_steps', 'ckpt_every', 'stop_at', 'batch', 'deterministic')
-# A registered run must bind every input the computation depends on (base, encoder, source, store, roster).
-REGISTERED_BINDING = ('base_checkpoint_sha256', 'extractor_sha256', 'source_commit', 'store_sha256', 'dataset_sha256',
-                      'manifest_sha256', 'roster_sha256', 'rows_sha256')
-DERIVED_BINDING = ('dataset_sha256', 'manifest_sha256', 'roster_sha256', 'rows_sha256')   # never caller-supplied
+# The registered recipe: an immutable reference (a tuple) and a read-only view of it.
+_RECIPE_ITEMS = (('seed', 0), ('epochs', 8), ('batch', 512), ('lr', 6e-5), ('new_lr', 3e-4), ('weight_decay', 0.01),
+                 ('clip', 1.0), ('band_dropout', 0.15), ('warmup', 200), ('final_lr_fraction', 0.1), ('eval_every', 300),
+                 ('ckpt_every', 300), ('bands', True), ('history', False), ('events', 32), ('ignore_gender', True))
+RECIPE = types.MappingProxyType(dict(_RECIPE_ITEMS))
+DIAGNOSTIC_KEYS = ('max_steps', 'ckpt_every', 'batch')
+MODES = ('registered', 'diagnostic')
 ROLE_CODES = ('train', 'validation')
-COLUMNS = ('categorical_ids', 'numeric_features', 'token_type_ids', 'attention_mask', 'legal', 'label', 'partial',
-           'censor', 'band', 'rating', 'replay', 'seat', 'turn', 'kind', 'imputation', 'decision', 'row_id', 'game', 'role')
+# Every fitting input and target, in order, with its exact dtype: what the content digest binds.
+CONTENT_FIELDS = (('row_id', '|u1'), ('role', '<i8'), ('censor', '<i8'), ('label', '<i8'), ('partial', '|b1'),
+                  ('legal', '|b1'), ('categorical_ids', '<i4'), ('numeric_features', '<f4'), ('token_type_ids', '<i2'),
+                  ('attention_mask', '|b1'), ('bench_perm', '<i8'), ('band', '<i8'))
+ROW_ID_BYTES = 32           # v5_reply_contract.row_id: sha256(canonical([game, seat, decision, imputation])).digest()
+CONTENT_TRAILING = dict(row_id=(ROW_ID_BYTES,), role=(), censor=(), label=(), partial=(), legal=(9,), bench_perm=(5,), band=())
+PIN_KEYS = ('schema', 'store', 'roster', 'extractor_sha256', 'base_checkpoint_sha256', 'source_archive_sha256')
+STORE_PIN_KEYS = ('store_sha256', 'dataset_sha256', 'manifest_sha256', 'binding')
+ROSTER_PIN_KEYS = ('file_sha256', 'membership_sha256', 'games', 'pin_document_sha256')
+ROSTER_PREFIX = 'human:'     # roster ids are canonical human game ids (contract.game_identity('human', native id))
+# The registered validation roster, pinned by the Captain (2026-12-12T12:32Z): 872 canonical ``human:``-prefixed
+# game ids of the original v11 base-only validation roster; membership digest sha256(canonical(sorted ids)).
+REGISTERED_ROSTER = types.MappingProxyType(dict(
+    membership_sha256='5c667db16ab5ff96a04667af8fe8fd094c844569775f9d119f061b4c35636b66', games=872,
+    pin_document_sha256='e5c925e20e82a46dea2183d547d80c5b6146070c0003d8357bc3174cb7bc5999'))
+MAX_ROSTER = 64 * 1024 * 1024
+MAX_PINS = 1024 * 1024
 
 
 class ControlError(ValueError):
@@ -83,15 +109,21 @@ def entrance(fn):
 
 # ---- recipe -------------------------------------------------------------------------------------------------------------------
 
+def registered_recipe():
+    """A fresh copy of the registered recipe (callers can never reach the reference)."""
+    return dict(_RECIPE_ITEMS)
+
+
 def check_recipe(recipe):
     """The registered incumbent recipe, exactly (no v5 schedule, no five-percent warm-up)."""
-    need(isinstance(recipe, dict) and set(recipe) == set(RECIPE), 'complete matched-control recipe required')
-    for key, value in RECIPE.items():
+    reference = dict(_RECIPE_ITEMS)
+    need(isinstance(recipe, (dict, types.MappingProxyType)) and set(recipe) == set(reference), 'complete matched-control recipe required')
+    for key, value in reference.items():
         need(type(recipe[key]) is type(value) and recipe[key] == value, f'matched-control recipe differs: {key}')
-    return recipe
+    return dict(recipe)
 
 
-def lr_factor(step, warmup, total, floor=0.1):
+def lr_factor(step, warmup, total, floor):
     """The incumbent's LambdaLR factor: linear warm-up over a FIXED update count, then cosine to ``floor`` (10%)."""
     if step < warmup:
         return (step + 1) / warmup
@@ -114,6 +146,133 @@ def schedule(n_train, recipe, max_steps=None, batch=None):
         need(type(max_steps) is int and 0 < max_steps <= total, 'bounded diagnostic step cap required')
         total, epochs = max_steps, math.ceil(max_steps / spe)
     return spe, total, epochs
+
+
+# ---- content digests ----------------------------------------------------------------------------------------------------------------
+
+def content_sha256(arrays, select=None):
+    """Canonical digest of the finalized fitting population (or the rows ``select`` picks, in order).
+
+    For each of ``CONTENT_FIELDS`` in order: the canonical JSON header {name, dtype, shape} and the
+    C-order bytes, each preceded by its length as 8 little-endian bytes. A dtype other than the declared
+    one, a field with another row count, ``row_id`` other than [n, 32] uint8 (B's sha256 row identity),
+    ``legal`` other than [n, 9] or ``bench_perm`` other than [n, 5] refuses. ``select`` is a boolean row
+    mask (the validation subset uses role == 1).
+    """
+    _require_row_ids(arrays['row_id'])
+    n = len(arrays['row_id'])
+    h = hashlib.sha256(CONTENT_SCHEMA.encode())
+    for name, dtype in CONTENT_FIELDS:
+        value = np.asarray(arrays[name])
+        need(value.dtype.str == dtype, f'content field {name} must be {dtype}, not {value.dtype.str}')
+        need(value.ndim >= 1 and len(value) == n and value.shape[1:] == CONTENT_TRAILING.get(name, value.shape[1:]),
+             f'content field {name} has shape {value.shape}')
+        if select is not None:
+            value = value[select]
+        value = np.ascontiguousarray(value)
+        header = contract.canonical(dict(name=name, dtype=dtype, shape=list(value.shape)))
+        raw = value.tobytes()
+        for part in (header, raw):
+            h.update(len(part).to_bytes(8, 'little')); h.update(part)
+    return h.hexdigest()
+
+
+def _require_row_ids(row_id):
+    """Exactly B's representation: 2-D uint8, one 32-byte sha256 row identity per row, never truncated."""
+    need(isinstance(row_id, np.ndarray) and row_id.dtype == np.uint8 and row_id.ndim == 2 and row_id.shape[1] == ROW_ID_BYTES,
+         'row identities must be 2-D uint8 with 32 bytes per row')
+
+
+def validation_sha256(arrays):
+    return content_sha256(arrays, np.asarray(arrays['role']) == ROLE_CODES.index('validation'))
+
+
+def rows_sha256(row_id, role):
+    """Ordered row identities with their roles (the block order the scoring producer reproduces)."""
+    _require_row_ids(row_id)
+    role = np.asarray(role)
+    need(role.dtype == np.int64 and role.shape == (len(row_id),), 'one int64 role per row required')
+    h = hashlib.sha256()
+    h.update(np.ascontiguousarray(row_id).tobytes()); h.update(np.ascontiguousarray(role).tobytes())
+    return h.hexdigest()
+
+
+def roster_sha256(roster):
+    return hashlib.sha256(contract.canonical(sorted(roster))).hexdigest()
+
+
+# ---- pins -----------------------------------------------------------------------------------------------------------------------
+
+def _file_sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as stream:
+        for block in iter(lambda: stream.read(1 << 22), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+@entrance
+def read_pins(path, sha256):
+    """The one pinned record of every identity the control depends on (its own digest is the parameter)."""
+    contract.digest(sha256)
+    pins = json.loads(contract.pinned_bytes(path, limit=MAX_PINS, expected=sha256))
+    need(type(pins) is dict and set(pins) == set(PIN_KEYS) and pins['schema'] == PINS_SCHEMA, 'matched-control pin record required')
+    need(type(pins['store']) is dict and set(pins['store']) == set(STORE_PIN_KEYS), 'store pins required')
+    need(type(pins['roster']) is dict and set(pins['roster']) == set(ROSTER_PIN_KEYS), 'roster pins required')
+    for value in (pins['store']['store_sha256'], pins['store']['dataset_sha256'], pins['store']['manifest_sha256'],
+                  pins['roster']['file_sha256'], pins['roster']['membership_sha256'], pins['roster']['pin_document_sha256'],
+                  pins['extractor_sha256'],
+                  pins['base_checkpoint_sha256'], pins['source_archive_sha256']):
+        contract.digest(value)
+    need(type(pins['store']['binding']) is dict, 'pinned dataset binding required')
+    need(pins['store']['binding'].get('calculator') is None, 'the control reads a calculator-off store')
+    need(type(pins['roster']['games']) is int and pins['roster']['games'] > 0, 'pinned roster size required')
+    return pins
+
+
+@entrance
+def read_roster(path, pins):
+    """The validation roster: sorted unique canonical ``human:``-prefixed game ids, whose membership digest
+    sha256(canonical(sorted ids)) must equal the pinned registered roster (the Captain's roster pin document,
+    whose own digest the pin record carries as ``pin_document_sha256``)."""
+    raw = contract.pinned_bytes(path, limit=MAX_ROSTER, expected=pins['roster']['file_sha256'])
+    games = json.loads(raw)
+    need(type(games) is list and all(type(g) is str and g.startswith(ROSTER_PREFIX) for g in games) and games == sorted(set(games)),
+         'roster file must be the sorted unique canonical human: game ids')
+    need(len(games) == pins['roster']['games'] and roster_sha256(games) == pins['roster']['membership_sha256'],
+         'validation roster differs from the pinned registered roster')
+    return frozenset(games)
+
+
+def tables_identity(tables):
+    """The reconstruction identities the store's dataset binding declares (``v5_reply_prepare.resource_identity``)."""
+    from dataclasses import asdict
+    from . import v5_reply_prepare as prep
+    return dict(source_sha256=contract.sha({'pinned_source_hash': tables.source.metadata.source_hash}),
+                dex_sha256=contract.sha(prep._resource_value(tables.dex)),
+                reconstruction_sha256=contract.sha(prep._resource_value(dict(gen=tables.gen, gender=tables.gender,
+                    universes={k: asdict(v) for k, v in tables.universes.items()},
+                    move_metadata=tables.source.move_metadata, species_metadata=tables.source.species_metadata))))
+
+
+@entrance
+def load_encoder(extractor, pins, *, showdown_root, node):
+    """The incumbent extractor (pinned bytes) and the reconstruction tables (equal to the store's declared resources)."""
+    from . import g3rb_views as old
+    need(_file_sha256(extractor) == pins['extractor_sha256'], 'extractor differs from its pin')
+    tables = old.Tables(showdown_root, node)
+    declared = pins['store']['binding']['resources']
+    identity = tables_identity(tables)
+    need(all(identity[k] == declared[k] for k in identity), 'reconstruction tables differ from the store binding')
+    return tables, old.load_model(str(extractor), showdown_root)
+
+
+@entrance
+def load_base(path, pins):
+    from pokezero.neural_policy import load_transformer_checkpoint
+    need(_file_sha256(path) == pins['base_checkpoint_sha256'], 'base trunk differs from its pin')
+    base, _ = load_transformer_checkpoint(path, map_location='cpu')
+    return base.eval()
 
 
 # ---- corrected-request reconstruction (the reviewed private route, unchanged in substance) ----------------------------------------
@@ -158,7 +317,7 @@ def reconstruct(tables, model, row, admitted):
         target(censor, value['label'], value['obs']['legal_action_mask'], bool(value['forced']))
         expected[key] = value
     decisions = frozen.human_decisions(tables, row, imputations=1)
-    output = {}; requests = {}
+    output = {}
     for decision in decisions:
         key = (decision['imputation'], decision['decision'], int(decision['seat'][1]) - 1)
         if key not in expected:
@@ -192,142 +351,105 @@ def reconstruct(tables, model, row, admitted):
             replay=int(value['replay']), seat=key[2], turn=int(value['turn']),
             kind=int(value['kind']), imputation=key[0], decision=key[1],
             rating=float(value['rating']))
-        requests[key] = request
     need(set(output) == set(expected), 'not every admitted row reconstructed')
-    return [output[_key(value)] for value in admitted], requests
+    return [output[_key(value)] for value in admitted]
 
 
-# ---- population -------------------------------------------------------------------------------------------------------------------
+# ---- population (streamed per game) --------------------------------------------------------------------------------------------
 
-def _store_rows(snapshot, role):
-    n = snapshot.count(role)
-    out = {}
-    for lo in range(0, n, contract.MAX_ROWS):
-        part = snapshot.batch(role, np.arange(lo, min(n, lo + contract.MAX_ROWS), dtype=np.int64))
-        for k, v in part.items():
-            out.setdefault(k, []).append(v)
-    return {k: np.concatenate(v) for k, v in out.items()} if out else {}
-
-
-@entrance
-def population(snapshot, sources, *, tables, model, validation_roster):
-    """The control population from a fit snapshot: (row list, census).
-
-    ``sources`` maps a human game ordinal to its exact declared source bytes (``input_sha256``).
-    ``validation_roster`` is the frozen set of canonical game ids of the original base-only
-    validation roster; any human validation game outside it refuses (foreign rows).
-    """
-    need(getattr(snapshot, 'purpose', None) == 'fit', 'a fit snapshot is required for the control population')
-    need(isinstance(validation_roster, frozenset) and validation_roster
-         and all(type(g) is str for g in validation_roster), 'frozen nonempty validation roster required')
-    games = snapshot.dataset._declared['games']
-    census = {'archive_rows_not_consumed': 0, 'human_games': {'train': 0, 'validation': 0},
-              'roster_sha256': roster_sha256(validation_roster), 'fitting_receipt': snapshot.fitting_receipt()}
-    rows = []
+def _plan(snapshot):
+    """Per role, each game's in-role row indices in first-appearance order (reads only bounded chunks)."""
+    plan = []
     for role in ROLE_CODES:
-        arrays = _store_rows(snapshot, role)
-        if not arrays:
-            continue
-        ordinals = arrays['game']
-        for ordinal in sorted(set(ordinals.tolist()), key=lambda o: int(np.flatnonzero(ordinals == o)[0])):
-            game = games[int(ordinal)]
-            selected = np.flatnonzero(ordinals == ordinal)
-            need(game['role'] == role, 'row role differs from its declared game role')
-            if game['origin'] != 'human':
-                census['archive_rows_not_consumed'] += int(len(selected))
-                continue
-            if role == 'validation':
-                need(game['game_id'] in validation_roster, 'validation game outside the original base-only validation roster')
-            else:
-                need(game['game_id'] not in validation_roster, 'a validation-roster game cannot be a training game')
-            raw = sources.get(int(ordinal))
-            need(isinstance(raw, bytes) and hashlib.sha256(raw).hexdigest() == game['input_sha256'],
-                 'exact declared human source bytes required')
-            source = json.loads(raw)
-            need(source['id'] == game['native_id'] and int(source['index']) == game['source_index'], 'source identity differs')
-            admitted = []
-            for i in selected:
-                item = {k: arrays[k][i] for k in contract.SCALARS}
-                item['obs'] = {'legal_action_mask': arrays['legal_action_mask'][i]}
-                admitted.append(item)
-            corrected, _ = reconstruct(tables, model, source, admitted)
-            need(len(corrected) == len(selected), 'row dropped')
-            for i, value in zip(selected, corrected):
-                value.update(row_id=np.asarray(arrays['row_id'][i], np.uint8), game=int(ordinal), role=ROLE_CODES.index(role))
-                need(value['row_id'].tobytes() == contract.row_id(game['game_id'], value['seat'], value['decision'], 0),
-                     'stable row identity differs')
-                rows.append(value)
-            census['human_games'][role] += 1
-    need(rows and any(r['role'] == 0 for r in rows) and any(r['role'] == 1 for r in rows),
-         'nonempty human train and validation populations required')
-    census['rows_sha256'] = rows_sha256(np.stack([r['row_id'] for r in rows]), np.asarray([r['role'] for r in rows]))
-    return rows, census
-
-
-def rows_sha256(row_id, role):
-    """Ordered row identities with their roles: what a census asserts about the arrays it produced."""
-    h = hashlib.sha256()
-    h.update(np.ascontiguousarray(row_id, np.uint8).tobytes()); h.update(np.ascontiguousarray(role, np.int64).tobytes())
-    return h.hexdigest()
+        n = snapshot.count(role); games = {}
+        for lo in range(0, n, contract.MAX_ROWS):
+            idx = np.arange(lo, min(n, lo + contract.MAX_ROWS), dtype=np.int64)
+            ordinals = snapshot.batch(role, idx)['game']
+            for ordinal in ordinals[np.sort(np.unique(ordinals, return_index=True)[1])].tolist():
+                games.setdefault(int(ordinal), []).append(idx[ordinals == ordinal])
+        plan += [(role, ordinal, np.concatenate(parts)) for ordinal, parts in games.items()]
+    return plan
 
 
 @entrance
-def registered_binding(census, *, pinned_roster_sha256, base_checkpoint_sha256, extractor_sha256, source_commit, store_sha256):
-    """The registered run's binding: roster, manifest, dataset and row digests DERIVED from the population census.
+def materialize(snapshot, sources, *, tables, model, roster):
+    """The finalized control population from a fit snapshot: (arrays, census). Internal to ``train_control``.
 
-    The roster digest must equal a value pinned before the fit (``pinned_roster_sha256``), never one the
-    census supplies for itself; the store's fitting receipt supplies the dataset and manifest digests.
+    ``sources(ordinal)`` returns a human game's exact declared source bytes (verified against
+    ``input_sha256``). ``roster`` is the pinned base-only validation roster.
     """
-    receipt = census['fitting_receipt']
-    for value in (pinned_roster_sha256, base_checkpoint_sha256, extractor_sha256, store_sha256,
-                  receipt['dataset_sha256'], receipt['manifest_sha256'], census['roster_sha256'], census['rows_sha256']):
-        contract.digest(value)
-    need(type(source_commit) is str and len(source_commit) == 40, 'full source commit required')
-    need(census['roster_sha256'] == pinned_roster_sha256, 'validation roster differs from the pinned registered roster')
-    return dict(base_checkpoint_sha256=base_checkpoint_sha256, extractor_sha256=extractor_sha256, source_commit=source_commit,
-                store_sha256=store_sha256, dataset_sha256=receipt['dataset_sha256'], manifest_sha256=receipt['manifest_sha256'],
-                roster_sha256=census['roster_sha256'], rows_sha256=census['rows_sha256'])
+    need(getattr(snapshot, 'purpose', None) == 'fit' and snapshot.allowed_roles == frozenset(ROLE_CODES),
+         'a fit snapshot is required for the control population')
+    games = snapshot.dataset.read()['games']
+    plan = _plan(snapshot)
+    human = [(role, o, idx) for role, o, idx in plan if games[o]['origin'] == 'human']
+    census = dict(archive_rows_not_consumed=int(sum(len(idx) for role, o, idx in plan if games[o]['origin'] != 'human')),
+                  human_games={r: sum(1 for role, _, _ in human if role == r) for r in ROLE_CODES},
+                  roster_sha256=roster_sha256(roster), fitting_receipt=snapshot.fitting_receipt())
+    total = int(sum(len(idx) for _, _, idx in human))
+    need(census['human_games']['train'] and census['human_games']['validation'], 'nonempty human train and validation populations required')
+    arrays = None; position = 0
+    for role, ordinal, idx in human:
+        game = games[ordinal]
+        need(game['role'] == role, 'row role differs from its declared game role')
+        if role == 'validation':
+            need(game['game_id'] in roster, 'validation game outside the original base-only validation roster')
+        else:
+            need(game['game_id'] not in roster, 'a validation-roster game cannot be a training game')
+        raw = sources(ordinal)
+        need(isinstance(raw, bytes) and hashlib.sha256(raw).hexdigest() == game['input_sha256'], 'exact declared human source bytes required')
+        source = json.loads(raw)
+        need(source['id'] == game['native_id'] and int(source['index']) == game['source_index'], 'source identity differs')
+        need(len(idx) <= contract.MAX_ROWS, 'one game exceeds the bounded batch')
+        stored = snapshot.batch(role, idx)
+        admitted = []
+        for i in range(len(idx)):
+            item = {k: stored[k][i] for k in contract.SCALARS}
+            item['obs'] = {'legal_action_mask': stored['legal_action_mask'][i]}
+            admitted.append(item)
+        corrected = reconstruct(tables, model, source, admitted)
+        need(len(corrected) == len(idx), 'row dropped')
+        if arrays is None:
+            arrays = {k: np.empty((total,) + np.asarray(v).shape, np.asarray(v).dtype) for k, v in corrected[0].items()}
+            arrays.update(row_id=np.empty((total,) + stored['row_id'].shape[1:], np.uint8), game=np.empty(total, np.int64),
+                          role=np.empty(total, np.int64))
+        for i, value in enumerate(corrected):
+            row_id = np.asarray(stored['row_id'][i], np.uint8)
+            need(row_id.tobytes() == contract.row_id(game['game_id'], value['seat'], value['decision'], 0), 'stable row identity differs')
+            for k, v in value.items():
+                arrays[k][position] = v
+            arrays['row_id'][position] = row_id; arrays['game'][position] = ordinal
+            arrays['role'][position] = ROLE_CODES.index(role); position += 1
+    need(position == total, 'population incomplete')
+    arrays = finalize(arrays)
+    census['rows_sha256'] = rows_sha256(arrays['row_id'], arrays['role'])
+    census['population_sha256'] = content_sha256(arrays)
+    census['validation_sha256'] = validation_sha256(arrays)
+    census['roles'] = census_of(arrays)
+    return arrays, census
 
 
 @entrance
-def columns(rows):
-    """Incumbent finalization on the whole control block: float32, redaction, seed-0 bench permutation, partial, band."""
-    need(type(rows) is list and rows, 'nonempty corrected row block required')
-    roles = np.asarray([r['role'] for r in rows])
-    need((np.diff(roles) >= 0).all(), 'canonical order (train rows, then validation rows) required')
-    names = tuple(rows[0])
-    need(all(set(r) == set(names) for r in rows), 'corrected column inventory differs')
-    arrays = {name: np.stack([np.asarray(r[name]) for r in rows]) for name in names}
-    arrays['numeric_features'] = arrays['numeric_features'].astype(np.float32)
-    arrays['label'] = arrays['label'].astype(np.int64)
+def finalize(arrays):
+    """Incumbent finalization in place on the whole control block: float32, redaction, seed-0 bench permutation, partial, band."""
+    roles = arrays['role']
+    need(len(roles) and (np.diff(roles) >= 0).all(), 'canonical order (train rows, then validation rows) required')
+    arrays['numeric_features'] = arrays['numeric_features'].astype(np.float32, copy=False)
+    arrays['label'] = arrays['label'].astype(np.int64, copy=False)
+    arrays['censor'] = arrays['censor'].astype(np.int64, copy=False)
     hr.redact_own_credit(arrays['numeric_features'])
-    arrays['bench_perm'] = hr.shuffle_bench(arrays, 0)
+    arrays['bench_perm'] = hr.shuffle_bench(arrays, 0).astype(np.int64, copy=False)
     partial_codes = [frozen.CENSORS.index(c) for c in PARTIAL]
     partial = np.isin(arrays['censor'], partial_codes) & arrays['legal'][:, :hr.MOVES].any(1) & (arrays['label'] < 0)
     need(np.array_equal(partial, arrays.pop('partial').astype(bool)), 'partial targets differ from the three registered classes')
     arrays['partial'] = partial
-    arrays['band'] = hr.band_of(arrays['rating'])
+    arrays['band'] = hr.band_of(arrays['rating']).astype(np.int64, copy=False)
     need(np.isfinite(arrays['numeric_features']).all(), 'nonfinite control input')
     full = ~partial
     need(((arrays['label'][full] >= 0) & arrays['legal'][np.flatnonzero(full), arrays['label'][full]]).all(),
          'full label outside the corrected legal set')
+    need((full & (roles == 1)).any(), 'no full-label validation row: selection is undefined')
     return arrays
-
-
-def roster_sha256(roster):
-    return hashlib.sha256(contract.canonical(sorted(roster))).hexdigest()
-
-
-POPULATION_FIELDS = ('row_id', 'role', 'label', 'partial', 'censor', 'legal', 'categorical_ids', 'numeric_features',
-                     'token_type_ids', 'attention_mask', 'bench_perm', 'band')
-
-
-def population_sha256(arrays):
-    """Every trained input and target, in order (row identities, roles, labels, masks, encoded features, bench order)."""
-    h = hashlib.sha256()
-    for name in POPULATION_FIELDS:
-        h.update(name.encode()); h.update(np.ascontiguousarray(arrays[name]).tobytes())
-    return h.hexdigest()
 
 
 def census_of(arrays):
@@ -340,53 +462,122 @@ def census_of(arrays):
     return out
 
 
-# ---- trainer ----------------------------------------------------------------------------------------------------------------------
+# ---- the entrance -------------------------------------------------------------------------------------------------------------------
+
+def _diagnostic(mode, overrides, device):
+    need(mode in MODES, 'explicit control mode required')
+    if mode == 'registered':
+        need(overrides is None, 'registered control fits use the exact recipe')
+        need(type(device) is str and device.startswith('cuda:') and device[5:].isdigit(), 'registered control fits require an accelerator')
+        return {}
+    need(type(overrides) is dict and overrides and set(overrides) <= set(DIAGNOSTIC_KEYS)
+         and all(type(v) is int and v > 0 for v in overrides.values()), 'explicit bounded diagnostic overrides required')
+    return dict(overrides)
+
 
 @entrance
-def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnostic=None, census=None,
-          pinned_roster_sha256=None, log=print):
-    """The incumbent's loop (hrs_entry.run_arm at the incumbent's commit) on the control population.
+def train_control(*, pins, pins_sha256, store, roster, extractor, base_checkpoint, source_archive, showdown_root, node,
+                  sources, mode, out, resume, device, threads, stop_after=None, diagnostic_overrides=None, log=print):
+    """The single entrance to a matched-control fit (module docstring). Every identity comes from the pinned record.
 
-    ``binding`` (base/encoder checkpoint digests, source commit, store/dataset digests) is merged with
-    the recipe and population digest; a checkpoint whose binding differs is never resumed.
+    The incumbent's exact settings disable the process-global attention fast path for the fit; the entrance
+    restores the caller's setting when it returns or refuses, so the worker's own configuration check (which
+    requires the default fast path) holds for the next fit in the same process.
     """
-    check_recipe(recipe)
-    diagnostic = dict(diagnostic or {})
-    need(set(diagnostic) <= set(DIAGNOSTIC_KEYS), 'unknown diagnostic override')
-    registered = not diagnostic
-    need(isinstance(binding, dict), 'binding required')
-    if registered:
-        need(all(type(binding.get(k)) is str and binding[k] for k in REGISTERED_BINDING),
-             'a registered control run must bind ' + ', '.join(REGISTERED_BINDING))
-        # The binding must describe these arrays: compare it with the census that produced them, and the census with the arrays.
-        need(isinstance(census, dict), 'a registered control run requires its population census')
-        need(pinned_roster_sha256 is not None, 'a registered control run requires the roster pinned before the fit')
-        # Rebuild the binding from the census and the pin; the caller's binding must equal it exactly.
-        derived = registered_binding(census, pinned_roster_sha256=pinned_roster_sha256,
-                                     **{k: binding[k] for k in REGISTERED_BINDING if k not in DERIVED_BINDING})
-        need(derived == binding, 'binding differs from the population census, store fitting receipt or roster pin')
-        need(census['rows_sha256'] == rows_sha256(arrays['row_id'], arrays['role']), 'census does not describe these arrays')
-    out = Path(out); out.mkdir(parents=True, exist_ok=True)
+    import torch
+    fastpath = torch.backends.mha.get_fastpath_enabled()
+    try:
+        return _entrance(pins=pins, pins_sha256=pins_sha256, store=store, roster=roster, extractor=extractor,
+                         base_checkpoint=base_checkpoint, source_archive=source_archive, showdown_root=showdown_root, node=node,
+                         sources=sources, mode=mode, out=out, resume=resume, device=device, threads=threads, stop_after=stop_after,
+                         diagnostic_overrides=diagnostic_overrides, log=log)
+    finally:
+        torch.backends.mha.set_fastpath_enabled(fastpath)
+
+
+def _entrance(*, pins, pins_sha256, store, roster, extractor, base_checkpoint, source_archive, showdown_root, node,
+              sources, mode, out, resume, device, threads, stop_after, diagnostic_overrides, log):
+    from . import v5_reply_store, v5_reply_train as fit, v5_reply_worker as worker
+    import torch
+    diagnostic = _diagnostic(mode, diagnostic_overrides, device)
+    need(type(resume) is bool, 'explicit resume decision required')
+    need(stop_after is None or (type(stop_after) is int and stop_after > 0), 'stop_after must be None or a positive update count')
+    need(callable(sources), 'a source reader is required')
+    out = Path(out)
+    if resume:
+        need((out/'population.json').is_file(), 'explicit resume requires a started control run')
+    else:
+        need(not out.exists() or not any(out.iterdir()), 'existing run output requires explicit resume')
+    p = read_pins(pins, pins_sha256)
+    if mode == 'registered':
+        need(all(p['roster'][k] == v for k, v in REGISTERED_ROSTER.items()),
+             'a registered control fit selects on the pinned registered roster (872 human: game ids)')
+    recipe = registered_recipe()
+    numerics = worker.configure(device, threads, recipe['seed'])
+    # The incumbent's own exact settings on top (its run disabled the attention fast path); read back and bound.
+    hr.set_exact(torch)
+    incumbent_exact = dict(mha_fastpath=bool(torch.backends.mha.get_fastpath_enabled()),
+                           matmul_tf32=bool(torch.backends.cuda.matmul.allow_tf32), cudnn_tf32=bool(torch.backends.cudnn.allow_tf32),
+                           float32_matmul_precision=torch.get_float32_matmul_precision())
+    need(incumbent_exact == dict(mha_fastpath=False, matmul_tf32=False, cudnn_tf32=False, float32_matmul_precision='highest'),
+         'the incumbent exact numerics are not in force')
+    archive = worker.SourceArchive(source_archive, p['source_archive_sha256'])
+    validation_roster = read_roster(roster, p)
+    tables, model = load_encoder(extractor, p, showdown_root=showdown_root, node=node)
+    base = load_base(base_checkpoint, p)
+    s = p['store']
+    fit.require_fit_roles(store, store_sha256=s['store_sha256'], dataset_sha256=s['dataset_sha256'],
+                          manifest_sha256=s['manifest_sha256'], expected_binding=s['binding'])
+    with v5_reply_store.load_store(store, store_sha256=s['store_sha256'], dataset_sha256=s['dataset_sha256'],
+            expected_binding=s['binding'], purpose='fit', expected_target=None, qualification=None) as snapshot:
+        receipt = snapshot.fitting_receipt()
+        need(receipt['dataset_sha256'] == s['dataset_sha256'] and receipt['manifest_sha256'] == s['manifest_sha256'],
+             'store fitting receipt differs from the pinned store')
+        need(snapshot.dataset.read()['binding'] == s['binding'], 'store binding differs from its pin')
+        arrays, census = materialize(snapshot, sources, tables=tables, model=model, roster=validation_roster)
+    need(census['roster_sha256'] == p['roster']['membership_sha256'], 'population roster differs from its pin')
+    signature = dict(schema=SIGNATURE_SCHEMA, mode=mode, registered=mode == 'registered', pins_sha256=pins_sha256,
+                     recipe=recipe, diagnostic=diagnostic or None, worker=fit.worker_context(archive, numerics),
+                     incumbent_exact=incumbent_exact,
+                     rows_sha256=census['rows_sha256'], population_sha256=census['population_sha256'],
+                     validation_sha256=census['validation_sha256'], roles=census['roles'],
+                     archive_rows_not_consumed=census['archive_rows_not_consumed'], fitting_receipt=receipt)
+    return _fit(arrays, base, torch=torch, device=device, out=out, signature=signature, stop_after=stop_after, log=log)
+
+
+# ---- the incumbent's loop (private) ----------------------------------------------------------------------------------------------
+
+def _write(path, raw):
+    tmp = path.with_name(path.name + '.tmp'); tmp.write_bytes(raw); os.replace(tmp, path)
+
+
+def _fit(arrays, base, *, torch, device, out, signature, stop_after, log):
+    """hrs_entry.run_arm at the incumbent's commit, on the bound control population."""
+    from . import v5_reply_worker as worker
+    recipe = check_recipe(signature['recipe'])
+    diagnostic = dict(signature['diagnostic'] or {})
+    registered = signature['registered']
+    need(registered == (signature['mode'] == 'registered') and (not registered or not diagnostic), 'registered fits take no overrides')
+    # The arrays the loop is handed must be the population the signature binds, before the first update.
+    need(content_sha256(arrays) == signature['population_sha256'] and validation_sha256(arrays) == signature['validation_sha256'],
+         'population differs from its bound content digest')
+    need(rows_sha256(arrays['row_id'], arrays['role']) == signature['rows_sha256'], 'population order differs from its binding')
+    out.mkdir(parents=True, exist_ok=True)
+    bound = contract.canonical(signature)
+    if (out/'population.json').exists():
+        recorded = json.loads((out/'population.json').read_bytes())
+        differences = worker.context_differences(recorded.get('worker'), signature['worker'])
+        need(not differences, 'resume under a different worker context: ' + ', '.join(differences))
+        need(recorded == json.loads(bound), 'control signature differs from the started run: refusing to resume')
+    else:
+        _write(out/'population.json', bound)
     need(not (out/'report.json').exists(), 'control run already complete')
     rows = dict(train=np.flatnonzero(arrays['role'] == 0), val=np.flatnonzero(arrays['role'] == 1))
     need(len(rows['train']) and len(rows['val']) and len(rows['train']) + len(rows['val']) == len(arrays['role']),
          'train and validation roles only')
     need(rows['train'].max() < rows['val'].min(), 'canonical role order required')
-    hr.set_exact(torch)
-    # Exact resume needs a deterministic gradient: the band table's indexed backward accumulates in thread order
-    # otherwise (measured: two identical CPU runs differed only in the band parameter). Summation order only.
-    if str(device).startswith('cuda'):
-        need(os.environ.get('CUBLAS_WORKSPACE_CONFIG') in (':4096:8', ':16:8'), 'deterministic cuBLAS workspace required')
-    deterministic = diagnostic.get('deterministic', True)
-    need(type(deterministic) is bool, 'boolean deterministic flag required')
-    torch.use_deterministic_algorithms(deterministic)
+    need((~arrays['partial'][rows['val']]).any(), 'no full-label validation row: selection is undefined')
     torch.manual_seed(recipe['seed']); rng = np.random.default_rng(recipe['seed'])
-    computation = {k: v for k, v in diagnostic.items() if k != 'stop_at'}   # an operational stop is not part of the computation
-    full_binding = dict(binding, schema=SCHEMA, recipe=recipe, population_sha256=population_sha256(arrays),
-                        pinned_roster_sha256=pinned_roster_sha256,
-                        diagnostic=computation or None, deterministic_algorithms=deterministic, device=str(device),
-                        torch_version=str(torch.__version__), threads=int(torch.get_num_threads()),
-                        cublas_workspace=os.environ.get('CUBLAS_WORKSPACE_CONFIG'))
     HumanReply, embed_tokens = hr.build(torch)
     store = hr.Store(arrays, torch, device)
     probe = rows['val'][:4096]
@@ -396,32 +587,34 @@ def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnosti
     wrapped = hr.predict(model, store, probe, torch, embed_tokens); plain = hr.predict(model, store, probe, torch, embed_tokens, base_only=True)
     identity = float(np.abs(wrapped - plain).max()); gender_blind_change = float(np.abs(plain - champion_probe).max())
     need(identity <= hr.IDENTITY_TOLERANCE, f'the untrained wrapper differs from the champion by {identity}')
-    new = model.new_parameters(); new_ids = {id(p) for p in new}
-    groups = [dict(params=[p for p in model.parameters() if id(p) not in new_ids], lr=recipe['lr'])]
+    new = model.new_parameters(); new_ids = {id(q) for q in new}
+    groups = [dict(params=[q for q in model.parameters() if id(q) not in new_ids], lr=recipe['lr'])]
     if new:
         groups.append(dict(params=new, lr=recipe['new_lr']))
     optimizer = torch.optim.AdamW(groups, weight_decay=recipe['weight_decay'])
     batch = diagnostic.get('batch', recipe['batch'])
     spe, total, epochs = schedule(int(len(rows['train'])), recipe, diagnostic.get('max_steps'), batch)
-    warmup, eval_every = recipe['warmup'], recipe['eval_every']
+    warmup, eval_every, floor = recipe['warmup'], recipe['eval_every'], recipe['final_lr_fraction']
     ckpt_every = diagnostic.get('ckpt_every', recipe['ckpt_every'])
-    need(type(ckpt_every) is int and ckpt_every > 0, 'positive checkpoint interval required')
-    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda s: lr_factor(s, warmup, total, recipe['final_lr_fraction']))
+    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda s: lr_factor(s, warmup, total, floor))
     generator = torch.Generator(device=device); generator.manual_seed(recipe['seed'])
     cuda = str(device).startswith('cuda')
 
     def validate():
-        p = hr.predict(model, store, rows['val'], torch, embed_tokens)
-        v = arrays['partial'][rows['val']]; l = arrays['label'][rows['val']]; nl = hr.label_nll(p, l, v)
-        return dict(val_nll=float(nl[~v].mean()), val_partial_nll=float(nl[v].mean()) if v.any() else None)
+        prob = hr.predict(model, store, rows['val'], torch, embed_tokens)
+        v = arrays['partial'][rows['val']]; nl = hr.label_nll(prob, arrays['label'][rows['val']], v)
+        result = dict(val_nll=float(nl[~v].mean()), val_partial_nll=float(nl[v].mean()) if v.any() else None)
+        need(math.isfinite(result['val_nll']) and (result['val_partial_nll'] is None or math.isfinite(result['val_partial_nll'])),
+             'validation NLL is not finite: selection refused')
+        return result
 
     cpu_state = lambda: {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
     step = 0; losses = []; epoch0 = 0; lo0 = 0; order = None; resumed_from = None
-    traced = {1, warmup, warmup + 1, eval_every, total}; applied_lr = {}   # the learning rates each traced update used
-    checkpoints = sorted(out.glob('ckpt-*.pt'), key=lambda p: int(p.stem.split('-')[1]), reverse=True)
+    traced = {1, warmup, warmup + 1, eval_every, total}; applied_lr = {}
+    checkpoints = sorted(out.glob('ckpt-*.pt'), key=lambda q: int(q.stem.split('-')[1]), reverse=True)
     state = torch.load(checkpoints[0], map_location='cpu', weights_only=False) if checkpoints else None
     if state is not None:
-        need(state['binding'] == full_binding, 'checkpoint binding differs: refusing to resume')
+        need(state['signature'] == signature, 'checkpoint signature differs: refusing to resume')
         model.load_state_dict(state['model']); optimizer.load_state_dict(state['optimizer']); scheduler.load_state_dict(state['scheduler'])
         rng.bit_generator.state = state['numpy_rng']; torch.set_rng_state(state['torch_rng'])
         if cuda:
@@ -438,13 +631,13 @@ def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnosti
 
     def checkpoint(epoch, lo):
         path = out/f'ckpt-{step}.pt'; tmp = out/f'ckpt-{step}.pt.tmp'
-        torch.save(dict(binding=full_binding, model=cpu_state(), optimizer=optimizer.state_dict(), scheduler=scheduler.state_dict(),
+        torch.save(dict(signature=signature, model=cpu_state(), optimizer=optimizer.state_dict(), scheduler=scheduler.state_dict(),
                         numpy_rng=rng.bit_generator.state, torch_rng=torch.get_rng_state(),
                         cuda_rng=torch.cuda.get_rng_state(device) if cuda else None, generator=generator.get_state(),
                         step=step, losses=losses, epoch=epoch, lo=lo, order=order, best=best, best_state=best_state,
                         history=history, applied_lr=applied_lr), tmp)
         os.replace(tmp, path)
-        for stale in sorted(out.glob('ckpt-*.pt'), key=lambda p: int(p.stem.split('-')[1]), reverse=True)[2:]:
+        for stale in sorted(out.glob('ckpt-*.pt'), key=lambda q: int(q.stem.split('-')[1]), reverse=True)[2:]:
             stale.unlink()
 
     done = step >= total
@@ -463,7 +656,7 @@ def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnosti
             if step + 1 in traced:
                 applied_lr[step + 1] = [float(g['lr']) for g in optimizer.param_groups]
             optimizer.step(); scheduler.step()
-            losses.append(float(loss)); step += 1
+            losses.append(float(loss.detach())); step += 1
             if step % eval_every == 0 or step == total:
                 v = validate(); history.append(dict(step=step, epoch=round(step / spe, 3), train_loss=float(np.mean(losses)), **v))
                 losses = []; log(dict(event='EVAL', **history[-1]))
@@ -471,8 +664,9 @@ def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnosti
                     best = dict(step=step, **v); best_state = cpu_state()
             if step % ckpt_every == 0 and step < total:
                 checkpoint(epoch, lo + batch)
-            if diagnostic.get('stop_at') and step == diagnostic['stop_at']:
-                return dict(stopped_at=step, registered=False)
+            if stop_after is not None and step == stop_after and step < total:
+                checkpoint(epoch, lo + batch)
+                return dict(stopped_at=step, registered=registered)
             if step >= total:
                 done = True; break
         lo0 = 0; order = None if not done else order
@@ -481,13 +675,13 @@ def train(arrays, base, *, torch, device, out, binding, recipe=RECIPE, diagnosti
     need(hr.gender_columns_zero(model), 'gender-blind run: the gender projection columns are not zero')
     best_sha = hashlib.sha256(b''.join(v.numpy().tobytes() for v in best_state.values())).hexdigest()
     tmp = out/'control.pt.tmp'
-    torch.save(dict(schema=SCHEMA, binding=full_binding, registered=registered, state_dict=best_state,
+    torch.save(dict(schema=SCHEMA, signature=signature, registered=registered, state_dict=best_state,
                     wrapper=dict(bands=recipe['bands'], history=recipe['history'], events=recipe['events'],
                                  ignore_gender=recipe['ignore_gender'])), tmp)
     os.replace(tmp, out/'control.pt')
-    report = dict(schema=SCHEMA, registered=registered, binding=full_binding, census=census_of(arrays), identity=identity,
+    report = dict(schema=SCHEMA, registered=registered, signature=signature, identity=identity,
                   gender_blind_change=gender_blind_change, history=history, best=best, steps_per_epoch=spe, total_steps=total,
                   resumed_from_step=resumed_from, final_train_state_sha256=final_sha, best_state_sha256=best_sha,
                   applied_lr={str(k): v for k, v in sorted(applied_lr.items())})
-    tmp = out/'report.json.tmp'; tmp.write_text(json.dumps(report, sort_keys=True, indent=1)); os.replace(tmp, out/'report.json')
+    _write(out/'report.json', json.dumps(report, sort_keys=True, indent=1).encode())
     return report

@@ -257,14 +257,15 @@ class TrainerTests(unittest.TestCase):
     def test_every_pin_is_mandatory_and_validated_before_io(self):
         from gpu_engine import v5_reply_train as t
         kwargs = self.kwargs('pins')
-        for name in ('store_sha256', 'dataset_sha256', 'manifest_sha256', 'checkpoint_sha256'):
+        for name in ('store_sha256', 'dataset_sha256', 'manifest_sha256', 'checkpoint_sha256', 'source_archive_sha256'):
             for bad in (None, '', 'A' * 64, 'g' * 64, 7):
                 with self.subTest(name=name, bad=bad), self.assertRaises(ValueError):
                     t.train(**dict(kwargs, **{name: bad}))
             missing = dict(kwargs); missing.pop(name)
             with self.assertRaises(TypeError):
                 t.train(**missing)
-        for name in ('expected_target', 'qualification', 'qualification_sha256', 'diagnostic_overrides', 'stop_after', 'resume'):
+        for name in ('expected_target', 'qualification', 'qualification_sha256', 'diagnostic_overrides', 'stop_after', 'resume',
+                     'source_archive'):
             missing = dict(kwargs); missing.pop(name)
             with self.assertRaises(TypeError):
                 t.train(**missing)
@@ -304,6 +305,228 @@ class TrainerTests(unittest.TestCase):
         for role in ('holdout', 'retired', 'unused', 'excluded'):
             with self.assertRaises(ValueError):
                 guard.batch(role, np.array([0]))
+
+    def test_holdout_declaration_refuses_before_any_snapshot(self):
+        from v5_reply_c_fixtures import DEFAULT_GAMES, HOLDOUT_GAME, build_store, train_kwargs
+        from gpu_engine import v5_reply_store as store, v5_reply_train as t
+        env = build_store(self.root/'mixed', self.checkpoint_sha256, games=DEFAULT_GAMES + (HOLDOUT_GAME,))
+        with store.load_store(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
+                              expected_binding=env['expected_binding'], purpose='inspect') as source:
+            self.assertEqual(source.count('holdout'), 6)        # the inventory really holds hold-out rows
+        snapshots = []
+        original = store.snapshot
+        def spy(*args, **kwargs):
+            snapshots.append(args)
+            return original(*args, **kwargs)
+        with patch.object(store, 'snapshot', spy):
+            with self.assertRaisesRegex(ValueError, 'prohibited from fitting: holdout'):
+                t.train(**train_kwargs(env, self.checkpoint, self.checkpoint_sha256, self.root/'mixed-fit'))
+        self.assertEqual(snapshots, [])
+        self.assertFalse((self.root/'mixed-fit').exists())
+
+    def test_materialized_non_fit_role_refuses_before_any_snapshot(self):
+        import hashlib
+        import shutil
+        from gpu_engine import v5_reply_contract as c, v5_reply_store as store, v5_reply_train as t
+        root = self.root/'forged'; shutil.copytree(self.env['store'], root)
+        manifest = c_document(root/'manifest.json')
+        retired, = [r for r in manifest['records'] if r['split'] == 'retired']
+        self.assertEqual((retired['rows'], retired['status']), (0, 'excluded'))
+        retired['rows'] = 1
+        raw = c.canonical(manifest); (root/'manifest.json').write_bytes(raw)
+        record = c_document(root/'store.json'); record['manifest_sha256'] = hashlib.sha256(raw).hexdigest()
+        raw_store = c.canonical(record); (root/'store.json').write_bytes(raw_store)
+        with patch.object(store, 'snapshot', side_effect=AssertionError('snapshot acquired')):
+            with self.assertRaisesRegex(ValueError, 'non-fit role carries prepared rows: retired'):
+                self.run_fit('forged-fit', store=root, store_sha256=hashlib.sha256(raw_store).hexdigest(),
+                             manifest_sha256=record['manifest_sha256'])
+
+    def test_signature_binds_source_archive_and_effective_numerics(self):
+        from v5_reply_c_fixtures import source_archive
+        self.run_fit('ctx', stop_after=3)
+        document, _, _ = self.final('ctx')
+        context = document['signature']['worker']
+        self.assertEqual(context['source_archive_sha256'], source_archive()[1])
+        for module in ('src/pokezero/v5_model.py', 'src/pokezero/v5_calc_model.py', 'gpu_engine/v5_model.py',
+                       'gpu_engine/v5_reply_model.py', 'gpu_engine/v5_reply_train.py'):
+            self.assertRegex(context['modules'][module], '^[0-9a-f]{64}$')
+        numerics = context['numerics']
+        self.assertEqual((numerics['default_dtype'], numerics['float32_matmul_precision']), ('torch.float32', 'highest'))
+        self.assertEqual((numerics['deterministic_algorithms'], numerics['deterministic_warn_only']), (True, False))
+        self.assertEqual((numerics['matmul_tf32'], numerics['cudnn_tf32'], numerics['cudnn_benchmark'],
+                          numerics['cudnn_deterministic']), (False, False, False, True))
+        self.assertEqual(numerics['autocast'], dict(cpu=False, cuda=False))
+        self.assertIsNone(numerics['cublas_workspace_config'])        # recorded for accelerator fits only
+        import torch
+        self.assertEqual(numerics['blas'], dict(preferred_blas=str(torch._C._BlasBackend.Cublas), mha_fastpath=True,
+                         blas_environment=dict(TORCH_BLAS_PREFER_CUBLASLT=None, CUBLASLT_WORKSPACE_SIZE=None),
+                         cublas_workspace_bytes=None, cublaslt_workspace_bytes=None))
+        self.assertEqual(numerics['threads'], 1)
+
+    def archive(self, name, members):
+        import hashlib
+        import tarfile
+        path = self.root/name
+        with tarfile.open(path, 'w:gz', compresslevel=1) as archive:
+            for arcname, raw in members.items():
+                info = tarfile.TarInfo(arcname); info.size = len(raw)
+                archive.addfile(info, io.BytesIO(raw))
+        return path, hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def source_members(self):
+        import tarfile
+        from v5_reply_c_fixtures import source_archive
+        with tarfile.open(source_archive()[0], 'r:gz') as archive:
+            return {info.name: archive.extractfile(info).read() for info in archive if info.isreg()}
+
+    def test_source_archive_must_be_the_tree_that_executes(self):
+        from v5_reply_c_fixtures import source_archive
+        path, digest = source_archive()
+        with self.assertRaisesRegex(ValueError, 'digest'):
+            self.run_fit('pin', source_archive_sha256='0' * 64)
+        members = self.source_members()
+        changed = dict(members); changed['src/pokezero/v5_model.py'] += b'\n# another network implementation\n'
+        bad, bad_sha = self.archive('changed.tgz', changed)
+        with self.assertRaisesRegex(ValueError, 'differs from the source archive: src/pokezero/v5_model.py'):
+            self.run_fit('changed', source_archive=bad, source_archive_sha256=bad_sha)
+        missing = dict(members); missing.pop('src/pokezero/v5_calc_model.py')
+        bad, bad_sha = self.archive('missing.tgz', missing)
+        with self.assertRaisesRegex(ValueError, 'not a member of the source archive: pokezero.v5_calc_model'):
+            self.run_fit('missing', source_archive=bad, source_archive_sha256=bad_sha)
+        import sys
+        import types
+        outside = types.ModuleType('pokezero.v5_outside_layer'); outside.__file__ = str(self.root/'v5_outside_layer.py')
+        sys.modules['pokezero.v5_outside_layer'] = outside
+        try:
+            with self.assertRaisesRegex(ValueError, 'outside the verified source tree: pokezero.v5_outside_layer'):
+                self.run_fit('outside')
+        finally:
+            sys.modules.pop('pokezero.v5_outside_layer', None)
+        for name in ('pin', 'changed', 'missing', 'outside'):
+            self.assertFalse((self.root/name).exists())
+
+    def test_module_imported_mid_fit_is_checked_at_publication(self):
+        import sys
+        import types
+        from gpu_engine import v5_reply_train as t
+        original = t.publish_generation
+        calls = []
+        def late_import(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 2:
+                sys.modules['gpu_engine.v5_late_layer'] = late
+            return original(*args, **kwargs)
+        late = types.ModuleType('gpu_engine.v5_late_layer'); late.__file__ = str(self.root/'v5_late_layer.py')
+        try:
+            with patch.object(t, 'publish_generation', late_import):
+                with self.assertRaisesRegex(ValueError, 'outside the verified source tree: gpu_engine.v5_late_layer'):
+                    self.run_fit('late')
+        finally:
+            sys.modules.pop('gpu_engine.v5_late_layer', None)
+
+    def test_resume_refuses_a_different_worker_context(self):
+        self.run_fit('ctx', stop_after=3)
+        # The same members repacked: every file still matches the tree, but the archive is another one.
+        other, other_sha = self.archive('other.tgz', self.source_members())
+        from v5_reply_c_fixtures import source_archive
+        self.assertNotEqual(other_sha, source_archive()[1])
+        with self.assertRaisesRegex(ValueError, 'worker context differs from the checkpoint: source_archive_sha256'):
+            self.run_fit('ctx', resume=True, source_archive=other, source_archive_sha256=other_sha)
+        with self.assertRaisesRegex(ValueError, 'worker context differs from the checkpoint: numerics.threads'):
+            self.run_fit('ctx', resume=True, threads=2)
+        from gpu_engine import v5_reply_worker as w
+        real = w.effective_numerics
+        def other_runtime(device, threads):
+            return dict(real(device, threads), torch='0.0.other')
+        with patch.object(w, 'effective_numerics', other_runtime):
+            with self.assertRaisesRegex(ValueError, 'worker context differs from the checkpoint: numerics.torch'):
+                self.run_fit('ctx', resume=True)
+        self.run_fit('ctx', resume=True, threads=1)
+
+    def test_inherited_autocast_and_ineffective_numerics_refuse(self):
+        import os
+        import torch
+        from gpu_engine import v5_reply_worker as w
+        with torch.autocast('cpu', dtype=torch.bfloat16):
+            with self.assertRaisesRegex(ValueError, 'autocast'):
+                self.run_fit('autocast')
+        self.assertFalse((self.root/'autocast').exists())
+        with patch.object(torch, 'are_deterministic_algorithms_enabled', return_value=False):
+            with self.assertRaisesRegex(ValueError, 'deterministic algorithms'):
+                w.effective_numerics('cpu', 1)
+        with patch.object(torch, 'get_default_dtype', return_value=torch.float64):
+            with self.assertRaisesRegex(ValueError, 'float32 default'):
+                w.effective_numerics('cpu', 1)
+        with patch.dict(os.environ, {'CUBLAS_WORKSPACE_CONFIG': ':0:0'}):
+            with self.assertRaisesRegex(ValueError, 'CUBLAS_WORKSPACE_CONFIG'):
+                w.configure('cuda:0', 1, 0)
+        environment = {k: v for k, v in os.environ.items() if k != 'CUBLAS_WORKSPACE_CONFIG'}
+        with patch.dict(os.environ, environment, clear=True), patch.object(torch.cuda, 'is_initialized', return_value=True):
+            with self.assertRaisesRegex(ValueError, 'before CUDA initializes'):
+                w.configure('cuda:0', 1, 0)
+        with torch.autocast('cpu', dtype=torch.bfloat16):
+            self.assertEqual(w.autocast_state()['cpu'], True)
+            with self.assertRaisesRegex(ValueError, 'autocast'):
+                w.configure('cpu', 1, 0)
+        w.configure('cpu', 1, 0)
+
+    def test_blas_workspace_and_attention_dispatch_are_bound_and_refused_when_changed(self):
+        import os
+        import torch
+        from gpu_engine import v5_reply_worker as w
+        cuda_api = torch.backends.cuda
+        with patch.dict(os.environ, {'CUBLAS_WORKSPACE_CONFIG': ':4096:8'}), \
+                patch.object(torch.cuda, 'is_initialized', return_value=True):
+            with self.assertRaisesRegex(ValueError, 'before CUDA initializes'):
+                w.configure('cuda:0', 1, 0)                 # an already-initialized CUDA never enters
+        with patch.dict(os.environ, {'CUBLAS_WORKSPACE_CONFIG': ':4096:8'}), \
+                patch.object(cuda_api, 'cublaslt_workspace_size', return_value=1 << 20):
+            with patch.object(cuda_api, 'cublas_workspace_size', return_value=4096 * 1024 * 8):
+                state = w.blas_state(True)
+                self.assertEqual((state['cublas_workspace_bytes'], state['cublaslt_workspace_bytes']), (4096 * 1024 * 8, 1 << 20))
+            with patch.object(cuda_api, 'cublas_workspace_size', return_value=1 << 20):      # a setter overrode the env
+                with self.assertRaisesRegex(ValueError, 'effective cuBLAS workspace differs'):
+                    w.blas_state(True)
+        with patch.dict(os.environ, {'CUBLAS_WORKSPACE_CONFIG': ':4096:8'}), \
+                patch.object(cuda_api, 'cublas_workspace_size', return_value=4096 * 1024 * 8), \
+                patch.object(cuda_api, 'cublaslt_workspace_size', None):
+            with self.assertRaisesRegex(ValueError, 'unsupported runtime: required read-back cublaslt_workspace_size'):
+                w.blas_state(True)
+        with patch.object(cuda_api, 'preferred_blas_library', return_value=torch._C._BlasBackend.Cublaslt):
+            with self.assertRaisesRegex(ValueError, 'default BLAS library'):
+                self.run_fit('blas')
+        with patch.object(cuda_api, 'preferred_blas_library', None):
+            with self.assertRaisesRegex(ValueError, 'unsupported runtime: required read-back preferred_blas_library'):
+                self.run_fit('blas-unsupported')
+        with patch.object(torch.backends.mha, 'get_fastpath_enabled', None):
+            with self.assertRaisesRegex(ValueError, 'unsupported runtime: required read-back get_fastpath_enabled'):
+                self.run_fit('mha-unsupported')
+        with patch.dict(os.environ, {'TORCH_BLAS_PREFER_CUBLASLT': '1'}):
+            with self.assertRaisesRegex(ValueError, 'environment overrides'):
+                self.run_fit('blas-env')
+        torch.backends.mha.set_fastpath_enabled(False)
+        try:
+            with self.assertRaisesRegex(ValueError, 'attention fast path'):
+                self.run_fit('mha')
+        finally:
+            torch.backends.mha.set_fastpath_enabled(True)
+        for name in ('blas', 'blas-unsupported', 'mha-unsupported', 'blas-env', 'mha'):
+            self.assertFalse((self.root/name).exists())
+        # A setting changed during the fit refuses at the next publication.
+        from gpu_engine import v5_reply_train as t
+        original = t.publish_generation
+        calls = []
+        def flip(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                torch.backends.mha.set_fastpath_enabled(False)
+            return original(*args, **kwargs)
+        try:
+            with patch.object(t, 'publish_generation', flip):
+                with self.assertRaisesRegex(ValueError, 'attention fast path'):
+                    self.run_fit('flip')
+        finally:
+            torch.backends.mha.set_fastpath_enabled(True)
 
     def test_domain_membership_and_arm_typing(self):
         result = self.run_fit('human', arm_name='H-v5')
