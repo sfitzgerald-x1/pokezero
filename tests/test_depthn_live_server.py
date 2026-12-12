@@ -597,8 +597,7 @@ class V2ArchiveAndModeArguments(unittest.TestCase):
         wide = ['--leaf-layout', 'wide']
         reply = ['--reply-archive', 'r.npz', '--reply-archive-sha256', 'e'*64, '--reply-checkpoint-sha256', 'f'*64]
         for extra, hint in (([], '--leaf-layout wide'), (['--leaf-layout', 'blocks'], '--leaf-layout wide'),
-                            (wide + self.H, 'reply O'), (wide + reply, 'reply O'),
-                            (wide + reply + ['--reply-below-root'], 'reply O')):
+                            (wide + reply, '--reply-archive'), (wide + reply + ['--reply-below-root'], '--reply-archive')):
             with self.subTest(extra=extra):
                 self.options(self.V2 + extra)
                 stderr = io.StringIO()
@@ -607,6 +606,18 @@ class V2ArchiveAndModeArguments(unittest.TestCase):
                 self.assertEqual(error.exception.code, 2)
                 self.assertIn('--v2-search-calc13', stderr.getvalue().splitlines()[-1])
                 self.assertIn(hint, stderr.getvalue().splitlines()[-1])
+
+    def test_calc13_serves_hosted_reply_models(self):
+        switch = ['--v2-search-calc13']
+        wide = ['--leaf-layout', 'wide']
+        for extra in ([], ['--default-reply-model', 'H'], ['--default-reply-model', 'H', '--reply-scope', 'tree'],
+                      ['--default-reply-model', 'H', '--reply-scope', 'root']):
+            with self.subTest(extra=extra):
+                args = self.options(self.V2 + wide + self.H + extra + switch)
+                self.assertTrue(args.v2_search_calc13)
+                self.assertEqual(args.leaf_layout, 'wide')
+        self.assertFalse(self.options(self.V2 + wide + self.H + ['--default-reply-model', 'H']).v2_search_calc13)   # opt-in
+        self.refused(self.V2 + self.H + switch)   # hosted reply models still need the wide leaf layout
 
     def test_command_line(self):
         args=self.options(self.V2+['--set-posterior-law','3','--v5-calc-k1','k.json','--v5-calc-k1-sha256','e'*64])
