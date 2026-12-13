@@ -116,7 +116,9 @@ _RECORD_DEFAULTS = types.MappingProxyType(dict(bp=0, type=-1, phys=False, specia
 #     passes ALLOW_LIST AND is in VERIFIED_MOVES, the moves a test checks against the pinned simulator (fixed matchups,
 #     every normal and critical roll, accuracy, critical-hit stage, priority and hit count).
 #   - nothing else: KO within two and three uses, recoil and self-KO are not computed on any extension row (they read
-#     0 and are outside the claim), multi-hit moves are not computed, and a generic Hidden Power row is not computed.
+#     0 and are outside the claim). Moves with multi-hit or recoil are not computed at all (so no computed row reports
+#     a recoil of 0 that is not real), and no Hidden Power row is computed, generic or typed, by any path: the tables
+#     clear the generic flag and build_class_tables clears the class Hidden Power override of extension rows.
 
 MOVE_REGISTRY_PATH = Path(__file__).resolve().parent / 'data' / 'gen3_move_mechanics.json'
 MOVE_REGISTRY_SCHEMA = 'pokezero.calc_move_registry.v3'
@@ -171,121 +173,119 @@ def move_census(showdown_root):
     return run_node_json(_MOVE_CENSUS_SCRIPT, str(showdown_root), what='Gen 3 move census')
 
 
-class _Spec:
-    """A rule for one leaf. Immutable: its fields are set once and never again."""
+class _Rule(tuple):
+    """A rule for one leaf: a tuple (kind, *fields), so its contents cannot change. It is made only by the functions
+    below (tuple.__new__), never by calling the class; __init__ always raises, so an existing rule cannot be
+    re-initialised, and the class has no instance dictionary or slots, so no attribute can be assigned."""
     __slots__ = ()
 
-    def __setattr__(self, name, value):
+    def __new__(cls, *args, **kwargs):
+        raise TypeError('allow-list rules are made by _values, _ints, _accuracy and _text')
+
+    def __init__(self, *args, **kwargs):
         raise TypeError('allow-list rules are immutable')
 
-    def __delattr__(self, name):
-        raise TypeError('allow-list rules are immutable')
-
-
-class _Values(_Spec):
-    """Exactly these values (type included: 1 is not True); only str, int, bool and None values."""
-    __slots__ = ('values',)
-
-    def __init__(self, *values):
-        if not all(v is None or type(v) in (str, int, bool) for v in values):
-            raise TypeError('allow-list values are str, int, bool or None')
-        object.__setattr__(self, 'values', tuple(values))
+    @classmethod
+    def _of(cls, *fields):
+        return tuple.__new__(cls, fields)
 
     def __call__(self, v):
-        return any(type(v) is type(a) and v == a for a in self.values)
+        kind = self[0]
+        if kind == 'values':
+            return any(type(v) is type(a) and v == a for a in self[1])
+        if kind == 'ints':
+            return type(v) is int and self[1] <= v <= self[2]
+        if kind == 'accuracy':
+            return v is True or (type(v) is int and 1 <= v <= 100)
+        if kind == 'text':
+            return type(v) is str   # a marker (callback, cycle, empty container) is an object, never text
+        return False
 
     def describe(self):
-        return list(self.values)
-
-
-class _Ints(_Spec):
-    __slots__ = ('lo', 'hi')
-
-    def __init__(self, lo, hi):
-        object.__setattr__(self, 'lo', int(lo))
-        object.__setattr__(self, 'hi', int(hi))
-
-    def __call__(self, v):
-        return type(v) is int and self.lo <= v <= self.hi
-
-    def describe(self):
-        return f'an integer from {self.lo} through {self.hi}'
-
-
-class _Accuracy(_Spec):
-    __slots__ = ()
-
-    def __call__(self, v):
-        return v is True or (type(v) is int and 1 <= v <= 100)
-
-    def describe(self):
-        return 'true (never misses: mv_acc 101), or an integer from 1 through 100'
-
-
-class _Text(_Spec):
-    __slots__ = ()
-
-    def __call__(self, v):
-        return type(v) is str   # a marker (callback, cycle, empty container) is an object, never text
-
-    def describe(self):
+        kind = self[0]
+        if kind == 'values':
+            return list(self[1])
+        if kind == 'ints':
+            return f'an integer from {self[1]} through {self[2]}'
+        if kind == 'accuracy':
+            return 'true (never misses: mv_acc 101), or an integer from 1 through 100'
         return 'any text'
 
 
-_TYPES = _Values(*(t.capitalize() for t in dc.TYPE_NAMES))
-_FALSE = _Values(False)
+def _values(*values):
+    """Exactly these values (type included: 1 is not True); only str, int, bool and None values."""
+    if not all(v is None or type(v) in (str, int, bool) for v in values):
+        raise TypeError('allow-list values are str, int, bool or None')
+    return _Rule._of('values', tuple(values))
+
+
+def _ints(lo, hi):
+    return _Rule._of('ints', int(lo), int(hi))
+
+
+def _accuracy():
+    return _Rule._of('accuracy')
+
+
+def _text():
+    return _Rule._of('text')
+
+
+_TYPES = _values(*(t.capitalize() for t in dc.TYPE_NAMES))
+_FALSE = _values(False)
 # Leaves that change nothing the extension rows compute (text, identity, PP, later-generation fields, the flags of moves
 # that call or copy others, the defaults of the ignore and override fields), or that the plain calculator's first-use
 # code models: power, type, category, accuracy (1-100, or true: never misses), critical-hit ratio, priority, target, and
-# effects that land after the hit (one secondary effect, the user's own stat drops, recoil 1/4), which the claim below
-# excludes. Everything else makes the move not computed: every callback, every condition object, multi-hit,
-# self-destruct, recoil other than 1/4, and any field or value not named here.
-_SECONDARY = {'chance': _Ints(1, 100), 'status': _Values('par', 'brn', 'psn', 'tox', 'frz'),
-              'volatileStatus': _Values('flinch', 'confusion'),
-              **{f'boosts.{s}': _Values(-1, -2) for s in ('atk', 'def', 'spa', 'spd', 'spe', 'accuracy')},
-              **{f'self.boosts.{s}': _Values(1) for s in ('atk', 'def', 'spa', 'spd', 'spe')}}
+# effects that land after the hit (one secondary effect, the user's own stat drops), which the claim below excludes.
+# Everything else makes the move not computed: every callback, every condition object, multi-hit, self-destruct, any
+# recoil (it has no validity signal of its own yet: a computed row would report recoil 0, the value of a move without
+# recoil), the Hidden Power family ('realMove': its type and power come from the attacker's IVs, resolved per class),
+# and any field or value not named here.
+_SECONDARY = {'chance': _ints(1, 100), 'status': _values('par', 'brn', 'psn', 'tox', 'frz'),
+              'volatileStatus': _values('flinch', 'confusion'),
+              **{f'boosts.{s}': _values(-1, -2) for s in ('atk', 'def', 'spa', 'spd', 'spe', 'accuracy')},
+              **{f'self.boosts.{s}': _values(1) for s in ('atk', 'def', 'spa', 'spd', 'spe')}}
 ALLOW_LIST = types.MappingProxyType({
-    **{k: _Text() for k in ('name', 'fullname', 'id', 'desc', 'shortDesc')},
-    'num': _Ints(1, 354), 'gen': _Ints(1, 3), 'effectType': _Values('Move'), 'exists': _Values(True),
-    'isNonstandard': _Values(None), 'realMove': _Values('Hidden Power'),
-    'contestType': _Values('Cool', 'Tough', 'Clever', 'Beautiful', 'Cute'),
+    **{k: _text() for k in ('name', 'fullname', 'id', 'desc', 'shortDesc')},
+    'num': _ints(1, 354), 'gen': _ints(1, 3), 'effectType': _values('Move'), 'exists': _values(True),
+    'isNonstandard': _values(None),
+    'contestType': _values('Cool', 'Tough', 'Clever', 'Beautiful', 'Cute'),
     **{k: _FALSE for k in ('affectsFainted', 'forceSTAB', 'hasSheerForceBoost', 'ignoreAbility', 'ignoreDefensive',
                            'ignoreImmunity', 'ignoreNegativeOffensive', 'ignoreOffensive', 'ignorePositiveDefensive',
                            'isMax', 'isZ', 'noCopy', 'noPPBoosts', 'spreadHit', 'struggleRecoil')},
-    'nonGhostTarget': _Values(''), 'sourceEffect': _Values(''),
-    'type': _TYPES, 'baseMoveType': _TYPES, 'category': _Values('Physical', 'Special'),
-    'basePower': _Ints(1, 250), 'accuracy': _Accuracy(), 'critRatio': _Values(1, 2),
-    'priority': _Ints(-6, 5), 'pp': _Ints(1, 40), 'maxMove.basePower': _Ints(0, 250), 'zMove.basePower': _Ints(0, 250),
-    'target': _Values('normal', 'any', 'randomNormal', 'allAdjacentFoes', 'allAdjacent'),
-    **{f'flags.{f}': _Values(1) for f in ('allyanim', 'bite', 'bullet', 'contact', 'dance', 'defrost', 'distance',
+    'nonGhostTarget': _values(''), 'sourceEffect': _values(''),
+    'type': _TYPES, 'baseMoveType': _TYPES, 'category': _values('Physical', 'Special'),
+    'basePower': _ints(1, 250), 'accuracy': _accuracy(), 'critRatio': _values(1, 2),
+    'priority': _ints(-6, 5), 'pp': _ints(1, 40), 'maxMove.basePower': _ints(0, 250), 'zMove.basePower': _ints(0, 250),
+    'target': _values('normal', 'any', 'randomNormal', 'allAdjacentFoes', 'allAdjacent'),
+    **{f'flags.{f}': _values(1) for f in ('allyanim', 'bite', 'bullet', 'contact', 'dance', 'defrost', 'distance',
                                           'failcopycat', 'failencore', 'failinstruct', 'failmefirst', 'failmimic',
                                           'gravity', 'metronome', 'mirror', 'noassist', 'nonsky', 'noparentalbond',
                                           'nosketch', 'nosleeptalk', 'protect', 'pulse', 'punch', 'slicing', 'wind')},
-    'recoil[0]': _Values(1), 'recoil[1]': _Values(4),
-    **{f'self.boosts.{s}': _Values(-1, -2) for s in ('atk', 'def', 'spa', 'spd', 'spe')},
+    **{f'self.boosts.{s}': _values(-1, -2) for s in ('atk', 'def', 'spa', 'spd', 'spe')},
     **{f'secondary.{k}': v for k, v in _SECONDARY.items()},
     **{f'secondaries[0].{k}': v for k, v in _SECONDARY.items()},
 })
 # Leaves every computed move must have (a missing one makes it not computed), and groups whose leaves come together.
 REQUIRED_LEAVES = ('name', 'id', 'num', 'type', 'category', 'basePower', 'accuracy', 'critRatio', 'priority', 'target',
                    'pp')
-FIELD_GROUPS = (('recoil[0]', 'recoil[1]'),)
+FIELD_GROUPS = (('recoil[0]', 'recoil[1]'),)   # recoil itself is not allowed; the group still guards its shape
 
 
 # The moves whose first-use damage was checked against the pinned simulator by
 # tests/test_damage_calc_extension.py (VerificationTests): every extension move of the Gen 3 universe vocabulary that
-# passes ALLOW_LIST, in two fixed matchups, all 16 normal and 16 critical rolls, accuracy, critical-hit stage, priority
-# and hit count. The test derives this set from the simulator and requires it to equal this one.
+# passes ALLOW_LIST, on the actual built v1 and v5 rows, in two fixed matchups: all 16 normal and 16 critical rolls,
+# accuracy, critical-hit stage, priority and hit count. The test derives this set from the simulator and requires it to
+# equal this one.
 VERIFIED_MOVES = frozenset({
-    'acid', 'aeroblast', 'aircutter', 'ancientpower', 'aurorabeam', 'bite', 'blazekick', 'blizzard', 'boneclub', 'bubble',
-    'bubblebeam', 'confusion', 'constrict', 'crabhammer', 'crushclaw', 'cut', 'dizzypunch', 'dragonbreath',
-    'dynamicpunch', 'eggbomb', 'ember', 'feintattack', 'flamewheel', 'gust', 'heatwave', 'hiddenpowerdragon',
-    'hiddenpowerpoison', 'hiddenpowerwater', 'hornattack', 'hyperfang', 'icywind', 'karatechop', 'lick', 'lusterpurge',
-    'megakick', 'megapunch', 'metalclaw', 'mistball', 'muddywater', 'mudslap', 'octazooka', 'peck', 'poisonfang',
-    'poisonsting', 'poisontail', 'pound', 'powdersnow', 'psybeam', 'rocksmash', 'rockthrow', 'rocktomb', 'rollingkick',
-    'scratch', 'shadowpunch', 'shockwave', 'slam', 'slash', 'sludge', 'smog', 'spark', 'strength', 'submission', 'swift',
-    'tackle', 'takedown', 'thundershock', 'twister', 'vinewhip', 'visegrip', 'vitalthrow', 'waterfall', 'watergun',
-    'waterpulse', 'wingattack', 'zapcannon'})
+    'acid', 'aeroblast', 'aircutter', 'ancientpower', 'aurorabeam', 'bite', 'blazekick', 'blizzard', 'boneclub',
+    'bubble', 'bubblebeam', 'confusion', 'constrict', 'crabhammer', 'crushclaw', 'cut', 'dizzypunch', 'dragonbreath',
+    'dynamicpunch', 'eggbomb', 'ember', 'feintattack', 'flamewheel', 'gust', 'heatwave', 'hornattack', 'hyperfang',
+    'icywind', 'karatechop', 'lick', 'lusterpurge', 'megakick', 'megapunch', 'metalclaw', 'mistball', 'muddywater',
+    'mudslap', 'octazooka', 'peck', 'poisonfang', 'poisonsting', 'poisontail', 'pound', 'powdersnow', 'psybeam',
+    'rocksmash', 'rockthrow', 'rocktomb', 'rollingkick', 'scratch', 'shadowpunch', 'shockwave', 'slam', 'slash',
+    'sludge', 'smog', 'spark', 'strength', 'swift', 'tackle', 'thundershock', 'twister', 'vinewhip', 'visegrip',
+    'vitalthrow', 'waterfall', 'watergun', 'waterpulse', 'wingattack', 'zapcannon'})
 
 
 def _allowed(path, value):
@@ -589,7 +589,14 @@ def build_class_tables(k1, vocabulary, dex):
         if r >= first and key in seen:
             masked[r] = ''
         seen.add(key)
-    return cl.build(k1, masked, dex, mv_key=mv_key)
+    CT = cl.build(k1, masked, dex, mv_key=mv_key)
+    # The eligibility verdict survives class resolution: v5_calc.candidate_moves turns a pool move's computed flag ON
+    # from the attacker class's Hidden Power type wherever pool_hp is set. For a pool move described by an extension
+    # row that would override the row's verdict (no extension Hidden Power row is computed), so it is cleared there;
+    # the candidate view then reads the row's own flag. Downstream code may clear an extension move's computed flag,
+    # never set it. Rows below the extension keep the plain class build.
+    CT['pool_hp'] = CT['pool_hp'] & ~(CT['pool_row'] >= first)
+    return CT
 
 
 # ----------------------------------------------------------------------------------------------------------------------

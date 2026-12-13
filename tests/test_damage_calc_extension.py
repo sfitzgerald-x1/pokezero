@@ -613,7 +613,7 @@ for (const key of Object.keys(Moves).sort()) {
     drain: m.drain || null, selfdestruct: m.selfdestruct || null, damage: m.damage === undefined ? null : m.damage,
     ohko: !!m.ohko, hasCrashDamage: !!m.hasCrashDamage, struggleRecoil: !!m.struggleRecoil,
     multiaccuracy: !!m.multiaccuracy, ignoreImmunity: m.ignoreImmunity === true, sleepUsable: !!m.sleepUsable,
-    target: m.target, volatileStatus: m.volatileStatus || null,
+    target: m.target, volatileStatus: m.volatileStatus || null, realMove: m.realMove || null,
     selfVolatile: (m.self && m.self.volatileStatus) || null, selfBoosts: (m.self && m.self.boosts) || {},
     flags: {charge: !!m.flags.charge, recharge: !!m.flags.recharge, sound: !!m.flags.sound,
             minimize: !!m.flags.minimize, futuremove: !!m.flags.futuremove},
@@ -626,8 +626,9 @@ console.log(JSON.stringify(out));
 
 # The oracle, written here from the simulator's raw move data (not from ALLOW_LIST): a damaging move passes when it
 # carries no callback or condition object at all, at most one secondary effect, a single hit, no self-destruct, no
-# plain special code, none of the fields below, and recoil only of 1/4. An extension row of it is computed only when it
-# also is in VERIFIED_MOVES (checked by VerificationTests); KO within n uses and recoil are never computed there.
+# recoil, no plain special code, is not of the Hidden Power family, and carries none of the fields below. An extension
+# row of it is computed only when it also is in VERIFIED_MOVES (checked by VerificationTests); KO within n uses and
+# recoil are never computed there.
 SINGLE_TARGETS = ('normal', 'any', 'randomNormal', 'allAdjacentFoes', 'allAdjacent')
 
 
@@ -635,7 +636,7 @@ def oracle(m):
     """(allowed, record or None) of one move from its raw simulator data."""
     key = m['key']
     allowed = (m['category'] != 'Status' and not m['callbacks'] and m['multihit'] is None
-               and m['recoil'] in (None, [1, 4]) and m['drain'] is None and m['damage'] is None
+               and m['recoil'] is None and m['realMove'] is None and m['drain'] is None and m['damage'] is None
                and not any(m[k] for k in ('ohko', 'hasCrashDamage', 'struggleRecoil', 'multiaccuracy',
                                           'ignoreImmunity', 'sleepUsable'))
                and 0 < m['basePower'] <= 250 and (m['accuracy'] is True or 1 <= m['accuracy'] <= 100)
@@ -645,11 +646,10 @@ def oracle(m):
     if not allowed:
         return False, None
     drops = [(1 if s == 'atk' else 2, -v) for s, v in m['selfBoosts'].items() if s in ('atk', 'spa') and v < 0]
-    recoil = m['recoil'] or [0, 0]
     record = dict(bp=m['basePower'], type=dc.TY[m['type'].lower()], phys=m['category'] == 'Physical', special=0,
                   hits=1, acc=101 if m['accuracy'] is True else m['accuracy'], high_crit=m['critRatio'] == 2,
                   ko_n=False, drop_stat=drops[0][0] if drops else 0, drop=drops[0][1] if drops else 0,
-                  recoil_num=recoil[0], recoil_den=recoil[1])
+                  recoil_num=0, recoil_den=0)
     return True, record
 
 
@@ -716,7 +716,9 @@ class MoveRegistryTests(unittest.TestCase):
                  ('tackle', dict(c['tackle'], **{'recoil[0]': 1, 'recoil[1]': 3}), ['recoil[1]', 3]),
                  ('tackle', dict(c['tackle'], basePower=0), ['basePower', 0]),
                  ('tackle', dict(c['tackle'], multihit=2), ['multihit', 2]),
-                 ('tackle', dict(c['tackle'], selfdestruct='always'), ['selfdestruct', 'always']))
+                 ('tackle', dict(c['tackle'], selfdestruct='always'), ['selfdestruct', 'always']),
+                 ('tackle', dict(c['tackle'], **{'recoil[0]': 1, 'recoil[1]': 4}), ['recoil[1]', 4]),
+                 ('tackle', dict(c['tackle'], realMove='Hidden Power'), ['realMove', 'Hidden Power']))
         for move, fields, leaf in cases:
             try:
                 record, failing = ext.classify_move(move, fields)
@@ -725,22 +727,34 @@ class MoveRegistryTests(unittest.TestCase):
             self.assertIsNone(record, leaf)
             self.assertIn(leaf, failing, leaf)
             self.assertNotEqual(ext.census_digest(fields), ext.census_digest(c[move]), leaf)
+        # the shape checks on their own: a one-element recoil array is an incomplete group, a missing leaf is reported
+        self.assertIn(['(incomplete group)', ['recoil[0]', 'recoil[1]']], ext._structure(dict(c['tackle'], **{'recoil[0]': 1})))
+        self.assertIn(['(missing)', 'critRatio'], ext._structure({k: v for k, v in c['tackle'].items() if k != 'critRatio'}))
         changed = {k: v for k, v in c['pursuit'].items() if k != 'condition.onBeforeSwitchOut'}
         self.assertNotEqual(ext.census_digest(changed), ext.move_registry()['moves']['pursuit']['digest'])
 
     def test_the_allow_list_is_deeply_immutable(self):
-        """The policy mapping and every rule in it are read-only (the reviewer's fourth case)."""
+        """The policy mapping and every rule in it are read-only (the reviewer's fourth case): a rule is a tuple, its
+        re-initialisation raises, attribute assignment raises, the class cannot be called, and every value in it is
+        text, an integer, a boolean or None."""
         with self.assertRaises(TypeError):
             ext.ALLOW_LIST['newfield'] = None
         for path, spec in ext.ALLOW_LIST.items():
-            for name in type(spec).__slots__:   # the rule's own fields
-                with self.assertRaises(TypeError, msg=(path, name)):
+            self.assertIsInstance(spec, tuple, path)
+            before = tuple(spec)
+            with self.assertRaises(TypeError, msg=path):
+                spec.__init__(1, 532)
+            with self.assertRaises(TypeError, msg=path):
+                spec.__init__('ints', 1, 532)
+            for name in ('values', 'lo', 'hi', 'anything'):
+                with self.assertRaises((AttributeError, TypeError), msg=(path, name)):
                     setattr(spec, name, (532,))
-            with self.assertRaises((TypeError, AttributeError), msg=path):
-                spec.anything = (532,)
-            if hasattr(spec, 'values'):
-                self.assertIsInstance(spec.values, tuple, path)
-                self.assertTrue(all(v is None or type(v) in (str, int, bool) for v in spec.values), path)
+            with self.assertRaises(TypeError, msg=path):
+                type(spec)('ints', 1, 532)
+            self.assertEqual(tuple(spec), before, path)
+            flat = [v for part in spec for v in (part if isinstance(part, tuple) else (part,))]
+            self.assertTrue(all(v is None or type(v) in (str, int, bool) for v in flat), path)
+        self.assertFalse(ext.ALLOW_LIST['basePower'](532))
         self.assertFalse(ext.ALLOW_LIST['accuracy'](532))
         self.assertFalse(ext.ALLOW_LIST['desc'](ext.callback_marker()))
 
@@ -749,7 +763,7 @@ class MoveRegistryTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         document = json.loads(ext.MOVE_REGISTRY_PATH.read_text(encoding='utf-8'))
-        self.assertEqual(ext.load_move_registry(ext.MOVE_REGISTRY_PATH)['summary']['allowed'], 127)
+        self.assertEqual(ext.load_move_registry(ext.MOVE_REGISTRY_PATH)['summary']['allowed'], 109)
 
         def refused(edit, message):
             doc = json.loads(json.dumps(document))
@@ -787,7 +801,7 @@ class MoveRegistryTests(unittest.TestCase):
             self.assertEqual(bool(entry['failing']), not allowed, key)
         summary = ext.move_registry()['summary']
         self.assertEqual((summary['keys'], summary['damaging_keys'], summary['allowed'], summary['allowed_with_recoil']),
-                         (370, 232, 127, 2))
+                         (370, 232, 109, 0))
         self.assertTrue(ext.VERIFIED_MOVES <= {k for k, e in registry.items() if e['allowed']})
 
     def test_extension_move_rows_carry_the_oracle_values(self):
@@ -825,20 +839,21 @@ class MoveRegistryTests(unittest.TestCase):
                     self.assertEqual((int(T['mv_recoil_num'][r]), int(T['mv_recoil_den'][r])), (0, 0), key)
             counts[layer] = computed
         self.assertEqual(counts['v1'], counts['v5'])
-        self.assertGreater(counts['v1'], 75)   # rows: a verified move can sit on more than one row
+        self.assertGreater(counts['v1'], len(ext.VERIFIED_MOVES))   # rows: a verified move can sit on more than one row
 
     def test_named_moves(self):
         """Computed and not computed on extension rows, KO within n uses and recoil off on every one."""
-        computed = ('aeroblast', 'feintattack', 'takedown', 'submission', 'ember', 'tackle', 'slash', 'shadowpunch')
+        computed = ('aeroblast', 'feintattack', 'ember', 'tackle', 'slash', 'shadowpunch', 'vitalthrow')
         not_computed = {'doublekick': 'two hits', 'twineedle': 'two hits', 'bind': 'trapping', 'clamp': 'trapping',
                         'blastburn': 'recharge', 'outrage': 'lock-in', 'gigadrain': 'drain', 'pursuit': 'callbacks',
-                        'doubleedge': 'recoil 1/3', 'explosion': 'self-destruct', 'megahorn': 'not verified',
-                        'psychoboost': 'not verified'}
+                        'doubleedge': 'recoil', 'takedown': 'recoil', 'submission': 'recoil',
+                        'explosion': 'self-destruct', 'hiddenpowerwater': 'Hidden Power',
+                        'hiddenpowerice': 'Hidden Power', 'megahorn': 'not verified', 'psychoboost': 'not verified'}
         T, X, row = extension_tables([f'belief:possible_move:{m}' for m in computed + tuple(not_computed)])
         for m in computed + tuple(not_computed):
             r = row[f'belief:possible_move:{m}']
-            self.assertEqual(bool(X['mv_computed'][r]), m in computed, m)
-            self.assertEqual(bool(T['mv_computed'][r]), m in computed, m)
+            self.assertEqual(bool(X['mv_computed'][r]), m in computed, (m, not_computed.get(m)))
+            self.assertEqual(bool(T['mv_computed'][r]), m in computed, (m, not_computed.get(m)))
             self.assertFalse(X['mv_ko_n'][r] or T['mv_ko_n'][r], m)
             self.assertEqual((int(X['mv_recoil_num'][r]), int(X['mv_recoil_den'][r])), (0, 0), m)
             self.assertEqual(int(X['mv_hits'][r]), 1, m)
@@ -865,11 +880,71 @@ class MoveRegistryTests(unittest.TestCase):
 
 
 @requires_showdown()
+class CandidateViewTests(unittest.TestCase):
+    """The v5 attacker classes' candidate views (v5_calc.candidate_moves) never turn an extension move's computed flag
+    on: for every pool move of every class species whose describing row is an extension row, the view's computed flag
+    in every attacker class equals the row's own verdict, and no extension Hidden Power row is computed. Checked in the
+    universe vocabulary under each of its four layouts (turn-merged and feature-pack v4 on or off) and in vocabularies
+    whose base holds no Hidden Power row, with generic and typed Hidden Power rows only in the extension (the reviewer's
+    case: generic 'move:hiddenpower', the unverified 'belief:possible_move:hiddenpowerice' and Hidden Power Water), in
+    each order."""
+
+    @staticmethod
+    def views(vocab):
+        X, meta = ext.build_vocabulary_v5_tables(vocab, dex())
+        CT = ext.build_class_tables(k1(), vocab, dex())
+        S1, P = CT['pool_row'].shape
+        s = np.arange(1, S1)
+        species = np.repeat(s[:, None], 6, 1).astype(np.int32)
+        cand = dict(cp=np.broadcast_to(np.arange(P, dtype=np.int32), (S1 - 1, 6, P)).copy(),
+                    row=np.repeat(CT['pool_row'][s][:, None, :], 6, 1),
+                    in_pool=np.repeat(CT['pool_valid'][s][:, None, :], 6, 1))
+        view = v5.candidate_moves(dc.NumpyOps(), X, CT, species, cand)
+        return X, meta, CT, s, np.asarray(view['computed'])[:, 0]          # [S, P, Ca]
+
+    def check(self, vocab):
+        X, meta, CT, s, computed = self.views(vocab)
+        first = int(vocab.base_size)
+        text = meta['text']
+        ext_entries = hp_entries = 0
+        for i, species in enumerate(s):
+            for p in range(CT['pool_row'].shape[1]):
+                r = int(CT['pool_row'][species, p])
+                if not CT['pool_valid'][species, p] or r < first:
+                    continue
+                ext_entries += 1
+                verdict = bool(X['mv_computed'][r])
+                self.assertTrue((computed[i, p] == verdict).all(), (text[r], int(species), p))
+                if ext._move_key(text[r]).startswith('hiddenpower'):
+                    hp_entries += 1
+                    self.assertFalse(verdict or computed[i, p].any(), (text[r], int(species), p))
+        return ext_entries, hp_entries
+
+    def test_universe_layouts(self):
+        for turn in (False, True):
+            for v4 in (False, True):
+                self.check(vocabulary(turn=turn, v4=v4, universe=True))
+
+    def test_hidden_power_only_in_the_extension(self):
+        from pokezero.category_vocab import ExtendedCategoryVocabulary
+        species = tuple(f'species:{name}' for name in sorted(k1()['species']))
+        hp = ('move:hiddenpower', 'belief:possible_move:hiddenpowerice', 'belief:possible_move:hiddenpowerwater')
+        for k in range(len(hp)):
+            order = hp[k:] + hp[:k]
+            v = ExtendedCategoryVocabulary(tokens=species + ('move:tackle',), oov_buckets=2,
+                                           extension=order + ('belief:possible_move:ember',))
+            ext_entries, hp_entries = self.check(v)
+            self.assertGreaterEqual(hp_entries, 9, order)   # the fixture's nine species with Hidden Power in the pool
+
+
+@requires_showdown()
 class VerificationTests(unittest.TestCase):
     """VERIFIED_MOVES, reproduced: every extension move of the Gen 3 universe vocabulary that passes the allow-list,
     against the pinned simulator in two fixed matchups (level 100, neutral natures, 31 IVs, no EVs, no items; Mew into
     Snorlax and into Starmie): all 16 normal and all 16 critical damage rolls of one landed hit (or immunity on both
-    sides), accuracy, critical-hit stage, priority and hit count. The moves that match everywhere are VERIFIED_MOVES."""
+    sides), accuracy, critical-hit stage, priority and hit count. The moves that match everywhere are VERIFIED_MOVES;
+    and the ACTUAL built v1 and v5 extension rows of every verified move give the same rolls, accuracy, critical-hit
+    stage and hit count (v5 also priority) as the simulator."""
 
     MATCHUPS = (('mew', 'Synchronize', 'snorlax', 'Immunity'), ('mew', 'Synchronize', 'starmie', 'Natural Cure'))
 
@@ -882,38 +957,65 @@ class VerificationTests(unittest.TestCase):
         for c in cases:
             c['def'] = c.pop('def_')
         rows = run_node_json(_VERIFY_SCRIPT, showdown_root_str(), json.dumps(cases), what='Gen 3 move verification')
-        T, X, _ = extension_tables([])
+        # the actual built rows: every candidate as an extension move row, in v1 and v5 tables
+        T, X, row = extension_tables([f'belief:possible_move:{m}' for m in candidates])
         o = dc.NumpyOps()
-        failed, landed = {}, set()
-        for c, got in zip(cases, rows):
-            m = c['move']
-            record = registry[m]['record']
-            mv = {k: np.array([record[k]]) for k in dc.MOVE_KEYS if k in record}
-            mv['computed'] = np.array([True])
-            att, dfn = sim_mon(got['att']), sim_mon(got['def'])
-            W = np.zeros(1, np.int32)
-            wrong = []
+        W = np.zeros(1, np.int32)
+
+        def compare(mv, got, att, dfn):
+            wrong, landed = [], False
             for crit, key in ((False, 'rolls'), (True, 'crit_rolls')):
                 out = dc.damage(o, T, att, mv, dfn, W, crit=crit)
                 calc = [None] * 16 if bool(out['immune'][0]) else [int(x) for x in np.asarray(dc.rolls16(o, out['base']))[0]]
                 if calc != got[key]:
                     wrong.append(key)
-                if calc[0] is not None:
-                    landed.add(m)
+                landed = landed or calc[0] is not None
             acc = float(dc.hit_chance(o, mv, att, dfn, W, np.array([False]))[0])
             if acc != (1.0 if got['accuracy'] is True else float(np.float32(got['accuracy'] / 100))):
                 wrong.append('accuracy')
+            if int(mv['acc'][0]) != (101 if got['accuracy'] is True else got['accuracy']):
+                wrong.append('accuracy field')
             if float(dc.crit_chance(o, mv, att, dfn)[0]) != dc.CRIT_PROBABILITY_F32[min(got['crit_ratio'], 5)]:
                 wrong.append('critical-hit stage')
+            if bool(mv['high_crit'][0]) != (got['crit_ratio'] >= 2):
+                wrong.append('critical-hit field')
+            if int(mv['hits'][0]) != got['hits']:
+                wrong.append('hit count')
+            return wrong, landed
+
+        failed, landed = {}, set()
+        built_failed = {}
+        for c, got in zip(cases, rows):
+            m = c['move']
+            att, dfn = sim_mon(got['att']), sim_mon(got['def'])
+            # the registry's record: which candidates match the simulator (this derives the verified set)
+            record = registry[m]['record']
+            mv = {k: np.array([record[k]]) for k in dc.MOVE_KEYS if k in record}
+            mv['computed'] = np.array([True])
+            wrong, hit = compare(mv, got, att, dfn)
             if int(dex().move_info(m).priority) != got['priority']:
                 wrong.append('priority')
-            if got['hits'] != record['hits']:
-                wrong.append('hit count')
             if wrong:
                 failed.setdefault(m, []).append((c['def'], wrong))
+            if hit:
+                landed.add(m)
+            # the built rows of a verified move: computed, and equal to the simulator in v1 and in v5
+            if m in ext.VERIFIED_MOVES:
+                r = row[f'belief:possible_move:{m}']
+                for layer, tab in (('v1', T), ('v5', X)):
+                    built = {k: np.asarray(tab['mv_' + k][[r]]) for k in dc.MOVE_KEYS}
+                    bad, _ = compare(built, got, att, dfn)
+                    if not bool(built['computed'][0]):
+                        bad.append('not computed')
+                    if layer == 'v5' and int(tab['mv_priority'][r]) != got['priority']:
+                        bad.append('priority')
+                    if bad:
+                        built_failed.setdefault(m, []).append((layer, c['def'], bad))
         verified = {m for m in candidates if m not in failed and m in landed}
         self.assertEqual(sorted(verified), sorted(ext.VERIFIED_MOVES), failed)
-        self.assertEqual(len(ext.VERIFIED_MOVES), 75)
+        self.assertEqual(built_failed, {})
+        self.assertEqual(len(ext.VERIFIED_MOVES), 70)
+        self.assertIn(-1, {int(X['mv_priority'][row[f'belief:possible_move:{m}']]) for m in ext.VERIFIED_MOVES})
 
 
 _VERIFY_SCRIPT = r"""
@@ -1049,14 +1151,16 @@ class SimulatorConfirmationTests(unittest.TestCase):
         self.assertFalse(self.X['mv_computed'][r] or self.X['mv_ko_n'][r])
 
     def test_take_down_and_submission_recoil_a_quarter(self):
-        """The simulator charges floor(damage / 4) recoil, at least 1. Extension rows compute these moves' first-use
-        damage only: no recoil (it is not computed on any extension row in this change)."""
+        """The simulator charges floor(damage / 4) recoil, at least 1. Extension rows withhold these moves (not
+        computed) until recoil has its own validity signal."""
         for m in ('takedown', 'submission'):
             got = self.rows[m]
             self.assertIsNotNone(got, m)
             self.assertEqual(got['att_lost'], max(got['def_lost'] // 4, 1), m)
             r = self.row[f'belief:possible_move:{m}']
-            self.assertTrue(self.X['mv_computed'][r] and self.T['mv_computed'][r], m)
+            # withheld: recoil has no validity signal of its own, so a computed row would report recoil 0, the value
+            # of a move without recoil
+            self.assertFalse(self.X['mv_computed'][r] or self.T['mv_computed'][r], m)
             self.assertEqual((int(self.X['mv_recoil_num'][r]), int(self.X['mv_recoil_den'][r])), (0, 0), m)
 
 
