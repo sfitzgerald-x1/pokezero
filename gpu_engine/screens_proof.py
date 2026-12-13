@@ -11,14 +11,24 @@ chance tape (the effect probe's machinery, gpu_engine/effect_probe.py). After ev
 - DEVICE (``--device``): the device public path (transition.step_with_public) keeps the plain step's state bitwise and
   its carry (Trackers.side_screens) equals the simulator's durations.
 
-A rule is credited only when the simulator did it, read from the simulator's own protocol lines and side-condition
-durations on a step whose comparison was exact (never from the configured tape): a start on each side, each countdown
-value, an expiry, a failed second use, a halved Physical and a halved Special hit, a critical hit through each screen,
-a hit of the other category passing each screen unhalved (Hidden Power by its resolved type), Brick Break removing the
-screens before its damage (and through a Substitute), Brick Break kept out by type immunity and by Protect, Pursuit
-halved by Light Screen, and both sides' screens expiring on the same residual under both residual orders. Each
-scenario names the rules it must exercise; a scenario passes only when every lane compared exactly and every named
-rule was counted. The proof is PROVEN only when every scenario passes and random play has no mismatch.
+What is compared is screen-specific, not complete battle-state equality: effect_probe.compare_lane without
+transform=True (current stats, abilities, move identities and types are not compared generally), and weather, Wish,
+Spikes, some counters and bench volatile state are not fully compared.
+
+The interaction list (SCENARIOS, their rules, and DAMAGE_SITES) is authored by hand and audited in review, not derived
+from the source. A rule is credited only when the simulator did it, read from the simulator's own protocol lines and
+side-condition durations on a step whose comparison was exact (never from the configured tape), counting distinct hits
+(one line of each |split| pair). A halved hit is credited from the simulator's own `|debug|Reflect weaken` / `Light
+Screen weaken` line for that hit, and the reader's expectation must agree with it (a disagreement fails the run).
+Each damage call that takes the screen factor has its own scenario and mutation (DAMAGE_SITES). The same-turn expiry
+control passes only when both residual orders compare exactly and a reversal of the -sideend lines was observed.
+
+Verdicts: PROVEN only for a full run (every scenario, every requested random lane) with every scenario PROVEN and every
+random lane EXACT; FAILED on any mismatch or reader disagreement; INCOMPLETE when a lane is not EXACT (UNRESOLVED,
+SHOWDOWN_ERROR, ENGINE_INVALID_ACTION, ...) or a rule was not exercised; a selection or a scripted-only run is at best
+DIAGNOSTIC_PASS. An empty or unknown selection is an error, and --device needs --b2 (the observation block is compared
+between the two) and, to be PROVEN, at least one compared step with lanes in different actor order and one with lanes
+doing different screen things.
 
 ``mutations`` runs each deliberate break of one rule (MUTATIONS) on a copy of the tree; each must make its named
 scenario fail by comparison. Classes: DETECTED (the scenario ran and a comparison failed), ERRORED (the run raised),
@@ -77,6 +87,8 @@ HP_TAUROS = mon('Tauros', ['hiddenpower', 'earthquake', 'splash', 'return'], 45,
                 ivs=dict(atk=30, spa=30, spe=30))
 CRIT_AXIS = dict(name='crit', field='draws.1.4', values=[0, 15])        # side 1's critical coordinate: 0 crits
 ROLL_AXIS = dict(name='roll', field='draws.1.5', values=[0, 15])
+CRIT2_AXIS = dict(name='crit2', field='effect.1.0', values=[0, 15])    # side 1's second-hit critical coordinate
+MAROWAK = mon('Marowak', ['bonemerang', 'splash'], 34, 'Rock Head')
 
 SCENARIOS = [
     dict(name='screens_core', rules=['set_reflect_0', 'set_lightscreen_0', 'countdown_reflect_4', 'countdown_reflect_3',
@@ -122,7 +134,47 @@ SCENARIOS = [
          teams=[[BLISSEY(['lightscreen', 'splash', 'reflect', 'softboiled'])] + bench(),
                 [mon('Houndoom', ['pursuit', 'splash', 'flamethrower', 'return'], 30, 'Early Bird')] + bench()],
          script=[['move 1', 'move 2'], ['switch 2', 'move 1']]),
+    # The ordinary second hit of a two-hit move (Bonemerang: its own critical and damage roll per hit, the second from
+    # the appended effect stream). Four lanes: each hit critical or not, independently.
+    dict(name='bonemerang_second_hit', rules=['halved_physical_hit1', 'crit_physical_hit1', 'halved_physical_hit2',
+         'crit_physical_hit2'],
+         teams=[[BLISSEY(['reflect', 'lightscreen', 'splash', 'substitute'])] + bench(),
+                [MAROWAK] + bench()],
+         script=[['move 1', 'move 2'], ['move 3', 'move 1']],
+         axes=[CRIT_AXIS, CRIT2_AXIS]),
+    # The second hit after Color Change retyped the target on hit 1 (transition.py's damage2_cc).
+    dict(name='bonemerang_color_change', rules=['halved_physical_hit1', 'crit_physical_hit1',
+         'halved_physical_hit2_colorchange', 'crit_physical_hit2_colorchange'],
+         teams=[[mon('Kecleon', ['reflect', 'lightscreen', 'splash', 'substitute'], 100, 'Color Change')] + bench(),
+                [MAROWAK] + bench()],
+         script=[['move 1', 'move 2'], ['move 3', 'move 1']],
+         axes=[CRIT_AXIS, CRIT2_AXIS]),
+    # Brick Break misses (Hustle; the accuracy roll forced high on step 2): the screens stay; the next one lands.
+    dict(name='brickbreak_miss', rules=['bb_miss_kept', 'bb_before_damage'],
+         teams=[[BLISSEY(['reflect', 'lightscreen', 'splash', 'substitute'])] + bench(),
+                [mon('Togetic', ['brickbreak', 'splash'], 35, 'Hustle')] + bench()],
+         script=[['move 1', 'move 2'], ['move 2', 'move 2'], ['move 3', 'move 1'], ['move 3', 'move 1']],
+         tape_steps={'2': {'draws.1.6': 99}}),
+    # Both sides hold both screens; Brick Break removes only the target side's.
+    dict(name='brickbreak_target_only', rules=['bb_target_only', 'bb_before_damage'],
+         teams=[[BLISSEY(['reflect', 'lightscreen', 'splash', 'substitute'])] + bench(),
+                [mon('Hitmonlee', ['reflect', 'lightscreen', 'brickbreak'], 35, 'Limber')] + bench()],
+         script=[['move 1', 'move 1'], ['move 2', 'move 2'], ['move 3', 'move 3']]),
 ]
+SCENARIO_NAMES = tuple(sc['name'] for sc in SCENARIOS)
+
+# Every damage call that takes the screen factor (the diff's `screen=` arguments), one to one with the scenario that
+# exercises it and the mutation that drops the factor there. tests/test_gpu_engine_screens_proof.py checks this list
+# against the call sites in the source. The confusion self-hit (no opposing screen applies) takes no factor.
+DAMAGE_SITES = (
+    ('transition.py step_with_chance: the hit (damage = m.gen3_damage, 1st screen=screen)', 'screens_core',
+     'main_hit_screen_dropped'),
+    ('transition.py step_with_chance: the ordinary second hit (damage2, 2nd screen=screen)', 'bonemerang_second_hit',
+     'second_hit_screen_dropped'),
+    ('transition.py step_with_chance: the second hit after Color Change (damage2_cc, 3rd screen=screen)',
+     'bonemerang_color_change', 'color_change_second_hit_screen_dropped'),
+    ('pursuit.py: the pre-switch Pursuit hit (screen=screen)', 'pursuit_light_screen', 'pursuit_ignores_light_screen'),
+)
 
 
 def scenario_spec(sc):
@@ -154,7 +206,12 @@ class Coverage:
 
     def step(self, lines, before, after, lane):
         """One exact step: lines, the simulator snapshots before and after, and the lane's running public fold (new_fold;
-        updated in place). Returns the counters this step added."""
+        updated in place). Returns the counters this step added.
+
+        Hits are distinct: a |split| line is followed by the secret and the public copy of one line, and only the first
+        is read. A halved hit is credited from the simulator's own `|debug|Reflect weaken` / `Light Screen weaken` line
+        for that hit (its ModifyDamagePhase1 handler), and the reader's expectation (matching screen up, no critical hit)
+        must agree with it: a disagreement is counted as `weaken_disagreement`, which fails the scenario."""
         fold = lane['turns']
         added = Counter()
         block = None            # the current move: dict(user, target, move, crit, ...)
@@ -166,13 +223,19 @@ class Coverage:
                 if block['removed'] and block['hit_after_removal']:
                     added['bb_before_damage'] += 1
                     if block['substitute']:added['bb_through_substitute'] += 1
+                    if any(block['own_before']) and fold[block['user']] == block['own_before']:added['bb_target_only'] += 1
                 elif not block['removed'] and block['immune']:added['bb_immune_kept'] += 1
                 elif not block['removed'] and block['protected']:added['bb_protect_kept'] += 1
+                elif not block['removed'] and block['missed']:added['bb_miss_kept'] += 1
             block = None
 
-        for line in lines:
+        skip = set()
+        for k, line in enumerate(lines):
+            if k in skip:continue
             parts = line.split('|')
             kind = parts[1] if len(parts) > 1 else ''
+            if kind == 'split':
+                skip.add(k + 2);continue          # read the secret copy (k + 1), not the public one (k + 2)
             if line == '|' or kind in ('turn', 'upkeep'):
                 close();continue
             if kind == 'move' and len(parts) >= 4:
@@ -180,8 +243,8 @@ class Coverage:
                 move = ep_id(parts[3])
                 user = self._side(parts[2])
                 block = dict(user=user, target=1 - user, move=move, crit=False, removed=False, hit_after_removal=False,
-                             substitute=False, immune=False, protected=False, screens_before=list(fold[1 - user]),
-                             own_before=list(fold[user]), pursuit=False)
+                             substitute=False, immune=False, protected=False, missed=False, weaken=None, hits=0,
+                             color_changed=False, screens_before=list(fold[1 - user]), own_before=list(fold[user]))
                 continue
             if kind in ('-sidestart', '-sideend') and len(parts) >= 4:
                 name = ep_id(parts[3].split(':', 1)[-1])
@@ -197,12 +260,19 @@ class Coverage:
                         block['removed'] = True;lane['removed'][side][column] = True
                 continue
             if block is None:continue
-            if kind == '-fail' and block['move'] in SCREENS:
+            if kind == 'debug' and len(parts) >= 3 and parts[2] in ('Reflect weaken', 'Light Screen weaken'):
+                block['weaken'] = 'reflect' if parts[2].startswith('Reflect') else 'lightscreen'
+            elif kind == '-fail' and block['move'] in SCREENS:
                 if block['own_before'][SCREENS.index(block['move'])] > 0:added[f'fail_{block["move"]}'] += 1
             elif kind == '-crit':
                 block['crit'] = True
             elif kind == '-immune':
                 block['immune'] = True
+            elif kind == '-miss':
+                block['missed'] = True
+            elif kind == '-start' and 'typechange' in line and 'Color Change' in line and len(parts) >= 3 \
+                    and self._side(parts[2]) == block['target']:
+                block['color_changed'] = True
             elif kind == '-activate' and len(parts) >= 4 and 'Protect' in parts[3]:
                 block['protected'] = True
             elif kind == '-activate' and len(parts) >= 4 and 'Substitute' in parts[3] and '[damage]' in line:
@@ -223,11 +293,18 @@ class Coverage:
         return added
 
     def _hit(self, block, after, lane, added):
+        """One distinct hit of the current move on its target."""
         move, fold = block['move'], lane['turns']
+        block['hits'] += 1
+        crit, weaken = block['crit'], block['weaken']
+        block['crit'] = False;block['weaken'] = None        # each hit rolls its own critical and runs its own damage
         if block['move'] == 'brickbreak':
+            if weaken:added['weaken_disagreement'] += 1      # its own hit is never halved by the screens it removes
             if block['removed']:block['hit_after_removal'] = True
             return
-        if move in FIXED_DAMAGE or (not self.power.get(move) and move != 'hiddenpower'):return
+        if move in FIXED_DAMAGE or (not self.power.get(move) and move != 'hiddenpower'):
+            if weaken:added['weaken_disagreement'] += 1
+            return
         category = self.category.get(move)
         if move == 'hiddenpower':
             mons = after['sides'][block['user']]['mons'];active = after['sides'][block['user']]['active']
@@ -235,16 +312,23 @@ class Coverage:
             category = 'Special' if hp_type in SPECIAL_TYPES else 'Physical'
         if category not in ('Physical', 'Special'):return
         lower = category.lower()
-        mine = fold[block['target']][0 if category == 'Physical' else 1]
-        other = fold[block['target']][1 if category == 'Physical' else 0]
+        column = 0 if category == 'Physical' else 1
+        mine = fold[block['target']][column]
+        other = fold[block['target']][1 - column]
+        expected = SCREENS[column] if mine and not crit else None
+        if weaken != expected:
+            added['weaken_disagreement'] += 1
+            return
+        n = block['hits']
+        suffix = f'_hit{n}' + ('_colorchange' if n > 1 and block['color_changed'] else '')
         if mine:
-            if block['crit']:added[f'crit_{lower}'] += 1
+            if crit:
+                added[f'crit_{lower}'] += 1;added[f'crit_{lower}{suffix}'] += 1
             else:
-                added[f'halved_{lower}'] += 1
+                added[f'halved_{lower}'] += 1;added[f'halved_{lower}{suffix}'] += 1
                 if move == 'hiddenpower':added['halved_hiddenpower'] += 1
                 if move == 'pursuit':added['pursuit_halved'] += 1
         else:
-            column = 0 if category == 'Physical' else 1
             if other:
                 added[f'cross_{lower}'] += 1
                 if move == 'hiddenpower':added['cross_hiddenpower'] += 1
@@ -456,11 +540,44 @@ def scenario_verdict(spec, records):
     statuses = Counter(r['status'] for r in records)
     missing = [rule for rule in spec['rules'] if counts[rule] < 1]
     mismatched = statuses.get('MISMATCH', 0) + statuses.get('INITIAL_MISMATCH', 0)
-    if mismatched:verdict = 'FAILED'
+    if mismatched or counts['weaken_disagreement']:verdict = 'FAILED'
     elif statuses.get('EXACT', 0) != len(records):verdict = 'HARNESS_GAP'
     elif missing:verdict = 'NOT_EXERCISED'
     else:verdict = 'PROVEN'
     return dict(verdict=verdict, statuses=dict(statuses), counts=dict(counts), missing=missing)
+
+
+def tie_ok(rows):
+    """The expiry-order control passes only when both orders compared exactly with equal final snapshots and equal lines
+    as multisets, AND a reversal was actually observed: in some lane the two orders' lines differ, and only in the order
+    of -sideend lines (a disabled tie-order switch would give identical lines and fail here)."""
+    if not rows:return False
+    same = all(x['lines_equal_as_multiset'] and x['final_snapshot_equal'] and x['statuses'] == ['EXACT', 'EXACT']
+               for x in rows)
+    reversed_ = any(not x['lines_equal_in_order'] and x['differing']
+                    and all(a.startswith('|-sideend|') and b.startswith('|-sideend|') for a, b in x['differing'])
+                    for x in rows)
+    return same and reversed_
+
+
+def overall(summary, *, full, device):
+    """The run's verdict from its scenario and random results (pure; tests/test_gpu_engine_screens_proof.py).
+
+    PROVEN only for a full run (every scenario, every requested random lane) in which every scenario is PROVEN, every
+    requested random lane is EXACT with no reader disagreement, and, for a device run, at least one compared step had
+    lanes in different actor order and one had lanes with different screen events. A mismatch or a reader disagreement
+    anywhere is FAILED; any other non-EXACT lane or unexercised rule is INCOMPLETE. A partial run (a selection, or
+    scripted only) is at best DIAGNOSTIC_PASS, never PROVEN."""
+    scenarios, random_ = summary['scenarios'], summary['random']
+    if not scenarios:return 'ERROR_EMPTY_SELECTION'
+    random_failed = any(v['statuses'].get('MISMATCH', 0) or v['statuses'].get('INITIAL_MISMATCH', 0)
+                        or v['counts'].get('weaken_disagreement', 0) for v in random_.values())
+    if random_failed or any(s['verdict'] == 'FAILED' for s in scenarios.values()):return 'FAILED'
+    random_complete = all(v['lanes'] == v['requested'] and v['statuses'] == {'EXACT': v['requested']} for v in random_.values())
+    order_ok = not device or (summary.get('device_mixed_order_steps', 0) >= 1 and summary.get('device_mixed_screen_steps', 0) >= 1)
+    passed = all(s['verdict'] == 'PROVEN' for s in scenarios.values()) and random_complete and order_ok
+    if not passed:return 'INCOMPLETE'
+    return 'PROVEN' if full else 'DIAGNOSTIC_PASS'
 
 
 def tie_check(by_order):
@@ -479,9 +596,23 @@ def tie_check(by_order):
     return out
 
 
+def check_args(args):
+    """Refuse a run whose verdict could not mean what it says."""
+    if args.only is not None:
+        unknown = sorted(set(args.only) - set(SCENARIO_NAMES))
+        if not args.only or unknown:
+            raise SystemExit(f'screens_proof: empty or unknown --only selection {unknown or args.only}; known: {", ".join(SCENARIO_NAMES)}')
+    if args.device and not args.b2:
+        raise SystemExit('screens_proof: --device needs --b2 (the observation block is compared between B2 and the device)')
+    if not args.scripted_only and args.random_lanes > args.lanes:
+        raise SystemExit('screens_proof: --random-lanes may not exceed --lanes (every requested random lane must run)')
+    return args.only is None and not args.scripted_only and args.random_lanes > 0
+
+
 def run(args):
+    full = check_args(args)
     metadata, pool_sha = ep.load_pool(args.team_pool, None)
-    specs = [scenario_spec(sc) for sc in SCENARIOS if not args.only or sc['name'] in args.only]
+    specs = [scenario_spec(sc) for sc in SCENARIOS if args.only is None or sc['name'] in args.only]
     catalog = None
     if args.b2 or args.device:
         from gpu_engine import effect_probe_device as dev
@@ -505,8 +636,8 @@ def run(args):
             result = scenario_verdict(spec, records)
             if 1 in by_order:
                 result['tie_orders'] = tie_check(by_order)
-                if not all(x['lines_equal_as_multiset'] and x['final_snapshot_equal'] and x['statuses'] == ['EXACT', 'EXACT']
-                           for x in result['tie_orders']):
+                result['tie_reversal_observed'] = tie_ok(result['tie_orders'])
+                if not result['tie_reversal_observed']:
                     result['verdict'] = 'FAILED'
             result.update(seconds=round(time.time() - t, 1), lanes=len(records), rules=spec['rules'])
             summary['scenarios'][spec['name']] = result
@@ -517,12 +648,12 @@ def run(args):
                                                       for r in records if r['status'] != 'EXACT'), None)), default=str)[:4000], flush=True)
             if args.random_lanes and not args.scripted_only:
                 t = time.time()
-                cases = [dict(case_id=f'random{i}', assignment={}) for i in range(min(args.random_lanes, args.lanes))]
+                cases = [dict(case_id=f'random{i}', assignment={}) for i in range(args.random_lanes)]
                 recs = r.play(spec, cases, scripted=False, steps=args.random_steps, seed=args.seed)
                 statuses = Counter(x['status'] for x in recs);counts = Counter()
-                for x in recs:
-                    if x['status'] == 'EXACT':counts.update(x['coverage'])
+                for x in recs:counts.update(x['coverage'])
                 summary['random'][spec['name']] = dict(statuses=dict(statuses), counts=dict(counts),
+                    requested=args.random_lanes, lanes=len(recs),
                     steps=sum(x['steps'] for x in recs), seconds=round(time.time() - t, 1),
                     first_mismatch=next((x['diffs'] for x in recs if x['status'] == 'MISMATCH'), None))
                 (out / f"random_{spec['name']}.json").write_text(json.dumps(dict(summary['random'][spec['name']],
@@ -537,21 +668,30 @@ def run(args):
     summary['random_mismatches'] = random_mismatch
     summary['device_mixed_order_steps'] = r.mixed_order_steps
     summary['device_mixed_screen_steps'] = r.mixed_screen_steps
-    device_order_ok = not args.device or (r.mixed_order_steps >= 1 and r.mixed_screen_steps >= 1)
-    summary['verdict'] = ('PROVEN' if all(s['verdict'] == 'PROVEN' for s in summary['scenarios'].values()) and not random_mismatch
-                          and device_order_ok
-                          else 'FAILED' if random_mismatch or any(s['verdict'] == 'FAILED' for s in summary['scenarios'].values())
-                          else 'NOT_PROVEN')
+    summary['full_run'] = full
+    summary['verdict'] = overall(summary, full=full, device=bool(args.device))
     summary['seconds'] = round(time.time() - t0, 1)
     (out / 'summary.json').write_text(json.dumps(summary, indent=1, default=str))
     print(json.dumps(dict(verdict=summary['verdict'], seconds=summary['seconds'])), flush=True)
-    return 0 if summary['verdict'] == 'PROVEN' else 1
+    return 0 if summary['verdict'] in ('PROVEN', 'DIAGNOSTIC_PASS') else 1
 
 
 # ------------------------------------------------------------------------------------------------ mutations
 
-# name: (file, exact original text, replacement, the scenario that must fail, the comparison that must catch it)
+# name: (file, exact original text, replacement, the scenario that must fail[, (occurrence, total occurrences)])
+_SITE = 'phase1_num=phase1_num,phase1_den=phase1_den,screen=screen,'
+_SITE_OFF = 'phase1_num=phase1_num,phase1_den=phase1_den,screen=False,'
 MUTATIONS = {
+    # one per damage call site (DAMAGE_SITES): the screen factor dropped at that call only
+    'main_hit_screen_dropped': ('gpu_engine/transition.py', _SITE, _SITE_OFF, 'screens_core', (0, 3)),
+    'second_hit_screen_dropped': ('gpu_engine/transition.py', _SITE, _SITE_OFF, 'bonemerang_second_hit', (1, 3)),
+    'color_change_second_hit_screen_dropped': ('gpu_engine/transition.py', _SITE, _SITE_OFF, 'bonemerang_color_change',
+                                               (2, 3)),
+    'brick_break_removes_on_miss': ('gpu_engine/transition.py', 'move,acts & hit & ~immune,rows)', 'move,acts & ~immune,rows)',
+                                    'brickbreak_miss'),
+    'brick_break_removes_both_sides': ('gpu_engine/side_screens.py',
+        'reflect_turns=state.reflect_turns.at[rows, foe].set(jnp.where(shatter, 0, reflect)),',
+        'reflect_turns=jnp.where(shatter[:, None], 0, state.reflect_turns),', 'brickbreak_target_only'),
     'crit_bypass_removed': ('gpu_engine/mechanics.py', 'screen_active = screen & ~jnp.asarray(critical)',
                             'screen_active = jnp.asarray(screen)', 'screens_core'),
     'wrong_category': ('gpu_engine/side_screens.py', 'return jnp.where(physical, reflect, light)',
@@ -577,20 +717,27 @@ MUTATIONS = {
 
 
 def mutations(args):
+    names = list(MUTATIONS) if args.only is None else args.only
+    unknown = sorted(set(names) - set(MUTATIONS))
+    if not names or unknown:
+        raise SystemExit(f'screens_proof: empty or unknown mutation selection {unknown or names}')
     out = Path(args.out);out.mkdir(parents=True, exist_ok=False)
     rows = []
-    names = args.only or list(MUTATIONS)
     for name in names:
-        path, old, new, scenario = MUTATIONS[name]
+        path, old, new, scenario, *where = MUTATIONS[name]
+        occurrence, total = where[0] if where else (0, 1)
         t = time.time()
         with tempfile.TemporaryDirectory(prefix='mut-') as tmp:
             tree = Path(tmp) / 'tree'
             shutil.copytree(ROOT / 'gpu_engine', tree / 'gpu_engine', ignore=shutil.ignore_patterns('__pycache__'))
             os.symlink(ROOT / 'src', tree / 'src')
             text = (tree / path).read_text()
-            if text.count(old) != 1:
-                rows.append(dict(mutation=name, cls='BROKEN', reason=f'original text found {text.count(old)} times'));continue
-            (tree / path).write_text(text.replace(old, new))
+            if text.count(old) != total:
+                rows.append(dict(mutation=name, cls='BROKEN', reason=f'original text found {text.count(old)} times, expected {total}'))
+                continue
+            at = -1
+            for _ in range(occurrence + 1):at = text.index(old, at + 1)
+            (tree / path).write_text(text[:at] + new + text[at + len(old):])
             result_dir = out / name
             cmd = [sys.executable, '-m', 'gpu_engine.screens_proof', 'run', '--team-pool', args.team_pool,
                    '--showdown-root', args.showdown_root, '--node', args.node, '--out', str(result_dir),

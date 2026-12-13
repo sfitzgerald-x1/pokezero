@@ -14,7 +14,9 @@ from gpu_engine.screens_proof import Coverage
 
 METADATA = dict(moves=[None] + [dict(id=i, category=c, base_power=p) for i, c, p in (
     ('earthquake', 'Physical', 100), ('surf', 'Special', 95), ('reflect', 'Status', 0), ('lightscreen', 'Status', 0),
-    ('brickbreak', 'Physical', 75), ('seismictoss', 'Physical', 1), ('hiddenpower', 'Physical', 60))])
+    ('brickbreak', 'Physical', 75), ('seismictoss', 'Physical', 1), ('hiddenpower', 'Physical', 60),
+    ('bonemerang', 'Physical', 50), ('pursuit', 'Special', 40))])
+WEAKEN_R, WEAKEN_L = '|debug|Reflect weaken', '|debug|Light Screen weaken'
 
 
 def snap(r0=0, l0=0, r1=0, l1=0, hp_type='fire'):
@@ -32,7 +34,7 @@ class CoverageTests(unittest.TestCase):
 
     def test_start_halved_hit_and_first_tick(self):
         added = self.feed(['|move|p1a: Blissey|Reflect|p1a: Blissey', '|-sidestart|p1: p1|Reflect',
-                           '|move|p2a: Tauros|Earthquake|p1a: Blissey', '|-damage|p1a: Blissey|600/672', '|', '|upkeep'],
+                           '|move|p2a: Tauros|Earthquake|p1a: Blissey', WEAKEN_R, '|-damage|p1a: Blissey|600/672', '|', '|upkeep'],
                           snap(), snap(r0=4))
         self.assertEqual(added['set_reflect_0'], 1)
         self.assertEqual(added['halved_physical'], 1)
@@ -87,7 +89,7 @@ class CoverageTests(unittest.TestCase):
 
     def test_hidden_power_category_comes_from_the_simulators_type(self):
         self.lane['turns'][0] = [0, 4]
-        added = self.feed(['|move|p2a: Tauros|Hidden Power|p1a: Blissey', '|-damage|p1a: Blissey|600/672'],
+        added = self.feed(['|move|p2a: Tauros|Hidden Power|p1a: Blissey', WEAKEN_L, '|-damage|p1a: Blissey|600/672'],
                           snap(l0=4), snap(l0=4, hp_type='fire'))
         self.assertEqual((added['halved_special'], added['halved_hiddenpower']), (1, 1))
 
@@ -96,18 +98,159 @@ class CoverageTests(unittest.TestCase):
                  'cross_hiddenpower', 'halved_hiddenpower', 'pursuit_halved', 'bb_before_damage', 'bb_through_substitute',
                  'bb_immune_kept', 'bb_protect_kept', 'tie_reflect', 'tie_lightscreen', 'expire_reflect',
                  'expire_lightscreen', 'fail_reflect', 'fail_lightscreen', 'unhalved_physical_after_expiry',
-                 'unhalved_special_after_expiry', 'unhalved_physical_after_removal', 'unhalved_special_after_removal'}
+                 'unhalved_special_after_expiry', 'unhalved_physical_after_removal', 'unhalved_special_after_removal',
+                 'bb_miss_kept', 'bb_target_only'}
+        known |= {f'{k}_{c}_hit{n}' for k in ('halved', 'crit') for c in ('physical', 'special') for n in (1, 2)}
+        known |= {f'{k}_{c}_hit2_colorchange' for k in ('halved', 'crit') for c in ('physical', 'special')}
         known |= {f'set_{n}_{s}' for n in ('reflect', 'lightscreen') for s in (0, 1)}
         known |= {f'countdown_{n}_{k}' for n in ('reflect', 'lightscreen') for k in (4, 3, 2)}
         for sc in screens_proof.SCENARIOS:
             self.assertLessEqual(set(sc['rules']), known, sc['name'])
             self.assertTrue(all(len(t) == 6 for t in sc['teams']), sc['name'])
 
-    def test_every_mutation_names_a_scenario(self):
+    def test_every_mutation_names_a_scenario_and_its_text_occurs_as_declared(self):
+        from pathlib import Path
+        root = Path(screens_proof.__file__).resolve().parents[1]
         names = {sc['name'] for sc in screens_proof.SCENARIOS}
-        for name, (path, old, new, scenario) in screens_proof.MUTATIONS.items():
+        for name, (path, old, new, scenario, *where) in screens_proof.MUTATIONS.items():
             self.assertIn(scenario, names, name)
             self.assertNotEqual(old, new, name)
+            occurrence, total = where[0] if where else (0, 1)
+            self.assertEqual((root / path).read_text().count(old), total, name)
+            self.assertLess(occurrence, total, name)
+
+    def test_damage_sites_map_one_to_one_to_the_source_scenarios_and_mutations(self):
+        from pathlib import Path
+        root = Path(screens_proof.__file__).resolve().parents[1]
+        transition = (root / 'gpu_engine/transition.py').read_text()
+        pursuit = (root / 'gpu_engine/pursuit.py').read_text()
+        # every gen3_damage call that takes the factor: three in step_with_chance, one in Pursuit
+        self.assertEqual(transition.count('screen=screen'), 3)
+        self.assertEqual(pursuit.count('screen=screen'), 1)
+        self.assertEqual(len(screens_proof.DAMAGE_SITES), 4)
+        sites = [m for _, _, m in screens_proof.DAMAGE_SITES]
+        self.assertEqual(len(set(sites)), 4)
+        names = {sc['name'] for sc in screens_proof.SCENARIOS}
+        for _, scenario, mutation in screens_proof.DAMAGE_SITES:
+            self.assertIn(scenario, names)
+            self.assertEqual(screens_proof.MUTATIONS[mutation][3], scenario)
+        self.assertEqual([screens_proof.MUTATIONS[m][4][0] for m in sites[:3]], [0, 1, 2])
+        # the confusion self-hit takes no screen factor (the simulator's screens act on the other side's attacks only)
+        start = transition.index('confusion_damage = m.gen3_damage(')
+        self.assertNotIn('screen=', transition[start:transition.index(')', transition.index('roll=', start))])
+
+    def test_hits_are_distinct_across_a_split_pair(self):
+        self.lane['turns'][0] = [3, 0]
+        added = self.feed(['|move|p2a: Tauros|Earthquake|p1a: Blissey', WEAKEN_R, '|split|p1',
+                           '|-damage|p1a: Blissey|600/672', '|-damage|p1a: Blissey|89/100'], snap(r0=3), snap(r0=3))
+        self.assertEqual(added['halved_physical'], 1)
+
+    def test_halving_needs_the_simulators_weaken_line_and_agrees_with_the_reader(self):
+        self.lane['turns'][0] = [3, 0]
+        added = self.feed(['|move|p2a: Tauros|Earthquake|p1a: Blissey', '|-damage|p1a: Blissey|600/672'], snap(r0=3), snap(r0=3))
+        self.assertEqual((added['halved_physical'], added['weaken_disagreement']), (0, 1))
+        added = self.feed(['|move|p2a: Tauros|Surf|p1a: Blissey', WEAKEN_R, '|-damage|p1a: Blissey|600/672'], snap(r0=3), snap(r0=3))
+        self.assertEqual(added['weaken_disagreement'], 1)
+        added = self.feed(['|move|p2a: Tauros|Earthquake|p1a: Blissey', '|-crit|p1a: Blissey', WEAKEN_R,
+                           '|-damage|p1a: Blissey|600/672'], snap(r0=3), snap(r0=3))
+        self.assertEqual(added['weaken_disagreement'], 1)
+
+    def test_two_hits_each_roll_their_own_critical_and_color_change_is_named(self):
+        self.lane['turns'][0] = [3, 0]
+        added = self.feed(['|move|p2a: Marowak|Bonemerang|p1a: Blissey', '|-crit|p1a: Blissey', '|split|p1',
+                           '|-damage|p1a: Blissey|629/672', '|-damage|p1a: Blissey|629/672', WEAKEN_R, '|split|p1',
+                           '|-damage|p1a: Blissey|618/672', '|-damage|p1a: Blissey|618/672', '|-hitcount|p1a: Blissey|2'],
+                          snap(r0=3), snap(r0=3))
+        self.assertEqual((added['crit_physical_hit1'], added['halved_physical_hit2'], added['halved_physical']), (1, 1, 1))
+        self.assertNotIn('halved_physical_hit1', added)
+        added = self.feed(['|move|p2a: Marowak|Bonemerang|p1a: Kecleon', WEAKEN_R, '|-damage|p1a: Kecleon|277/282',
+                           '|-start|p1a: Kecleon|typechange|Ground|[from] ability: Color Change', '|-crit|p1a: Kecleon',
+                           '|-damage|p1a: Kecleon|260/282', '|-hitcount|p1a: Kecleon|2'], snap(r0=3), snap(r0=3))
+        self.assertEqual((added['halved_physical_hit1'], added['crit_physical_hit2_colorchange']), (1, 1))
+        self.assertNotIn('crit_physical_hit2', added)
+
+    def test_brick_break_miss_and_target_only_removal(self):
+        self.lane['turns'][0] = [3, 2]
+        added = self.feed(['|move|p2a: Togetic|Brick Break|p1a: Blissey', '|-miss|p2a: Togetic|p1a: Blissey'],
+                          snap(r0=3, l0=2), snap(r0=3, l0=2))
+        self.assertEqual(added['bb_miss_kept'], 1)
+        self.lane['turns'] = [[3, 2], [4, 3]]
+        added = self.feed(['|move|p2a: Hitmonlee|Brick Break|p1a: Blissey', '|-sideend|p1: p1|Reflect',
+                           '|-sideend|p1: p1|move: Light Screen', '|-damage|p1a: Blissey|600/672'],
+                          snap(r0=3, l0=2, r1=4, l1=3), snap(r1=4, l1=3))
+        self.assertEqual((added['bb_before_damage'], added['bb_target_only']), (1, 1))
+
+
+class VerdictTests(unittest.TestCase):
+    """Negative verdicts: a run is PROVEN only when it means it."""
+
+    def summary(self, scen='PROVEN', random_statuses=None, counts=None, requested=2, lanes=2, **extra):
+        rnd = dict(statuses=random_statuses if random_statuses is not None else {'EXACT': requested},
+                   counts=counts or {}, requested=requested, lanes=lanes)
+        return dict(dict(scenarios={'a': dict(verdict=scen)}, random={'a': rnd}), **extra)
+
+    def test_full_exact_run_is_proven_and_a_partial_one_only_diagnostic(self):
+        self.assertEqual(screens_proof.overall(self.summary(), full=True, device=False), 'PROVEN')
+        self.assertEqual(screens_proof.overall(self.summary(), full=False, device=False), 'DIAGNOSTIC_PASS')
+
+    def test_any_non_exact_random_lane_is_never_proven(self):
+        for status in ('UNRESOLVED', 'SHOWDOWN_ERROR', 'ENGINE_INVALID_ACTION', 'SCRIPT_INVALID_FOR_ENGINE'):
+            s = self.summary(random_statuses={'EXACT': 1, status: 1})
+            self.assertEqual(screens_proof.overall(s, full=True, device=False), 'INCOMPLETE', status)
+        self.assertEqual(screens_proof.overall(self.summary(random_statuses={'EXACT': 1, 'MISMATCH': 1}), full=True,
+                                               device=False), 'FAILED')
+        self.assertEqual(screens_proof.overall(self.summary(lanes=1, random_statuses={'EXACT': 1}), full=True,
+                                               device=False), 'INCOMPLETE')
+        self.assertEqual(screens_proof.overall(self.summary(counts={'weaken_disagreement': 1}), full=True,
+                                               device=False), 'FAILED')
+
+    def test_scenario_verdicts_carry_through(self):
+        self.assertEqual(screens_proof.overall(self.summary(scen='FAILED'), full=True, device=False), 'FAILED')
+        for v in ('HARNESS_GAP', 'NOT_EXERCISED'):
+            self.assertEqual(screens_proof.overall(self.summary(scen=v), full=True, device=False), 'INCOMPLETE')
+        self.assertEqual(screens_proof.overall(dict(scenarios={}, random={}), full=True, device=False),
+                         'ERROR_EMPTY_SELECTION')
+
+    def test_a_device_run_needs_mixed_order_and_mixed_screen_steps(self):
+        self.assertEqual(screens_proof.overall(self.summary(), full=True, device=True), 'INCOMPLETE')
+        self.assertEqual(screens_proof.overall(self.summary(device_mixed_order_steps=3, device_mixed_screen_steps=0),
+                                               full=True, device=True), 'INCOMPLETE')
+        self.assertEqual(screens_proof.overall(self.summary(device_mixed_order_steps=3, device_mixed_screen_steps=2),
+                                               full=True, device=True), 'PROVEN')
+
+    def test_scenario_verdict_fails_on_a_reader_disagreement(self):
+        spec = dict(rules=['halved_physical'])
+        rec = dict(status='EXACT', coverage={'halved_physical': 1, 'weaken_disagreement': 1})
+        self.assertEqual(screens_proof.scenario_verdict(spec, [rec])['verdict'], 'FAILED')
+        rec = dict(status='EXACT', coverage={'halved_physical': 1})
+        self.assertEqual(screens_proof.scenario_verdict(spec, [rec])['verdict'], 'PROVEN')
+        self.assertEqual(screens_proof.scenario_verdict(spec, [rec, dict(status='UNRESOLVED', coverage={})])['verdict'],
+                         'HARNESS_GAP')
+
+    def test_the_expiry_order_control_needs_an_observed_reversal(self):
+        row = dict(statuses=['EXACT', 'EXACT'], final_snapshot_equal=True, lines_equal_as_multiset=True)
+        reversed_ = dict(row, lines_equal_in_order=False,
+                         differing=[('|-sideend|p1: p1|Reflect', '|-sideend|p2: p2|Reflect')])
+        same = dict(row, lines_equal_in_order=True, differing=[])
+        other = dict(row, lines_equal_in_order=False, differing=[('|-damage|p1a: X|1/2', '|-damage|p1a: X|2/2')])
+        self.assertTrue(screens_proof.tie_ok([same, reversed_]))
+        self.assertFalse(screens_proof.tie_ok([same, same]))        # a disabled tie-order switch
+        self.assertFalse(screens_proof.tie_ok([other]))
+        self.assertFalse(screens_proof.tie_ok([dict(reversed_, final_snapshot_equal=False)]))
+        self.assertFalse(screens_proof.tie_ok([]))
+
+    def test_bad_selections_and_device_without_b2_are_refused(self):
+        import argparse
+        base = dict(only=None, device=False, b2=False, scripted_only=False, random_lanes=16, lanes=16)
+        ns = lambda **kw:argparse.Namespace(**dict(base, **kw))
+        self.assertTrue(screens_proof.check_args(ns()))
+        self.assertFalse(screens_proof.check_args(ns(only=['screens_core'])))
+        self.assertFalse(screens_proof.check_args(ns(scripted_only=True)))
+        for bad in (ns(only=[]), ns(only=['screens_cor_typo']), ns(device=True), ns(random_lanes=32)):
+            with self.assertRaises(SystemExit):screens_proof.check_args(bad)
+        self.assertTrue(screens_proof.check_args(ns(device=True, b2=True)))
+        with self.assertRaises(SystemExit):
+            screens_proof.mutations(ns(only=['no_such_mutation'], out='/nonexistent/never-created'))
 
 
 class FieldExtensionTests(unittest.TestCase):

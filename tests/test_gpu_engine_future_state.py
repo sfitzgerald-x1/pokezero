@@ -389,6 +389,28 @@ class FutureStateTests(unittest.TestCase):
             self.assertEqual({(g.field, g.code) for g in out.gaps if "UNREPRESENTED" in g.code},
                              {("side_two.pokemon[0]." + field.replace("_source", "_counter"), code)})
 
+    def test_side_screens_zero_or_absent_admit_and_live_timers_refuse_by_name(self):
+        """Reflect / Light Screen (side_screens.py): a zero timer, or a state from before the leaves (no field), constructs
+        exactly as before; a live timer on either side refuses by its field name; a negative count is invalid."""
+        data, meta = fixture()
+        self.assertEqual(data["reflect_turns"], [0, 0])
+        zero = self.construct(data, meta)
+        legacy, _ = fixture()
+        for name in f.SCREEN_FIELDS:legacy.pop(name)
+        absent = self.construct(legacy, meta)
+        self.assertEqual(zero.raw_native, absent.raw_native)
+        for field in f.SCREEN_FIELDS:
+            for side, side_name in enumerate(f.SIDE_NAMES):
+                data, meta = fixture()
+                data[field][side] = 3
+                out = f.native_input_from_jax(data, None, meta, module=FAKE)
+                self.assertIsInstance(out, f.Refused)
+                self.assertEqual({(g.field, g.code) for g in out.gaps}, {(side_name + "." + field, "SIDE_SCREEN_UNREPRESENTED")})
+            data, meta = fixture()
+            data[field][0] = -1
+            out = f.native_input_from_jax(data, None, meta, module=FAKE)
+            self.assertIn((f"side_one.{field}", "INVALID_SIDE_SCREEN"), {(g.field, g.code) for g in out.gaps})
+
     def test_unknown_nonzero_native_fields_refuse_not_disappear(self):
         mutations = (("side_conditions", "reflect", 4), ("volatile_status_durations", "yawn", 1))
         for parent, field, value in mutations:
