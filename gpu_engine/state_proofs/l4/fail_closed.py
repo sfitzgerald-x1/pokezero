@@ -366,9 +366,12 @@ def build_fail_closed_contract_scenario(move_id: str, facts: dict, contract: lis
             def_lvl = 60 if move_id == 'bide' else 100
             atk_lvl = 95 if move_id == 'bide' else 55
             sc, hit_step = attack_seq()
+            # phazing.0 = 2 (< 6 triggers Effect Spore and 2>>1 = 1 picks 'par', which prints [from] ability: Effect Spore in Gen 3;
+            # phazing.0 = 0 picks 'slp', whose Gen 3 slp.onStart omits [from] ability).
+            p_roll = 2 if eid == 'ability:effectspore:defender' else 0
             add_case(cases, eid, '', make_atk('vaporeon', 'Water Absorb', lvl=atk_lvl),
                      make_def(dsid, dab, lvl=def_lvl, moves=def_moves),
-                     sc, step_force={hit_step: {'phazing.0': 0}})
+                     sc, step_force={hit_step: {'phazing.0': p_roll}})
 
         elif eid == 'ability:roughskin:defender':
             def_moves = ['seismictoss', 'splash', 'recover', 'protect'] if move_id == 'bide' else None

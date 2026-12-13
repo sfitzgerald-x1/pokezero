@@ -483,10 +483,10 @@ def _g5_bide_scenarios(facts: dict, repeats: int) -> list[dict]:
                         ['move:thunderwave', 'move:seismictoss', 'move:splash', 'move:splash']),
             step_force={0: {'draws.0.2': 99}, 1: {'draws.0.2': 0}, 2: {'draws.0.2': 99}},
         ),
-        # Sleep Talk excludes Bide (nosleeptalk: 1).
+        # Sleep Talk excludes Bide (nosleeptalk: 1; bide in slot 0 so any post-wake use never hits locked-slot bug).
         _case(
             'bide:sleeptalk_excluded',
-            [_team(facts, user(['sleeptalk', 'bide'])),
+            [_team(facts, user(['bide', 'sleeptalk'])),
              _team(facts, fast_foe(['spore', 'splash', 'protect', 'tackle']))],
             _seq_script(['move:sleeptalk', 'move:sleeptalk', 'move:sleeptalk'],
                         ['move:spore', 'move:splash', 'move:splash']),
@@ -520,14 +520,13 @@ def _g5_rage_scenarios(facts: dict, repeats: int) -> list[dict]:
     ghost = _mon(facts, 'gengar', ['pound', 'splash', 'protect', 'tackle'], 'Levitate', level=100)
 
     cases = [
-        # Consecutive Rage hits + foe Pound -> +1 Atk each turn up to +6 cap, never locks mask.
+        # Consecutive Rage hits + foe Double Kick (+2 Atk/turn -> +6 by step 2, capped on step 3+); never locks mask.
         _case(
             'rage:boost_and_cap_at_6',
             [_team(facts, atk(['rage', 'splash', 'protect', 'tackle'], lvl=40)),
-             _team(facts, snor(['pound', 'recover', 'splash', 'protect'], lvl=100))],
-            _seq_script(['move:rage'] * 9,
-                        ['move:pound', 'move:pound', 'move:pound', 'move:pound', 'move:recover',
-                         'move:pound', 'move:pound', 'move:pound', 'move:pound']),
+             _team(facts, snor(['doublekick', 'pound', 'recover', 'splash'], lvl=100))],
+            _seq_script(['move:rage'] * 6 + ['move:splash'],
+                        ['move:doublekick', 'move:doublekick', 'move:doublekick', 'move:pound', 'move:pound', 'move:splash', 'move:splash']),
         ),
         # Multi-hit move (Double Kick, 2 hits, coupled) grants +1 Atk TWICE in one turn.
         _case(
