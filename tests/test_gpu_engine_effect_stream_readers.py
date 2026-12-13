@@ -37,8 +37,10 @@ REVIEWED = {
     ('step_with_chance', '_effect = effect_draws[rows, side]', '7f5df1dc7c8e6bf2'): 1,
     ('step_with_chance', '_effect[:, 0]', '5a8ffe9b41bf21f8'): 1,
     ('step_with_chance', '_effect[:, 0]', 'd3837b047324fe45'): 1,
-    ('step_with_chance', '_effect[:, 1]', 'd8920e3f51f499bc'): 1,
-    ('step_with_chance', '_effect[:, 1]', 'f743e714554dfea8'): 1,
+    # The second hit's damage roll in damage2 and damage2_cc (85 + effect[s][1]): the side-screens group added only the
+    # screen factor to those two calls; the effect read is unchanged.
+    ('step_with_chance', '_effect[:, 1]', 'b8ad911097b346db'): 1,
+    ('step_with_chance', '_effect[:, 1]', '6b99724cedecb3c6'): 1,
     ('step_with_chance', 'chance_inputs.draws', '653cd7a43c8cba1a'): 1,
     ('step_with_chance', 'chance_inputs.effect', '89911b9f6b3ff76e'): 1,
     ('step_with_chance', 'chance_inputs.entry_ties', '57f87950e8336da9'): 1,

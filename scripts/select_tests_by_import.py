@@ -5,9 +5,11 @@ usage: select_tests_by_import.py [--root ROOT] CHANGED_FILE [CHANGED_FILE ...]
 
 A test module (tests/test_*.py) is selected when it, or a helper module under tests/ that it imports (followed to a
 fixed point), imports a changed engine or package module directly: `import gpu_engine.X`, `from gpu_engine import X`,
-`from gpu_engine.X import ...`, and the same for `pokezero` (src/pokezero). A changed file that is not a Python module
-(a .cjs bridge, a .json schema) selects every test that names its file name in its text, since those files are read by
-path. Changed test files are selected themselves. Prints one module name per line (tests.test_x), sorted.
+`from gpu_engine.X import ...`, and the same for `pokezero` (src/pokezero). Every changed file, Python or not, also
+selects every test that names its file name in its text: sources are read by path too (AST and text gates such as
+tests/test_gpu_engine_effect_stream_readers.py read transition.py without importing it), and .cjs bridges and .json
+schemas are only read by path. Changed test files are selected themselves. Prints one module name per line
+(tests.test_x), sorted.
 
 Direct import is the rule: it selects every consumer that calls into a changed module, which is where a changed state
 tuple, tracker or schema is read. It does not follow imports between engine modules (that would select nearly every
@@ -54,7 +56,7 @@ def imports(source):
 def select(root, changed):
     root = Path(root);tests = root / 'tests'
     modules = {m for m in map(module_of, changed) if m}
-    literal = [Path(c).name for c in changed if not c.endswith('.py')]
+    literal = [Path(c).name for c in changed if not c.startswith('tests/')]
     changed_tests = {Path(c).stem for c in changed if c.startswith('tests/') and c.endswith('.py')}
     graph, hit = {}, set()
     for path in tests.glob('*.py'):
