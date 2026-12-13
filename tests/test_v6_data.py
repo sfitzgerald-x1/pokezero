@@ -1158,9 +1158,12 @@ class FastPathTests(contract.RefusalAssertions, unittest.TestCase):
         fast = batch.v6_base
         full = v6_data._batch_from_snapshot(batch._base.snapshot)
         self.assertIs(type(fast), TrainingBatch)
+        missing = object()
         for field in dataclasses.fields(TrainingBatch):
-            a, b = getattr(fast, field.name), getattr(full, field.name)
+            a, b = getattr(fast, field.name, missing), getattr(full, field.name, missing)
             with self.subTest(field=field.name):
+                self.assertIsNot(a, missing, 'the fast rebuild lost a field')
+                self.assertIsNot(b, missing)
                 if field.name == 'v5_columns':
                     self.assertEqual(set(a), set(b))
                     for key in a:
