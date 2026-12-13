@@ -2562,5 +2562,81 @@ class CapturedTrappedFramesTests(unittest.TestCase):
         self.assertEqual((r.status, r.counts['trapped_rejections'], r.counts['trapped_retries']), ('COMPLETE', 1, 1))
 
 
+class SearchArmTests(unittest.TestCase):
+    """websocket_owning.search_factory: the ladder-timed search client, with its pin, on a LOCAL search server only."""
+
+    def build(self, host='127.0.0.1', port=7300, resolve=None, **options):
+        import sys
+        import types
+        built = {}
+        fake = types.ModuleType('gpu_engine.v5_live_search')
+        fake.search_factory = lambda factory, **kw: built.update(factory=factory, **kw) or 'bound'
+        kw = dict(rung='DN2W8', telemetry_path='t.jsonl', **options)
+        if resolve is not None:
+            kw['resolve'] = resolve
+        # Swap only this one module (mock.patch.dict would also drop every module first imported inside it, such as
+        # pokezero.depthn_live_actor, leaving later tests with a second copy of its classes).
+        import gpu_engine
+        key, missing = 'gpu_engine.v5_live_search', object()
+        saved, saved_attr = sys.modules.get(key, missing), getattr(gpu_engine, 'v5_live_search', missing)
+        sys.modules[key] = fake
+        try:
+            out = ws.search_factory('raw', host=host, port=port, **kw)
+        finally:
+            if saved is missing:
+                sys.modules.pop(key, None)
+            else:
+                sys.modules[key] = saved
+            if saved_attr is missing:
+                if getattr(gpu_engine, 'v5_live_search', None) is fake:
+                    delattr(gpu_engine, 'v5_live_search')
+            else:
+                gpu_engine.v5_live_search = saved_attr
+        return out, built
+
+    def test_the_search_arm_is_the_ladder_timed_client_with_the_pin_on_a_local_server(self):
+        out, built = self.build(search_tables='sets-24c80eef', cell=dict(pair_ordinal=0), deadline_seconds=5.)
+        client = built['client']
+        self.assertEqual((out, built['factory'], built['telemetry_path'], built['cell']), ('bound', 'raw', 't.jsonl', dict(pair_ordinal=0)))
+        self.assertEqual((type(client).__name__, client.host, client.address[1], client.rung), ('Client', '127.0.0.1', 7300, 'DN2W8'))
+        self.assertIs(client.ladder_timer, True)
+        self.assertEqual(client.deadline, 5.)
+        self.assertEqual(client.tables()['search_tables']['name'], 'sets-24c80eef')
+
+    def test_without_a_pin_no_search_tables_field_is_sent(self):
+        _, built = self.build()
+        self.assertEqual(built['client'].tables(), {})
+
+    def test_localhost_is_resolved_once_and_dialled_at_its_ipv4_loopback_address(self):
+        calls = []
+
+        def resolve(host, port, **kw):
+            calls.append(host)
+            return [(socket.AF_INET6, socket.SOCK_STREAM, 0, '', ('::1', port, 0, 0)),
+                    (socket.AF_INET, socket.SOCK_STREAM, 0, '', ('127.0.0.1', port))]
+        _, built = self.build(host='localhost', resolve=resolve)
+        self.assertEqual((calls, built['client'].host), (['localhost'], '127.0.0.1'))
+
+    def test_only_a_loopback_search_server_is_reached(self):
+        def mixed(host, port, **kw):
+            return [(socket.AF_INET, socket.SOCK_STREAM, 0, '', ('127.0.0.1', port)),
+                    (socket.AF_INET, socket.SOCK_STREAM, 0, '', ('192.0.2.1', port))]
+
+        def never(*a, **kw):
+            raise AssertionError('a non-local name must not be resolved')
+        cases = [dict(host='10.1.2.3'), dict(host='0.0.0.0'), dict(host='::ffff:10.0.0.1'), dict(host='example.com', resolve=never),
+                 dict(host='LOCALHOST.', resolve=never), dict(host=''), dict(host=None), dict(host='localhost', resolve=mixed),
+                 dict(port=0), dict(port=70000), dict(port=True), dict(port='7300')]
+        for case in cases:
+            with self.subTest(case=case):
+                with self.assertRaises(ws.Refused) as refused:
+                    self.build(**case)
+                self.assertEqual(refused.exception.cause, 'not_local')
+
+    def test_the_ladder_timer_cannot_be_turned_off(self):
+        with self.assertRaises(ValueError):
+            self.build(ladder_timer=False)
+
+
 if __name__ == '__main__':
     unittest.main()
