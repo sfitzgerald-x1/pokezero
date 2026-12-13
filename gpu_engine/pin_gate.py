@@ -33,13 +33,18 @@ import time
 
 import numpy as np
 
+from gpu_engine import pin_gate_receipt as pgr
+
 ROOT = Path(__file__).resolve().parents[1]
-RECEIPT_SCHEMA = 'pokezero.pin_gate_receipt.v1'
+RECEIPT_SCHEMA = pgr.SCHEMA
 CENSUS_SCHEMA = 'pokezero.grudge_census.v1'
 CENSUS_RECEIPT_SCHEMA = 'pokezero.grudge_census_receipt.v1'
-MIN_TRIGGERS = 20
+MIN_TRIGGERS = pgr.MIN_TRIGGERS
 DEFAULT_SCENARIO_DIR = ROOT / 'gpu_engine/pin_gate_scenarios'
 DEFAULT_GRUDGE_CENSUS = DEFAULT_SCENARIO_DIR / 'grudge_census_24c80eef.json'
+DEFAULT_UNREACHABLE_FILE = ROOT / 'gpu_engine/pin_gate_unreachable.json'
+DEFAULT_DECLARED_MISMATCHES_FILE = ROOT / 'gpu_engine/pin_gate_declared_mismatches.json'
+REGISTERED_CONSTRUCTOR_RANGE = list(pgr.REGISTERED_CONSTRUCTOR_RANGE)
 SLEEP_CLAUSE_FORMAT = 'gen3customgame@@@sleepclausemod'
 
 CAUSES = (
@@ -103,16 +108,11 @@ def source_file_hashes() -> dict[str, str]:
 
 
 def combine_source_hashes(file_hashes: dict[str, str]) -> str:
-    try:
-        from gpu_engine import pin_gate_receipt as pgr
-        return pgr.combine_source_hashes(file_hashes)
-    except ImportError:
-        payload = json.dumps(file_hashes, sort_keys=True, separators=(',', ':')).encode('utf-8')
-        return hashlib.sha256(payload).hexdigest()
+    return pgr.combine_source_hashes(file_hashes)
 
 
 def is_matched_status(status: str | None) -> bool:
-    return status == 'MATCHED_TERMINAL' or (isinstance(status, str) and bool(re.fullmatch(r'MATCHED_THROUGH_TURN[1-9][0-9]*', status)))
+    return pgr.is_matched_status(status)
 
 
 def _parse_side(ident: str | None) -> int | None:
@@ -344,7 +344,9 @@ def detect_step_triggers(
             rest = '|'.join(parts[3:])
             if target is not None and '0 fnt' in parts[3] and 'spikes' in rest.lower():
                 spikes_ko_sides.add(target)
-                if both_switch and not seen_move and not counted_spikes_ko_this_step:
+                # Cause 6 fires when the FIRST entrant of a simultaneous replacement faints to Spikes
+                # while the other side's switch is still pending (len(pre_move_switches) == 1).
+                if both_switch and not seen_move and len(pre_move_switches) == 1 and not counted_spikes_ko_this_step:
                     triggers['spikes_ko_simultaneous_replacement'] += 1
                     counted_spikes_ko_this_step = True
             if target is not None and '0 fnt' in parts[3] and 'recoil' in rest.lower():
@@ -952,6 +954,31 @@ def _worker_run_slice(args: dict) -> dict:
     )
 
 
+def _warmup_compile_cache(pool_path: Path, first_game: int, cache_dir: Path) -> float:
+    """Compile transition.step / action_mask once in parent so spawned workers hit local cache cleanly."""
+    import jax
+    import jax.numpy as j
+    from gpu_engine import transition
+
+    t0 = time.monotonic()
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    os.environ['JAX_ENABLE_COMPILATION_CACHE'] = 'true'
+    os.environ['JAX_COMPILATION_CACHE_DIR'] = str(cache_dir)
+    os.environ['JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS'] = '0'
+    jax.config.update('jax_compilation_cache_dir', str(cache_dir))
+
+    with np.load(pool_path, allow_pickle=False) as archive:
+        metadata = json.loads(archive['metadata_utf8'].tobytes())
+        pool = {k: archive[k] for k in archive.files if k != 'metadata_utf8'}
+    table = transition.tables_from_metadata(metadata)
+    base = transition.state_from_pool(pool, np.array([[2 * first_game, 2 * first_game + 1]], dtype=np.int32), seed=719)
+    base = jax.block_until_ready(transition.initialize(base, table))
+    _ = jax.block_until_ready(transition.action_mask(base, table))
+    advance = jax.jit(lambda s, a: transition.step(s, a, table))
+    _ = jax.block_until_ready(advance(base, j.zeros((1, 2), j.int32)))
+    return round(time.monotonic() - t0, 3)
+
+
 def run_random_play(
     pool_path: Path,
     showdown_root: Path,
@@ -991,6 +1018,10 @@ def run_random_play(
     recon_seconds = round(time.monotonic() - t_recon, 3)
 
     actual_workers = max(1, min(workers, games))
+    warmup_seconds = 0.0
+    local_cache_dir = out_dir / '.jax-cache'
+    if actual_workers > 1:
+        warmup_seconds = _warmup_compile_cache(pool_path, first_game, local_cache_dir)
     per = -(-games // actual_workers)
     tasks = []
     for w in range(actual_workers):
@@ -1071,6 +1102,7 @@ def run_random_play(
         full_state=full_state,
         workers=len(tasks),
         reconstruct_seconds=recon_seconds,
+        warmup_seconds=warmup_seconds,
         wall_seconds=wall_seconds,
         status_counts=dict(status_counts),
         matched=matched,
@@ -1142,6 +1174,8 @@ def run_directed_scenarios(
     order_counts = empty_order_counts()
     role_counts: Counter = Counter()
     status_counts: Counter = Counter()
+    directed_first_divergences: list[dict] = []
+    seen_directed_divs: set[tuple[str, int, str]] = set()
     harness_errors = 0
     skips = 0
     total_cases = 0
@@ -1193,6 +1227,28 @@ def run_directed_scenarios(
                     if st in DIRECTED_MISMATCH_STATUSES:
                         mismatches_by_cause[cause] += 1
                         sc_mismatches += 1
+                        sc_name = str(scenario['move']).strip()
+                        if st == 'INITIAL_MISMATCH':
+                            step_num = 0
+                            diffs_src = rec.get('initial_diffs') or []
+                        else:
+                            first_step = next((s for s in (rec.get('steps') or ()) if s.get('diffs')), None)
+                            step_num = int(first_step['step']) if first_step is not None else 0
+                            diffs_src = (first_step.get('diffs') or []) if first_step is not None else []
+                        added = False
+                        for d in diffs_src:
+                            if isinstance(d, dict) and d.get('field'):
+                                fld = str(d['field']).strip().replace('*', '').replace('?', '')
+                                key = (sc_name, step_num, fld)
+                                if fld and key not in seen_directed_divs:
+                                    seen_directed_divs.add(key)
+                                    directed_first_divergences.append(dict(scenario=sc_name, step=step_num, field=fld))
+                                added = True
+                        if not added:
+                            key = (sc_name, step_num, str(st))
+                            if key not in seen_directed_divs:
+                                seen_directed_divs.add(key)
+                                directed_first_divergences.append(dict(scenario=sc_name, step=step_num, field=str(st)))
 
                 # Count Turn > 0 equal-Speed switch-in orders directly from Showdown's audit.
                 for step in rec.get('steps') or ():
@@ -1238,6 +1294,7 @@ def run_directed_scenarios(
         skips=skips,
         triggers=triggers,
         mismatches_by_cause=mismatches_by_cause,
+        directed_first_divergences=directed_first_divergences,
         order_counts=order_counts,
         role_counts=dict(role_counts),
         per_scenario=per_scenario,
@@ -1256,8 +1313,12 @@ def build_closed_receipt(
     format_id: str,
     random_play: dict,
     directed_scenarios: dict | None,
+    unreachable_causes: list[dict] = (),
+    declared_mismatches: dict | None = None,
+    registered_range: list[int] | tuple[int, int] | None = None,
+    repo_root: Path | None = None,
 ) -> dict:
-    """Build the closed 17-key pokezero.pin_gate_receipt.v1 shared with PR #2108 (N7)."""
+    """Build and evaluate the closed pokezero.pin_gate_receipt.v1 receipt via pin_gate_receipt."""
     rand_tr = random_play.get('triggers') or empty_trigger_counts()
     dir_tr = (directed_scenarios or {}).get('triggers') or empty_trigger_counts()
     rand_mm = random_play.get('mismatches_by_cause') or empty_trigger_counts()
@@ -1287,8 +1348,9 @@ def build_closed_receipt(
     games = int(random_play['games'])
     constructor_range = list(random_play['constructor_range'])
     first_divergences = list(random_play.get('first_divergences') or [])
+    directed_first_divergences = list((directed_scenarios or {}).get('directed_first_divergences') or [])
 
-    kwargs = dict(
+    return pgr.make_receipt(
         source_commit=source_commit,
         source_sha256=source_sha256,
         showdown_commit=showdown_commit,
@@ -1301,43 +1363,12 @@ def build_closed_receipt(
         causes=causes,
         equal_speed_order_counts=order_counts,
         first_divergences=first_divergences,
+        directed_first_divergences=directed_first_divergences,
+        unreachable_causes=list(unreachable_causes),
+        declared_mismatches=declared_mismatches,
+        registered_range=registered_range,
+        repo_root=repo_root,
     )
-    try:
-        from gpu_engine import pin_gate_receipt as pgr
-        return pgr.make_receipt(**kwargs)
-    except ImportError:
-        pairs_completed = sum(status_counts.values())
-        matched = sum(v for k, v in status_counts.items() if is_matched_status(k))
-        mismatches = pairs_completed - matched
-        if any(status_counts.get(s, 0) > 0 for s in HARNESS_ERROR_STATUSES):
-            raise ValueError('closed receipt cannot be emitted when harness errors occurred')
-        if pairs_completed != games:
-            raise ValueError(f'pairs_completed ({pairs_completed}) != games ({games})')
-        eq_total = causes['equal_speed_switch_in']['random_triggers'] + causes['equal_speed_switch_in']['directed_triggers']
-        if order_counts['p1_first'] + order_counts['p2_first'] != eq_total:
-            raise ValueError(f'equal_speed_order_counts sum != equal_speed_switch_in total ({eq_total})')
-        distinct_pairs = {e['pair'] for e in first_divergences}
-        if len(distinct_pairs) != mismatches:
-            raise ValueError(f'distinct first_divergences pairs ({len(distinct_pairs)}) != mismatches ({mismatches})')
-        return dict(
-            schema=RECEIPT_SCHEMA,
-            source_commit=source_commit,
-            source_sha256=source_sha256,
-            showdown_commit=showdown_commit,
-            pool_sha256=pool_sha256,
-            format_id=format_id,
-            protocol_completed=True,
-            truncated=False,
-            roster=dict(first_game=first_game, games=games, constructor_range=constructor_range),
-            pairs_expected=games,
-            pairs_completed=pairs_completed,
-            matched=matched,
-            mismatches=mismatches,
-            status_counts=status_counts,
-            causes=causes,
-            equal_speed_order_counts=order_counts,
-            first_divergences=first_divergences,
-        )
 
 
 def build_receipt(
@@ -1532,6 +1563,12 @@ def main(argv=None):
     parser.add_argument('--scenario-dir', type=Path, default=DEFAULT_SCENARIO_DIR)
     parser.add_argument('--lanes', type=int, default=16)
     parser.add_argument('--grudge-census', type=Path, default=None, help='existing census JSON (else generated from showdown-root)')
+    parser.add_argument('--unreachable-file', type=Path, default=DEFAULT_UNREACHABLE_FILE,
+                        help='committed unreachable-causes JSON (default: gpu_engine/pin_gate_unreachable.json)')
+    parser.add_argument('--declared-mismatches', type=Path, default=DEFAULT_DECLARED_MISMATCHES_FILE,
+                        help='committed named-mismatches JSON (default: gpu_engine/pin_gate_declared_mismatches.json)')
+    parser.add_argument('--registered-range', type=int, nargs=2, metavar=('LO', 'HI'), default=REGISTERED_CONSTRUCTOR_RANGE,
+                        help='registered half-open constructor seed range [LO, HI)')
     parser.add_argument('--skip-random', action='store_true')
     parser.add_argument('--skip-directed', action='store_true')
     parser.add_argument('--census-only', action='store_true')
@@ -1600,6 +1637,9 @@ def main(argv=None):
             full_state=not args.no_full_state,
         )
 
+    unreachable_decls = pgr.load_unreachable_declarations(args.unreachable_file, repo_root=ROOT)
+    declared_mismatches = pgr.load_declared_mismatches(args.declared_mismatches)
+
     detail = build_receipt(
         source_commit=source_commit,
         showdown_root=str(args.showdown_root),
@@ -1615,6 +1655,7 @@ def main(argv=None):
     )
     (args.out / 'pin_gate_detail.json').write_text(json.dumps(detail, indent=2, sort_keys=True) + '\n', encoding='utf-8')
     (args.out / 'pin_gate_receipt.md').write_text(render_receipt_markdown(detail), encoding='utf-8')
+    passed = False
     if random_play is not None and detail['summary']['harness_errors'] == 0 and detail['summary']['skips'] == 0:
         closed = build_closed_receipt(
             source_commit=source_commit,
@@ -1624,12 +1665,17 @@ def main(argv=None):
             format_id=args.format,
             random_play=random_play,
             directed_scenarios=directed,
+            unreachable_causes=unreachable_decls,
+            declared_mismatches=declared_mismatches,
+            registered_range=args.registered_range,
+            repo_root=ROOT,
         )
         (args.out / 'pin_gate_receipt.json').write_text(json.dumps(closed, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+        passed = bool(closed['verdict']['passed'])
     else:
         (args.out / 'pin_gate_receipt.json').write_text(json.dumps(detail, indent=2, sort_keys=True) + '\n', encoding='utf-8')
     print(render_receipt_markdown(detail), flush=True)
-    raise SystemExit(0 if detail['summary']['harness_errors'] == 0 and detail['summary']['skips'] == 0 else 1)
+    raise SystemExit(0 if (passed and detail['summary']['harness_errors'] == 0 and detail['summary']['skips'] == 0) else 1)
 
 
 if __name__ == '__main__':

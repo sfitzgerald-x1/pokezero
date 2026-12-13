@@ -233,10 +233,10 @@ def compare(state,snapshot,original,vocab,*,initial=False,full_state=False):
                     enc=vols.get('encore') or {}
                     check(prefix+'encore_counter',enc.get('duration') or 0,int(state.encore_counter[0,side,slot]))
                     enc_move=int(state.encore_move[0,side,slot])
-                    check(prefix+'encore_move',enc.get('move') or '',vocab['moves'][enc_move] if enc_move else '')
+                    check(prefix+'encore_move',canonical(enc.get('move') or ''),canonical(vocab['moves'][enc_move]) if enc_move else '')
                     cl=vols.get('choicelock') or {}
                     cm=int(state.choice_move[0,side,slot])
-                    check(prefix+'choice_move',cl.get('move') or '',vocab['moves'][cm] if cm else '')
+                    check(prefix+'choice_move',canonical(cl.get('move') or ''),canonical(vocab['moves'][cm]) if cm else '')
                     sub=vols.get('substitute') or {}
                     check(prefix+'substitute_hp',sub.get('hp') or 0,int(state.substitute_hp[0,side,slot]))
     return differences

@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / 'src'))
 
 from gpu_engine import effect_probe as probe
 from gpu_engine import pin_gate as gate
+from gpu_engine import pin_gate_receipt as pgr
 
 
 def _mon(species, *, ability='Run Away', item='', hp=100, fainted=False, item_knocked=False, moves=None, volatiles=None):
@@ -196,10 +197,20 @@ class TriggerDetectionTests(unittest.TestCase):
         res = gate.detect_step_triggers(pre, post, log, {'p1': 4, 'p2': 4}, [], gs)
         self.assertEqual(res['triggers']['spikes_ko_simultaneous_replacement'], 1)
 
-        # Negative control: single-side switch into Spikes KO.
+        # Negative control 1: single-side switch into Spikes KO.
         pre_single = _battle([_mon('Blissey', hp=100), _mon('Dugtrio', hp=1)], [_mon('Smeargle', hp=100)])
         res_neg = gate.detect_step_triggers(pre_single, post, log, {'p1': 4, 'p2': 0}, [], gs)
         self.assertEqual(res_neg['triggers']['spikes_ko_simultaneous_replacement'], 0)
+
+        # Negative control 2: SECOND entrant faints to Spikes (no queued switch skipped).
+        log_second = [
+            '|switch|p2a: Groudon|Groudon, L60|220/220',
+            '|switch|p1a: Dugtrio|Dugtrio, L30, M|1/76',
+            '|-damage|p1a: Dugtrio|0 fnt|[from] Spikes',
+            '|faint|p1a: Dugtrio',
+        ]
+        res_second = gate.detect_step_triggers(pre, post, log_second, {'p1': 4, 'p2': 4}, [], gs)
+        self.assertEqual(res_second['triggers']['spikes_ko_simultaneous_replacement'], 0)
 
     def test_cause7_knock_off_then_trick_and_switch_in_strip(self):
         gs = gate.new_game_tracker_state()
@@ -312,48 +323,156 @@ class AttributionAndReceiptTests(unittest.TestCase):
         self.assertEqual(receipt_low['causes']['knock_off_then_trick']['status'], 'NOT CHECKED')
         self.assertFalse(receipt_low['summary']['gate_pass'])
 
-    def test_closed_17_key_receipt_matches_shared_schema_contract(self):
-        rand = dict(
-            first_game=0, games=200, constructor_range=[3508000000, 3508020000],
-            status_counts={'MATCHED_TERMINAL': 198, 'STATE_MISMATCH': 2},
-            triggers={cid: (10 if cid == 'equal_speed_switch_in' else 5) for cid in gate.CAUSE_IDS},
-            mismatches_by_cause={cid: (2 if cid == 'pressure_sleep_talk' else 0) for cid in gate.CAUSE_IDS},
-            order_counts={'p1_first': 6, 'p2_first': 4},
-            first_divergences=[
-                dict(pair=12, step=5, field='0:0:pp'),
-                dict(pair=47, step=8, field='1:0:pp'),
-            ],
+    def test_closed_receipt_and_captain_verdict_counterexamples(self):
+        unreach = pgr.load_unreachable_declarations(gate.DEFAULT_UNREACHABLE_FILE, repo_root=ROOT)
+        empty_dm = pgr.load_declared_mismatches(gate.DEFAULT_DECLARED_MISMATCHES_FILE)
+        self.assertEqual([u['cause'] for u in unreach], ['grudge_recoil_ko'])
+        self.assertEqual(empty_dm['random_mismatches'], [])
+        self.assertEqual(empty_dm['directed_mismatches'], [])
+
+        def make(
+            *,
+            rand_status=None,
+            rand_triggers=None,
+            dir_triggers=None,
+            rand_mm=None,
+            dir_mm=None,
+            rand_ord=None,
+            dir_ord=None,
+            rand_divs=None,
+            dir_divs=None,
+            declared=None,
+            reg_range=(3508000000, 3508020000),
+            ctor_range=(3508000000, 3508020000),
+            unreachable=None,
+        ):
+            r_tr = {cid: (10 if cid == 'equal_speed_switch_in' else 0) for cid in gate.CAUSE_IDS}
+            if rand_triggers:
+                r_tr.update(rand_triggers)
+            d_tr = {cid: (0 if cid == 'grudge_recoil_ko' else 24) for cid in gate.CAUSE_IDS}
+            if dir_triggers:
+                d_tr.update(dir_triggers)
+            r_mm = gate.empty_trigger_counts()
+            if rand_mm:
+                r_mm.update(rand_mm)
+            d_mm = gate.empty_trigger_counts()
+            if dir_mm:
+                d_mm.update(dir_mm)
+            rand = dict(
+                first_game=0, games=200, constructor_range=list(ctor_range),
+                status_counts=rand_status or {'MATCHED_TERMINAL': 200},
+                triggers=r_tr,
+                mismatches_by_cause=r_mm,
+                order_counts=rand_ord or {'p1_first': 6, 'p2_first': 4},
+                first_divergences=rand_divs or [],
+            )
+            directed = dict(
+                triggers=d_tr,
+                mismatches_by_cause=d_mm,
+                order_counts=dir_ord or {'p1_first': 12, 'p2_first': 12},
+                directed_first_divergences=dir_divs or [],
+            )
+            return gate.build_closed_receipt(
+                source_commit='a' * 40,
+                source_sha256=pgr.combine_source_hashes({'gpu_engine/pin_gate.py': 'b' * 64}),
+                showdown_commit='24c80eefdadc02bbcac1d3a3e69c9f89dad244f7',
+                pool_sha256='c' * 64,
+                format_id=gate.SLEEP_CLAUSE_FORMAT,
+                random_play=rand,
+                directed_scenarios=directed,
+                unreachable_causes=unreach if unreachable is None else unreachable,
+                declared_mismatches=empty_dm if declared is None else declared,
+                registered_range=list(reg_range),
+                repo_root=ROOT,
+            )
+
+        # 1. Clean passing receipt.
+        clean = make()
+        self.assertEqual(set(clean.keys()), pgr.RECEIPT_KEYS)
+        self.assertTrue(clean['verdict']['passed'], clean['verdict'])
+
+        # 2. Counterexample: 19 triggers on a non-unreachable cause FAILS.
+        r19 = make(dir_triggers={'knock_off_then_trick': 19})
+        self.assertFalse(r19['causes']['knock_off_then_trick']['checked'])
+        self.assertFalse(r19['verdict']['passed'])
+        self.assertTrue(any('19 total triggers' in f for f in r19['verdict']['failures']))
+
+        # 3. Counterexample: single random trigger of an unreachable cause REFUTES declaration & FAILS.
+        r_refuted = make(rand_triggers={'grudge_recoil_ko': 1})
+        self.assertFalse(r_refuted['verdict']['passed'])
+        self.assertTrue(any('refuted' in f for f in r_refuted['verdict']['failures']))
+
+        # 4. Counterexample: tampered census sha256 raises Refused.
+        bad_unreach = [dict(unreach[0], census_sha256='0' * 64)]
+        with self.assertRaises(pgr.Refused):
+            make(unreachable=bad_unreach)
+
+        # 5. Counterexample: unnamed random-play mismatch FAILS.
+        r_unnamed_rand = make(
+            rand_status={'MATCHED_TERMINAL': 199, 'STATE_MISMATCH': 1},
+            rand_mm={'pressure_sleep_talk': 1},
+            rand_divs=[dict(pair=12, step=5, field='0:0:pp')],
         )
-        directed = dict(
-            triggers={cid: (0 if cid == 'grudge_recoil_ko' else 24) for cid in gate.CAUSE_IDS},
-            mismatches_by_cause={cid: (24 if cid == 'pressure_sleep_talk' else 0) for cid in gate.CAUSE_IDS},
-            order_counts={'p1_first': 12, 'p2_first': 12},
+        self.assertFalse(r_unnamed_rand['verdict']['passed'])
+        self.assertTrue(any('unnamed random-play mismatch' in f for f in r_unnamed_rand['verdict']['failures']))
+
+        # 6. Counterexample: unnamed directed mismatch FAILS.
+        r_unnamed_dir = make(
+            dir_mm={'white_herb_intimidate': 8},
+            dir_divs=[dict(scenario='pin_whiteherb_intimidate_switch', step=0, field='1:1:hp')],
         )
-        closed = gate.build_closed_receipt(
-            source_commit='a' * 40,
-            source_sha256=gate.combine_source_hashes({'gpu_engine/pin_gate.py': 'b' * 64}),
-            showdown_commit='24c80eefdadc02bbcac1d3a3e69c9f89dad244f7',
-            pool_sha256='c' * 64,
-            format_id=gate.SLEEP_CLAUSE_FORMAT,
-            random_play=rand,
-            directed_scenarios=directed,
+        self.assertFalse(r_unnamed_dir['verdict']['passed'])
+        self.assertTrue(any('unnamed directed mismatch' in f for f in r_unnamed_dir['verdict']['failures']))
+
+        # 7. Individually naming both random and directed mismatches PASSES.
+        named_both = dict(
+            schema=pgr.DECLARED_MISMATCHES_SCHEMA,
+            random_mismatches=[dict(pair=12, step=5, field='0:0:pp', reason='known Pressure diff', optional=False, optional_reason='')],
+            directed_mismatches=[dict(scenario='pin_whiteherb_intimidate_switch', step=0, field='1:1:hp', reason='known WH diff', optional=False, optional_reason='')],
         )
-        expected_keys = {
-            'schema', 'source_commit', 'source_sha256', 'showdown_commit', 'pool_sha256',
-            'format_id', 'protocol_completed', 'truncated', 'roster', 'pairs_expected',
-            'pairs_completed', 'matched', 'mismatches', 'status_counts', 'causes',
-            'equal_speed_order_counts', 'first_divergences',
-        }
-        self.assertEqual(set(closed.keys()), expected_keys)
-        self.assertEqual(closed['matched'], 198)
-        self.assertEqual(closed['mismatches'], 2)
-        self.assertEqual(closed['causes']['pressure_sleep_talk']['mismatches'], 26)
-        self.assertFalse(closed['causes']['grudge_recoil_ko']['checked'])
-        eq = closed['causes']['equal_speed_switch_in']
-        self.assertEqual(
-            closed['equal_speed_order_counts']['p1_first'] + closed['equal_speed_order_counts']['p2_first'],
-            eq['random_triggers'] + eq['directed_triggers'],
+        r_named = make(
+            rand_status={'MATCHED_TERMINAL': 199, 'STATE_MISMATCH': 1},
+            rand_mm={'pressure_sleep_talk': 1},
+            dir_mm={'white_herb_intimidate': 8},
+            rand_divs=[dict(pair=12, step=5, field='0:0:pp')],
+            dir_divs=[dict(scenario='pin_whiteherb_intimidate_switch', step=0, field='1:1:hp')],
+            declared=named_both,
         )
+        self.assertTrue(r_named['verdict']['passed'], r_named['verdict'])
+
+        # 8. Counterexample: unobserved non-optional named entry (random OR directed) FAILS.
+        r_unobs = make(declared=named_both)
+        self.assertFalse(r_unobs['verdict']['passed'])
+        self.assertTrue(any('unobserved named random-play mismatch' in f for f in r_unobs['verdict']['failures']))
+        self.assertTrue(any('unobserved named directed mismatch' in f for f in r_unobs['verdict']['failures']))
+
+        # 9. Unobserved optional named entry with optional_reason PASSES.
+        opt_both = dict(
+            schema=pgr.DECLARED_MISMATCHES_SCHEMA,
+            random_mismatches=[dict(pair=12, step=5, field='0:0:pp', reason='x', optional=True, optional_reason='only fires under seed variant')],
+            directed_mismatches=[dict(scenario='pin_whiteherb_intimidate_switch', step=0, field='1:1:hp', reason='x', optional=True, optional_reason='optional')],
+        )
+        self.assertTrue(make(declared=opt_both)['verdict']['passed'])
+
+        # 10. Counterexample: wrong registered seed range raises Refused.
+        with self.assertRaises(pgr.Refused):
+            make(ctor_range=(3998000000, 3998020000), reg_range=(3508000000, 3508020000))
+
+        # 11. Counterexample: extra key in closed receipt raises Refused.
+        tampered = dict(clean, extra_key=1)
+        with self.assertRaises(pgr.Refused):
+            pgr.validate_receipt(tampered, expected_pairs=200, registered_range=(3508000000, 3508020000))
+
+        # 12. Counterexample: wildcard in field raises Refused.
+        with self.assertRaises(pgr.Refused):
+            make(
+                rand_status={'MATCHED_TERMINAL': 199, 'STATE_MISMATCH': 1},
+                rand_divs=[dict(pair=12, step=5, field='0:0:*')],
+            )
+
+        # 13. Counterexample: equal-Speed order count mismatch raises Refused.
+        with self.assertRaises(pgr.Refused):
+            make(rand_ord={'p1_first': 1, 'p2_first': 1})
 
 
 class DirectedScenarioSuiteTests(unittest.TestCase):
@@ -445,12 +564,13 @@ class FidelityScalingTests(unittest.TestCase):
             ability=j.ones((1, 2, 6), j.int32),
             types=j.ones((1, 2, 6, 2), j.int32),
             encore_counter=j.zeros((1, 2, 6), j.int32).at[0, 1, 0].set(4),
+            choice_move=j.zeros((1, 2, 6), j.int32).at[0, 0, 0].set(2),
         )
         vocab = dict(
             items=['_none', 'whiteherb'],
             abilities=['_none', 'pressure'],
             types=['_none', 'normal', 'water'],
-            moves=['_none', 'splash'],
+            moves=['_none', 'splash', 'hiddenpowerghost'],
         )
         parties = [[dict(
             hp=100, status='', fainted=False, item='', itemKnockedOff=False, ability='pressure',
@@ -458,6 +578,7 @@ class FidelityScalingTests(unittest.TestCase):
             moveSlots=[dict(id='splash', pp=15)], volatiles={},
         ) for _ in range(6)] for _ in range(2)]
         parties[0][0]['moveSlots'][0]['pp'] = 14
+        parties[0][0]['volatiles'] = {'choicelock': {'move': 'hiddenpower'}}
         parties[1][0]['volatiles'] = {'encore': {'duration': 3, 'move': ''}}
         battle = dict(field=dict(weather='sunnyday'))
         with patch('gpu_engine.fidelity.native_view', return_value=(battle, parties, [0, 0])):
@@ -467,6 +588,8 @@ class FidelityScalingTests(unittest.TestCase):
             self.assertIn('weather', fields)
             self.assertIn('0:0:pp', fields)
             self.assertIn('1:0:encore_counter', fields)
+            # Hidden Power canonicalization prevents false choice_move mismatch.
+            self.assertNotIn('0:0:choice_move', fields)
 
 
 if __name__ == '__main__':
