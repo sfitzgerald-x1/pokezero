@@ -71,7 +71,8 @@ import numpy as np
 from _showdown_root import requires_showdown
 from gpu_engine import table_gate as G
 from gpu_engine import table_gate_rule as rule
-from gpu_engine.table_gate_world import CANONICAL_CORPUS, CorpusWorld, _emit, admit_canonical, check_reproduction
+from gpu_engine.table_gate_world import (CANONICAL_CORPUS, CorpusWorld, _emit, admit_canonical, check_reproduction,
+                                         fixture_digest)
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = Path(__file__).parent / 'fixtures' / 'table_gate' / 'states.npz'
@@ -1567,6 +1568,9 @@ class CanonicalCorpusTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'states.npz'
             _write_fixture(path, stored)
+            # The stored-bytes digest sees the moved float (it covers float arrays byte for byte) ...
+            self.assertNotEqual(fixture_digest(path), fixture_digest(FIXTURE))
+            # ... so admission refuses it.
             with self.assertRaises(Exception) as caught:
                 admit_canonical(path)
         self.assertIn("are not the committed corpus's", str(caught.exception))
