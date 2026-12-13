@@ -149,7 +149,9 @@ function snapshot(battle) {
           base_moves:p.baseMoveSlots.map(m => m.id), base_pp:p.baseMoveSlots.map(m => m.pp)},
         // not compared: the holder's own ability and its species' typing, so move_proof can tell a natural holder from
         // a copied ability (Trace) or a changed type (Color Change) when it scopes an exemption or reads a witness
-        natural:{ability:p.baseAbility || '', types:p.species.types.map(t => t.toLowerCase())}};
+        natural:{ability:p.baseAbility || '', types:p.species.types.map(t => t.toLowerCase())},
+        // move_proof's comparison contract: Truant's clock (Gen 3 writes it on the holder's switch-in and residual)
+        truant_turn:!!p.truantTurn};
     });
     // move_proof's comparison contract: Spikes layers and the active slot's Wish (duration and stored HP).
     const wish = side.slotConditions && side.slotConditions[0] && side.slotConditions[0].wish;

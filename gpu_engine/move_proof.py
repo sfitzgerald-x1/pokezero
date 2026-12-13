@@ -836,10 +836,6 @@ VOLATILE_MAP = {
     'partiallytrapped': lambda v, s, k: int(v['partial_trap_counter'][s, k]) > 0,
     'mustrecharge': lambda v, s, k: int(v['recharge_counter'][s, k]) > 0,
     'twoturnmove': lambda v, s, k: int(v['charge_counter'][s, k]) > 0,
-    # the target simulator's Truant keeps a 'truant' volatile exactly while truantTurn is set (data/mods/gen3/abilities.ts
-    # truant: addVolatile / removeVolatile beside truantTurn); the engine's clock is truant_loaf. The April simulator
-    # has no such volatile, so this mapping reads nothing there.
-    'truant': lambda v, s, k: bool(v['truant_loaf'][s, k]),
     'stall': lambda v, s, k: _stall(v, s, k) > 0,
     # Mean Look / Spider Web / Block (linked_traps): the target's trap_source names its trapper's slot.
     'trapped': lambda v, s, k: int(v['trap_source'][s, k]) >= 0,
@@ -911,6 +907,11 @@ def compare_full(ep, engine, view, snap, vocab, mask, unmapped):
                 check(p + 'charge_move', two.get('move') or '', ep._name(vocab, 'moves', view['charge_move'][side, slot])
                       if int(view['charge_counter'][side, slot]) > 0 else '')
                 check(p + 'charge_counter', two.get('duration') or 0, int(view['charge_counter'][side, slot]))
+            # Truant's clock is compared as its own field on both simulators (pokemon.truantTurn against the engine's
+            # truant_loaf); the target simulator also mirrors it as a 'truant' volatile, which is therefore not a set
+            # member (move_proof_contract.FIELD_TRACKED)
+            names -= set(mc.FIELD_TRACKED)
+            if 'truant_turn' in m:check(p + 'truant_turn', bool(m['truant_turn']), bool(view['truant_loaf'][side, slot]))
             for n in names - set(VOLATILE_MAP) - set(mc.TURN_LOCAL):unmapped[n] += 1
             want = sorted(n for n in names & set(VOLATILE_MAP))
             got = sorted(n for n, f in VOLATILE_MAP.items() if f(view, side, slot))

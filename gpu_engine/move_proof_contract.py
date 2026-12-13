@@ -643,7 +643,7 @@ def requirements(move, contract, cov, scenario_uses, *, cases, mutations, contro
 
 COMPARED = (
     'every mon: hp, max hp, fainted, status and its counters, item, knocked-off item, pp, species, stats, types, '
-    'ability, move identities, gender; transform flags',
+    'ability, move identities, gender; transform flags; every living mon: Truant\'s clock (truantTurn)',
     'every living mon on and off the field: stat stages, confusion, choice lock, Encore, Substitute HP, the two-turn '
     'charge (move and remaining turns), '
     'perish/yawn/partial-trap/recharge counters, Destiny Bond, Attract, Protect\'s stall counter, the mapped '
@@ -666,7 +666,11 @@ NOT_COMPARED = (
 CHARGE_MOVES = ('solarbeam', 'dig', 'dive', 'fly', 'bounce', 'skyattack', 'razorwind', 'skullbash')
 MAPPED_VOLATILES = frozenset({'substitute', 'confusion', 'leechseed', 'ingrain', 'destinybond', 'attract', 'flinch',
                               'choicelock', 'encore', 'perishsong', 'yawn', 'partiallytrapped', 'mustrecharge', 'stall',
-                              'trapped', 'trapper', 'flashfire', 'twoturnmove', 'truant'} | set(CHARGE_MOVES))
+                              'trapped', 'trapper', 'flashfire', 'twoturnmove'} | set(CHARGE_MOVES))
+# Simulator volatiles that mirror a field compared on its own: the target simulator's Gen 3 Truant adds a 'truant'
+# volatile exactly while pokemon.truantTurn is set (data/mods/gen3/abilities.ts); truantTurn is compared on both
+# simulators against the engine's truant_loaf, so the mirror is not a member of the compared volatile set.
+FIELD_TRACKED = {'truant': 'truant_turn (pokemon.truantTurn) against truant_loaf'}
 TURN_LOCAL = {
     'protect': 'lives until the end of the turn it was used in; a request inside that turn (a replacement after a '
                'faint) has no move left to block (data/moves.ts protect condition duration 1)',
