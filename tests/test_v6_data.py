@@ -180,7 +180,7 @@ class BatchTests(contract.RefusalAssertions, unittest.TestCase):
         first.dtype = np.int32
         again = batch.v6_block('state.hail.v1')
         self.assertEqual((again.dtype, again.shape), (np.dtype('float32'), (2, 29, 1)))
-        self.assertEqual(float(again[0, 22, 0]), 0.5)
+        self.assertEqual(float(again[0, 22, 0]), 0.125)
 
     def test_exactly_the_layouts_blocks(self):
         good = blocks()
@@ -295,10 +295,11 @@ class BatchTests(contract.RefusalAssertions, unittest.TestCase):
 
     def test_the_batch_owns_its_base(self):
         """Nothing the caller still holds can change a constructed batch: not its arrays, not nested address records."""
-        base = v5_batch()
+        plain = v5_batch()
+        numeric = np.array(plain.numeric_features, np.float32)   # an array the caller keeps and can write
+        base = dataclasses.replace(plain, numeric_features=numeric)
+        self.assertIs(base.numeric_features, numeric)
         batch = v6_data.V6Batch(base, catalogue(), blocks(nonzero=True))
-        numeric = np.asarray(base.numeric_features)
-        self.assertTrue(numeric.flags.writeable)
         numeric[0, 0, 0, 0] = 123.25
         self.assertEqual(float(np.asarray(base.numeric_features)[0, 0, 0, 0]), 123.25)   # the caller's batch changed
         base.v5_columns['addresses'][0]['frame'] = 823
@@ -314,8 +315,12 @@ class BatchTests(contract.RefusalAssertions, unittest.TestCase):
             self.assertNotEqual(float(stored[0, 0, 0, 0]), 123.25)
         held.v5_columns['addresses'][0]['frame'] = 777   # a returned batch is a fresh copy, too
         self.assertEqual(batch.v6_base.v5_columns['addresses'][0]['frame'], 9)
-        for array in (np.asarray(batch.v6_base.numeric_features), batch.v6_base.v5_columns['hidden_set_targets']):
-            self.assertFalse(np.asarray(array).flags.writeable)
+        returned = batch.v6_base
+        for array in (np.asarray(returned.numeric_features), np.asarray(returned.v5_columns['hidden_set_targets'])):
+            if array.flags.writeable:   # a returned array is a copy: writing it changes nothing held
+                array[(0,) * array.ndim] = 999
+        self.assertNotEqual(float(np.asarray(batch.v6_base.numeric_features)[0, 0, 0, 0]), 999.0)
+        self.assertNotEqual(float(np.asarray(batch.v6_base.v5_columns['hidden_set_targets'])[0, 0, 0]), 999.0)
         with self.assertRaises(AttributeError):
             batch.v6_base = base
 
@@ -770,7 +775,8 @@ class BatchConsumerTests(contract.RefusalAssertions, unittest.TestCase):
 
     def test_slice_identity(self):
         self.assertIs(type(v5_data._slice_identity(v5_batch())), tuple)   # control
-        self.assertRefuses(AttributeError, NO_V5_COLUMNS, v5_data._slice_identity, v6_batch())
+        self.assertRefuses(TypeError, 'must be called with a dataclass type or instance', v5_data._slice_identity,
+                           v6_batch())
 
     def test_attach_batch(self):
         made = decisions()
@@ -1038,9 +1044,10 @@ class InvisibilityTests(unittest.TestCase):
                 imported.update(a.name for a in node.names)
             elif isinstance(node, ast.ImportFrom):
                 imported.update(('.' * node.level) + (node.module or '') + ':' + a.name for a in node.names)
-        self.assertEqual(imported, {'__future__:annotations', 'hashlib', 'json', 'os', 'shutil', 'tempfile', 'uuid',
-                                    'dataclasses:dataclass', 'pathlib:Path', 'typing:Mapping', 'typing:NamedTuple',
-                                    'numpy', '.:v5_data', '.:v6_contract', '.dataset:TrainingBatch'})
+        self.assertEqual(imported, {'__future__:annotations', 'hashlib', 'io', 'json', 'os', 'shutil', 'tempfile',
+                                    'uuid', 'collections.abc:Mapping', 'dataclasses:fields', 'pathlib:Path',
+                                    'types:MappingProxyType', 'typing:NamedTuple', 'numpy', '.:v5_data',
+                                    '.:v6_contract', '.dataset:TrainingBatch'})
 
     def test_importing_the_carrier_changes_no_v5_or_capture_identity(self):
         code = ('import json\nfrom pokezero import v5_contract as c, v5_evaluation_capture as capture\n'

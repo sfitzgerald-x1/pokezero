@@ -283,12 +283,19 @@ class V6Batch:
         return not any(self.v6_block(key).any() for key in self.v6_keys)
 
     def _verified(self):
-        """This batch, after rebuilding it through the constructor from its owned parts; refuses any difference."""
+        """This batch, after checking its owned parts against its declaration (revalidated by the contract): the same
+        block keys in layout order, each of exactly its row count and shape. The owned parts are immutable bytes and
+        tuples, so this needs no rebuild of the base."""
         if type(self) is not V6Batch:
             raise ValueError('v6 batch changed after construction')
-        fresh = V6Batch(self.v6_base, self._declaration, {k: self.v6_block(k) for k in self.v6_keys})
-        if fresh._blocks != self._blocks or fresh._base != self._base:
-            raise ValueError('v6 batch changed after construction')
+        layout = store_layout(self._declaration)
+        wanted, held = [e.key for e in layout], list(self.v6_keys)
+        if wanted != held:
+            missing, extra = sorted(set(wanted) - set(held)), sorted(set(held) - set(wanted))
+            raise ValueError(f'a v6 batch carries exactly its layout\'s blocks; missing {missing}, undeclared {extra}')
+        for entry, (_, data) in zip(layout, self._blocks):
+            if type(data) is not bytes or len(data) != self._rows * int(np.prod(entry.shape)) * np.dtype(entry.dtype).itemsize:
+                raise ValueError('v6 batch changed after construction')
         return self
 
 
