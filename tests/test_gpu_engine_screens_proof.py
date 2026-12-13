@@ -165,7 +165,8 @@ class ObservationExtensionTests(unittest.TestCase):
         turns = jnp.asarray([[[4, 0], [0, 2]], [[4, 0], [0, 2]]], jnp.int32)
         block = ext.from_b2(SimpleNamespace(screen_turns=turns), jnp.asarray([0, 1]))
         self.assertEqual(block.schema, ext.SCHEMA)
-        self.assertEqual(np.asarray(block.values).tolist(), [[0.8, 0.0, 0.0, 0.4], [0.0, 0.4, 0.8, 0.0]])
+        self.assertTrue(np.array_equal(np.asarray(block.values),
+                                       np.asarray([[4, 0, 0, 2], [0, 2, 4, 0]], np.float32) / np.float32(5)))
         self.assertEqual(np.asarray(ext.from_device(SimpleNamespace(side_screens=turns), jnp.asarray([0, 1])).values).tolist(),
                          np.asarray(block.values).tolist())
         with self.assertRaisesRegex(ValueError, 'without the screen extension'):
