@@ -83,10 +83,10 @@
    "why": [
     "onSourceModifyAccuracy"
    ],
-   "encountered": 148,
+   "encountered": 209,
    "outcomes": {
-    "hit": 121,
-    "protected": 27
+    "hit": 174,
+    "protected": 35
    }
   },
   {
@@ -97,10 +97,10 @@
    "why": [
     "onModifyAccuracy"
    ],
-   "encountered": 174,
+   "encountered": 173,
    "outcomes": {
-    "hit": 78,
-    "missed": 96
+    "hit": 74,
+    "missed": 99
    }
   },
   {
@@ -247,10 +247,10 @@
    "why": [
     "flags.protect: Protect blocks it"
    ],
-   "encountered": 113,
+   "encountered": 121,
    "outcomes": {
-    "protected": 113,
-    "witness": 113
+    "protected": 121,
+    "witness": 121
    }
   },
   {
@@ -288,9 +288,9 @@
   {
    "id": "ability:sandveil:defender+miss",
    "kind": "negative-control",
-   "encountered": 96,
+   "encountered": 99,
    "outcomes": {
-    "missed": 96
+    "missed": 99
    }
   },
   {
@@ -314,7 +314,7 @@
   {
    "name": "uses",
    "met": true,
-   "detail": "2828 uses"
+   "detail": "2889 uses"
   },
   {
    "name": "executed in matchups",
@@ -359,12 +359,17 @@
   {
    "name": "executed in boundary_2",
    "met": true,
-   "detail": "41 uses"
+   "detail": "62 uses"
+  },
+  {
+   "name": "executed in boundary_3",
+   "met": true,
+   "detail": "40 uses"
   },
   {
    "name": "hits",
    "met": true,
-   "detail": "2071 successful hits"
+   "detail": "2120 successful hits"
   },
   {
    "name": "threshold accuracy<95 (hit)",
@@ -404,12 +409,12 @@
   {
    "name": "contract ability:compoundeyes:attacker",
    "met": false,
-   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 148 with its precondition holding"
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 209 with its precondition holding"
   },
   {
    "name": "contract ability:sandveil:defender",
    "met": false,
-   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 174 with its precondition holding"
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 173 with its precondition holding"
   },
   {
    "name": "contract ability:wonderguard:defender",
@@ -464,7 +469,7 @@
   {
    "name": "contract volatile:protect",
    "met": true,
-   "detail": "113 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 113 with its precondition holding"
+   "detail": "121 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 121 with its precondition holding"
   },
   {
    "name": "negative control ability:wonderguard:defender+miss",
@@ -483,8 +488,8 @@
   },
   {
    "name": "boundary ability:compoundeyes:attacker accuracy",
-   "met": false,
-   "detail": "threshold 123 (simulator) is 100 or more: no draw can miss, so the modifier has no observable boundary (unmet; never credited)"
+   "met": true,
+   "detail": "threshold 123 (simulator) is 100 or more: no miss side; discriminating draws 95..99 hit x3"
   },
   {
    "name": "boundary ability:sandveil:defender accuracy",
@@ -551,9 +556,9 @@
  "self_test": [],
  "coverage": {
   "basis": "lanes compared exactly to their end only (documented-class, unresolved and failed lanes contribute nothing)",
-  "uses": 2828,
-  "hits": 2071,
-  "misses": 488,
+  "uses": 2889,
+  "hits": 2120,
+  "misses": 492,
   "crits": 271,
   "applied": {},
   "eligible_applied": {},
@@ -731,7 +736,22 @@
     "lanes": 8,
     "max_steps": 8,
     "requests_compared": 64,
-    "uses": 41,
+    "uses": 62,
+    "status_counts": {
+     "EXACT": 8
+    },
+    "device": null,
+    "cases": [
+     "ability:compoundeyes:attacker@bndacc95",
+     "ability:compoundeyes:attacker@bndacc99"
+    ]
+   },
+   {
+    "name": "boundary_3",
+    "lanes": 8,
+    "max_steps": 8,
+    "requests_compared": 64,
+    "uses": 40,
     "status_counts": {
      "EXACT": 8
     },
@@ -742,8 +762,8 @@
     ]
    }
   ],
-  "battles": 376,
-  "requests_compared": 3621
+  "battles": 384,
+  "requests_compared": 3685
  },
  "comparison": {
   "compared": [
@@ -783,7 +803,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
+  "engine_source": "64c5415b1c8c26d56fedbbcd08d328914201fdb5",
   "simulator": {
    "certified": true,
    "checks": {
@@ -808,7 +828,7 @@
   }
  },
  "seconds": {
-  "proof": 21.1,
+  "proof": 21.8,
   "self_test": 0.0
  },
  "contract_digest": "1eaa30ef2a45c27b7418e809a91e3dc6f7984ec6d6bab2426ad437e307f60857",
@@ -824,6 +844,8 @@
   "ability:compoundeyes:attacker@acc85",
   "ability:compoundeyes:attacker@acc94",
   "ability:compoundeyes:attacker@acc95",
+  "ability:compoundeyes:attacker@bndacc95",
+  "ability:compoundeyes:attacker@bndacc99",
   "ability:hugepower:attacker",
   "ability:hustle:attacker@acc75",
   "ability:hustle:attacker@acc76",

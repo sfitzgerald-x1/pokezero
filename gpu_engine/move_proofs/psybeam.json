@@ -11,7 +11,6 @@
  "reasons": {
   "state": [
    "contract state:has-volatile:confusion: 0 witnessed uses (ONLY for a deterministic primary volatile (never any secondary, even at 100%): the target held the volatile at the instant of the move (nothing ended or started it first in the step), the move reached it, and the volatile was refused or not applied); encountered 671 with its precondition holding",
-   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
    "self-test ability:owntempo:defender .entry.own_tempo[42]: SURVIVED: every scenario still exact"
   ],
   "public": "not certified by this harness; a --device run is diagnostic only"
@@ -617,11 +616,6 @@
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:plus:attacker', 'step': 0, 'fields': ['0:0:hp', '1:0:hp']}"
   },
   {
-   "name": "self-test ability:pressure:defender .entry.pressure[47]",
-   "met": false,
-   "detail": "SURVIVED: every scenario still exact"
-  },
-  {
    "name": "self-test ability:pressure:defender .pressure.pressure[47]",
    "met": true,
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:pressure:defender', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
@@ -882,8 +876,8 @@
    "detected": false,
    "attributed": false,
    "result": "SURVIVED",
-   "blocking": true,
-   "exempt": null,
+   "blocking": false,
+   "exempt": "leaf exclusion: Reviewer ruling (13 Dec, #2087 third review): Pressure's switch-in leaf is read only by the holder's entry: the pinned Gen 3 Pressure onStart is an owner-only [silent] -ability line (data/mods/gen3/abilities.ts pressure), routed by gpu_engine/entry.py and engine_pressure_callbacks.py; no move under proof reads it. Its entry event is covered separately by the covering test; the PP-cost table (.pressure.pressure) stays blocking, and this exclusion is void for any record without a blocking mutation on it. (covered by tests/test_gpu_engine_pressure_entry_owning.py; .pressure.pressure stays blocking)",
    "detail": "every scenario still exact"
   },
   {
@@ -1698,7 +1692,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
+  "engine_source": "64c5415b1c8c26d56fedbbcd08d328914201fdb5",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1724,7 +1718,7 @@
  },
  "seconds": {
   "proof": 26.3,
-  "self_test": 49.9
+  "self_test": 50.0
  },
  "contract_digest": "569a50651b3180d64ddc34aa7578f036a9ec7a3b96dea28be24f24d1243caa71",
  "scenario_inventory": [

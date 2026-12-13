@@ -13,7 +13,6 @@
    "contract ability:serenegrace:attacker: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 32 with its precondition holding",
    "contract ability:marvelscale:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding, 29 more without it",
    "contract state:stage-limit:accuracy: 0 witnessed uses (ONLY for a deterministic primary stage change (never any secondary, even at 100%): the target's stage was at the limit in the move's own direction at the instant of the move (no stage line on it first in the step), the move reached it, and no nonzero change of that stage was printed); encountered 510 with its precondition holding",
-   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
    "self-test ability:serenegrace:attacker .secondary.grace[56]: SURVIVED: every scenario still exact",
    "self-test ability:keeneye:defender .effects.drop_block[28]: SURVIVED: every scenario still exact",
    "self-test ability:clearbody:defender .effects.drop_block[6]: SURVIVED: every scenario still exact",
@@ -664,11 +663,6 @@
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:hustle:attacker@acc79', 'step': 0, 'fields': ['1:0:hp']}"
   },
   {
-   "name": "self-test ability:pressure:defender .entry.pressure[47]",
-   "met": false,
-   "detail": "SURVIVED: every scenario still exact"
-  },
-  {
    "name": "self-test ability:pressure:defender .pressure.pressure[47]",
    "met": true,
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:pressure:defender', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
@@ -925,8 +919,8 @@
    "detected": false,
    "attributed": false,
    "result": "SURVIVED",
-   "blocking": true,
-   "exempt": null,
+   "blocking": false,
+   "exempt": "leaf exclusion: Reviewer ruling (13 Dec, #2087 third review): Pressure's switch-in leaf is read only by the holder's entry: the pinned Gen 3 Pressure onStart is an owner-only [silent] -ability line (data/mods/gen3/abilities.ts pressure), routed by gpu_engine/entry.py and engine_pressure_callbacks.py; no move under proof reads it. Its entry event is covered separately by the covering test; the PP-cost table (.pressure.pressure) stays blocking, and this exclusion is void for any record without a blocking mutation on it. (covered by tests/test_gpu_engine_pressure_entry_owning.py; .pressure.pressure stays blocking)",
    "detail": "every scenario still exact"
   },
   {
@@ -1854,7 +1848,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
+  "engine_source": "64c5415b1c8c26d56fedbbcd08d328914201fdb5",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1874,8 +1868,8 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 29.6,
-  "self_test": 81.9
+  "proof": 30.5,
+  "self_test": 81.1
  },
  "contract_digest": "f970cd967796658c9d062196422737697b3cb48202238de63c9b2d242821b660",
  "scenario_inventory": [

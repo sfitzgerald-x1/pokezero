@@ -12,7 +12,6 @@
   "state": [
    "contract item:stick:attacker: 0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 9 with its precondition holding",
    "contract state:has-volatile:confusion: 0 witnessed uses (ONLY for a deterministic primary volatile (never any secondary, even at 100%): the target held the volatile at the instant of the move (nothing ended or started it first in the step), the move reached it, and the volatile was refused or not applied); encountered 715 with its precondition holding",
-   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
    "self-test ability:owntempo:defender .entry.own_tempo[42]: SURVIVED: every scenario still exact",
    "self-test item:stick:attacker .critical.stick[116]: SURVIVED: every scenario still exact"
   ],
@@ -631,11 +630,6 @@
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:plus:attacker', 'step': 0, 'fields': ['1:0:substitute_hp', '1:0:volatile_set']}"
   },
   {
-   "name": "self-test ability:pressure:defender .entry.pressure[47]",
-   "met": false,
-   "detail": "SURVIVED: every scenario still exact"
-  },
-  {
    "name": "self-test ability:pressure:defender .pressure.pressure[47]",
    "met": true,
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:pressure:defender', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
@@ -891,8 +885,8 @@
    "detected": false,
    "attributed": false,
    "result": "SURVIVED",
-   "blocking": true,
-   "exempt": null,
+   "blocking": false,
+   "exempt": "leaf exclusion: Reviewer ruling (13 Dec, #2087 third review): Pressure's switch-in leaf is read only by the holder's entry: the pinned Gen 3 Pressure onStart is an owner-only [silent] -ability line (data/mods/gen3/abilities.ts pressure), routed by gpu_engine/entry.py and engine_pressure_callbacks.py; no move under proof reads it. Its entry event is covered separately by the covering test; the PP-cost table (.pressure.pressure) stays blocking, and this exclusion is void for any record without a blocking mutation on it. (covered by tests/test_gpu_engine_pressure_entry_owning.py; .pressure.pressure stays blocking)",
    "detail": "every scenario still exact"
   },
   {
@@ -1688,7 +1682,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
+  "engine_source": "64c5415b1c8c26d56fedbbcd08d328914201fdb5",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1717,8 +1711,8 @@
   }
  },
  "seconds": {
-  "proof": 27.0,
-  "self_test": 51.4
+  "proof": 27.3,
+  "self_test": 51.1
  },
  "contract_digest": "38ebf7fd55f80a3ac8270f9349ef33d1ab46923da7fd8722485e8f25d364761a",
  "scenario_inventory": [

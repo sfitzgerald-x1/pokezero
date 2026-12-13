@@ -12,7 +12,6 @@
   "state": [
    "contract ability:wonderguard:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 27 with its precondition holding",
    "contract ability:marvelscale:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding, 73 more without it",
-   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
    "self-test ability:wonderguard:defender .combat.wonder_guard[80]: SURVIVED: every scenario still exact",
    "self-test ability:marvelscale:defender .combat.marvel_scale[35]: SURVIVED: every scenario still exact"
   ],
@@ -408,11 +407,6 @@
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:hustle:attacker@acc79', 'step': 0, 'fields': ['1:0:hp']}"
   },
   {
-   "name": "self-test ability:pressure:defender .entry.pressure[47]",
-   "met": false,
-   "detail": "SURVIVED: every scenario still exact"
-  },
-  {
    "name": "self-test ability:pressure:defender .pressure.pressure[47]",
    "met": true,
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:pressure:defender', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
@@ -590,8 +584,8 @@
    "detected": false,
    "attributed": false,
    "result": "SURVIVED",
-   "blocking": true,
-   "exempt": null,
+   "blocking": false,
+   "exempt": "leaf exclusion: Reviewer ruling (13 Dec, #2087 third review): Pressure's switch-in leaf is read only by the holder's entry: the pinned Gen 3 Pressure onStart is an owner-only [silent] -ability line (data/mods/gen3/abilities.ts pressure), routed by gpu_engine/entry.py and engine_pressure_callbacks.py; no move under proof reads it. Its entry event is covered separately by the covering test; the PP-cost table (.pressure.pressure) stays blocking, and this exclusion is void for any record without a blocking mutation on it. (covered by tests/test_gpu_engine_pressure_entry_owning.py; .pressure.pressure stays blocking)",
    "detail": "every scenario still exact"
   },
   {
@@ -1240,7 +1234,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
+  "engine_source": "64c5415b1c8c26d56fedbbcd08d328914201fdb5",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1265,8 +1259,8 @@
   }
  },
  "seconds": {
-  "proof": 19.1,
-  "self_test": 42.1
+  "proof": 19.2,
+  "self_test": 41.7
  },
  "contract_digest": "04db325f5259818d589a4af2875eae12bc06aa8a430d907b2679a5806ac6cf4b",
  "scenario_inventory": [

@@ -11,11 +11,8 @@
  "reasons": {
   "state": [
    "contract ability:effectspore:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 40 with its precondition holding",
-   "contract ability:colorchange:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding, 11 more without it",
    "contract ability:marvelscale:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding, 18 more without it",
    "self-test ability:effectspore:defender .secondary.effect_spore[15]: UNATTRIBUTED: {'first_unattributed': {'scenario': 'fuzz_holders', 'case': None, 'step': 0, 'fields': ['0:0:status']}, 'unattributed_lanes': 1}",
-   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
-   "self-test ability:colorchange:defender .secondary.color_change[8]: SURVIVED: every scenario still exact",
    "self-test ability:marvelscale:defender .combat.marvel_scale[35]: SURVIVED: every scenario still exact"
   ],
   "public": "not certified by this harness; a --device run is diagnostic only"
@@ -609,8 +606,8 @@
   },
   {
    "name": "contract ability:colorchange:defender",
-   "met": false,
-   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding, 11 more without it"
+   "met": true,
+   "detail": "committed conditional exemption (same_current_type): 7 hits of a type the holder already had, none of another type: Reviewer ruling (13 Dec, #2087 third review): Color Change acts only when a damaging hit is of a type the holder does not have (data/abilities.ts colorchange.onAfterMoveSecondary: !target.hasType(type)). The exemption holds only when EVERY exact-lane encounter was a damaging hit of the holder's CURRENT type, the holder surviving; a single hit of another type (for example after an earlier hit retyped Kecleon) makes the entry need its own evidence."
   },
   {
    "name": "contract ability:compoundeyes:attacker",
@@ -718,11 +715,6 @@
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:poisonpoint:defender', 'step': 0, 'fields': ['0:0:hp', '0:0:status']}"
   },
   {
-   "name": "self-test ability:pressure:defender .entry.pressure[47]",
-   "met": false,
-   "detail": "SURVIVED: every scenario still exact"
-  },
-  {
    "name": "self-test ability:pressure:defender .pressure.pressure[47]",
    "met": true,
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:pressure:defender', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
@@ -736,11 +728,6 @@
    "name": "self-test ability:static:defender .secondary.static[63]",
    "met": true,
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:static:defender', 'step': 2, 'fields': ['0:5:hp', '0:5:status']}"
-  },
-  {
-   "name": "self-test ability:colorchange:defender .secondary.color_change[8]",
-   "met": false,
-   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:compoundeyes:attacker .combat.compound_eyes[9]",
@@ -1032,8 +1019,8 @@
    "detected": false,
    "attributed": false,
    "result": "SURVIVED",
-   "blocking": true,
-   "exempt": null,
+   "blocking": false,
+   "exempt": "leaf exclusion: Reviewer ruling (13 Dec, #2087 third review): Pressure's switch-in leaf is read only by the holder's entry: the pinned Gen 3 Pressure onStart is an owner-only [silent] -ability line (data/mods/gen3/abilities.ts pressure), routed by gpu_engine/entry.py and engine_pressure_callbacks.py; no move under proof reads it. Its entry event is covered separately by the covering test; the PP-cost table (.pressure.pressure) stays blocking, and this exclusion is void for any record without a blocking mutation on it. (covered by tests/test_gpu_engine_pressure_entry_owning.py; .pressure.pressure stays blocking)",
    "detail": "every scenario still exact"
   },
   {
@@ -1840,7 +1827,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
+  "engine_source": "64c5415b1c8c26d56fedbbcd08d328914201fdb5",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1865,8 +1852,8 @@
   }
  },
  "seconds": {
-  "proof": 27.0,
-  "self_test": 67.0
+  "proof": 26.6,
+  "self_test": 66.6
  },
  "contract_digest": "62a413dafd139d246ecab62d6f19d691e44022b036880e9d09e2de200487d84c",
  "scenario_inventory": [

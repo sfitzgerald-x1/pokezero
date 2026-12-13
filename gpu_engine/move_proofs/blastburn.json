@@ -12,10 +12,8 @@
   "state": [
    "contract ability:wonderguard:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 55 with its precondition holding",
    "contract state:target-frozen: no generated case freezes the target yet",
-   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
    "self-test ability:wonderguard:defender .combat.wonder_guard[80]: UNATTRIBUTED: {'first_unattributed': {'scenario': 'fuzz_holders', 'case': None, 'step': 2, 'fields': ['1:5:hp', '1:5:fainted', '0:mask', '1:mask']}, 'unattributed_lanes': 1}",
-   "self-test row .absorption.fire_thaws .absorption.fire_thaws[24]: SURVIVED: every scenario still exact",
-   "boundary ability:compoundeyes:attacker accuracy: threshold 117 (simulator) is 100 or more: no draw can miss, so the modifier has no observable boundary (unmet; never credited)"
+   "self-test row .absorption.fire_thaws .absorption.fire_thaws[24]: SURVIVED: every scenario still exact"
   ],
   "public": "not certified by this harness; a --device run is diagnostic only"
  },
@@ -124,10 +122,10 @@
    "why": [
     "onSourceModifyAccuracy"
    ],
-   "encountered": 80,
+   "encountered": 112,
    "outcomes": {
-    "applied:volatile:mustrecharge:self": 80,
-    "hit": 80
+    "applied:volatile:mustrecharge:self": 112,
+    "hit": 112
    }
   },
   {
@@ -138,11 +136,11 @@
    "why": [
     "onModifyAccuracy"
    ],
-   "encountered": 147,
+   "encountered": 148,
    "outcomes": {
-    "applied:volatile:mustrecharge:self": 40,
-    "hit": 40,
-    "missed": 107
+    "applied:volatile:mustrecharge:self": 39,
+    "hit": 39,
+    "missed": 109
    }
   },
   {
@@ -349,9 +347,9 @@
   {
    "id": "ability:sandveil:defender+miss",
    "kind": "negative-control",
-   "encountered": 107,
+   "encountered": 109,
    "outcomes": {
-    "missed": 107
+    "missed": 109
    }
   },
   {
@@ -383,7 +381,7 @@
   {
    "name": "uses",
    "met": true,
-   "detail": "1926 uses"
+   "detail": "1959 uses"
   },
   {
    "name": "executed in matchups",
@@ -423,17 +421,22 @@
   {
    "name": "executed in boundary_1",
    "met": true,
-   "detail": "31 uses"
+   "detail": "32 uses"
+  },
+  {
+   "name": "executed in boundary_2",
+   "met": true,
+   "detail": "32 uses"
   },
   {
    "name": "hits",
    "met": true,
-   "detail": "1271 successful hits"
+   "detail": "1302 successful hits"
   },
   {
    "name": "applied volatile:mustrecharge:self",
    "met": true,
-   "detail": "1271 applications"
+   "detail": "1302 applications"
   },
   {
    "name": "threshold accuracy<90 (hit)",
@@ -483,12 +486,12 @@
   {
    "name": "contract ability:compoundeyes:attacker",
    "met": true,
-   "detail": "attributable mutation detection (1 leaves); encountered 80"
+   "detail": "attributable mutation detection (1 leaves); encountered 112"
   },
   {
    "name": "contract ability:sandveil:defender",
    "met": true,
-   "detail": "attributable mutation detection (1 leaves); encountered 147"
+   "detail": "attributable mutation detection (1 leaves); encountered 148"
   },
   {
    "name": "contract ability:thickfat:defender",
@@ -584,11 +587,6 @@
    "name": "self-test ability:plus:attacker .combat.plus[45]",
    "met": true,
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:plus:attacker', 'step': 0, 'fields': ['0:0:hp', '1:0:hp']}"
-  },
-  {
-   "name": "self-test ability:pressure:defender .entry.pressure[47]",
-   "met": false,
-   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:pressure:defender .pressure.pressure[47]",
@@ -692,8 +690,8 @@
   },
   {
    "name": "boundary ability:compoundeyes:attacker accuracy",
-   "met": false,
-   "detail": "threshold 117 (simulator) is 100 or more: no draw can miss, so the modifier has no observable boundary (unmet; never credited)"
+   "met": true,
+   "detail": "threshold 117 (simulator) is 100 or more: no miss side; discriminating draws 90..99 hit x3"
   },
   {
    "name": "boundary ability:sandveil:defender accuracy",
@@ -836,8 +834,8 @@
    "detected": false,
    "attributed": false,
    "result": "SURVIVED",
-   "blocking": true,
-   "exempt": null,
+   "blocking": false,
+   "exempt": "leaf exclusion: Reviewer ruling (13 Dec, #2087 third review): Pressure's switch-in leaf is read only by the holder's entry: the pinned Gen 3 Pressure onStart is an owner-only [silent] -ability line (data/mods/gen3/abilities.ts pressure), routed by gpu_engine/entry.py and engine_pressure_callbacks.py; no move under proof reads it. Its entry event is covered separately by the covering test; the PP-cost table (.pressure.pressure) stays blocking, and this exclusion is void for any record without a blocking mutation on it. (covered by tests/test_gpu_engine_pressure_entry_owning.py; .pressure.pressure stays blocking)",
    "detail": "every scenario still exact"
   },
   {
@@ -1314,15 +1312,15 @@
  ],
  "coverage": {
   "basis": "lanes compared exactly to their end only (documented-class, unresolved and failed lanes contribute nothing)",
-  "uses": 1926,
-  "hits": 1271,
-  "misses": 376,
+  "uses": 1959,
+  "hits": 1302,
+  "misses": 378,
   "crits": 183,
   "applied": {
-   "volatile:mustrecharge:self": 1271
+   "volatile:mustrecharge:self": 1302
   },
   "eligible_applied": {
-   "volatile:mustrecharge:self": 980
+   "volatile:mustrecharge:self": 1012
   },
   "eligible_not_applied": {},
   "unmet_precondition": {
@@ -1480,7 +1478,22 @@
     "lanes": 8,
     "max_steps": 8,
     "requests_compared": 64,
-    "uses": 31,
+    "uses": 32,
+    "status_counts": {
+     "EXACT": 8
+    },
+    "device": null,
+    "cases": [
+     "ability:compoundeyes:attacker@bndacc90",
+     "ability:compoundeyes:attacker@bndacc99"
+    ]
+   },
+   {
+    "name": "boundary_2",
+    "lanes": 8,
+    "max_steps": 8,
+    "requests_compared": 64,
+    "uses": 32,
     "status_counts": {
      "EXACT": 8
     },
@@ -1491,8 +1504,8 @@
     ]
    }
   ],
-  "battles": 368,
-  "requests_compared": 3712
+  "battles": 376,
+  "requests_compared": 3776
  },
  "comparison": {
   "compared": [
@@ -1538,7 +1551,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
+  "engine_source": "64c5415b1c8c26d56fedbbcd08d328914201fdb5",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1564,7 +1577,7 @@
  },
  "seconds": {
   "proof": 24.0,
-  "self_test": 44.8
+  "self_test": 46.1
  },
  "contract_digest": "409a3768a2ca9df7f6033df70abe26144ca1e67ef78e298c00ebcdfad6347538",
  "scenario_inventory": [
@@ -1579,6 +1592,8 @@
   "ability:compoundeyes:attacker@acc81",
   "ability:compoundeyes:attacker@acc89",
   "ability:compoundeyes:attacker@acc90",
+  "ability:compoundeyes:attacker@bndacc90",
+  "ability:compoundeyes:attacker@bndacc99",
   "ability:flashfire:defender",
   "ability:flashfire:defender+miss",
   "ability:flashfire:defender+protect",

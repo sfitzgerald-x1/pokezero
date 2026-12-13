@@ -17,7 +17,6 @@
    "contract item:stick:attacker: 0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 153 with its precondition holding",
    "contract item:souldew:attacker: 0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 28 with its precondition holding",
    "self-test ability:plus:attacker .combat.plus[45]: UNATTRIBUTED: {'first_unattributed': {'scenario': 'contract_1', 'case': 'ability:minus:attacker', 'step': 0, 'fields': ['0:0:hp']}, 'unattributed_lanes': 2}",
-   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
    "self-test ability:battlearmor:defender .critical.armor[3]: SURVIVED: every scenario still exact",
    "self-test ability:shellarmor:defender .critical.armor[59]: SURVIVED: every scenario still exact",
    "self-test item:lightball:attacker .items.light_ball[52]: SURVIVED: every scenario still exact",
@@ -381,11 +380,6 @@
    "detail": "UNATTRIBUTED: {'first_unattributed': {'scenario': 'contract_1', 'case': 'ability:minus:attacker', 'step': 0, 'fields': ['0:0:hp']}, 'unattributed_lanes': 2}"
   },
   {
-   "name": "self-test ability:pressure:defender .entry.pressure[47]",
-   "met": false,
-   "detail": "SURVIVED: every scenario still exact"
-  },
-  {
    "name": "self-test ability:pressure:defender .pressure.pressure[47]",
    "met": true,
    "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:pressure:defender', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
@@ -551,8 +545,8 @@
    "detected": false,
    "attributed": false,
    "result": "SURVIVED",
-   "blocking": true,
-   "exempt": null,
+   "blocking": false,
+   "exempt": "leaf exclusion: Reviewer ruling (13 Dec, #2087 third review): Pressure's switch-in leaf is read only by the holder's entry: the pinned Gen 3 Pressure onStart is an owner-only [silent] -ability line (data/mods/gen3/abilities.ts pressure), routed by gpu_engine/entry.py and engine_pressure_callbacks.py; no move under proof reads it. Its entry event is covered separately by the covering test; the PP-cost table (.pressure.pressure) stays blocking, and this exclusion is void for any record without a blocking mutation on it. (covered by tests/test_gpu_engine_pressure_entry_owning.py; .pressure.pressure stays blocking)",
    "detail": "every scenario still exact"
   },
   {
@@ -1078,7 +1072,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
+  "engine_source": "64c5415b1c8c26d56fedbbcd08d328914201fdb5",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1103,8 +1097,8 @@
   }
  },
  "seconds": {
-  "proof": 17.5,
-  "self_test": 34.0
+  "proof": 17.4,
+  "self_test": 33.3
  },
  "contract_digest": "eed5ea4e246bd3ac402bbf6fdade347cd06ef9b9200a87ed33c3a73388d6ad97",
  "scenario_inventory": [

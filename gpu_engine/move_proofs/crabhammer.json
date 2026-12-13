@@ -190,11 +190,11 @@
    "why": [
     "onSourceModifyAccuracy"
    ],
-   "encountered": 135,
+   "encountered": 188,
    "outcomes": {
-    "hit": 112,
-    "protected": 8,
-    "substitute": 15
+    "hit": 156,
+    "protected": 10,
+    "substitute": 22
    }
   },
   {
@@ -205,10 +205,10 @@
    "why": [
     "onModifyAccuracy"
    ],
-   "encountered": 120,
+   "encountered": 123,
    "outcomes": {
-    "hit": 17,
-    "missed": 103
+    "hit": 18,
+    "missed": 105
    }
   },
   {
@@ -333,14 +333,14 @@
    "why": [
     "a Substitute stands between the move and its target"
    ],
-   "encountered": 220,
+   "encountered": 227,
    "outcomes": {
     "failed": 4,
     "immune": 24,
     "missed": 14,
     "revealed:Water Absorb": 28,
-    "substitute": 178,
-    "witness": 178
+    "substitute": 185,
+    "witness": 185
    }
   },
   {
@@ -351,10 +351,10 @@
    "why": [
     "flags.protect: Protect blocks it"
    ],
-   "encountered": 148,
+   "encountered": 151,
    "outcomes": {
-    "protected": 148,
-    "witness": 148
+    "protected": 151,
+    "witness": 151
    }
   },
   {
@@ -441,9 +441,9 @@
   {
    "id": "ability:sandveil:defender+miss",
    "kind": "negative-control",
-   "encountered": 103,
+   "encountered": 105,
    "outcomes": {
-    "missed": 103
+    "missed": 105
    }
   },
   {
@@ -493,7 +493,7 @@
   {
    "name": "uses",
    "met": true,
-   "detail": "2803 uses"
+   "detail": "2855 uses"
   },
   {
    "name": "executed in matchups",
@@ -533,12 +533,17 @@
   {
    "name": "executed in boundary_1",
    "met": true,
-   "detail": "41 uses"
+   "detail": "53 uses"
+  },
+  {
+   "name": "executed in boundary_2",
+   "met": true,
+   "detail": "40 uses"
   },
   {
    "name": "hits",
    "met": true,
-   "detail": "1891 successful hits"
+   "detail": "1931 successful hits"
   },
   {
    "name": "threshold accuracy<85 (hit)",
@@ -613,12 +618,12 @@
   {
    "name": "contract ability:compoundeyes:attacker",
    "met": false,
-   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 135 with its precondition holding"
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 188 with its precondition holding"
   },
   {
    "name": "contract ability:sandveil:defender",
    "met": false,
-   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 120 with its precondition holding"
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 123 with its precondition holding"
   },
   {
    "name": "contract ability:wonderguard:defender",
@@ -663,12 +668,12 @@
   {
    "name": "contract volatile:substitute",
    "met": true,
-   "detail": "178 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 220 with its precondition holding"
+   "detail": "185 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 227 with its precondition holding"
   },
   {
    "name": "contract volatile:protect",
    "met": true,
-   "detail": "148 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 148 with its precondition holding"
+   "detail": "151 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 151 with its precondition holding"
   },
   {
    "name": "negative control ability:waterabsorb:defender+miss",
@@ -697,8 +702,8 @@
   },
   {
    "name": "boundary ability:compoundeyes:attacker accuracy",
-   "met": false,
-   "detail": "threshold 110 (simulator) is 100 or more: no draw can miss, so the modifier has no observable boundary (unmet; never credited)"
+   "met": true,
+   "detail": "threshold 110 (simulator) is 100 or more: no miss side; discriminating draws 85..99 hit x3"
   },
   {
    "name": "boundary ability:sandveil:defender accuracy",
@@ -765,9 +770,9 @@
  "self_test": [],
  "coverage": {
   "basis": "lanes compared exactly to their end only (documented-class, unresolved and failed lanes contribute nothing)",
-  "uses": 2803,
-  "hits": 1891,
-  "misses": 469,
+  "uses": 2855,
+  "hits": 1931,
+  "misses": 471,
   "crits": 264,
   "applied": {},
   "eligible_applied": {},
@@ -932,7 +937,22 @@
     "lanes": 8,
     "max_steps": 8,
     "requests_compared": 64,
-    "uses": 41,
+    "uses": 53,
+    "status_counts": {
+     "EXACT": 8
+    },
+    "device": null,
+    "cases": [
+     "ability:compoundeyes:attacker@bndacc85",
+     "ability:compoundeyes:attacker@bndacc99"
+    ]
+   },
+   {
+    "name": "boundary_2",
+    "lanes": 8,
+    "max_steps": 8,
+    "requests_compared": 64,
+    "uses": 40,
     "status_counts": {
      "EXACT": 8
     },
@@ -943,8 +963,8 @@
     ]
    }
   ],
-  "battles": 388,
-  "requests_compared": 3712
+  "battles": 396,
+  "requests_compared": 3776
  },
  "comparison": {
   "compared": [
@@ -986,7 +1006,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
+  "engine_source": "64c5415b1c8c26d56fedbbcd08d328914201fdb5",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1006,7 +1026,7 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 26.9,
+  "proof": 27.9,
   "self_test": 0.0
  },
  "contract_digest": "bd3b3a7d15fb01648b35627acda8a2388f5c93088296361f861d01b98769f7f5",
@@ -1022,6 +1042,8 @@
   "ability:compoundeyes:attacker@acc76",
   "ability:compoundeyes:attacker@acc84",
   "ability:compoundeyes:attacker@acc85",
+  "ability:compoundeyes:attacker@bndacc85",
+  "ability:compoundeyes:attacker@bndacc99",
   "ability:cutecharm:defender",
   "ability:effectspore:defender",
   "ability:flamebody:defender",
