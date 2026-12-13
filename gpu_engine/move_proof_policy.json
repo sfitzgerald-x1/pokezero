@@ -1,156 +1,181 @@
 {
  "schema": "pokezero.move_proof.policy.v1",
- "note": "The move proof is fail-closed (gpu_engine/move_proof.py). Nothing here is inferred at run time: every exemption, row exclusion and handled handler is a committed line with a reason that cites the pinned simulator, reviewed with the change that adds it. A surviving self-mutation, an unhandled handler or an unmet requirement not covered here makes the move THIN or HARNESS_GAP.",
+ "note": "The move proof is fail-closed (gpu_engine/move_proof.py). Nothing here is inferred at run time: every exemption, row exclusion and handled handler is a committed line with a reason that cites the pinned simulator, reviewed with the change that adds it. A surviving self-mutation, an unhandled handler or an unmet requirement not covered here makes the move THIN or HARNESS_GAP. Each exemption states its scope: the natural holder and type configuration under test; nothing outside that scope is exempted.",
  "exemptions": [
   {
    "move": "cut",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   },
   {
    "move": "dynamicpunch",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   },
   {
    "move": "eggbomb",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   },
   {
    "move": "frustration",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   },
   {
    "move": "hornattack",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   },
   {
    "move": "hypervoice",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   },
   {
    "move": "karatechop",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   },
   {
    "move": "megakick",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   },
   {
    "move": "megapunch",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   },
   {
    "move": "nightshade",
    "entry": "ability:colorchange:defender",
    "leaf": "*",
-   "reason": "Every format holder of Color Change (Kecleon, Normal) is immune to this Ghost move by the Gen 3 type chart, and Color Change acts only after the holder takes damage (data/abilities.ts colorchange.onAfterMoveSecondary), which an immune target never does."
+   "reason": "Every format holder of Color Change (Kecleon, Normal) is immune to this Ghost move by the Gen 3 type chart, and Color Change acts only after the holder takes damage (data/abilities.ts colorchange.onAfterMoveSecondary), which an immune target never does.",
+   "scope": "Scope: the natural holder only, Kecleon in its own Normal typing before any type change, against this Ghost move; a Kecleon whose type an earlier hit changed is not covered."
   },
   {
    "move": "pound",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   },
   {
    "move": "rocksmash",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   },
   {
    "move": "scratch",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   },
   {
    "move": "shadowpunch",
    "entry": "ability:cutecharm:defender",
    "leaf": "*",
-   "reason": "Every format holder of Cute Charm is Normal-type and immune to this Ghost move by the Gen 3 type chart, and Cute Charm acts only on a damaging contact hit (data/abilities.ts cutecharm.onDamagingHit), which an immune target never takes."
+   "reason": "Every format holder of Cute Charm is Normal-type and immune to this Ghost move by the Gen 3 type chart, and Cute Charm acts only on a damaging contact hit (data/abilities.ts cutecharm.onDamagingHit), which an immune target never takes.",
+   "scope": "Scope: the natural Normal-type holders in their own typing, against this Ghost move; a holder whose type changed, or a Cute Charm obtained by Trace, is not covered."
   },
   {
    "move": "shadowpunch",
    "entry": "ability:colorchange:defender",
    "leaf": "*",
-   "reason": "Every format holder of Color Change (Kecleon, Normal) is immune to this Ghost move by the Gen 3 type chart, and Color Change acts only after the holder takes damage (data/abilities.ts colorchange.onAfterMoveSecondary), which an immune target never does."
+   "reason": "Every format holder of Color Change (Kecleon, Normal) is immune to this Ghost move by the Gen 3 type chart, and Color Change acts only after the holder takes damage (data/abilities.ts colorchange.onAfterMoveSecondary), which an immune target never does.",
+   "scope": "Scope: the natural holder only, Kecleon in its own Normal typing before any type change, against this Ghost move; a Kecleon whose type an earlier hit changed is not covered."
   },
   {
    "move": "slam",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   },
   {
    "move": "slash",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   },
   {
    "move": "sonicboom",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   },
   {
    "move": "strength",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   },
   {
    "move": "submission",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   },
   {
    "move": "swift",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   },
   {
    "move": "tackle",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   },
   {
    "move": "takedown",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   },
   {
    "move": "visegrip",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   },
   {
    "move": "vitalthrow",
    "entry": "ability:wonderguard:defender",
    "leaf": "*",
-   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
   }
  ],
  "row_exclusions": [

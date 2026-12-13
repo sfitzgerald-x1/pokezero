@@ -17,12 +17,12 @@ table-driven contract entry in the engine and requires the proof to fail. Its ou
   outside that list makes it HARNESS_GAP. THIN names what is missing; HARNESS_GAP names what the harness cannot
   compare (an unmapped simulator volatile, a defining state the comparison does not read, a lane the coupled tape
   cannot resolve, an unhandled handler); FAILED keeps the first difference;
-- public (``--device``: ``transition.step_with_public``, the step the collector and search run): DEVICE_CONFIRMED
-  only when its state equals the plain step's on every request and its public carry equals the public fold of the
-  simulator's protocol on every lane of a complete run; otherwise FAILED, OPEN or NOT_RUN. ``--merge-public`` accepts
-  only a certified, unpatched, complete GPU run of the same move, simulator identity, contract and scenario inventory.
+- public: NOT_RUN in every record this harness writes, by construction. A ``--device`` run (``transition.step_with_public``
+  against the public fold of the simulator's protocol) is diagnostic only: its comparisons are kept in the run's own
+  output, never promoted into a record. Public certification is a separate step at the target simulator.
 
-A move is eligible for the proven-mechanics registry only when state is PROVEN and public is DEVICE_CONFIRMED.
+No record written by this harness is eligible for the proven-mechanics registry (``registry_eligible`` is always false):
+eligibility needs a public certification that this harness does not perform.
 
 How a battle is played (the effect probe's machinery, ``gpu_engine/effect_probe.py``): authored sets filled by
 ``effect_probe.cjs`` (``team_rows.cjs``'s row builder), so Showdown and the engine start from the same rows; Showdown
@@ -963,6 +963,72 @@ def encounters(contract, use, outcome, pre_target, pre_user, control=False, move
     return out, unmet
 
 
+_STAGE_KINDS = ('-boost', '-unboost', '-setboost', '-clearallboost', '-clearboost', '-clearnegativeboost',
+                '-clearpositiveboost', '-invertboost', '-copyboost', '-swapboost', '-restoreboost')
+
+
+def witnessed(contract, use, outcome, pre_target, pre_user, move):
+    """Contract entries this use WITNESSES (move_proof_contract.WITNESSES): the simulator showed the interaction's own
+    effect or refusal at the instant of the move, on a use that was not a miss and not stopped by something else (pure).
+    Request-start state counts only when nothing in the step's earlier lines (use['before']) changed it."""
+    out = []
+    T, U = use.get('target') or '', use['user']
+    same = lambda ident, who: bool(who) and mc._ident_side(ident) == mc._ident_side(who) and mc._ident_name(ident) == mc._ident_name(who)
+    rows = [l.split('|') for l in use['lines']]
+    before = [l.split('|') for l in use.get('before', [])]
+    def on(rows_, kinds, who):return [p for p in rows_ if len(p) > 2 and p[1] in kinds and same(p[2], who)]
+    replaced = bool(on(before, ('switch', 'drag', 'replace', 'faint'), T)) if T else True
+    reached = not (outcome['missed'] or outcome['protected'] or outcome['substitute'] or outcome['immune'])
+    effects = {e['id']: e for e in mc.effects(move)}
+    for e in contract:
+        kind = mc.witness_kind(e)
+        if kind is None:continue
+        eid = e['id']
+        if kind in ('ability', 'item'):
+            who = T if e['side'] == 'defender' else U
+            tag = f'[from] {kind}: {e["name"]}'
+            hit = any(same(p[2], who) and (tag in p or (len(p) > 3 and p[1] == f'-{kind}' and p[3] == e['name'])
+                                          or (kind == 'item' and p[1] == '-enditem' and len(p) > 3 and p[3] == e['name']))
+                      for p in rows if len(p) > 2)
+            if hit:out.append(eid)
+        elif kind == 'type:immune':
+            types = [t.capitalize() for t in (pre_target or {}).get('transform', {}).get('types', [])]
+            if outcome['immune'] and e['ref'] in types and not replaced:out.append(eid)
+        elif kind == 'volatile:substitute':
+            if outcome['substitute'] and not outcome['missed']:out.append(eid)
+        elif kind == 'volatile:protect':
+            if outcome['protected']:out.append(eid)
+        elif kind == 'state:has-status':
+            st = e['ref']
+            changed = on(before, ('-curestatus', '-status', '-cureteam'), T)
+            eff = effects.get(f'status:{st}')
+            refused = outcome['failed'] or (outcome['hit'] and eff is not None and not outcome['applied'].get(eff['id']))
+            if pre_target and pre_target['status'] and not changed and not replaced and reached and refused:out.append(eid)
+        elif kind == 'state:has-volatile':
+            v = e['ref']
+            changed = on(before, ('-end', '-start'), T)
+            eff = effects.get(f'volatile:{v}')
+            refused = outcome['failed'] or (outcome['hit'] and eff is not None and not outcome['applied'].get(eff['id']))
+            held = bool(((pre_target or {}).get('volatiles') or {}).get(v))
+            if held and not changed and not replaced and reached and refused:out.append(eid)
+        elif kind == 'state:stage-limit':
+            stat = e['ref'];n = mc.target_boosts(move).get(stat, 0)
+            limit = -6 if n < 0 else 6
+            stage = (pre_target or {}).get('boosts', [0] * 7)[mc.STATS.index(stat)] if pre_target else None
+            changed = on(before, _STAGE_KINDS, T) or any(len(p) > 1 and p[1] == '-clearallboost' for p in before)
+            moved = any(len(p) > 4 and p[1] in ('-boost', '-unboost') and same(p[2], T) and p[3] == stat
+                        and p[4].strip() not in ('', '0') for p in rows)
+            if stage == limit and n != 0 and not changed and not replaced and reached and (outcome['hit'] or outcome['failed']) and not moved:
+                out.append(eid)
+        elif kind == 'state:gender':
+            if pre_target and pre_user:
+                gu, gt = pre_user.get('gender', 0), pre_target.get('gender', 0)
+                cond = (gu == gt != 0) if eid == 'state:same-gender' else (gu == 0 or gt == 0)
+                if cond and not (outcome['missed'] or outcome['protected']) and (outcome['failed'] or outcome['immune']):
+                    out.append(eid)
+    return out
+
+
 # ---------------------------------------------------------------------------------------------------- one scenario
 
 class Replay:
@@ -1137,7 +1203,8 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move, contract, block
                             result = (('miss' if out['missed'] else 'hit') if kind == 'accuracy'
                                       else 'applied' if any(out['applied'].values()) else 'not_applied')
                             obs.append(f'{case["label"]}|{kind}|{raw}|{thr}|{result}')
-                    mc.add_use(lane_cov[i], out, label, met, unmet, rolls=obs)
+                    mc.add_use(lane_cov[i], out, label, met, unmet, rolls=obs,
+                               witnessed=witnessed(contract, use, out, pre_target, pre_user, move))
                     for k in ('missed', 'protected', 'immune', 'failed', 'substitute', 'hit', 'crit'):
                         outcome_kinds[k] += out[k]
             snaps[i] = sd['snapshot'];rec['steps'] += 1;compared.append(i)
@@ -1193,6 +1260,17 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move, contract, block
                                   for r in recs if device is not None and r['device']['status'] != 'EXACT'],
                 unmapped_volatiles=dict(unmapped), log_tail_truncations=truncated,
                 not_exact=[r for r in recs if r['status'] != 'EXACT'])
+
+
+def scenario_uses(results):
+    """{scenario name: uses counted in its exact lanes only} for the per-scenario execution requirement (pure)."""
+    return {r['name']: r['coverage']['uses'] for r in results}
+
+
+def exact_lanes(results):
+    """{scenario name: lane indices whose unmutated comparison was EXACT to its end} (pure)."""
+    return {r['name']: (set() if set(r['status_counts']) - {'EXACT'} and not r.get('not_exact') else
+                        {k for k in range(r['lanes'])} - {x['lane'] for x in r.get('not_exact', [])}) for r in results}
 
 
 def exact_lane_coverage(lane_cov, statuses):
@@ -1331,6 +1409,11 @@ DEFERRED_CLASSES = {'CC-FAINT': "the engine defers a fainted Pokemon's type rese
                                    "observations show for it is the Trace tracking work's measurement"}
 
 
+# Every record's public part. Public certification (a device confirmation) is not performed by this harness; it returns as
+# its own step at the target simulator, deriving its verdict from validated device evidence.
+PUBLIC_VERDICT = 'NOT_RUN'
+
+
 def mutate(table, leaves):
     import jax
     import jax.numpy as jnp
@@ -1360,11 +1443,11 @@ def record(move, facts, contract, scenarios, cov, reqs, state, state_reasons, pu
         if '+' in eid:entries.append(dict(id=eid, kind='negative-control', encountered=got['encountered'],
                                           outcomes={k: v for k, v in sorted(got.items()) if k != 'encountered'}))
     return dict(schema=RECORD_SCHEMA, harness_version=HARNESS_VERSION, move=move, name=m['name'],
-        verdict=dict(state=state, public=public),
-        registry_eligible=state == 'PROVEN' and public == 'DEVICE_CONFIRMED',
-        reasons=dict(state=state_reasons, public=dict(device_counts) or 'device leg not run'),
+        verdict=dict(state=state, public=PUBLIC_VERDICT),
+        registry_eligible=False,
+        reasons=dict(state=state_reasons, public='not certified by this harness; a --device run is diagnostic only'),
         backend=dict(state=provenance['backend'] + ' (transition.step_with_chance)',
-                     public=provenance['device_leg']),
+                     public='not run' if provenance['device_leg'] == 'not run' else 'diagnostic only: ' + provenance['device_leg']),
         move_data=dict(type=m['type'], category=m['category'], base_power=m['basePower'], accuracy=m['accuracy'],
                        target=m['target'], secondaries=m['secondaries'], status=m['status'],
                        volatile=m['volatileStatus'], boosts=m['boosts']),
@@ -1676,6 +1759,7 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
     run_all(extra)
     scenarios = scenarios + extra
     cov = mc.merge_coverage([r['coverage'] for r in results])
+    baseline_exact = exact_lanes(results)
     lane_counts = sum((Counter(r['status_counts']) for r in results), Counter())
     unmapped = sum((Counter(r['unmapped_volatiles']) for r in results), Counter())
     defining = mc.defining_state(move)
@@ -1702,6 +1786,9 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
                         detected, where = 'errored', dict(scenario=scenario['name'], error=repr(error)[:300])
                         break
                     bad = [x for x in r['not_exact'] if x['status'] in ('MISMATCH', 'INITIAL_MISMATCH', 'ENGINE_INVALID_ACTION')]
+                    # only a lane whose unmutated run was EXACT can show the mutation (a documented-class or stopped
+                    # baseline lane contributes nothing)
+                    bad = [x for x in bad if x['lane'] in baseline_exact.get(scenario['name'], ())]
                     for x in bad:
                         fd = x.get('first_divergence') or {}
                         info = dict(scenario=scenario['name'], case=x.get('case'), step=fd.get('step'),
@@ -1723,16 +1810,12 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
             mutations.append(m)
     t_self = time.time() - t0 - t_proof
     controls = sorted({e for s in scenarios for c in s.get('lane_cases', []) for e in c['entries'] if '+' in e})
-    reqs = mc.requirements(move, contract, cov, {r['name']: r['uses'] for r in results}, cases=cases,
+    reqs = mc.requirements(move, contract, cov, scenario_uses(results), cases=cases,
                            mutations=mutations, controls=controls, exemptions=exemptions, requires=requires,
                            boundaries=boundary_requirements(move, contract, scenarios, cov))
     state, reasons = mc.state_verdict(lane_counts, reqs, unmapped, defining, handler_gaps=gaps)
     if state == 'PROVEN' and args.no_self_test:state, reasons = 'THIN', ['self-test not run']
-    complete = all(set(r['status_counts']) <= {'EXACT'} | {k for k in r['status_counts'] if k.startswith('DEFERRED:')}
-                   for r in results)
-    public = mc.public_verdict(dict(sum((Counter(r.get('device') or {}) for r in results), Counter())),
-                               mixed_order_steps=sum(r.get('device_mixed_order_steps') or 0 for r in results),
-                               complete=complete)
+    public = PUBLIC_VERDICT      # a device run's comparisons stay in the run's output (diagnostic only)
     rec = record(move_id, facts, contract, results, cov, reqs, state, reasons, public, mutations, provenance, cases)
     rec['seconds'] = dict(proof=round(t_proof, 1), self_test=round(t_self, 1))
     rec['comparison']['out_of_format'] = mc.out_of_format(move, facts,
@@ -1746,75 +1829,9 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
     return rec, showdown
 
 
-def merge_public(records, device_out):
-    """Fold a device run's public verdicts into committed records. Fail-closed: refused unless the device run's own
-    output says it was certified (pinned simulator, nothing patched, no scenario filter, compiled, not eager), ran the
-    device leg on a GPU, is of the same move, harness version and engine source (or differs only in harness files),
-    the same simulator identity, contract digest and scenario inventory, and every scenario ran with every lane
-    compared to its end. The device run's own state part is not used: the CPU run's self-test is the state verdict."""
-    merged = 0
-    for path in sorted(records.glob('*.json')):
-        run = device_out / path.name
-        if not run.exists():continue
-        full = json.loads(run.read_text());rec, dev = json.loads(path.read_text()), full['record']
-        why = merge_refusal(path.stem, rec, full)
-        if why:raise ValueError(f'{path.name}: {why}')
-        a, b = rec['provenance']['engine_source'], dev['provenance']['engine_source']
-        if a != b:rec['provenance']['public_engine_source'] = b
-        rec['verdict']['public'] = dev['verdict']['public']
-        rec['registry_eligible'] = rec['verdict']['state'] == 'PROVEN' and rec['verdict']['public'] == 'DEVICE_CONFIRMED'
-        rec['reasons']['public'] = dev['reasons']['public']
-        rec['backend']['public'] = dev['backend']['public']
-        rec['public_compared'] = dict(battles=dev['compared']['battles'], lanes_per_scenario=dev['provenance']['lanes'],
-                                      requests_compared=dev['compared']['requests_compared'],
-                                      mixed_order_steps=sum(sc.get('device_mixed_order_steps') or 0 for sc in full['scenarios']))
-        rec['public_discrepancies'] = [dict(scenario=sc['name'], case=r['case'], status=r['status'],
-                                            first=dict(step=r['discrepancies'][0]['step'],
-                                                       fields=r['discrepancies'][0]['diffs'][:6]) if r['discrepancies'] else None)
-                                       for sc in full['scenarios'] for r in sc.get('device_not_exact', [])]
-        path.write_text(json.dumps(rec, indent=1, default=str) + '\n');merged += 1
-    print(json.dumps(dict(merged=merged)))
-    return 0
-
-
-def merge_refusal(move_id, rec, full):
-    """Why a device run's output cannot be merged into a record, or None (pure)."""
-    dev, run = full.get('record') or {}, full.get('run') or {}
-    if not run.get('certified'):return 'the device run was not certified'
-    if run.get('patched') or run.get('scenarios_filter') or run.get('eager'):return 'the device run was patched, filtered or eager'
-    if not run.get('device') or run.get('backend') != 'gpu':return 'the device leg did not run on a GPU'
-    if not (dev.get('move') == rec.get('move') == move_id):return 'a different move'
-    if dev.get('harness_version') != rec.get('harness_version'):return 'a different harness version'
-    a, b = rec['provenance']['engine_source'], dev['provenance']['engine_source']
-    if a != b and not _harness_only(a, b):return 'a different engine source'
-    si, sd = rec['provenance']['simulator'], dev['provenance']['simulator']
-    if (si.get('showdown_commit'), si.get('compiled_tree')) != (sd.get('showdown_commit'), sd.get('compiled_tree')):
-        return 'a different simulator identity'
-    if not rec.get('contract_digest') or dev.get('contract_digest') != rec['contract_digest']:return 'a different contract'
-    if not rec.get('scenario_inventory') or dev.get('scenario_inventory') != rec['scenario_inventory']:return 'a different scenario inventory'
-    for sc in full.get('scenarios', []):
-        if 'HARNESS_ERROR' in sc['status_counts']:return f'scenario {sc["name"]} hit a harness error'
-        stopped = {k for k in sc['status_counts'] if k != 'EXACT' and not k.startswith('DEFERRED:')}
-        if stopped:return f'scenario {sc["name"]} has lanes that did not compare to their end: {sorted(stopped)}'
-    return None
-
-
-HARNESS_FILES = ('gpu_engine/move_proof.py', 'gpu_engine/move_proof_contract.py')
-
-
-def _harness_only(a, b):
-    """Whether two engine source commits differ only in the harness's own files and records (git, in this checkout)."""
-    out = subprocess.run(['git', '-C', str(ROOT), 'diff', '--name-only', a, b, '--', 'src', 'gpu_engine', 'schemas'],
-                         capture_output=True, text=True)
-    return out.returncode == 0 and all(f in HARNESS_FILES or f.startswith('gpu_engine/move_proofs/') or f.endswith('.md')
-                                       for f in out.stdout.split())
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('moves', nargs='*')
-    parser.add_argument('--merge-public', default=None, help='a device run\'s --out: copy each move\'s public verdict '
-                        'into the records under --records (the state part stays the CPU run\'s), then exit')
     parser.add_argument('--team-pool')
     parser.add_argument('--showdown-root')
     parser.add_argument('--node', default='node')
@@ -1824,23 +1841,20 @@ def main(argv=None):
     parser.add_argument('--steps', type=int, default=DEFAULT_STEPS)
     parser.add_argument('--patch', action='append', default=[])
     parser.add_argument('--no-self-test', action='store_true', help='skip the self-mutation leg (state cannot be PROVEN)')
-    parser.add_argument('--require', default=None, help='verdict parts that must hold for exit 0: state, public or '
-                        'state,public (default: state; state,public with --device)')
+    parser.add_argument('--require', default=None, help='verdict parts that must hold for exit 0: state only (public '
+                        'certification is not performed by this harness)')
     parser.add_argument('--source-commit', default=None, help='the engine source commit (default: git rev-parse HEAD)')
-    parser.add_argument('--device', action='store_true', help='also run the device public step (step_with_public) on every '
-                        'lane: state equal to the plain step, public carry equal to the B2 fold (effect_probe_device)')
+    parser.add_argument('--device', action='store_true', help='DIAGNOSTIC: also run the device public step (step_with_public) '
+                        'on every lane and keep its comparisons in --out; never written into a record\'s verdict')
     parser.add_argument('--device-low-optimization', action='store_true', help='compile step_with_public with LOW_OPTIMIZATION')
     parser.add_argument('--device-eager', action='store_true', help='run step_with_public op by op (no compile): a CPU check '
                         'of a device job before it is allocated')
     parser.add_argument('--scenarios', default=None, help='comma-separated scenario names to run (a check run)')
     args = parser.parse_args(argv)
-    if args.merge_public:
-        if not args.records:parser.error('--merge-public needs --records')
-        return merge_public(Path(args.records), Path(args.merge_public))
     if not (args.team_pool and args.showdown_root and args.out):parser.error('--team-pool, --showdown-root and --out are required')
     if args.patch and args.records:parser.error('a patched run never writes records')
-    require = set((args.require or ('state,public' if args.device else 'state')).split(','))
-    if not require or require - {'state', 'public'}:parser.error(f'--require takes state, public or state,public, not {args.require!r}')
+    require = set((args.require or 'state').split(','))
+    if require != {'state'}:parser.error(f'--require takes state only (public certification is not performed here), not {args.require!r}')
     out = Path(args.out);out.mkdir(parents=True, exist_ok=False)
     patched = apply_patches(args.patch)
     from gpu_engine import effect_probe as ep
@@ -1892,8 +1906,7 @@ def main(argv=None):
     if not certified:
         print(json.dumps(dict(error='not certified: no records written', identity=identity, patched=patched)), flush=True)
         return 2
-    ok = all((('state' not in require) or v['state'] == 'PROVEN') and (('public' not in require) or v['public'] == 'DEVICE_CONFIRMED')
-             for v in summary['moves'].values())
+    ok = all(v['state'] == 'PROVEN' for v in summary['moves'].values())
     return 0 if ok else 1
 
 

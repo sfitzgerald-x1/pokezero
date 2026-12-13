@@ -323,13 +323,6 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(mc.state_verdict({'EXACT': 60, 'DEFERRED:CC-FAINT': 3, 'MISMATCH': 1}, reqs, Counter(), [])[0], 'FAILED')
         self.assertIn('CC-FAINT', mp.DEFERRED_CLASSES)
 
-    def test_public_verdict(self):
-        self.assertEqual(mc.public_verdict({}), 'NOT_RUN')
-        self.assertEqual(mc.public_verdict({'EXACT': 4}), 'DEVICE_CONFIRMED')
-        self.assertEqual(mc.public_verdict({'EXACT': 3, 'MISMATCH': 1}), 'FAILED')
-        self.assertEqual(mc.public_verdict({'EXACT': 3, 'B2_LIMIT': 1}), 'OPEN')
-        self.assertEqual(mc.public_verdict({'EXACT': 4}, mixed_order_steps=0), 'OPEN')   # one actor order only
-
     def test_a_hundred_percent_effect_has_no_not_applied_side(self):
         cases = mc.threshold_cases(facts()['moves']['mudslap'], 1)
         self.assertFalse([c for c in cases if c['expect'] == 'not_applied'])
@@ -352,6 +345,11 @@ class FailClosedTests(unittest.TestCase):
         self.assertEqual([(n, ok) for n, ok, _ in reqs if n.startswith('self-test')], [('self-test ability:x .a[1]', False)])
         self.assertIn('ERRORED', [d for n, ok, d in reqs if n.startswith('self-test')][0])
         self.assertEqual(mc.state_verdict({'EXACT': 64}, reqs, Counter(), [])[0], 'THIN')
+        # nonblocking, exempt or excluded: an ERRORED mutation is still never evidence
+        for extra in (dict(blocking=False), dict(blocking=False, exempt='a committed exclusion')):
+            y = dict(x, **extra)
+            reqs = mc.requirements(m, [], self.coverage(), {'matchups': 10}, cases=[], mutations=[y])
+            self.assertEqual(mc.state_verdict({'EXACT': 64}, reqs, Counter(), [])[0], 'THIN', extra)
         # a truthy non-True requirement value never earns PROVEN
         self.assertEqual(mc.state_verdict({'EXACT': 64}, [('x', 'errored', '')], Counter(), [])[0], 'THIN')
 
@@ -527,26 +525,87 @@ class FailClosedTests(unittest.TestCase):
         cov = mp.exact_lane_coverage([a, b, d], ['EXACT', 'DEFERRED:CC-FAINT', 'UNRESOLVED'])
         self.assertEqual(cov['uses'], 3)
 
-    def test_public_needs_a_complete_run(self):
-        self.assertEqual(mc.public_verdict({'EXACT': 4}, complete=False), 'OPEN')
-        self.assertEqual(mc.public_verdict({'EXACT': 4}, complete=True), 'DEVICE_CONFIRMED')
+    def test_public_is_never_certified_here(self):
+        """Scope cut: no code path in this harness writes a public verdict other than NOT_RUN."""
+        self.assertEqual(mp.PUBLIC_VERDICT, 'NOT_RUN')
+        for name in ('merge_public', 'merge_refusal'):self.assertFalse(hasattr(mp, name), name)
+        self.assertFalse(hasattr(mc, 'public_verdict'))
+        for path in ('gpu_engine/move_proof.py', 'gpu_engine/move_proof_contract.py'):
+            src = (ROOT / path).read_text()
+            self.assertNotIn("'DEVICE_CONFIRMED'", src, path)
+            self.assertNotIn('"DEVICE_CONFIRMED"', src, path)
+        f = facts();m = f['moves']['leer']
+        prov = dict(backend='cpu', device_leg='transition.step_with_public on gpu', engine_source='x', simulator={})
+        sc = [dict(name='a', lanes=4, steps=1, requests_compared=4, uses=4, status_counts={'EXACT': 4},
+                   device={'EXACT': 4}, device_mixed_order_steps=3, cases=[], unmapped_volatiles={})]
+        rec = mp.record('leer', f, [], sc, self.coverage(), [], 'PROVEN', [], mp.PUBLIC_VERDICT, [], prov, [])
+        self.assertEqual(rec['verdict']['public'], 'NOT_RUN')
+        self.assertIs(rec['registry_eligible'], False)
+        import contextlib, io
+        for token in ('public', 'state,public'):
+            refused = False
+            try:
+                with contextlib.redirect_stderr(io.StringIO()):
+                    mp.main(['leer', '--team-pool', 'p', '--showdown-root', 'r', '--out', '/nonexistent/x', '--require', token])
+            except SystemExit:
+                refused = True
+            except Exception:
+                refused = False
+            self.assertTrue(refused, token)
 
-    def test_public_promotion_is_bound_to_a_certified_complete_gpu_run(self):
-        sim = dict(showdown_commit='s', compiled_tree='t')
-        rec = dict(move='leer', harness_version=2, contract_digest='c', scenario_inventory=['a'],
-                   provenance=dict(engine_source='e', simulator=sim))
-        dev = dict(rec)
-        good = dict(record=dev, run=dict(certified=True, patched=[], scenarios_filter=None, eager=False, device=True, backend='gpu'),
-                    scenarios=[dict(name='a', status_counts={'EXACT': 4})])
-        self.assertIsNone(mp.merge_refusal('leer', rec, good))
-        bad = [dict(good, run=dict(good['run'], certified=False)), dict(good, run=dict(good['run'], backend='cpu')),
-               dict(good, run=dict(good['run'], eager=True)), dict(good, run=dict(good['run'], scenarios_filter='x')),
-               dict(good, record=dict(dev, move='flash')), dict(good, record=dict(dev, contract_digest='other')),
-               dict(good, record=dict(dev, scenario_inventory=['a', 'b'])),
-               dict(good, record=dict(dev, provenance=dict(engine_source='e', simulator=dict(sim, compiled_tree='u')))),
-               dict(good, scenarios=[dict(name='a', status_counts={'HARNESS_ERROR': 4})]),
-               dict(good, scenarios=[dict(name='a', status_counts={'EXACT': 3, 'UNRESOLVED': 1})]), dict(good, run={})]
-        for b in bad:self.assertIsNotNone(mp.merge_refusal('leer', rec, b), b)
+    def test_every_entry_needs_a_detection_or_a_witness(self):
+        m = facts()['moves']['swagger']
+        c = [dict(id='volatile:substitute', kind='volatile', ref='substitute', side='defender', placeable=True),
+             dict(id='state:target-frozen', kind='state', ref='frz', side='defender', placeable=True),
+             dict(id='ability:owntempo:defender', kind='ability', name='Own Tempo', ref='owntempo', side='defender', placeable=True)]
+        cov = self.coverage()
+        for e in c:cov['entries'][e['id']] = Counter(encountered=50)
+        met = lambda reqs: {n: ok for n, ok, _ in reqs}
+        reqs = met(mc.requirements(m, c, cov, {'matchups': 10}, cases=[], mutations=[]))
+        self.assertFalse(any(reqs[f'contract {e["id"]}'] for e in c))           # encountered is not evidence
+        for e in c:cov['entries'][e['id']]['witness'] = 3
+        reqs = met(mc.requirements(m, c, cov, {'matchups': 10}, cases=[], mutations=[]))
+        self.assertTrue(reqs['contract volatile:substitute'] and reqs['contract ability:owntempo:defender'])
+        self.assertFalse(reqs['contract state:target-frozen'])                 # no witness definition: detection only
+        d = [dict(entry='state:target-frozen', leaf='.a[1]', detected=True, attributed=True, blocking=True)]
+        self.assertTrue(met(mc.requirements(m, c, cov, {'matchups': 10}, cases=[], mutations=d))['contract state:target-frozen'])
+
+    def test_witnesses_need_the_effect_at_the_instant(self):
+        f = facts()
+        flash, swagger = f['moves']['flash'], f['moves']['swagger']
+        base = dict(missed=False, protected=False, substitute=False, immune=False, failed=False, hit=True, crit=False,
+                    fainted=False, applied={}, eligible={})
+        use = lambda lines=(), before=(): dict(user='p1a: A', target='p2a: B', lines=list(lines), after=[], before=list(before))
+        sub = [dict(id='volatile:substitute', kind='volatile', ref='substitute', side='defender')]
+        self.assertEqual(mp.witnessed(sub, use(), dict(base, substitute=True), mon(volatiles={'substitute': 50}), mon(), swagger), ['volatile:substitute'])
+        self.assertEqual(mp.witnessed(sub, use(), base, mon(volatiles={'substitute': 50}), mon(), swagger), [])   # present only
+        self.assertEqual(mp.witnessed(sub, use(), dict(base, missed=True, substitute=True), mon(), mon(), swagger), [])
+        # stage limit in the move's own direction (Flash lowers accuracy: -6), nothing moved it first, no nonzero line
+        lim = [dict(id='state:stage-limit:accuracy', kind='state', ref='accuracy', side='defender')]
+        at = lambda stage: mon(boosts=[0, 0, 0, 0, 0, stage, 0])
+        self.assertEqual(mp.witnessed(lim, use(['|-unboost|p2a: B|accuracy|0']), base, at(-6), mon(), flash), ['state:stage-limit:accuracy'])
+        self.assertEqual(mp.witnessed(lim, use(), base, at(6), mon(), flash), [])            # wrong direction
+        self.assertEqual(mp.witnessed(lim, use(), dict(base, missed=True), at(-6), mon(), flash), [])
+        self.assertEqual(mp.witnessed(lim, use([], ['|-clearallboost']), base, at(-6), mon(), flash), [])   # Haze first
+        self.assertEqual(mp.witnessed(lim, use([], ['|-boost|p2a: B|accuracy|1']), base, at(-6), mon(), flash), [])
+        # already confused: not if it snapped out earlier in the step
+        conf = [dict(id='state:has-volatile:confusion', kind='state', ref='confusion', side='defender')]
+        out = dict(base, applied={'volatile:confusion': False})
+        held = mon(volatiles={'confusion': 2})
+        self.assertEqual(mp.witnessed(conf, use(), out, held, mon(), swagger), ['state:has-volatile:confusion'])
+        self.assertEqual(mp.witnessed(conf, use([], ['|-end|p2a: B|confusion']), out, held, mon(), swagger), [])
+        self.assertEqual(mp.witnessed(conf, use(), dict(out, applied={'volatile:confusion': True}), held, mon(), swagger), [])
+        # a zero-amount boost line is not an application
+        got = mc.classify_use(dict(user='p1a: A', target='p2a: B', lines=['|-unboost|p2a: B|accuracy|0'], after=[]),
+                              flash, mon(), mon(), {})
+        self.assertFalse(got['applied']['boost:accuracy-1'])
+
+    def test_exact_lanes_only_for_execution_and_detection(self):
+        results = [dict(name='a', lanes=4, status_counts={'EXACT': 3, 'DEFERRED:CC-FAINT': 1}, uses=40,
+                        coverage=dict(mc.new_coverage(), uses=30), not_exact=[dict(lane=2, status='DEFERRED:CC-FAINT')]),
+                   dict(name='b', lanes=4, status_counts={'HARNESS_ERROR': 4}, uses=0, coverage=mc.new_coverage(), not_exact=[])]
+        self.assertEqual(mp.scenario_uses(results), {'a': 30, 'b': 0})
+        self.assertEqual(mp.exact_lanes(results), {'a': {0, 1, 3}, 'b': set()})
 
     def test_require_rejects_unknown_tokens(self):
         import contextlib, io
@@ -589,8 +648,8 @@ class RecordTests(unittest.TestCase):
             self.assertEqual(rec['provenance']['patched'], [], path.name)
             state, public = rec['verdict']['state'], rec['verdict']['public']
             self.assertIn(state, ('PROVEN', 'THIN', 'HARNESS_GAP', 'FAILED'), path.name)
-            self.assertIn(public, ('DEVICE_CONFIRMED', 'OPEN', 'FAILED', 'NOT_RUN'), path.name)
-            self.assertEqual(rec['registry_eligible'], state == 'PROVEN' and public == 'DEVICE_CONFIRMED', path.name)
+            self.assertEqual(public, 'NOT_RUN', path.name)                  # public certification is not done here
+            self.assertIs(rec['registry_eligible'], False, path.name)
             unmet = [r for r in rec['requirements'] if not r['met']]
             lanes = Counter()
             for sc in rec['compared']['scenarios']:lanes.update(sc['status_counts'])
@@ -603,6 +662,7 @@ class RecordTests(unittest.TestCase):
                 self.assertIn(x['result'], mc.MUTATION_CLASSES, path.name)
                 self.assertEqual(x['result'], mc.mutation_class(x), path.name)
                 self.assertTrue(x['leaf'] is None or len(x['leaves']) == 1, path.name)      # one leaf per mutation
+            self.assertFalse([x for x in rec['self_test'] if x['result'] == 'ERRORED'], path.name)   # none errored anywhere
             if state == 'PROVEN':
                 # literal True only: every blocking mutation DETECTED (attributed); none errored anywhere
                 self.assertTrue(all(x['result'] == 'DETECTED' for x in rec['self_test'] if x['blocking']), path.name)

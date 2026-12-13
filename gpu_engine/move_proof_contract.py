@@ -225,7 +225,7 @@ def parse_uses(lines, move_name):
             p = lines[j].split('|')
             if len(p) > 1 and p[1] in TURN_BOUNDARY:break
             rest.append(lines[j]);j += 1
-        out.append(dict(user=parts[2], target=target, lines=own, after=rest))
+        out.append(dict(user=parts[2], target=target, lines=own, after=rest, before=list(lines[:i])))
     return out
 
 
@@ -301,7 +301,8 @@ def classify_use(use, move, pre_target, pre_user, blockers):
             stat, n = re.match(r'([a-z]+)([+-]\d+)$', v).groups();n = int(n)
             who = T if k == 'boost' else U
             kind = '-unboost' if n < 0 else '-boost'
-            got = any(len(p) > 3 and p[3] == stat for p in _lines_of(L, kind, who))
+            # a zero-amount line (the simulator prints one for a primary boost at the cap) is not an application
+            got = any(len(p) > 4 and p[3] == stat and p[4].strip() not in ('', '0') for p in _lines_of(L, kind, who))
             mon = pre_target if k == 'boost' else pre_user
             idx = STATS.index(stat)
             stage = (mon or {}).get('boosts', [0] * 7)[idx] if mon else None
@@ -359,10 +360,11 @@ def new_coverage():
                 rolls=Counter(), unmet_precondition=Counter())
 
 
-def add_use(cov, outcome, case_label=None, entries=(), unmet=(), rolls=()):
+def add_use(cov, outcome, case_label=None, entries=(), unmet=(), rolls=(), witnessed=()):
     """unmet: contract entries whose holder was in its role but whose precondition did not hold (visible, never
     credited); rolls: (case label, kind, raw, threshold, outcome) observations of the simulator's audited draws."""
     for eid in unmet:cov['unmet_precondition'][eid] += 1
+    for eid in witnessed:cov['entries'].setdefault(eid, Counter())['witness'] += 1
     for r in rolls:cov['rolls'][r] += 1
     for k in ('missed', 'protected', 'immune', 'failed', 'substitute', 'hit', 'crit'):cov['outcomes'][k] += bool(outcome[k])
     cov['uses'] += 1;cov['hits'] += outcome['hit'];cov['misses'] += outcome['missed'];cov['crits'] += outcome['crit']
@@ -467,6 +469,39 @@ def precondition_held(ref, ctx):
 
 MUTATION_CLASSES = ('DETECTED', 'UNATTRIBUTED', 'SURVIVED', 'ERRORED', 'NOT_TABLE_DRIVEN')
 
+# Positive behavioural WITNESSES (committed): a contract entry is met by an attributable mutation detection, or else by
+# a use on which the simulator showed the interaction's own effect or refusal at the instant of the move. Presence is not
+# a witness. A kind with no definition here is met by a mutation detection only. Read by move_proof.witnessed.
+WITNESSES = {
+    'ability': 'the simulator printed the ability acting for its holder in its role on that use '
+               '([from] ability: <name> or -ability on the holder)',
+    'item': 'the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or '
+            '-enditem on the holder)',
+    'type:immune': 'the move was refused by the simulator as immune (-immune on the target) against a holder of that type',
+    'volatile:substitute': 'the move struck the Substitute on that use (Substitute -activate or -end on the target)',
+    'volatile:protect': 'the move was stopped by Protect or Detect on that use (-activate on the target)',
+    'state:has-status': 'the target held a major status at the instant of the move (nothing in the step cured, '
+                        'set or replaced it first), the move reached it, and the status was refused or not applied',
+    'state:has-volatile': 'the target held the volatile at the instant of the move (nothing ended or started it '
+                          'first in the step), the move reached it, and the volatile was refused or not applied',
+    'state:stage-limit': "the target's stage was at the limit in the move's own direction at the instant of the move "
+                         '(no stage line on it first in the step), the move reached it, and no nonzero change of that '
+                         'stage was printed',
+    'state:gender': 'the move reached a target with the gender condition and was refused (-fail or -immune)',
+}
+
+
+def witness_kind(e):
+    """The WITNESSES key for a contract entry, or None (pure)."""
+    eid = e['id']
+    if e['kind'] in ('ability', 'item'):return e['kind']
+    if e['kind'] == 'type':return 'type:immune' if eid.endswith(':immune') else None
+    if eid in ('volatile:substitute', 'volatile:protect'):return eid
+    for prefix in ('state:has-status', 'state:has-volatile', 'state:stage-limit'):
+        if eid.startswith(prefix + ':'):return prefix
+    if eid in ('state:same-gender', 'state:genderless'):return 'state:gender'
+    return None
+
 
 def mutation_class(m):
     """DETECTED only for a literal True detection whose first difference is attributed to the entry's holder in its
@@ -524,16 +559,29 @@ def requirements(move, contract, cov, scenario_uses, *, cases, mutations, contro
             need(f'contract {e["id"]}', True, f'committed exemption: {exempt[e["id"]]}');continue
         if not e.get('placeable', True):
             need(f'contract {e["id"]}', False, e.get('unplaced', 'no usable holder to place'));continue
-        n = cov['entries'].get(e['id'], Counter())['encountered']
+        got = cov['entries'].get(e['id'], Counter())
+        n, w = got['encountered'], got['witness']
         u = cov.get('unmet_precondition', Counter())[e['id']]
-        need(f'contract {e["id"]}', n >= MINIMUMS['entry'][0],
-             f'encountered {n} times with its precondition holding' + (f' ({u} more without it)' if u else ''))
+        detected = [m for m in mutations if m.get('entry') == e['id'] and mutation_class(m) == 'DETECTED']
+        kind = witness_kind(e)
+        if detected:
+            need(f'contract {e["id"]}', True, f'attributable mutation detection ({len(detected)} leaves); encountered {n}')
+        elif kind is None:
+            need(f'contract {e["id"]}', False, 'no attributable mutation detection, and no committed witness definition '
+                 f'for this entry kind (encountered {n} times; presence is not evidence)')
+        else:
+            need(f'contract {e["id"]}', w >= MINIMUMS['entry'][0],
+                 f'{w} witnessed uses ({WITNESSES[kind]}); encountered {n} with its precondition holding'
+                 + (f', {u} more without it' if u else ''))
     for c in controls:
         n = cov['entries'].get(c, Counter())['encountered']
         need(f'negative control {c}', n >= MINIMUMS['entry'][0], f'encountered {n} times')
     for m in mutations:
-        if m['detected'] is None or not m.get('blocking', True):continue
         cls = mutation_class(m)
+        if cls == 'ERRORED':
+            # an execution failure never establishes anything, blocking or not, exempt or excluded
+            need(f'self-test {m["entry"]} {m.get("leaf", "")}'.rstrip(), False, f'ERRORED: {m.get("detail", "")}');continue
+        if m['detected'] is None or not m.get('blocking', True):continue
         # the detection value itself goes to need(): only a literal True (attributed) is met; 'errored' is not
         need(f'self-test {m["entry"]} {m.get("leaf", "")}'.rstrip(), m['detected'] if cls != 'UNATTRIBUTED' else False,
              f'{cls}: {m.get("detail", "")}')
@@ -622,16 +670,3 @@ def state_verdict(lane_counts, reqs, unmapped, defining, handler_gaps=()):
     thin = [f'{name}: {detail}' for name, met, detail in reqs if met is not True]
     if thin:return 'THIN', thin
     return 'PROVEN', []
-
-
-def public_verdict(device_counts, mixed_order_steps=1, complete=True):
-    """DEVICE_CONFIRMED | FAILED | OPEN | NOT_RUN (pure). Confirmation also needs at least one compared step whose lanes
-    differ in which side moved first: a per-lane quantity indexed as if it were batch-wide passes every lane that
-    shares one actor order (the screens pilot's measured case)."""
-    if not device_counts:return 'NOT_RUN'
-    if device_counts.get('MISMATCH') or device_counts.get('STATE_DIVERGED'):return 'FAILED'
-    # complete: every scenario ran (no harness error) and every lane's simulator comparison ran to its end; an exact
-    # public prefix of a lane that stopped early confirms nothing.
-    if set(device_counts) == {'EXACT'} and complete:return 'DEVICE_CONFIRMED' if mixed_order_steps > 0 else 'OPEN'
-    if device_counts.get('MISMATCH') or device_counts.get('STATE_DIVERGED'):return 'FAILED'
-    return 'OPEN'
