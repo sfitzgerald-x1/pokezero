@@ -152,6 +152,7 @@ jobs:
           tests.test_v5_live_search
           tests.test_depthn_deadline
           tests.test_websocket_owning
+          tests.test_websocket_owning_maybe_trapped
           tests.test_v5_model_loss
           tests.test_v5_model_types
           tests.test_v5_training
@@ -164,6 +165,7 @@ jobs:
           tests.test_vocab_device_catalogs
           tests.test_gen3_generator_items_table
           tests.test_v5_label_extension
+          tests.test_v6_contract
 
   mark-tested:
     needs: [source, light, extended, depthn, search-serving, learner-and-adapters]
