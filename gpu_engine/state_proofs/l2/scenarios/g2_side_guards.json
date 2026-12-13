@@ -1,0 +1,3874 @@
+{
+  "schema": "pokezero.l2_state_proof_scenarios.v1",
+  "group": "G2",
+  "scenarios": [
+    {
+      "group": "G2",
+      "move": "safeguard",
+      "name": "safeguard_pack",
+      "lanes": 22,
+      "steps": 6,
+      "policy": {
+        "prefer": [
+          "safeguard",
+          null
+        ],
+        "p_move": [
+          0.0,
+          0.0
+        ],
+        "p_switch": [
+          0.0,
+          0.0
+        ]
+      },
+      "lane_cases": [
+        {
+          "label": "sg_core_lifecycle_and_blocks",
+          "entries": [
+            "side:safeguard",
+            "status:tox",
+            "volatile:confusion",
+            "volatile:yawn",
+            "move:swagger"
+          ],
+          "teams": [
+            [
+              {
+                "species": "Starmie",
+                "level": 74,
+                "gender": "N",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "safeguard",
+                  "splash",
+                  "recover",
+                  "tackle"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ],
+            [
+              {
+                "species": "Snorlax",
+                "level": 71,
+                "gender": "M",
+                "ability": "Thick Fat",
+                "item": "",
+                "moves": [
+                  "toxic",
+                  "confuseray",
+                  "swagger",
+                  "yawn"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ]
+          ],
+          "force": {
+            "draws.0.6": 0,
+            "draws.1.6": 0,
+            "draws.0.4": 15,
+            "draws.1.4": 15
+          },
+          "script": {
+            "0": [
+              "move:safeguard",
+              "move:toxic"
+            ],
+            "1": [
+              "move:safeguard",
+              "move:confuseray"
+            ],
+            "2": [
+              "move:splash",
+              "move:swagger"
+            ],
+            "3": [
+              "move:splash",
+              "move:yawn"
+            ],
+            "4": [
+              "move:splash",
+              "move:toxic"
+            ],
+            "5": [
+              "move:splash",
+              "move:toxic"
+            ]
+          }
+        },
+        {
+          "label": "sg_secondary_status_and_confusion",
+          "entries": [
+            "secondary:par",
+            "secondary:confusion"
+          ],
+          "teams": [
+            [
+              {
+                "species": "Starmie",
+                "level": 74,
+                "gender": "N",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "safeguard",
+                  "recover",
+                  "splash",
+                  "tackle"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ],
+            [
+              {
+                "species": "Snorlax",
+                "level": 71,
+                "gender": "M",
+                "ability": "Thick Fat",
+                "item": "",
+                "moves": [
+                  "bodyslam",
+                  "psybeam",
+                  "splash",
+                  "tackle"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ]
+          ],
+          "force": {
+            "draws.0.5": 0,
+            "draws.1.5": 0,
+            "draws.0.4": 15,
+            "draws.1.4": 15,
+            "draws.0.6": 0,
+            "draws.1.6": 0,
+            "secondary.1": 0
+          },
+          "script": {
+            "0": [
+              "move:safeguard",
+              "move:bodyslam"
+            ],
+            "1": [
+              "move:recover",
+              "move:psybeam"
+            ],
+            "2": [
+              "move:splash",
+              "move:bodyslam"
+            ]
+          }
+        },
+        {
+          "label": "sg_allow_self_rest",
+          "entries": [
+            "self:rest"
+          ],
+          "teams": [
+            [
+              {
+                "species": "Starmie",
+                "level": 74,
+                "gender": "N",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "safeguard",
+                  "rest",
+                  "splash",
+                  "tackle"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ],
+            [
+              {
+                "species": "Snorlax",
+                "level": 71,
+                "gender": "M",
+                "ability": "Thick Fat",
+                "item": "",
+                "moves": [
+                  "tackle",
+                  "splash",
+                  "toxic",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ]
+          ],
+          "force": {
+            "draws.0.5": 0,
+            "draws.1.5": 0,
+            "draws.0.4": 15,
+            "draws.1.4": 15,
+            "draws.0.6": 0,
+            "draws.1.6": 0
+          },
+          "script": {
+            "0": [
+              "move:safeguard",
+              "move:tackle"
+            ],
+            "1": [
+              "move:rest",
+              "move:splash"
+            ],
+            "2": [
+              "move:splash",
+              "move:splash"
+            ]
+          }
+        },
+        {
+          "label": "sg_allow_yawn_delayed_sleep",
+          "entries": [
+            "yawn_delayed_sleep"
+          ],
+          "teams": [
+            [
+              {
+                "species": "Starmie",
+                "level": 74,
+                "gender": "N",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "safeguard",
+                  "splash",
+                  "recover",
+                  "tackle"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ],
+            [
+              {
+                "species": "Snorlax",
+                "level": 71,
+                "gender": "M",
+                "ability": "Thick Fat",
+                "item": "",
+                "moves": [
+                  "yawn",
+                  "splash",
+                  "toxic",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ]
+          ],
+          "force": {
+            "draws.0.6": 0,
+            "draws.1.6": 0
+          },
+          "script": {
+            "0": [
+              "move:splash",
+              "move:yawn"
+            ],
+            "1": [
+              "move:safeguard",
+              "move:splash"
+            ],
+            "2": [
+              "move:splash",
+              "move:splash"
+            ]
+          }
+        },
+        {
+          "label": "sg_block_synchronize",
+          "entries": [
+            "ability:synchronize:defender"
+          ],
+          "teams": [
+            [
+              {
+                "species": "Starmie",
+                "level": 74,
+                "gender": "N",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "safeguard",
+                  "thunderwave",
+                  "splash",
+                  "tackle"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ],
+            [
+              {
+                "species": "Umbreon",
+                "level": 88,
+                "gender": "M",
+                "ability": "Synchronize",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "toxic",
+                  "protect",
+                  "tackle"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ]
+          ],
+          "force": {
+            "draws.0.6": 0,
+            "draws.1.6": 0
+          },
+          "script": {
+            "0": [
+              "move:safeguard",
+              "move:splash"
+            ],
+            "1": [
+              "move:thunderwave",
+              "move:splash"
+            ],
+            "2": [
+              "move:splash",
+              "move:splash"
+            ]
+          }
+        },
+        {
+          "label": "sg_block_contact_status",
+          "entries": [
+            "ability:static:defender"
+          ],
+          "teams": [
+            [
+              {
+                "species": "Starmie",
+                "level": 74,
+                "gender": "N",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "safeguard",
+                  "tackle",
+                  "splash",
+                  "recover"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ],
+            [
+              {
+                "species": "Ampharos",
+                "level": 82,
+                "gender": "F",
+                "ability": "Static",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "toxic",
+                  "protect",
+                  "tackle"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ]
+          ],
+          "force": {
+            "draws.0.5": 0,
+            "draws.1.5": 0,
+            "draws.0.4": 15,
+            "draws.1.4": 15,
+            "draws.0.6": 0,
+            "draws.1.6": 0,
+            "phazing.0": 0
+          },
+          "script": {
+            "0": [
+              "move:safeguard",
+              "move:splash"
+            ],
+            "1": [
+              "move:tackle",
+              "move:splash"
+            ],
+            "2": [
+              "move:splash",
+              "move:splash"
+            ]
+          }
+        },
+        {
+          "label": "sg_persist_on_switch",
+          "entries": [
+            "switch_persistence"
+          ],
+          "teams": [
+            [
+              {
+                "species": "Starmie",
+                "level": 74,
+                "gender": "N",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "safeguard",
+                  "splash",
+                  "tackle",
+                  "recover"
+                ]
+              },
+              {
+                "species": "Blissey",
+                "level": 76,
+                "gender": "F",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "softboiled",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ],
+            [
+              {
+                "species": "Snorlax",
+                "level": 71,
+                "gender": "M",
+                "ability": "Thick Fat",
+                "item": "",
+                "moves": [
+                  "toxic",
+                  "splash",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ]
+          ],
+          "force": {
+            "draws.0.6": 0,
+            "draws.1.6": 0
+          },
+          "script": {
+            "0": [
+              "move:safeguard",
+              "move:splash"
+            ],
+            "1": [
+              "switch:Blissey",
+              "move:toxic"
+            ],
+            "2": [
+              "move:splash",
+              "move:toxic"
+            ]
+          }
+        },
+        {
+          "label": "sg_persist_on_faint",
+          "entries": [
+            "faint_persistence"
+          ],
+          "teams": [
+            [
+              {
+                "species": "Ninjask",
+                "level": 15,
+                "gender": "M",
+                "ability": "Speed Boost",
+                "item": "",
+                "moves": [
+                  "safeguard",
+                  "splash",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Blissey",
+                "level": 76,
+                "gender": "F",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "softboiled",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ],
+            [
+              {
+                "species": "Shuckle",
+                "level": 98,
+                "gender": "F",
+                "ability": "Sturdy",
+                "item": "",
+                "moves": [
+                  "seismictoss",
+                  "toxic",
+                  "splash",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ]
+          ],
+          "force": {
+            "draws.0.6": 0,
+            "draws.1.6": 0
+          },
+          "script": {
+            "0": [
+              "move:safeguard",
+              "move:seismictoss"
+            ],
+            "1": [
+              "switch:Blissey",
+              ""
+            ],
+            "2": [
+              "move:splash",
+              "move:toxic"
+            ]
+          }
+        },
+        {
+          "label": "sg_not_removed_by_brickbreak_and_sub",
+          "entries": [
+            "move:brickbreak",
+            "volatile:substitute"
+          ],
+          "teams": [
+            [
+              {
+                "species": "Starmie",
+                "level": 74,
+                "gender": "N",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "safeguard",
+                  "substitute",
+                  "splash",
+                  "recover"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ],
+            [
+              {
+                "species": "Hitmonlee",
+                "level": 84,
+                "gender": "M",
+                "ability": "Limber",
+                "item": "",
+                "moves": [
+                  "brickbreak",
+                  "toxic",
+                  "splash",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ]
+          ],
+          "force": {
+            "draws.0.5": 0,
+            "draws.1.5": 0,
+            "draws.0.4": 15,
+            "draws.1.4": 15,
+            "draws.0.6": 0,
+            "draws.1.6": 0
+          },
+          "script": {
+            "0": [
+              "move:safeguard",
+              "move:splash"
+            ],
+            "1": [
+              "move:substitute",
+              "move:brickbreak"
+            ],
+            "2": [
+              "move:splash",
+              "move:toxic"
+            ]
+          }
+        },
+        {
+          "label": "sg_snatched_by_foe",
+          "entries": [
+            "move:snatch"
+          ],
+          "teams": [
+            [
+              {
+                "species": "Starmie",
+                "level": 74,
+                "gender": "N",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "safeguard",
+                  "toxic",
+                  "splash",
+                  "tackle"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ],
+            [
+              {
+                "species": "Umbreon",
+                "level": 88,
+                "gender": "M",
+                "ability": "Synchronize",
+                "item": "",
+                "moves": [
+                  "snatch",
+                  "splash",
+                  "toxic",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ]
+          ],
+          "force": {
+            "draws.0.6": 0,
+            "draws.1.6": 0
+          },
+          "script": {
+            "0": [
+              "move:safeguard",
+              "move:snatch"
+            ],
+            "1": [
+              "move:toxic",
+              "move:splash"
+            ]
+          }
+        },
+        {
+          "label": "sg_both_sides_expire",
+          "entries": [
+            "both_sides_expiry"
+          ],
+          "teams": [
+            [
+              {
+                "species": "Starmie",
+                "level": 74,
+                "gender": "N",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "safeguard",
+                  "splash",
+                  "tackle",
+                  "recover"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ],
+            [
+              {
+                "species": "Blissey",
+                "level": 76,
+                "gender": "F",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "safeguard",
+                  "splash",
+                  "tackle",
+                  "softboiled"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ]
+          ],
+          "force": {
+            "draws.0.6": 0,
+            "draws.1.6": 0
+          },
+          "script": {
+            "0": [
+              "move:safeguard",
+              "move:safeguard"
+            ],
+            "1": [
+              "move:splash",
+              "move:splash"
+            ],
+            "2": [
+              "move:splash",
+              "move:splash"
+            ],
+            "3": [
+              "move:splash",
+              "move:splash"
+            ],
+            "4": [
+              "move:splash",
+              "move:splash"
+            ],
+            "5": [
+              "move:splash",
+              "move:splash"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "group": "G2",
+      "move": "mist",
+      "name": "mist_pack",
+      "lanes": 18,
+      "steps": 6,
+      "policy": {
+        "prefer": [
+          "mist",
+          null
+        ],
+        "p_move": [
+          0.0,
+          0.0
+        ],
+        "p_switch": [
+          0.0,
+          0.0
+        ]
+      },
+      "lane_cases": [
+        {
+          "label": "mist_core_lifecycle_and_blocks",
+          "entries": [
+            "side:mist",
+            "drop:def",
+            "drop:atk",
+            "drop:accuracy"
+          ],
+          "teams": [
+            [
+              {
+                "species": "Starmie",
+                "level": 74,
+                "gender": "N",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "mist",
+                  "splash",
+                  "recover",
+                  "tackle"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ],
+            [
+              {
+                "species": "Snorlax",
+                "level": 71,
+                "gender": "M",
+                "ability": "Thick Fat",
+                "item": "",
+                "moves": [
+                  "leer",
+                  "charm",
+                  "flash",
+                  "tickle"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ]
+          ],
+          "force": {
+            "draws.0.6": 0,
+            "draws.1.6": 0,
+            "draws.0.4": 15,
+            "draws.1.4": 15
+          },
+          "script": {
+            "0": [
+              "move:mist",
+              "move:leer"
+            ],
+            "1": [
+              "move:mist",
+              "move:charm"
+            ],
+            "2": [
+              "move:splash",
+              "move:flash"
+            ],
+            "3": [
+              "move:splash",
+              "move:tickle"
+            ],
+            "4": [
+              "move:splash",
+              "move:leer"
+            ],
+            "5": [
+              "move:splash",
+              "move:leer"
+            ]
+          }
+        },
+        {
+          "label": "mist_secondary_drop_blocked",
+          "entries": [
+            "secondary:spe-1",
+            "secondary:def-1"
+          ],
+          "teams": [
+            [
+              {
+                "species": "Starmie",
+                "level": 74,
+                "gender": "N",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "mist",
+                  "recover",
+                  "splash",
+                  "tackle"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ],
+            [
+              {
+                "species": "Snorlax",
+                "level": 71,
+                "gender": "M",
+                "ability": "Thick Fat",
+                "item": "",
+                "moves": [
+                  "icywind",
+                  "rocksmash",
+                  "splash",
+                  "tackle"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ]
+          ],
+          "force": {
+            "draws.0.5": 0,
+            "draws.1.5": 0,
+            "draws.0.4": 15,
+            "draws.1.4": 15,
+            "draws.0.6": 0,
+            "draws.1.6": 0,
+            "secondary.1": 0
+          },
+          "script": {
+            "0": [
+              "move:mist",
+              "move:icywind"
+            ],
+            "1": [
+              "move:recover",
+              "move:rocksmash"
+            ],
+            "2": [
+              "move:splash",
+              "move:splash"
+            ]
+          }
+        },
+        {
+          "label": "mist_block_intimidate_and_switch",
+          "entries": [
+            "ability:intimidate:attacker",
+            "switch_persistence"
+          ],
+          "teams": [
+            [
+              {
+                "species": "Starmie",
+                "level": 74,
+                "gender": "N",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "mist",
+                  "splash",
+                  "tackle",
+                  "recover"
+                ]
+              },
+              {
+                "species": "Blissey",
+                "level": 76,
+                "gender": "F",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "softboiled",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ],
+            [
+              {
+                "species": "Snorlax",
+                "level": 71,
+                "gender": "M",
+                "ability": "Thick Fat",
+                "item": "",
+                "moves": [
+                  "leer",
+                  "splash",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Gyarados",
+                "level": 73,
+                "gender": "M",
+                "ability": "Intimidate",
+                "item": "",
+                "moves": [
+                  "leer",
+                  "splash",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ]
+          ],
+          "force": {
+            "draws.0.6": 0,
+            "draws.1.6": 0
+          },
+          "script": {
+            "0": [
+              "move:mist",
+              "move:splash"
+            ],
+            "1": [
+              "move:splash",
+              "switch:Gyarados"
+            ],
+            "2": [
+              "switch:Blissey",
+              "move:leer"
+            ]
+          }
+        },
+        {
+          "label": "mist_self_drop_pos_boost_and_haze",
+          "entries": [
+            "self_drop",
+            "foe_positive_boost",
+            "move:haze"
+          ],
+          "teams": [
+            [
+              {
+                "species": "Starmie",
+                "level": 74,
+                "gender": "N",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "mist",
+                  "overheat",
+                  "calmmind",
+                  "splash"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ],
+            [
+              {
+                "species": "Snorlax",
+                "level": 71,
+                "gender": "M",
+                "ability": "Thick Fat",
+                "item": "",
+                "moves": [
+                  "swagger",
+                  "haze",
+                  "splash",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ]
+          ],
+          "force": {
+            "draws.0.5": 0,
+            "draws.1.5": 0,
+            "draws.0.4": 15,
+            "draws.1.4": 15,
+            "draws.0.6": 0,
+            "draws.1.6": 0,
+            "draws.0.3": 0
+          },
+          "script": {
+            "0": [
+              "move:mist",
+              "move:splash"
+            ],
+            "1": [
+              "move:overheat",
+              "move:swagger"
+            ],
+            "2": [
+              "move:calmmind",
+              "move:haze"
+            ]
+          }
+        },
+        {
+          "label": "mist_persist_on_faint",
+          "entries": [
+            "faint_persistence"
+          ],
+          "teams": [
+            [
+              {
+                "species": "Ninjask",
+                "level": 15,
+                "gender": "M",
+                "ability": "Speed Boost",
+                "item": "",
+                "moves": [
+                  "mist",
+                  "splash",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Blissey",
+                "level": 76,
+                "gender": "F",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "softboiled",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ],
+            [
+              {
+                "species": "Shuckle",
+                "level": 98,
+                "gender": "F",
+                "ability": "Sturdy",
+                "item": "",
+                "moves": [
+                  "seismictoss",
+                  "leer",
+                  "splash",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ]
+          ],
+          "force": {
+            "draws.0.6": 0,
+            "draws.1.6": 0
+          },
+          "script": {
+            "0": [
+              "move:mist",
+              "move:seismictoss"
+            ],
+            "1": [
+              "switch:Blissey",
+              ""
+            ],
+            "2": [
+              "move:splash",
+              "move:leer"
+            ]
+          }
+        },
+        {
+          "label": "mist_not_removed_by_brickbreak_and_sub",
+          "entries": [
+            "move:brickbreak",
+            "volatile:substitute"
+          ],
+          "teams": [
+            [
+              {
+                "species": "Starmie",
+                "level": 74,
+                "gender": "N",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "mist",
+                  "substitute",
+                  "splash",
+                  "recover"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ],
+            [
+              {
+                "species": "Hitmonlee",
+                "level": 84,
+                "gender": "M",
+                "ability": "Limber",
+                "item": "",
+                "moves": [
+                  "brickbreak",
+                  "leer",
+                  "splash",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ]
+          ],
+          "force": {
+            "draws.0.5": 0,
+            "draws.1.5": 0,
+            "draws.0.4": 15,
+            "draws.1.4": 15,
+            "draws.0.6": 0,
+            "draws.1.6": 0
+          },
+          "script": {
+            "0": [
+              "move:mist",
+              "move:splash"
+            ],
+            "1": [
+              "move:substitute",
+              "move:brickbreak"
+            ],
+            "2": [
+              "move:splash",
+              "move:leer"
+            ]
+          }
+        },
+        {
+          "label": "mist_snatched_by_foe",
+          "entries": [
+            "move:snatch"
+          ],
+          "teams": [
+            [
+              {
+                "species": "Starmie",
+                "level": 74,
+                "gender": "N",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "mist",
+                  "leer",
+                  "splash",
+                  "tackle"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ],
+            [
+              {
+                "species": "Umbreon",
+                "level": 88,
+                "gender": "M",
+                "ability": "Synchronize",
+                "item": "",
+                "moves": [
+                  "snatch",
+                  "splash",
+                  "leer",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ]
+          ],
+          "force": {
+            "draws.0.6": 0,
+            "draws.1.6": 0
+          },
+          "script": {
+            "0": [
+              "move:mist",
+              "move:snatch"
+            ],
+            "1": [
+              "move:leer",
+              "move:splash"
+            ]
+          }
+        },
+        {
+          "label": "mist_both_sides_expire",
+          "entries": [
+            "both_sides_expiry"
+          ],
+          "teams": [
+            [
+              {
+                "species": "Starmie",
+                "level": 74,
+                "gender": "N",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "mist",
+                  "splash",
+                  "tackle",
+                  "recover"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ],
+            [
+              {
+                "species": "Blissey",
+                "level": 76,
+                "gender": "F",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "mist",
+                  "splash",
+                  "tackle",
+                  "softboiled"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ]
+          ],
+          "force": {
+            "draws.0.6": 0,
+            "draws.1.6": 0
+          },
+          "script": {
+            "0": [
+              "move:mist",
+              "move:mist"
+            ],
+            "1": [
+              "move:splash",
+              "move:splash"
+            ],
+            "2": [
+              "move:splash",
+              "move:splash"
+            ],
+            "3": [
+              "move:splash",
+              "move:splash"
+            ],
+            "4": [
+              "move:splash",
+              "move:splash"
+            ],
+            "5": [
+              "move:splash",
+              "move:splash"
+            ]
+          }
+        },
+        {
+          "label": "mist_vs_safeguard_residual_order",
+          "entries": [
+            "residual_order:mist_before_safeguard"
+          ],
+          "teams": [
+            [
+              {
+                "species": "Starmie",
+                "level": 74,
+                "gender": "N",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "mist",
+                  "splash",
+                  "tackle",
+                  "recover"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ],
+            [
+              {
+                "species": "Blissey",
+                "level": 76,
+                "gender": "F",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "safeguard",
+                  "splash",
+                  "tackle",
+                  "softboiled"
+                ]
+              },
+              {
+                "species": "Swampert",
+                "level": 78,
+                "gender": "M",
+                "ability": "Torrent",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Skarmory",
+                "level": 73,
+                "gender": "F",
+                "ability": "Keen Eye",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "drillpeck",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Regice",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "icebeam",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "seismictoss",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Weezing",
+                "level": 81,
+                "gender": "M",
+                "ability": "Levitate",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              }
+            ]
+          ],
+          "force": {
+            "draws.0.6": 0,
+            "draws.1.6": 0
+          },
+          "script": {
+            "0": [
+              "move:mist",
+              "move:safeguard"
+            ],
+            "1": [
+              "move:splash",
+              "move:splash"
+            ],
+            "2": [
+              "move:splash",
+              "move:splash"
+            ],
+            "3": [
+              "move:splash",
+              "move:splash"
+            ],
+            "4": [
+              "move:splash",
+              "move:splash"
+            ],
+            "5": [
+              "move:splash",
+              "move:splash"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

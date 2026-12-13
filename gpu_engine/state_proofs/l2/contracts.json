@@ -1,0 +1,932 @@
+{
+  "schema": "pokezero.l2_state_proof_contracts.v1",
+  "target_simulator_commit": "24c80eefdadc02bbcac1d3a3e69c9f89dad244f7",
+  "april_simulator_commit": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
+  "groups": {
+    "G2": [
+      "safeguard",
+      "mist"
+    ],
+    "G8": [
+      "focusenergy",
+      "minimize",
+      "charge",
+      "mudsport",
+      "watersport",
+      "foresight",
+      "odorsleuth",
+      "lockon",
+      "mindreader"
+    ],
+    "G10": [
+      "magiccoat",
+      "snatch"
+    ],
+    "G11": [
+      "helpinghand",
+      "followme"
+    ],
+    "X1": [
+      "futuresight",
+      "doomdesire"
+    ]
+  },
+  "moves": {
+    "safeguard": {
+      "group": "G2",
+      "source_files": [
+        "data/moves.ts",
+        "data/mods/gen4/moves.ts"
+      ],
+      "state": {
+        "kind": "side_condition",
+        "id": "safeguard",
+        "duration": 5,
+        "layers": 1,
+        "residual_order": 4,
+        "ends_on": [
+          "5-turn side residual countdown"
+        ],
+        "does_not_end_on": [
+          "switch",
+          "faint",
+          "brickbreak",
+          "haze",
+          "reuse"
+        ],
+        "reuse": "fails (-fail)",
+        "reads_by": [
+          "onSetStatus (target !== source && effect.id !== yawn)",
+          "onTryAddVolatile (confusion, yawn when target !== source)"
+        ]
+      },
+      "interactions": {
+        "abilities": [
+          "synchronize (blocked with -activate)",
+          "static / flamebody / poisonpoint / effectspore (blocked)"
+        ],
+        "items": [],
+        "types": [],
+        "volatiles": [
+          "confusion (blocked from foe; self allowed)",
+          "yawn (volatile blocked; pre-existing Yawn delayed sleep allowed)",
+          "substitute (compatible)"
+        ],
+        "side_or_field": [
+          "sideCondition:safeguard (reuse fails)",
+          "snatch (flags.snatch: 1 steals Safeguard)"
+        ],
+        "exceptions": [
+          "self-inflicted status (Rest) allowed",
+          "pre-existing Yawn delayed sleep allowed",
+          "Brick Break does NOT remove Safeguard"
+        ]
+      },
+      "snapshot_visibility": "NONE in current effect_probe.cjs snapshot() (only spikes exported from sideConditions)",
+      "comparison_fields_needed": [
+        "sides[s].side_conditions.safeguard (int 0..5 remaining turns)"
+      ],
+      "programme_claims": [
+        "G2 shared state: turn counter per side (duration 5, onSideResidualOrder 4)"
+      ]
+    },
+    "mist": {
+      "group": "G2",
+      "source_files": [
+        "data/moves.ts",
+        "data/mods/gen4/moves.ts"
+      ],
+      "state": {
+        "kind": "side_condition",
+        "id": "mist",
+        "duration": 5,
+        "layers": 1,
+        "residual_order": 3,
+        "ends_on": [
+          "5-turn side residual countdown (runs before Safeguard order 4)"
+        ],
+        "does_not_end_on": [
+          "switch",
+          "faint",
+          "brickbreak",
+          "haze",
+          "reuse"
+        ],
+        "reuse": "fails (-fail)",
+        "reads_by": [
+          "onTryBoost (deletes negative boosts when source && target !== source)"
+        ]
+      },
+      "interactions": {
+        "abilities": [
+          "intimidate (blocked with -activate)"
+        ],
+        "items": [],
+        "types": [],
+        "volatiles": [
+          "substitute (compatible)"
+        ],
+        "side_or_field": [
+          "sideCondition:mist (reuse fails)",
+          "snatch (flags.snatch: 1 steals Mist)",
+          "haze (clearBoosts bypasses Mist)"
+        ],
+        "exceptions": [
+          "self-drops (Overheat, Superpower) allowed",
+          "foe positive boosts (Swagger) allowed",
+          "Haze bypasses Mist",
+          "Brick Break does NOT remove Mist"
+        ]
+      },
+      "snapshot_visibility": "NONE in current effect_probe.cjs snapshot()",
+      "comparison_fields_needed": [
+        "sides[s].side_conditions.mist (int 0..5 remaining turns)"
+      ],
+      "programme_claims": [
+        "G2 shared state: turn counter per side (duration 5, onSideResidualOrder 3)"
+      ]
+    },
+    "focusenergy": {
+      "group": "G8",
+      "source_files": [
+        "data/moves.ts"
+      ],
+      "state": {
+        "kind": "volatile",
+        "id": "focusenergy",
+        "duration": null,
+        "layers": 1,
+        "baton_pass_copied": true,
+        "ends_on": [
+          "switch-out (without Baton Pass)",
+          "faint"
+        ],
+        "reuse": "fails (-fail)",
+        "reads_by": [
+          "onModifyCritRatio (+2 crit stages; stage 1 -> 3 = 1/4 = 4/16)"
+        ]
+      },
+      "interactions": {
+        "abilities": [
+          "battlearmor (defender blocks crit)",
+          "shellarmor (defender blocks crit)"
+        ],
+        "items": [
+          "stick (Farfetchd critRatio+2; combined with Focus Energy reaches 1/2 or 1/3 if high-crit move)"
+        ],
+        "types": [],
+        "volatiles": [
+          "focusenergy (reuse fails)",
+          "batonpass (copies volatile; noCopy is falsy)"
+        ],
+        "side_or_field": [
+          "snatch (flags.snatch: 1 steals Focus Energy)"
+        ]
+      },
+      "snapshot_visibility": "volatiles.names contains \"focusenergy\" (unmapped in move_proof.VOLATILE_MAP)",
+      "comparison_fields_needed": [
+        "volatiles.names mapping for \"focusenergy\" (bool flag on active mon)"
+      ],
+      "programme_claims": [
+        "G8: one flag on the Pokemon; copied by Baton Pass"
+      ]
+    },
+    "minimize": {
+      "group": "G8",
+      "source_files": [
+        "data/moves.ts",
+        "data/mods/gen5/moves.ts",
+        "data/mods/gen4/moves.ts",
+        "data/mods/gen3/moves.ts"
+      ],
+      "state": {
+        "kind": "volatile",
+        "id": "minimize",
+        "duration": null,
+        "layers": 1,
+        "baton_pass_copied": false,
+        "ends_on": [
+          "switch-out (including Baton Pass: noCopy=true)",
+          "faint"
+        ],
+        "reuse": "onRestart returns null -> raises evasion +1 again until +6, then fails at +6",
+        "reads_by": [
+          "onSourceModifyDamage (2x for flags.minimize: Stomp, Astonish, Extrasensory, Needle Arm in Gen 3)"
+        ]
+      },
+      "interactions": {
+        "abilities": [],
+        "items": [],
+        "types": [],
+        "volatiles": [
+          "minimize (noCopy: true; evasion boost copied by Baton Pass but volatile is NOT)",
+          "substitute"
+        ],
+        "side_or_field": [
+          "snatch (flags.snatch: 1 steals Minimize)",
+          "Gen 3 onAccuracy removed (Stomp can still miss!)"
+        ]
+      },
+      "snapshot_visibility": "volatiles.names contains \"minimize\" (unmapped); boosts[6] tracks evasion",
+      "comparison_fields_needed": [
+        "volatiles.names mapping for \"minimize\" (bool flag on active mon)"
+      ],
+      "programme_claims": [
+        "G8: one flag on the Pokemon; +1 evasion in Gen 3; doubles damage of Stomp/Astonish/Extrasensory/Needle Arm; no accuracy bypass in Gen 3"
+      ]
+    },
+    "charge": {
+      "group": "G8",
+      "source_files": [
+        "data/moves.ts",
+        "data/mods/gen8/moves.ts",
+        "data/mods/gen3/moves.ts"
+      ],
+      "state": {
+        "kind": "volatile",
+        "id": "charge",
+        "duration": null,
+        "layers": 1,
+        "baton_pass_copied": false,
+        "ends_on": [
+          "onAfterMove (any move.id !== charge)",
+          "onMoveAborted (any move.id !== charge, e.g., full paralysis/sleep/flinch)",
+          "switch-out",
+          "faint"
+        ],
+        "reuse": "onRestart prints -start Charge and keeps volatile active",
+        "reads_by": [
+          "onBasePower (2x for move.type === Electric)"
+        ]
+      },
+      "interactions": {
+        "abilities": [
+          "voltabsorb / lightningrod (Electric hit still consumes Charge)"
+        ],
+        "items": [],
+        "types": [
+          "Ground (immune to Electric, still consumes Charge via onAfterMove)"
+        ],
+        "volatiles": [
+          "protect (blocks Electric hit, still consumes Charge)",
+          "charge (onRestart refreshes)",
+          "batonpass (move.id !== charge -> probe whether cleared or copied!)"
+        ],
+        "side_or_field": [
+          "snatch (flags.snatch: 1 steals Charge)",
+          "Gen 3 boosts: undefined (NO SpD boost!)"
+        ]
+      },
+      "snapshot_visibility": "volatiles.names contains \"charge\" (unmapped)",
+      "comparison_fields_needed": [
+        "volatiles.names mapping for \"charge\" (bool flag on active mon)"
+      ],
+      "programme_claims": [
+        "G8: one flag on the Pokemon; no SpD boost in Gen 3; cleared after next non-Charge move or MoveAborted"
+      ]
+    },
+    "mudsport": {
+      "group": "G8",
+      "source_files": [
+        "data/moves.ts",
+        "data/mods/gen7/moves.ts",
+        "data/mods/gen5/moves.ts",
+        "data/mods/gen4/moves.ts"
+      ],
+      "state": {
+        "kind": "volatile",
+        "id": "mudsport",
+        "duration": null,
+        "layers": 1,
+        "baton_pass_copied": true,
+        "ends_on": [
+          "holder switches out (without Baton Pass)",
+          "holder faints"
+        ],
+        "reuse": "fails (-fail)",
+        "reads_by": [
+          "onAnyBasePowerPriority 3: 0.5x basePower for Electric moves from EITHER side"
+        ]
+      },
+      "interactions": {
+        "abilities": [],
+        "items": [],
+        "types": [
+          "Electric moves (both sides weakened 0.5x)"
+        ],
+        "volatiles": [
+          "mudsport (noCopy: false in Gen 3/4 -> Baton Pass copies!)",
+          "substitute (does not block)"
+        ],
+        "side_or_field": [
+          "NOT pseudoWeather in Gen 3 (gen5 switches to volatile)",
+          "NOT snatchable"
+        ]
+      },
+      "snapshot_visibility": "volatiles.names contains \"mudsport\" (unmapped)",
+      "comparison_fields_needed": [
+        "volatiles.names mapping for \"mudsport\" (bool flag on active mon)"
+      ],
+      "programme_claims": [
+        "G8: one flag on the Pokemon (Gen 3 volatile, NOT field pseudoWeather; noCopy: false -> Baton Pass copies; 0.5x Electric)"
+      ]
+    },
+    "watersport": {
+      "group": "G8",
+      "source_files": [
+        "data/moves.ts",
+        "data/mods/gen7/moves.ts",
+        "data/mods/gen5/moves.ts",
+        "data/mods/gen4/moves.ts"
+      ],
+      "state": {
+        "kind": "volatile",
+        "id": "watersport",
+        "duration": null,
+        "layers": 1,
+        "baton_pass_copied": true,
+        "ends_on": [
+          "holder switches out (without Baton Pass)",
+          "holder faints"
+        ],
+        "reuse": "fails (-fail)",
+        "reads_by": [
+          "onAnyBasePowerPriority 3: 0.5x basePower for Fire moves from EITHER side"
+        ]
+      },
+      "interactions": {
+        "abilities": [],
+        "items": [],
+        "types": [
+          "Fire moves (both sides weakened 0.5x)"
+        ],
+        "volatiles": [
+          "watersport (noCopy: false in Gen 3/4 -> Baton Pass copies!)",
+          "substitute (does not block)"
+        ],
+        "side_or_field": [
+          "NOT pseudoWeather in Gen 3 (gen5 switches to volatile)",
+          "NOT snatchable"
+        ]
+      },
+      "snapshot_visibility": "volatiles.names contains \"watersport\" (unmapped)",
+      "comparison_fields_needed": [
+        "volatiles.names mapping for \"watersport\" (bool flag on active mon)"
+      ],
+      "programme_claims": [
+        "G8: one flag on the Pokemon (Gen 3 volatile, NOT field pseudoWeather; noCopy: false -> Baton Pass copies; 0.5x Fire)"
+      ]
+    },
+    "foresight": {
+      "group": "G8",
+      "source_files": [
+        "data/moves.ts",
+        "data/mods/gen7/moves.ts",
+        "data/mods/gen4/moves.ts",
+        "data/mods/gen3/moves.ts"
+      ],
+      "state": {
+        "kind": "volatile",
+        "id": "foresight",
+        "duration": null,
+        "layers": 1,
+        "baton_pass_copied": false,
+        "ends_on": [
+          "target switches out (including Baton Pass: noCopy=true)",
+          "target faints"
+        ],
+        "reuse": "fails (-fail) if target already has foresight (including from Odor Sleuth)",
+        "reads_by": [
+          "onNegateImmunity (Ghost loses immunity to Normal & Fighting)",
+          "onModifyBoost (evasion > 0 treated as 0; evasion < 0 untouched)"
+        ]
+      },
+      "interactions": {
+        "abilities": [
+          "hustle (attacker: Gen 3 Hustle checks physicalTypes -> Normal-type Foresight drops to 80% acc!)",
+          "sandveil (defender in Sandstorm: 80% acc)",
+          "pressure (defender: 2 PP)"
+        ],
+        "items": [
+          "out-of-format: Bright Powder, Lax Incense"
+        ],
+        "types": [
+          "Ghost (loses Normal & Fighting immunity)"
+        ],
+        "volatiles": [
+          "substitute (bypasssub: 1 -> hits THROUGH Substitute)",
+          "protect (blocked by Protect)",
+          "foresight (reuse fails)",
+          "magiccoat (NOT reflectable in Gen 3/4!)"
+        ],
+        "side_or_field": [
+          "sandstorm (for Sand Veil)"
+        ]
+      },
+      "snapshot_visibility": "volatiles.names contains \"foresight\" on target (unmapped)",
+      "comparison_fields_needed": [
+        "volatiles.names mapping for \"foresight\" (bool flag on active mon)"
+      ],
+      "programme_claims": [
+        "G8: one flag on the Pokemon (shared volatile with Odor Sleuth); accuracy 100 in Gen 3; bypasses Substitute; not reflectable in Gen 3"
+      ]
+    },
+    "odorsleuth": {
+      "group": "G8",
+      "source_files": [
+        "data/moves.ts",
+        "data/mods/gen7/moves.ts",
+        "data/mods/gen4/moves.ts",
+        "data/mods/gen3/moves.ts"
+      ],
+      "state": {
+        "kind": "volatile",
+        "id": "foresight",
+        "duration": null,
+        "layers": 1,
+        "baton_pass_copied": false,
+        "ends_on": [
+          "target switches out (including Baton Pass: noCopy=true)",
+          "target faints"
+        ],
+        "reuse": "fails (-fail) if target already has foresight (from Odor Sleuth or Foresight)",
+        "reads_by": [
+          "shared volatile \"foresight\": onNegateImmunity (Ghost vs Normal/Fighting), onModifyBoost (evasion > 0 -> 0)"
+        ]
+      },
+      "interactions": {
+        "abilities": [
+          "hustle (attacker: Normal-type -> 80% acc in Gen 3)",
+          "sandveil (defender in Sandstorm: 80% acc)",
+          "pressure (defender: 2 PP)"
+        ],
+        "items": [
+          "out-of-format: Bright Powder, Lax Incense"
+        ],
+        "types": [
+          "Ghost (loses Normal & Fighting immunity)"
+        ],
+        "volatiles": [
+          "substitute (bypasssub: 1 -> hits THROUGH Substitute)",
+          "protect (blocked)",
+          "foresight (shared volatile)",
+          "magiccoat (NOT reflectable in Gen 3/4)"
+        ],
+        "side_or_field": [
+          "sandstorm (for Sand Veil)"
+        ]
+      },
+      "snapshot_visibility": "volatiles.names contains \"foresight\" on target (unmapped)",
+      "comparison_fields_needed": [
+        "volatiles.names mapping for \"foresight\" (shared with Foresight)"
+      ],
+      "programme_claims": [
+        "G8: shares volatile \"foresight\" with Foresight; accuracy 100 in Gen 3; bypasses Substitute; not reflectable in Gen 3"
+      ]
+    },
+    "lockon": {
+      "group": "G8",
+      "source_files": [
+        "data/moves.ts",
+        "data/mods/gen4/moves.ts",
+        "data/mods/gen3/moves.ts"
+      ],
+      "state": {
+        "kind": "volatile",
+        "id": "lockon",
+        "holder": "user (source)",
+        "target_ref": "effectState.source = target Pokemon",
+        "duration": 2,
+        "layers": 1,
+        "baton_pass_copied": true,
+        "ends_on": [
+          "2-turn residual countdown (active on next turn only)",
+          "user switches out (without Baton Pass)",
+          "user faints"
+        ],
+        "invalidated_by": [
+          "locked target switches out (target !== effectState.source)"
+        ],
+        "reuse": "fails (-fail) while source.volatiles.lockon exists (including from Mind Reader)",
+        "reads_by": [
+          "onSourceInvulnerability (returns 0 -> hits Fly/Dig/Dive/Bounce)",
+          "onSourceAccuracy (returns true -> bypasses accuracy, evasion, OHKO accuracy)"
+        ]
+      },
+      "interactions": {
+        "abilities": [
+          "hustle (attacker: Normal-type -> 80% acc in Gen 3)",
+          "sandveil (defender in Sandstorm: 80% acc)",
+          "pressure (defender: 2 PP)"
+        ],
+        "items": [
+          "out-of-format: Bright Powder, Lax Incense"
+        ],
+        "types": [],
+        "volatiles": [
+          "substitute (BLOCKS Lock-On: no bypasssub!)",
+          "protect (blocked)",
+          "lockon (reuse fails; noCopy: false -> Baton Pass copies, though duration 1 expires at end of Baton Pass turn in singles)",
+          "twoturnmove (Fly/Dig/Dive/Bounce bypassed)"
+        ],
+        "side_or_field": [
+          "sandstorm (for Sand Veil)"
+        ]
+      },
+      "snapshot_visibility": "volatiles.names contains \"lockon\" on user (unmapped; duration and target source NOT exported in snapshot())",
+      "comparison_fields_needed": [
+        "sides[s].mons[k].volatiles.lockon = {duration: int, target_slot: int} (or null)"
+      ],
+      "programme_claims": [
+        "A3/G8: two-turn flag naming the target; next move cannot miss even into Fly/Dig; Baton Pass copies it in Gen 3 (verified: copied with remaining duration 1 which expires at that turn residual in singles)"
+      ]
+    },
+    "mindreader": {
+      "group": "G8",
+      "source_files": [
+        "data/moves.ts",
+        "data/mods/gen8/moves.ts",
+        "data/mods/gen3/moves.ts"
+      ],
+      "state": {
+        "kind": "volatile",
+        "id": "lockon",
+        "holder": "user (source)",
+        "target_ref": "effectState.source = target Pokemon",
+        "duration": 2,
+        "layers": 1,
+        "baton_pass_copied": true,
+        "ends_on": [
+          "2-turn residual countdown",
+          "user switches out",
+          "user faints"
+        ],
+        "reuse": "fails (-fail) while source.volatiles.lockon exists (shared with Lock-On)",
+        "reads_by": [
+          "shared volatile \"lockon\": onSourceInvulnerability, onSourceAccuracy"
+        ]
+      },
+      "interactions": {
+        "abilities": [
+          "hustle (attacker: Normal-type -> 80% acc in Gen 3)",
+          "sandveil (defender in Sandstorm: 80% acc)",
+          "pressure (defender: 2 PP)"
+        ],
+        "items": [
+          "out-of-format: Bright Powder, Lax Incense"
+        ],
+        "types": [],
+        "volatiles": [
+          "substitute (BLOCKS Mind Reader)",
+          "protect (blocked)",
+          "lockon (shared volatile)"
+        ],
+        "side_or_field": [
+          "sandstorm (for Sand Veil)"
+        ]
+      },
+      "snapshot_visibility": "volatiles.names contains \"lockon\" on user (unmapped; duration and target source NOT exported)",
+      "comparison_fields_needed": [
+        "sides[s].mons[k].volatiles.lockon = {duration: int, target_slot: int} (shared with Lock-On)"
+      ],
+      "programme_claims": [
+        "A3/G8: shares volatile \"lockon\" with Lock-On; accuracy 100 in Gen 3"
+      ]
+    },
+    "magiccoat": {
+      "group": "G10",
+      "source_files": [
+        "data/moves.ts",
+        "data/mods/gen8/moves.ts",
+        "data/mods/gen5/moves.ts",
+        "data/mods/gen4/moves.ts"
+      ],
+      "state": {
+        "kind": "volatile",
+        "id": "magiccoat",
+        "duration": 1,
+        "layers": 1,
+        "priority": 4,
+        "ends_on": [
+          "1-turn residual",
+          "consumed immediately after bouncing one move (gen4/moves.ts target.removeVolatile)",
+          "faint"
+        ],
+        "reads_by": [
+          "onTryHitPriority 2 (bounces flags.reflectable moves with target !== source && !move.hasBounced; onAllyTryHitSide undefined in Gen 3/4 so Spikes is NOT bounced)"
+        ]
+      },
+      "interactions": {
+        "abilities": [
+          "foe immunities/abilities apply to bounced move"
+        ],
+        "items": [],
+        "types": [
+          "foe type immunities apply to bounced move"
+        ],
+        "volatiles": [
+          "substitute (foe Substitute blocks bounced move)",
+          "magiccoat (turn-local; mid-turn request CAN fall while flag is up on Baton Pass / faint, but no move remains queued to read it in singles)"
+        ],
+        "side_or_field": [
+          "Spikes NOT bounced in Gen 3 (onAllyTryHitSide undefined)",
+          "Taunt/Yawn/Foresight/Odor Sleuth/Lock-On NOT reflectable in Gen 3"
+        ]
+      },
+      "snapshot_visibility": "volatiles.names contains \"magiccoat\" ONLY at mid-turn requests (residual_pending=True) \u2014 absent between turns",
+      "comparison_fields_needed": [
+        "Declare \"magiccoat\" in TURN_LOCAL (like protect/endure) OR map bool flag if mid-turn volatile set compared strictly"
+      ],
+      "programme_claims": [
+        "A4/G10: one-turn flag; settle whether any request can fall while the flag is up (tested: YES, mid-turn Baton Pass or foe Explosion faint-replacement request falls while magiccoat is in volatiles.names, though no queued move can read it in singles)"
+      ]
+    },
+    "snatch": {
+      "group": "G10",
+      "source_files": [
+        "data/moves.ts",
+        "data/mods/gen7/moves.ts",
+        "data/mods/gen4/moves.ts"
+      ],
+      "state": {
+        "kind": "volatile",
+        "id": "snatch",
+        "duration": 1,
+        "layers": 1,
+        "priority": 4,
+        "ends_on": [
+          "1-turn residual",
+          "consumed immediately on stealing one flags.snatch move",
+          "faint"
+        ],
+        "reads_by": [
+          "onAnyPrepareHitPriority -1 (steals flags.snatch moves, deducts extra PP if foe has Pressure, runs move as snatchUser)"
+        ]
+      },
+      "interactions": {
+        "abilities": [
+          "pressure (defender whose move is snatched triggers DeductPP -> Snatch costs 2 PP in Gen 3/4!)"
+        ],
+        "items": [],
+        "types": [],
+        "volatiles": [
+          "substitute (bypasssub: 1 -> steals even if foe has Substitute)",
+          "snatch (turn-local; mid-turn request CAN fall while flag is up on Baton Pass / faint, but no move remains queued to read it in singles)"
+        ],
+        "side_or_field": [
+          "steals Reflect/Light Screen/Safeguard/Mist/Focus Energy/Minimize/Charge/Recover/Soft-Boiled/Calm Mind/Substitute; does NOT steal Wish/Protect/Baton Pass/Mud Sport/Water Sport"
+        ]
+      },
+      "snapshot_visibility": "volatiles.names contains \"snatch\" ONLY at mid-turn requests (residual_pending=True) \u2014 absent between turns",
+      "comparison_fields_needed": [
+        "Declare \"snatch\" in TURN_LOCAL (like protect/endure) OR map bool flag if mid-turn volatile set compared strictly"
+      ],
+      "programme_claims": [
+        "A4/G10: one-turn flag; settle whether any request can fall while the flag is up (tested: YES, mid-turn Baton Pass or foe Explosion faint-replacement request falls while snatch is in volatiles.names, though no queued move can read it in singles)"
+      ]
+    },
+    "helpinghand": {
+      "group": "G11",
+      "source_files": [
+        "data/moves.ts",
+        "sim/battle.ts",
+        "data/mods/gen3/scripts.ts"
+      ],
+      "state": {
+        "kind": "none_in_singles",
+        "id": "helpinghand",
+        "duration": null,
+        "layers": 0,
+        "ends_on": [
+          "never created in singles"
+        ],
+        "reads_by": [
+          "never read in singles"
+        ]
+      },
+      "interactions": {
+        "abilities": [
+          "pressure (target is null in singles -> still deducts only 1 PP)"
+        ],
+        "items": [],
+        "types": [],
+        "volatiles": [
+          "none (fails with -notarget before TryHit)"
+        ],
+        "side_or_field": [
+          "singles gameType -> getRandomTarget returns null -> lacksTarget -> -notarget"
+        ]
+      },
+      "snapshot_visibility": "Never appears in snapshot() in singles",
+      "comparison_fields_needed": [
+        "None (no engine state leaf needed in singles; only move execution consuming 1 PP and failing with -notarget)"
+      ],
+      "programme_claims": [
+        "A4/G11: targets adjacentAlly; in singles there is none, so it always fails (-notarget) and never creates helpinghand volatile"
+      ]
+    },
+    "followme": {
+      "group": "G11",
+      "source_files": [
+        "data/moves.ts",
+        "data/mods/gen5/moves.ts",
+        "data/mods/gen3/moves.ts"
+      ],
+      "state": {
+        "kind": "none_in_singles",
+        "id": "followme",
+        "duration": null,
+        "layers": 0,
+        "ends_on": [
+          "never created in singles"
+        ],
+        "reads_by": [
+          "never read in singles"
+        ]
+      },
+      "interactions": {
+        "abilities": [],
+        "items": [],
+        "types": [],
+        "volatiles": [
+          "none (onTry returns activePerHalf > 1 = false -> -fail before slotCondition added)"
+        ],
+        "side_or_field": [
+          "singles activePerHalf === 1 -> onTry returns false -> -fail"
+        ]
+      },
+      "snapshot_visibility": "Never appears in snapshot() in singles",
+      "comparison_fields_needed": [
+        "None (no engine state leaf needed in singles; only move execution consuming 1 PP and failing with -fail)"
+      ],
+      "programme_claims": [
+        "A4/G11: Gen 3 inherits onTry: return this.activePerHalf > 1, false in singles -> fails (-fail) and never creates followme slotCondition"
+      ]
+    },
+    "futuresight": {
+      "group": "X1",
+      "source_files": [
+        "data/moves.ts",
+        "data/mods/gen8/moves.ts",
+        "data/mods/gen5/moves.ts",
+        "data/mods/gen4/moves.ts",
+        "data/conditions.ts",
+        "data/mods/gen4/conditions.ts"
+      ],
+      "state": {
+        "kind": "slot_condition",
+        "id": "futuremove",
+        "duration": 3,
+        "ending_turn_rule": "(use_turn - 1) + 2 (lands at residual of use_turn + 2, onResidualOrder 11)",
+        "layers": 1,
+        "stored_fields": [
+          "move (futuresight)",
+          "source (Pokemon)",
+          "endingTurn (int)",
+          "damage (int, precomputed in onTry with BP 80, Special, type ???, willCrit false)",
+          "accuracy (90)"
+        ],
+        "ends_on": [
+          "lands at residual of use_turn + 2 (order 11)",
+          "cancelled silently with hint if target slot is fainted at landing time"
+        ],
+        "does_not_end_on": [
+          "target switch",
+          "source switch",
+          "source faint"
+        ],
+        "reuse": "fails (-fail) if futuremove already pending on target slot (including Doom Desire)",
+        "reads_by": [
+          "futuremove.onResidual / onEnd -> trySpreadMoveHit (hitStepAccuracy 90%, fixed precomputed damage, type ???)"
+        ]
+      },
+      "interactions": {
+        "abilities_use_time": [
+          "plus / minus (attacker: Gen 3 Plus reads foe Minus)",
+          "pressure (defender: 2 PP at use time)"
+        ],
+        "abilities_landing_time": [
+          "compoundeyes (attacker if active: 1.3x acc)",
+          "sandveil (defender in Sandstorm: 0.8x acc)"
+        ],
+        "abilities_NOT_active_in_gen3": [
+          "wonderguard (bypassed: type === ???)",
+          "colorchange (not triggered: type === ???)",
+          "battlearmor / shellarmor (willCrit === false, never crits)"
+        ],
+        "items_use_time": [
+          "lightball (Pikachu 2x SpA)",
+          "souldew (Latios/Latias 1.5x SpA/SpD)"
+        ],
+        "items_NOT_active_in_gen3": [
+          "twistedspoon (type === ???, no Psychic boost)",
+          "stick (willCrit === false)"
+        ],
+        "types": [
+          "Dark is NOT immune in Gen 3 (type === ???); no STAB; no type effectiveness"
+        ],
+        "volatiles": [
+          "substitute (hit at landing time)",
+          "protect (BYPASSED: no protect flag)",
+          "endure (BYPASSED in Gen 3: !effect.flags.futuremove)",
+          "lockon (bypasses landing accuracy check if active on source)"
+        ],
+        "side_or_field": [
+          "lightscreen (halves precomputed damage at USE time)",
+          "sandstorm (for Sand Veil at landing time; order 8 can faint target before order 11)"
+        ]
+      },
+      "snapshot_visibility": "NONE in current effect_probe.cjs snapshot() (only wish exported from slotConditions)",
+      "comparison_fields_needed": [
+        "sides[s].futuremove = {move, ending_turn, turns_left, damage, source_side, source_slot} (or null)"
+      ],
+      "programme_claims": [
+        "A3/X1: pending attack per target slot: source, damage fixed at use (onTry), landing turn (use_turn + 2), futuremove slot condition"
+      ]
+    },
+    "doomdesire": {
+      "group": "X1",
+      "source_files": [
+        "data/moves.ts",
+        "data/mods/gen4/moves.ts",
+        "data/mods/gen3/moves.ts",
+        "data/conditions.ts",
+        "data/mods/gen4/conditions.ts"
+      ],
+      "state": {
+        "kind": "slot_condition",
+        "id": "futuremove",
+        "duration": 3,
+        "ending_turn_rule": "(use_turn - 1) + 2 (lands at residual of use_turn + 2, onResidualOrder 11)",
+        "layers": 1,
+        "stored_fields": [
+          "move (doomdesire)",
+          "source (Pokemon)",
+          "endingTurn (int)",
+          "damage (int, precomputed in onTry with BP 120, Physical, type ???, willCrit false)",
+          "accuracy (85)"
+        ],
+        "ends_on": [
+          "lands at residual of use_turn + 2 (order 11)",
+          "cancelled silently with hint if target slot is fainted at landing time"
+        ],
+        "does_not_end_on": [
+          "target switch",
+          "source switch",
+          "source faint"
+        ],
+        "reuse": "fails (-fail) if futuremove already pending on target slot (including Future Sight)",
+        "reads_by": [
+          "futuremove.onResidual / onEnd -> trySpreadMoveHit (hitStepAccuracy 85%, fixed precomputed damage, type ???)"
+        ]
+      },
+      "interactions": {
+        "abilities_use_time": [
+          "hugepower / purepower / hustle (attacker 2x/2x/1.5x Atk)",
+          "marvelscale (defender 1.5x Def when statused)",
+          "guts (attacker ignores burn halving)",
+          "pressure (defender: 2 PP at use time)"
+        ],
+        "abilities_landing_time": [
+          "compoundeyes (attacker if active: 1.3x acc)",
+          "sandveil (defender in Sandstorm: 0.8x acc)"
+        ],
+        "abilities_NOT_active_in_gen3": [
+          "hustle accuracy penalty (type === ??? not in physicalTypes!)",
+          "wonderguard (bypassed: type === ???)",
+          "colorchange (not triggered: type === ???)",
+          "battlearmor / shellarmor (willCrit === false)"
+        ],
+        "items_use_time": [
+          "choiceband (1.5x Atk)",
+          "thickclub (Marowak 2x Atk)"
+        ],
+        "items_NOT_active_in_gen3": [
+          "metalcoat (type === ???, no Steel boost)",
+          "stick (willCrit === false)"
+        ],
+        "types": [
+          "No type immunity or effectiveness in Gen 3 (type === ???); no STAB"
+        ],
+        "volatiles": [
+          "substitute (hit at landing time)",
+          "protect (BYPASSED)",
+          "endure (BYPASSED in Gen 3)",
+          "lockon (bypasses landing accuracy check if active on source)"
+        ],
+        "side_or_field": [
+          "reflect (halves precomputed Physical damage at USE time)",
+          "burn on attacker (halves precomputed Physical damage at USE time)",
+          "sandstorm (Sand Veil; order 8 can faint target before order 11)"
+        ]
+      },
+      "snapshot_visibility": "NONE in current effect_probe.cjs snapshot() (only wish exported from slotConditions)",
+      "comparison_fields_needed": [
+        "sides[s].futuremove = {move, ending_turn, turns_left, damage, source_side, source_slot} (shared with Future Sight)"
+      ],
+      "programme_claims": [
+        "A3/X1: pending attack per target slot (shared futuremove slot condition); Gen 3 Doom Desire is Physical BP 120 acc 85, damage fixed at use in onTry"
+      ]
+    }
+  }
+}
