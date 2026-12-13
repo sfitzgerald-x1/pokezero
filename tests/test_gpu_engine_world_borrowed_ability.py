@@ -86,7 +86,9 @@ class WorldBorrowedAbilityTests(unittest.TestCase):
         cls.root, cls.source, cls.metadata = fixture()
         cls.tables = mapping.compile_tables(cls.source, cls.metadata)
         cls.recipe = next(v5_gumbel.Recipe(seed) for seed in range(100) if v5_gumbel.Recipe(seed).selected(cls.root.address))
-        cls.entry_table = entry.from_metadata(cls.metadata)
+        # entry's table names types in lower case; the same type order as the world's vocabulary.
+        lower = {**cls.metadata['vocabulary'], 'types': [t.lower() for t in cls.metadata['vocabulary']['types']]}
+        cls.entry_table = entry.from_metadata({**cls.metadata, 'vocabulary': lower})
 
     def world(self, borrowed):
         root = reveal_bench(self.root, borrowed)
