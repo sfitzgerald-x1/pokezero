@@ -622,10 +622,12 @@ def params_digest(params, config, compute_dtype='bfloat16'):
 
 def recording_digest(recording):
     """A digest of a recording's decision coordinates and actions: the constructed games, the actions and decision
-    masks of every step, the final engine state and the policy seed."""
+    masks of every step, the final engine state, the policy seed and the normalised CompileSpec of its engine programs
+    (so a stored recording whose compile options were changed no longer reproduces its digest)."""
     return hashlib.sha256('|'.join((_digest(recording.initial), _digest((recording.actions, recording.requested,
                                                                          recording.capped)),
-                                    recording.final_digest, str(recording.policy_seed))).encode()).hexdigest()
+                                    recording.final_digest, str(recording.policy_seed),
+                                    'compile_spec=' + repr(_spec(recording.compile_spec).options))).encode()).hexdigest()
 
 
 def snapshot_digest(snap):

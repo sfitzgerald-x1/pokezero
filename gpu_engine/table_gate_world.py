@@ -7,10 +7,11 @@ node on PATH.
 
 Command line (the per-change check: run ``encode`` in the base tree and in the changed tree, then ``compare``):
 
-    python -m gpu_engine.table_gate_world encode OUT.npz [--fixture tests/fixtures/table_gate/states.npz]
+    python -m gpu_engine.table_gate_world encode OUT.npz [--unpinned-fixture PATH]
     python -m gpu_engine.table_gate_world compare BASE.npz HEAD.npz [--json REPORT.json]
     python -m gpu_engine.table_gate_world gate BASE_COMMIT HEAD_COMMIT --simulator-root PATH [--json REPORT.json]
-    python -m gpu_engine.table_gate_world coverage [--fixture ...]
+    python -m gpu_engine.table_gate_world coverage [--unpinned-fixture PATH]
+    python -m gpu_engine.table_gate_world admit-fixture                   (the committed fixture is the canonical corpus)
     python -m gpu_engine.table_gate_world manifest OUT.json --version N --mapping TEXT   (a layout change's new manifest)
     python -m gpu_engine.table_gate_world record RECORDING.npz [--encoded OUT.npz] [--coverage COVERAGE.json] [--corpus]
                                                                           (full gate; engine step, accelerator)
@@ -21,6 +22,10 @@ Command line (the per-change check: run ``encode`` in the base tree and in the c
 and every branch family in BRANCH_FAMILIES on a team) instead of the eight games. The stored fixture holds the corpus;
 ``encode`` and ``coverage`` build the games its header names.
 
+``encode`` and ``coverage`` admit only the canonical corpus (the committed fixture, pinned in CANONICAL_CORPUS: its
+counts by name, then its stored bytes and its snapshot digest) unless given ``--unpinned-fixture PATH``, whose outputs
+are labelled non-canonical (the encoding's header and the printed result; ``compare`` prints both sides' labels).
+``admit-fixture`` checks the committed fixture alone, without the engine.
 ``encode`` encodes the stored fixture's decision states with this tree's tables (encoder, calculator and actor);
 ``compare`` admits two encodings only under the 'complete' profile (table_gate.PROFILES: the whole observation schema,
 the calculator feature set and the three actor outputs, the same states and actor parameters), then reports states,
@@ -415,6 +420,60 @@ class World:
 
 FIXTURE = Path(__file__).resolve().parents[1] / 'tests' / 'fixtures' / 'table_gate' / 'states.npz'
 
+# The canonical corpus: the committed stored fixture, bound to its contents by constants here, not by the file. Both
+# digests are of stored INPUT bytes (the arrays as written), so they are the same on every architecture; they are not
+# digests of anything computed here. ``fixture_sha256`` covers every array in the file, the float ones and the header
+# included; ``snapshot_sha256`` is table_gate.snapshot_digest of the loaded fixture (its steps, decision masks, states
+# and tracker carries). The counts are checked first, so a truncated corpus is refused by name.
+CANONICAL_CORPUS = dict(stored_steps=15, stored_rows=480, decision_states=657,
+                        fixture_sha256='c754f58c164c8eaa0b76ee853e49f2b52886b78021ffc52f05698a607398ced9',
+                        snapshot_sha256='728b4baf5236f1f9ffcd5cd2e4f11c02e1caf18f4445f1446f1fe1656b6d648d')
+CANONICAL = 'canonical'
+NON_CANONICAL = 'NON-CANONICAL: an unpinned fixture, not the committed corpus'
+
+
+def fixture_counts(path):
+    """(stored steps, stored (step, game) rows, decision states) of a stored fixture file, read without templates."""
+    with np.load(path, allow_pickle=False) as data:
+        steps, requested = data['steps'], data['requested']
+    return dict(stored_steps=int(len(steps)), stored_rows=int(requested.shape[0] * requested.shape[1]) if requested.ndim == 3 else -1,
+                decision_states=int(np.asarray(requested).sum()))
+
+
+def fixture_digest(path):
+    """sha256 over every array a stored fixture file holds, in name order: name, shape, dtype and bytes."""
+    h = hashlib.sha256()
+    with np.load(path, allow_pickle=False) as data:
+        for name in sorted(data.files):
+            a = np.ascontiguousarray(data[name])
+            h.update(f'{name}|{a.shape}|{a.dtype.str}|'.encode())
+            h.update(a.tobytes())
+    return h.hexdigest()
+
+
+def admit_canonical(path):
+    """Refuse (table_gate.Refused) unless ``path`` is the canonical corpus: its counts, each by name, then its stored
+    bytes. Returns the counts."""
+    from gpu_engine import table_gate
+    counts = fixture_counts(path)
+    for name in ('stored_steps', 'stored_rows', 'decision_states'):
+        if counts[name] != CANONICAL_CORPUS[name]:
+            raise table_gate.Refused(f'not the canonical corpus: {name} is {counts[name]}, the committed corpus has '
+                                     f'{CANONICAL_CORPUS[name]}')
+    found = fixture_digest(path)
+    if found != CANONICAL_CORPUS['fixture_sha256']:
+        raise table_gate.Refused(f'not the canonical corpus: its stored bytes (sha256 {found}) are not the committed '
+                                 "corpus's")
+    return counts
+
+
+def admit_canonical_snapshot(snap):
+    """Refuse unless a loaded snapshot is the canonical corpus's (table_gate.snapshot_digest against the pin)."""
+    from gpu_engine import table_gate
+    found = table_gate.snapshot_digest(snap)
+    if found != CANONICAL_CORPUS['snapshot_sha256']:
+        raise table_gate.Refused(f"not the canonical corpus: its snapshot digest {found} is not the committed corpus's")
+
 
 def _id(name):
     return ''.join(c for c in str(name).lower() if c.isalnum())
@@ -583,9 +642,10 @@ def main(argv=None):
     from gpu_engine import table_gate, table_gate_rule
     parser = argparse.ArgumentParser(prog='python -m gpu_engine.table_gate_world', description=__doc__.split('\n\n')[0])
     sub = parser.add_subparsers(dest='command', required=True)
-    encode = sub.add_parser('encode', help="encode the stored fixture with this tree's tables")
+    encode = sub.add_parser('encode', help="encode the canonical corpus (the committed fixture) with this tree's tables")
     encode.add_argument('out')
-    encode.add_argument('--fixture', default=str(FIXTURE))
+    encode.add_argument('--unpinned-fixture', metavar='PATH', help='encode another stored fixture instead; its outputs are '
+                        'labelled non-canonical')
     compare = sub.add_parser('compare', help="compare two encodings byte for byte under the 'complete' profile")
     compare.add_argument('base')
     compare.add_argument('head')
@@ -594,8 +654,9 @@ def main(argv=None):
     manifest.add_argument('out')
     manifest.add_argument('--version', type=int, required=True)
     manifest.add_argument('--mapping', required=True, help='what each leaf of the previous version became')
-    cover = sub.add_parser('coverage', help="what the stored fixture's states contain")
-    cover.add_argument('--fixture', default=str(FIXTURE))
+    cover = sub.add_parser('coverage', help="what the canonical corpus's states contain")
+    cover.add_argument('--unpinned-fixture', metavar='PATH', help='another stored fixture instead (labelled non-canonical)')
+    sub.add_parser('admit-fixture', help='refuse (exit 2) unless the committed fixture is the canonical corpus (no engine)')
     rec = sub.add_parser('record', help='play the games once and save the common recording (engine step)')
     rec.add_argument('out')
     rec.add_argument('--encoded', help="also encode the recording with this tree's tables (as replay) and save it here")
@@ -619,14 +680,27 @@ def main(argv=None):
         print(json.dumps(dict(version=args.version, counts=written['counts'], species_rows=written['species_axis']['rows']),
                          sort_keys=True))
         return 0
+    if args.command == 'admit-fixture':
+        print(json.dumps(dict(corpus=CANONICAL, **admit_canonical(FIXTURE)), sort_keys=True))
+        return 0
     if args.command == 'compare':
-        report = table_gate.compare(table_gate.load_encoded(args.base), table_gate.load_encoded(args.head), profile='complete')
+        a, b = table_gate.load_encoded(args.base), table_gate.load_encoded(args.head)
+        report = table_gate.compare(a, b, profile='complete')
+        labels = {side: e.header.get('corpus') or ('a recording, not a stored fixture' if e.header.get('kind') == 'replay'
+                                                   else NON_CANONICAL) for side, e in (('base', a), ('head', b))}
         print(report.text())
+        print('corpus: ' + json.dumps(labels, sort_keys=True))
         if args.json:
-            Path(args.json).write_text(json.dumps(report.summary(), indent=1, sort_keys=True, default=str) + '\n')
+            Path(args.json).write_text(json.dumps(dict(report.summary(), corpus=labels), indent=1, sort_keys=True,
+                                                  default=str) + '\n')
         return 0 if report.identical else 1
     corpus = getattr(args, 'corpus', False) or args.command == 'corpus-plan'
     if args.command in ('encode', 'coverage'):
+        unpinned = args.unpinned_fixture is not None
+        args.fixture = args.unpinned_fixture if unpinned else str(FIXTURE)
+        label = NON_CANONICAL if unpinned else CANONICAL
+        if not unpinned:
+            admit_canonical(args.fixture)                              # counts by name, then the stored bytes
         corpus = _fixture_games(args.fixture) == CorpusWorld.GAMES    # the stored fixture names the games it holds
     world = _Corpus if corpus else _Command
     world.build()
@@ -639,11 +713,14 @@ def main(argv=None):
             snap, identity = table_gate.load_snapshot(args.fixture, *world.templates())
             if world.mismatches(identity):
                 raise table_gate.Refused('the fixture was not recorded from the games this tree builds: ' + json.dumps(identity))
+            if label == CANONICAL:
+                admit_canonical_snapshot(snap)
             if args.command == 'coverage':
-                print(json.dumps(coverage(snap, world), indent=1, sort_keys=True))
+                print(json.dumps(dict(coverage(snap, world), corpus=label), indent=1, sort_keys=True))
                 return 0
             encoded = table_gate.encode_snapshot(snap, world.engine_tables, world.full_bundle_a(), params=world.params(),
                                                  config=world.config())
+            encoded.header['corpus'] = label
         elif args.command == 'record':
             recording = table_gate.record(world.engine_tables, world.initial, world.bundle_a, policy_seed=world.POLICY_SEED,
                                           compile_spec=low_optimization(), progress=_progress)

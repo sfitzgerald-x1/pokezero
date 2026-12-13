@@ -264,6 +264,26 @@ test to fail by assertion, judged from the test results: detected, errored (the 
 test was not run) or survived. Its rows include the sixth review's two comparison mutations, which survived the earlier
 tests: the base dump loaded twice, and the final byte of every leaf left out of the comparison.
 
+## The canonical corpus
+
+The committed fixture is the canonical corpus, bound to its contents by constants in code
+(`table_gate_world.CANONICAL_CORPUS`), not by anything the file says about itself:
+
+- its counts: 15 stored steps, 480 stored (step, game) rows and 657 decision states, each checked by name first, so a
+  truncated corpus is refused before any digest is compared;
+- the sha256 of every array the file holds (the header included), and `table_gate.snapshot_digest` of the loaded
+  fixture.
+
+Both digests are of stored INPUT bytes, the arrays as written, not of anything computed here, so they are the same on
+every architecture; the in-process rule for computed floats ([above](#floats-are-compared-in-process-never-through-a-pinned-digest))
+is unaffected. `encode` and `coverage` admit the canonical corpus only (`admit-fixture` checks it without the engine),
+the nightly tests check it, and the full-gate job refuses to run unless both of its trees hold it. Another fixture,
+including a newly recorded one, goes only through `--unpinned-fixture PATH`; its encodings and printed results are
+labelled non-canonical, `compare` prints both sides' labels, and the full-gate job has no such path.
+
+A stored recording's digest covers its normalised `CompileSpec`, so a recording whose compile options were changed no
+longer reproduces its digest and `load_recording` refuses it.
+
 ## What the fixture covers
 
 The stored fixture is the gate's leg-2 corpus: 32 games (table_gate_world.CorpusWorld) whose 64 teams were chosen from
@@ -324,4 +344,5 @@ POKEZERO_TABLE_GATE_FIXTURE_OUT=states.npz python -m unittest \
   tests.test_table_gate_full.TableGateFullTests.test_stored_fixture_is_these_states
 ```
 
-A new fixture changes `PINNED_OBSERVATION_DISCRETE_SHA256` and `PINNED_COVERAGE` in `tests/test_table_gate.py`.
+A new fixture is non-canonical until a change commits it with new `CANONICAL_CORPUS` constants, and changes
+`PINNED_OBSERVATION_DISCRETE_SHA256` and `PINNED_COVERAGE` in `tests/test_table_gate.py`.

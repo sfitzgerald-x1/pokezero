@@ -81,6 +81,9 @@ ALL = (FIXTURE, L + 'test_mutation_table_sites_are_unique', ORACLE, DISJOINT, SE
     T_VACUOUS_REPORT, T_LAST, T_ROUTING, T_RELATIVE, T_STORED_TYPES)
 CALC, ROW = FAILS[2], FAILS[3]
 REUSE = 'tests.test_table_gate_full.TableGateReuseTests.test_oracle_lowers_to_the_gates_engine_programs'
+CORPUS = 'tests.test_table_gate.CanonicalCorpusTests.'
+ALL = ALL + tuple(CORPUS + t for t in ('test_committed_fixture_is_the_canonical_corpus', 'test_lowered_active_hp_is_refused',
+                                        'test_first_step_only_is_refused_by_count', 'test_recording_digest_covers_the_compile_spec'))
 ALL = ALL + (REUSE,)
 
 # Rows deleted with the decision logic (the fifth review's ruling A: the tool decides nothing about the full GPU gate, so
@@ -354,6 +357,22 @@ MUTATIONS = (
          old='    rows_decided = lambda mask: int((present(mask) & decided).sum())',
          new='    rows_decided = lambda mask: int(present(mask).sum())',
          tests=(FIXTURE,), expect=(FIXTURE,)),
+    # The canonical corpus bound to its contents (the second review of the corpus follow-up).
+    dict(id='m71-corpus-digest-check-removed', property="a fixture whose stored bytes are not the committed corpus's is refused (143 active-HP values lowered by one)",
+         change='the stored-bytes digest check removed', file=WORLD,
+         old="    if found != CANONICAL_CORPUS['fixture_sha256']:", new='    if False:',
+         tests=(CORPUS + 'test_lowered_active_hp_is_refused', CORPUS + 'test_committed_fixture_is_the_canonical_corpus'),
+         expect=(CORPUS + 'test_lowered_active_hp_is_refused',)),
+    dict(id='m72-corpus-count-check-removed', property='a truncated corpus is refused by name, by its counts, before its digest is compared',
+         change='the count checks removed', file=WORLD,
+         old='        if counts[name] != CANONICAL_CORPUS[name]:', new='        if False:',
+         tests=(CORPUS + 'test_first_step_only_is_refused_by_count', CORPUS + 'test_committed_fixture_is_the_canonical_corpus'),
+         expect=(CORPUS + 'test_first_step_only_is_refused_by_count',)),
+    dict(id='m73-recording-digest-ignores-compile-spec', property="a stored recording's digest covers its normalised CompileSpec",
+         change='the CompileSpec left out of the recording digest', file=GATE,
+         old="                                    'compile_spec=' + repr(_spec(recording.compile_spec).options))).encode()).hexdigest()",
+         new="                                    'compile_spec=')).encode()).hexdigest()",
+         tests=(CORPUS + 'test_recording_digest_covers_the_compile_spec',), expect=(CORPUS + 'test_recording_digest_covers_the_compile_spec',)),
 )
 
 

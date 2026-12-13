@@ -48,8 +48,9 @@ import unittest
 import numpy as np
 
 from _showdown_root import requires_showdown
-from gpu_engine.table_gate_world import (ORACLE_STEPS, CorpusWorld, OracleEngine, World, _emit, _progress,
-                                         low_optimization, reuse_evidence)
+from gpu_engine.table_gate_world import (CANONICAL, CANONICAL_CORPUS, NON_CANONICAL, ORACLE_STEPS, CorpusWorld,
+                                         OracleEngine, World, _emit, _progress, admit_canonical, low_optimization,
+                                         reuse_evidence)
 
 FIXTURE = Path(__file__).parent / 'fixtures' / 'table_gate' / 'states.npz'
 # The stored fixture holds the corpus (CorpusWorld: 32 games chosen for coverage); POKEZERO_TABLE_GATE_CORPUS=0 plays the
@@ -350,15 +351,22 @@ class TableGateFullTests(GAMES_WORLD, unittest.TestCase):
     # ------------------------------------------------------------------------------------------- the stored fixture
 
     def test_stored_fixture_is_these_states(self):
-        """The nightly subset's fixture: written here when POKEZERO_TABLE_GATE_FIXTURE_OUT is set, else the committed one.
-        Encoded from storage (the encoder alone), its rows equal the replay's rows at the stored steps, byte for byte."""
+        """The nightly subset's fixture: written here when POKEZERO_TABLE_GATE_FIXTURE_OUT is set (a new fixture, labelled
+        non-canonical; for the corpus its snapshot digest must be the canonical corpus's, so the recording reproduced
+        it), else the committed one (admitted as the canonical corpus: counts, stored bytes, snapshot digest). Encoded
+        from storage (the encoder alone), its rows equal the replay's rows at the stored steps, byte for byte."""
         steps = [t for t in self.FIXTURE_STEPS if t < len(self.recording.actions)]
         out = os.environ.get('POKEZERO_TABLE_GATE_FIXTURE_OUT')
         if out:
             self.gate.save_snapshot(out, self.gate.snapshot(self.recording, self.bundle_a, steps), **self.identity(),
                                     provenance=self.provenance())
         path = out or FIXTURE
+        label = NON_CANONICAL if out else CANONICAL
+        if not out:
+            admit_canonical(FIXTURE)
         snap, identity = self.gate.load_snapshot(path, *self.templates())
+        if issubclass(type(self), CorpusWorld):
+            self.assertEqual(self.gate.snapshot_digest(snap), CANONICAL_CORPUS['snapshot_sha256'])
         print('TABLE_GATE ' + json.dumps(dict(case='fixture_header', header=identity), sort_keys=True), file=sys.stderr, flush=True)
         self.assertEqual(self.mismatches(identity), [])
         self.assertEqual(snap.steps.tolist(), steps)
@@ -369,7 +377,7 @@ class TableGateFullTests(GAMES_WORLD, unittest.TestCase):
             np.testing.assert_array_equal(getattr(stored, name), getattr(replay, name)[at])
         for name, value in stored.observation.items():
             self.assertEqual(np.ascontiguousarray(value).tobytes(), np.ascontiguousarray(replay.observation[name][at]).tobytes(), name)
-        print('TABLE_GATE ' + json.dumps(dict(case='fixture', path=Path(path).name, bytes=Path(path).stat().st_size,
+        print('TABLE_GATE ' + json.dumps(dict(case='fixture', corpus=label, path=Path(path).name, bytes=Path(path).stat().st_size,
                                               states=stored.states, steps=steps, observation_discrete_sha256=self.gate.discrete_digest(stored)),
                                          sort_keys=True), file=sys.stderr, flush=True)
 
