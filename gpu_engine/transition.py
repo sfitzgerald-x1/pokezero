@@ -345,6 +345,10 @@ def _run_switch_phase(state,table,entering,*,active_battle,startup=False,include
     for order in range(2):
         side = jnp.where(order == 0,first,1-first)
         el = entering[rows,side]
+        state = arrival.run_switch_truant(state,side,table.entry,eligible=el,startup=startup)
+    for order in range(2):
+        side = jnp.where(order == 0,first,1-first)
+        el = entering[rows,side]
         if _device_public is not None:_device_before = state
         if _lifecycle:
             state,_public_trace = arrival.run_switch_trace(state,side,table.entry,eligible=el,_weather_trace=_public_trace)
