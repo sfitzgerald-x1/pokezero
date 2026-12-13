@@ -193,8 +193,6 @@ def name_families(showdown_root, *, include_turn_merged, include_feature_pack_v4
 def group2(showdown_root, *, include_turn_merged, include_feature_pack_v4):
     """Group 2: the committed unknown rows, after checking that the families derived from today's universe are exactly
     the declared ones. Declared for the v4 configuration only."""
-    if (include_turn_merged, include_feature_pack_v4) != V4_CONFIGURATION:
-        raise ValueError(LATER_GROUP_CONFIGURATION_REFUSAL)
     declared = declared_families(include_turn_merged=include_turn_merged, include_feature_pack_v4=include_feature_pack_v4)
     derived = name_families(showdown_root, include_turn_merged=include_turn_merged,
                             include_feature_pack_v4=include_feature_pack_v4)

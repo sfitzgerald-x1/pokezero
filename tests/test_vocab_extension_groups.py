@@ -219,6 +219,17 @@ class CommittedGroupTests(RefusalAssertions, unittest.TestCase):
                 self.assertRefuses(ValueError, groups.LATER_GROUP_CONFIGURATION_REFUSAL, groups.declared_families,
                                    include_turn_merged=turn, include_feature_pack_v4=v4_flag)
 
+    @unittest.skipUnless(HAS_SHOWDOWN, f'needs a built Showdown checkout under {ROOT}')
+    def test_group2_is_read_from_the_declarations(self):
+        real = groups._declarations()
+        marked = {k: dict(v) for k, v in real.items()}
+        marked['01']['group2'] = tuple(s.replace('#unknown', '#committed') for s in real['01']['group2'])
+        with patch.object(groups, '_declarations', lambda: marked):
+            self.assertEqual(groups.group2(ROOT, include_turn_merged=False, include_feature_pack_v4=True),
+                             marked['01']['group2'])
+        self.assertEqual(groups.group2(ROOT, include_turn_merged=False, include_feature_pack_v4=True),
+                         real['01']['group2'])   # control
+
     def test_declarations_file_is_validated(self):
         import copy
         import tempfile
@@ -416,7 +427,8 @@ class PublicBuilderTests(RefusalAssertions, unittest.TestCase):
         for turn, v4 in LATCHES:
             self.assertEqual(self.built(self.build, 1, turn, v4).extension,
                              groups.group1(include_turn_merged=turn, include_feature_pack_v4=v4))   # control
-            with patch.object(randbat_vocab, 'gen3_universe_category_strings', _strings_with(add=('move:zzznewmove',))):
+            # A new spelling of a known move: still a move name (the families are unchanged), but in no declared group.
+            with patch.object(randbat_vocab, 'gen3_universe_category_strings', _strings_with(add=('move:psy beam',))):
                 for count in ((1, 2) if (turn, v4) == V4 else (1,)):
                     randbat_vocab._cached_category_vocabulary.cache_clear()
                     self.assertRefuses(ValueError, groups.DRIFT_REFUSAL, self.build, count, turn, v4)
