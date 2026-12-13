@@ -1011,17 +1011,28 @@ class TriggerTests(unittest.TestCase):
             self.assertIn('head: the stored report names the tree', message)
             self.assertNotIn('base:', message)
 
+    def test_a_stored_report_carries_its_folder_trees(self):
+        """The report carries each side's top-level folder trees as git names them (what the corpus packet checks its
+        copies against); a stored report whose folder tree differs from its commit's refuses."""
+        report, _ = self.stored()
+        head = report['commits']['head']
+        self.assertEqual(report['folder_trees']['head']['gpu_engine'], self.run_git('rev-parse', f'{head}:gpu_engine'))
+        self.assertEqual(sorted(report['folder_trees']['base']), ['docs', 'gpu_engine', 'src', 'tests'])
+        report['folder_trees']['head']['gpu_engine'] = report['folder_trees']['head']['src']
+        self.assertIn('head: the stored report\'s top-level folder trees', self.refused_stored(report))
+
     def test_a_report_on_other_trees_refuses(self):
         report, _ = self.stored()
         report['trees'] = dict(base=report['trees']['head'], head=report['trees']['base'])
         self.assertIn('the stored report names the tree', self.refused_stored(report))
 
     def test_a_vacuous_report_refuses(self):
-        """A stored {"differing": []} (the third review's file), null, and the same with the right commits and trees,
-        refuse at the consumer; the command line has no report input at all."""
+        """A stored {"differing": []} (the third review's file), null, and the same with the right commits, trees and
+        folder trees, refuse at the consumer; the command line has no report input at all."""
         report, _ = self.stored()
         for vacuous, message in (({'differing': []}, 'names no commits'), (None, 'must be a JSON object'),
-                                 (dict(differing=[], commits=report['commits'], trees=report['trees']),
+                                 (dict(differing=[], commits=report['commits'], trees=report['trees'],
+                                       folder_trees=report['folder_trees']),
                                   'not internally consistent')):
             self.assertIn(message, self.refused_stored(vacuous))
 

@@ -112,8 +112,11 @@ root.
 **A stored report.** A later step that consumes a stored report must call `table_gate_rule.check_stored(report)`. It
 re-derives both tree identities from the report's commit ids in the object database, refuses when the base's tree or
 the head's tree differs from the report's (each checked on its own), and re-runs the consistency assertion under the
-head commit's committed manifest. Today's consumer is the full-gate job's record: the corpus recording packet of the
-corpus change stacked on this one, which quotes leg 1's report for the heads it ran on.
+head commit's committed manifest. The report also carries each side's top-level folder trees (`folder_trees`: `src`,
+`gpu_engine`, `schemas`, `tests`, ... as git names them), which `check_stored` re-derives too. Today's consumer is the
+full-gate job's record: the GPU packet of the corpus change stacked on this one (#2093) consumes a stored report through
+one function, `tree_identities()`, which re-derives the git tree ids of the folders it built from and refuses on a
+mismatch.
 
 **Trust boundary.** The gate trusts two things and nothing else: the git object database of the repository it runs
 from, and the Python environment it runs in (the interpreter, the installed packages and this tool's own code). It

@@ -339,6 +339,19 @@ def tree_listing(repo, tree):
     return listing
 
 
+def folder_trees(repo, tree):
+    """{name: tree id} of the top-level folders of a tree object (``git ls-tree``, not recursive): the per-folder
+    identities a later consumer may check its own copy of a tree against (src, gpu_engine, schemas, tests, ...)."""
+    out = {}
+    for record in _git(repo, 'ls-tree', '-z', tree).decode('utf-8', 'surrogateescape').split('\0'):
+        if record:
+            meta, name = record.split('\t', 1)
+            mode, kind, oid = meta.split(' ')
+            if kind == 'tree':
+                out[name] = oid
+    return out
+
+
 def changed_paths(repo, base_tree, head_tree):
     """[(status, path, base mode, head mode)] for every path whose entry differs between two TREE objects:
     ``git -c diff.ignoreSubmodules=none diff-tree -r --no-renames -z --ignore-submodules=none``, so submodule ignoring
@@ -558,6 +571,7 @@ def gate(base, head, *, repo=None, showdown_root=None, leg1=None, exempt=None, a
     except tt.Refused as refusal:
         raise Refused(str(refusal)) from refusal
     report['commits'] = {side: commits[side]['commit'] for side in SIDES}
+    report['folder_trees'] = {side: folder_trees(repo, trees[side]) for side in SIDES}
     report['submodules'] = {side: {path: oid for path, (mode, _, oid) in sorted(listings[side].items()) if mode == GITLINK}
                             for side in SIDES}
     report['submodules_materialised'] = False
@@ -581,8 +595,10 @@ def gate(base, head, *, repo=None, showdown_root=None, leg1=None, exempt=None, a
 def check_stored(report, *, repo=None, manifest=None):
     """What a later consumer of a STORED gate report must call before relying on it (the full-gate job's record is one:
     it quotes leg 1's report). Re-derives both tree identities from the report's commit ids in the object database of
-    ``repo`` and refuses when the report names another tree for the base or for the head (same_trees); then re-runs
-    the internal consistency check (check_report) under the head commit's committed manifest. Returns the trees."""
+    ``repo`` and refuses when the report names another tree for the base or for the head (same_trees), or other
+    top-level folder trees (``folder_trees``, which a consumer checks its own copy of each folder against); then
+    re-runs the internal consistency check (check_report) under the head commit's committed manifest. Returns the
+    trees."""
     repo = REPOSITORY if repo is None else repo
     if not isinstance(report, dict):
         raise Refused('a stored gate report must be a JSON object')
@@ -591,6 +607,11 @@ def check_stored(report, *, repo=None, manifest=None):
         raise Refused('the stored report names no commits (commits: base and head)')
     derived = {side: commit_identity(repo, commits[side])['tree'] for side in SIDES}
     same_trees(report.get('trees'), derived, 'the stored report')
+    stored = report.get('folder_trees')
+    for side in SIDES:
+        if not isinstance(stored, dict) or stored.get(side) != folder_trees(repo, derived[side]):
+            raise Refused(f'{side}: the stored report\'s top-level folder trees (folder_trees) are not the {side} '
+                          'commit\'s')
     check_report(report, _manifest_at(repo, commits['head']) if manifest is None else manifest)
     return derived
 
