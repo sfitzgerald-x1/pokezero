@@ -293,7 +293,7 @@
   {
    "name": "contract state:stage-limit:def",
    "met": true,
-   "detail": "110 witnessed uses (the target's stage was at the limit in the move's own direction at the instant of the move (no stage line on it first in the step), the move reached it, and no nonzero change of that stage was printed); encountered 130 with its precondition holding"
+   "detail": "110 witnessed uses (ONLY for a deterministic primary stage change (never any secondary, even at 100%): the target's stage was at the limit in the move's own direction at the instant of the move (no stage line on it first in the step), the move reached it, and no nonzero change of that stage was printed); encountered 130 with its precondition holding"
   },
   {
    "name": "negative control ability:clearbody:defender+protect",
@@ -979,7 +979,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
+  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
   "simulator": {
    "certified": true,
    "checks": {
@@ -999,8 +999,8 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 15.0,
-  "self_test": 33.1
+  "proof": 14.6,
+  "self_test": 33.2
  },
  "contract_digest": "285092441f41912ed6e33fb6ea178d6f69a34ae8d484554e637aa4f3c0dd8337",
  "scenario_inventory": [

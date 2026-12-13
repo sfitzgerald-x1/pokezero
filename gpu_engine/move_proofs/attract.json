@@ -279,7 +279,7 @@
   {
    "name": "contract state:has-volatile:attract",
    "met": false,
-   "detail": "0 witnessed uses (the target held the volatile at the instant of the move (nothing ended or started it first in the step), the move reached it, and the volatile was refused or not applied); encountered 674 with its precondition holding"
+   "detail": "0 witnessed uses (ONLY for a deterministic primary volatile (never any secondary, even at 100%): the target held the volatile at the instant of the move (nothing ended or started it first in the step), the move reached it, and the volatile was refused or not applied); encountered 674 with its precondition holding"
   },
   {
    "name": "contract state:same-gender",
@@ -903,7 +903,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
+  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
   "simulator": {
    "certified": true,
    "checks": {
@@ -923,8 +923,8 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 12.2,
-  "self_test": 23.0
+  "proof": 12.1,
+  "self_test": 22.9
  },
  "contract_digest": "091acc967f62d480e4934579df03a7f501722ec454cee4dcdbcb1ce65b418137",
  "scenario_inventory": [

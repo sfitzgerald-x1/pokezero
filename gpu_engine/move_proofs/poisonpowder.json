@@ -232,7 +232,7 @@
     "hit": 39,
     "missed": 199,
     "protected": 38,
-    "witness": 602
+    "witness": 592
    }
   },
   {
@@ -427,7 +427,7 @@
   {
    "name": "contract state:has-status:psn",
    "met": true,
-   "detail": "602 witnessed uses (the target held a major status at the instant of the move (nothing in the step cured, set or replaced it first), the move reached it, and the status was refused or not applied); encountered 1297 with its precondition holding"
+   "detail": "592 witnessed uses (ONLY for a deterministic primary status (never any secondary, even at 100%): the target held a major status at the instant of the move (nothing in the step cured, set or replaced it first), the move reached it, and the status was refused or not applied); encountered 1297 with its precondition holding"
   },
   {
    "name": "negative control ability:immunity:defender+miss",
@@ -1226,7 +1226,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
+  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1246,7 +1246,7 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 18.5,
+  "proof": 18.6,
   "self_test": 48.9
  },
  "contract_digest": "3135f07b2fed43461cab86528413651303d7605476091491d9708a172a4dd45b",

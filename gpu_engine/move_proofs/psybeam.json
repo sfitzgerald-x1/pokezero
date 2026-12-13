@@ -10,6 +10,7 @@
  "registry_eligible": false,
  "reasons": {
   "state": [
+   "contract state:has-volatile:confusion: 0 witnessed uses (ONLY for a deterministic primary volatile (never any secondary, even at 100%): the target held the volatile at the instant of the move (nothing ended or started it first in the step), the move reached it, and the volatile was refused or not applied); encountered 671 with its precondition holding",
    "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
    "self-test ability:owntempo:defender .entry.own_tempo[42]: SURVIVED: every scenario still exact"
   ],
@@ -353,8 +354,7 @@
     "hit": 604,
     "missed": 2,
     "protected": 15,
-    "substitute": 50,
-    "witness": 576
+    "substitute": 50
    }
   },
   {
@@ -588,8 +588,8 @@
   },
   {
    "name": "contract state:has-volatile:confusion",
-   "met": true,
-   "detail": "576 witnessed uses (the target held the volatile at the instant of the move (nothing ended or started it first in the step), the move reached it, and the volatile was refused or not applied); encountered 671 with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (ONLY for a deterministic primary volatile (never any secondary, even at 100%): the target held the volatile at the instant of the move (nothing ended or started it first in the step), the move reached it, and the volatile was refused or not applied); encountered 671 with its precondition holding"
   },
   {
    "name": "negative control ability:owntempo:defender+protect",
@@ -1698,7 +1698,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
+  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1723,8 +1723,8 @@
   }
  },
  "seconds": {
-  "proof": 26.6,
-  "self_test": 49.5
+  "proof": 26.3,
+  "self_test": 49.9
  },
  "contract_digest": "569a50651b3180d64ddc34aa7578f036a9ec7a3b96dea28be24f24d1243caa71",
  "scenario_inventory": [

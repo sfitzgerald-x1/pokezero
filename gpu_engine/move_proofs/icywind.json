@@ -11,6 +11,7 @@
  "reasons": {
   "state": [
    "contract ability:serenegrace:attacker: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 32 with its precondition holding",
+   "contract state:stage-limit:spe: 0 witnessed uses (ONLY for a deterministic primary stage change (never any secondary, even at 100%): the target's stage was at the limit in the move's own direction at the instant of the move (no stage line on it first in the step), the move reached it, and no nonzero change of that stage was printed); encountered 274 with its precondition holding",
    "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
    "self-test ability:serenegrace:attacker .secondary.grace[56]: SURVIVED: every scenario still exact",
    "self-test ability:clearbody:defender .effects.drop_block[6]: SURVIVED: every scenario still exact",
@@ -366,8 +367,7 @@
     "immune": 1,
     "missed": 4,
     "protected": 3,
-    "revealed:Wonder Guard": 1,
-    "witness": 266
+    "revealed:Wonder Guard": 1
    }
   },
   {
@@ -659,8 +659,8 @@
   },
   {
    "name": "contract state:stage-limit:spe",
-   "met": true,
-   "detail": "266 witnessed uses (the target's stage was at the limit in the move's own direction at the instant of the move (no stage line on it first in the step), the move reached it, and no nonzero change of that stage was printed); encountered 274 with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (ONLY for a deterministic primary stage change (never any secondary, even at 100%): the target's stage was at the limit in the move's own direction at the instant of the move (no stage line on it first in the step), the move reached it, and no nonzero change of that stage was printed); encountered 274 with its precondition holding"
   },
   {
    "name": "negative control ability:clearbody:defender+miss",
@@ -1847,7 +1847,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
+  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1872,8 +1872,8 @@
   }
  },
  "seconds": {
-  "proof": 29.4,
-  "self_test": 74.9
+  "proof": 29.3,
+  "self_test": 74.8
  },
  "contract_digest": "8e3e2fe3bf7c6d3a77740635cbb5a474236f3c3574463f979b2641be6b76b10d",
  "scenario_inventory": [

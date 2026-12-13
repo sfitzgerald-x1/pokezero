@@ -210,7 +210,7 @@
     "hit": 66,
     "missed": 205,
     "protected": 7,
-    "witness": 782
+    "witness": 779
    }
   },
   {
@@ -418,7 +418,7 @@
   {
    "name": "contract state:has-status:slp",
    "met": true,
-   "detail": "782 witnessed uses (the target held a major status at the instant of the move (nothing in the step cured, set or replaced it first), the move reached it, and the status was refused or not applied); encountered 1060 with its precondition holding"
+   "detail": "779 witnessed uses (ONLY for a deterministic primary status (never any secondary, even at 100%): the target held a major status at the instant of the move (nothing in the step cured, set or replaced it first), the move reached it, and the status was refused or not applied); encountered 1060 with its precondition holding"
   },
   {
    "name": "negative control ability:insomnia:defender+miss",
@@ -747,7 +747,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
+  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
   "simulator": {
    "certified": true,
    "checks": {
@@ -767,7 +767,7 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 20.9,
+  "proof": 20.8,
   "self_test": 0.0
  },
  "contract_digest": "e8b19a3593418913e0b1995e6af7a8ccbfc12e4b06189d8b79da384deddbaf35",

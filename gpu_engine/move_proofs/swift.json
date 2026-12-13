@@ -1219,7 +1219,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
+  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1239,8 +1239,8 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 20.1,
-  "self_test": 42.2
+  "proof": 19.9,
+  "self_test": 41.7
  },
  "contract_digest": "b32fe200a7bf0c73dce1087b0255e986b5141d75231512c762fbb1fc169abd24",
  "scenario_inventory": [

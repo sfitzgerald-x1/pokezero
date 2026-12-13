@@ -13,6 +13,7 @@
    "contract ability:colorchange:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding",
    "contract ability:serenegrace:attacker: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 28 with its precondition holding",
    "contract ability:marvelscale:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding, 11 more without it",
+   "contract state:has-volatile:confusion: 0 witnessed uses (ONLY for a deterministic primary volatile (never any secondary, even at 100%): the target held the volatile at the instant of the move (nothing ended or started it first in the step), the move reached it, and the volatile was refused or not applied); encountered 1073 with its precondition holding",
    "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
    "self-test ability:colorchange:defender .secondary.color_change[8]: SURVIVED: every scenario still exact",
    "self-test ability:serenegrace:attacker .secondary.grace[56]: SURVIVED: every scenario still exact",
@@ -473,8 +474,7 @@
     "revealed:Flame Body": 3,
     "revealed:Poison Point": 2,
     "revealed:Rough Skin": 3,
-    "substitute": 11,
-    "witness": 862
+    "substitute": 11
    }
   },
   {
@@ -828,8 +828,8 @@
   },
   {
    "name": "contract state:has-volatile:confusion",
-   "met": true,
-   "detail": "862 witnessed uses (the target held the volatile at the instant of the move (nothing ended or started it first in the step), the move reached it, and the volatile was refused or not applied); encountered 1073 with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (ONLY for a deterministic primary volatile (never any secondary, even at 100%): the target held the volatile at the instant of the move (nothing ended or started it first in the step), the move reached it, and the volatile was refused or not applied); encountered 1073 with its precondition holding"
   },
   {
    "name": "negative control ability:owntempo:defender+miss",
@@ -2176,7 +2176,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
+  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
   "simulator": {
    "certified": true,
    "checks": {
@@ -2201,8 +2201,8 @@
   }
  },
  "seconds": {
-  "proof": 31.8,
-  "self_test": 80.9
+  "proof": 31.5,
+  "self_test": 80.6
  },
  "contract_digest": "d0149f58e3be16e40cba89815a4479c989fc2bb9e0b8d35acf9cf65ad84fc787",
  "scenario_inventory": [

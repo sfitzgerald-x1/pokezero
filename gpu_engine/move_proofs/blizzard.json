@@ -10,6 +10,7 @@
  "registry_eligible": false,
  "reasons": {
   "state": [
+   "contract state:has-status:frz: 0 witnessed uses (ONLY for a deterministic primary status (never any secondary, even at 100%): the target held a major status at the instant of the move (nothing in the step cured, set or replaced it first), the move reached it, and the status was refused or not applied); encountered 759 with its precondition holding",
    "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
    "self-test ability:magmaarmor:defender .entry.status_cure[33]: SURVIVED: every scenario still exact",
    "self-test type:ice:frz .effects.status_immunity[(slice(None, None, None), 15)]: SURVIVED: every scenario still exact"
@@ -370,8 +371,7 @@
     "missed": 39,
     "protected": 9,
     "revealed:Color Change": 1,
-    "substitute": 6,
-    "witness": 669
+    "substitute": 6
    }
   },
   {
@@ -657,8 +657,8 @@
   },
   {
    "name": "contract state:has-status:frz",
-   "met": true,
-   "detail": "669 witnessed uses (the target held a major status at the instant of the move (nothing in the step cured, set or replaced it first), the move reached it, and the status was refused or not applied); encountered 759 with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (ONLY for a deterministic primary status (never any secondary, even at 100%): the target held a major status at the instant of the move (nothing in the step cured, set or replaced it first), the move reached it, and the status was refused or not applied); encountered 759 with its precondition holding"
   },
   {
    "name": "negative control ability:wonderguard:defender+miss",
@@ -1846,7 +1846,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
+  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1871,8 +1871,8 @@
   }
  },
  "seconds": {
-  "proof": 27.6,
-  "self_test": 57.7
+  "proof": 27.3,
+  "self_test": 57.4
  },
  "contract_digest": "bbe3e4bbc936d613426bb39eb65bfc6c9e9de71a7fade8f2b1a26e952ff07963",
  "scenario_inventory": [

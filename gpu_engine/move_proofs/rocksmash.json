@@ -11,6 +11,7 @@
  "reasons": {
   "state": [
    "contract ability:marvelscale:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding, 27 more without it",
+   "contract state:stage-limit:def: 0 witnessed uses (ONLY for a deterministic primary stage change (never any secondary, even at 100%): the target's stage was at the limit in the move's own direction at the instant of the move (no stage line on it first in the step), the move reached it, and no nonzero change of that stage was printed); encountered 132 with its precondition holding",
    "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
    "self-test ability:clearbody:defender .effects.drop_block[6]: SURVIVED: every scenario still exact",
    "self-test ability:clearbody:defender .entry.attack_drop_immune[6]: SURVIVED: every scenario still exact",
@@ -448,8 +449,7 @@
    "encountered": 132,
    "outcomes": {
     "hit": 131,
-    "substitute": 1,
-    "witness": 131
+    "substitute": 1
    }
   },
   {
@@ -761,8 +761,8 @@
   },
   {
    "name": "contract state:stage-limit:def",
-   "met": true,
-   "detail": "131 witnessed uses (the target's stage was at the limit in the move's own direction at the instant of the move (no stage line on it first in the step), the move reached it, and no nonzero change of that stage was printed); encountered 132 with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (ONLY for a deterministic primary stage change (never any secondary, even at 100%): the target's stage was at the limit in the move's own direction at the instant of the move (no stage line on it first in the step), the move reached it, and no nonzero change of that stage was printed); encountered 132 with its precondition holding"
   },
   {
    "name": "negative control ability:clearbody:defender+protect",
@@ -2159,7 +2159,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
+  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
   "simulator": {
    "certified": true,
    "checks": {
@@ -2184,8 +2184,8 @@
   }
  },
  "seconds": {
-  "proof": 31.7,
-  "self_test": 89.1
+  "proof": 31.6,
+  "self_test": 89.2
  },
  "contract_digest": "3a87f8ff0c74e3a888a73ab97366389b0b4b5454a99dc3abd936711aeb5ba864",
  "scenario_inventory": [

@@ -185,7 +185,7 @@
     "hit": 443,
     "missed": 64,
     "protected": 24,
-    "witness": 398
+    "witness": 391
    }
   },
   {
@@ -204,7 +204,7 @@
     "missed": 32,
     "protected": 24,
     "revealed:Own Tempo": 29,
-    "witness": 204
+    "witness": 190
    }
   },
   {
@@ -368,12 +368,12 @@
   {
    "name": "contract state:has-volatile:confusion",
    "met": true,
-   "detail": "398 witnessed uses (the target held the volatile at the instant of the move (nothing ended or started it first in the step), the move reached it, and the volatile was refused or not applied); encountered 947 with its precondition holding"
+   "detail": "391 witnessed uses (ONLY for a deterministic primary volatile (never any secondary, even at 100%): the target held the volatile at the instant of the move (nothing ended or started it first in the step), the move reached it, and the volatile was refused or not applied); encountered 947 with its precondition holding"
   },
   {
    "name": "contract state:stage-limit:atk",
    "met": true,
-   "detail": "204 witnessed uses (the target's stage was at the limit in the move's own direction at the instant of the move (no stage line on it first in the step), the move reached it, and no nonzero change of that stage was printed); encountered 670 with its precondition holding"
+   "detail": "190 witnessed uses (ONLY for a deterministic primary stage change (never any secondary, even at 100%): the target's stage was at the limit in the move's own direction at the instant of the move (no stage line on it first in the step), the move reached it, and no nonzero change of that stage was printed); encountered 670 with its precondition holding"
   },
   {
    "name": "negative control ability:owntempo:defender+miss",
@@ -1098,7 +1098,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
+  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1123,8 +1123,8 @@
   }
  },
  "seconds": {
-  "proof": 16.6,
-  "self_test": 33.4
+  "proof": 16.7,
+  "self_test": 33.3
  },
  "contract_digest": "544b83dd84aa24c6fa8ebf514db9391bf7d7b6ff551b0aeac59cfa0d3740f86c",
  "scenario_inventory": [
