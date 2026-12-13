@@ -408,6 +408,15 @@ class Run:
                         elif b2_turns[q].tolist() != want:
                             public.append(dict(field=f'b2:{owner}:screen_turns', b2=b2_turns[q].tolist(), showdown=want))
                     rec['b2_steps'] += 1
+                if self.args.device and self.b2 is not None:
+                    # The switched-off observation block (observation_ext_screens) read from either source is one value.
+                    from gpu_engine import observation_ext_screens as block
+                    for owner in range(2):
+                        if self.b2.refused[2 * i + owner] is None:
+                            a = block._block(np.asarray(b2_turns[2 * i + owner])[None], np.asarray([owner])).values
+                            b = block._block(np.asarray(carry[i])[None], np.asarray([owner])).values
+                            if not np.array_equal(np.asarray(a), np.asarray(b)):
+                                public.append(dict(field=f'block:{owner}', b2=np.asarray(a).tolist(), device=np.asarray(b).tolist()))
                 if self.args.device:
                     if not device_equal:public.append(dict(field='device:state_equal', device=False))
                     if carry[i].tolist() != want:public.append(dict(field='device:side_screens', device=carry[i].tolist(), showdown=want))

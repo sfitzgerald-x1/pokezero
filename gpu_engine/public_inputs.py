@@ -777,7 +777,7 @@ def fold_chunk(cursor: StreamCursor, beliefs: public_belief.BeliefState,
         raw_identity=jnp.where((row[:,8]&3)==2,copy_identity&(row[:,4]!=row[:,6]),boundary_identity)
         # The screen extension (public_field.REFLECT..SCREEN_UPKEEP) is admitted only by a screen-enabled field context;
         # without it these expressions are the original ones.
-        field_screens=context is not None and context.field is not None and context.field.screen_turns is not None
+        field_screens=context is not None and getattr(context.field,'screen_turns',None) is not None
         field_global=(row[:,8]==public_field.WEATHER)|(row[:,8]==public_field.SCREEN_UPKEEP) if field_screens else row[:,8]==public_field.WEATHER
         field_identity=jnp.all(row[:,4:6]==-1,axis=1)&(row[:,7]==-1)&jnp.where(
             field_global,row[:,6]==-1,(row[:,6]>=0)&(row[:,6]<=1))

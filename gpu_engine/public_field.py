@@ -41,7 +41,16 @@ class FieldTables(NamedTuple):
     field_category: jax.Array
     vocabulary_binding: jax.Array
     binding: jax.Array
-    screens: jax.Array | None = None   # present (the screen duration) only when the screen extension is compiled in
+
+
+class ScreenFieldTables(NamedTuple):
+    """FieldTables plus the screen extension (its own type, so the original tables and their pytree are unchanged)."""
+    weather_category: jax.Array
+    request_category: jax.Array
+    field_category: jax.Array
+    vocabulary_binding: jax.Array
+    binding: jax.Array
+    screens: jax.Array   # the screen duration
 
 
 @dataclass(frozen=True)
@@ -49,7 +58,10 @@ class FieldCatalog:
     weather_names: tuple[str, ...]
     weather_ids: Mapping[str, int]
     device: FieldTables
-    screens: bool = False
+
+    @property
+    def screens(self):
+        return isinstance(self.device, ScreenFieldTables)
 
 
 def compile_field(vocabulary, *, weather_names=(), screens=False):
@@ -68,9 +80,10 @@ def compile_field(vocabulary, *, weather_names=(), screens=False):
     digest = hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(',',':')).encode()).digest()
     binding = jnp.asarray(np.frombuffer(digest,dtype='>u4').astype(np.uint32))
     return FieldCatalog(names, MappingProxyType({n:i for i,n in enumerate(names)}),
+        ScreenFieldTables(jnp.asarray(weather,jnp.int32),jnp.asarray(requests,jnp.int32),
+                    jnp.asarray(field,jnp.int32),vb,binding,jnp.asarray(SCREEN_DURATION,jnp.int32)) if screens else
         FieldTables(jnp.asarray(weather,jnp.int32),jnp.asarray(requests,jnp.int32),
-                    jnp.asarray(field,jnp.int32),vb,binding,
-                    jnp.asarray(SCREEN_DURATION,jnp.int32) if screens else None),screens)
+                    jnp.asarray(field,jnp.int32),vb,binding))
 
 
 class FieldState(NamedTuple):
@@ -82,15 +95,29 @@ class FieldState(NamedTuple):
     weather_upkeeps: jax.Array
     spikes: jax.Array
     wish_set_turn: jax.Array
-    screen_turns: jax.Array | None = None   # [B,2,2] side, (Reflect, Light Screen): public turns remaining (extension)
+
+
+class ScreenFieldState(NamedTuple):
+    """FieldState plus the screen extension's timers (its own type; the original state and its pytree are unchanged)."""
+    binding: jax.Array
+    turn: jax.Array
+    weather: jax.Array
+    weather_set: jax.Array
+    weather_ability: jax.Array
+    weather_upkeeps: jax.Array
+    spikes: jax.Array
+    wish_set_turn: jax.Array
+    screen_turns: jax.Array   # [B,2,2] side, (Reflect, Light Screen): public turns remaining
 
 
 def initialize(batch, tables):
     if type(batch) is not int or batch<=0: raise ValueError('positive field batch required')
     z = jnp.zeros(batch,jnp.int32)
-    screens = jnp.zeros((batch,2,2),jnp.int32) if getattr(tables,'screens',None) is not None else None
-    return FieldState(jnp.broadcast_to(tables.binding,(batch,8)),z,z,jnp.zeros(batch,bool),
-        jnp.zeros(batch,bool),z,jnp.zeros((batch,2),jnp.int32),jnp.full((batch,2),-1,jnp.int32),screens)
+    fields = (jnp.broadcast_to(tables.binding,(batch,8)),z,z,jnp.zeros(batch,bool),
+        jnp.zeros(batch,bool),z,jnp.zeros((batch,2),jnp.int32),jnp.full((batch,2),-1,jnp.int32))
+    if getattr(tables,'screens',None) is not None:
+        return ScreenFieldState(*fields,jnp.zeros((batch,2,2),jnp.int32))
+    return FieldState(*fields)
 
 
 def _batch(state):
@@ -99,7 +126,6 @@ def _batch(state):
     batch=state.turn.shape[0]
     for name in state._fields:
         array=getattr(state,name)
-        if name=='screen_turns' and array is None:continue
         shape=(batch,8) if name=='binding' else (batch,2) if name in ('spikes','wish_set_turn') else (batch,2,2) if name=='screen_turns' else (batch,)
         dtype=jnp.uint32 if name=='binding' else jnp.bool_ if name in ('weather_set','weather_ability') else jnp.int32
         if array.shape!=shape or array.dtype!=dtype:
@@ -125,7 +151,7 @@ def apply(state, tables, *, operation, side=-1, value=0, upkeep=False, from_abil
     ok = jnp.all(state.binding==tables.binding,axis=-1)&jnp.all(producer_binding==tables.binding)
     weather = operation==WEATHER
     turn = operation==TURN
-    screens = state.screen_turns is not None and getattr(tables,'screens',None) is not None
+    screens = getattr(state,'screen_turns',None) is not None and getattr(tables,'screens',None) is not None
     targeted = (operation==SPIKES)|(operation==WISH)
     if screens:
         screen = (operation==REFLECT)|(operation==LIGHT_SCREEN)
@@ -138,8 +164,9 @@ def apply(state, tables, *, operation, side=-1, value=0, upkeep=False, from_abil
     ok &= jnp.where(targeted,(value==0)|(value==1),True)
     ok &= weather | ~(upkeep|from_ability)
     if screens:
-        column=jnp.clip(operation-REFLECT,0,1)
-        old=state.screen_turns[jnp.arange(batch),jnp.clip(side,0,1),column]
+        column=jnp.broadcast_to(jnp.clip(operation-REFLECT,0,1),(batch,))
+        screen_seat=jnp.broadcast_to(jnp.clip(side,0,1),(batch,))
+        old=state.screen_turns[jnp.arange(batch),screen_seat,column]
         # A start needs an inactive screen and an end an active one (the simulator fails a second use); upkeep carries 0.
         ok &= jnp.where(screen,jnp.where(value==1,old==0,old>0),True)
         ok &= jnp.where(operation==SCREEN_UPKEEP,value==0,True)
@@ -155,8 +182,8 @@ def apply(state, tables, *, operation, side=-1, value=0, upkeep=False, from_abil
     wish = jnp.where(value==0,-1,jnp.where(arm,state.turn,wish_old))
     if screens:
         turns=state.screen_turns
-        set_value=jnp.where(value==1,tables.screens,0)
-        hit=(use&screen)[:,None,None]&(jnp.arange(2)[None,:,None]==seat[:,None,None])&(jnp.arange(2)[None,None,:]==column[:,None,None])
+        set_value=jnp.broadcast_to(jnp.where(value==1,tables.screens,0),(batch,))
+        hit=(use&screen)[:,None,None]&(jnp.arange(2)[None,:,None]==screen_seat[:,None,None])&(jnp.arange(2)[None,None,:]==column[:,None,None])
         turns=jnp.where(hit,set_value[:,None,None],turns)
         tick=(use&(operation==SCREEN_UPKEEP))[:,None,None]&(turns>0)
         state=state._replace(screen_turns=jnp.where(tick,turns-1,turns))

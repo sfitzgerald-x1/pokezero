@@ -121,11 +121,13 @@ class FieldExtensionTests(unittest.TestCase):
 
     def test_off_by_default_emits_no_fact_and_keeps_the_binding(self):
         off, on = self.catalog(False), self.catalog(True)
-        self.assertIsNone(off.device.screens)
+        self.assertIs(type(off.device), public_field.FieldTables)
+        self.assertFalse(off.screens)
+        self.assertTrue(on.screens)
         self.assertFalse(np.array_equal(np.asarray(off.device.binding), np.asarray(on.device.binding)))
         for line in ('|-sidestart|p1: p1|Reflect', '|-sideend|p2: p2|move: Light Screen', '|upkeep'):
             self.assertEqual(public_field.project_line(line, catalog=off).facts, ())
-        self.assertIsNone(public_field.initialize(2, off.device).screen_turns)
+        self.assertIs(type(public_field.initialize(2, off.device)), public_field.FieldState)
         self.assertEqual(public_field.project_line('|-sidestart|p2: p2|Spikes', catalog=off).facts,
                          ((public_field.SPIKES, 1, 1, False, False),))
 
@@ -154,6 +156,28 @@ class FieldExtensionTests(unittest.TestCase):
         self.assertTrue(bool(ok[0]))
         _, ok = public_field.apply(state, t, operation=public_field.REFLECT, side=0, value=1, producer_binding=t.binding)
         self.assertFalse(bool(ok[0]))
+
+
+class ObservationExtensionTests(unittest.TestCase):
+    def test_observer_relative_block_and_refusal_without_a_source(self):
+        from types import SimpleNamespace
+        from gpu_engine import observation_ext_screens as ext
+        turns = jnp.asarray([[[4, 0], [0, 2]], [[4, 0], [0, 2]]], jnp.int32)
+        block = ext.from_b2(SimpleNamespace(screen_turns=turns), jnp.asarray([0, 1]))
+        self.assertEqual(block.schema, ext.SCHEMA)
+        self.assertEqual(np.asarray(block.values).tolist(), [[0.8, 0.0, 0.0, 0.4], [0.0, 0.4, 0.8, 0.0]])
+        self.assertEqual(np.asarray(ext.from_device(SimpleNamespace(side_screens=turns), jnp.asarray([0, 1])).values).tolist(),
+                         np.asarray(block.values).tolist())
+        with self.assertRaisesRegex(ValueError, 'without the screen extension'):
+            ext.from_b2(SimpleNamespace(screen_turns=None), jnp.asarray([0]))
+        with self.assertRaisesRegex(ValueError, 'no side-screen timers'):
+            ext.from_device(SimpleNamespace(side_screens=None), jnp.asarray([0]))
+        self.assertFalse(ext.ENABLED_BY_DEFAULT)
+
+    def test_the_v5_widths_are_unchanged(self):
+        from pokezero import v5_contract
+        self.assertEqual((v5_contract.V5_TOKENS, v5_contract.NUMERIC_FEATURES, v5_contract.CATEGORICAL_FEATURES), (29, 132, 41))
+        self.assertEqual(len(public_field.NUMERIC_COLUMNS), 10)
 
 
 if __name__ == '__main__':
