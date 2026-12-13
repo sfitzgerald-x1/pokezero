@@ -8,6 +8,7 @@ plain class read back through the existing semantic encoder (``OpponentAction.in
 label vocabulary or model configuration and asserts it fails before doing work; each has a plain control that gets
 past the same point. ``SourceScanTests`` shows that no existing source reads any attribute name the record exposes.
 """
+import ast
 import dataclasses
 import hashlib
 import importlib.util
@@ -321,6 +322,18 @@ class LabelIdentityTests(unittest.TestCase):
                 ext.appended_head_shapes(forged, config(arm=arm, **SMALL))
 
 
+MODULE_NAME = 'v5_label_extension'
+# Mentions of the module name in source text that are NOT imports: (file, the whole physical line holding the one
+# mention, character for character, indentation and quotes included; reason). The file must contain the name exactly
+# once, on exactly that line. Any other mention, in any file, fails the scan; add an entry here, with a reason, only
+# for a line that cannot import the module.
+NON_IMPORT_MENTIONS = (
+    ('src/pokezero/v6_contract.py',
+     "                  'classes follow every plain switch class (v5_label_extension.AppendedMoveLabels)'),",
+     'the labels.appended block rule text names the class this module defines; a plain string, never executed'),
+)
+
+
 class SourceScanTests(unittest.TestCase):
     EXPOSED = ['appended_base_classes', 'appended_base_moves', 'appended_base_source_binding_sha256',
                'appended_base_species_variants', 'appended_base_vocabulary_sha256', 'appended_class_order',
@@ -363,9 +376,43 @@ class SourceScanTests(unittest.TestCase):
         self.assertEqual(hits, [])
 
     def test_no_existing_source_imports_the_module(self):
-        hits = [str(p.relative_to(REPO)) for p in self.sources() if 'v5_label_extension' in p.read_text(errors='replace')]
+        """LITERAL coverage of the module's name in source text, by raw text only: no source file contains the name,
+        except a file listed in NON_IMPORT_MENTIONS, which must contain it exactly once, on a line equal to the
+        committed line character for character. This catches every import that spells the name in source, without
+        enumerating the ways Python can import; it does not catch a name computed at run time from other text."""
+        allowed = {}
+        for file, line, _ in NON_IMPORT_MENTIONS:
+            self.assertNotIn(file, allowed)
+            allowed[file] = line
+        hits, mismatched = [], []
+        for path in self.sources():
+            text = path.read_text(errors='replace')
+            rel = str(path.relative_to(REPO))
+            count = text.count(MODULE_NAME)
+            if rel not in allowed:
+                if count:
+                    hits.append((rel, count))
+                continue
+            lines = [line for line in text.splitlines() if MODULE_NAME in line]
+            if count != 1 or lines != [allowed[rel]]:
+                mismatched.append((rel, count, lines))
+        for file in allowed:   # an entry whose file is gone is stale
+            self.assertTrue((REPO / file).is_file(), file)
         self.assertEqual(hits, [])
+        self.assertEqual(mismatched, [])
 
+    def test_no_existing_source_imports_the_module_by_any_static_import(self):
+        """A second, independent check: no import statement, at any depth, names the module (the substring scan above
+        is the primary, fail-closed one)."""
+        def imports_it(path):
+            for node in ast.walk(ast.parse(path.read_text(errors='replace'))):
+                if isinstance(node, ast.Import) and any(a.name.split('.')[-1] == MODULE_NAME for a in node.names):
+                    return True
+                if isinstance(node, ast.ImportFrom) and (
+                        (node.module or '').split('.')[-1] == MODULE_NAME or any(a.name == MODULE_NAME for a in node.names)):
+                    return True
+            return False
+        self.assertEqual([str(p.relative_to(REPO)) for p in self.sources() if imports_it(p)], [])
 
 class ConsumerRefusalTests(unittest.TestCase):
     """The record in each existing entry point's vocabulary or configuration slot fails there; the plain control passes."""
