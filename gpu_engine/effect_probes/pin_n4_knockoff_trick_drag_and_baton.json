@@ -1,0 +1,223 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_n4_knockoff_trick_drag_and_baton",
+ "note": "N4 target 24c80eef (#12374): switch-in strip on Roar drag-in and Baton Pass. p1 Banette knocks off p2 Snorlax; Alakazam Tricks Lum Berry onto Snorlax; Snorlax switches out (keeps Lum on bench) and Skarmory Roars Snorlax back in -> dragIn calls switchIn (sim/battle-actions.ts:226, 162-166) and strips Lum Berry; then Kecleon Tricks White Herb onto Snorlax, Snorlax switches out (keeps White Herb on bench), Alakazam Charms Ninjask (-2 Atk), and Ninjask Baton Passes -2 Atk into Snorlax -> switchIn strips White Herb BEFORE runSwitch so -2 Atk remains; Toxic then sticks confirming Lum is gone.",
+ "teams": [
+  [
+   {
+    "species": "Banette",
+    "moves": [
+     "knockoff",
+     "toxic",
+     "splash",
+     "shadowball"
+    ],
+    "ability": "Insomnia",
+    "item": "Leftovers",
+    "level": 85
+   },
+   {
+    "species": "Alakazam",
+    "moves": [
+     "trick",
+     "charm",
+     "splash",
+     "recover"
+    ],
+    "ability": "Synchronize",
+    "item": "Lum Berry",
+    "level": 85
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "roar",
+     "splash",
+     "protect",
+     "drillpeck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers",
+    "level": 85
+   },
+   {
+    "species": "Kecleon",
+    "moves": [
+     "trick",
+     "splash",
+     "protect",
+     "return"
+    ],
+    "ability": "Color Change",
+    "item": "White Herb",
+    "level": 85
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   }
+  ],
+  [
+   {
+    "species": "Snorlax",
+    "moves": [
+     "splash",
+     "bodyslam",
+     "protect",
+     "rest"
+    ],
+    "ability": "Thick Fat",
+    "item": "Leftovers",
+    "level": 70
+   },
+   {
+    "species": "Ninjask",
+    "moves": [
+     "batonpass",
+     "splash",
+     "protect",
+     "silverwind"
+    ],
+    "ability": "Speed Boost",
+    "item": "Leftovers",
+    "level": 70
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "peck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers"
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 2",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 3",
+   "switch 2"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "switch 4",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 3",
+   "switch 2"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "move 3",
+   "move 1"
+  ],
+  [
+   "pass",
+   "switch 2"
+  ],
+  [
+   "switch 2",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 1"
+  ]
+ ],
+ "axes": [
+  {
+   "name": "knock_roll",
+   "steps": [
+    0
+   ],
+   "field": "draws.0.5",
+   "values": [
+    0,
+    15
+   ]
+  }
+ ],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond"
+ ]
+}
