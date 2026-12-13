@@ -2,7 +2,7 @@
 
 The v5 observation (29 tokens x 132 numeric x 41 categorical, src/pokezero/v5_contract.py) is unchanged and nothing
 that builds, checks, caches or trains on it reads this module. The block follows the v6 contract's catalogue entry
-``state.side_timers`` (src/pokezero/v6_contract.py V0_CATALOGUE): the same 8 columns in the same order, divisor 5 each,
+``state.side_timers`` (the v6 input contract's V0 catalogue, docs/v6 contract): the same 8 columns in the same order, divisor 5 each,
 a (29, 8) tensor that is non-zero only on the field token. This module writes the two screen columns of each side; the
 Safeguard and Mist columns are not produced by this pilot and are always 0 here (``FILLED`` says which are).
 

@@ -192,8 +192,8 @@ class ObservationExtensionTests(unittest.TestCase):
         from pathlib import Path
         root = Path(__file__).resolve().parents[1]
         readers = sorted(str(p.relative_to(root)) for d in ('src', 'gpu_engine', 'scripts') for p in (root / d).rglob('*.py')
-                         if 'observation_ext_screens' in p.read_text(errors='ignore'))
-        self.assertEqual(readers, ['gpu_engine/observation_ext_screens.py', 'gpu_engine/screens_proof.py'])
+                         if p.name != 'observation_ext_screens.py' and 'observation_ext_screens' in p.read_text(errors='ignore'))
+        self.assertEqual(readers, ['gpu_engine/screens_proof.py'])
         from pokezero import v5_contract
         from gpu_engine import observation_ext_screens as ext
         block = ext._block(jnp.zeros((1, 2, 2), jnp.int32), jnp.asarray([0]))
