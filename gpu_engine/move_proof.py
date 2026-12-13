@@ -911,7 +911,10 @@ def compare_full(ep, engine, view, snap, vocab, mask, unmapped):
             # truant_loaf); the target simulator also mirrors it as a 'truant' volatile, which is therefore not a set
             # member (move_proof_contract.FIELD_TRACKED)
             names -= set(mc.FIELD_TRACKED)
-            if 'truant_turn' in m:check(p + 'truant_turn', bool(m['truant_turn']), bool(view['truant_loaf'][side, slot]))
+            # only the active mon's clock is state: a Truant holder's onSwitchIn rewrites truantTurn on every entry, so a
+            # benched mon's value is never read
+            if 'truant_turn' in m and slot == active and sd['active'] == active:
+                check(p + 'truant_turn', bool(m['truant_turn']), bool(view['truant_loaf'][side, slot]))
             for n in names - set(VOLATILE_MAP) - set(mc.TURN_LOCAL):unmapped[n] += 1
             want = sorted(n for n in names & set(VOLATILE_MAP))
             got = sorted(n for n, f in VOLATILE_MAP.items() if f(view, side, slot))

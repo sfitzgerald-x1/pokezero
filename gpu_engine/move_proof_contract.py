@@ -643,7 +643,8 @@ def requirements(move, contract, cov, scenario_uses, *, cases, mutations, contro
 
 COMPARED = (
     'every mon: hp, max hp, fainted, status and its counters, item, knocked-off item, pp, species, stats, types, '
-    'ability, move identities, gender; transform flags; every living mon: Truant\'s clock (truantTurn)',
+    'ability, move identities, gender; transform flags; the active mon: Truant\'s clock (truantTurn; a holder\'s entry '
+    'rewrites it, so a benched value is never read)',
     'every living mon on and off the field: stat stages, confusion, choice lock, Encore, Substitute HP, the two-turn '
     'charge (move and remaining turns), '
     'perish/yawn/partial-trap/recharge counters, Destiny Bond, Attract, Protect\'s stall counter, the mapped '
