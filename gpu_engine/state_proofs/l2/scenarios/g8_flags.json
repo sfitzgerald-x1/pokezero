@@ -11709,7 +11709,7 @@
             ],
             "1": [
               "move:zapcannon",
-              "move:splash"
+              "move:fly"
             ]
           }
         },
@@ -13751,7 +13751,7 @@
             ],
             "1": [
               "move:zapcannon",
-              "move:splash"
+              "move:dig"
             ]
           }
         },

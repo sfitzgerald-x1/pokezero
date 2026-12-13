@@ -538,8 +538,6 @@ class CoverageTracker:
             c['snatched_by_foe'] += 1
         if st['volatile_seen'] and st['switched'][0] and not has_post and 'switch_clears' in label:
             c['cleared_on_switch'] += 1
-        if st['volatile_seen'] and st['fainted'][0] and not has_post and 'faint' in label:
-            c['cleared_on_faint'] += 1
         for b in blocks:
             if b['kind'] != 'move':
                 continue
@@ -547,6 +545,8 @@ class CoverageTracker:
             if m == 'focusenergy':
                 if any('|-start|' in l and 'Focus Energy' in l for l in bl):
                     c['start_focusenergy'] += 1
+                    if u == 0:
+                        st['volatile_seen'] = True
                 if u == 0 and any(l.startswith('|-fail|') for l in bl):
                     c['reuse_fail'] += 1
             if u == 0 and m in ('tackle', 'surf', 'seismictoss', 'return', 'brickbreak') and has_pre:
@@ -560,6 +560,8 @@ class CoverageTracker:
                     c['blocked_by_armor'] += 1
                 if 'batonpass' in label and st['switched'][0] and crit:
                     c['copied_by_batonpass'] += 1
+        if st['volatile_seen'] and st['fainted'][0] and not has_post and 'faint' in label:
+            c['cleared_on_faint'] += 1
 
     def _step_minimize(self, label, step, lines, blocks, pre, post, st, c):
         pre0 = _active_mon(pre, 0)
@@ -577,8 +579,6 @@ class CoverageTracker:
                 c['not_copied_by_batonpass'] += 1
             elif 'switch_clears' in label:
                 c['cleared_on_switch'] += 1
-        if st['volatile_seen'] and st['fainted'][0] and not has_post and 'faint' in label:
-            c['cleared_on_faint'] += 1
 
         for b in blocks:
             if b['kind'] != 'move':
@@ -587,6 +587,7 @@ class CoverageTracker:
             if m == 'minimize' and u == 0:
                 if any(l.startswith('|-boost|p1a:') and '|evasion|1' in l for l in bl):
                     c['boost_evasion_1'] += 1
+                    st['volatile_seen'] = True
                     if has_pre:
                         c['reuse_raises_again'] += 1
                 elif pre0 and pre0['boosts'][6] == 6 and (
@@ -611,6 +612,8 @@ class CoverageTracker:
                                     c['non_minimize_unchanged'] += 1
                                 elif m in ('stomp', 'astonish', 'extrasensory', 'needlearm') and ratio >= 1.75:
                                     c[f'double_damage_{m}'] += 1
+        if st['volatile_seen'] and st['fainted'][0] and not has_post and 'faint' in label:
+            c['cleared_on_faint'] += 1
 
     def _step_charge(self, label, step, lines, blocks, pre, post, st, c):
         pre0 = _active_mon(pre, 0)
@@ -673,8 +676,6 @@ class CoverageTracker:
                 c['copied_by_batonpass'] += 1
             elif 'switch_ends' in label and not has_post:
                 c['ended_on_switch'] += 1
-        if st['volatile_seen'] and st['fainted'][0] and not has_post and 'faint' in label:
-            c['ended_on_faint'] += 1
 
         kind_word = 'electric' if sport_id == 'mudsport' else 'fire'
         for b in blocks:
@@ -684,6 +685,7 @@ class CoverageTracker:
             if m == sport_id and u == 0:
                 if any('|-start|p1a:' in l and sport_id in _id(l) for l in bl):
                     c[f'start_{sport_id}'] += 1
+                    st['volatile_seen'] = True
                     if pre1 and 'substitute' in pre1['volatiles']['names']:
                         c['works_vs_substitute'] += 1
                     if 'snatch' in label and not any('|-activate|p2a:' in l and 'Snatch' in l for l in lines):
@@ -717,6 +719,8 @@ class CoverageTracker:
                         base = st['damage_samples'].get(f'base:non:{m}')
                         if base and 0.85 <= dmg / base <= 1.15:
                             c[f'non_{kind_word}_unchanged'] += 1
+        if st['volatile_seen'] and st['fainted'][0] and not has_post and 'faint' in label:
+            c['ended_on_faint'] += 1
 
     def _step_mudsport(self, label, step, lines, blocks, pre, post, st, c):
         self._step_sport('mudsport', 'thunderbolt', 'surf', label, step, lines, blocks, pre, post, st, c)
