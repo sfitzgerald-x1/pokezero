@@ -69,6 +69,16 @@ function fill(env, set) {
 function choice(battle, side, text) {
   if (!text) return '';
   const [kind, value] = text.split(/\s+/, 2);
+  if (kind === 'move') {
+    // A lock (a charge turn, a locked move, Bide): the request offers the one move, as "move 1", while the mask
+    // (requestMask) marks the slot that holds it; translate that slot to the request's position.
+    const s = battle.sides[side], req = s.activeRequest, active = s.active[0];
+    const moves = req && req.active && req.active[0] && req.active[0].moves;
+    const slot = Number(value) - 1;
+    if (moves && moves.length === 1 && active && slot > 0 && active.moveSlots[slot]
+        && active.moveSlots[slot].id === moves[0].id) return 'move 1';
+    return text;
+  }
   if (kind !== 'switch') return text;
   // Scripts name party members by original (authored) 1-based position.
   const target = Number(value) - 1;
@@ -127,6 +137,8 @@ function snapshot(battle) {
           // move_proof's comparison contract: Protect/Detect/Endure's stall counter and the linked trap volatiles
           stall:v.stall ? (v.stall.counter ?? null) : null, stall_duration:v.stall ? (v.stall.duration ?? null) : null,
           trapped:!!v.trapped, trapper:!!v.trapper,
+          // two-turn moves (Solar Beam, Dig, Fly, ...): the charge volatile and its remaining turns
+          twoturnmove:v.twoturnmove ? {duration:v.twoturnmove.duration ?? null, move:v.twoturnmove.move || null} : null,
           names:Object.keys(v).sort(),
         },
         // Transform (compared only under require_fields ["transform"]): the copy's species, stats, types, ability and

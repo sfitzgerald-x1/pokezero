@@ -611,7 +611,8 @@ def requirements(move, contract, cov, scenario_uses, *, cases, mutations, contro
 COMPARED = (
     'every mon: hp, max hp, fainted, status and its counters, item, knocked-off item, pp, species, stats, types, '
     'ability, move identities, gender; transform flags',
-    'every living mon on and off the field: stat stages, confusion, choice lock, Encore, Substitute HP, '
+    'every living mon on and off the field: stat stages, confusion, choice lock, Encore, Substitute HP, the two-turn '
+    'charge (move and remaining turns), '
     'perish/yawn/partial-trap/recharge counters, Destiny Bond, Attract, Protect\'s stall counter, the mapped '
     'volatile set (a bench mon must hold none)',
     'each side: active slot, Spikes layers, Wish (turns; Gen 3 stores no HP), the linked Mean Look / Block trap '
@@ -623,14 +624,16 @@ NOT_COMPARED = (
     'volatiles of fainted mons',
     'Reflect, Light Screen, Safeguard, Mist, Mud Sport, Water Sport, Future Sight, Taunt, Torment, Disable, '
     'Foresight, Lock-On, Nightmare, Curse, Uproar, Rage, Bide, Imprison, Grudge, Snatch, Magic Coat, Charge, '
-    'Helping Hand, Follow Me, Stockpile and two-turn charge volatiles (moves that create them are not filler; a move '
-    'under proof that defines one of them is HARNESS_GAP)',
+    'Helping Hand, Follow Me and Stockpile (moves that create them are not filler; a move under proof that defines '
+    'one of them is HARNESS_GAP)',
 )
 # Simulator volatiles the comparison maps. Each is compared to an engine leaf, or (TURN_LOCAL) declared to carry no
 # state across a request boundary, with the reason.
+# Gen 3 two-turn moves: Showdown adds twoturnmove and a volatile named after the move on the charge turn.
+CHARGE_MOVES = ('solarbeam', 'dig', 'dive', 'fly', 'bounce', 'skyattack', 'razorwind', 'skullbash')
 MAPPED_VOLATILES = frozenset({'substitute', 'confusion', 'leechseed', 'ingrain', 'destinybond', 'attract', 'flinch',
                               'choicelock', 'encore', 'perishsong', 'yawn', 'partiallytrapped', 'mustrecharge', 'stall',
-                              'trapped', 'trapper', 'flashfire'})
+                              'trapped', 'trapper', 'flashfire', 'twoturnmove'} | set(CHARGE_MOVES))
 TURN_LOCAL = {
     'protect': 'lives until the end of the turn it was used in; a request inside that turn (a replacement after a '
                'faint) has no move left to block (data/moves.ts protect condition duration 1)',
@@ -655,12 +658,13 @@ def defining_state(move):
     if move.get('weather'):out.append((f'weather {move["weather"]}', True))
     if move['id'] in ('meanlook', 'block', 'spiderweb'):out.append(('trapped / trapper', True))
     if move['id'] in ('protect', 'detect', 'endure'):out.append(('stall counter', True))
+    if move['flags'].get('charge'):out.append(('two-turn charge (twoturnmove, charge_move, charge_counter)', move['id'] in CHARGE_MOVES))
     return out
 
 
 def filler_allowed(move):
     """A filler move may not create state the comparison does not read (pure)."""
-    if move['flags'].get('charge'):return False
+    if move['flags'].get('charge'):return False      # a lock across requests: never filler, only the move under proof
     return all(ok for _, ok in defining_state(move))
 
 

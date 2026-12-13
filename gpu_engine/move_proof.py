@@ -44,6 +44,7 @@ import argparse
 import copy
 import math
 import importlib
+import importlib.util
 import json
 import random
 import re
@@ -695,7 +696,7 @@ def build_scenarios(move_id, facts, contract, *, lanes=DEFAULT_LANES, steps=DEFA
                             lanes=per * len(part), policy=dict(prefer=[move_id, None], p_move=[1.0, 0.0], p_switch=[0.0, 0.0])))
     # The interaction contract: each entry in its own lanes, CONTRACT_REPEATS lanes per case, at most `lanes` per
     # scenario.
-    cc = contract_cases(b, contract, facts)
+    cc = contract_cases(b, contract, facts) + depth_cases(move_id, facts, contract)
     repeats = min(CONTRACT_REPEATS, lanes)
     per_scenario = max(1, lanes // repeats)
     for k in range(0, len(cc), per_scenario):
@@ -723,6 +724,29 @@ def build_scenarios(move_id, facts, contract, *, lanes=DEFAULT_LANES, steps=DEFA
                     policy=dict(prefer=[move_id, move_id], p_move=[0.7, 0.5], p_switch=[0.1, 0.15]),
                     opening=[['', 'move:substitute']]))
     for scenario in out:scenario['move'] = move_id
+    return out
+
+
+DEPTH_ROOT = Path(__file__).with_name('state_proofs') / 'depth'
+
+
+def depth_cases(move_id, facts, contract, root=None):
+    """Authored lane cases that give a contract entry its precondition (scenario depth): every module
+    gpu_engine/state_proofs/depth/<lane>/cases.py with extra_cases(move_id, facts, contract) -> [lane case] (label,
+    entries, teams, force, script). Each case must name only contract entries of this move; a case naming anything else
+    is refused, so a depth pack cannot credit an entry the move does not have. Sorted by module path (deterministic)."""
+    root = DEPTH_ROOT if root is None else Path(root)
+    if not root.is_dir():return []
+    ids = {e['id'] for e in contract}
+    out = []
+    for path in sorted(root.glob('*/cases.py')):
+        spec = importlib.util.spec_from_file_location(f'pz_depth_{path.parent.name}', path)
+        module = importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        for case in module.extra_cases(move_id, facts, contract) or []:
+            bad = [e for e in case['entries'] if e.split('+')[0] not in ids]
+            if bad:raise ValueError(f'{path}: case {case["label"]} names entries not on {move_id}\'s contract: {bad}')
+            out.append(dict(case, label=f'depth:{path.parent.name}:{case["label"]}',
+                            force=dict(case.get('force') or {}), script=dict(case.get('script') or {})))
     return out
 
 
@@ -811,11 +835,18 @@ VOLATILE_MAP = {
     'yawn': lambda v, s, k: int(v['yawn_counter'][s, k]) > 0,
     'partiallytrapped': lambda v, s, k: int(v['partial_trap_counter'][s, k]) > 0,
     'mustrecharge': lambda v, s, k: int(v['recharge_counter'][s, k]) > 0,
+    'twoturnmove': lambda v, s, k: int(v['charge_counter'][s, k]) > 0,
     'stall': lambda v, s, k: _stall(v, s, k) > 0,
     # Mean Look / Spider Web / Block (linked_traps): the target's trap_source names its trapper's slot.
     'trapped': lambda v, s, k: int(v['trap_source'][s, k]) >= 0,
     'trapper': lambda v, s, k: int(v['active'][s]) == k and int(v['trap_source'][1 - s, int(v['active'][1 - s])]) == k,
 }
+# A two-turn move's own volatile (Showdown adds it beside twoturnmove; Dig/Dive/Fly/Bounce are semi-invulnerable):
+# the engine holds the move in charge_move while charge_counter is set.
+for _cid in mc.CHARGE_MOVES:
+    VOLATILE_MAP[_cid] = (lambda cid: lambda v, s, k: int(v['charge_counter'][s, k]) > 0
+                          and _CHARGE_NAME[0] is not None and _CHARGE_NAME[0](v['charge_move'][s, k]) == cid)(_cid)
+_CHARGE_NAME = [None]      # set by compare_full: the vocabulary's move name of a charge_move id
 WEATHER = ('', 'raindance', 'sunnyday', 'sandstorm', 'hail')   # Showdown field.weather ids; weather.NONE..HAIL
 assert set(VOLATILE_MAP) == mc.MAPPED_VOLATILES
 
@@ -825,6 +856,7 @@ def compare_full(ep, engine, view, snap, vocab, mask, unmapped):
     (species, stats, types, ability, moves of every mon), then the volatile state of every living mon on and off the
     field, the side conditions, Wish, the linked trap and the weather."""
     diffs = ep.compare_lane(view, snap, vocab, mask=mask, destiny_bond=engine.destiny_bond, transform=True)
+    _CHARGE_NAME[0] = lambda x: ep._name(vocab, 'moves', x)
     # Documented difference class CC-FAINT (DEFERRED_CLASSES): the engine defers a fainted Color Change holder's type
     # reset to its replacement's arrival, as the play-time tracker does; the simulator resets it at the faint with no
     # protocol line. The difference is still compared and kept; a lane whose only differences are of this class is
@@ -864,6 +896,11 @@ def compare_full(ep, engine, view, snap, vocab, mask, unmapped):
                 # drops it at the turn's start. Compared as absent (move_proof_contract.TURN_LOCAL['stall-expiring']).
                 stall = 0;names.discard('stall')
             check(p + 'stall_counter', stall, _stall(view, side, slot))
+            if 'charge_counter' in view:
+                two = v.get('twoturnmove') or {}
+                check(p + 'charge_move', two.get('move') or '', ep._name(vocab, 'moves', view['charge_move'][side, slot])
+                      if int(view['charge_counter'][side, slot]) > 0 else '')
+                check(p + 'charge_counter', two.get('duration') or 0, int(view['charge_counter'][side, slot]))
             for n in names - set(VOLATILE_MAP) - set(mc.TURN_LOCAL):unmapped[n] += 1
             want = sorted(n for n in names & set(VOLATILE_MAP))
             got = sorted(n for n, f in VOLATILE_MAP.items() if f(view, side, slot))

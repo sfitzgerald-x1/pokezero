@@ -644,6 +644,38 @@ class FailClosedTests(unittest.TestCase):
         self.assertTrue(refused)
 
 
+class TargetHarnessTests(unittest.TestCase):
+    """P1: the harness pieces for the target simulator (two-turn charge, depth cases)."""
+
+    def test_two_turn_moves_are_mapped_and_compared(self):
+        for cid in ('twoturnmove',) + mc.CHARGE_MOVES:self.assertIn(cid, mc.MAPPED_VOLATILES)
+        self.assertEqual(set(mp.VOLATILE_MAP), mc.MAPPED_VOLATILES)
+        fly = dict(facts()['moves']['surf'], id='fly', flags={'charge': 1, 'protect': 1})
+        self.assertIn(('two-turn charge (twoturnmove, charge_move, charge_counter)', True), mc.defining_state(fly))
+        other = dict(fly, id='futuresightish')
+        self.assertIn(('two-turn charge (twoturnmove, charge_move, charge_counter)', False), mc.defining_state(other))
+        self.assertFalse(mc.filler_allowed(fly))
+
+    def test_depth_cases_load_and_refuse_foreign_entries(self):
+        import tempfile
+        c = contract('swagger')
+        with tempfile.TemporaryDirectory() as d:
+            lane = Path(d) / 'dx';lane.mkdir()
+            (lane / 'cases.py').write_text(
+                "def extra_cases(move_id, facts, contract):\n"
+                "    if move_id != 'swagger':return []\n"
+                "    return [dict(label='statused', entries=['ability:owntempo:defender'], teams=[[], []], force={}, script={1: ['', 'move:protect']})]\n")
+            got = mp.depth_cases('swagger', facts(), c, root=d)
+            self.assertEqual([x['label'] for x in got], ['depth:dx:statused'])
+            self.assertEqual(got[0]['script'], {1: ['', 'move:protect']})
+            self.assertEqual(mp.depth_cases('leer', facts(), contract('leer'), root=d), [])
+            (lane / 'cases.py').write_text(
+                "def extra_cases(move_id, facts, contract):\n"
+                "    return [dict(label='x', entries=['ability:marvelscale:defender'], teams=[[], []])]\n")
+            with self.assertRaises(ValueError):mp.depth_cases('swagger', facts(), c, root=d)
+        self.assertEqual(mp.depth_cases('swagger', facts(), c, root='/nonexistent'), [])
+
+
 class PatchTests(unittest.TestCase):
     def test_patch_sets_a_table_source_and_restores(self):
         try:
