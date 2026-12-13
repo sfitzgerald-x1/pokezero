@@ -65,6 +65,80 @@ def low_optimization():
     return dict(LOW_OPTIMIZATION)
 
 
+class OracleEngine:
+    """The full gate's direct oracle's engine programs: ``transition.initialize_with_public`` and
+    ``transition.step_with_public`` called here, not through the gate's programs, but lowered with the gate's argument
+    layout (the observation tables' array leaves first, the other leaves static, then the state arguments; the engine
+    tables closed over; the same outputs). The two lowerings are then the same module with the same compile-cache key
+    (``table_gate.lowered_identity``; tests/test_table_gate_full.py checks it before compiling), so on an accelerator
+    the persistent compilation cache serves the oracle the gate's executables instead of a second cold compile of the
+    engine step. ``compiler_options``: the recording's."""
+
+    def __init__(self, engine_tables, tables, compiler_options=None):
+        import jax
+        from gpu_engine import transition
+        leaves, tree = jax.tree.flatten(tables)
+        dynamic = [isinstance(x, (jax.Array, np.ndarray)) for x in leaves]
+        statics = [None if d else x for d, x in zip(dynamic, leaves)]
+        self.arrays = [x for d, x in zip(dynamic, leaves) if d]
+        self.compiler_options = compiler_options
+        table = engine_tables
+
+        def rebuild(arrays):
+            it = iter(arrays)
+            return jax.tree.unflatten(tree, [next(it) if d else s for d, s in zip(dynamic, statics)])
+
+        def initialize_program():
+            def run(arrays, *inner):
+                (state,) = inner
+                out = transition.initialize_with_public(state, table, belief_tables=rebuild(arrays).belief)
+                return out.state, out.trackers
+            return jax.jit(run)
+
+        def step_program():
+            def run(arrays, *inner):
+                state, public, actions = inner
+                out = transition.step_with_public(state, actions, table, public, belief_tables=rebuild(arrays).belief)
+                return out.step.state, out.trackers, out.step.invalid_actions
+            return jax.jit(run)
+        self.jitted = dict(initialize=initialize_program(), advance=step_program())
+        self.compiled = {}
+
+    def lower(self, name, *args):
+        return self.jitted[name].lower(self.arrays, *args)
+
+    def compile(self, name, *args, lowered=None):
+        options = None if self.compiler_options is None else dict(self.compiler_options)
+        self.compiled[name] = (lowered or self.lower(name, *args)).compile(compiler_options=options)
+        return self.compiled[name]
+
+    def __call__(self, name, *args):
+        return self.compiled[name](self.arrays, *args)
+
+
+def reuse_evidence(gate_programs, oracle, args, tables, compiler_options, also=()):
+    """For each program in ``args`` (name -> its positional arguments): the gate's and the oracle's lowerings'
+    ``lowered_identity`` (module name, canonical-module SHA-256, persistent compile-cache key) under
+    ``compiler_options``, and whether their StableHLO text (no debug info) is equal. ``also``: (label, options) pairs
+    under which the same two lowerings are keyed again (the lowering does not depend on the options). Nothing is
+    compiled."""
+    import hashlib
+    from gpu_engine import table_gate
+    out = {}
+    for name, call in args.items():
+        mine = oracle.lower(name, *call)
+        theirs = getattr(gate_programs, name).lower(*call, tables=tables)
+        text = [hashlib.sha256(low.as_text().encode()).hexdigest() for low in (theirs, mine)]
+        e = dict(gate=table_gate.lowered_identity(theirs, compiler_options),
+                 oracle=table_gate.lowered_identity(mine, compiler_options), text_sha256=dict(gate=text[0], oracle=text[1]))
+        e['same'] = e['gate'] == e['oracle'] and text[0] == text[1]
+        for label, options in also:
+            e[label] = dict(gate=table_gate.lowered_identity(theirs, options), oracle=table_gate.lowered_identity(mine, options))
+            e['same'] = e['same'] and e[label]['gate'] == e[label]['oracle']
+        out[name] = e
+    return out
+
+
 def _progress(text):
     import resource
     import time

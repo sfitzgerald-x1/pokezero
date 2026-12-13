@@ -46,7 +46,8 @@ import unittest
 import numpy as np
 
 from _showdown_root import requires_showdown
-from gpu_engine.table_gate_world import GAMES, ORACLE_STEPS, POLICY_SEED, World, _emit, _progress, low_optimization
+from gpu_engine.table_gate_world import (GAMES, ORACLE_STEPS, POLICY_SEED, OracleEngine, World, _emit, _progress,
+                                         low_optimization, reuse_evidence)
 
 FIXTURE = Path(__file__).parent / 'fixtures' / 'table_gate' / 'states.npz'
 FIXTURE_STEPS = (0, 2, 5, 9, 14, 20, 28, 38)
@@ -90,6 +91,33 @@ class TableGateFullTests(World, unittest.TestCase):
         _emit(name, report)
         return report
 
+    served = {}
+
+    def served_from_cache(self, compile_now, name, key):
+        """Compile one of the oracle's engine programs. With a persistent compilation cache configured (an accelerator
+        run), its key must already be there (the gate's compile put it there), the compile must be a cache hit and not a
+        miss; else this fails, before compiling when the key is absent. Without one (CPU), it compiles."""
+        from jax._src import config, monitoring
+        directory = config.compilation_cache_dir.value
+        if not directory:
+            self.served[name] = 'compiled (no persistent compilation cache configured)'
+            return compile_now()
+        self.assertTrue((Path(directory) / f'{key}-cache').exists(),
+                        f'{name}: the oracle\'s key is not in the persistent compilation cache; not compiling it cold')
+        events = []
+
+        def listen(event, **kwargs):
+            events.append(event)
+        monitoring.register_event_listener(listen)
+        try:
+            result = compile_now()
+        finally:
+            monitoring.unregister_event_listener(listen)
+        self.assertIn('/jax/compilation_cache/cache_hits', events, name)
+        self.assertNotIn('/jax/compilation_cache/cache_misses', events, name)
+        self.served[name] = 'served from the persistent compilation cache'
+        return result
+
     @classmethod
     def bundle_b(cls):
         if 'bundle_b' not in cls._cache:
@@ -128,11 +156,7 @@ class TableGateFullTests(World, unittest.TestCase):
         from gpu_engine import engine_device_trackers as trackers, transition, v5_model
         j = self.j
         tables, table = self.prepared.observation_tables, self.engine_tables
-        encoded = self.encoded('a', self.full_bundle_a(), full=True)
-        options = low_optimization()
-
-        def compiled(fn, *args):
-            return jax.jit(fn).lower(*args).compile(compiler_options=options)
+        encoded = self.encoded('a', self.full_bundle_a(), full=True)     # the gate's programs compile first
 
         def observe(state, public, t):
             b = state.hp.shape[0]
@@ -140,14 +164,25 @@ class TableGateFullTests(World, unittest.TestCase):
             return sampling.request_seats(state), [encoder.encode(state, trackers.readout(public, j.full(b, s, j.int32)), t,
                                                                   observer_sides=j.full(b, s, j.int32),
                                                                   legal_action_mask=masks[:, s]) for s in range(2)]
-        # The observation tables are arguments here, as the effect probe passes its belief tables (constants multiply the
-        # step's CPU compile); the engine tables are closed over as the collectors do. The engine programs compile with
-        # the gate's low-optimization options, the encoder at the default level.
-        initialize = compiled(lambda s, t: transition.initialize_with_public(s, table, belief_tables=t.belief), self.initial, tables)
-        state, public = initialize(self.initial, tables)
+        # The engine programs: called here (OracleEngine), lowered with the gate's argument layout and the recording's
+        # compiler options (TableGateReuseTests shows on CPU that the two lowerings are one module with one compile-cache
+        # key). With a persistent compilation cache configured (an accelerator run), the oracle's key must already be
+        # in it, written by the gate's compile, and its compile must be served from it; else this fails, before
+        # compiling when the key is absent (no second cold compile of the engine step).
+        options = self.recording.compiler_options
+        oracle = OracleEngine(table, tables, options)
+        evidence = {}
+
+        def compiled(name, *args):
+            lowered = oracle.lower(name, *args)
+            evidence[name] = self.gate.lowered_identity(lowered, options)
+            return self.served_from_cache(lambda: oracle.compile(name, lowered=lowered), name, evidence[name]['cache_key'])
+        compiled('initialize', self.initial)
+        state, public = oracle('initialize', self.initial)
         observe = jax.jit(observe)
-        step = compiled(lambda s, p, a, t: transition.step_with_public(s, a, table, p, belief_tables=t.belief),
-                        state, public, j.asarray(self.recording.actions[0]), tables)
+        compiled('advance', state, public, j.asarray(self.recording.actions[0]))
+        print('TABLE_GATE ' + json.dumps(dict(case='oracle_reuse', evidence=evidence, served=self.served), sort_keys=True),
+              file=sys.stderr, flush=True)
         fields = tuple(self.gate.OBSERVATION_SCHEMA)
         seen = {f: [] for f in fields}
         for t in range(ORACLE_STEPS):
@@ -157,8 +192,7 @@ class TableGateFullTests(World, unittest.TestCase):
             for row, seat in np.argwhere(asked):
                 for f in fields:
                     seen[f].append(np.asarray(getattr(views[seat], f))[row])
-            out = step(state, public, j.asarray(self.recording.actions[t]), tables)
-            state, public = out.step.state, out.trackers
+            state, public, invalid = oracle('advance', state, public, j.asarray(self.recording.actions[t]))
         n = len(seen['numeric_features'])
         self.assertGreaterEqual(n, 16)
         for f in fields:
@@ -325,6 +359,48 @@ class TableGateFullTests(World, unittest.TestCase):
         print('TABLE_GATE ' + json.dumps(dict(case='fixture', path=Path(path).name, bytes=Path(path).stat().st_size,
                                               states=stored.states, steps=steps, observation_discrete_sha256=self.gate.discrete_digest(stored)),
                                          sort_keys=True), file=sys.stderr, flush=True)
+
+
+
+@requires_showdown('the oracle is lowered over the pinned generator\'s tables')
+class TableGateReuseTests(World, unittest.TestCase):
+    """The direct oracle reuses the gate's compiled engine programs (lowered, not compiled; the step's lowering takes
+    minutes on CPU, so not in the nightly subset). For the initialisation and the step, on the stored fixture's states:
+    the oracle's lowering (OracleEngine) and the gate's (table_gate.engine_programs) are the same module, with the same
+    canonical-module digest, StableHLO text and persistent compile-cache key, under the gate's CPU options and without
+    options. And the key is a real measurement: it differs between the two programs and between the two option sets."""
+    _cache = {}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.build()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.cleanup()
+
+    def test_oracle_lowers_to_the_gates_engine_programs(self):
+        import jax
+        j, table, tables = self.j, self.engine_tables, self.bundle_a.observation
+        snap, _ = self.gate.load_snapshot(FIXTURE, *self.templates())
+        state, public = (jax.tree.map(j.asarray, tree) for tree in (snap.states[1], snap.publics[1]))
+        actions = j.zeros((state.hp.shape[0], 2), j.int32)
+        args = dict(initialize=(self.initial,), advance=(state, public, actions))
+        options = low_optimization()
+        oracle = OracleEngine(table, tables, options)
+        programs = self.gate.engine_programs(table, options)
+        found = reuse_evidence(programs, oracle, args, tables, options, also=(('no_options', None),))
+        print('TABLE_GATE ' + json.dumps(dict(case='oracle_reuse_cpu', evidence=found), sort_keys=True),
+              file=sys.stderr, flush=True)
+        for name, e in found.items():
+            self.assertTrue(e['same'], f'{name}: ' + json.dumps(e, sort_keys=True))
+            self.assertEqual(e['gate']['module'], 'jit_run')
+            self.assertEqual(len(e['gate']['ir_sha256']), 64)
+            # The same module under two option sets: one digest, two keys (the options are in the key).
+            self.assertEqual(e['gate']['ir_sha256'], e['no_options']['gate']['ir_sha256'], name)
+            self.assertNotEqual(e['gate']['cache_key'], e['no_options']['gate']['cache_key'], name)
+        self.assertNotEqual(found['initialize']['gate']['cache_key'], found['advance']['gate']['cache_key'])
+        self.assertNotEqual(found['initialize']['gate']['ir_sha256'], found['advance']['gate']['ir_sha256'])
 
 
 if __name__ == '__main__':
