@@ -16,9 +16,10 @@ Tables (``build_tables``, ``build_v5_tables``, ``build_vocabulary_tables``, ``bu
   - Class tables take the vocabulary itself (the extension boundary is the vocabulary's own) and an extension row never
     replaces the species or move entry of an earlier row.
 
-Move registry (MOVE_REGISTRY_PATH, built by ``build_move_registry``): every field of every Gen 3 move in the pinned
-simulator's dex, each classified as modelled (naming the code that models it), not modelled (naming the channels it
-makes NOT_COMPUTED), or without effect on the calculator's channels. An unclassified field fails the build.
+Move registry (MOVE_REGISTRY_PATH, built by ``build_move_registry``): for every Gen 3 move key of the pinned simulator's
+dex, the full resolved record walked to every leaf, its digest, and its verdict. The default is "not computed": an
+extension move row never has KO within n uses computed, and has first-use damage, recoil and self-KO computed only when
+every leaf of its record is in ALLOW_LIST with an allowed value.
 
 Calculator (``calculator_for``, ``v5_calculator_for``): the plain modules unless the tables carry an extension code (an
 item, ability or species code that no plain table can hold: ``has_extension_codes``). Then the extended namespaces:
@@ -39,6 +40,7 @@ from __future__ import annotations
 import __future__
 import functools
 import json
+import re
 import types
 from pathlib import Path
 
@@ -97,247 +99,210 @@ _RECORD_DEFAULTS = types.MappingProxyType(dict(bp=0, type=-1, phys=False, specia
 
 
 # ----------------------------------------------------------------------------------------------------------------------
-# The move registry: every field of every Gen 3 move in the pinned simulator's dex, classified mechanically.
+# The move registry: the calculator's half of the proven-mechanics registry, fail-closed.
 #
-# The calculator's half of the proven-mechanics registry. MOVE_REGISTRY_PATH is the committed output of
-# build_move_registry(move_census(showdown_root)); tests rebuild it from the pinned simulator and require equality, so a
-# dex field this classifier has never seen (or a known field with an unseen value, or a callback on a move it was not
-# classified for) raises and fails the build. An extension move row's record comes from this file only.
+# MOVE_REGISTRY_PATH holds, for every Gen 3 move key of the pinned simulator's dex, the full resolved record (every
+# nested field and value, callbacks as '<function>'), its digest, and the verdict of ALLOW_LIST on it. It is the output
+# of build_move_registry(move_census(showdown_root)); a test rebuilds it from the pinned simulator and requires the same
+# text, so any upstream change to any nested field fails the build until the file is regenerated and reviewed. On load,
+# each record's digest and verdict are checked against the record itself.
 #
-# Channels of a damaging move's row:
-#   damage  every damage column of the row (mv_computed): damage rolls, accuracy, critical hits, hit count, first-use
-#           KO, Substitute, and v5's recoil and self-KO columns of the cell;
-#   ko_n    KO within two and three uses (mv_ko_n);
-#   recoil  v5's recoil column (mv_recoil_num / mv_recoil_den, written by build_v5_tables);
-#   self_ko v5's self-KO column (damage_calc special code 5).
-# A field the calculator does not model makes the channels it affects NOT_COMPUTED. recoil and self_ko have no flag of
-# their own, so a field that would leave either wrong takes the whole row (damage) down.
+# Rule (the default is "not computed"): on an extension row
+#   - KO within two and three uses is never computed;
+#   - first-use damage (every damage column of the row), v5's recoil column and v5's self-KO column are computed only
+#     for a move whose every leaf is in ALLOW_LIST, with an allowed value. Anything else is not computed.
 
 MOVE_REGISTRY_PATH = Path(__file__).resolve().parent / 'data' / 'gen3_move_mechanics.json'
-MOVE_REGISTRY_SCHEMA = 'pokezero.calc_move_registry.v1'
-CHANNELS = ('damage', 'ko_n', 'recoil', 'self_ko')
+MOVE_REGISTRY_SCHEMA = 'pokezero.calc_move_registry.v2'
+FUNCTION = '<function>'
 
 _MOVE_CENSUS_SCRIPT = r"""
 const root = process.argv[1];
 const {Moves} = require(root + '/dist/data/moves.js');
 const {Dex} = require(root + '/dist/sim');
 const gen3 = Dex.forGen(3);
-const set = v => v !== undefined && v !== null && v !== false && v !== '';
-const val = v => typeof v === 'function' ? 'function' : (v && typeof v === 'object' && !Array.isArray(v) ? 'object' : v);
 const out = {};
 for (const key of Object.keys(Moves).sort()) {
   const m = gen3.moves.get(key);
   if (!m || !m.exists || m.isNonstandard || m.num < 1 || m.num > 354) continue;
-  const atoms = {};
-  const flat = (prefix, obj) => {
-    for (const f of Object.keys(obj)) {
-      const v = obj[f];
-      if (!set(v)) continue;
-      if (f === 'boosts' && v && typeof v === 'object') { for (const b of Object.keys(v)) atoms[prefix + 'boosts.' + b] = v[b]; }
-      else if (f === 'self' && v && typeof v === 'object') flat(prefix + 'self.', v);
-      else atoms[prefix + f] = Array.isArray(v) ? v : val(v);
+  const leaves = {};
+  const walk = (path, v, seen) => {
+    if (v === undefined) return;
+    if (typeof v === 'function') { leaves[path] = '<function>'; return; }
+    if (v === null || typeof v !== 'object') { leaves[path] = v; return; }
+    if (seen.includes(v)) { leaves[path] = '<cycle>'; return; }
+    const inner = seen.concat([v]);
+    if (Array.isArray(v)) {
+      if (!v.length) leaves[path] = '<empty array>';
+      v.forEach((x, i) => walk(path + '[' + i + ']', x, inner));
+      return;
     }
+    const keys = Object.keys(v);
+    if (!keys.length) leaves[path] = '<empty object>';
+    for (const k of keys) walk(path ? path + '.' + k : k, v[k], inner);
   };
-  for (const k of Object.keys(m)) {
-    const v = m[k];
-    if (!set(v) || k === 'secondary') continue;   // 'secondary' is secondaries[0]
-    if (k === 'flags') { for (const f of Object.keys(v)) if (set(v[f])) atoms['flags.' + f] = v[f]; continue; }
-    if (k === 'self') { flat('self.', v); continue; }
-    if (k === 'boosts') { flat('', {boosts: v}); continue; }
-    if (k === 'secondaries') { atoms['secondaries.count'] = v.length; for (const s of v) flat('secondary.', s); continue; }
-    atoms[k] = Array.isArray(v) ? v : val(v);
-  }
-  out[key] = atoms;
+  walk('', m, []);
+  out[key] = leaves;
 }
 console.log(JSON.stringify(out));
 """
 
 
 def move_census(showdown_root):
-    """{move key: {field: value}} of every Gen 3 move (dex numbers 1-354, typed Hidden Powers under their own keys) in
-    the simulator's Gen 3 dex: every own field that is set, nested ones dotted (flags.*, self.*, secondary.*, boosts.*),
-    callbacks as 'function' and other objects as 'object'."""
+    """{move key: {leaf path: value}} of every Gen 3 move (dex numbers 1-354; typed Hidden Powers under their own keys):
+    the simulator's resolved Gen 3 record walked to every leaf, nested objects dotted, arrays indexed, callbacks as
+    '<function>'. Only undefined values are left out."""
     from .node_json import run_node_json
     return run_node_json(_MOVE_CENSUS_SCRIPT, str(showdown_root), what='Gen 3 move census')
 
 
-def _rule(verdict, text, *not_computed):
-    return types.MappingProxyType(dict(verdict=verdict, text=text, not_computed=tuple(not_computed)))
+class _Values:
+    """Exactly these values (type included: 1 is not True)."""
+    def __init__(self, *values):
+        self.values = values
+
+    def __call__(self, v):
+        return any(type(v) is type(a) and v == a for a in self.values)
+
+    def describe(self):
+        return [a for a in self.values]
 
 
-def _modelled(path, *not_computed):
-    return _rule('modelled' if not not_computed else 'partly modelled', path, *not_computed)
+class _Ints:
+    def __init__(self, lo, hi):
+        self.lo, self.hi = lo, hi
+
+    def __call__(self, v):
+        return type(v) is int and self.lo <= v <= self.hi
+
+    def describe(self):
+        return f'an integer from {self.lo} through {self.hi}'
 
 
-def _not_modelled(reason, *not_computed):
-    return _rule('not modelled', reason, *not_computed)
+class _Accuracy:
+    def __call__(self, v):
+        return v is True or (type(v) is int and 1 <= v <= 100)
+
+    def describe(self):
+        return 'true (never misses: mv_acc 101), or an integer from 1 through 100'
 
 
-def _no_effect(reason):
-    return _rule('no effect', reason)
+class _Text:
+    def __call__(self, v):
+        return type(v) is str
+
+    def describe(self):
+        return 'any text'
 
 
-_FIXED = 'damage_calc.move_record'
-_SINGLE = 'a single battle has one target and no spread modifier (damage_calc.damage)'
-_NO_DAMAGE_STATUS = 'only on status moves here (a status move has no damage channel)'
-_TEXT = 'name, number or text'
-_TARGET_STATE = "the target's own state or choice, which no channel models for any move"
-_CHARGE = 'two-turn move: the charge turn passes end-of-turn effects first and the user is semi-invulnerable'
-_RESIDUAL = "adds the target's residual damage between uses"
-_DROP = "changes the next use's damage (a stat stage)"
-
-# Fields whose rule does not depend on the value or the move.
-FIELD_RULES = {
-    **{k: _no_effect(_TEXT) for k in ('name', 'id', 'fullname', 'effectType', 'exists', 'num', 'gen', 'desc',
-                                      'shortDesc', 'contestType', 'realMove')},
-    'maxMove': _no_effect('later generations only'), 'zMove': _no_effect('later generations only'),
-    'baseMoveType': _no_effect('equals type in Gen 3; type is read'),
-    'pp': _no_effect('PP (v5 reads max PP from the dex)'), 'noPPBoosts': _no_effect('PP'),
-    'priority': _no_effect('turn order (v5 reads priority from the dex)'),
-    'type': _modelled('mv_type (' + _FIXED + ')'),
-    'basePower': _modelled('mv_bp (' + _FIXED + ')'),
-    'accuracy': _modelled('mv_acc: the number, or 101 (never misses) for true (damage_calc.hit_chance)'),
-    'secondaries.count': _no_effect('the number of secondary effects; each one is classified'),
-    'secondary.chance': _no_effect("the chance of the secondary effect; the effect is classified"),
-    'recoil': _modelled('v5 recoil column: floor(damage x num / den), at least 1 (v5_calc.cell_block; '
-                        'data/mods/gen3/scripts.ts calcRecoilDamage), written by build_v5_tables'),
-    'drain': _not_modelled("the user's heal: no damage or KO channel depends on it; v5's heal_frac descriptor "
-                           'reads 0 for it, as for the pool\'s drain moves'),
-    'hasCrashDamage': _not_modelled('crash damage to the user on a miss: no channel', 'damage'),
-    'struggleRecoil': _not_modelled('Struggle recoil: no channel', 'damage'),
-    'ohko': _not_modelled('one-hit KO', 'damage'),
-    'multiaccuracy': _not_modelled('each hit rolls accuracy', 'damage'),
-    'damageCallback': _not_modelled('damage from a callback', 'damage'),
-    'beforeMoveCallback': _not_modelled('Bide', 'damage'),
-    'onDamage': _not_modelled('cannot knock out (False Swipe)', 'damage'),
-    'onDamagePriority': _not_modelled('cannot knock out (False Swipe)', 'damage'),
-    'onUseMoveMessage': _not_modelled('random power (Magnitude)', 'damage'),
-    'ignoreImmunity': _not_modelled('ignores type immunity', 'damage'),
-    'sleepUsable': _not_modelled('usable only while asleep', 'damage'),
-    'flags.charge': _not_modelled(_CHARGE, 'damage'),
-    'flags.recharge': _modelled('special code 6, two end-of-turn phases between uses (damage_calc.phases)'),
-    'flags.futuremove': _not_modelled('delayed hit', 'damage'),
-    'flags.sound': _not_modelled('blocked by Soundproof, which the calculator does not model', 'damage'),
-    'flags.minimize': _not_modelled('power doubled against a minimized target, which no channel reads', 'damage'),
-    'flags.contact': _no_effect('contact triggers abilities and items; those are classified as abilities and items'),
-    'flags.defrost': _no_effect('thaws the user'),
-    **{'flags.' + f: _no_effect('no Gen 3 ability, item or rule reads it in a single battle')
-       for f in ('allyanim', 'bite', 'bullet', 'dance', 'distance', 'gravity', 'noparentalbond', 'nonsky', 'pulse',
-                 'punch', 'slicing', 'wind')},
-    **{'flags.' + f: _no_effect('which moves may call or copy it')
-       for f in ('failcopycat', 'failencore', 'failinstruct', 'failmefirst', 'failmimic', 'metronome', 'mirror',
-                 'noassist', 'nosketch', 'nosleeptalk')},
-    'flags.protect': _no_effect(_TARGET_STATE),
-    **{'secondary.boosts.' + s: _no_effect("the target's stat that no damage of this move reads")
-       for s in ('atk', 'spa', 'spe', 'accuracy')},
-    **{'secondary.boosts.' + s: _not_modelled(_DROP + ' of the target', 'ko_n') for s in ('def', 'spd')},
-    **{'secondary.self.boosts.' + s: _no_effect("the user's stat that no damage of this move reads")
-       for s in ('def', 'spd', 'spe')},
-    **{'secondary.self.boosts.' + s: _not_modelled(_DROP + ' of the user', 'ko_n') for s in ('atk', 'spa')},
-    **{'self.boosts.' + s: _no_effect("the user's stat that no damage of this move reads") for s in ('def', 'spd', 'spe')},
-}
-# Fields whose rule depends on the value (json.dumps of the value).
-FIELD_VALUE_RULES = {
-    'category': {'"Physical"': _modelled('mv_phys (the Gen 3 category, by type)'),
-                 '"Special"': _modelled('mv_phys (the Gen 3 category, by type)'),
-                 '"Status"': _not_modelled('a status move: no damage channel', 'damage')},
-    'critRatio': {'1': _modelled('mv_high_crit False (damage_calc.crit_chance)'),
-                  '2': _modelled('mv_high_crit True: one critical-hit stage (damage_calc.crit_chance)')},
-    'target': {**{json.dumps(t): _modelled(_SINGLE) for t in ('normal', 'any', 'randomNormal', 'allAdjacentFoes',
-                                                                'allAdjacent')},
-               '"scripted"': _not_modelled('the target is the last attacker', 'damage'),
-               '"self"': _not_modelled('targets the user', 'damage')},
-    'multihit': {'2': _modelled('mv_hits 2 (damage_calc.single_ko1, v5_calc._expect); KO within n uses '
-                                'enumerates single hits', 'ko_n'),
-                 '3': _not_modelled('three hits with rising power', 'damage'),
-                 '[2, 5]': _not_modelled('two to five hits', 'damage')},
-    'damage': {'"level"': _not_modelled("the user's level (v5_calc.FIXED_LEVEL models it by name in v5 tables, not "
-                                        'on v1 rows)', 'damage'),
-               '40': _not_modelled('fixed damage', 'damage'), '20': _not_modelled('fixed damage', 'damage')},
-    'selfdestruct': {'"always"': _modelled('special code 5: self_ko and the halved Defense (damage_calc.damage, '
-                                           'v5_calc.cell_block); KO within n uses is undefined', 'ko_n')},
-    'volatileStatus': {'"partiallytrapped"': _not_modelled('partial trapping: ' + _RESIDUAL, 'ko_n'),
-                       '"bide"': _not_modelled('Bide', 'damage')},
-    'self.volatileStatus': {'"mustrecharge"': _modelled('special code 6 (as flags.recharge)'),
-                            '"lockedmove"': _not_modelled('locked for 2-3 uses, then the user is confused', 'ko_n'),
-                            '"rage"': _not_modelled("raises the user's Attack when hit", 'ko_n'),
-                            '"uproar"': _not_modelled('Uproar', 'damage')},
-    'secondary.status': {'"brn"': _not_modelled('may burn: ' + _RESIDUAL, 'ko_n'),
-                         '"psn"': _not_modelled('may poison: ' + _RESIDUAL, 'ko_n'),
-                         '"tox"': _not_modelled('may badly poison: ' + _RESIDUAL, 'ko_n'),
-                         '"par"': _no_effect("paralysis changes the target's actions, not its HP"),
-                         '"frz"': _no_effect("freezing changes the target's actions, not its HP")},
-    'secondary.volatileStatus': {'"flinch"': _no_effect("flinching changes the target's action, not its HP"),
-                                 '"confusion"': _not_modelled('the confused target may hurt itself between uses',
-                                                              'ko_n')},
-    'self.boosts.atk': {'-1': _modelled('drop_stat 1, drop 1 (damage_calc.damage drop_steps)')},
-    'self.boosts.spa': {'-2': _modelled('drop_stat 2, drop 2 (damage_calc.damage drop_steps)')},
-}
-# Fields whose rule depends on the move (callbacks and per-move objects): (field, move key) -> rule.
-_PLAIN_CODE = 'damage_calc.SPECIAL_MOVES'
-FIELD_MOVE_RULES = {
-    'basePowerCallback': {'return': _modelled(_PLAIN_CODE + ' 1: power 102 (the pool\'s happiness)'),
-                          'flail': _modelled(_PLAIN_CODE + ' 2: power from the HP table'),
-                          'reversal': _modelled(_PLAIN_CODE + ' 2: power from the HP table'),
-                          'pursuit': _modelled('v5 pursuit_switch_frac (power doubled onto a switching target)'),
-                          'hiddenpower': _not_modelled('the generic row; typed Hidden Power rows carry the damage',
-                                                       'damage'),
-                          **{m: _not_modelled('variable power', 'damage')
-                             for m in ('beatup', 'eruption', 'frustration', 'furycutter', 'iceball', 'lowkick',
-                                       'revenge', 'rollout', 'smellingsalts', 'spitup', 'triplekick', 'waterspout')}},
-    'onBasePower': {'facade': _modelled(_PLAIN_CODE + ' 4: power doubled by the user\'s status'),
-                    'solarbeam': _modelled(_PLAIN_CODE + ' 3: power halved in rain and sand')},
-    'onModifyType': {'hiddenpower': _not_modelled('the generic row (as basePowerCallback)', 'damage'),
-                     'weatherball': _not_modelled('type and power from the weather', 'damage')},
-    'onModifyMove': {'thunder': _modelled(_PLAIN_CODE + ' 8: accuracy in rain (damage_calc.hit_chance)'),
-                     'pursuit': _modelled('v5 pursuit_switch_frac'),
-                     'hiddenpower': _not_modelled('the generic row', 'damage'),
-                     'secretpower': _no_effect('sets its secondary effect (paralysis), classified as par'),
-                     **{m: _not_modelled('changes the move when used', 'damage')
-                        for m in ('beatup', 'iceball', 'magnitude', 'present', 'rollout', 'struggle', 'weatherball')}},
-    'onTryMove': {'solarbeam': _modelled(_PLAIN_CODE + ' 3: no charge turn in sun, else two phases (damage_calc.phases)'),
-                  **{m: _not_modelled(_CHARGE, 'damage')
-                     for m in ('bounce', 'dig', 'dive', 'fly', 'razorwind', 'skullbash', 'skyattack')}},
-    'flags.charge': {'solarbeam': _modelled(_PLAIN_CODE + ' 3 (as onTryMove)')},
-    'onTry': {m: _not_modelled('the move can fail', 'damage')
-              for m in ('counter', 'doomdesire', 'endeavor', 'fakeout', 'focuspunch', 'futuresight', 'mirrorcoat',
-                        'snore', 'spitup')},
-    'onTryHit': {'brickbreak': _no_effect('removes screens, which the calculator models for no move'),
-                 'uproar': _not_modelled('Uproar', 'damage')},
-    'onTryImmunity': {'dreameater': _not_modelled('hits only a sleeping target', 'damage'),
-                      'endeavor': _not_modelled('Endeavor', 'damage')},
-    'onHit': {'payday': _no_effect('scatters coins'),
-              'furycutter': _not_modelled('power rises with each use', 'damage'),
-              'smellingsalts': _not_modelled('power doubled against a paralysed target', 'damage')},
-    'onAfterHit': {'knockoff': _modelled(_PLAIN_CODE + ' 7: removes the item between uses (damage_calc.ko_probabilities)'),
-                   'covet': _not_modelled("takes the target's item: " + _RESIDUAL + ' (Leftovers)', 'ko_n'),
-                   'thief': _not_modelled("takes the target's item: " + _RESIDUAL + ' (Leftovers)', 'ko_n'),
-                   'rapidspin': _no_effect("clears the user's side")},
-    'onAfterSubDamage': {'rapidspin': _no_effect("clears the user's side")},
-    'self.onHit': {'rapidspin': _no_effect("clears the user's side")},
-    'onAfterMove': {m: _not_modelled('variable power', 'damage') for m in ('iceball', 'rollout', 'spitup')},
-    'onMoveFail': {m: _not_modelled('crash damage on a miss', 'damage') for m in ('highjumpkick', 'jumpkick')},
-    'beforeTurnCallback': {'pursuit': _modelled('v5 pursuit_switch_frac'),
-                           **{m: _not_modelled('the move depends on the turn', 'damage')
-                              for m in ('counter', 'focuspunch', 'mirrorcoat')}},
-    'condition': {'pursuit': _modelled('v5 pursuit_switch_frac'),
-                  'rage': _not_modelled("raises the user's Attack when hit", 'ko_n'),
-                  **{m: _not_modelled('a volatile condition this move sets up', 'damage')
-                     for m in ('beatup', 'bide', 'bounce', 'counter', 'dig', 'dive', 'fly', 'focuspunch', 'furycutter',
-                               'iceball', 'mirrorcoat', 'rollout', 'uproar')}},
-    'secondary.onHit': {'triattack': _not_modelled('may burn: ' + _RESIDUAL, 'ko_n')},
-}
-# Fields seen only on status moves; one on a damaging move is a field this classifier has not seen there.
-STATUS_ONLY_FIELDS = frozenset({
-    'boosts.accuracy', 'boosts.atk', 'boosts.def', 'boosts.evasion', 'boosts.spa', 'boosts.spd', 'boosts.spe',
-    'callsMove', 'flags.bypasssub', 'flags.heal', 'flags.mustpressure', 'flags.powder', 'flags.reflectable',
-    'flags.snatch', 'forceSwitch', 'heal', 'nonGhostTarget', 'onHitField', 'onPrepareHit', 'selfSwitch',
-    'sideCondition', 'slotCondition', 'stallingMove', 'status', 'weather'})
+_TYPES = _Values(*(t.capitalize() for t in dc.TYPE_NAMES))
+_FALSE = _Values(False)
+# Leaves that change nothing the extension rows compute on the first use (text, identity, PP, priority, later-generation
+# fields, the flags of moves that call or copy others), or that the plain calculator's first-use code models: power,
+# type, category, accuracy (1-100, or true: never misses), critical-hit ratio, two hits, recoil 1/4, Explosion and
+# Self-Destruct's self-KO with the halved Defense (damage_calc special code 5), and effects that land after the hit
+# (secondary effects, the user's own stat drops), which only later uses see. Everything else, including every callback
+# and every condition object, makes the move not computed.
+_SECONDARY = {'chance': _Ints(1, 100), 'status': _Values('par', 'brn', 'psn', 'tox', 'frz'),
+              'volatileStatus': _Values('flinch', 'confusion'),
+              **{f'boosts.{s}': _Values(-1, -2) for s in ('atk', 'def', 'spa', 'spd', 'spe', 'accuracy')},
+              **{f'self.boosts.{s}': _Values(1) for s in ('atk', 'def', 'spa', 'spd', 'spe')}}
+ALLOW_LIST = types.MappingProxyType({
+    **{k: _Text() for k in ('name', 'fullname', 'id', 'desc', 'shortDesc')},
+    'num': _Ints(1, 354), 'gen': _Ints(1, 3), 'effectType': _Values('Move'), 'exists': _Values(True),
+    'isNonstandard': _Values(None), 'realMove': _Values('Hidden Power'),
+    'contestType': _Values('Cool', 'Tough', 'Clever', 'Beautiful', 'Cute'),
+    **{k: _FALSE for k in ('affectsFainted', 'forceSTAB', 'hasSheerForceBoost', 'ignoreAbility', 'ignoreDefensive',
+                           'ignoreImmunity', 'ignoreNegativeOffensive', 'ignoreOffensive', 'ignorePositiveDefensive',
+                           'isMax', 'isZ', 'noCopy', 'noPPBoosts', 'spreadHit', 'struggleRecoil')},
+    'nonGhostTarget': _Values(''), 'sourceEffect': _Values(''),
+    'type': _TYPES, 'baseMoveType': _TYPES, 'category': _Values('Physical', 'Special'),
+    'basePower': _Ints(1, 250), 'accuracy': _Accuracy(), 'critRatio': _Values(1, 2),
+    'priority': _Ints(-6, 5), 'pp': _Ints(1, 40), 'maxMove.basePower': _Ints(0, 250), 'zMove.basePower': _Ints(0, 250),
+    'target': _Values('normal', 'any', 'randomNormal', 'allAdjacentFoes', 'allAdjacent'),
+    **{f'flags.{f}': _Values(1) for f in ('allyanim', 'bite', 'bullet', 'contact', 'dance', 'defrost', 'distance',
+                                          'failcopycat', 'failencore', 'failinstruct', 'failmefirst', 'failmimic',
+                                          'gravity', 'metronome', 'mirror', 'noassist', 'nonsky', 'noparentalbond',
+                                          'nosketch', 'nosleeptalk', 'protect', 'pulse', 'punch', 'slicing', 'wind')},
+    'multihit': _Values(2), 'recoil[0]': _Values(1), 'recoil[1]': _Values(4),
+    'selfdestruct': _Values('always'),
+    **{f'self.boosts.{s}': _Values(-1, -2) for s in ('atk', 'def', 'spa', 'spd', 'spe')},
+    **{f'secondary.{k}': v for k, v in _SECONDARY.items()},
+    **{f'secondaries[0].{k}': v for k, v in _SECONDARY.items()},
+})
 
 
-FIELD_RULES = types.MappingProxyType(FIELD_RULES)
-FIELD_VALUE_RULES = types.MappingProxyType({k: types.MappingProxyType(v) for k, v in FIELD_VALUE_RULES.items()})
-FIELD_MOVE_RULES = types.MappingProxyType({k: types.MappingProxyType(v) for k, v in FIELD_MOVE_RULES.items()})
+def _allowed(path, value):
+    """Whether one leaf is inside ALLOW_LIST; a path the list does not name is not."""
+    spec = ALLOW_LIST.get(path)
+    return spec is not None and spec(value)
+
+
+def classify_move(move, census):
+    """(record or None, failing leaves [[path, value]]) of one move's census under the rule above."""
+    failing = [[path, value] for path, value in sorted(census.items()) if not _allowed(path, value)]
+    special = dc.SPECIAL_MOVES.get(move, 0)
+    if census.get('selfdestruct') == 'always' and special != 5:
+        failing.append(['selfdestruct', 'always without damage_calc special code 5'])
+    if special not in (0, 5):
+        failing.append(['(plain special code)', special])
+    if 'category' not in census or 'basePower' not in census or 'type' not in census:
+        failing.append(['(record)', 'no category, power or type'])
+    if failing:
+        return None, failing
+    drops = [(1, -census['self.boosts.atk'])] if 'self.boosts.atk' in census else []
+    drops += [(2, -census['self.boosts.spa'])] if 'self.boosts.spa' in census else []
+    drop_stat, drop = drops[0] if drops else (0, 0)
+    record = dict(bp=int(census['basePower']), type=dc.TY[normalize_id(census['type'])],
+                  phys=census['category'] == 'Physical', special=special,
+                  hits=2 if census.get('multihit') == 2 else 1,
+                  acc=101 if census['accuracy'] is True else int(census['accuracy']),
+                  high_crit=census['critRatio'] == 2, ko_n=False, drop_stat=drop_stat, drop=drop,
+                  recoil_num=int(census.get('recoil[0]', 0)), recoil_den=int(census.get('recoil[1]', 0)))
+    return record, []
+
+
+def census_digest(census):
+    """SHA-256 of a move's census in canonical serialisation (sorted keys, no whitespace, ASCII)."""
+    import hashlib
+    text = json.dumps(census, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
+    return hashlib.sha256(text.encode('ascii')).hexdigest()
+
+
+def build_move_registry(census):
+    """The registry document (MOVE_REGISTRY_PATH's content) from move_census's output."""
+    moves = {}
+    for move in sorted(census):
+        record, failing = classify_move(move, census[move])
+        moves[move] = dict(digest=census_digest(census[move]), census=census[move], computed=record is not None,
+                           failing=failing, record=record)
+    damaging = [m for m in moves.values() if m['census'].get('category') != 'Status']
+    by_field = {}
+    for m in damaging:
+        for path in sorted({re.sub(r'\[\d+\]', '[]', p) for p, _ in m['failing']}):
+            by_field[path] = by_field.get(path, 0) + 1
+    summary = dict(keys=len(moves), damaging_keys=len(damaging),
+                   computed=sum(m['computed'] for m in moves.values()),
+                   computed_with_recoil=sum(bool(m['computed'] and m['record']['recoil_num']) for m in moves.values()),
+                   computed_with_self_ko=sum(bool(m['computed'] and m['record']['special'] == 5)
+                                             for m in moves.values()),
+                   damaging_not_computed_by_field=by_field)
+    allow = {path: spec.describe() for path, spec in sorted(ALLOW_LIST.items())}
+    return dict(schema=MOVE_REGISTRY_SCHEMA, allow_list=allow, summary=summary, moves=moves)
+
+
+def registry_text(document):
+    """The file's text: the head indented, then one line per move (sorted keys throughout)."""
+    head = {k: v for k, v in document.items() if k != 'moves'}
+    lines = json.dumps(head, indent=1, sort_keys=True).rstrip('}').rstrip().rstrip('\n')
+    moves = ',\n'.join(f'  {json.dumps(k)}: {json.dumps(v, sort_keys=True, separators=(",", ":"), ensure_ascii=True)}'
+                       for k, v in sorted(document['moves'].items()))
+    return lines + ',\n "moves": {\n' + moves + '\n }\n}\n'
+
+
+def write_move_registry(showdown_root, path=MOVE_REGISTRY_PATH):
+    """Rebuild the registry file from a Showdown checkout (the pinned one): the only way it is written."""
+    Path(path).write_text(registry_text(build_move_registry(move_census(showdown_root))), encoding='utf-8')
 
 
 def _freeze(value):
@@ -349,138 +314,41 @@ def _freeze(value):
     return value
 
 
-def classify_field(move, field, value, *, status=False):
-    """The rule of one dex field of one move. Raises ValueError for a field, value or (field, move) pair this
-    classifier has not seen."""
-    if status:   # a status move has no damage channel; its fields must still be known
-        if field in FIELD_RULES or field in FIELD_VALUE_RULES or field in FIELD_MOVE_RULES or field in STATUS_ONLY_FIELDS:
-            return _NO_DAMAGE_RULE
-        raise ValueError(f'unclassified dex field {field!r} on status move {move!r}')
-    if field in FIELD_MOVE_RULES:
-        rules = FIELD_MOVE_RULES[field]
-        if move in rules:
-            return rules[move]
-        if field not in FIELD_RULES:
-            raise ValueError(f'unclassified dex field {field!r} on damaging move {move!r}')
-    if field in FIELD_VALUE_RULES:
-        key = json.dumps(value)
-        if key not in FIELD_VALUE_RULES[field]:
-            raise ValueError(f'unclassified value {key} of dex field {field!r} on move {move!r}')
-        return FIELD_VALUE_RULES[field][key]
-    if field in FIELD_RULES:
-        return FIELD_RULES[field]
-    raise ValueError(f'unclassified dex field {field!r} on damaging move {move!r}')
-
-
-_NO_DAMAGE_RULE = _no_effect(_NO_DAMAGE_STATUS)
-
-
-def classify_move(move, fields):
-    """(channels, record or None, {field: rule}) of one move's census fields."""
-    status = fields.get('category') == 'Status'
-    rules = {field: classify_field(move, field, value, status=status) for field, value in sorted(fields.items())}
-    off = {c for field in fields for c in classify_field(move, field, fields[field], status=status)['not_computed']}
-    if status:
-        off.add('damage')
-    if not status:
-        bp, special = fields.get('basePower', 0), dc.SPECIAL_MOVES.get(move, 0)
-        if bp <= 0 and special not in (1, 2):
-            off.add('damage')        # power from a callback or fixed damage: classified above, never computed
-        if normalize_id(fields.get('type')) not in dc.TY:
-            raise ValueError(f'unknown type {fields.get("type")!r} of move {move!r}')
-        drops = [(s, v) for s, v in ((1, fields.get('self.boosts.atk', 0)), (2, fields.get('self.boosts.spa', 0))) if v]
-        if len(drops) > 1:
-            raise ValueError(f'two self-drops on one move {move!r}')
-        if fields.get('flags.recharge') and special not in (0, 6):
-            raise ValueError(f'a recharge move {move!r} with another special code')
-        if fields.get('selfdestruct') and special != 5:
-            off.add('damage')        # self-KO is modelled only with the halved Defense of code 5
-    channels = {c: 'NOT_COMPUTED' if 'damage' in off or c in off else 'computed' for c in CHANNELS}
-    if status or 'damage' in off:
-        return channels, None, rules
-    special = dc.SPECIAL_MOVES.get(move, 0) or (6 if fields.get('flags.recharge') else 0)
-    drop_stat, drop = next(((s, -v) for s, v in drops), (0, 0))
-    recoil = fields.get('recoil') or [0, 0]
-    record = dict(bp=dc.RETURN_BASE_POWER if special == 1 else int(fields['basePower']),
-                  type=dc.TY[normalize_id(fields['type'])], phys=fields['category'] == 'Physical', special=special,
-                  hits=2 if fields.get('multihit') == 2 else 1,
-                  acc=101 if fields['accuracy'] is True else int(fields['accuracy']),
-                  high_crit=fields['critRatio'] == 2, ko_n=channels['ko_n'] == 'computed', drop_stat=drop_stat,
-                  drop=drop, recoil_num=int(recoil[0]), recoil_den=int(recoil[1]))
-    return channels, record, rules
-
-
-def build_move_registry(census):
-    """The registry document (MOVE_REGISTRY_PATH's content) from move_census's output."""
-    moves, seen = {}, {}
-    for move in sorted(census):
-        fields = census[move]
-        channels, record, rules = classify_move(move, fields)
-        for field, rule in rules.items():
-            if fields.get('category') != 'Status':
-                seen.setdefault(field, set()).add(move)
-        read = {f: fields[f] for f in sorted(fields) if rules[f]['verdict'] != 'no effect' or f in _DEX_CHECKED_FIELDS}
-        moves[move] = dict(category=fields['category'], type=fields['type'], basePower=fields['basePower'],
-                           accuracy=fields['accuracy'], fields=read,
-                           not_modelled=sorted(f for f, r in rules.items() if r['verdict'] != 'modelled'
-                                               and r['verdict'] != 'no effect'),
-                           channels=channels, record=record)
-    rule_doc = lambda r: dict(verdict=r['verdict'], text=r['text'], not_computed=list(r['not_computed']))
-    fields_doc = {}
-    for field in sorted(set(FIELD_RULES) | set(FIELD_VALUE_RULES) | set(FIELD_MOVE_RULES) | STATUS_ONLY_FIELDS):
-        entry = dict(damaging_moves=len(seen.get(field, ())),
-                     status_moves=sum(1 for f in census.values() if f.get('category') == 'Status' and field in f))
-        if field in FIELD_RULES:
-            entry['rule'] = rule_doc(FIELD_RULES[field])
-        if field in FIELD_VALUE_RULES:
-            entry['by_value'] = {k: rule_doc(r) for k, r in FIELD_VALUE_RULES[field].items()}
-        if field in FIELD_MOVE_RULES:
-            entry['by_move'] = {k: rule_doc(r) for k, r in sorted(FIELD_MOVE_RULES[field].items())}
-        if field in STATUS_ONLY_FIELDS and not (set(entry) & {'rule', 'by_value', 'by_move'}):
-            entry['rule'] = rule_doc(_NO_DAMAGE_RULE)
-        fields_doc[field] = entry
-    damaging = [m for m in moves.values() if m['category'] != 'Status']
-    summary = dict(keys=len(moves), damaging_keys=len(damaging),
-                   not_computed={c: sum(1 for m in damaging if m['channels'][c] == 'NOT_COMPUTED') for c in CHANNELS})
-    return dict(schema=MOVE_REGISTRY_SCHEMA, channels=dict(
-        damage='every damage column of the row (mv_computed)', ko_n='KO within two and three uses (mv_ko_n)',
-        recoil="v5's recoil column (mv_recoil_num, mv_recoil_den)", self_ko="v5's self-KO column (special code 5)"),
-        summary=summary, fields=fields_doc, moves=moves)
-
-
-def registry_text(document):
-    return json.dumps(document, indent=1, sort_keys=True) + '\n'
-
-
-def write_move_registry(showdown_root, path=MOVE_REGISTRY_PATH):
-    """Rebuild the registry file from a Showdown checkout (the pinned one): the only way it is written."""
-    Path(path).write_text(registry_text(build_move_registry(move_census(showdown_root))), encoding='utf-8')
+def load_move_registry(path=MOVE_REGISTRY_PATH):
+    """The registry document at ``path``, read-only, after checking each move: its digest is its census's, and its
+    verdict, failing leaves and record are what classify_move gives that census. Refused otherwise."""
+    document = json.loads(Path(path).read_text(encoding='utf-8'))
+    if document.get('schema') != MOVE_REGISTRY_SCHEMA:
+        raise ValueError(f'{Path(path).name} is not a {MOVE_REGISTRY_SCHEMA} document')
+    for move, entry in document['moves'].items():
+        if census_digest(entry['census']) != entry['digest']:
+            raise ValueError(f'the move registry\'s record of {move!r} does not match its digest')
+        record, failing = classify_move(move, entry['census'])
+        if (entry['computed'], entry['failing'], entry['record']) != (record is not None, failing, record):
+            raise ValueError(f'the move registry\'s verdict on {move!r} is not its census\'s')
+    return _freeze(document)
 
 
 _REGISTRY = []
 
 
 def move_registry():
-    """The committed registry document (read once, read-only). Missing or of another schema: refused."""
+    """The committed registry document (read and checked once)."""
     if not _REGISTRY:
-        document = json.loads(MOVE_REGISTRY_PATH.read_text(encoding='utf-8'))
-        if document.get('schema') != MOVE_REGISTRY_SCHEMA:
-            raise ValueError(f'{MOVE_REGISTRY_PATH.name} is not a {MOVE_REGISTRY_SCHEMA} document')
-        _REGISTRY.append(_freeze(document))
+        _REGISTRY.append(load_move_registry())
     return _REGISTRY[0]
 
 
-_DEX_CHECKED_FIELDS = frozenset({'recoil', 'hasCrashDamage', 'drain', 'selfdestruct'})
-
-
 def _check_against_dex(move_id, entry, info):
-    """The registry entry was classified from the same dex the tables read: refuse a drift."""
-    accuracy = 100 if entry['accuracy'] is True else entry['accuracy']
+    """The registry was built from the same dex the tables read: refuse a drift in the fields both carry (power,
+    accuracy, type, Gen 3 category, and whether the move has recoil or crash damage, drain, or self-destruct)."""
+    census = entry['census']
+    accuracy = 100 if census.get('accuracy') is True else census.get('accuracy', 0)
     dex_view = (int(info.base_power), float(info.accuracy), normalize_id(info.type), info.gen3_category,
                 bool(info.recoil), bool(info.drain), bool(info.selfdestruct))
-    fields = entry['fields']
-    registry_view = (int(entry['basePower']), float(accuracy), normalize_id(entry['type']), entry['category'],
-                     'recoil' in fields or 'hasCrashDamage' in fields, 'drain' in fields, 'selfdestruct' in fields)
+    registry_view = (int(census.get('basePower', 0)), float(accuracy), normalize_id(census.get('type')),
+                     census.get('category'), 'recoil[0]' in census or census.get('hasCrashDamage') is True,
+                     'drain[0]' in census, bool(census.get('selfdestruct')))
     if dex_view != registry_view:
         raise ValueError(f'the move registry does not match the dex for {move_id!r}: {registry_view} != {dex_view}')
 
@@ -507,6 +375,7 @@ def move_record(move_id, dex, *, v5=False):
     if plain is None or any(plain[k] != record[k] for k in ('bp', 'type', 'phys')):
         raise ValueError(f'the move registry and damage_calc.move_record disagree on {move_id!r}')
     out = {k: record[k] for k in _RECORD_DEFAULTS}
+    out['ko_n'] = False   # KO within n uses: not computed for any extension move
     if v5:
         out.update(recoil_num=record['recoil_num'], recoil_den=record['recoil_den'])
     return out
@@ -621,18 +490,20 @@ def build_vocabulary_v5_tables(vocabulary, dex, *, rows=None):
     return build_v5_tables(tokens, dex, rows=size if rows is None else rows, extension=extension, oov_buckets=spare)
 
 
-def build_class_tables(k1, vocabulary, dex, *, mv_key):
+def build_class_tables(k1, vocabulary, dex):
     """``v5_calc_classes.build`` for a vocabulary (plain or extended; the extension boundary is the vocabulary's own,
     see _vocabulary_parts). An extension row never replaces the species or move entry of an earlier row: it is left
     out of the class build (its move key, which ``v5_calc.extend_tables`` shares across a move's rows, is the earlier
-    row's). A plain vocabulary: ``v5_calc_classes.build`` of its text, unchanged. ``mv_key``: v5's move keys of these
-    rows (build_v5_tables or build_vocabulary_v5_tables), required."""
+    row's). A plain vocabulary: ``v5_calc_classes.build`` of its text, unchanged. The move keys are derived here from
+    the same vocabulary (build_vocabulary_v5_tables); there is no key input to get wrong."""
     from . import v5_calc_classes as cl
     tokens, extension, spare, size = _vocabulary_parts(vocabulary)
     first = int(vocabulary.base_size)   # the vocabulary's own first extension row (its size when it has none)
     text = [''] + [str(t).strip().lower() for t in tokens] + [''] * spare + [str(t).strip().lower() for t in extension]
-    if mv_key is None or len(np.asarray(mv_key)) != size:
-        raise ValueError(f'mv_key of the vocabulary\'s {size} rows is required')
+    tables, meta = build_vocabulary_v5_tables(vocabulary, dex)
+    if meta['text'] != text:
+        raise ValueError('the vocabulary\'s table text is not its rows')
+    mv_key = tables['mv_key']
     name = lambda r: normalize_id(text[r].rsplit(':', 1)[-1])
     seen, masked = set(), list(text)
     for r, token in enumerate(text):
