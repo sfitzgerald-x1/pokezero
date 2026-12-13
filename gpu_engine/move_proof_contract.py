@@ -12,7 +12,9 @@ Three contracts decide what a move's proof must contain before its state verdict
 - the COVERAGE RULES (``requirements``): counted from what the simulator printed, never from the configured tape: the
   move executed in every scenario; successful hits; each effect applied; for a probabilistic effect an eligible
   non-application; each threshold consumed on each side against an eligible, non-immune, surviving target; each
-  contract entry encountered; each table-driven entry's self-mutation detected (the harness proves itself);
+  contract entry encountered with its precondition holding (``PRECONDITIONS``); each table leaf's own self-mutation
+  detected with its first difference attributed to the entry (the harness proves itself; fail-closed: an errored or
+  unattributed detection earns nothing);
 - the COMPARISON CONTRACT (``COMPARED``, ``NOT_COMPARED``, ``defining_state``): what the state comparison reads, what
   it does not, and the rule that a move whose defining state is not compared, or whose battles meet a simulator
   volatile the comparison does not map, is not PROVEN.
@@ -77,6 +79,7 @@ def effects(move):
             add('selfboost' if move['target'] == 'self' else 'boost', f'{stat}{n:+d}', 100, 'self' if move['target'] == 'self' else 'target')
     if move.get('self') and move['self'].get('boosts'):
         for stat, n in move['self']['boosts'].items():add('selfboost', f'{stat}{n:+d}', 100, 'self')
+    if (move.get('self') or {}).get('volatileStatus'):add('volatile', move['self']['volatileStatus'], 100, 'self')
     for s in move['secondaries']:
         c = s['chance']
         if s.get('status'):add('status', s['status'], c, 'target')
@@ -126,6 +129,14 @@ def interaction_contract(move, facts, *, abilities, items, holders):
         elif x['kind'] == 'item' and x['id'] in items:
             add(id=f'item:{x["id"]}:{x["side"]}', kind='item', name=x['name'], ref=x['id'], side=x['side'],
                 why=x['why'], placeable=True)
+    # The user's own recoil (Take Down, Submission): the scanner raises onDamage on the defender with the move as the
+    # effect, so an ability that stops recoil damage on its holder (Rock Head: data/abilities.ts rockhead.onDamage,
+    # effect.id === 'recoil') is added here, on the attacker's side.
+    if move.get('recoil'):
+        for aid, a in sorted((facts.get('abilities') or {}).items()):
+            if aid in abilities and 'recoil' in (a.get('handlers') or {}).get('onDamage', ''):
+                add(id=f'ability:{aid}:attacker', kind='ability', name=a['name'], ref=aid, side='attacker',
+                    why=['onDamage(recoil) on the user'], placeable=bool(holders(aid)))
     if checks_type_immunity(move):
         for t in GEN3_TYPES:
             if facts['typeChart'][t.lower()].get(move['type'], 0) == 3:
@@ -158,6 +169,20 @@ def interaction_contract(move, facts, *, abilities, items, holders):
         for stat, n in target_boosts(move).items():
             add(id=f'state:stage-limit:{stat}', kind='state', name=f'target {stat} at {"-6" if n < 0 else "+6"}',
                 ref=stat, side='defender', why=['a stage at its limit does not move'], placeable=True)
+        if move['type'] == 'Fire' and damaging(move):
+            add(id='state:target-frozen', kind='state', name='target frozen', ref='frz', side='defender',
+                why=['a damaging Fire move thaws a frozen target (data/conditions.ts frz.onDamagingHit; engine '
+                     'absorption.fire_thaws)'], placeable=False, unplaced='no generated case freezes the target yet')
+        if 'attract' in volatiles(move):
+            add(id='state:same-gender', kind='state', name='target of the same gender', ref='same', side='defender',
+                why=['data/moves.ts attract.onTryImmunity: fails unless the genders are opposite'], placeable=True)
+            add(id='state:genderless', kind='state', name='a genderless user or target', ref='genderless',
+                side='defender', why=['data/moves.ts attract.onTryImmunity: a genderless Pokemon is never infatuated'],
+                placeable=True)
+    if move['id'] in ('frustration', 'return'):
+        add(id='state:happiness-sweep', kind='state', name='user happiness across its range', ref='happiness',
+            side='attacker', why=[f'data/moves.ts {move["id"]}.basePowerCallback reads the user\'s happiness'],
+            placeable=False, unplaced='no generated case varies happiness yet')
     return out
 
 
@@ -258,6 +283,10 @@ def classify_use(use, move, pre_target, pre_user, blockers):
                                                                 for p in _lines_of(use['after'], 'cant', T))
             moved_later = bool(_lines_of(use['after'], 'move', T))
             ok = not blocked('flinch') and (moved_later or got)
+        elif k == 'volatile' and e['on'] == 'self' and v == 'mustrecharge':
+            # Hyper Beam class (self.volatileStatus): the simulator prints -mustrecharge on the user when it lands.
+            got = bool(_lines_of(L, '-mustrecharge', U))
+            ok = True
         elif k == 'volatile' and e['on'] == 'self':
             # A self volatile (Protect, Detect, Endure): -singleturn or -start on the user.
             got = any(len(p) > 3 and p[3].replace('move: ', '').lower() in (v, move['name'].lower())
@@ -283,7 +312,7 @@ def classify_use(use, move, pre_target, pre_user, blockers):
             ok = True
         else:
             got, ok = False, False
-        needs_hit = e['on'] not in ('field', 'self') or (damaging(move) and k == 'selfboost')
+        needs_hit = e['on'] not in ('field', 'self') or (damaging(move) and k in ('selfboost', 'volatile'))
         base = hit if needs_hit else not (missed or failed)
         alive = not fainted or k in ('selfboost', 'weather')
         applied[e['id']] = bool(base and got)
@@ -322,11 +351,20 @@ def blockers_from_contract(contract, facts=None):
 # ---------------------------------------------------------------------------------------------------- coverage
 
 def new_coverage():
+    """One lane's (or a merge of EXACT lanes') coverage. Only lanes whose comparison ran to the end exactly contribute
+    to a verdict (move_proof.run_scenario merges them): a lane attributed to a documented difference class (CC-FAINT,
+    TRACE-FAINT), stopped by an unresolved roll, or failed contributes nothing."""
     return dict(uses=0, hits=0, misses=0, crits=0, applied=Counter(), eligible_applied=Counter(),
-                eligible_not_applied=Counter(), cases={}, entries={})
+                eligible_not_applied=Counter(), cases={}, entries={}, outcomes=Counter(), roles=Counter(),
+                rolls=Counter(), unmet_precondition=Counter())
 
 
-def add_use(cov, outcome, case_label=None, entries=()):
+def add_use(cov, outcome, case_label=None, entries=(), unmet=(), rolls=()):
+    """unmet: contract entries whose holder was in its role but whose precondition did not hold (visible, never
+    credited); rolls: (case label, kind, raw, threshold, outcome) observations of the simulator's audited draws."""
+    for eid in unmet:cov['unmet_precondition'][eid] += 1
+    for r in rolls:cov['rolls'][r] += 1
+    for k in ('missed', 'protected', 'immune', 'failed', 'substitute', 'hit', 'crit'):cov['outcomes'][k] += bool(outcome[k])
     cov['uses'] += 1;cov['hits'] += outcome['hit'];cov['misses'] += outcome['missed'];cov['crits'] += outcome['crit']
     for eid, got in outcome['applied'].items():
         cov['applied'][eid] += got
@@ -355,7 +393,8 @@ def merge_coverage(covs):
     out = new_coverage()
     for c in covs:
         for k in ('uses', 'hits', 'misses', 'crits'):out[k] += c[k]
-        for k in ('applied', 'eligible_applied', 'eligible_not_applied'):out[k].update(c[k])
+        for k in ('applied', 'eligible_applied', 'eligible_not_applied', 'outcomes', 'roles', 'rolls', 'unmet_precondition'):
+            out[k].update(c.get(k) or {})
         for label, v in c['cases'].items():
             d = out['cases'].setdefault(label, dict(uses=0, hits=0, misses=0, crits=0, hit_no_crit=0,
                                                     eligible_applied=Counter(), eligible_not_applied=Counter()))
@@ -397,11 +436,71 @@ def threshold_cases(move, crit):
     return out
 
 
-def requirements(move, contract, cov, scenario_uses, *, cases, mutations, controls=()):
-    """[(requirement, met, detail)] (pure). cases: threshold_cases; mutations: [dict(entry, detected)] (a None
-    detected = not table-driven, so no self-test applies)."""
+# Preconditions (committed; the fail-closed rule): an interaction that acts only when something holds is credited only
+# on a use where it held, read from the simulator: its state before the use, the use's protocol and its audited rolls.
+# ctx (move_proof.encounters): holder (the snapshot mon), hit, damaged, fainted, move_type, holder_types, crit_rolled
+# (the simulator's audited critical draw for the user was below its threshold), secondary_would_apply (the move has a
+# secondary and the use's forced secondary draw is below its chance: Shield Dust removes the secondaries before the
+# simulator draws, so the draw is the tape's).
+PRECONDITIONS = {
+    'marvelscale': ('the holder has a major status (data/abilities.ts marvelscale.onModifyDef: if (pokemon.status))',
+                    lambda c: bool((c['holder'] or {}).get('status'))),
+    'battlearmor': ('the simulator rolled a critical hit for the user (audited draw below its threshold)',
+                    lambda c: bool(c['crit_rolled'])),
+    'shellarmor': ('the simulator rolled a critical hit for the user (audited draw below its threshold)',
+                   lambda c: bool(c['crit_rolled'])),
+    'shielddust': ('the move has a secondary and its draw would have applied it',
+                   lambda c: bool(c['secondary_would_apply'])),
+    'colorchange': ('a damaging hit of a type the holder does not have, the holder surviving '
+                    '(data/abilities.ts colorchange.onAfterMoveSecondary)',
+                    lambda c: c['hit'] and c['damaged'] and c['move_type'] not in c['holder_types'] and not c['fainted']),
+    'rockhead': ('the holder used a recoil move that hit (data/abilities.ts rockhead.onDamage, effect recoil)',
+                 lambda c: c['hit'] and c['damaged']),
+}
+
+
+def precondition_held(ref, ctx):
+    """(held, rule) for an ability or item ref (pure); refs without a committed precondition hold on presence."""
+    rule = PRECONDITIONS.get(ref)
+    return (True, None) if rule is None else (bool(rule[1](ctx)), rule[0])
+
+
+MUTATION_CLASSES = ('DETECTED', 'UNATTRIBUTED', 'SURVIVED', 'ERRORED', 'NOT_TABLE_DRIVEN')
+
+
+def mutation_class(m):
+    """DETECTED only for a literal True detection whose first difference is attributed to the entry's holder in its
+    role; an exception is ERRORED (the proof is incomplete), never a detection (pure)."""
+    d = m.get('detected')
+    if d is None:return 'NOT_TABLE_DRIVEN'
+    if d is True:return 'DETECTED' if m.get('attributed') is True else 'UNATTRIBUTED'
+    if d is False:return 'SURVIVED'
+    return 'ERRORED'
+
+
+def handler_gaps(move, handled):
+    """(gaps, requires) for the move's own function handlers (pure). handled: the policy's committed list
+    (move_proof_policy.json 'handled'). Every handler of the move, its condition or its self-effect that is not listed
+    is a gap (the move is HARNESS_GAP); a listed one brings its required evidence (requirement tokens)."""
+    gaps, requires = [], []
+    listed = {(h['move'], h['scope'], h['handler']): h for h in handled}
+    for scope, names in sorted((move.get('fns') or {}).items()):
+        for name in names:
+            h = listed.get((move['id'], scope, name))
+            if h is None:gaps.append(f'unhandled simulator handler {scope}.{name} (not on the committed handled list)')
+            else:requires += [(f'{scope}.{name}', tok) for tok in h['requires']]
+    return gaps, requires
+
+
+def requirements(move, contract, cov, scenario_uses, *, cases, mutations, controls=(), exemptions=(), requires=(),
+                 boundaries=()):
+    """[(requirement, met, detail)] (pure). cases: threshold_cases; mutations: one per table leaf, dict(entry, leaf,
+    detected, attributed, blocking, exempt); a None detected = not table-driven, so no self-test applies. exemptions:
+    the committed (move, entry) pairs; requires: (handler, token) from handler_gaps; boundaries: (name, met, detail)
+    for modified-threshold pairs (move_proof.boundary_requirements)."""
     out = []
-    def need(name, met, detail):out.append((name, bool(met), detail))
+    def need(name, met, detail):out.append((name, met is True, detail))
+    exempt = {x['entry']: x['reason'] for x in exemptions if x['move'] == move['id'] and x.get('leaf', '*') == '*'}
     need('uses', cov['uses'] >= MINIMUMS['uses'][0], f"{cov['uses']} uses")
     for name, uses in scenario_uses.items():need(f'executed in {name}', uses >= 1, f'{uses} uses')
     if foe_targeting(move) or move['target'] != 'self':
@@ -421,18 +520,33 @@ def requirements(move, contract, cov, scenario_uses, *, cases, mutations, contro
         else:n = got['hit_no_crit'] if got else 0
         need(f'threshold {c["label"]} ({c["expect"]})', n >= MINIMUMS['threshold_side'][0], f'{n} qualifying uses')
     for e in contract:
+        if e['id'] in exempt:
+            need(f'contract {e["id"]}', True, f'committed exemption: {exempt[e["id"]]}');continue
         if not e.get('placeable', True):
-            need(f'contract {e["id"]}', False, 'no usable holder to place');continue
+            need(f'contract {e["id"]}', False, e.get('unplaced', 'no usable holder to place'));continue
         n = cov['entries'].get(e['id'], Counter())['encountered']
-        if e.get('reachable') is False:
-            need(f'contract {e["id"]}', True, f'encountered {n} times; unreachable: every holder is immune to the move');continue
-        need(f'contract {e["id"]}', n >= MINIMUMS['entry'][0], f'encountered {n} times')
+        u = cov.get('unmet_precondition', Counter())[e['id']]
+        need(f'contract {e["id"]}', n >= MINIMUMS['entry'][0],
+             f'encountered {n} times with its precondition holding' + (f' ({u} more without it)' if u else ''))
     for c in controls:
         n = cov['entries'].get(c, Counter())['encountered']
         need(f'negative control {c}', n >= MINIMUMS['entry'][0], f'encountered {n} times')
     for m in mutations:
         if m['detected'] is None or not m.get('blocking', True):continue
-        need(f'self-test {m["entry"]}', m['detected'], m.get('detail', ''))
+        cls = mutation_class(m)
+        # the detection value itself goes to need(): only a literal True (attributed) is met; 'errored' is not
+        need(f'self-test {m["entry"]} {m.get("leaf", "")}'.rstrip(), m['detected'] if cls != 'UNATTRIBUTED' else False,
+             f'{cls}: {m.get("detail", "")}')
+    reached = {name: met for name, met, _ in out}
+    for handler, tok in requires:
+        kind, _, arg = tok.partition(':')
+        if kind == 'outcome':n = cov.get('outcomes', Counter())[arg];ok = n >= 1;d = f'{n} uses with outcome {arg}'
+        elif kind == 'applied':n = cov['applied'][arg];ok = n >= MINIMUMS['applied'][0];d = f'{n} applications of {arg}'
+        elif kind == 'role':n = cov.get('roles', Counter())[arg];ok = n >= 1;d = f'{n} coupled {arg} draws in exact lanes'
+        elif kind == 'contract':ok = reached.get(f'contract {arg}') is True;d = f'contract entry {arg}'
+        else:ok, d = False, f'unknown requirement token {tok}'
+        need(f'handler {handler} ({tok})', ok, d)
+    for name, met, detail in boundaries:need(name, met, detail)
     return out
 
 
@@ -494,25 +608,30 @@ def filler_allowed(move):
     return all(ok for _, ok in defining_state(move))
 
 
-def state_verdict(lane_counts, reqs, unmapped, defining):
-    """(verdict, reasons) for the state part (pure)."""
+def state_verdict(lane_counts, reqs, unmapped, defining, handler_gaps=()):
+    """(verdict, reasons) for the state part (pure). Fail-closed: PROVEN only when every lane is exact, every
+    requirement is met by a literal True, and no simulator handler of the move is outside the committed list."""
     bad = {k: v for k, v in lane_counts.items() if k != 'EXACT' and not k.startswith('DEFERRED:')}
     if any(k in bad for k in ('MISMATCH', 'INITIAL_MISMATCH', 'ENGINE_INVALID_ACTION')):
         return 'FAILED', [f'{k}: {v} lanes' for k, v in sorted(bad.items())]
     gap = [f'{k}: {v} lanes' for k, v in sorted(bad.items())]
     gap += [f'unmapped simulator volatile {n} ({c} requests)' for n, c in sorted(unmapped.items())]
     gap += [f'defining state not compared: {s}' for s, ok in defining if not ok]
+    gap += list(handler_gaps)
     if gap:return 'HARNESS_GAP', gap
-    thin = [f'{name}: {detail}' for name, met, detail in reqs if not met]
+    thin = [f'{name}: {detail}' for name, met, detail in reqs if met is not True]
     if thin:return 'THIN', thin
     return 'PROVEN', []
 
 
-def public_verdict(device_counts, mixed_order_steps=1):
+def public_verdict(device_counts, mixed_order_steps=1, complete=True):
     """DEVICE_CONFIRMED | FAILED | OPEN | NOT_RUN (pure). Confirmation also needs at least one compared step whose lanes
     differ in which side moved first: a per-lane quantity indexed as if it were batch-wide passes every lane that
     shares one actor order (the screens pilot's measured case)."""
     if not device_counts:return 'NOT_RUN'
-    if set(device_counts) == {'EXACT'}:return 'DEVICE_CONFIRMED' if mixed_order_steps > 0 else 'OPEN'
+    if device_counts.get('MISMATCH') or device_counts.get('STATE_DIVERGED'):return 'FAILED'
+    # complete: every scenario ran (no harness error) and every lane's simulator comparison ran to its end; an exact
+    # public prefix of a lane that stopped early confirms nothing.
+    if set(device_counts) == {'EXACT'} and complete:return 'DEVICE_CONFIRMED' if mixed_order_steps > 0 else 'OPEN'
     if device_counts.get('MISMATCH') or device_counts.get('STATE_DIVERGED'):return 'FAILED'
     return 'OPEN'

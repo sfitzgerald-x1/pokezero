@@ -1,0 +1,270 @@
+{
+ "schema": "pokezero.move_proof.policy.v1",
+ "note": "The move proof is fail-closed (gpu_engine/move_proof.py). Nothing here is inferred at run time: every exemption, row exclusion and handled handler is a committed line with a reason that cites the pinned simulator, reviewed with the change that adds it. A surviving self-mutation, an unhandled handler or an unmet requirement not covered here makes the move THIN or HARNESS_GAP.",
+ "exemptions": [
+  {
+   "move": "cut",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "move": "dynamicpunch",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "move": "eggbomb",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "move": "frustration",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "move": "hornattack",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "move": "hypervoice",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "move": "karatechop",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "move": "megakick",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "move": "megapunch",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "move": "nightshade",
+   "entry": "ability:colorchange:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Color Change (Kecleon, Normal) is immune to this Ghost move by the Gen 3 type chart, and Color Change acts only after the holder takes damage (data/abilities.ts colorchange.onAfterMoveSecondary), which an immune target never does."
+  },
+  {
+   "move": "pound",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "move": "rocksmash",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "move": "scratch",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "move": "shadowpunch",
+   "entry": "ability:cutecharm:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Cute Charm is Normal-type and immune to this Ghost move by the Gen 3 type chart, and Cute Charm acts only on a damaging contact hit (data/abilities.ts cutecharm.onDamagingHit), which an immune target never takes."
+  },
+  {
+   "move": "shadowpunch",
+   "entry": "ability:colorchange:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Color Change (Kecleon, Normal) is immune to this Ghost move by the Gen 3 type chart, and Color Change acts only after the holder takes damage (data/abilities.ts colorchange.onAfterMoveSecondary), which an immune target never does."
+  },
+  {
+   "move": "slam",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "move": "slash",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "move": "sonicboom",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "move": "strength",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "move": "submission",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "move": "swift",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "move": "tackle",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "move": "takedown",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "move": "visegrip",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "move": "vitalthrow",
+   "entry": "ability:wonderguard:defender",
+   "leaf": "*",
+   "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  }
+ ],
+ "row_exclusions": [
+  {
+   "row": ".sleep_talk.callable",
+   "when": "always",
+   "reason": "Read only when Sleep Talk picks a move (gpu_engine/sleep_talk.py); Sleep Talk is not a filler move (move_proof.FILLER_EXCLUDED), so no proof of this move can read it: it belongs to Sleep Talk's proof."
+  },
+  {
+   "row": ".encore.allowed_last",
+   "when": "always",
+   "reason": "Read only when Encore is used (gpu_engine/encore.py); Encore is not a filler move (FILLER_EXCLUDED): it belongs to Encore's proof."
+  },
+  {
+   "row": ".transform.copied_pp",
+   "when": "always",
+   "reason": "Read only when Transform copies the move's PP (gpu_engine/transform.py); Transform is not a filler move (FILLER_EXCLUDED): it belongs to Transform's proof."
+  },
+  {
+   "row": ".focus_punch.damaging",
+   "when": "always",
+   "reason": "Read only to decide whether a hit interrupts a Focus Punch charge; Focus Punch is not a filler move (FILLER_EXCLUDED): it belongs to Focus Punch's proof."
+  },
+  {
+   "row": ".type",
+   "when": "not_foe_targeting",
+   "reason": "A self or field move's type is never read in Gen 3 singles: the simulator checks type immunity and effectiveness only against a target (sim/battle-actions.ts tryMoveHit), and no Gen 3 ability reads the type of a move that targets no foe."
+  },
+  {
+   "row": ".accuracy",
+   "when": "not_foe_targeting",
+   "reason": "The simulator rolls accuracy only against a target other than the user (sim/battle-actions.ts hitStepAccuracy); a self or field move never rolls it."
+  },
+  {
+   "row": ".always_hit",
+   "when": "not_foe_targeting",
+   "reason": "As accuracy: a self or field move never rolls accuracy, so whether it bypasses the roll is never read."
+  },
+  {
+   "row": ".accuracy",
+   "when": "always_hits",
+   "reason": "accuracy: true in the simulator's data: the roll is skipped (hitStepAccuracy returns early), so the stored accuracy value is never read; the always_hit row itself stays blocking."
+  },
+  {
+   "row": ".power",
+   "when": "fixed_damage",
+   "reason": "A fixed-damage move (damage: number or 'level') ignores base power (sim/battle-actions.ts getDamage returns move.damage first)."
+  },
+  {
+   "row": ".physical",
+   "when": "fixed_damage",
+   "reason": "A fixed-damage move's Gen 3 physical/special class is read only by Counter and Mirror Coat (FILLER_EXCLUDED), never by its own damage."
+  },
+  {
+   "row": ".combat.status_move",
+   "when": "no_wonder_guard_entry",
+   "reason": "Read only to exempt a Status move from Wonder Guard (gpu_engine/combat.py:141; data/abilities.ts wonderguard.onTryHit returns for move.category === 'Status'). Where Wonder Guard is not on the move's contract no scenario can read it."
+  }
+ ],
+ "handled": [
+  {
+   "move": "detect",
+   "scope": "move",
+   "handler": "onPrepareHit",
+   "requires": [
+    "outcome:failed"
+   ],
+   "reason": "data/moves.ts detect.onPrepareHit: the stall check (StallMove) fails a consecutive Detect; required: at least one failed Detect compared."
+  },
+  {
+   "move": "detect",
+   "scope": "move",
+   "handler": "onHit",
+   "requires": [
+    "applied:volatile:protect:self"
+   ],
+   "reason": "data/moves.ts detect.onHit adds the stall volatile with the protect volatile; required: the protect volatile applied, and the stall counter is compared at every request (move_proof_contract.COMPARED)."
+  },
+  {
+   "move": "attract",
+   "scope": "move",
+   "handler": "onTryImmunity",
+   "requires": [
+    "contract:state:same-gender",
+    "contract:state:genderless"
+   ],
+   "reason": "data/moves.ts attract.onTryImmunity: fails unless the two genders are opposite; required: a same-gender and a genderless rejection compared."
+  },
+  {
+   "move": "attract",
+   "scope": "condition",
+   "handler": "onStart",
+   "requires": [
+    "applied:volatile:attract"
+   ],
+   "reason": "The attract condition's onStart prints -start and refuses a target already infatuated or of the same gender; required: the volatile applied."
+  },
+  {
+   "move": "attract",
+   "scope": "condition",
+   "handler": "onBeforeMove",
+   "requires": [
+    "role:infatuation"
+   ],
+   "reason": "The attract condition's onBeforeMove rolls the 1/2 immobilisation; required: at least one coupled infatuation roll compared."
+  },
+  {
+   "move": "frustration",
+   "scope": "move",
+   "handler": "basePowerCallback",
+   "requires": [
+    "contract:state:happiness-sweep"
+   ],
+   "reason": "data/moves.ts frustration.basePowerCallback reads the user's happiness; required: a sweep of happiness values."
+  }
+ ]
+}

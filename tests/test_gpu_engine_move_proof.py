@@ -271,13 +271,15 @@ class ProtocolTests(unittest.TestCase):
 
     def test_encounters(self):
         c = contract('swagger')
-        out = dict(protected=True, substitute=False, missed=False)
-        met = mp.encounters(c, None, out, mon(ability='owntempo'), mon())
+        out = dict(protected=True, substitute=False, missed=False, hit=False, fainted=False, failed=False, immune=False)
+        use = dict(lines=[], after=[])
+        met, unmet = mp.encounters(c, use, out, mon(ability='owntempo'), mon())
         self.assertIn('ability:owntempo:defender', met)
         self.assertIn('ability:owntempo:defender+protect', met)
         self.assertIn('volatile:protect', met)
+        self.assertEqual(unmet, [])
         self.assertIn('ability:owntempo:defender+secondary-control',
-                      mp.encounters(c, None, out, mon(ability='owntempo'), mon(), control=True))
+                      mp.encounters(c, use, out, mon(ability='owntempo'), mon(), control=True)[0])
 
 
 class VerdictTests(unittest.TestCase):
@@ -304,7 +306,8 @@ class VerdictTests(unittest.TestCase):
                                           dict(entry='row .encore.allowed_last', detected=False, blocking=False)])
         self.assertEqual([n for n, ok, _ in reqs if not ok], ['self-test ability:x'])
         self.assertEqual(mc.state_verdict({'EXACT': 64}, reqs, Counter(), [])[0], 'THIN')
-        reqs = mc.requirements(m, [], self.coverage(), {'matchups': 10}, cases=[], mutations=[dict(entry='a', detected=True)])
+        reqs = mc.requirements(m, [], self.coverage(), {'matchups': 10}, cases=[],
+                               mutations=[dict(entry='a', detected=True, attributed=True)])
         self.assertEqual(mc.state_verdict({'EXACT': 64}, reqs, Counter(), []), ('PROVEN', []))
 
     def test_failed_outranks_gaps_and_gaps_outrank_thin(self):
@@ -330,6 +333,209 @@ class VerdictTests(unittest.TestCase):
     def test_a_hundred_percent_effect_has_no_not_applied_side(self):
         cases = mc.threshold_cases(facts()['moves']['mudslap'], 1)
         self.assertFalse([c for c in cases if c['expect'] == 'not_applied'])
+
+
+class FailClosedTests(unittest.TestCase):
+    """The fail-closed rules (move_proof.py, move_proof_contract.py, move_proof_policy.json)."""
+
+    def coverage(self, **kw):
+        cov = mc.new_coverage()
+        cov.update(uses=200, hits=150)
+        for k, v in kw.items():cov[k] = v
+        return cov
+
+    def test_an_errored_mutation_is_not_a_detection(self):
+        m = facts()['moves']['tackle']
+        x = dict(entry='ability:x', leaf='.a[1]', detected='errored', attributed=False, blocking=True)
+        self.assertEqual(mc.mutation_class(x), 'ERRORED')
+        reqs = mc.requirements(m, [], self.coverage(), {'matchups': 10}, cases=[], mutations=[x])
+        self.assertEqual([(n, ok) for n, ok, _ in reqs if n.startswith('self-test')], [('self-test ability:x .a[1]', False)])
+        self.assertIn('ERRORED', [d for n, ok, d in reqs if n.startswith('self-test')][0])
+        self.assertEqual(mc.state_verdict({'EXACT': 64}, reqs, Counter(), [])[0], 'THIN')
+        # a truthy non-True requirement value never earns PROVEN
+        self.assertEqual(mc.state_verdict({'EXACT': 64}, [('x', 'errored', '')], Counter(), [])[0], 'THIN')
+
+    def test_an_unattributed_detection_is_not_credited(self):
+        m = facts()['moves']['tackle']
+        x = dict(entry='ability:x', leaf='.a[1]', detected=True, attributed=False, blocking=True)
+        self.assertEqual(mc.mutation_class(x), 'UNATTRIBUTED')
+        reqs = mc.requirements(m, [], self.coverage(), {'matchups': 10}, cases=[], mutations=[x])
+        self.assertEqual(mc.state_verdict({'EXACT': 64}, reqs, Counter(), [])[0], 'THIN')
+
+    def test_no_inferred_exemption_remains(self):
+        self.assertFalse(hasattr(mp, 'counterfactual_inert'))
+        c = [dict(id='ability:wonderguard:defender', kind='ability', name='Wonder Guard', ref='wonderguard',
+                  side='defender', why=['onTryHit'], placeable=True, reachable=False)]
+        m = facts()['moves']['tackle']
+        reqs = mc.requirements(m, c, self.coverage(), {'matchups': 10}, cases=[], mutations=[])
+        self.assertIn(('contract ability:wonderguard:defender', False), [(n, ok) for n, ok, _ in reqs])
+
+    def test_exemptions_are_exact_committed_pairs(self):
+        c = [dict(id='ability:wonderguard:defender', kind='ability', name='Wonder Guard', ref='wonderguard',
+                  side='defender', why=['onTryHit'], placeable=True)]
+        ex = [dict(move='tackle', entry='ability:wonderguard:defender', leaf='*', reason='rule')]
+        tackle, surf = facts()['moves']['tackle'], facts()['moves']['surf']
+        met = lambda move: dict((n, ok) for n, ok, _ in mc.requirements(move, c, self.coverage(), {'matchups': 10},
+                                cases=[], mutations=[], exemptions=ex))['contract ability:wonderguard:defender']
+        self.assertTrue(met(tackle))
+        self.assertFalse(met(surf))         # another move: the pair does not apply
+        for x in mp.load_policy()['exemptions']:
+            self.assertTrue(x['move'] and x['entry'] and len(x['reason']) > 80, x)
+
+    def test_preconditions_are_read_from_the_simulator_state(self):
+        c = [dict(id='ability:marvelscale:defender', kind='ability', name='Marvel Scale', ref='marvelscale', side='defender'),
+             dict(id='ability:battlearmor:defender', kind='ability', name='Battle Armor', ref='battlearmor', side='defender'),
+             dict(id='ability:rockhead:attacker', kind='ability', name='Rock Head', ref='rockhead', side='attacker')]
+        out = dict(protected=False, substitute=False, missed=False, hit=True, fainted=False, failed=False, immune=False)
+        use = dict(lines=['|-damage|p2a: B|50/100'], after=[])
+        tackle = facts()['moves']['tackle']
+        met, unmet = mp.encounters(c, use, out, mon(ability='marvelscale'), mon(), move=tackle)
+        self.assertEqual((met, unmet), ([], ['ability:marvelscale:defender']))
+        met, unmet = mp.encounters(c, use, out, mon(ability='marvelscale', status='brn'), mon(), move=tackle)
+        self.assertEqual(met, ['ability:marvelscale:defender'])
+        met, unmet = mp.encounters(c, use, out, mon(ability='battlearmor'), mon(), move=tackle, rolls={'critical': (5, 1)})
+        self.assertEqual(unmet, ['ability:battlearmor:defender'])
+        met, unmet = mp.encounters(c, use, out, mon(ability='battlearmor'), mon(), move=tackle, rolls={'critical': (0, 1)})
+        self.assertEqual(met, ['ability:battlearmor:defender'])
+        met, _ = mp.encounters(c, use, out, mon(), mon(ability='rockhead'), move=tackle)
+        self.assertEqual(met, ['ability:rockhead:attacker'])
+        self.assertEqual(mp.encounters(c, use, dict(out, hit=False), mon(), mon(ability='rockhead'), move=tackle)[0], [])
+        self.assertFalse(mc.precondition_held('shielddust', dict(secondary_would_apply=False))[0])
+        cc = dict(holder={}, hit=True, damaged=True, fainted=False, move_type='Water', holder_types=['Water'])
+        self.assertFalse(mc.precondition_held('colorchange', cc)[0])
+        self.assertTrue(mc.precondition_held('colorchange', dict(cc, holder_types=['Normal']))[0])
+
+    def test_attribution_needs_the_holder_in_its_role(self):
+        c = [dict(id='ability:rockhead:attacker', kind='ability', name='Rock Head', ref='rockhead', side='attacker')]
+        m = facts()['moves']['tackle']
+        u = lambda ua, ta: dict(user=[0, 0], target=[1, 0], user_mon=dict(ability=ua, item='', types=['Normal']),
+                                target_mon=dict(ability=ta, item='', types=['Rock']))
+        t = dict(entry='ability:rockhead:attacker')
+        # the opposing Aggron carries Rock Head: the user does not, so the difference is not the entry's
+        self.assertFalse(mp.attributed(t, c, m, dict(step=3, uses=[u('guts', 'rockhead')], diffs=[dict(field='1:0:hp')])))
+        self.assertTrue(mp.attributed(t, c, m, dict(step=3, uses=[u('rockhead', 'sturdy')], diffs=[dict(field='0:0:hp')])))
+        # a difference on a Pokemon that is neither the user nor the target is not the entry's
+        self.assertFalse(mp.attributed(t, c, m, dict(step=3, uses=[u('rockhead', 'sturdy')], diffs=[dict(field='1:3:hp')])))
+        self.assertFalse(mp.attributed(t, c, m, dict(step='initial', uses=[], diffs=[dict(field='0:0:hp')])))
+        self.assertTrue(mp.attributed(dict(entry='row .power'), c, m, dict(step=1, uses=[u('a', 'b')], diffs=[dict(field='1:0:hp')])))
+
+    def test_one_mutation_per_table_leaf(self):
+        try:
+            import jax  # noqa: F401
+        except ImportError:
+            self.skipTest('requires JAX')
+        import numpy as np
+        vocab = dict(abilities=['', 'x', 'y'], moves=['', 'tackle', 'surf', 'leer'], types=['', 'normal', 'ghost', 'rock', 'fire'])
+        table = dict(a=np.array([0, 0, 1]), b=np.array([0, 0, 2]), c=np.array([0, 1, 0]),
+                     power=np.array([0, 35, 95, 0]), chart=np.ones((5, 5), np.int32))
+        table['chart'][1, 2] = 0
+        c = [dict(id='ability:y:defender', kind='ability', ref='y', side='defender'),
+             dict(id='type:ghost:immune', kind='type', ref='Ghost', side='defender', move_type='Normal')]
+        tackle = facts()['moves']['tackle']
+        out = mp.mutation_targets(table, dict(vocabulary=vocab), 'tackle', c, mp.load_policy(), tackle)
+        ys = [t for t in out if t['entry'] == 'ability:y:defender']
+        self.assertEqual(sorted(t['leaf'] for t in ys), ["['a'][2]", "['b'][2]"])
+        self.assertTrue(all(len(t['leaves']) == 1 for t in out))
+        ghost = [t for t in out if t['entry'] == 'type:ghost:immune']
+        self.assertEqual([t['leaves'][0][1] for t in ghost], [(1, 2)])     # the one chart cell, Normal attacking Ghost
+        power = [t for t in out if t['entry'] == "row ['power']"]
+        self.assertTrue(power and power[0]['blocking'])
+
+    def test_move_rows_block_unless_a_committed_rule_excludes_them(self):
+        f = facts();policy = mp.load_policy()
+        tackle, protect = f['moves']['tackle'], f['moves']['protect']
+        ex = mp.row_exclusions(policy, tackle, [])
+        self.assertIn('.sleep_talk.callable', ex)
+        for row in ('.type', '.accuracy', '.power', '.physical', '.secondary.chance'):self.assertNotIn(row, ex)
+        self.assertIn('.type', mp.row_exclusions(policy, protect, []))           # a self move: its type is never read
+        self.assertIn('.combat.status_move', ex)
+        self.assertNotIn('.combat.status_move', mp.row_exclusions(policy, tackle, [dict(id='ability:wonderguard:defender')]))
+        for x in policy['row_exclusions']:
+            self.assertIn(x['when'], mp.ROW_CONDITIONS);self.assertGreater(len(x['reason']), 60)
+
+    def test_modified_thresholds_need_the_simulator_boundary_pair(self):
+        flash = facts()['moves']['flash']
+        sc = [dict(name='contract_1', lane_cases=[dict(label='ability:compoundeyes:attacker@acc69', force={})])]
+        rolls = lambda *xs: self.coverage(rolls=Counter({f'ability:compoundeyes:attacker@acc69|accuracy|{r}|{t}|{o}': 1
+                                                          for r, t, o in xs}))
+        got = mp.boundary_requirements(flash, [], sc, rolls((69, 91, 'hit')))
+        self.assertEqual([ok for _, ok, _ in got], [False])
+        got = mp.boundary_requirements(flash, [], sc, rolls((69, 91, 'hit'), (90, 91, 'hit')))
+        self.assertEqual([ok for _, ok, _ in got], [False])                 # one side of the pair only
+        got = mp.boundary_requirements(flash, [], sc, rolls((69, 91, 'hit'), (90, 91, 'hit'), (91, 91, 'miss')))
+        self.assertEqual([ok for _, ok, _ in got], [True])
+        got = mp.boundary_requirements(flash, [], sc, rolls((69, 70, 'hit'), (70, 70, 'miss')))
+        self.assertEqual([ok for _, ok, d in got], [False])                 # threshold 70 is the plain one: modifier idle
+        sc[0]['move'] = 'flash'
+        extra = mp.boundary_scenarios(flash, sc, rolls((69, 91, 'hit')), 64, 12)
+        self.assertEqual(sorted(c['force']['draws.0.6'] for c in extra[0]['lane_cases']), [90, 91])
+
+    def test_unhandled_simulator_handlers_make_a_harness_gap(self):
+        m = dict(facts()['moves']['tackle'], fns=dict(move=['basePowerCallback'], condition=[], self=[]))
+        gaps, req = mc.handler_gaps(m, [])
+        self.assertEqual(len(gaps), 1)
+        self.assertEqual(mc.state_verdict({'EXACT': 64}, [('uses', True, '')], Counter(), [], handler_gaps=gaps)[0], 'HARNESS_GAP')
+        gaps, req = mc.handler_gaps(m, [dict(move='tackle', scope='move', handler='basePowerCallback', requires=['outcome:failed'])])
+        self.assertEqual((gaps, req), ([], [('move.basePowerCallback', 'outcome:failed')]))
+        reqs = mc.requirements(m, [], self.coverage(), {'matchups': 10}, cases=[], mutations=[], requires=req)
+        self.assertIn(('handler move.basePowerCallback (outcome:failed)', False), [(n, ok) for n, ok, _ in reqs])
+
+    def test_missing_contracts_are_added(self):
+        f = facts()
+        f['abilities']['rockhead'] = dict(id='rockhead', name='Rock Head', immune_to=[],
+                                          handlers={'onDamage': "onDamage(d,t,s,effect){if(effect.id==='recoil')return null}"})
+        f['species']['r']['abilities'] = ['Rock Head'];f['species']['r']['legal_abilities'] = ['Rock Head']
+        tk = dict(f['moves']['tackle'], recoil=[1, 4])
+        c = mc.interaction_contract(tk, f, abilities=set(f['abilities']), items=set(), holders=lambda a: ['r'])
+        self.assertIn('ability:rockhead:attacker', [e['id'] for e in c])
+        beam = dict(f['moves']['surf'], id='hyperbeam', self=dict(boosts=None, volatileStatus='mustrecharge'))
+        self.assertIn('volatile:mustrecharge:self', [e['id'] for e in mc.effects(beam)])
+        f['interactions'].update(flamethrower=[], attract=[])
+        fire = dict(f['moves']['surf'], id='flamethrower', type='Fire')
+        e = [x for x in mc.interaction_contract(fire, f, abilities=set(), items=set(), holders=lambda a: []) if x['id'] == 'state:target-frozen']
+        self.assertTrue(e and e[0]['placeable'] is False)
+        att = dict(f['moves']['leer'], id='attract', volatileStatus='attract', boosts=None)
+        ids = [x['id'] for x in mc.interaction_contract(att, f, abilities=set(), items=set(), holders=lambda a: [])]
+        self.assertTrue({'state:same-gender', 'state:genderless'} <= set(ids))
+
+    def test_only_exact_lanes_count_toward_requirements(self):
+        a, b, d = mc.new_coverage(), mc.new_coverage(), mc.new_coverage()
+        for c, n in ((a, 3), (b, 5), (d, 7)):c['uses'] = n
+        cov = mp.exact_lane_coverage([a, b, d], ['EXACT', 'DEFERRED:CC-FAINT', 'UNRESOLVED'])
+        self.assertEqual(cov['uses'], 3)
+
+    def test_public_needs_a_complete_run(self):
+        self.assertEqual(mc.public_verdict({'EXACT': 4}, complete=False), 'OPEN')
+        self.assertEqual(mc.public_verdict({'EXACT': 4}, complete=True), 'DEVICE_CONFIRMED')
+
+    def test_public_promotion_is_bound_to_a_certified_complete_gpu_run(self):
+        sim = dict(showdown_commit='s', compiled_tree='t')
+        rec = dict(move='leer', harness_version=2, contract_digest='c', scenario_inventory=['a'],
+                   provenance=dict(engine_source='e', simulator=sim))
+        dev = dict(rec)
+        good = dict(record=dev, run=dict(certified=True, patched=[], scenarios_filter=None, eager=False, device=True, backend='gpu'),
+                    scenarios=[dict(name='a', status_counts={'EXACT': 4})])
+        self.assertIsNone(mp.merge_refusal('leer', rec, good))
+        bad = [dict(good, run=dict(good['run'], certified=False)), dict(good, run=dict(good['run'], backend='cpu')),
+               dict(good, run=dict(good['run'], eager=True)), dict(good, run=dict(good['run'], scenarios_filter='x')),
+               dict(good, record=dict(dev, move='flash')), dict(good, record=dict(dev, contract_digest='other')),
+               dict(good, record=dict(dev, scenario_inventory=['a', 'b'])),
+               dict(good, record=dict(dev, provenance=dict(engine_source='e', simulator=dict(sim, compiled_tree='u')))),
+               dict(good, scenarios=[dict(name='a', status_counts={'HARNESS_ERROR': 4})]),
+               dict(good, scenarios=[dict(name='a', status_counts={'EXACT': 3, 'UNRESOLVED': 1})]), dict(good, run={})]
+        for b in bad:self.assertIsNotNone(mp.merge_refusal('leer', rec, b), b)
+
+    def test_require_rejects_unknown_tokens(self):
+        import contextlib, io
+        refused = False
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                mp.main(['leer', '--team-pool', 'p', '--showdown-root', 'r', '--out', '/nonexistent/x', '--require', 'stat'])
+        except SystemExit:
+            refused = True
+        except Exception:
+            refused = False
+        self.assertTrue(refused)
 
 
 class PatchTests(unittest.TestCase):
@@ -365,14 +571,22 @@ class RecordTests(unittest.TestCase):
             unmet = [r for r in rec['requirements'] if not r['met']]
             lanes = Counter()
             for sc in rec['compared']['scenarios']:lanes.update(sc['status_counts'])
-            earned = (not unmet and not rec['unmapped_volatiles']
+            earned = (not unmet and not rec['unmapped_volatiles'] and not rec['policy']['handler_gaps']
                       and all(d['compared'] for d in rec['comparison']['defining_state'])
                       and all(k == 'EXACT' or k.startswith('DEFERRED:') for k in lanes))
             self.assertEqual(state == 'PROVEN', earned, path.name)
             if state != 'PROVEN':self.assertTrue(rec['reasons']['state'], path.name)
+            for x in rec['self_test']:
+                self.assertIn(x['result'], mc.MUTATION_CLASSES, path.name)
+                self.assertEqual(x['result'], mc.mutation_class(x), path.name)
+                self.assertTrue(x['leaf'] is None or len(x['leaves']) == 1, path.name)      # one leaf per mutation
             if state == 'PROVEN':
-                self.assertTrue(all(x['detected'] is not False for x in rec['self_test'] if x['blocking']), path.name)
-                self.assertTrue(any(x['detected'] for x in rec['self_test']) or not rec['contract'], path.name)
+                # literal True only: every blocking mutation DETECTED (attributed); none errored anywhere
+                self.assertTrue(all(x['result'] == 'DETECTED' for x in rec['self_test'] if x['blocking']), path.name)
+                self.assertFalse([x for x in rec['self_test'] if x['result'] == 'ERRORED'], path.name)
+                self.assertTrue(any(x['result'] == 'DETECTED' for x in rec['self_test']) or not rec['contract'], path.name)
+            self.assertEqual(rec['policy']['exemptions'],
+                             [x for x in mp.load_policy()['exemptions'] if x['move'] == rec['move']], path.name)
             self.assertTrue(rec['comparison']['compared'] and rec['comparison']['not_compared'], path.name)
 
 
