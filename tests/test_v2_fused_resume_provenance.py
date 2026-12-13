@@ -78,6 +78,16 @@ def exercise_rank(rank, root):
         dist.destroy_process_group()
 
 
+def spawn_ranks(test, function, args, nprocs=4):
+    """Run ``function`` on ``nprocs`` processes; a rank's failed assertion fails this test instead of erroring it."""
+    try:
+        torch.multiprocessing.spawn(function, args=args, nprocs=nprocs, join=True)
+    except torch.multiprocessing.ProcessRaisedException as error:
+        if 'AssertionError' in str(error):
+            test.fail(f'a rank failed an assertion:\n{error}')
+        raise
+
+
 def exercise_fixed_startup(rank, root, snapshot):
     """Small four-CPU-rank check for both native initialization paths."""
     import torch.distributed as dist
@@ -105,6 +115,9 @@ def exercise_fixed_startup(rank, root, snapshot):
         scratch = v2_trainer.create(model, loss, train, config, self_moves=True, **options)
         mode = v2_trainer.FIXED_ROLE_FP32
         anchor = snapshot.checkpoint_sha256
+        with check.assertRaisesRegex(ValueError, 'initial checkpoint recipe differs from plan'):
+            v2_fused.load_scratch_weights(scratch, root / 'ref' / snapshot.checkpoint, init, proof, replace(base, seed=base.seed + 1),
+                                         checkpoint_sha256=anchor)
         with check.assertRaisesRegex(ValueError, 'verified initializer'):
             v2_fused.load_scratch_weights(scratch, root / 'ref' / snapshot.checkpoint, init, proof, base,
                                          checkpoint_sha256=anchor, fixed_request=(mode, 'a'*64))
@@ -266,7 +279,7 @@ class FusedResumeProvenanceTests(unittest.TestCase):
             root = Path(directory)
             store, _ = RuntimeDeclarationTests().make_run(root / 'ref')
             snap = v5_run.Snapshot(**store.matching('SNAPSHOT')[0])
-            torch.multiprocessing.spawn(exercise_fixed_startup, args=(root, snap), nprocs=4, join=True)
+            spawn_ranks(self, exercise_fixed_startup, (root, snap))
 
     def checkpoint(self, root):
         runtime = v2_trainer.create(*configurations(), enable_v5=True, device='cpu', self_moves=True)

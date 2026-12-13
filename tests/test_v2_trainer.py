@@ -585,10 +585,20 @@ class FixedTokenBackwardTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'four-rank'):
                 v2.load_checkpoint(root / 'serial.pt', enable_v5=True, committed_report=serial_report,
                                    learner_token_backward=(v2.FIXED_ROLE_FP32, receipt['sha256']))
-            torch.multiprocessing.spawn(_fixed_token_rank, args=(root, serial_report), nprocs=4, join=True)
+            spawn_ranks(self, _fixed_token_rank, (root, serial_report))
             with self.assertRaisesRegex(ValueError, 'four-rank'):
                 v2.load_checkpoint(root / 'endpoint.pt', enable_v5=True, allow_world_size_change=True,
                     learner_token_backward=(v2.FIXED_ROLE_FP32, v5_data._file_sha(root / 'parent.pt')))
+
+
+def spawn_ranks(test, function, args, nprocs=4):
+    """Run ``function`` on ``nprocs`` processes; a rank's failed assertion fails this test instead of erroring it."""
+    try:
+        torch.multiprocessing.spawn(function, args=args, nprocs=nprocs, join=True)
+    except torch.multiprocessing.ProcessRaisedException as error:
+        if 'AssertionError' in str(error):
+            test.fail(f'a rank failed an assertion:\n{error}')
+        raise
 
 
 def _fixed_token_store(rank, world, rt):
@@ -774,8 +784,10 @@ class FixedTokenGuardTests(unittest.TestCase):
                          (v2.V2Config(mode='eager'), parent))
         with self.assertRaisesRegex(ValueError, 'checkpoint learner token backward declarations differ'):
             v2._read_checkpoint_config(fixed, {key: parent})
-        with self.assertRaisesRegex(ValueError, 'checkpoint token backward parent requires its mode'):
+        with self.assertRaises(Exception) as caught:
             v2._read_checkpoint_config(dict(settings, **{key: parent}), {})
+        self.assertIsInstance(caught.exception, ValueError)
+        self.assertIn('checkpoint token backward parent requires its mode', str(caught.exception))
         with self.assertRaisesRegex(ValueError, 'checkpoint token backward parent requires its mode'):
             v2._read_checkpoint_config(settings, {key: parent})
         for metadata in (dict(learner_token_backward=mode), dict(learner_token_backward=mode, **{key: 'b' * 64})):
@@ -784,6 +796,18 @@ class FixedTokenGuardTests(unittest.TestCase):
                     v2._read_checkpoint_config(fixed, metadata)
         with self.assertRaisesRegex(ValueError, 'missing or mismatched checkpoint learner token backward parent'):
             v2._read_checkpoint_config(dict(settings, learner_token_backward=mode), dict(learner_token_backward=mode))
+
+    def test_trainer_validates_the_role_embedding_when_fixed(self):
+        model, loss, train = configurations(batch_size=4, dropout=0.)
+        runtime = v2.create(model, loss, train, v2.V2Config(mode='eager'), enable_v5=True, self_moves=True)
+        v2.Trainer(runtime)
+        runtime._token_backward_parent_sha256 = 'a' * 64
+        v2.Trainer(runtime)
+        runtime.model.token_type_embedding.padding_idx = 0
+        with self.assertRaisesRegex(ValueError, 'dense FP32 V5 role embedding without a padding index'):
+            v2.Trainer(runtime)
+        runtime._token_backward_parent_sha256 = None
+        v2.Trainer(runtime)
 
     def test_lookup_requires_batch_by_role_indices_and_fp32_gradients(self):
         from pokezero.v2_fixed_token_embedding import FixedTokenLookup
