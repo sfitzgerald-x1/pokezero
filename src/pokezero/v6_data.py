@@ -15,10 +15,12 @@ declaration's digest. Appending a block to a declaration appends one entry; no e
   count. One validator (``_admit``) built from that table admits every field at construction, in the writer and in the
   reader: arrays of an admitted dtype and exact shape as immutable bytes; tuple-backed array fields converted only when
   every element is proven exact (integers never through float); strings as JSON strings of Unicode scalar values; row
-  metadata as exactly B records. The COMPLETE snapshot is then validated once through the full ``TrainingBatch``
-  constructor. ``v6_base`` rebuilds a fresh ``TrainingBatch`` from the snapshot on every access (arrays are fresh
-  read-only headers over the owned bytes, JSON values are freshly decoded), so nothing a caller still holds and no file
-  on disk can change a constructed batch;
+  metadata as exactly B records. The COMPLETE snapshot is then validated ONCE through the full ``TrainingBatch``
+  constructor. ``v6_base`` then builds a fresh ``TrainingBatch`` from the validated snapshot on every access WITHOUT
+  re-running the constructor's checks (fresh read-only headers over the owned immutable bytes, freshly decoded JSON),
+  through a path private to a validated snapshot (``_trusted_batch``; never a caller flag). Nothing a caller still
+  holds and no file on disk can change a constructed batch. A batch read from a store holds the checked file bytes
+  themselves as its snapshot, validated once, with no second copy of the arrays;
 - the declaration, a ``V6Declaration`` revalidated by the contract;
 - the data of exactly the layout's blocks, given as numpy arrays of the descriptor's element type (float32, or int64 for
   name columns) and shape ``(rows, *row shape)``: finite (float) or non-negative (names), zero outside the block's
@@ -444,12 +446,54 @@ def _columns(snapshot):
     return MappingProxyType(columns)
 
 
-def _batch_from_snapshot(snapshot):
-    """A fresh TrainingBatch from a snapshot, through the full constructor (which runs every v5 check)."""
+def _snapshot_values(snapshot):
+    """Fresh field values of a snapshot: read-only array headers over the owned bytes, freshly decoded JSON."""
     values = {name: None for name in snapshot.base_none}
     values.update((name, json.loads(data)) for name, data in snapshot.base_json)
     values.update((name, _array_view(record)) for name, record in snapshot.base_arrays)
-    return TrainingBatch(**values, v5_columns=_columns(snapshot))
+    values['v5_columns'] = _columns(snapshot)
+    return values
+
+
+def _batch_from_snapshot(snapshot):
+    """A fresh TrainingBatch from a snapshot, through the full constructor (which runs every v5 check)."""
+    return TrainingBatch(**_snapshot_values(snapshot))
+
+
+_VALIDATED = object()   # module-private: only _validate_snapshot creates a _ValidatedSnapshot
+
+
+class _ValidatedSnapshot:
+    """A snapshot that has passed the full TrainingBatch constructor once. Private: the only way to make one is
+    ``_validate_snapshot``; the only way to read it fast is ``_trusted_batch``. Its parts are immutable bytes and
+    tuples, so it can be shared by every access without exposing mutable state."""
+    __slots__ = ('snapshot',)
+
+    def __init__(self, token, snapshot):
+        if token is not _VALIDATED or type(snapshot) is not _Snapshot:
+            raise TypeError('a validated snapshot is made only by validating it')
+        object.__setattr__(self, 'snapshot', snapshot)
+
+    def __setattr__(self, name, value):
+        raise AttributeError('a validated snapshot is immutable')
+
+
+def _validate_snapshot(snapshot):
+    """(validated snapshot, the TrainingBatch the full constructor built from it). The ONE validation of a snapshot."""
+    owned = _batch_from_snapshot(snapshot)
+    return _ValidatedSnapshot(_VALIDATED, snapshot), owned
+
+
+def _trusted_batch(validated):
+    """A fresh TrainingBatch from a validated snapshot WITHOUT re-validating: fresh read-only array headers over the
+    owned immutable bytes and freshly decoded JSON, assembled as the constructor would. Refused for anything that is
+    not a validated snapshot (there is no caller flag)."""
+    if type(validated) is not _ValidatedSnapshot:
+        raise TypeError('the fast rebuild reads only a validated snapshot')
+    batch = object.__new__(TrainingBatch)
+    for name, value in _snapshot_values(validated.snapshot).items():
+        object.__setattr__(batch, name, value)
+    return batch
 
 
 def _block_bytes(entry, value, rows):
@@ -482,9 +526,19 @@ class V6Batch:
     def __init__(self, base, declaration, blocks, schema_version=V6_BATCH_SCHEMA):
         if type(base) is not TrainingBatch or base.v5_columns is None:
             raise ValueError('a v6 batch holds exactly one explicit v5 TrainingBatch')
-        snapshot = _snapshot_batch(base)
-        owned = _batch_from_snapshot(snapshot)   # the complete owned snapshot, validated once by the full constructor
-                                                 # (which runs v5_data.validate_batch)
+        validated, owned = _validate_snapshot(_snapshot_batch(base))   # validated ONCE, by the full constructor
+        self._finish(validated, owned, declaration, blocks, schema_version)
+
+    @classmethod
+    def _from_read_snapshot(cls, snapshot, declaration, blocks):
+        """Private: a batch that holds a reader's snapshot (the checked file bytes) as its own, after the one full
+        validation; no second copy of the arrays."""
+        validated, owned = _validate_snapshot(snapshot)
+        batch = object.__new__(cls)
+        batch._finish(validated, owned, declaration, blocks, V6_BATCH_SCHEMA)
+        return batch
+
+    def _finish(self, validated, owned, declaration, blocks, schema_version):
         _verified(declaration)
         if type(schema_version) is not str or schema_version != V6_BATCH_SCHEMA:
             raise ValueError('v6 batch schema required')
@@ -505,7 +559,7 @@ class V6Batch:
             raise ValueError(f'a v6 batch carries exactly its layout\'s blocks; missing {missing}, undeclared {extra}')
         rows = owned.batch_size
         stored = tuple((e.key, _block_bytes(e, given[e.key], rows)) for e in layout)
-        for name, value in (('_base', snapshot), ('_declaration', declaration), ('_blocks', stored), ('_rows', rows),
+        for name, value in (('_base', validated), ('_declaration', declaration), ('_blocks', stored), ('_rows', rows),
                             ('_category_vocabulary', owned.v5_columns['category_vocabulary_sha256']),
                             ('_label_vocabulary', owned.v5_columns['label_vocabulary_sha256'])):
             object.__setattr__(self, name, value)
@@ -518,8 +572,9 @@ class V6Batch:
 
     @property
     def v6_base(self):
-        """A fresh v5 TrainingBatch rebuilt from the owned snapshot through the full constructor."""
-        return _batch_from_snapshot(self._base)
+        """A fresh v5 TrainingBatch from the owned snapshot, validated once at construction: fresh read-only headers
+        over the owned bytes and freshly decoded JSON, without re-running the constructor's checks."""
+        return _trusted_batch(self._base)
 
     @property
     def v6_declaration(self):
@@ -570,7 +625,7 @@ class V6Batch:
         """This batch, after checking its owned parts against its declaration (revalidated by the contract): the same
         block keys in layout order, each of exactly its row count and shape. The owned parts are immutable bytes and
         tuples, so this needs no rebuild of the base."""
-        if type(self) is not V6Batch or type(self._base) is not _Snapshot:
+        if type(self) is not V6Batch or type(self._base) is not _ValidatedSnapshot:
             raise ValueError('v6 batch changed after construction')
         layout = store_layout(self._declaration)
         wanted, held = [e.key for e in layout], list(self.v6_keys)
@@ -702,7 +757,7 @@ def _check_snapshot(snapshot, rows):
 
 
 def _manifest(batch):
-    snapshot = batch._base
+    snapshot = batch._base.snapshot
     rows = batch.v6_rows
     manifest = dict(
         schema_version=V6_CACHE_SCHEMA, batch_schema=V6_BATCH_SCHEMA, example_count=rows,
@@ -736,9 +791,9 @@ def write_v6_cache(path, batch):
     work = path.parent / f'.{path.name}{WRITING_INFIX}{uuid.uuid4().hex}'
     work.mkdir()
     try:
-        _check_snapshot(batch._base, batch.v6_rows)
+        _check_snapshot(batch._base.snapshot, batch.v6_rows)
         manifest = _manifest(batch)
-        snapshot = batch._base
+        snapshot = batch._base.snapshot
         for partition, records in (('base_arrays', snapshot.base_arrays), ('v5_arrays', snapshot.v5_arrays)):
             for name, (_, _, data) in records:
                 _write_file(work / _file_name(partition, name), data)
@@ -886,7 +941,7 @@ def read_v6_cache(path, declaration, *, category_vocabulary_sha256):
         tuple((name, admitted('v5_static', 'v5_static', name)) for name in V5_STATIC),
         tuple((name, admitted('v5_rows', 'v5_rows', name)) for name in V5_ROWS),
         tuple((name, arrays['v5_arrays', name]) for name in V5_ARRAYS))
-    batch = V6Batch(_batch_from_snapshot(snapshot), declaration, blocks)
+    batch = V6Batch._from_read_snapshot(snapshot, declaration, blocks)   # holds the read bytes; one validation
 
     # The result, not only the inputs.
     if batch.v6_category_vocabulary_sha256 != category_vocabulary_sha256:
@@ -900,9 +955,45 @@ def read_v6_cache(path, declaration, *, category_vocabulary_sha256):
         raise ValueError('the reconstructed batch has another batch schema than its store')
     if batch.v6_rows != rows:
         raise ValueError(f'the reconstructed batch has {batch.v6_rows} rows, its store {rows}')
-    if batch._base != snapshot:
+    if _canonical_form(_trusted_batch(batch._base), rows) != _canonical_form_of_snapshot(snapshot):
         raise ValueError(NOT_CANONICAL)
     return batch
+
+
+def _canonical_form(batch, rows):
+    """The canonical form of a batch without copying its arrays: JSON records re-admitted by the one validator, and
+    for each array its dtype, shape and a read-only byte view."""
+    form = []
+    for name in BASE_FIELDS:
+        value = getattr(batch, name)
+        if value is None or name in BASE_JSON_FIELDS:
+            form.append((name, None if value is None else _admit(SCHEMA['base', name], value, rows)))
+        else:
+            array = np.asarray(value)
+            form.append((name, (array.dtype.str, array.shape, _bytes_view(array))))
+    columns = batch.v5_columns
+    for partition in ('v5_static', 'v5_rows'):
+        for name in (V5_STATIC if partition == 'v5_static' else V5_ROWS):
+            form.append((name, _admit(SCHEMA[partition, name], columns[name], rows)))
+    for name in V5_ARRAYS:
+        array = np.asarray(columns[name])
+        form.append((name, (array.dtype.str, array.shape, _bytes_view(array))))
+    return form
+
+
+def _canonical_form_of_snapshot(snapshot):
+    records = dict((name, None) for name in snapshot.base_none)
+    records.update(snapshot.base_json)
+    records.update((name, (d, tuple(sh), memoryview(b))) for name, (d, sh, b) in snapshot.base_arrays)
+    form = [(name, records[name]) for name in BASE_FIELDS]
+    form += list(snapshot.v5_static) + list(snapshot.v5_rows)
+    form += [(name, (d, tuple(sh), memoryview(b))) for name, (d, sh, b) in snapshot.v5_arrays]
+    return form
+
+
+def _bytes_view(array):
+    """A read-only byte view of a contiguous array (no copy); a non-contiguous array is copied."""
+    return memoryview(np.ascontiguousarray(array)).cast('B')
 
 
 __all__ = ('V6_BATCH_SCHEMA', 'V6_CACHE_SCHEMA', 'V6_LAYOUT_SCHEMA', 'V6_METADATA', 'LayoutEntry', 'V6Batch',
