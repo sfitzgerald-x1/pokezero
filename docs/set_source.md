@@ -80,6 +80,40 @@ hashes and compiled programs are those of today. Writing the default removes an 
 that already declares another pin, or carries a malformed declaration, is refused rather than overwritten. `require_equal` refuses a consumer built on another set source and
 names both.
 
+## Through the run (part 2)
+
+A declared pin follows the run from its declaration to every place its checkpoint is played:
+
+- **Plan.** `Plan.set_source`. The manifest writes `set_source` and `set_source_sha256` only when declared, and
+  `v5_worker._declared_plan` refuses a stale digest. Both vocabularies must be the lineage's
+  (`ChampionProfile.configurations`). The v5 trainer route refuses a declared plan: such a run trains on the V2 fused route.
+- **Runtime document.** It gains one key, `set_source: {name, root}`, where `root` is the pin's built checkout.
+  `showdown` stays the mechanics checkout. Its category vocabulary document is the lineage's (`vocabulary_document`).
+  `prepare_device_runtime` rebuilds every table through `set_source.load`, requires the runtime's vocabulary to equal
+  the rebuilt one, encodes with the pin's source and the mechanics dex, and refuses a constructor pool whose
+  `set_generator` is not the pin's. The Python routes refuse a declared plan.
+- **K1 prior and law.** `set_posterior_tables.k1_prior(source)`, called with every default, reads a declared source's own
+  weights, context counts and prior hash: the source names its tables. The law hash binds the lineage's prior and source
+  (`posterior_law_flag.run_declaration(version, set_source)`).
+- **Calculator.** `v5_calc_model.build` refuses K1 class tables built on another source than the run's. For a declared
+  run they must be the lineage's tables.
+- **Contract.** `ActorContract.for_set_source(name)` is the champion contract with the lineage's source hash,
+  vocabulary digest and size, plus `set_source` in its identity. Mechanics (`showdown_revision`), masks and model
+  bindings are the champion's. `for_set_source(None)` is `champion()`.
+- **Checkpoint and archive.** The trainer checkpoint and the actor archive record the declaration only when declared.
+  Resume refuses any change.
+- **Loading.** `gpu_engine.v5_model.load(..., expected_set_source=None)` refuses an archive whose set source is not the
+  caller's and names both. Every loader not adapted to a declared set source therefore refuses a declared archive by
+  name. The adapted loaders read the archive's set source first (`v5_live_protocol.archive_set_source`) and build that
+  source's catalog and contract: `v5_evaluation._factory`, `v5_foulplay.load_and_run`, `v5_endpoint`, the fused run's
+  actor loads and `websocket_ladder.load_raw_factory` (the websocket ladder client's raw factory, CPU only).
+  `take_declaration` refuses a mismatch and never takes it.
+- **Teams.** For a declared source, a constructor team member that matches no variant of the source is refused
+  (`v5_device_rollout.constructor_truth`).
+
+`load_source` runs the declared runtime's Node binary to verify the pin's executed generator build. The runtime binds
+that binary by path and digest, and the run manifest records it.
+
 ## Team banks
 
 A bank drawn for a declared run carries `set_generator` and `set_generator_sha256`. The object is
