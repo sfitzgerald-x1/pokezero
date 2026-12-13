@@ -334,7 +334,7 @@ class Run:
             rec = dict(case_id=case['case_id'], status=None, live=True, steps=0, diffs=None, coverage=Counter(),
                        snapshot=started['snapshots'][i], fold=Coverage.new_fold(), last=None, b2_steps=0, device_steps=0,
                        public_diffs=None, log=[], inert=Counter())
-            if initial_random:rec.update(status='UNRESOLVED_INITIAL_CHANCE', live=False)
+            if initial_random:rec.update(status='UNRESOLVED_INITIAL_CHANCE', live=False, unresolved=initial_random[:3])
             elif diffs:rec.update(status='INITIAL_MISMATCH', live=False, diffs=dict(step='initial', diffs=diffs))
             records.append(rec)
         total = len(spec['script']) if scripted else steps
@@ -499,7 +499,9 @@ def run(args):
             summary['scenarios'][spec['name']] = result
             (out / f"{spec['name']}.json").write_text(json.dumps(dict(result, records=records), indent=1, default=str))
             print(json.dumps(dict(scenario=spec['name'], verdict=result['verdict'], statuses=result['statuses'],
-                                  missing=result['missing'], seconds=result['seconds'])), flush=True)
+                                  missing=result['missing'], seconds=result['seconds'],
+                                  first_problem=next(({k: r.get(k) for k in ('case_id', 'status', 'unresolved', 'diffs', 'error')}
+                                                      for r in records if r['status'] != 'EXACT'), None)), default=str)[:4000], flush=True)
             if args.random_lanes and not args.scripted_only:
                 t = time.time()
                 cases = [dict(case_id=f'random{i}', assignment={}) for i in range(min(args.random_lanes, args.lanes))]
