@@ -424,6 +424,8 @@ def requirements(move, contract, cov, scenario_uses, *, cases, mutations, contro
         if not e.get('placeable', True):
             need(f'contract {e["id"]}', False, 'no usable holder to place');continue
         n = cov['entries'].get(e['id'], Counter())['encountered']
+        if e.get('reachable') is False:
+            need(f'contract {e["id"]}', True, f'encountered {n} times; unreachable: every holder is immune to the move');continue
         need(f'contract {e["id"]}', n >= MINIMUMS['entry'][0], f'encountered {n} times')
     for c in controls:
         n = cov['entries'].get(c, Counter())['encountered']
@@ -477,8 +479,8 @@ def defining_state(move):
     out = []
     for v in volatiles(move) + ([move['self']['volatileStatus']] if (move.get('self') or {}).get('volatileStatus') else []):
         out.append((f'volatile {v}', v in MAPPED_VOLATILES or v in TURN_LOCAL))
-    if move.get('sideCondition'):out.append((f'side condition {move["sideCondition"]}', move['sideCondition'] in COMPARED_SIDE))
-    if move.get('slotCondition'):out.append((f'slot condition {move["slotCondition"]}', move['slotCondition'] in COMPARED_SLOT))
+    if move.get('sideCondition'):out.append((f'side condition {move["sideCondition"]}', move['sideCondition'].lower() in COMPARED_SIDE))
+    if move.get('slotCondition'):out.append((f'slot condition {move["slotCondition"]}', move['slotCondition'].lower() in COMPARED_SLOT))
     if move.get('pseudoWeather'):out.append((f'field condition {move["pseudoWeather"]}', False))
     if move.get('weather'):out.append((f'weather {move["weather"]}', True))
     if move['id'] in ('meanlook', 'block', 'spiderweb'):out.append(('trapped / trapper', True))

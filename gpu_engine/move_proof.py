@@ -370,9 +370,8 @@ class Builder:
 
     def plain_defenders(self, count, exclude=(), extra=()):
         """Bulky, neutral, contract-free defenders (base HP + Def + SpD, then id)."""
-        pool = sorted((sid for sid in self.ids if self.eligible(sid) and sid not in exclude
-                       and self.species[sid]['base'] not in {self.species[x]['base'] for x in exclude}),
-                      key=lambda sid: (-self.species[sid]['bulk'], sid))
+        pool = self._spread(sid for sid in self.ids if self.eligible(sid) and sid not in exclude
+                            and self.species[sid]['base'] not in {self.species[x]['base'] for x in exclude})
         out, bases = [], set()
         for sid in pool:
             if self.species[sid]['base'] in bases:continue
@@ -381,6 +380,14 @@ class Builder:
                                                              avoid=extra) + list(extra), self.plain_ability(sid)))
             if len(out) == count:break
         return out
+
+    def _spread(self, sids, tag='defenders', top=40):
+        """The `top` bulkiest species in an order seeded by the move: each move meets bulky partners, and a run over
+        many moves spreads them over many species (the device leg's public catalog holds at most 64 authored sets
+        per species)."""
+        ranked = sorted(sids, key=lambda sid: (-self.species[sid]['bulk'], sid))
+        head = ranked[:top];random.Random(f'{SEED}|{self.move_id}|{tag}').shuffle(head)
+        return head + ranked[top:]
 
     def stab_attacker(self):
         stab = [sid for sid in self.ids if self.move['type'] in self.species[sid]['types']
@@ -393,7 +400,7 @@ class Builder:
         first = lead or member(self.facts, self.stab_attacker(), self.with_move(self.stab_attacker()),
                                self.plain_ability(self.stab_attacker()))
         team, bases = [first], {self.species[_sid(self.facts, first)]['base']}
-        for sid in sorted(self.ids, key=lambda s: (-self.species[s]['bulk'], s)):
+        for sid in self._spread(self.ids, 'carriers'):
             if len(team) == 6:break
             if self.species[sid]['base'] in bases or not self.plain_ability(sid):continue
             bases.add(self.species[sid]['base'])
@@ -446,7 +453,9 @@ def contract_cases(b, contract, facts):
         if e['kind'] == 'ability':
             holders = b.holders(e['ref'])
             if not holders:continue
-            sid = sorted(holders, key=lambda s: (-b.species[s]['bulk'], s))[0]
+            # a defender the move can reach (not type-immune) first: the interaction must occur
+            reach = lambda s: move['category'] == 'Status' or effectiveness(facts, move['type'], b.species[s]['types']) > 0
+            sid = sorted(holders, key=lambda s: (e['side'] == 'defender' and not reach(s), -b.species[s]['bulk'], s))[0]
             if e['side'] == 'defender':
                 holder = member(facts, sid, filler_moves(facts, b.species[sid], mid, 4), e['name'])
                 for tag, force in roll_variants(move, e, base_force):
@@ -499,7 +508,8 @@ def contract_cases(b, contract, facts):
             holder = member(facts, sid, filler_moves(facts, b.species[sid], mid, 3, avoid=extra) + list(extra), e['name'])
             case(f'{e["id"]}+{tag}', [f'{e["id"]}+{tag}'], [attackers, _with_lead(holder, defenders)], script=script)
         holder = member(facts, sid, filler_moves(facts, b.species[sid], mid, 4), e['name'])
-        if move['accuracy'] is not True and move['accuracy'] < 100:
+        if move['accuracy'] is not True and move['accuracy'] < 100 and (move['category'] == 'Status'
+                or effectiveness(facts, move['type'], b.species[sid]['types']) > 0):
             case(f'{e["id"]}+miss', [f'{e["id"]}+miss'], [attackers, _with_lead(holder, defenders)],
                  dict(base_force, **{'draws.0.6': move['accuracy']}))
         control = secondary_control(move, facts)
@@ -558,7 +568,7 @@ def item_species(facts, iid, b):
     named = [names[q] if q in names else q for q in _quoted(src) if q in names or q in facts['species']]
     named += [nums[int(n)] for n in re.findall(r'num\s*===\s*(\d+)', src) if int(n) in nums]
     if not named:return None
-    usable = [sid for sid in named if sid in b.ids]
+    usable = [sid for sid in named if usable_pool(facts, facts['species'][sid], b.move_id)]
     return usable[0] if usable else False
 
 
@@ -769,6 +779,12 @@ def compare_full(ep, engine, view, snap, vocab, mask, unmapped):
     (species, stats, types, ability, moves of every mon), then the volatile state of every living mon on and off the
     field, the side conditions, Wish, the linked trap and the weather."""
     diffs = ep.compare_lane(view, snap, vocab, mask=mask, destiny_bond=engine.destiny_bond, transform=True)
+    # A fainted mon's species, stats, types, ability and moves are never read again (Gen 3 has no revival); Showdown
+    # resets a fainted mon's changed type (Color Change) at the faint, the engine leaves it.
+    fainted = {f'{s}:{k}:' for s in range(2) for k, m in enumerate(snap['sides'][s]['mons'])
+               if m['hp'] <= 0 and int(view['hp'][s, k]) <= 0}
+    transform_names = ('transformed', 'species', 'stats', 'types', 'ability', 'base_moves', 'base_pp', 'hidden_power')
+    diffs = [d for d in diffs if not (d['field'].rsplit(':', 1)[0] + ':' in fainted and d['field'].rsplit(':', 1)[1] in transform_names)]
     def check(field, showdown, got):
         if showdown != got:diffs.append(dict(field=field, showdown=showdown, engine=got))
     for side in range(2):
@@ -1073,7 +1089,7 @@ def _stack_rows(lane_rows, total):
 
 # ---------------------------------------------------------------------------------------------------- self-mutation
 
-def mutation_targets(table, metadata, move_id, contract):
+def mutation_targets(table, metadata, move_id, contract, foe_move=True):
     """[dict(entry, leaves: [(path, index, new value)])] for every table-driven contract entry and every populated
     row leaf of the move (numpy only). An entry with no differing leaf is not table-driven: listed with leaves []."""
     import jax
@@ -1122,10 +1138,13 @@ def mutation_targets(table, metadata, move_id, contract):
                 new = np.asarray(vocab['types'].index('fire' if current.capitalize() in mc.PHYSICAL_TYPES else 'normal'), x.dtype)
             elif name == 'accuracy':new = np.asarray(50 if int(np.max(row)) >= 100 else 100, x.dtype) + 0 * row
             elif name == 'status':new = (row % 6) + 1          # another non-volatile status (1..6)
+            elif name == 'priority':new = np.where(row != 0, 0, 1).astype(x.dtype)
             elif name == 'chance':new = np.where(row >= 100, 50, np.minimum(100, row * 2 + 1)).astype(x.dtype)
             elif np.issubdtype(x.dtype, np.integer):new = row * 2 + 1
             else:new = row * 1.5 + 1
-            out.append(dict(entry=f'row {p}', leaves=[(p, m, new)], blocking=name in ROW_BLOCKING or p.startswith('.secondary.')))
+            blocking = name in ROW_BLOCKING or p.startswith('.secondary.')
+            if name in ('type', 'accuracy') and not foe_move:blocking = False    # a self or field move: neither is read
+            out.append(dict(entry=f'row {p}', leaves=[(p, m, new)], blocking=blocking))
     return out
 
 
@@ -1334,6 +1353,62 @@ def _showdown_head(root):
 
 # ---------------------------------------------------------------------------------------------------- main
 
+NEUTRAL_ABILITIES = ('Run Away', 'Illuminate', 'Pickup', 'Honey Gather')
+
+
+def counterfactual_inert(showdown, facts, scenarios, contract, node, root):
+    """{entry id: True} for ability and item entries the simulator shows no state effect of: their own contract lanes
+    replayed in the simulator alone with the holder's ability replaced by a neutral one (or its item removed), same
+    tapes and choices; inert when every request's battle state is identical (the holder's ability field aside)."""
+    import json as _j
+    from gpu_engine import effect_probe as ep
+    out = {}
+    contract_abilities = {e['name'] for e in contract if e['kind'] == 'ability'}
+    neutral = next(a for a in NEUTRAL_ABILITIES if a not in contract_abilities)
+    for sc in scenarios:
+        for k, case in enumerate(sc.get('lane_cases', [])):
+            for eid in case['entries']:
+                e = next((x for x in contract if x['id'] == eid), None)
+                if not e or e['kind'] not in ('ability', 'item') or eid in out and not out[eid]:continue
+                side = 0 if e['side'] == 'attacker' else 1
+                alt = _j.loads(_j.dumps(case['teams']))
+                if e['kind'] == 'ability':alt[side][0]['ability'] = neutral
+                else:alt[side][0]['item'] = ''
+                lanes = [l for l in range(sc['lanes']) if l % len(sc['lane_cases']) == k]
+                same = all(_sim_log(showdown, sc, l, case['teams']) == _sim_log(showdown, sc, l, alt) for l in lanes)
+                out[eid] = out.get(eid, True) and same
+    return out
+
+
+def _sim_log(bridge, sc, lane, teams):
+    """The simulator's protocol for one lane (time stamps dropped), with the scenario's tapes and policy."""
+    from gpu_engine import effect_probe as ep
+    prep = bridge.ask(cmd='prepare', teams=teams)
+    tie = random_tape(ep, sc, lane, 0)[1]['initial_tie']
+    st = bridge.ask(cmd='start', format=FORMAT, seed=[1, 2, 3, 4], cases=1, sets=prep['sets'], initial_ties=[tie])
+    snap = st['snapshots'][0];tail = snap['log_tail'];log = [_state_of(snap)]
+    for step in range(sc['steps']):
+        body, aux = random_tape(ep, sc, lane, step)
+        tape = dict(schema=ep.TAPE_SCHEMA, nonce=f'cf:{lane}:{step}', **body, entry_ties=list(aux['entry_ties']), resuming=False)
+        ch = [policy_choice(sc, lane, step, s, snap['sides'][s], list(prep['sets'][s][snap['sides'][s]['active']]['moves'])
+                            if snap['sides'][s]['active'] is not None else []) for s in range(2)]
+        r = bridge.ask(cmd='step', tapes=[tape], choices=[ch], live=[True])['results'][0]
+        if r['error']:log.append('ERROR ' + r['error'][:200]);break
+        snap = r['snapshot'];log.append(_state_of(snap))
+        if snap['ended']:break
+    return log
+
+
+def _state_of(snap):
+    """A snapshot's battle state (the CPU leg's comparison), without the protocol tail: an entry that changes only a
+    message (Wonder Guard's tagged -immune over a plain one) is inert for state; the device leg reads messages."""
+    out = json.loads(json.dumps({k: v for k, v in snap.items() if k not in ('log_tail', 'turn')}))
+    for side in out['sides']:
+        for m in side['mons']:
+            m.pop('item', None);m['transform'].pop('ability', None)   # the counterfactual's own change
+    return json.dumps(out, sort_keys=True)
+
+
 def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenance, out):
     t0 = time.time()
     move = facts['moves'][move_id]
@@ -1343,6 +1418,9 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
                                        items=set(vocab['items']) & set(facts['formatItems']), holders=holders)
     for e in contract:
         if e['kind'] == 'type':e['move_type'] = move['type']
+        if (e['kind'] == 'ability' and e['side'] == 'defender' and move['category'] != 'Status' and holders(e['ref'])
+                and all(effectiveness(facts, move['type'], facts['species'][h]['types']) == 0 for h in holders(e['ref']))):
+            e['reachable'] = False      # every holder is immune to the move's type (Wonder Guard's Shedinja vs Normal)
     blockers = mc.blockers_from_contract(contract, facts)
     scenarios = build_scenarios(move_id, facts, contract, lanes=args.lanes, steps=args.steps)
     control_id = secondary_control(move, facts)
@@ -1368,7 +1446,14 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
     # Self-mutation: only when every lane is exact (a failing proof needs no self-test to fail).
     mutations = []
     if set(lane_counts) == {'EXACT'} and not args.no_self_test:
-        for target in mutation_targets(engine.base_table, metadata, move_id, contract):
+        inert = counterfactual_inert(showdown, facts, scenarios, contract, args.node, args.showdown_root)
+        for target in mutation_targets(engine.base_table, metadata, move_id, contract, foe_move=move['target'] != 'self'
+                                       and move['target'] not in ('allySide', 'all', 'foeSide')):
+            met = cov['entries'].get(target['entry'], Counter())
+            entry = next((e for e in contract if e['id'] == target['entry']), {})
+            if entry.get('reachable') is False:target['blocking'] = False
+            if inert.get(target['entry']) and (met['hit'] or met['missed'] or met['failed']):
+                target['blocking'] = False      # exercised, and the simulator shows no state effect of it
             named = [f'{p}[{i}]' for p, i, _ in target['leaves']]
             if not target['leaves']:
                 mutations.append(dict(entry=target['entry'], leaves_named=[], detected=None,
@@ -1395,7 +1480,9 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
                 engine.set_table(engine.base_table)
             mutations.append(dict(entry=target['entry'], leaves_named=named, detected=detected,
                                   blocking=target.get('blocking', True),
-                                  detail=where if detected else 'SURVIVED: every scenario still exact'))
+                                  detail=where if detected else ('SURVIVED: every scenario still exact'
+                                      + ('; the simulator shows no effect of this entry in its lanes (counterfactual)'
+                                         if inert.get(target['entry']) else ''))))
     t_self = time.time() - t0 - t_proof
     controls = sorted({e for s in scenarios for c in s.get('lane_cases', []) for e in c['entries'] if '+' in e})
     reqs = mc.requirements(move, contract, cov, {r['name']: r['uses'] for r in results}, cases=cases,
