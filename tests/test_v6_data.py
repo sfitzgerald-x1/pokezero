@@ -276,11 +276,17 @@ class FromObservationsTests(contract.RefusalAssertions, unittest.TestCase):
     def test_refusals(self):
         made = decisions()
         base = v5_data.attach_batch(rows.base_batch(made), made)
-        swapped = self.observations(made)[::-1]
-        swapped = [v6.V6Observation(made[1 - i].observation, catalogue(), dict(o.v6_block_data))
-                   for i, o in enumerate(swapped)]
+        import test_v5_contract as v5_fixture
+        from pokezero import v5_contract as c
+        posterior = c.PublicPosterior(v5_fixture.vocabulary(), 'blissey', 0b101, (0.2, 0.3, 0.5))
+        other = c.append_belief_tokens(v5_fixture.v4(offset=7), (posterior,) * 6,   # another battle state
+                                       address=made[0].labels.address, category_vocabulary_sha256='b' * 64)
+        self.assertFalse(np.array_equal(np.asarray(other.numeric_features, np.float32),
+                                        np.asarray(made[0].observation.numeric_features, np.float32)))
+        wrong = self.observations(made)
+        wrong[0] = v6.V6Observation(other, catalogue(), dict(wrong[0].v6_block_data))
         self.assertRefuses(ValueError, "row 0: the v6 observation's v5 inputs differ", v6_data.v6_batch_from_observations,
-                           base, swapped)
+                           base, wrong)
         partial = {k: v[0] for k, v in blocks(1).items() if k != 'state.stockpile.v1'}
         self.assertRefuses(ValueError, "carried blocks missing from the observation: ['state.stockpile.v1']",
                            v6_data.v6_batch_from_observations, base, self.observations(made, data=partial))
@@ -331,6 +337,14 @@ class StoreTests(contract.RefusalAssertions, unittest.TestCase):
             with mock.patch.object(v6_data.np, 'save', failing):
                 self.assertRefuses(OSError, 'disk full (test)', v6_data.write_v6_cache, path, v6_batch())
             self.assertEqual(contract.listing(root), [])
+            # An interrupted write (no cleanup ran, as if the process died) never leaves a partial store at the path.
+            with mock.patch.object(v6_data.np, 'save', failing), mock.patch.object(v6_data.shutil, 'rmtree'):
+                self.assertRefuses(OSError, 'disk full (test)', v6_data.write_v6_cache, path, v6_batch())
+            self.assertFalse(path.exists())
+            for leftover in Path(root).iterdir():
+                self.assertTrue(leftover.name.startswith('.store.writing-'), leftover.name)
+                v6_data.shutil.rmtree(leftover)
+            self.assertEqual(contract.listing(root), [])
             path.mkdir()
             (path / 'keep').write_text('x')
             self.assertRefuses(FileExistsError, str(path), v6_data.write_v6_cache, path, v6_batch())
@@ -377,7 +391,7 @@ class StoreTests(contract.RefusalAssertions, unittest.TestCase):
             self.assertRefuses(FileNotFoundError, missing, v5_data.VerifiedCache, store)
             self.assertRefuses(FileNotFoundError, missing, lambda: list(v5_data.iter_cache_batches(store, batch_size=1)))
             self.assertRefuses(FileNotFoundError, missing, v5_training._cache_manifest, [store], 1)
-            self.assertRefuses(FileNotFoundError, missing,
+            self.assertRefuses(ValueError, 'not a training cache directory',
                                lambda: list(dataset.iter_training_cache_batches(store, batch_size=1)))
             from gpu_engine import v5_device_spool as spool
             self.assertRefuses(ValueError, 'ordinary game cache metadata changed', spool.merge_game_parts,
