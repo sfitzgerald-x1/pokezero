@@ -185,6 +185,7 @@ jobs:
           tests.test_vocab_extension_groups
           tests.test_v6_state_projector
           tests.test_v6_data
+          tests.test_v6_observation
           tests.test_set_versions
 
   mark-tested:

@@ -687,7 +687,7 @@ class SourceTests(unittest.TestCase):
                     continue
                 if re.search(r'v6_state_projector', path.read_text(errors='replace')):
                     hits.append(str(path.relative_to(REPO)))
-        self.assertEqual(hits, ['gpu_engine/v6_state_projector.py'])
+        self.assertEqual(hits, ['gpu_engine/v6_observation.py', 'gpu_engine/v6_state_projector.py'])
 
     def test_imports_are_minimal(self):
         def imported(path):
