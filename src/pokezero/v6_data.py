@@ -102,13 +102,16 @@ FIELD_REFUSAL = 'a v6 batch field holds exactly what its schema row admits'
 # ---- The committed field schema ----------------------------------------------------------------------------------
 # One row per field of the v5 batch the carrier holds: where it lives, its kind and, for arrays, its shape as a pattern
 # in the row count B and known constants. Array kinds admit exactly these dtypes (int32 device and int64 reference
-# integers, float32 device and float64 reference floats; a "real" target also admits the integer dtypes a tuple of
-# Python ints becomes, never bool) and are stored as raw files; a tuple-backed array field is converted to its tuple
+# integers; float32 device and float64 reference floats for every continuous field, never an integer array) and are
+# stored as raw files. A tuple-backed array field admits, per element, exactly the scalar types of SCALAR_TYPES (tested
+# with ``type(x) is``, never isinstance; anything else is refused before any conversion) and is converted to its tuple
 # dtype only when every element is proven exact. JSON kinds are stored as canonical JSON of plain values whose strings
-# are Unicode scalar values. "none" fields must be None; an optional field may be None.
-ARRAY_DTYPES = MappingProxyType({'bool': ('|b1',), 'int': ('<i4', '<i8'), 'float': ('<f4', '<f8'),
-                                 'real': ('<f4', '<f8', '<i4', '<i8')})
+# are exactly str or numpy.str_ holding Unicode scalar values. "none" fields must be None; an optional field may be None.
+ARRAY_DTYPES = MappingProxyType({'bool': ('|b1',), 'int': ('<i4', '<i8'), 'float': ('<f4', '<f8'), 'real': ('<f4', '<f8')})
 TUPLE_DTYPE = MappingProxyType({'bool': '|b1', 'int': '<i8', 'float': '<f8', 'real': '<f8'})
+_NUMBERS = (int, float, np.int32, np.int64, np.float32, np.float64)
+SCALAR_TYPES = MappingProxyType({'bool': (bool, np.bool_), 'int': (int, np.int32, np.int64), 'float': _NUMBERS,
+                                 'real': _NUMBERS, 'str': (str, np.str_)})
 JSON_KINDS = ('str', 'record', 'str_rows', 'opt_str_rows', 'records', 'opt_records')
 B = 'B'
 
@@ -247,10 +250,11 @@ def layout_sha256(declaration):
 
 # ---- Owned snapshots ------------------------------------------------------------------------------------------------
 def _scalar_text(value, where):
-    """``value`` as a str of Unicode scalar values (no lone surrogate), or refused."""
-    if not isinstance(value, str):
+    """``value`` as a str of Unicode scalar values (no lone surrogate), or refused. Only an exact str or numpy.str_ is
+    admitted (``type(x) is``): a str subclass such as a str Enum is refused before any conversion."""
+    if type(value) not in SCALAR_TYPES['str']:
         raise TypeError(f'{FIELD_REFUSAL}: {where} is a {type(value).__name__}, not a str')
-    value = str(value)
+    value = str.__str__(value)
     if any(0xD800 <= ord(char) <= 0xDFFF for char in value):
         raise ValueError(f'{FIELD_REFUSAL}: {where} holds a surrogate code point, not a Unicode scalar value')
     return value
@@ -262,7 +266,7 @@ def _plain(value, where):
     kind = type(value)
     if value is None or kind in (bool, int):
         return value
-    if isinstance(value, str):
+    if kind in SCALAR_TYPES['str']:
         return _scalar_text(value, where)
     if kind in (float, np.float64):
         value = float(value)   # exact: a float64 is a Python float
@@ -283,25 +287,26 @@ def _shape(field, rows):
 
 
 def _exact_leaf(kind, leaf, where):
-    """A Python value of one tuple element, refused unless it belongs to the field's kind exactly."""
-    if kind == 'bool':
-        if type(leaf) in (bool, np.bool_):
-            return bool(leaf)
-    elif type(leaf) is int or (isinstance(leaf, np.integer) and not isinstance(leaf, np.bool_)):
+    """The Python value of one tuple element, refused BEFORE any conversion unless its exact type is admitted for the
+    field's kind (``SCALAR_TYPES``); each admitted conversion below is exact."""
+    scalar = type(leaf)
+    if scalar not in SCALAR_TYPES[kind]:
+        raise TypeError(f'{FIELD_REFUSAL}: {where} holds a {scalar.__name__} in a {kind} field')
+    if scalar in (bool, np.bool_):
+        return bool(leaf)
+    if scalar in (int, np.int32, np.int64):
         return int(leaf)
-    elif kind in ('real', 'float') and (type(leaf) is float or isinstance(leaf, np.floating)):
-        return float(leaf)
-    raise TypeError(f'{FIELD_REFUSAL}: {where} holds a {type(leaf).__name__} in a {kind} field')
+    return float(leaf)   # float, float32 or float64: exact in float64
 
 
 def _leaves(value, shape, depth, out, kind, where):
     if depth == len(shape):
         out.append(_exact_leaf(kind, value, where))
         return
-    if type(value) is np.ndarray:
-        if value.dtype.str not in ARRAY_DTYPES[kind]:
+    if type(value) is np.ndarray:   # an array inside a tuple: only the dtypes of the kind's admitted NumPy scalars
+        if value.dtype.str not in {np.dtype(t).str for t in SCALAR_TYPES[kind] if issubclass(t, np.generic)}:
             raise TypeError(f'{FIELD_REFUSAL}: {where} holds a {value.dtype.str} array in a {kind} field')
-        value = value.tolist()
+        value = list(value)   # elements keep their exact NumPy scalar type for _exact_leaf
     if type(value) not in (tuple, list) or len(value) != shape[depth]:
         raise ValueError(f'{FIELD_REFUSAL}: {where} is not a sequence of {shape[depth]} at depth {depth}')
     for item in value:
@@ -361,8 +366,8 @@ def _json_record(field, value, rows, where):
             raise ValueError(f'{FIELD_REFUSAL}: {where} is not a sequence of exactly {rows} rows')
         allowed = _ROW_ITEM[kind]
         for index, item in enumerate(value):
-            if not ((item is None and type(None) in allowed) or (str in allowed and isinstance(item, str))
-                    or (type(item) in allowed and type(item) is not type(None))):
+            if not ((item is None and type(None) in allowed) or (str in allowed and type(item) in SCALAR_TYPES['str'])
+                    or (type(item) in allowed and type(item) is not type(None) and type(item) is not str)):
                 raise TypeError(f'{FIELD_REFUSAL}: {where}[{index}] is a {type(item).__name__} in a {kind} field')
     return _canonical(_plain(value, where))   # exact: strings are Unicode scalar values, so the encoding is injective
 
@@ -903,5 +908,5 @@ def read_v6_cache(path, declaration, *, category_vocabulary_sha256):
 __all__ = ('V6_BATCH_SCHEMA', 'V6_CACHE_SCHEMA', 'V6_LAYOUT_SCHEMA', 'V6_METADATA', 'LayoutEntry', 'V6Batch',
            'store_layout', 'absent_blocks', 'layout_payload', 'layout_sha256', 'v6_batch_project_v5',
            'v6_batch_from_observations', 'write_v6_cache', 'read_v6_cache', 'leftover_siblings', 'FieldSchema',
-           'FIELD_SCHEMA', 'ARRAY_DTYPES', 'TUPLE_DTYPE', 'JSON_KINDS', 'BASE_FIELDS', 'OPTIONAL_FIELDS',
+           'FIELD_SCHEMA', 'ARRAY_DTYPES', 'TUPLE_DTYPE', 'SCALAR_TYPES', 'JSON_KINDS', 'BASE_FIELDS', 'OPTIONAL_FIELDS',
            'MANIFEST_FIELDS')

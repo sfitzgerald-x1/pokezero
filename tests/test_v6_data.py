@@ -7,6 +7,9 @@ test_v5_data and test_v5_training, and a scan of main for every function that re
 import ast
 import concurrent.futures
 import dataclasses
+import decimal
+import enum
+import fractions
 import hashlib
 import importlib.util
 import json
@@ -997,8 +1000,8 @@ class SchemaTests(contract.RefusalAssertions, unittest.TestCase):
         seeds = SCHEMA('base', 'seeds')
         self.assertRefuses(ValueError, 'seeds holds an integer outside int64', v6_data.V6Batch,
                            with_field(base, seeds, (2 ** 63 + 5, 11)), catalogue(), blocks())
-        big = (2 ** 63 - 1, -2 ** 63)   # the int64 extremes are kept exactly
-        kept = v6_data.V6Batch(with_field(base, seeds, big), catalogue(), blocks())
+        big = (2 ** 63 - 1, -2 ** 63)   # the int64 extremes are kept exactly (a refusal here fails by assertion)
+        kept = built(self, v6_data.V6Batch, with_field(base, seeds, big), catalogue(), blocks())
         self.assertEqual([int(x) for x in kept.v6_base.seeds], list(big))
         rewards = SCHEMA('base', 'rewards')
         self.assertRefuses(ValueError, 'rewards cannot be stored as <f8 without changing a value', v6_data.V6Batch,
@@ -1054,6 +1057,177 @@ class SchemaTests(contract.RefusalAssertions, unittest.TestCase):
 
 def SCHEMA(partition, name):
     return v6_data.SCHEMA[partition, name]
+
+
+def built(case, call, *args, **kwargs):
+    """The value of a call that must succeed; any exception fails the test by assertion, not as an error."""
+    try:
+        return call(*args, **kwargs)
+    except Exception as error:   # noqa: BLE001  (reported, never swallowed)
+        case.fail(f'{getattr(call, "__name__", call)} raised {error!r}')
+
+
+class _Sid(enum.Enum):
+    name1 = 'name1'
+
+
+class _StrSid(str, enum.Enum):
+    name1 = 'name1'
+
+
+class _Count(enum.IntEnum):
+    one = 1
+
+
+class _MyInt(int):
+    pass
+
+
+class _MyStr(str):
+    pass
+
+
+# Foreign scalars: none of them is an admitted type for any kind it is tried in (bool is tried only outside bool fields).
+FOREIGN_SCALARS = (
+    ('longdouble 1.0000000000000000009', np.longdouble('1.0000000000000000009')),
+    ('longdouble 1e-400', np.longdouble('1e-400')), ('longdouble 1e400', np.longdouble('1e400')),
+    ('float16', np.float16(1)), ('timedelta64', np.timedelta64(5, 'ns')), ('datetime64', np.datetime64(1, 'ns')),
+    ('str Enum', _StrSid.name1), ('Enum', _Sid.name1), ('IntEnum', _Count.one), ('int subclass', _MyInt(1)),
+    ('str subclass', _MyStr('a')), ('bool', True), ('numpy bool', np.bool_(True)), ('Decimal', decimal.Decimal('1')),
+    ('Fraction', fractions.Fraction(1, 2)), ('complex', 1 + 0j), ('numpy complex', np.complex64(1)),
+    ('bytes', b'x'), ('numpy bytes', np.bytes_(b'x')), ('int8', np.int8(1)), ('int16', np.int16(1)),
+    ('uint32', np.uint32(1)), ('uint64', np.uint64(1)), ('None', None))
+# The admitted scalar types, written out here by hand (not derived from the production table).
+ADMITTED_SCALARS = {
+    'bool': {bool, np.bool_},
+    'int': {int, np.int32, np.int64},
+    'float': {int, float, np.int32, np.int64, np.float32, np.float64},
+    'real': {int, float, np.int32, np.int64, np.float32, np.float64},
+    'str': {str, np.str_},
+}
+ADMITTED_DTYPES = {'bool': ('|b1',), 'int': ('<i4', '<i8'), 'float': ('<f4', '<f8'), 'real': ('<f4', '<f8')}
+STR_ROW_FIELDS = tuple(f for f in v6_data.FIELD_SCHEMA if f.kind in ('str_rows', 'opt_str_rows'))
+
+
+def tuple_value(field, first, rows=2):
+    """A tuple-backed value for ``field`` whose first element is ``first`` and every other an admitted zero."""
+    shape = tuple(rows if part == v6_data.B else part for part in field.shape)
+    nested = np.zeros(shape, np.dtype(v6_data.TUPLE_DTYPE[field.kind])).tolist()
+    holder = nested
+    while type(holder[0]) is list:
+        holder = holder[0]
+    holder[0] = first
+    def frozen(value):
+        return tuple(frozen(v) for v in value) if type(value) is list else value
+    return frozen(nested)
+
+
+class ScalarAdmissionTests(contract.RefusalAssertions, unittest.TestCase):
+    """Every scalar inside a tuple-backed field is admitted by exact type, from an allow-list, before any conversion."""
+
+    def test_admitted_dtypes_and_scalar_types_are_exactly_these(self):
+        self.assertEqual(dict(v6_data.ARRAY_DTYPES), ADMITTED_DTYPES)
+        self.assertEqual({kind: set(types) for kind, types in v6_data.SCALAR_TYPES.items()}, ADMITTED_SCALARS)
+
+    def test_every_foreign_scalar_is_refused_in_every_tuple_backed_field(self):
+        base, count = v5_batch(), 0
+        for field in ARRAY_FIELDS:
+            for label, scalar in FOREIGN_SCALARS:
+                if type(scalar) in ADMITTED_SCALARS[field.kind]:
+                    continue
+                with self.subTest(field=field.name, scalar=label):
+                    self.assertRefuses(TypeError, f'{field.name} holds a {type(scalar).__name__} in a {field.kind} field',
+                                       v6_data.V6Batch, with_field(base, field, tuple_value(field, scalar)), catalogue(),
+                                       blocks())
+                    count += 1
+        for field in STR_ROW_FIELDS:
+            valid = list(base.v5_columns[field.name] if field.partition != 'base' else getattr(base, field.name))
+            for label, scalar in FOREIGN_SCALARS:
+                if type(scalar) in ADMITTED_SCALARS['str'] or (scalar is None and field.kind == 'opt_str_rows'):
+                    continue
+                with self.subTest(field=field.name, scalar=label):
+                    self.assertRefuses(TypeError, f'{field.name}[0] is a {type(scalar).__name__}', v6_data.V6Batch,
+                                       with_field(base, field, tuple([scalar] + valid[1:])), catalogue(), blocks())
+                    count += 1
+        for field in (f for f in v6_data.FIELD_SCHEMA if f.kind == 'str'):
+            for label, scalar in FOREIGN_SCALARS:
+                if type(scalar) in ADMITTED_SCALARS['str']:
+                    continue
+                with self.subTest(field=field.name, scalar=label):
+                    self.assertRefuses(TypeError, f'{field.name} is a {type(scalar).__name__}, not a str',
+                                       v6_data.V6Batch, with_field(base, field, scalar), catalogue(), blocks())
+                    count += 1
+        self.assertGreater(count, 800)
+
+    def test_the_reviewers_conversion_cases_are_refused(self):
+        """Each was accepted and silently changed before: longdouble precision, 1e-400 and 1e400 in a real field;
+        timedelta64 as a reward and as a seed; a str Enum battle id."""
+        base = v5_batch()
+        rewards, seeds, ids = SCHEMA('base', 'rewards'), SCHEMA('base', 'seeds'), SCHEMA('base', 'battle_ids')
+        cases = (
+            ('longdouble precision', rewards, (np.longdouble('1.0000000000000000009'), 0.5), 'holds a longdouble'),
+            ('longdouble 1e-400', rewards, (np.longdouble('1e-400'), 0.5), 'holds a longdouble'),
+            ('longdouble 1e400', rewards, (np.longdouble('1e400'), 0.5), 'holds a longdouble'),
+            ('timedelta64 reward', rewards, (np.timedelta64(5, 'ns'), 0.5), 'holds a timedelta64'),
+            ('timedelta64 seed', seeds, (np.timedelta64(9, 'ns'), 11), 'holds a timedelta64'),
+            ('str Enum battle id', ids, (_StrSid.name1, 'battle'), 'battle_ids[0] is a _StrSid'),
+        )
+        for label, field, value, message in cases:
+            with self.subTest(case=label):
+                self.assertRefuses(TypeError, message, v6_data.V6Batch, with_field(base, field, value), catalogue(),
+                                   blocks())
+
+    def test_the_producers_forms_are_admitted(self):
+        """Reference tuples (Python int, float, bool, str) and the device rollout's forms (seeds a tuple of Python ints,
+        battle ids a tuple of str or numpy.str_, NumPy int32/int64/float32/float64/bool_ scalars inside tuples)."""
+        base = v5_batch()
+        for field, value in ((SCHEMA('base', 'seeds'), (np.int64(7), np.int32(8))), (SCHEMA('base', 'seeds'), (7, 8)),
+                             (SCHEMA('base', 'rewards'), (np.float32(0.25), np.float64(0.5))),
+                             (SCHEMA('base', 'rewards'), (1, 0.5)),
+                             (SCHEMA('base', 'terminal_capped'), (np.bool_(True), False)),
+                             (SCHEMA('base', 'battle_ids'), (np.str_('a'), 'b'))):
+            with self.subTest(field=field.name, value=repr(value)):
+                batch = built(self, v6_data.V6Batch, with_field(base, field, value), catalogue(), blocks())
+                self.assertEqual([x.item() if hasattr(x, 'item') else x for x in getattr(batch.v6_base, field.name)],
+                                 [x.item() if hasattr(x, 'item') else x for x in value])
+
+    def test_continuous_fields_admit_no_integer_array(self):
+        """The reviewer's stores: float32 bytes declared int32 in rewards and ppo_advantages are refused at read, and
+        an integer array is refused at construction; an integer ELEMENT in a reference tuple stays admissible."""
+        base = v5_batch()
+        for name in ('rewards', 'ppo_advantages'):
+            with self.subTest(name=name):
+                self.assertRefuses(TypeError, f'{name} is <i4', v6_data.V6Batch,
+                                   with_field(base, SCHEMA('base', name), np.array([1, 2], np.int32)), catalogue(), blocks())
+        for name, value in (('rewards', 0.3), ('ppo_advantages', 1.0)):
+            with self.subTest(store=name), tempfile.TemporaryDirectory() as root:
+                path = Path(root) / 'store'
+                v6_data.write_v6_cache(path, v6_batch())
+                manifest = json.loads((path / 'v6_metadata.json').read_text())
+                data = np.array([value, value], np.float32).tobytes()
+                (path / f'base__{name}.bin').write_bytes(data)
+                manifest['base_arrays'][name] = dict(dtype='<i4', shape=[2], sha256=hashlib.sha256(data).hexdigest())
+                reseal(path, manifest)
+                self.assertRefuses(ValueError, f"base_arrays {name} is declared '<i4'", read, path)
+        kept = built(self, v6_data.V6Batch, with_field(base, SCHEMA('base', 'rewards'), (1, 0.5)), catalogue(), blocks())
+        self.assertEqual(np.asarray(kept.v6_base.rewards).dtype, np.float64)
+
+    def test_the_surrogate_bounds_are_both_refused(self):
+        """U+D800 and U+DFFF, as a value and as a metadata key; U+D7FF and U+E000 are ordinary scalar values."""
+        base = v5_batch()
+        ids, metadata = SCHEMA('base', 'battle_ids'), SCHEMA('base', 'step_metadata')
+        other = dict(base.step_metadata[1])
+        for char in ('\ud800', '\udfff'):
+            with self.subTest(char=hex(ord(char))):
+                self.assertRefuses(ValueError, 'surrogate code point', v6_data.V6Batch,
+                                   with_field(base, ids, ('a' + char, 'b')), catalogue(), blocks())
+                self.assertRefuses(ValueError, 'surrogate code point', v6_data.V6Batch,
+                                   with_field(base, metadata, ({'k' + char: 1}, other)), catalogue(), blocks())
+        for char in ('\ud7ff', '\ue000'):
+            with self.subTest(char=hex(ord(char))):
+                kept = built(self, v6_data.V6Batch, with_field(base, metadata, ({'k' + char: 'v' + char}, other)),
+                             catalogue(), blocks())
+                self.assertEqual(kept.v6_base.step_metadata[0], {'k' + char: 'v' + char})
 
 
 class SchemaReadTests(contract.RefusalAssertions, unittest.TestCase):

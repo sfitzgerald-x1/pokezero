@@ -21,15 +21,17 @@ For the V0 catalogue the layout is hail, side timers, Stockpile (float32, 29 × 
 
 **The base.** One explicit v5 `TrainingBatch` is stored as a canonical snapshot under **one committed field schema**, `FIELD_SCHEMA` in `v6_data.py`. It has one row per field the carrier holds: every `TrainingBatch` field, and every v5 static, row and target column. Each row gives the field's kind and, for arrays, its shape as a pattern in the row count B and known constants.
 
-| Kind | Admitted | Stored as |
-|---|---|---|
-| `bool` | `bool` arrays (bytes 0 or 1) | raw file |
-| `int` | int32 (device) or int64 (reference) arrays | raw file |
-| `float` | float32 (device) or float64 (reference) arrays | raw file |
-| `real` (targets) | float32, float64, int32 or int64 arrays; never bool | raw file |
-| `str`, `str_rows`, `opt_str_rows` | a str; exactly B str (or `None`) | canonical JSON |
-| `record`, `records`, `opt_records` | a mapping; exactly B mappings (or `None`) | canonical JSON |
-| `none` | `None` only | — |
+| Kind | Arrays admitted | Scalars admitted inside a tuple (exact type) | Stored as |
+|---|---|---|---|
+| `bool` | `bool` (bytes 0 or 1) | `bool`, `numpy.bool_` | raw file |
+| `int` | int32 (device), int64 (reference) | `int`, `numpy.int32`, `numpy.int64` | raw file |
+| `float` | float32 (device), float64 (reference) | `int`, `float`, `numpy.int32`, `numpy.int64`, `numpy.float32`, `numpy.float64` | raw file |
+| `real` (targets) | float32, float64; never an integer array | as `float` | raw file |
+| `str`, `str_rows`, `opt_str_rows` | — | `str`, `numpy.str_` (or `None` where optional) | canonical JSON |
+| `record`, `records`, `opt_records` | — | a mapping (or `None` where optional) | canonical JSON |
+| `none` | — | `None` only | — |
+
+Scalars are admitted by exact type (`type(x) is`), never `isinstance`, from the committed `SCALAR_TYPES` table, and anything else is refused **before any conversion**: `numpy.longdouble`, `numpy.float16`, temporal types, an `Enum` or any other `str` or `int` subclass, `Decimal`, `Fraction`, complex numbers and bytes. A `bool` is admitted only in a boolean field. An integer element inside a reference tuple stays admissible in a continuous field when float64 holds it exactly; an integer array there is refused.
 
 Examples: legal mask `bool [B, 9]`; action indices `int [B]`; categorical ids `int [B, 1, 29, 41]`; rewards `real [B]`; seeds `int [B]`; battle ids `str_rows`; addresses `records`.
 
