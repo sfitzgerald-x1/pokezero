@@ -202,25 +202,26 @@ class VerdictTests(unittest.TestCase):
     def test_any_non_exact_random_lane_is_never_proven(self):
         for status in ('UNRESOLVED', 'SHOWDOWN_ERROR', 'ENGINE_INVALID_ACTION', 'SCRIPT_INVALID_FOR_ENGINE'):
             s = self.summary(random_statuses={'EXACT': 1, status: 1})
-            self.assertEqual(screens_proof.overall(s, full=True, device=False), 'INCOMPLETE', status)
+            self.assertEqual(screens_proof.overall(s, full=True, device=False), 'HARNESS_GAP', status)
         self.assertEqual(screens_proof.overall(self.summary(random_statuses={'EXACT': 1, 'MISMATCH': 1}), full=True,
                                                device=False), 'FAILED')
         self.assertEqual(screens_proof.overall(self.summary(lanes=1, random_statuses={'EXACT': 1}), full=True,
-                                               device=False), 'INCOMPLETE')
+                                               device=False), 'HARNESS_GAP')
         self.assertEqual(screens_proof.overall(self.summary(counts={'weaken_disagreement': 1}), full=True,
                                                device=False), 'FAILED')
 
     def test_scenario_verdicts_carry_through(self):
         self.assertEqual(screens_proof.overall(self.summary(scen='FAILED'), full=True, device=False), 'FAILED')
-        for v in ('HARNESS_GAP', 'NOT_EXERCISED'):
-            self.assertEqual(screens_proof.overall(self.summary(scen=v), full=True, device=False), 'INCOMPLETE')
+        self.assertEqual(screens_proof.overall(self.summary(scen='HARNESS_GAP'), full=True, device=False), 'HARNESS_GAP')
+        self.assertEqual(screens_proof.overall(self.summary(scen='THIN'), full=True, device=False), 'THIN')
+        self.assertEqual(screens_proof.overall(self.summary(scen='THIN'), full=False, device=False), 'THIN')
         self.assertEqual(screens_proof.overall(dict(scenarios={}, random={}), full=True, device=False),
                          'ERROR_EMPTY_SELECTION')
 
     def test_a_device_run_needs_mixed_order_and_mixed_screen_steps(self):
-        self.assertEqual(screens_proof.overall(self.summary(), full=True, device=True), 'INCOMPLETE')
+        self.assertEqual(screens_proof.overall(self.summary(), full=True, device=True), 'HARNESS_GAP')
         self.assertEqual(screens_proof.overall(self.summary(device_mixed_order_steps=3, device_mixed_screen_steps=0),
-                                               full=True, device=True), 'INCOMPLETE')
+                                               full=True, device=True), 'HARNESS_GAP')
         self.assertEqual(screens_proof.overall(self.summary(device_mixed_order_steps=3, device_mixed_screen_steps=2),
                                                full=True, device=True), 'PROVEN')
 
@@ -232,6 +233,7 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(screens_proof.scenario_verdict(spec, [rec])['verdict'], 'PROVEN')
         self.assertEqual(screens_proof.scenario_verdict(spec, [rec, dict(status='UNRESOLVED', coverage={})])['verdict'],
                          'HARNESS_GAP')
+        self.assertEqual(screens_proof.scenario_verdict(dict(rules=['halved_special']), [rec])['verdict'], 'THIN')
 
     def test_the_expiry_order_control_needs_an_observed_reversal(self):
         row = dict(statuses=['EXACT', 'EXACT'], final_snapshot_equal=True, lines_equal_as_multiset=True)

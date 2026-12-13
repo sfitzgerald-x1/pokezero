@@ -24,8 +24,9 @@ Each damage call that takes the screen factor has its own scenario and mutation 
 control passes only when both residual orders compare exactly and a reversal of the -sideend lines was observed.
 
 Verdicts: PROVEN only for a full run (every scenario, every requested random lane) with every scenario PROVEN and every
-random lane EXACT; FAILED on any mismatch or reader disagreement; INCOMPLETE when a lane is not EXACT (UNRESOLVED,
-SHOWDOWN_ERROR, ENGINE_INVALID_ACTION, ...) or a rule was not exercised; a selection or a scripted-only run is at best
+random lane EXACT; FAILED on any mismatch or reader disagreement; HARNESS_GAP when a lane is not EXACT (UNRESOLVED,
+SHOWDOWN_ERROR, ENGINE_INVALID_ACTION, ...); THIN when every lane is exact but a named rule was not exercised (its
+precondition did not occur), as in the fail-closed mechanics harness; a selection or a scripted-only run is at best
 DIAGNOSTIC_PASS. An empty or unknown selection is an error, and --device needs --b2 (the observation block is compared
 between the two) and, to be PROVEN, at least one compared step with lanes in different actor order and one with lanes
 doing different screen things.
@@ -543,7 +544,7 @@ def scenario_verdict(spec, records):
     mismatched = statuses.get('MISMATCH', 0) + statuses.get('INITIAL_MISMATCH', 0)
     if mismatched or counts['weaken_disagreement']:verdict = 'FAILED'
     elif statuses.get('EXACT', 0) != len(records):verdict = 'HARNESS_GAP'
-    elif missing:verdict = 'NOT_EXERCISED'
+    elif missing:verdict = 'THIN'
     else:verdict = 'PROVEN'
     return dict(verdict=verdict, statuses=dict(statuses), counts=dict(counts), missing=missing)
 
@@ -567,8 +568,9 @@ def overall(summary, *, full, device):
     PROVEN only for a full run (every scenario, every requested random lane) in which every scenario is PROVEN, every
     requested random lane is EXACT with no reader disagreement, and, for a device run, at least one compared step had
     lanes in different actor order and one had lanes with different screen events. A mismatch or a reader disagreement
-    anywhere is FAILED; any other non-EXACT lane or unexercised rule is INCOMPLETE. A partial run (a selection, or
-    scripted only) is at best DIAGNOSTIC_PASS, never PROVEN."""
+    anywhere is FAILED; any other non-EXACT lane (scripted or random, including a random lane not run), or a device run
+    without the varied-lane steps, is HARNESS_GAP; every lane exact but a named rule not exercised is THIN. A partial
+    run (a selection, or scripted only) is at best DIAGNOSTIC_PASS, never PROVEN."""
     scenarios, random_ = summary['scenarios'], summary['random']
     if not scenarios:return 'ERROR_EMPTY_SELECTION'
     random_failed = any(v['statuses'].get('MISMATCH', 0) or v['statuses'].get('INITIAL_MISMATCH', 0)
@@ -576,8 +578,9 @@ def overall(summary, *, full, device):
     if random_failed or any(s['verdict'] == 'FAILED' for s in scenarios.values()):return 'FAILED'
     random_complete = all(v['lanes'] == v['requested'] and v['statuses'] == {'EXACT': v['requested']} for v in random_.values())
     order_ok = not device or (summary.get('device_mixed_order_steps', 0) >= 1 and summary.get('device_mixed_screen_steps', 0) >= 1)
-    passed = all(s['verdict'] == 'PROVEN' for s in scenarios.values()) and random_complete and order_ok
-    if not passed:return 'INCOMPLETE'
+    if any(s['verdict'] == 'HARNESS_GAP' for s in scenarios.values()) or not random_complete or not order_ok:
+        return 'HARNESS_GAP'
+    if any(s['verdict'] != 'PROVEN' for s in scenarios.values()):return 'THIN'
     return 'PROVEN' if full else 'DIAGNOSTIC_PASS'
 
 
