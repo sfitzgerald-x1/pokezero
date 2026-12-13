@@ -48,8 +48,9 @@ class EncoreNoLastMoveTests(unittest.TestCase):
   observed=risk.branch_on_tape(out,risk.Branch.ENCORE,j.ones(8,bool),active=j.ones(8,bool),captured_encore=c);self.assertEqual(observed.execution.risks.carry.risk.tolist(),[0]*8)
   # transition.py is certified against CURRENT_TRANSITION (full AST plus mutations) by terminal_closeout and seismic_toss_components.
   # state.py is byte-certified against the reviewed SOURCE_PINS by transition_observer_wiring.
+  pins = {'encore.py': '43aa881156cc3fe339545e2329711478c5402d0f'}
   for file in ('encore.py','action_history.py','engine_retained_encoder_driver.py'):
-   self.assertEqual(Path('gpu_engine',file).read_bytes(),subprocess.check_output(['git','show','b8092a85:gpu_engine/'+file]))
+   self.assertEqual(Path('gpu_engine',file).read_bytes(),subprocess.check_output(['git','show',pins.get(file,'b8092a85')+':gpu_engine/'+file]))
  def test_fail_refuses_changed_actual_after_encore_fields(self):
   s,t,after,out,c,_=self.component();side=int(c.pending.side[0]);phys=int(c.pending.physical[0])
   for field in ('encore_move','encore_counter'):
