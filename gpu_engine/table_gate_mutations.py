@@ -80,6 +80,8 @@ ALL = (FIXTURE, L + 'test_mutation_table_sites_are_unique', ORACLE, DISJOINT, SE
     T_SUBMODULES, T_TAMPER, T_BUILD_WRITES, T_BASE_ONLY, T_HEAD_ONLY, T_FOLDERS, T_STORED_SHAPES, T_OTHER_TREES,
     T_VACUOUS_REPORT, T_LAST, T_ROUTING, T_RELATIVE, T_STORED_TYPES)
 CALC, ROW = FAILS[2], FAILS[3]
+REUSE = 'tests.test_table_gate_full.TableGateReuseTests.test_oracle_lowers_to_the_gates_engine_programs'
+ALL = ALL + (REUSE,)
 
 # Rows deleted with the decision logic (the fifth review's ruling A: the tool decides nothing about the full GPU gate, so
 # the code these rows broke no longer exists): m25 (the VALUE rule), m28 and m35 (the exempt list), m32, m33, m34, m38,
@@ -325,6 +327,17 @@ MUTATIONS = (
          change='the simulator root passed on as given (a relative path stays relative)', file=RULE,
          old='    return Path(root).resolve()', new='    return Path(root)',
          tests=(T_RELATIVE, T_SIM), expect=(T_RELATIVE,)),
+    # The direct oracle's reuse of the gate's compiled engine programs (the corpus follow-up).
+    dict(id='m66-oracle-layout-differs', property="the oracle's step lowers to the gate's module and compile-cache key",
+         change="the oracle's step returns its outputs in another order", file=WORLD,
+         old='                return out.step.state, out.trackers, out.step.invalid_actions\n',
+         new='                return out.trackers, out.step.state, out.step.invalid_actions\n',
+         tests=(REUSE,), expect=(REUSE,)),
+    dict(id='m67-cache-key-not-measured', property="the reuse evidence's cache key is JAX's own key (options included)",
+         change='the key replaced by the module digest', file=GATE,
+         old='        raise _KeyOnly(compilation_cache.get_cache_key(computation, devices, compile_options, backend, ignore),',
+         new='        raise _KeyOnly(hashlib.sha256(canonical).hexdigest(),',
+         tests=(REUSE,), expect=(REUSE,)),
 )
 
 

@@ -151,30 +151,90 @@ def _static_key(value):
         return ('id', id(value))
 
 
-def _with_tables(fn, compiler_options=None):
+class _TablesProgram:
     """jax.jit(fn) whose keyword ``tables`` pytree is split into array leaves (traced arguments) and every other leaf
     (static), so tables of equal shapes, dtypes and static leaves reuse one compiled program. As arguments rather than
     closure constants the tables also stay out of the compiled program, which keeps a CPU compile of the engine step
-    within reach. ``compiler_options``: XLA options for the compile (e.g. a lower optimization level on CPU)."""
-    cache = {}
+    within reach. ``compiler_options``: XLA options for the compile (e.g. a lower optimization level on CPU).
 
-    def call(*args, tables):
+    The lowered program is ``run(arrays, *args)``: the tables' array leaves first, then the call's positional
+    arguments. ``lower`` gives that lowering without compiling it, so another program (the full gate's direct oracle)
+    can show that it lowers to the same module and compile-cache key (``lowered_identity``)."""
+
+    def __init__(self, fn, compiler_options=None):
+        self.fn, self.compiler_options, self.cache = fn, compiler_options, {}
+
+    def _split(self, args, tables):
         leaves, tree = jax.tree.flatten(tables)
         dynamic = tuple(isinstance(x, (jax.Array, np.ndarray)) for x in leaves)
         statics = tuple(None if d else x for d, x in zip(dynamic, leaves))
         arrays = [x for d, x in zip(dynamic, leaves) if d]
         signature = tuple((np.shape(x), str(getattr(x, 'dtype', type(x)))) for x in jax.tree.leaves((arrays, args)))
         key = (tree, dynamic, tuple(_static_key(x) for x in statics), jax.tree.structure((arrays, args)), signature)
-        if key not in cache:
-            def run(arrays, *inner):
-                it = iter(arrays)
-                rebuilt = jax.tree.unflatten(tree, [next(it) if d else s for d, s in zip(dynamic, statics)])
-                return fn(*inner, tables=rebuilt)
-            jitted = jax.jit(run)
-            cache[key] = jitted if compiler_options is None else \
-                jitted.lower(arrays, *args).compile(compiler_options=dict(compiler_options))
-        return cache[key](arrays, *args)
-    return call
+        return key, tree, dynamic, statics, arrays
+
+    def _jitted(self, tree, dynamic, statics):
+        fn = self.fn
+
+        def run(arrays, *inner):
+            it = iter(arrays)
+            rebuilt = jax.tree.unflatten(tree, [next(it) if d else s for d, s in zip(dynamic, statics)])
+            return fn(*inner, tables=rebuilt)
+        return jax.jit(run)
+
+    def lower(self, *args, tables):
+        """The lowering of this call (not compiled). ``args`` may be jax.ShapeDtypeStruct trees."""
+        _, tree, dynamic, statics, arrays = self._split(args, tables)
+        return self._jitted(tree, dynamic, statics).lower(arrays, *args)
+
+    def __call__(self, *args, tables):
+        key, tree, dynamic, statics, arrays = self._split(args, tables)
+        if key not in self.cache:
+            # Always lower then compile (also without options), so this program and the direct oracle's reach the
+            # compiler by the same path with the same options.
+            options = None if self.compiler_options is None else dict(self.compiler_options)
+            self.cache[key] = self._jitted(tree, dynamic, statics).lower(arrays, *args).compile(compiler_options=options)
+        return self.cache[key](arrays, *args)
+
+
+def _with_tables(fn, compiler_options=None):
+    return _TablesProgram(fn, compiler_options)
+
+
+class _KeyOnly(Exception):
+    def __init__(self, key, ir_sha256):
+        super().__init__(key)
+        self.key, self.ir_sha256 = key, ir_sha256
+
+
+def lowered_identity(lowered, compiler_options=None):
+    """What decides whether two lowerings share one compiled executable: the module name, the SHA-256 of the module as
+    the persistent compilation cache canonicalises it (debug locations stripped), and the persistent-cache key itself,
+    taken from JAX's own compile path with ``compiler_options`` on this process's backend. The compile is stopped
+    once the key is known: nothing is compiled. Raises if this JAX has no such path (fail closed)."""
+    from jax._src import cache_key as keys
+    from jax._src import compilation_cache, compiler, config
+    from jax._src.lib.mlir import ir
+    real = compiler.compile_or_get_cached
+
+    def key_only(backend, computation, devices, compile_options, *rest, **kw):
+        ignore = config.remove_custom_partitioning_ptr_from_cache_key.value
+        canonical = keys._canonicalize_ir(computation, ignore)
+        raise _KeyOnly(compilation_cache.get_cache_key(computation, devices, compile_options, backend, ignore),
+                       hashlib.sha256(canonical).hexdigest())
+    compiler.compile_or_get_cached = key_only
+    try:
+        lowered.compile(compiler_options=None if compiler_options is None else dict(compiler_options))
+    except _KeyOnly as stopped:
+        found = stopped
+    else:
+        raise RuntimeError('the compile path did not reach the cache key (nothing to compare)')
+    finally:
+        compiler.compile_or_get_cached = real
+    module = lowered.compiler_ir('stablehlo')
+    name = ir.StringAttr(module.operation.attributes['sym_name']).value
+    return dict(module=name, ir_sha256=found.ir_sha256, cache_key=found.key, backend=jax.default_backend(),
+                compiler_options=None if compiler_options is None else dict(sorted(dict(compiler_options).items())))
 
 
 class _Targets(NamedTuple):
@@ -223,6 +283,12 @@ class _Programs:
 
 
 _PROGRAMS = {}
+
+
+def engine_programs(engine_tables, compiler_options=None):
+    """The gate's device programs for one engine table set (``initialize``, ``observe``, ``advance``; each has
+    ``lower``), shared by every recording and replay of that table set in this process."""
+    return _programs(engine_tables, compiler_options)
 
 
 def _programs(engine_tables, compiler_options=None):
