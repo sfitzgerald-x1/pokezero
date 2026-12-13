@@ -165,6 +165,7 @@ jobs:
           tests.test_vocab_device_catalogs
           tests.test_gen3_generator_items_table
           tests.test_v5_label_extension
+          tests.test_table_gate
           tests.test_v6_contract
 
   mark-tested:

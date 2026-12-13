@@ -1,0 +1,2310 @@
+{
+ "contract": "the pinned format's tables as the tables profile builds them: the champion contract's masks with self_moves and set-posterior law 3 over the pinned generator's team bank, the v5 calculator tables over the frozen K1 payload, and the v4 encoder binding",
+ "counts": {
+  "binding": 1,
+  "calculator": 129,
+  "observation": 175
+ },
+ "leaves": {
+  "binding": {
+   ".binding": {
+    "dtype": "uint32",
+    "rank": 1,
+    "shape": [
+     8
+    ]
+   }
+  },
+  "calculator": {
+   "c.ab": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.ab5": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.ab_def_mod": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.ab_off_mod": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.eff_e": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     289
+    ]
+   },
+   "c.eff_zero": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     289
+    ]
+   },
+   "c.hp_bp": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     17
+    ]
+   },
+   "c.hp_ivs": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     18,
+     6
+    ]
+   },
+   "c.hp_ok": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     17
+    ]
+   },
+   "c.it": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.it_leftovers": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.it_lum": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.it_off_mod": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.it_pinch": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.it_type": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.it_whiteherb": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_acc": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_bellydrum": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_boost_atk": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_boost_def": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_boost_spa": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_boost_spd": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_boost_spe": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_bp": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_computed": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_curse": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_drop": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_drop_stat": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_effect_chance": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_endeavor": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_fixed_level": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_flailrev": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_generic_hp": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_heal_kind": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_high_crit": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_hits": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_hp_type": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_key": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_ko_n": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_maxpp": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_no_sleeptalk": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_phys": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_phys_attack": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_priority": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_pursuit": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_recoil_den": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_recoil_num": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_sleeptalk": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_special": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_status_acc": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_status_ground": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_status_kind": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_substitute": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_transform": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_type": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.mv_valid": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.sp_base": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     916,
+     6
+    ]
+   },
+   "c.sp_special": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.sp_valid": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.st": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.ty": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.vol_confusion": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.vol_flashfire": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.vol_leechseed": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.vol_mustrecharge": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.vol_substitute": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.vol_transform": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.vol_yawn": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "c.wx": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "k.atk_choice_band": {
+    "dtype": "bool",
+    "rank": 3,
+    "shape": [
+     221,
+     14,
+     6
+    ]
+   },
+   "k.atk_compound_eyes": {
+    "dtype": "bool",
+    "rank": 3,
+    "shape": [
+     221,
+     14,
+     6
+    ]
+   },
+   "k.atk_guts": {
+    "dtype": "bool",
+    "rank": 3,
+    "shape": [
+     221,
+     14,
+     6
+    ]
+   },
+   "k.atk_hp_power": {
+    "dtype": "int32",
+    "rank": 3,
+    "shape": [
+     221,
+     14,
+     6
+    ]
+   },
+   "k.atk_hp_type": {
+    "dtype": "int32",
+    "rank": 3,
+    "shape": [
+     221,
+     14,
+     6
+    ]
+   },
+   "k.atk_max_hp": {
+    "dtype": "int32",
+    "rank": 3,
+    "shape": [
+     221,
+     14,
+     6
+    ]
+   },
+   "k.atk_pinch": {
+    "dtype": "bool",
+    "rank": 3,
+    "shape": [
+     221,
+     14,
+     6
+    ]
+   },
+   "k.atk_rep_ability": {
+    "dtype": "int32",
+    "rank": 3,
+    "shape": [
+     221,
+     14,
+     6
+    ]
+   },
+   "k.atk_rep_ability5": {
+    "dtype": "int32",
+    "rank": 3,
+    "shape": [
+     221,
+     14,
+     6
+    ]
+   },
+   "k.atk_rep_it_type": {
+    "dtype": "int32",
+    "rank": 3,
+    "shape": [
+     221,
+     14,
+     6
+    ]
+   },
+   "k.atk_rep_item": {
+    "dtype": "int32",
+    "rank": 3,
+    "shape": [
+     221,
+     14,
+     6
+    ]
+   },
+   "k.atk_rep_lum": {
+    "dtype": "int32",
+    "rank": 3,
+    "shape": [
+     221,
+     14,
+     6
+    ]
+   },
+   "k.atk_rep_white_herb": {
+    "dtype": "int32",
+    "rank": 3,
+    "shape": [
+     221,
+     14,
+     6
+    ]
+   },
+   "k.atk_rock_head": {
+    "dtype": "bool",
+    "rank": 3,
+    "shape": [
+     221,
+     14,
+     6
+    ]
+   },
+   "k.atk_stat": {
+    "dtype": "int32",
+    "rank": 3,
+    "shape": [
+     221,
+     14,
+     6
+    ]
+   },
+   "k.atk_type_boost": {
+    "dtype": "bool",
+    "rank": 3,
+    "shape": [
+     221,
+     14,
+     6
+    ]
+   },
+   "k.atk_valid": {
+    "dtype": "bool",
+    "rank": 3,
+    "shape": [
+     221,
+     14,
+     6
+    ]
+   },
+   "k.cl_species": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     916
+    ]
+   },
+   "k.def_ability": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     6
+    ]
+   },
+   "k.def_ability5": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     6
+    ]
+   },
+   "k.def_def": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     6
+    ]
+   },
+   "k.def_leftovers": {
+    "dtype": "bool",
+    "rank": 2,
+    "shape": [
+     221,
+     6
+    ]
+   },
+   "k.def_max_hp": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     6
+    ]
+   },
+   "k.def_rep_ability": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     6
+    ]
+   },
+   "k.def_rep_ability5": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     6
+    ]
+   },
+   "k.def_rep_it_type": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     6
+    ]
+   },
+   "k.def_rep_item": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     6
+    ]
+   },
+   "k.def_rep_lum": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     6
+    ]
+   },
+   "k.def_rep_white_herb": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     6
+    ]
+   },
+   "k.def_spd": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     6
+    ]
+   },
+   "k.def_valid": {
+    "dtype": "bool",
+    "rank": 2,
+    "shape": [
+     221,
+     6
+    ]
+   },
+   "k.level": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     221
+    ]
+   },
+   "k.n_variants": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     221
+    ]
+   },
+   "k.pool_hp": {
+    "dtype": "bool",
+    "rank": 2,
+    "shape": [
+     221,
+     14
+    ]
+   },
+   "k.pool_key": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     14
+    ]
+   },
+   "k.pool_row": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     14
+    ]
+   },
+   "k.pool_status": {
+    "dtype": "bool",
+    "rank": 2,
+    "shape": [
+     221,
+     14
+    ]
+   },
+   "k.pool_valid": {
+    "dtype": "bool",
+    "rank": 2,
+    "shape": [
+     221,
+     14
+    ]
+   },
+   "k.spe_ability": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     4
+    ]
+   },
+   "k.spe_rep_ability": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     4
+    ]
+   },
+   "k.spe_rep_ability5": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     4
+    ]
+   },
+   "k.spe_rep_it_type": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     4
+    ]
+   },
+   "k.spe_rep_item": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     4
+    ]
+   },
+   "k.spe_rep_lum": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     4
+    ]
+   },
+   "k.spe_rep_white_herb": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     4
+    ]
+   },
+   "k.spe_spe": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     4
+    ]
+   },
+   "k.spe_valid": {
+    "dtype": "bool",
+    "rank": 2,
+    "shape": [
+     221,
+     4
+    ]
+   },
+   "k.var_ability5": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     64
+    ]
+   },
+   "k.var_atk": {
+    "dtype": "int32",
+    "rank": 3,
+    "shape": [
+     221,
+     64,
+     14
+    ]
+   },
+   "k.var_def": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     64
+    ]
+   },
+   "k.var_exists": {
+    "dtype": "bool",
+    "rank": 2,
+    "shape": [
+     221,
+     64
+    ]
+   },
+   "k.var_has": {
+    "dtype": "bool",
+    "rank": 3,
+    "shape": [
+     221,
+     64,
+     14
+    ]
+   },
+   "k.var_item_choiceband": {
+    "dtype": "bool",
+    "rank": 2,
+    "shape": [
+     221,
+     64
+    ]
+   },
+   "k.var_item_leftovers": {
+    "dtype": "bool",
+    "rank": 2,
+    "shape": [
+     221,
+     64
+    ]
+   },
+   "k.var_item_lum": {
+    "dtype": "bool",
+    "rank": 2,
+    "shape": [
+     221,
+     64
+    ]
+   },
+   "k.var_item_whiteherb": {
+    "dtype": "bool",
+    "rank": 2,
+    "shape": [
+     221,
+     64
+    ]
+   },
+   "k.var_spe": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     64
+    ]
+   },
+   "law.held": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     121
+    ]
+   },
+   "rung.M": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     10
+    ]
+   },
+   "rung.R": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     2
+    ]
+   }
+  },
+  "observation": {
+   ".abilities": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".action_role": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".action_secondary": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     2
+    ]
+   },
+   ".action_slots": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     9
+    ]
+   },
+   ".base_pp": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".base_stats": {
+    "dtype": "float32",
+    "rank": 2,
+    "shape": [
+     421,
+     6
+    ]
+   },
+   ".base_types": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     421,
+     2
+    ]
+   },
+   ".belief.ability_category": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     72
+    ]
+   },
+   ".belief.ability_mask": {
+    "dtype": "uint32",
+    "rank": 3,
+    "shape": [
+     421,
+     81,
+     2
+    ]
+   },
+   ".belief.base_stats": {
+    "dtype": "float32",
+    "rank": 2,
+    "shape": [
+     421,
+     6
+    ]
+   },
+   ".belief.early_bird": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".belief.engine_ability": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.engine_item": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     130
+    ]
+   },
+   ".belief.engine_move": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.exact_hp": {
+    "dtype": "uint16",
+    "rank": 1,
+    "shape": [
+     421
+    ]
+   },
+   ".belief.flying": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     421
+    ]
+   },
+   ".belief.info_present": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     421
+    ]
+   },
+   ".belief.item_category": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     14
+    ]
+   },
+   ".belief.item_mask": {
+    "dtype": "uint32",
+    "rank": 3,
+    "shape": [
+     421,
+     130,
+     2
+    ]
+   },
+   ".belief.law": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".belief.law_count": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     221
+    ]
+   },
+   ".belief.law_logp": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     64
+    ]
+   },
+   ".belief.law_p1": {
+    "dtype": "float32",
+    "rank": 2,
+    "shape": [
+     221,
+     64
+    ]
+   },
+   ".belief.law_strike.choice_band": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".belief.law_strike.gap": {
+    "dtype": "bool",
+    "rank": 2,
+    "shape": [
+     221,
+     64
+    ]
+   },
+   ".belief.law_strike.gap_ability": {
+    "dtype": "bool",
+    "rank": 2,
+    "shape": [
+     221,
+     64
+    ]
+   },
+   ".belief.law_strike.out.flail_power": {
+    "dtype": "uint8",
+    "rank": 2,
+    "shape": [
+     514,
+     514
+    ]
+   },
+   ".belief.law_strike.out.rules": {
+    "dtype": "uint8",
+    "rank": 2,
+    "shape": [
+     514,
+     514
+    ]
+   },
+   ".belief.law_strike.posterior.ability": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     64
+    ]
+   },
+   ".belief.law_strike.posterior.absorption.electric_type": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".belief.law_strike.posterior.absorption.fire_thaws": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.absorption.fire_type": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".belief.law_strike.posterior.absorption.flash_fire": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.law_strike.posterior.absorption.thunderwave": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.absorption.volt_absorb": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.law_strike.posterior.absorption.water_absorb": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.law_strike.posterior.absorption.water_type": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".belief.law_strike.posterior.absorption.willowisp": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.binding": {
+    "dtype": "uint32",
+    "rank": 1,
+    "shape": [
+     8
+    ]
+   },
+   ".belief.law_strike.posterior.boost_den": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     130
+    ]
+   },
+   ".belief.law_strike.posterior.boost_num": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     130
+    ]
+   },
+   ".belief.law_strike.posterior.boost_type": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     130
+    ]
+   },
+   ".belief.law_strike.posterior.combat.arena_trap": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.law_strike.posterior.combat.compound_eyes": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.law_strike.posterior.combat.doubled_attack": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.law_strike.posterior.combat.fire_type": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".belief.law_strike.posterior.combat.flying_type": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".belief.law_strike.posterior.combat.guts": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.law_strike.posterior.combat.hustle": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.law_strike.posterior.combat.ice_type": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".belief.law_strike.posterior.combat.levitate": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.law_strike.posterior.combat.magnet_pull": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.law_strike.posterior.combat.marvel_scale": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.law_strike.posterior.combat.minus": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.law_strike.posterior.combat.physical_type": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     18
+    ]
+   },
+   ".belief.law_strike.posterior.combat.pinch_type": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.law_strike.posterior.combat.plus": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.law_strike.posterior.combat.shadow_tag": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.law_strike.posterior.combat.status_move": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.combat.steel_type": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".belief.law_strike.posterior.combat.thick_fat": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.law_strike.posterior.combat.wonder_guard": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.law_strike.posterior.count": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     221
+    ]
+   },
+   ".belief.law_strike.posterior.damaging": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.engine_species": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     221
+    ]
+   },
+   ".belief.law_strike.posterior.explosion.damp": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.law_strike.posterior.explosion.move": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.flail_ambiguous": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     101
+    ]
+   },
+   ".belief.law_strike.posterior.flail_power": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     101
+    ]
+   },
+   ".belief.law_strike.posterior.full_hp": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.hp_power": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     64
+    ]
+   },
+   ".belief.law_strike.posterior.hp_type": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     64
+    ]
+   },
+   ".belief.law_strike.posterior.item": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     64
+    ]
+   },
+   ".belief.law_strike.posterior.items.ball_species": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     421
+    ]
+   },
+   ".belief.law_strike.posterior.items.choice_band": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     130
+    ]
+   },
+   ".belief.law_strike.posterior.items.club_species": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     421
+    ]
+   },
+   ".belief.law_strike.posterior.items.dew_species": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     421
+    ]
+   },
+   ".belief.law_strike.posterior.items.knock_off": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.items.leftovers": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     130
+    ]
+   },
+   ".belief.law_strike.posterior.items.light_ball": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     130
+    ]
+   },
+   ".belief.law_strike.posterior.items.lum": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     130
+    ]
+   },
+   ".belief.law_strike.posterior.items.pinch_stat": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     130
+    ]
+   },
+   ".belief.law_strike.posterior.items.soul_dew": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     130
+    ]
+   },
+   ".belief.law_strike.posterior.items.sticky_hold": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.law_strike.posterior.items.thick_club": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     130
+    ]
+   },
+   ".belief.law_strike.posterior.items.trick": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.items.type_boost": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     130
+    ]
+   },
+   ".belief.law_strike.posterior.items.white_herb": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     130
+    ]
+   },
+   ".belief.law_strike.posterior.level": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     64
+    ]
+   },
+   ".belief.law_strike.posterior.move_class": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.move_key": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.moves": {
+    "dtype": "int32",
+    "rank": 3,
+    "shape": [
+     221,
+     64,
+     4
+    ]
+   },
+   ".belief.law_strike.posterior.participant": {
+    "dtype": "bool",
+    "rank": 2,
+    "shape": [
+     221,
+     64
+    ]
+   },
+   ".belief.law_strike.posterior.physical": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.pinch_ambiguous": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     101
+    ]
+   },
+   ".belief.law_strike.posterior.pinch_on": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     101
+    ]
+   },
+   ".belief.law_strike.posterior.power": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.pursuit.pursuit": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.revenge": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.solar.move": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.species_types": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     2
+    ]
+   },
+   ".belief.law_strike.posterior.stats": {
+    "dtype": "int32",
+    "rank": 3,
+    "shape": [
+     221,
+     64,
+     6
+    ]
+   },
+   ".belief.law_strike.posterior.type": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.type_den": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     18,
+     18
+    ]
+   },
+   ".belief.law_strike.posterior.type_num": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     18,
+     18
+    ]
+   },
+   ".belief.law_strike.posterior.valid": {
+    "dtype": "bool",
+    "rank": 2,
+    "shape": [
+     221,
+     64
+    ]
+   },
+   ".belief.law_strike.posterior.variable.dark_type": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".belief.law_strike.posterior.variable.facade": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.variable.frustration": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.variable.hidden_power": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.variable.hp_dependent": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.variable.returns": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.variable.special_type": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     18
+    ]
+   },
+   ".belief.law_strike.posterior.weather.fire_type": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".belief.law_strike.posterior.weather.ice_type": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".belief.law_strike.posterior.weather.move_weather": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.weather.sand_immune_type": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     18
+    ]
+   },
+   ".belief.law_strike.posterior.weather.sand_veil": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.law_strike.posterior.weather.suppressor": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.law_strike.posterior.weather.thunder": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.law_strike.posterior.weather.water_type": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".belief.law_strike.sleep_talk": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".belief.law_valid": {
+    "dtype": "uint32",
+    "rank": 2,
+    "shape": [
+     221,
+     2
+    ]
+   },
+   ".belief.levitate": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".belief.max_pp": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     955
+    ]
+   },
+   ".belief.move_category": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     955
+    ]
+   },
+   ".belief.move_mask": {
+    "dtype": "uint32",
+    "rank": 3,
+    "shape": [
+     421,
+     374,
+     2
+    ]
+   },
+   ".belief.nonproc_items": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     4
+    ]
+   },
+   ".belief.public_foe_targeted": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.public_move": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.public_pressure": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".belief.self_moves.category": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.self_moves.rank": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.source_move_evidence": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.source_species": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     421
+    ]
+   },
+   ".belief.species_initial_mask": {
+    "dtype": "uint32",
+    "rank": 2,
+    "shape": [
+     421,
+     2
+    ]
+   },
+   ".belief.species_types": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     421,
+     2
+    ]
+   },
+   ".belief.spread_status": {
+    "dtype": "uint8",
+    "rank": 3,
+    "shape": [
+     221,
+     101,
+     44
+    ]
+   },
+   ".belief.spreads": {
+    "dtype": "uint16",
+    "rank": 4,
+    "shape": [
+     221,
+     101,
+     44,
+     6
+    ]
+   },
+   ".belief.stall_moves": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".belief.standing_pins_enabled": {
+    "dtype": "bool",
+    "rank": 0,
+    "shape": []
+   },
+   ".belief.trapper": {
+    "dtype": "bool",
+    "rank": 1,
+    "shape": [
+     72
+    ]
+   },
+   ".belief.variant_ability": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     44
+    ]
+   },
+   ".belief.variant_item": {
+    "dtype": "int32",
+    "rank": 2,
+    "shape": [
+     221,
+     44
+    ]
+   },
+   ".belief.variant_move": {
+    "dtype": "int32",
+    "rank": 3,
+    "shape": [
+     221,
+     44,
+     4
+    ]
+   },
+   ".belief.variant_valid": {
+    "dtype": "bool",
+    "rank": 2,
+    "shape": [
+     221,
+     44
+    ]
+   },
+   ".category_count": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".fallback": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     9
+    ]
+   },
+   ".features.last_move_categories": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".features.stats_enabled": {
+    "dtype": "bool",
+    "rank": 0,
+    "shape": []
+   },
+   ".features.stats_role": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".features.switch_categories": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     2
+    ]
+   },
+   ".features.traced_abilities": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     81
+    ]
+   },
+   ".features.volatile_categories": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     40
+    ]
+   },
+   ".field_role": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".foe_role": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".ghost_type": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".hp_power": {
+    "dtype": "int32",
+    "rank": 3,
+    "shape": [
+     2,
+     715,
+     715
+    ]
+   },
+   ".items": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     130
+    ]
+   },
+   ".max_pp": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".move_categories": {
+    "dtype": "int32",
+    "rank": 3,
+    "shape": [
+     374,
+     2,
+     4
+    ]
+   },
+   ".move_hp_kind": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".move_numeric": {
+    "dtype": "float32",
+    "rank": 3,
+    "shape": [
+     374,
+     2,
+     5
+    ]
+   },
+   ".move_primary": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     374
+    ]
+   },
+   ".original_hp": {
+    "dtype": "float32",
+    "rank": 1,
+    "shape": [
+     421
+    ]
+   },
+   ".own_role": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".prior": {
+    "dtype": "float32",
+    "rank": 2,
+    "shape": [
+     421,
+     64
+    ]
+   },
+   ".prior_counts": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     421
+    ]
+   },
+   ".recharge_primary": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".request_categories": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     4
+    ]
+   },
+   ".species": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     421
+    ]
+   },
+   ".statuses": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     7
+    ]
+   },
+   ".struggle_move": {
+    "dtype": "int32",
+    "rank": 0,
+    "shape": []
+   },
+   ".types": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     18
+    ]
+   },
+   ".weather_categories": {
+    "dtype": "int32",
+    "rank": 1,
+    "shape": [
+     5
+    ]
+   }
+  }
+ },
+ "mapping": "none: the first version of the manifest",
+ "previous": null,
+ "schema": "pokezero.table-gate.leaves",
+ "species_axis": {
+  "leaves": [
+   "calculator:k.atk_choice_band",
+   "calculator:k.atk_compound_eyes",
+   "calculator:k.atk_guts",
+   "calculator:k.atk_hp_power",
+   "calculator:k.atk_hp_type",
+   "calculator:k.atk_max_hp",
+   "calculator:k.atk_pinch",
+   "calculator:k.atk_rep_ability",
+   "calculator:k.atk_rep_ability5",
+   "calculator:k.atk_rep_it_type",
+   "calculator:k.atk_rep_item",
+   "calculator:k.atk_rep_lum",
+   "calculator:k.atk_rep_white_herb",
+   "calculator:k.atk_rock_head",
+   "calculator:k.atk_stat",
+   "calculator:k.atk_type_boost",
+   "calculator:k.atk_valid",
+   "calculator:k.def_ability",
+   "calculator:k.def_ability5",
+   "calculator:k.def_def",
+   "calculator:k.def_leftovers",
+   "calculator:k.def_max_hp",
+   "calculator:k.def_rep_ability",
+   "calculator:k.def_rep_ability5",
+   "calculator:k.def_rep_it_type",
+   "calculator:k.def_rep_item",
+   "calculator:k.def_rep_lum",
+   "calculator:k.def_rep_white_herb",
+   "calculator:k.def_spd",
+   "calculator:k.def_valid",
+   "calculator:k.level",
+   "calculator:k.n_variants",
+   "calculator:k.pool_hp",
+   "calculator:k.pool_key",
+   "calculator:k.pool_row",
+   "calculator:k.pool_status",
+   "calculator:k.pool_valid",
+   "calculator:k.spe_ability",
+   "calculator:k.spe_rep_ability",
+   "calculator:k.spe_rep_ability5",
+   "calculator:k.spe_rep_it_type",
+   "calculator:k.spe_rep_item",
+   "calculator:k.spe_rep_lum",
+   "calculator:k.spe_rep_white_herb",
+   "calculator:k.spe_spe",
+   "calculator:k.spe_valid",
+   "calculator:k.var_ability5",
+   "calculator:k.var_atk",
+   "calculator:k.var_def",
+   "calculator:k.var_exists",
+   "calculator:k.var_has",
+   "calculator:k.var_item_choiceband",
+   "calculator:k.var_item_leftovers",
+   "calculator:k.var_item_lum",
+   "calculator:k.var_item_whiteherb",
+   "calculator:k.var_spe",
+   "observation:.belief.law_count",
+   "observation:.belief.law_logp",
+   "observation:.belief.law_p1",
+   "observation:.belief.law_strike.gap",
+   "observation:.belief.law_strike.gap_ability",
+   "observation:.belief.law_strike.posterior.ability",
+   "observation:.belief.law_strike.posterior.count",
+   "observation:.belief.law_strike.posterior.engine_species",
+   "observation:.belief.law_strike.posterior.hp_power",
+   "observation:.belief.law_strike.posterior.hp_type",
+   "observation:.belief.law_strike.posterior.item",
+   "observation:.belief.law_strike.posterior.level",
+   "observation:.belief.law_strike.posterior.moves",
+   "observation:.belief.law_strike.posterior.participant",
+   "observation:.belief.law_strike.posterior.species_types",
+   "observation:.belief.law_strike.posterior.stats",
+   "observation:.belief.law_strike.posterior.valid",
+   "observation:.belief.law_valid",
+   "observation:.belief.spread_status",
+   "observation:.belief.spreads",
+   "observation:.belief.variant_ability",
+   "observation:.belief.variant_item",
+   "observation:.belief.variant_move",
+   "observation:.belief.variant_valid"
+  ],
+  "rows": 221
+ },
+ "version": 1
+}
