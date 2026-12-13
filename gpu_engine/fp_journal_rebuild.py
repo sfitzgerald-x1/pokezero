@@ -167,6 +167,9 @@ def load(run, ordinal):
     if ours is None:return None, 'unknown_seats'
     telemetry = sorted((json.loads(x) for x in (run / 'telemetry' / f'{ordinal}.jsonl').read_bytes().splitlines() if x.strip()),
                        key=lambda r: r['decision_index'])
+    # A row carrying `acknowledgement` (depthn_live_actor: the choice was never acknowledged, so it may not be the action
+    # played) is never read as a played action: the whole game is refused (fail closed).
+    if any('acknowledgement' in r for r in telemetry):return None, 'unacknowledged_row'
     telemetry = [r for r in telemetry if r.get('owner') in (None, ours)]
     if [r['decision_index'] for r in telemetry] != list(range(len(telemetry))):return None, 'telemetry_gap'
     lines, roots = captured(run, ordinal)

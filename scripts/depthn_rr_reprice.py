@@ -435,13 +435,20 @@ def sent(request):
 
 
 # Live join --------------------------------------------------------------------------------------------------------------------------
+UNACKNOWLEDGED = []   # (path, decision_index) of every row skipped because it carries `acknowledgement`
+
+
 def live_index(path):
-    """{decision_index: telemetry row} of one cell's actor telemetry ({} without the file), and the duplicated indices."""
+    """{decision_index: telemetry row} of one cell's actor telemetry ({} without the file), and the duplicated indices. A
+    row carrying `acknowledgement` (depthn_live_actor: the choice was never acknowledged, so it may not be the action
+    played) is skipped, never compared as a live decision, and recorded in UNACKNOWLEDGED."""
     rows, duplicated = {}, []
     if not Path(path).exists():return rows, duplicated
     for raw in Path(path).read_bytes().splitlines():
         if not raw.strip():continue
         row = json.loads(raw);index = row.get('decision_index')
+        if 'acknowledgement' in row:
+            UNACKNOWLEDGED.append((str(path), index));continue
         if index in rows:duplicated.append(index)
         rows[index] = row
     return rows, duplicated
@@ -1109,7 +1116,7 @@ def main(argv=None):
         finished = True
     finally:
         write_json(out / f'summary-{shard}.json', summarize(rows, shard=shard, shards=args.shards, cells=cells, extra=dict(
-            skipped_single_legal=skipped, skip_disagreements=skip_disagreements, cell_errors=cell_errors, max_decisions_reached=done,
+            skipped_single_legal=skipped, skip_disagreements=skip_disagreements, cell_errors=cell_errors, unacknowledged_rows=len(UNACKNOWLEDGED), max_decisions_reached=done,
             **(dict(targets=dict(file=args.targets, requested=sum(len(c['targets']) for c in cells), found=sum(map(len, targets_seen.values())),
                 missing=[dict(ordinal=c['ordinal'], decision_index=i) for c in cells for i in c['targets']   # absent from a fully scanned capture
                     if c['ordinal'] in scanned and i not in targets_seen[c['ordinal']]],

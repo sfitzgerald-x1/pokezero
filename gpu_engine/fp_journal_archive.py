@@ -48,7 +48,7 @@ ERROR_CODES = frozenset({
     "source_own_decision_seat_mismatch", "unfinished_or_capped_game",
     "source_completion_status_mismatch", "missing_completion_evidence", "invalid_terminal_witness",
     "source_terminal_witness_mismatch", "missing_or_changed_replay_configuration",
-    "malformed_replay_reference", "invalid_own_seat",
+    "malformed_replay_reference", "invalid_own_seat", "unacknowledged_own_action",
 })
 
 
@@ -389,6 +389,10 @@ def load_own_actions(row: dict, *, verify: bool = True) -> list[dict]:
             record.update(attempted_action_index=record["action"], action=action,
                           trapped_retry=True, correction_line=line_number)
             continue
+        # A row carrying `acknowledgement` (depthn_live_actor: the choice was never acknowledged, so it may not be
+        # the action played) is never read as an own action: the whole input is refused (fail closed).
+        if "acknowledgement" in entry:
+            raise ArchiveError("unacknowledged own action")
         if entry.get("owner", row["own_seat"]) != row["own_seat"]:
             continue
         if type(entry.get("played_action_index")) is not int or type(entry.get("decision_index")) is not int:

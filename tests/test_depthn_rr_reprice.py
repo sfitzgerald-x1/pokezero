@@ -388,6 +388,23 @@ class OwnMovesTests(unittest.TestCase):
         self.assertNotIn('peer_view_b', out)
 
 
+class UnacknowledgedRowTests(unittest.TestCase):
+    def test_live_index_skips_and_records_a_row_never_acknowledged(self):
+        rows = [dict(decision_index=0, played_action_index=1, source='search'),
+                dict(decision_index=1, played_action_index=4, source='search', acknowledgement='abandoned'),
+                dict(decision_index=2, played_action_index=0, source='search', acknowledgement='closed'),
+                dict(decision_index=3, played_action_index=2, source='search')]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / '0.jsonl'
+            path.write_text(''.join(json.dumps(r) + '\n' for r in rows))
+            before = len(R.UNACKNOWLEDGED)
+            index, duplicated = R.live_index(path)
+            self.assertEqual((sorted(index), duplicated), ([0, 3], []))
+            self.assertEqual(R.UNACKNOWLEDGED[before:], [(str(path), 1), (str(path), 2)])
+            self.assertIsNone(R.live_fields(index.get(1)))   # never compared as a live decision
+            del R.UNACKNOWLEDGED[before:]
+
+
 class JoinTests(unittest.TestCase):
     def test_q_equal_is_exact_after_a_json_round_trip(self):
         q = [.1 + .2, None, -1 / 3, 1., None, None, None, None, None]
