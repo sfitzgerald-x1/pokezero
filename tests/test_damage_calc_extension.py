@@ -1238,3 +1238,15 @@ class DampCellTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PackagingTests(unittest.TestCase):
+    def test_the_move_registry_ships_with_the_package(self):
+        import re
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        text = (root / 'pyproject.toml').read_text(encoding='utf-8')
+        block = re.search(r'\[tool\.setuptools\.package-data\](.*?)(?:\n\[|\Z)', text, re.S)
+        self.assertIsNotNone(block, 'pyproject.toml has no package-data table')
+        self.assertIn('"data/gen3_move_mechanics.json"', block.group(1))
+        self.assertTrue((root / 'src' / 'pokezero' / 'data' / 'gen3_move_mechanics.json').is_file())
