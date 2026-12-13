@@ -63,10 +63,10 @@ MAIN_ACTOR_DIGESTS = dict(
 # The golden sample's own manifest digest of arrays.npz (five recorded v4 states from one game).
 GOLDEN_ARRAYS_SHA256 = '1c8f7e8ffa5c22ab587734336ce3475c879f7986f33dccd2d413d657b6f13a2f'
 # Digests pinned so any change to a descriptor, or to the v5 identities, is a visible diff.
-PINNED = {'empty': 'PIN',
-          'catalogue': 'PIN',
+PINNED = {'empty': '7c45da42fbe8e5cd716836a1834cae6afc2bfa0ec578ef2750f3b7fe88f250b9',
+          'catalogue': 'aadb592f21a75041e01127211f0954f09cf9fc2cf1b91fc72ec375b342a89546',
           'v5_contract_descriptor': '3af63db4ae90d55ba4af5ffb752b719c646bad1661168d0a58d19c4a79173799',
-          'capture_source_binding': 'PIN'}
+          'capture_source_binding': '01fc599ee8f72853f655c4e79120063422b4ab3557cf35ee6db65043b84170ea'}
 SMALL = dict(width=8, layers=1, attention_heads=2, expert_width=8, value_hidden=(8, 8))
 V6_SCHEMAS = dict(schema=v6.TRAINING_CONTRACT_SCHEMA_V6, observation_schema=v6.OBSERVATION_SCHEMA_VERSION_V6)
 STAMPS = (V6_SCHEMAS, dict(schema=v6.TRAINING_CONTRACT_SCHEMA_V6), dict(observation_schema=v6.OBSERVATION_SCHEMA_VERSION_V6))
@@ -388,10 +388,12 @@ class DeclarationTests(RefusalAssertions, unittest.TestCase):
         original = c.contract_descriptor()
         with patch.object(c, 'contract_descriptor', lambda: dict(original, perturbed=True)):
             perturbed = v6.V6Declaration(())
+            self.assertEqual(v6.v6_contract_descriptor(perturbed)['base']['contract_descriptor_sha256'],
+                             c._sha(dict(original, perturbed=True)))
         self.assertNotEqual(perturbed.v6_digest, v6.V6Declaration(()).v6_digest)
         self.assertEqual(perturbed.v6_digest, self.oracle((), c._sha(dict(original, perturbed=True))))
-        self.assertEqual(v6.v6_contract_descriptor(perturbed)['base']['contract_descriptor_sha256'],
-                         c._sha(dict(original, perturbed=True)))
+        # A declaration built over another v5 base is not a declaration over this one.
+        self.assertRefuses(ValueError, 'declaration changed after construction', v6.v6_contract_descriptor, perturbed)
 
     def test_digest_is_independent_of_dict_order_and_interpreter(self):
         payload = catalogue().v6_payload()
@@ -1395,10 +1397,12 @@ class TorchConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
         """Each loader's (and export's) own schema comparisons, reached directly by making the shared gate schema-blind."""
         from gpu_engine import v5_model as actor
         from pokezero import v2_trainer, v5_training as training
-        cases = (('v5', lambda p, proof: training.load_checkpoint(p, enable_v5=True, off_provenance=proof)),
-                 ('v2', lambda p, proof: v2_trainer.load_checkpoint(p, enable_v5=True, off_provenance=proof)),
-                 ('v5', None))
-        for which, load in cases:
+        cases = (('v5', lambda p, proof: training.load_checkpoint(p, enable_v5=True, off_provenance=proof),
+                  CHECKPOINT_REFUSAL),
+                 ('v2', lambda p, proof: v2_trainer.load_checkpoint(p, enable_v5=True, off_provenance=proof),
+                  'explicit intact same-source V2 checkpoint required'),
+                 ('v5', None, CHECKPOINT_REFUSAL))
+        for which, load, refusal in cases:
             with tempfile.TemporaryDirectory() as directory, \
                     patch('pokezero.checkpoint_self_moves.checked_checkpoint', _schema_blind_gate):
                 plain_path, proof = self.saved(directory, which)
@@ -1414,12 +1418,12 @@ class TorchConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
                     with self.subTest(loader=which if load else 'export', stamp=index):
                         if load is None:
                             before = listing(directory)
-                            self.assertRefuses(ValueError, CHECKPOINT_REFUSAL, actor.export, target,
+                            self.assertRefuses(ValueError, refusal, actor.export, target,
                                                Path(directory) / f'v6-{index}.npz', expected_checkpoint_sha256=digest,
                                                enable_v5=True, off_provenance=stamped_proof)
                             self.assertEqual(listing(directory), before)
                         else:
-                            self.assertRefuses(ValueError, CHECKPOINT_REFUSAL, load, target, stamped_proof)
+                            self.assertRefuses(ValueError, refusal, load, target, stamped_proof)
 
     def synthetic_checkpoint(self, directory):
         """A tiny plain v5 checkpoint written the way the actor tests write one."""
