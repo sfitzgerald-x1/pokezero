@@ -1,0 +1,153 @@
+{
+ "schema": "pokezero.move_proof.record.v1",
+ "harness_version": 1,
+ "move": "peck",
+ "name": "Peck",
+ "verdict": "PROVEN",
+ "scope": "proven on cpu (step_with_chance); not device-confirmed",
+ "device_confirmed": false,
+ "device_lanes": null,
+ "detail": {
+  "lane_statuses": {
+   "EXACT": 256
+  }
+ },
+ "provenance": {
+  "engine_source": "9c0a3ff8e0c28eed9750e6afa3d642925cff6081",
+  "showdown_commit": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
+  "compiled_tree": "d22c0cc51aa32b983c2946108834418e824b0056a727e121e19dc56919350a01",
+  "format": "gen3customgame@@@sleepclausemod",
+  "seed": "move-proof-v1",
+  "engine_step": "transition.step_with_chance (jit)",
+  "backend": "cpu",
+  "device_leg": "not run: the device public step (transition.step_with_public) is not compared",
+  "patched": []
+ },
+ "move_data": {
+  "type": "Flying",
+  "category": "Physical",
+  "base_power": 35,
+  "accuracy": 100,
+  "target": "any",
+  "secondaries": [],
+  "status": null,
+  "volatile": null,
+  "boosts": null
+ },
+ "compared": {
+  "scenarios": [
+   {
+    "name": "matchups",
+    "lanes": 64,
+    "max_steps": 12,
+    "requests_compared": 768,
+    "uses": 435,
+    "status_counts": {
+     "EXACT": 64
+    },
+    "covers": {
+     "defenders": [
+      "x0.25 Magneton",
+      "x0.5 Electrode",
+      "x1 Alakazam",
+      "x2 Shiftry",
+      "x4 Parasect",
+      "x1 Qwilfish"
+     ]
+    }
+   },
+   {
+    "name": "abilities",
+    "lanes": 64,
+    "max_steps": 12,
+    "requests_compared": 768,
+    "uses": 452,
+    "status_counts": {
+     "EXACT": 64
+    },
+    "covers": {
+     "defenders": [
+      "Wonder Guard (Shedinja, Leftovers)",
+      "Shell Armor (Omastar, Lum Berry)",
+      "Battle Armor (Kabutops, White Herb)",
+      "Sturdy (Forretress, Leftovers)",
+      "Thick Fat (Hariyama, Lum Berry)",
+      "Rock Head (Aerodactyl, White Herb)"
+     ],
+     "attackers": []
+    }
+   },
+   {
+    "name": "mirror_substitute",
+    "lanes": 64,
+    "max_steps": 12,
+    "requests_compared": 768,
+    "uses": 759,
+    "status_counts": {
+     "EXACT": 64
+    },
+    "covers": {
+     "defenders": [
+      "Substitute first, then the move"
+     ]
+    }
+   },
+   {
+    "name": "thresholds",
+    "lanes": 64,
+    "max_steps": 12,
+    "requests_compared": 768,
+    "uses": 588,
+    "status_counts": {
+     "EXACT": 64
+    },
+    "covers": {
+     "forced": [
+      {
+       "draws.0.4": 0,
+       "draws.0.6": 0,
+       "lead": "Delibird"
+      },
+      {
+       "draws.0.4": 1,
+       "draws.0.6": 0,
+       "lead": "Delibird"
+      }
+     ]
+    }
+   }
+  ],
+  "battles": 256,
+  "requests_compared": 3072,
+  "uses": 2234,
+  "fields": "hp, max_hp, fainted, status and counters, item, item_knocked, pp, active, boosts, confusion, choice lock, encore, substitute_hp (active and bench), perish/yawn/partial-trap/recharge counters, destiny bond, attract, mapped volatile set, both legal-action masks, winner"
+ },
+ "outcomes": {
+  "-activate:Protect": 132,
+  "-activate:Substitute": 38,
+  "-crit": 304,
+  "-curestatus": 48,
+  "-damage": 3674,
+  "-miss": 170,
+  "-resisted": 937,
+  "-status:par": 8,
+  "-status:psn": 12,
+  "-status:slp": 1,
+  "-supereffective": 291,
+  "cant": 116,
+  "faint": 169,
+  "use": 2234
+ },
+ "not_compared": [
+  "protocol text and message order (states only)",
+  "Showdown volatiles the engine has no leaf for (listed in unmapped_volatiles)",
+  "interactions absent from the scenarios (see covers)",
+  "filler moves outside the Gen 3 random-battle pools and batonpass, counter, destinybond, encore, focuspunch, memento, mirrorcoat, perishsong, roar, sleeptalk, solarbeam, transform, trick, whirlwind, wrap"
+ ],
+ "unmapped_volatiles": {
+  "stall": 205,
+  "substitutebroken": 139,
+  "protect": 1
+ },
+ "seconds": 4.1
+}
