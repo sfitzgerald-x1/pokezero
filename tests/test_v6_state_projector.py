@@ -3,9 +3,9 @@
 declaration; blocks, columns, tokens and divisors are derived inside each call and never returned. Nothing reads the
 projectors; every block stays DECLARED_ONLY.
 
-Three of the six STATE blocks are closed and projectable today (hail, side timers, stockpile). The other three await
-their divisors; the mechanism is tested on them through a test-local declaration with FILLED copies of their descriptors,
-whose divisors below are placeholders chosen for the test, not durations.
+All six catalogue STATE blocks are closed and projectable: the three duration blocks (delayed, restrict, locked) were
+filled at Showdown 24c80eef. The open-block refusal is still tested, through a test-local declaration that REOPENS
+those three blocks.
 
 Oracles: the contract's own descriptors (column names, tokens, divisors); EXPECTED, a hand-written map of every fact name
 to its block, column, token scope and observer side (not derived from the module's FACTS); an exact Fraction oracle for
@@ -33,11 +33,13 @@ HAS_JAX = importlib.util.find_spec('jax') is not None
 ROOT = showdown_root()
 HAS_SHOWDOWN = (ROOT / 'dist' / 'sim' / 'index.js').exists()
 REPO = Path(__file__).resolve().parent.parent
-CLOSED = ('state.hail.v1', 'state.side_timers.v1', 'state.stockpile.v1')
-OPEN = ('state.delayed.v1', 'state.restrict.v1', 'state.locked.v1')
-# Placeholder divisors for the test-local filled copies (NOT durations; the real values await the simulator pin).
-PLACEHOLDER_DIVISORS = {'state.delayed.v1': (2.0, 2.0), 'state.restrict.v1': (4.0, 6.0, 1.0),
-                        'state.locked.v1': (3.0, 5.0)}
+# Catalogue order. The three duration blocks were filled at Showdown 24c80eef; REOPENED is the set the test-local
+# reopened declaration opens again, to keep the open-block refusal under test.
+CLOSED = ('state.hail.v1', 'state.side_timers.v1', 'state.delayed.v1', 'state.restrict.v1', 'state.locked.v1',
+          'state.stockpile.v1')
+REOPENED = ('state.delayed.v1', 'state.restrict.v1', 'state.locked.v1')
+# The filled divisors, written out by hand (the Captain's rulings of 14:41Z, checked at the pin).
+FILLED_DIVISORS = {'state.delayed.v1': (3.0, 3.0), 'state.restrict.v1': (2.0, 6.0, 1.0), 'state.locked.v1': (5.0, 5.0)}
 TOKENS = {'field': (0,), 'tendency': (22,), 'mon': tuple(range(1, 13)), 'move': (13, 14, 15, 16)}
 OWN, OPPONENT, PER_TOKEN = 'own', 'opponent', 'per token (own Pokemon 1-6, opponent Pokemon 7-12)'
 # Written out by hand: fact name -> (block, contract column, token scope, observer side).
@@ -95,8 +97,14 @@ def with_blocks(**changes):
 
 
 def filled_declaration():
-    return with_blocks(**{key.replace('.', '_'): dict(v6_divisors=divisors, v6_open=())
-                          for key, divisors in PLACEHOLDER_DIVISORS.items()})
+    """The catalogue: every STATE block closed."""
+    return v6.V6Declaration(v6.V0_CATALOGUE)
+
+
+def reopened_declaration():
+    """Test-local: the three duration blocks with their divisors open again."""
+    return with_blocks(**{key.replace('.', '_'): dict(v6_divisors=None, v6_open=(('v6_divisors', 'test-local reopen'),))
+                          for key in REOPENED})
 
 
 def descriptor(declaration, key):
@@ -261,15 +269,19 @@ class QuotientTableTests(RefusalAssertions, unittest.TestCase):
 
 
 class DerivationTests(RefusalAssertions, unittest.TestCase):
-    def test_catalogue_projects_the_three_closed_blocks(self):
+    def test_catalogue_projects_all_six_blocks(self):
         self.assertEqual(self.built(ref.projectable), CLOSED)
-        self.assertEqual(ref.open_facts(), frozenset(f for f, (key, *_) in EXPECTED.items() if key in OPEN))
-        self.assertEqual(len(ref.open_facts()), 7)
+        self.assertEqual(ref.projectable(), ref.STATE_BLOCKS)
+        self.assertEqual(ref.open_facts(), frozenset())
         self.assertEqual(set(ref.STATE_BLOCKS), {b.v6_key for b in v6.V0_CATALOGUE if b.v6_kind == 'STATE'})
-        self.assertEqual(ref.projectable(filled_declaration()), ref.STATE_BLOCKS)
-        self.assertEqual(ref.open_facts(filled_declaration()), frozenset())
-        for key in OPEN:
-            self.assertTrue(v6.v0_catalogue_block(key).v6_is_open, key)
+        for key, divisors in FILLED_DIVISORS.items():
+            block = v6.v0_catalogue_block(key)
+            self.assertFalse(block.v6_is_open, key)
+            self.assertEqual(block.v6_divisors, divisors, key)
+        reopened = reopened_declaration()
+        self.assertEqual(ref.projectable(reopened), tuple(k for k in CLOSED if k not in REOPENED))
+        self.assertEqual(ref.open_facts(reopened), frozenset(f for f, (key, *_) in EXPECTED.items() if key in REOPENED))
+        self.assertEqual(len(ref.open_facts(reopened)), 7)
 
     def test_the_hand_map_covers_every_fact_and_column(self):
         names = [fact for facts in ref.FACTS.values() for _, fact, _ in facts]
@@ -329,7 +341,7 @@ class DerivationTests(RefusalAssertions, unittest.TestCase):
         """The declaration's identity is the contract's: one whose digest was forced to the catalogue's is refused
         by the contract's revalidation, so it can never reach the catalogue's cached derivation."""
         ref.projectable()   # the catalogue's derivation is cached
-        forged = filled_declaration()
+        forged = reopened_declaration()
         object.__setattr__(forged, '_v6_digest', ref._CATALOGUE.v6_digest)
         for name, project in self.projectors()[:2]:
             self.assertRefuses(ValueError, 'declaration changed after construction', project, forged,
@@ -449,13 +461,15 @@ class ReferenceSemanticsTests(RefusalAssertions, unittest.TestCase):
             self.assertTrue(np.asarray(project({'stockpile_count': value}, active_too, batch=1)[1])[0], name)
 
     def test_every_open_fact_is_refused(self):
-        for fact in sorted(ref.open_facts()):
+        reopened = reopened_declaration()
+        for fact in sorted(ref.open_facts(reopened)):
             value = VALUES[fact][:1]
             active = np.ones((1, 12), bool)
-            for name, project in self.canonical():
+            for name, project in self.projectors():
                 with self.subTest(fact=fact, projector=name):
-                    self.assertRefuses(ValueError, ref.OPEN_REFUSAL, project, {fact: value}, active, batch=1)
-            self.built(ref.project_declaration, filled_declaration(), {fact: value}, active, batch=1)   # control
+                    self.assertRefuses(ValueError, ref.OPEN_REFUSAL, project, reopened, {fact: value}, active, batch=1)
+            for name, project in self.canonical():   # control: the catalogue's filled block projects it
+                project({fact: value}, active, batch=1)
 
     def test_float_and_other_non_int32_inputs_are_refused(self):
         """Under jit, JAX converts the arguments first (int64 to int32 with x64 off, Python ints to int32); the
@@ -655,6 +669,24 @@ class SimulatorBoundTests(unittest.TestCase):
         self.assertEqual(descriptor(ref._CATALOGUE, 'state.hail.v1').v6_divisors, (1.0,))
         for value, row_bad in ((0, False), (1, False), (2, True)):
             self.assertEqual(ref.project({'opp_set_hail': np.array([value], np.int32)}, batch=1)[1][0], row_bad)
+
+    def test_the_duration_fills_match_the_pinned_handlers(self):
+        """The three filled blocks, against the handlers at the pin (the executed scenarios are in the fill record)."""
+        self.assertEqual(descriptor(ref._CATALOGUE, 'state.delayed.v1').v6_divisors, (3.0, 3.0))
+        for name in ('doomdesire', 'futuresight'):
+            self.assertRegex(self.handler(name, 'move.onTry'), r'duration:\s*3')   # lands on the third turn
+        self.assertEqual(descriptor(ref._CATALOGUE, 'state.restrict.v1').v6_divisors, (2.0, 6.0, 1.0))
+        self.assertEqual(self.durations['taunt']['static_duration'], 2)
+        self.assertNotRegex(self.durations['taunt']['handlers'].get('move.condition.onStart', ''), r'duration\+\+')
+        self.assertRegex(self.handler('disable', 'move.condition.durationCallback'), r'random\(\s*2\s*,\s*6\s*\)')
+        self.assertRegex(self.handler('disable', 'move.condition.onStart'), r'duration\+\+')   # 5 + 1 = 6
+        self.assertEqual(descriptor(ref._CATALOGUE, 'state.locked.v1').v6_divisors, (5.0, 5.0))
+        uproar = ' '.join(self.durations['uproar']['handlers'].values())
+        self.assertRegex(uproar, r'random\(\s*2\s*,\s*6\s*\)')   # at most 5 turns
+        self.assertEqual(self.durations['bide']['static_duration'], 3)
+        self.assertRegex(' '.join(self.durations['lockedmove']['handlers'].values()), r'random\(\s*2\s*,\s*4\s*\)')
+        self.assertRegex(self.handler('rollout', 'move.basePowerCallback'), r'hitCount\s*<\s*5')
+        self.assertRegex(' '.join(self.durations['furycutter']['handlers'].values()), r'multiplier\s*<\s*16')
 
     def test_the_known_cases_are_in_handlers_not_static_durations(self):
         """The reviewer's five cases: a static duration alone would misread each."""

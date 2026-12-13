@@ -31,10 +31,10 @@ with no division at run time.
 call of a compiled executable. Surgery on this module's private state (``object.__setattr__``, or rebinding module
 attributes such as ``FACTS``, ``SCOPE_TOKENS`` or the private cache) is outside the guarantee.
 
-**Projectable today**: ``state.hail.v1``, ``state.side_timers.v1`` and ``state.stockpile.v1``. ``state.delayed.v1``,
-``state.restrict.v1`` and ``state.locked.v1`` await their divisors, which must be read from the simulator at the pin
-the owner chooses. ``python -m pokezero.v6_state_projector --durations SHOWDOWN_ROOT`` is an INSPECTION aid for that
-reading, not a source of values: see docs/v6_contract.md.
+**Projectable**: all six catalogue STATE blocks. The divisors of ``state.delayed.v1``, ``state.restrict.v1`` and
+``state.locked.v1`` were read at Showdown 24c80eef (see their rules). A declaration with an open STATE block still
+refuses that block's facts. ``python -m pokezero.v6_state_projector --durations SHOWDOWN_ROOT`` is an INSPECTION aid
+for such a reading, not a source of values: see docs/v6_contract.md.
 """
 from __future__ import annotations
 

@@ -58,10 +58,13 @@ MON = tuple(range(1, 13))
 CATALOGUE_LAYOUT = (
     ('state.hail.v1', 'v6__state.hail.v1', 'v6_state', 'float32', (29, 1), (22,)),
     ('state.side_timers.v1', 'v6__state.side_timers.v1', 'v6_state', 'float32', (29, 8), (0,)),
+    ('state.delayed.v1', 'v6__state.delayed.v1', 'v6_state', 'float32', (29, 2), (0,)),
+    ('state.restrict.v1', 'v6__state.restrict.v1', 'v6_state', 'float32', (29, 3), tuple(range(1, 17))),
+    ('state.locked.v1', 'v6__state.locked.v1', 'v6_state', 'float32', (29, 2), MON),
     ('state.stockpile.v1', 'v6__state.stockpile.v1', 'v6_state', 'float32', (29, 1), MON),
     ('bag.overflow.v1', 'v6__bag.overflow.v1', 'v6_bag', 'int64', (29, 6), MON),
 )
-CATALOGUE_ABSENT = ('slot.v1', 'state.delayed.v1', 'state.restrict.v1', 'state.locked.v1')
+CATALOGUE_ABSENT = ('slot.v1',)   # the three duration blocks are carried since their fill at Showdown 24c80eef
 
 
 def catalogue():
@@ -192,7 +195,7 @@ class BatchTests(contract.RefusalAssertions, unittest.TestCase):
         del missing['state.side_timers.v1']
         self.assertRefuses(ValueError, "missing ['state.side_timers.v1']", v6_data.V6Batch, v5_batch(), catalogue(),
                            missing)
-        for key in ('slot.v1', 'state.delayed.v1', 'rows.universe.v1', 'not.a.block.v1'):
+        for key in ('slot.v1', 'rows.charge.v1', 'rows.universe.v1', 'not.a.block.v1'):
             self.assertRefuses(ValueError, f"undeclared ['{key}']", v6_data.V6Batch, v5_batch(), catalogue(),
                                dict(good, **{key: np.zeros((2, 29, 1), np.float32)}))
         self.assertRefuses(ValueError, 'block data is a mapping', v6_data.V6Batch, v5_batch(), catalogue(), 'blocks')
