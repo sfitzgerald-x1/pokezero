@@ -536,8 +536,11 @@ def load_checkpoint(path,*,enable_v5=False,expected_model_config=None,expected_l
     self_moves=resolve_self_moves(checked,expected_self_moves=expected_self_moves,off_provenance=off_provenance)
     torch=_torch();payload=checked.payload
     section=payload.get('v2')
+    settings=section.get('config') if isinstance(section,dict) else None
+    if any(key in payload['metadata'] or isinstance(settings,dict) and key in settings
+           for key in ('learner_token_backward', 'learner_token_backward_parent_sha256')):
+        raise ValueError('fixed token backward checkpoints require V2 resume')
     if isinstance(section,dict):
-        settings=section.get('config')
         if 'lr_start_origin' in section or isinstance(settings,dict) and ('lr_start' in settings or 'campaign' in settings):
             raise ValueError('LR-start checkpoints require V2 resume')
     metadata=payload.get('metadata',{})

@@ -505,6 +505,211 @@ class V2TrainerTests(unittest.TestCase):
             self.assertEqual(len(payload['v2']['rng_by_rank']), 2)
 
 
+@unittest.skipIf(torch is None, 'requires Torch')
+class FixedTokenBackwardTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.addClassCleanup(torch.set_num_threads, torch.get_num_threads())
+        torch.set_num_threads(1)
+
+    def test_lookup_and_fp32_reduction_order(self):
+        from pokezero.v2_fixed_token_embedding import FixedTokenLookup, validate
+
+        embedding = torch.nn.Embedding(16, 13)
+        validate(embedding)
+        ids = torch.tensor(v2.TOKEN_ROLES).expand(17, -1)
+        output = FixedTokenLookup.apply(embedding.weight, ids)
+        self.assertTrue(torch.equal(output, embedding(ids)))
+        grad = torch.randn(output.shape, generator=torch.Generator().manual_seed(93))
+        grad[-3:] = 0  # zero-weight padded examples
+        output.backward(grad)
+        positions = grad.sum(0)
+        expected = torch.zeros_like(embedding.weight)
+        expected[0], expected[5] = positions[0], positions[22]
+        for role, begin, end in ((1, 1, 7), (2, 7, 13), (3, 13, 22), (7, 23, 29)):
+            expected[role] = positions[begin:end].sum(0)
+        self.assertTrue(torch.equal(embedding.weight.grad, expected))
+        ordinary, = torch.autograd.grad(embedding(ids), embedding.weight, grad)
+        torch.testing.assert_close(ordinary, expected, atol=1e-5, rtol=1e-5)
+        for options in (dict(sparse=True), dict(padding_idx=0), dict(scale_grad_by_freq=True)):
+            with self.assertRaisesRegex(ValueError, 'dense FP32'):
+                validate(torch.nn.Embedding(16, 13, **options))
+
+    def test_compiled_fixed_lookup_counts_every_role(self):
+        from pokezero.v2_fixed_token_embedding import FixedTokenLookup
+
+        def lookup_sum(weight, ids):
+            return FixedTokenLookup.apply(weight, ids).sum()
+
+        ids = torch.tensor(v2.TOKEN_ROLES).expand(4, -1)
+        weight = torch.ones(16, 8, requires_grad=True)
+        compiled = torch.compile(lookup_sum, fullgraph=True, dynamic=False)
+        compiled(weight, ids).backward()
+        counts = torch.bincount(ids.flatten(), minlength=16)
+        self.assertTrue(torch.equal(weight.grad, counts[:, None].expand_as(weight).float()))
+
+    def test_off_preserves_module_backward_and_sparse_gradients(self):
+        model, loss, train = configurations(dropout=0.)
+        rt = v2.create(model, loss, train, enable_v5=True)
+        store = store_of(varied_batch(), model, loss)
+        embedding = rt.model.token_type_embedding
+        embedding.sparse = True
+        reference = rt.model(**{name: store.tensors[name] for name in v2.MODEL_INPUTS})
+        ordinary, = torch.autograd.grad(reference.policy_logits.sum(), embedding.weight)
+        out = v2.forward_unchecked(rt.model, store.tensors, include_auxiliary=False,
+                                   experts=v2.expert_indices(rt.model, 'cpu'))
+        out.policy_logits.sum().backward()
+        self.assertTrue(torch.equal(out.policy_logits, reference.policy_logits))
+        self.assertTrue(embedding.weight.grad.is_sparse)
+        self.assertTrue(torch.equal(embedding.weight.grad.to_dense(), ordinary.to_dense()))
+        self.assertFalse(rt.model.category_embedding.weight.grad.is_sparse)
+        for declaration in (v2.Trainer(rt).mode_report(), v2._v5_metadata(rt), v2._v2_section(rt, [rt.rng])['config']):
+            self.assertNotIn('learner_token_backward', declaration)
+            self.assertNotIn('learner_token_backward_parent_sha256', declaration)
+
+    def test_buffered_restore_activation_and_distributed_padding(self):
+        from pokezero import v2_distributed as vd
+
+        rt = v2.create(*configurations(), v2.V2Config(distributed_rows=True, optimizer='single'),
+                       enable_v5=True, self_moves=True)
+        with self.assertRaises(TypeError):
+            replace(rt.v2_config, learner_token_backward=v2.FIXED_ROLE_FP32)
+        with self.assertRaises(AttributeError):
+            rt.learner_token_backward = v2.FIXED_ROLE_FP32
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = _fixed_token_store(0, 1, rt)
+            completed = vd.DistributedTrainer(rt).train(store)
+            receipt = v2.save_checkpoint(root / 'serial.pt', rt)
+            serial_report = dict(world_size=1, training=completed, snapshot=dict(checkpoint_sha256=receipt['sha256']))
+            with self.assertRaisesRegex(ValueError, 'four-rank'):
+                v2.load_checkpoint(root / 'serial.pt', enable_v5=True, committed_report=serial_report,
+                                   learner_token_backward=(v2.FIXED_ROLE_FP32, receipt['sha256']))
+            torch.multiprocessing.spawn(_fixed_token_rank, args=(root, serial_report), nprocs=4, join=True)
+            with self.assertRaisesRegex(ValueError, 'four-rank'):
+                v2.load_checkpoint(root / 'endpoint.pt', enable_v5=True, allow_world_size_change=True,
+                    learner_token_backward=(v2.FIXED_ROLE_FP32, v5_data._file_sha(root / 'parent.pt')))
+
+
+def _fixed_token_store(rank, world, rt):
+    from pokezero import v2_distributed as vd
+
+    full = store_of(varied_batch(rows=9), rt.model_config, rt.loss_config)
+    streams = np.arange(9)
+    selected = streams[rank::world]
+    local = v2.row_store({**{k: t[selected] for k, t in full.tensors.items()}, **full.bindings,
+        'terminal_status': tuple(full.terminal_status[i] for i in selected)}, rt.model_config, rt.loss_config,
+        store_id='parent')
+    return vd.distribute_store(local, np.column_stack((selected, selected * 0, selected % 2)), [streams], rt)
+
+
+def _fixed_token_rank(rank, root, serial_report):
+    from datetime import timedelta
+    import torch.distributed as dist
+    from gpu_engine import v2_fused
+    from pokezero import v2_distributed as vd
+    from pokezero.v2_fixed_token_embedding import FixedTokenLookup
+
+    torch.set_num_threads(1)
+    dist.init_process_group('gloo', init_method=(root / 'rendezvous').as_uri(), rank=rank,
+                            world_size=4, timeout=timedelta(seconds=90))
+    try:
+        checks = unittest.TestCase()
+        options = dict(enable_v5=True, process_group=dist.group.WORLD)
+        mode = v2.FIXED_ROLE_FP32
+        config = v2.V2Config(distributed_rows=True, optimizer='single', check_interval=8)
+        rt = v2.create(*configurations(batch_size=4, dropout=0.), config, self_moves=True, **options)
+        store = _fixed_token_store(rank, 4, rt)
+        trainer = vd.DistributedTrainer(rt)
+
+        def save(name, training):
+            path = root / (name + '.pt')
+            receipts = [v2.save_checkpoint(path, rt)]
+            dist.broadcast_object_list(receipts, src=0)
+            return path, dict(world_size=4, training=training, snapshot=dict(checkpoint_sha256=receipts[0]['sha256']))
+
+        def load(path, packet, report=None, **kwargs):
+            return v2.load_checkpoint(path, learner_token_backward=packet, committed_report=report, **options, **kwargs)
+
+        with checks.assertRaisesRegex(ValueError, 'four-rank'):
+            load(root / 'serial.pt', (mode, serial_report['snapshot']['checkpoint_sha256']),
+                 dict(serial_report, world_size=4), allow_world_size_change=True)
+        partial, cut = save('partial', trainer.train(store, max_updates=1))
+        with checks.assertRaisesRegex(ValueError, 'matching committed'):
+            load(partial, (mode, cut['snapshot']['checkpoint_sha256']), cut)
+
+        parent, cut = save('parent', trainer.train(store))
+        anchor = cut['snapshot']['checkpoint_sha256']
+        argv = ['--declaration', 'decl', '--reference-run', 'ref', '--out', str(root), '--require-resume',
+                '--learner-token-backward', mode, anchor]
+        args = v2_fused.parse_args(argv)
+        packet = args.learner_token_backward
+        for bad in (None, cut['training'], dict(cut, world_size=2), dict(cut, snapshot=dict(checkpoint_sha256='a'*64)),
+                    dict(cut, training=dict(cut['training'], rows=rt.rows+1))):
+            with checks.assertRaisesRegex(ValueError, 'matching committed'):
+                load(parent, packet, bad)
+        with checks.assertRaisesRegex(ValueError, 'original parent'):
+            load(parent, (mode, 'a'*64), cut)
+        with checks.assertRaisesRegex(ValueError, 'ranks must resume'):
+            load(parent, None if rank == 1 else packet, None if rank == 1 else cut)
+        rt = v2_fused._load_committed_checkpoint(parent, anchor, [cut], args, v2_config=config, **options)
+        store.store_id = 'next'
+        trainer = vd.DistributedTrainer(rt)
+        checks.assertEqual(store.distributed_layout.counts, (4, 4, 1))
+        if rank:
+            checks.assertEqual(float(store.tensors['training_weights'][-1]), 0.)
+        roles = store.tensors['token_type_ids']
+        roles[-1, 0, 0] = 1
+        with checks.assertRaisesRegex(ValueError, 'including padding'):
+            trainer.train(store)
+        roles[-1, 0, 0] = 0
+        with patch.object(FixedTokenLookup, 'apply', wraps=FixedTokenLookup.apply) as lookup:
+            report = trainer.train(store, max_updates=1)
+            lookup.assert_called_once()
+        checks.assertEqual(report['mode']['learner_token_backward'], mode)
+        checkpoint, _ = save('active', report)
+        payload = torch.load(checkpoint, weights_only=True)
+        for declaration in (payload['metadata'], payload['v2']['config']):
+            checks.assertEqual(declaration['learner_token_backward'], mode)
+            checks.assertEqual(declaration['learner_token_backward_parent_sha256'], anchor)
+        mismatched = root / 'mismatched.pt'
+        mode_only = root / 'mode-only.pt'
+        if rank == 0:
+            payload['metadata']['learner_token_backward_parent_sha256'] = 'a'*64
+            payload['metadata_sha256'] = v2._sha(payload['metadata'])
+            torch.save(payload, mismatched)
+            for declaration in (payload['metadata'], payload['v2']['config']):
+                del declaration['learner_token_backward_parent_sha256']
+            payload['metadata_sha256'] = v2._sha(payload['metadata'])
+            payload['v2_sha256'] = v2._v2_digest(payload['v2'])
+            torch.save(payload, mode_only)
+        dist.barrier()
+        for invalid in (mismatched, mode_only):
+            with checks.assertRaisesRegex(ValueError, 'parent SHA-256'):
+                load(invalid, packet)
+        for bad in (None, (mode, v5_data._file_sha(checkpoint))):
+            with checks.assertRaisesRegex(ValueError, 'original parent'):
+                load(checkpoint, bad, v2_config=config)
+        with checks.assertRaisesRegex(ValueError, 'require V2 resume'):
+            v5.load_checkpoint(checkpoint, enable_v5=True)
+        restored = load(checkpoint, packet)
+        result = trainer.train(store)
+        again = vd.DistributedTrainer(restored).train(store)
+        checks.assertEqual(again['updates'], result['updates'])
+        for left, right in ((rt.model.state_dict(), restored.model.state_dict()),
+                            (rt.optimizer.state_dict(), restored.optimizer.state_dict()),
+                            (rt.rng, restored.rng), (rt.cursor, restored.cursor)):
+            fixture.assert_tree_equal(checks, left, right)
+        endpoint, latest = save('endpoint', result)
+        later = v2_fused._load_committed_checkpoint(endpoint, latest['snapshot']['checkpoint_sha256'], [cut, latest],
+                                                    v2_fused.parse_args(argv), v2_config=config, **options)
+        checks.assertEqual(later.learner_token_backward, mode)
+        with checks.assertRaisesRegex(ValueError, 'matching committed'):
+            load(endpoint, packet, cut)
+    finally:
+        dist.destroy_process_group()
+
+
 def _ddp_setup():
     model, loss, train = configurations(epochs=1, batch_size=2, dropout=0.)
     return model, loss, train, varied_batch(rows=10, seed=21)
@@ -554,6 +759,51 @@ def _ddp_reference():
         torch.nn.utils.clip_grad_norm_(parameters, train.max_grad_norm)
         runtime.optimizer.step()
     return runtime.model.state_dict()
+
+
+@unittest.skipIf(torch is None, 'requires Torch')
+class FixedTokenGuardTests(unittest.TestCase):
+    """Direct refusals of the fixed token backward checkpoint declaration and lookup."""
+
+    def test_checkpoint_declaration_pairs_mode_and_parent(self):
+        mode, parent, key = v2.FIXED_ROLE_FP32, 'a' * 64, 'learner_token_backward_parent_sha256'
+        settings = dict(mode='eager')
+        self.assertEqual(v2._read_checkpoint_config(settings, {}), (v2.V2Config(mode='eager'), None))
+        fixed = dict(settings, learner_token_backward=mode, **{key: parent})
+        self.assertEqual(v2._read_checkpoint_config(fixed, dict(learner_token_backward=mode, **{key: parent})),
+                         (v2.V2Config(mode='eager'), parent))
+        with self.assertRaisesRegex(ValueError, 'checkpoint learner token backward declarations differ'):
+            v2._read_checkpoint_config(fixed, {key: parent})
+        with self.assertRaisesRegex(ValueError, 'checkpoint token backward parent requires its mode'):
+            v2._read_checkpoint_config(dict(settings, **{key: parent}), {})
+        with self.assertRaisesRegex(ValueError, 'checkpoint token backward parent requires its mode'):
+            v2._read_checkpoint_config(settings, {key: parent})
+        for metadata in (dict(learner_token_backward=mode), dict(learner_token_backward=mode, **{key: 'b' * 64})):
+            with self.subTest(metadata=metadata):
+                with self.assertRaisesRegex(ValueError, 'missing or mismatched checkpoint learner token backward parent'):
+                    v2._read_checkpoint_config(fixed, metadata)
+        with self.assertRaisesRegex(ValueError, 'missing or mismatched checkpoint learner token backward parent'):
+            v2._read_checkpoint_config(dict(settings, learner_token_backward=mode), dict(learner_token_backward=mode))
+
+    def test_lookup_requires_batch_by_role_indices_and_fp32_gradients(self):
+        from pokezero.v2_fixed_token_embedding import FixedTokenLookup
+        from pokezero.v5_model import TOKEN_ROLES
+        weight = torch.zeros((16, 4), requires_grad=True)
+        roles = torch.tensor([TOKEN_ROLES] * 2)
+        out = FixedTokenLookup.apply(weight, roles)
+        self.assertEqual(tuple(out.shape), (2, len(TOKEN_ROLES), 4))
+        for bad in (roles.int(), roles[:, :-1], roles[0]):
+            with self.subTest(shape=tuple(bad.shape), dtype=bad.dtype):
+                with self.assertRaisesRegex(ValueError, 'expected batch by token role indices'):
+                    FixedTokenLookup.apply(weight, bad)
+        wide = torch.zeros((16, 4), dtype=torch.float64, requires_grad=True)
+        wide_out = FixedTokenLookup.apply(wide, roles)
+        with self.assertRaisesRegex(ValueError, 'expected FP32 batch by token by width gradient'):
+            wide_out.backward(torch.ones_like(wide_out))
+        out = FixedTokenLookup.apply(weight, roles)
+        out.backward(torch.ones_like(out))
+        counts = torch.bincount(torch.tensor(TOKEN_ROLES), minlength=16).float() * 2
+        self.assertTrue(torch.equal(weight.grad, counts[:, None].expand(16, 4)))
 
 
 if __name__ == '__main__':

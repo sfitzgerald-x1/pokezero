@@ -28,6 +28,13 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def check_profile_model(model):
+    """The profiled checkpoint must have a declared run shape (``pokezero.v5_run.RUN_SHAPES``) and dropout 0.1."""
+    from pokezero.v5_run import RUN_SHAPES, run_shape
+    if run_shape(model) not in RUN_SHAPES or model.dropout != .1:
+        raise ValueError('declared run shape (v5_run.RUN_SHAPES) with production dropout0.1 required')
+
+
 def compare_statistics(reference, candidate, *, atol=2e-5, rtol=2e-4):
     """Fail closed on missing fields, nonfinite values, or changed accounting."""
     exact = {'optimizer_step', 'owner_rows', 'learning_rate_epoch', 'epoch', 'epoch_step'}
@@ -233,8 +240,7 @@ def main(argv=None):
         loss = V5LossConfig(**{field.name:metadata['loss'][field.name] for field in fields(V5LossConfig)})
         train = v5_training.TrainConfig(**metadata['training'])
         provenance = dict(steps=metadata.get('steps'), rows=metadata.get('rows'))
-        if (model.width, model.layers, model.dropout) != (512, 3, .1):
-            raise ValueError('production width512/layers3/dropout0.1 required')
+        check_profile_model(model)
         train = replace(train, batch_size=args.local_batch*args.world_size, precision=args.precision)
         config = v2.V2Config(mode=args.mode, optimizer=args.optimizer, distributed_rows=True,
             role_routing=args.role_routing, native_embedding_backward=args.native_embedding_backward,
