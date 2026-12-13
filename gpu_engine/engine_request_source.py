@@ -31,7 +31,7 @@ from . import transition
 from .state import BattleState, ROOTED
 
 SCHEMA = 'pokezero.engine_request_source.v1'
-SHOWDOWN = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
+SHOWDOWN = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 UNBOUND, PHASE, ARRIVAL, GENDER, CHANGED, LOCK, DISABLE, NAMESPACE = (1 << n for n in range(8))
 TRAP_ORIGIN = 256
 ADAPTER = 512

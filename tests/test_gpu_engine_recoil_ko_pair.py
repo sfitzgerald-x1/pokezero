@@ -22,7 +22,7 @@ class RecoilKOPairTests(unittest.TestCase):
  def setUpClass(cls):
   fixture.RecoilOwningEventTests.setUpClass();cls.f=fixture.RecoilOwningEventTests()
   f=cls.f
-  f.metadata['source_commit_label']='f76228a1354b5d0f307ca2d16101294ad3a2308b'
+  f.metadata['source_commit_label']='24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
   f.metadata['compiled_tree']=json.loads(subprocess.check_output(['node','-e','console.log(JSON.stringify(require(process.argv[1]).compiledTree(process.argv[2])))',str(Path(request.__file__).with_name('gender_policy.cjs')),ROOT+'/dist'],text=True))
   f.producer=events.compile_catalog(f.metadata,f.table,public_moves=f.catalog.moves,dex=f.catalog.dex,exposure=fixture.fixtures.engine_fixture.EnginePublicEventsTests.exposure)
   projector=base.compile_projector(f.producer,expected_binding=f.producer.binding,expected_engine_binding=np.asarray(f.producer.engine_binding,np.uint32))
