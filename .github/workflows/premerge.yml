@@ -75,6 +75,7 @@ jobs:
               tests.test_v2_head_to_head_self_moves
               tests.test_v2_distributed.LayoutTests
               tests.test_v2_fused_options
+              tests.test_gpu_engine_faint_boost_reset.FaintBoostResetTests.test_default_delta_is_exact_boundary_calls_only_and_mutants_remain_visible
           - lane: serve
             showdown: true
             selectors: |
