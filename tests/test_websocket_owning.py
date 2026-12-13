@@ -2355,6 +2355,37 @@ class RetryThroughTheDecisionRoutineTests(unittest.TestCase):
         seed = int.from_bytes(hashlib.sha256(ROOM.encode()).digest()[:4], 'big')
         self.assertEqual(draws, [random.Random(f'{seed}:p1:1:trapped').random()])
 
+    def test_M125_a_notice_read_after_the_retry_started_is_counted_on_the_retry(self):
+        started = threading.Event()
+        def retry(snapshot, rng):
+            started.set()
+            d.spy.retry_trapped_switch(snapshot, rng=rng)
+            time.sleep(.15)                 # the notice arrives while the retry runs; it is read in the drain
+        d = Driver(a=preferring(), retry=retry)
+        d.run(*opened(d, frame(request2(1, maybe_trapped=True)), d.after(1, frame(TRAPPED), frame(request2(2, trapped=True))),
+                      d.when(started, frame(NOTICE7)), d.after(2, frame(*WIN))))
+        r = d.record()
+        self.assertEqual(d.socket.chooses(), [choose('switch 2', 1), choose('move 2', 2)])
+        self.assertEqual(r.counts['notices_after_decision_start'], 1)
+        self.assertNotIn('notices_during_tentative', r.counts)
+
+    def test_M091_a_notice_in_the_re_sent_requests_frame_is_read_before_the_retry_starts(self):
+        d = Driver(a=preferring())
+        d.run(*opened(d, frame(request2(1, maybe_trapped=True)),
+                      d.after(1, frame(TRAPPED), frame(request2(2, trapped=True), NOTICE7)), d.after(2, frame(*WIN))))
+        r = d.record()
+        self.assertEqual(d.socket.chooses(), [choose('switch 2', 1), choose('move 2', 2)])
+        self.assertNotIn('notices_after_decision_start', r.counts)
+        self.assertNotIn('notices_during_tentative', r.counts)
+
+    def test_M161_a_sent_default_leaves_no_zero_suppressed_key(self):
+        d = Driver(a=preferring(), cap=.3)
+        d.run(*opened(d, frame(request2(1, maybe_trapped=True)), d.after_delay(1, .5, frame(TRAPPED), frame(request2(2, trapped=True))),
+                      d.after(2, frame(*WIN))))
+        r = d.record()
+        self.assertEqual((r.counts['watchdog_defaults_attempted'], r.counts['watchdog_defaults_sent']), (1, 1))
+        self.assertNotIn('watchdog_defaults_suppressed', r.counts)
+
     def test_notice_counters_after_the_decision_started_and_while_the_outcome_is_unknown(self):
         d = Driver(a=preferring(), decider=dict(sleep=.15))
         d.run(*opened(d, frame(request2(1, maybe_trapped=True)), d.when(d.decider.started, frame(NOTICE)),
@@ -2378,6 +2409,22 @@ class TeamFormatTests(unittest.TestCase):
             with self.subTest(**{k: repr(v)[:30] for k, v in kw.items()}):
                 with self.assertRaises(ValueError):
                     build(**kw)
+
+    def test_the_default_format_path_is_unchanged(self):
+        d = Driver(mode='challenge')                                            # no format, no team: as before
+        d.run('|challstr|4|abc', '|updateuser| Alpha|1|1|{}', EOF)
+        texts = d.socket.texts()
+        self.assertEqual(texts[texts.index('|/challenge beta, gen3randombattle') - 1], '|/utm null')
+        d = Driver()
+        d.run(*opened(d, frame(request(1)), d.after(1, frame(*WIN))))
+        self.assertEqual(('|/utm null' in d.socket.texts(), d.record().status), (True, 'COMPLETE'))
+
+    def test_a_team_format_client_is_local_only_too(self):
+        for url in ('ws://example.com/showdown/websocket', 'ws://10.0.0.1:8000/showdown/websocket', 'wss://127.0.0.1/x'):
+            with self.subTest(url=url):
+                with self.assertRaises(ws.Refused):
+                    ws.WebsocketOwningClient(actor(), username='Alpha', websocket_url=url, opponent='Beta', mode='accept',
+                                             battle_format='gen3ou', team=self.TEAM)
 
     def test_challenge_mode_sends_the_team_then_challenges_in_the_format(self):
         d = Driver(mode='challenge', battle_format='gen3ou', team=self.TEAM)
