@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from . import damage_calc as dc
 from .damage_calc import normalize_id
-from .damage_calc_extension import move_record
 from .damage_calc_reference import _DEX, _SUPPRESS, _f32
 
 
@@ -15,8 +14,6 @@ def rolls(att, move_id, dfn, weather, dex, *, crit, drop_steps=0, ability=None, 
     from .gen3_damage import Gen3DamageContext, gen3_damage_rolls
     if not dc.computable(move_id, dex):
         return None
-    if move_record(move_id, dex, v5=True) is None:  # extension
-        return None  # extension
     info = dex.move_info(move_id)
     category = info.gen3_category
     phys = category == 'Physical'

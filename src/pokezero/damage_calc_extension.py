@@ -17,9 +17,10 @@ Tables (``build_tables``, ``build_v5_tables``, ``build_vocabulary_tables``, ``bu
     replaces the species or move entry of an earlier row.
 
 Move registry (MOVE_REGISTRY_PATH, built by ``build_move_registry``): for every Gen 3 move key of the pinned simulator's
-dex, the full resolved record walked to every leaf, its digest, and its verdict. The default is "not computed": an
-extension move row never has KO within n uses computed, and has first-use damage, recoil and self-KO computed only when
-every leaf of its record is in ALLOW_LIST with an allowed value.
+dex, the full resolved record walked to every leaf, its digest, and its verdict. The default is "not computed". An
+extension move row computes one number: the damage of one landed hit on the target itself, with no Substitute, before
+any contact or between-turn effect; and only for a move that passes ALLOW_LIST and is in VERIFIED_MOVES (checked
+against the pinned simulator). KO within n uses, recoil and self-KO are not computed on any extension row.
 
 Calculator (``calculator_for``, ``v5_calculator_for``): the plain modules unless the tables carry an extension code (an
 item, ability or species code that no plain table can hold: ``has_extension_codes``). Then the extended namespaces:
@@ -102,19 +103,33 @@ _RECORD_DEFAULTS = types.MappingProxyType(dict(bp=0, type=-1, phys=False, specia
 # The move registry: the calculator's half of the proven-mechanics registry, fail-closed.
 #
 # MOVE_REGISTRY_PATH holds, for every Gen 3 move key of the pinned simulator's dex, the full resolved record (every
-# nested field and value, callbacks as '<function>'), its digest, and the verdict of ALLOW_LIST on it. It is the output
-# of build_move_registry(move_census(showdown_root)); a test rebuilds it from the pinned simulator and requires the same
-# text, so any upstream change to any nested field fails the build until the file is regenerated and reviewed. On load,
-# each record's digest and verdict are checked against the record itself.
+# nested field and value; callbacks, cycles and empty containers as marker objects), its digest, and the verdict of
+# ALLOW_LIST on it. It is the output of build_move_registry(move_census(showdown_root)); a test rebuilds it from the
+# pinned simulator and requires the same text, so any upstream change to any nested field or value, or a callback added
+# or removed, fails the build until the file is regenerated and reviewed. A callback's BODY is not recorded: a body that
+# changes under an unchanged field name is invisible to the registry by design. On load, each record's digest and
+# verdict are checked against the record itself.
 #
-# Rule (the default is "not computed"): on an extension row
-#   - KO within two and three uses is never computed;
-#   - first-use damage (every damage column of the row), v5's recoil column and v5's self-KO column are computed only
-#     for a move whose every leaf is in ALLOW_LIST, with an allowed value. Anything else is not computed.
+# What an extension move row computes (the default is "not computed"):
+#   - one number: the damage of one landed hit of the move on the target itself (its rolls, accuracy and critical-hit
+#     chance), with no Substitute, before any contact or between-turn effect. The row is computed only when the move
+#     passes ALLOW_LIST AND is in VERIFIED_MOVES, the moves a test checks against the pinned simulator (fixed matchups,
+#     every normal and critical roll, accuracy, critical-hit stage, priority and hit count).
+#   - nothing else: KO within two and three uses, recoil and self-KO are not computed on any extension row (they read
+#     0 and are outside the claim), multi-hit moves are not computed, and a generic Hidden Power row is not computed.
 
 MOVE_REGISTRY_PATH = Path(__file__).resolve().parent / 'data' / 'gen3_move_mechanics.json'
-MOVE_REGISTRY_SCHEMA = 'pokezero.calc_move_registry.v2'
-FUNCTION = '<function>'
+MOVE_REGISTRY_SCHEMA = 'pokezero.calc_move_registry.v3'
+# Markers the census writes for leaves that are not plain values. Each is an object, so no text, number or boolean rule
+# can ever accept one: a callback (by its field name only; a callback BODY that changes under an unchanged field name is
+# invisible to this registry by design), a reference cycle, an empty array, an empty object.
+CALLBACK = '$callback'
+
+
+def callback_marker():
+    """The census's leaf value for a callback (a fresh dict each time)."""
+    return {CALLBACK: True}
+
 
 _MOVE_CENSUS_SCRIPT = r"""
 const root = process.argv[1];
@@ -128,17 +143,17 @@ for (const key of Object.keys(Moves).sort()) {
   const leaves = {};
   const walk = (path, v, seen) => {
     if (v === undefined) return;
-    if (typeof v === 'function') { leaves[path] = '<function>'; return; }
+    if (typeof v === 'function') { leaves[path] = {'$callback': true}; return; }
     if (v === null || typeof v !== 'object') { leaves[path] = v; return; }
-    if (seen.includes(v)) { leaves[path] = '<cycle>'; return; }
+    if (seen.includes(v)) { leaves[path] = {'$cycle': true}; return; }
     const inner = seen.concat([v]);
     if (Array.isArray(v)) {
-      if (!v.length) leaves[path] = '<empty array>';
+      if (!v.length) leaves[path] = {'$empty': 'array'};
       v.forEach((x, i) => walk(path + '[' + i + ']', x, inner));
       return;
     }
     const keys = Object.keys(v);
-    if (!keys.length) leaves[path] = '<empty object>';
+    if (!keys.length) leaves[path] = {'$empty': 'object'};
     for (const k of keys) walk(path ? path + '.' + k : k, v[k], inner);
   };
   walk('', m, []);
@@ -150,27 +165,45 @@ console.log(JSON.stringify(out));
 
 def move_census(showdown_root):
     """{move key: {leaf path: value}} of every Gen 3 move (dex numbers 1-354; typed Hidden Powers under their own keys):
-    the simulator's resolved Gen 3 record walked to every leaf, nested objects dotted, arrays indexed, callbacks as
-    '<function>'. Only undefined values are left out."""
+    the simulator's resolved Gen 3 record walked to every leaf, nested objects dotted, arrays indexed; callbacks,
+    cycles and empty containers as marker objects. Only undefined values are left out."""
     from .node_json import run_node_json
     return run_node_json(_MOVE_CENSUS_SCRIPT, str(showdown_root), what='Gen 3 move census')
 
 
-class _Values:
-    """Exactly these values (type included: 1 is not True)."""
+class _Spec:
+    """A rule for one leaf. Immutable: its fields are set once and never again."""
+    __slots__ = ()
+
+    def __setattr__(self, name, value):
+        raise TypeError('allow-list rules are immutable')
+
+    def __delattr__(self, name):
+        raise TypeError('allow-list rules are immutable')
+
+
+class _Values(_Spec):
+    """Exactly these values (type included: 1 is not True); only str, int, bool and None values."""
+    __slots__ = ('values',)
+
     def __init__(self, *values):
-        self.values = values
+        if not all(v is None or type(v) in (str, int, bool) for v in values):
+            raise TypeError('allow-list values are str, int, bool or None')
+        object.__setattr__(self, 'values', tuple(values))
 
     def __call__(self, v):
         return any(type(v) is type(a) and v == a for a in self.values)
 
     def describe(self):
-        return [a for a in self.values]
+        return list(self.values)
 
 
-class _Ints:
+class _Ints(_Spec):
+    __slots__ = ('lo', 'hi')
+
     def __init__(self, lo, hi):
-        self.lo, self.hi = lo, hi
+        object.__setattr__(self, 'lo', int(lo))
+        object.__setattr__(self, 'hi', int(hi))
 
     def __call__(self, v):
         return type(v) is int and self.lo <= v <= self.hi
@@ -179,7 +212,9 @@ class _Ints:
         return f'an integer from {self.lo} through {self.hi}'
 
 
-class _Accuracy:
+class _Accuracy(_Spec):
+    __slots__ = ()
+
     def __call__(self, v):
         return v is True or (type(v) is int and 1 <= v <= 100)
 
@@ -187,9 +222,11 @@ class _Accuracy:
         return 'true (never misses: mv_acc 101), or an integer from 1 through 100'
 
 
-class _Text:
+class _Text(_Spec):
+    __slots__ = ()
+
     def __call__(self, v):
-        return type(v) is str
+        return type(v) is str   # a marker (callback, cycle, empty container) is an object, never text
 
     def describe(self):
         return 'any text'
@@ -197,12 +234,12 @@ class _Text:
 
 _TYPES = _Values(*(t.capitalize() for t in dc.TYPE_NAMES))
 _FALSE = _Values(False)
-# Leaves that change nothing the extension rows compute on the first use (text, identity, PP, priority, later-generation
-# fields, the flags of moves that call or copy others), or that the plain calculator's first-use code models: power,
-# type, category, accuracy (1-100, or true: never misses), critical-hit ratio, two hits, recoil 1/4, Explosion and
-# Self-Destruct's self-KO with the halved Defense (damage_calc special code 5), and effects that land after the hit
-# (secondary effects, the user's own stat drops), which only later uses see. Everything else, including every callback
-# and every condition object, makes the move not computed.
+# Leaves that change nothing the extension rows compute (text, identity, PP, later-generation fields, the flags of moves
+# that call or copy others, the defaults of the ignore and override fields), or that the plain calculator's first-use
+# code models: power, type, category, accuracy (1-100, or true: never misses), critical-hit ratio, priority, target, and
+# effects that land after the hit (one secondary effect, the user's own stat drops, recoil 1/4), which the claim below
+# excludes. Everything else makes the move not computed: every callback, every condition object, multi-hit,
+# self-destruct, recoil other than 1/4, and any field or value not named here.
 _SECONDARY = {'chance': _Ints(1, 100), 'status': _Values('par', 'brn', 'psn', 'tox', 'frz'),
               'volatileStatus': _Values('flinch', 'confusion'),
               **{f'boosts.{s}': _Values(-1, -2) for s in ('atk', 'def', 'spa', 'spd', 'spe', 'accuracy')},
@@ -224,12 +261,31 @@ ALLOW_LIST = types.MappingProxyType({
                                           'failcopycat', 'failencore', 'failinstruct', 'failmefirst', 'failmimic',
                                           'gravity', 'metronome', 'mirror', 'noassist', 'nonsky', 'noparentalbond',
                                           'nosketch', 'nosleeptalk', 'protect', 'pulse', 'punch', 'slicing', 'wind')},
-    'multihit': _Values(2), 'recoil[0]': _Values(1), 'recoil[1]': _Values(4),
-    'selfdestruct': _Values('always'),
+    'recoil[0]': _Values(1), 'recoil[1]': _Values(4),
     **{f'self.boosts.{s}': _Values(-1, -2) for s in ('atk', 'def', 'spa', 'spd', 'spe')},
     **{f'secondary.{k}': v for k, v in _SECONDARY.items()},
     **{f'secondaries[0].{k}': v for k, v in _SECONDARY.items()},
 })
+# Leaves every computed move must have (a missing one makes it not computed), and groups whose leaves come together.
+REQUIRED_LEAVES = ('name', 'id', 'num', 'type', 'category', 'basePower', 'accuracy', 'critRatio', 'priority', 'target',
+                   'pp')
+FIELD_GROUPS = (('recoil[0]', 'recoil[1]'),)
+
+
+# The moves whose first-use damage was checked against the pinned simulator by
+# tests/test_damage_calc_extension.py (VerificationTests): every extension move of the Gen 3 universe vocabulary that
+# passes ALLOW_LIST, in two fixed matchups, all 16 normal and 16 critical rolls, accuracy, critical-hit stage, priority
+# and hit count. The test derives this set from the simulator and requires it to equal this one.
+VERIFIED_MOVES = frozenset({
+    'acid', 'aeroblast', 'aircutter', 'ancientpower', 'aurorabeam', 'bite', 'blazekick', 'blizzard', 'boneclub', 'bubble',
+    'bubblebeam', 'confusion', 'constrict', 'crabhammer', 'crushclaw', 'cut', 'dizzypunch', 'dragonbreath',
+    'dynamicpunch', 'eggbomb', 'ember', 'feintattack', 'flamewheel', 'gust', 'heatwave', 'hiddenpowerdragon',
+    'hiddenpowerpoison', 'hiddenpowerwater', 'hornattack', 'hyperfang', 'icywind', 'karatechop', 'lick', 'lusterpurge',
+    'megakick', 'megapunch', 'metalclaw', 'mistball', 'muddywater', 'mudslap', 'octazooka', 'peck', 'poisonfang',
+    'poisonsting', 'poisontail', 'pound', 'powdersnow', 'psybeam', 'rocksmash', 'rockthrow', 'rocktomb', 'rollingkick',
+    'scratch', 'shadowpunch', 'shockwave', 'slam', 'slash', 'sludge', 'smog', 'spark', 'strength', 'submission', 'swift',
+    'tackle', 'takedown', 'thundershock', 'twister', 'vinewhip', 'visegrip', 'vitalthrow', 'waterfall', 'watergun',
+    'waterpulse', 'wingattack', 'zapcannon'})
 
 
 def _allowed(path, value):
@@ -238,24 +294,36 @@ def _allowed(path, value):
     return spec is not None and spec(value)
 
 
+def _structure(census):
+    """Failing structural checks: missing required leaves, incomplete groups, a secondary effect that is not the same
+    single effect under 'secondary' and 'secondaries[0]' (with its chance)."""
+    failing = [['(missing)', path] for path in REQUIRED_LEAVES if path not in census]
+    for group in FIELD_GROUPS:
+        present = [path for path in group if path in census]
+        if present and len(present) != len(group):
+            failing.append(['(incomplete group)', list(group)])
+    first = {p[len('secondary.'):]: v for p, v in census.items() if p.startswith('secondary.')}
+    listed = {p[len('secondaries[0].'):]: v for p, v in census.items() if p.startswith('secondaries[0].')}
+    if first != listed or (first and 'chance' not in first):
+        failing.append(['(secondary effect)', 'secondary and secondaries[0] differ, or no chance'])
+    return failing
+
+
 def classify_move(move, census):
-    """(record or None, failing leaves [[path, value]]) of one move's census under the rule above."""
+    """(record or None, failing leaves [[path, value]]) of one move's census under the allow-list. Never raises for
+    a census that is a mapping of leaf paths: anything missing or unexpected makes the move not computed."""
     failing = [[path, value] for path, value in sorted(census.items()) if not _allowed(path, value)]
+    failing += _structure(census)
     special = dc.SPECIAL_MOVES.get(move, 0)
-    if census.get('selfdestruct') == 'always' and special != 5:
-        failing.append(['selfdestruct', 'always without damage_calc special code 5'])
-    if special not in (0, 5):
+    if special:
         failing.append(['(plain special code)', special])
-    if 'category' not in census or 'basePower' not in census or 'type' not in census:
-        failing.append(['(record)', 'no category, power or type'])
     if failing:
         return None, failing
     drops = [(1, -census['self.boosts.atk'])] if 'self.boosts.atk' in census else []
     drops += [(2, -census['self.boosts.spa'])] if 'self.boosts.spa' in census else []
     drop_stat, drop = drops[0] if drops else (0, 0)
     record = dict(bp=int(census['basePower']), type=dc.TY[normalize_id(census['type'])],
-                  phys=census['category'] == 'Physical', special=special,
-                  hits=2 if census.get('multihit') == 2 else 1,
+                  phys=census['category'] == 'Physical', special=0, hits=1,
                   acc=101 if census['accuracy'] is True else int(census['accuracy']),
                   high_crit=census['critRatio'] == 2, ko_n=False, drop_stat=drop_stat, drop=drop,
                   recoil_num=int(census.get('recoil[0]', 0)), recoil_den=int(census.get('recoil[1]', 0)))
@@ -274,7 +342,7 @@ def build_move_registry(census):
     moves = {}
     for move in sorted(census):
         record, failing = classify_move(move, census[move])
-        moves[move] = dict(digest=census_digest(census[move]), census=census[move], computed=record is not None,
+        moves[move] = dict(digest=census_digest(census[move]), census=census[move], allowed=record is not None,
                            failing=failing, record=record)
     damaging = [m for m in moves.values() if m['census'].get('category') != 'Status']
     by_field = {}
@@ -282,11 +350,9 @@ def build_move_registry(census):
         for path in sorted({re.sub(r'\[\d+\]', '[]', p) for p, _ in m['failing']}):
             by_field[path] = by_field.get(path, 0) + 1
     summary = dict(keys=len(moves), damaging_keys=len(damaging),
-                   computed=sum(m['computed'] for m in moves.values()),
-                   computed_with_recoil=sum(bool(m['computed'] and m['record']['recoil_num']) for m in moves.values()),
-                   computed_with_self_ko=sum(bool(m['computed'] and m['record']['special'] == 5)
-                                             for m in moves.values()),
-                   damaging_not_computed_by_field=by_field)
+                   allowed=sum(m['allowed'] for m in moves.values()),
+                   allowed_with_recoil=sum(bool(m['allowed'] and m['record']['recoil_num']) for m in moves.values()),
+                   damaging_not_allowed_by_field=by_field)
     allow = {path: spec.describe() for path, spec in sorted(ALLOW_LIST.items())}
     return dict(schema=MOVE_REGISTRY_SCHEMA, allow_list=allow, summary=summary, moves=moves)
 
@@ -324,7 +390,7 @@ def load_move_registry(path=MOVE_REGISTRY_PATH):
         if census_digest(entry['census']) != entry['digest']:
             raise ValueError(f'the move registry\'s record of {move!r} does not match its digest')
         record, failing = classify_move(move, entry['census'])
-        if (entry['computed'], entry['failing'], entry['record']) != (record is not None, failing, record):
+        if (entry['allowed'], entry['failing'], entry['record']) != (record is not None, failing, record):
             raise ValueError(f'the move registry\'s verdict on {move!r} is not its census\'s')
     return _freeze(document)
 
@@ -359,17 +425,16 @@ def computable(move_id, dex):
 
 
 def move_record(move_id, dex, *, v5=False):
-    """An extension move row's table entry, from the move registry (None if not computed). A move the registry does
-    not hold is not computed. ``v5``: the entry v5 tables take, with the recoil fields; without it (v1 tables) a move
-    with recoil is not computed, so v5 tables derived from v1 tables by the plain builder (which knows only the pool's
-    recoil moves) fail closed."""
+    """An extension move row's table entry (None if not computed): the registry's record of a move that passes the
+    allow-list and is in VERIFIED_MOVES, with KO within n uses off. A move the registry does not hold is not computed.
+    ``v5``: the entry v5 tables take, with v5's recoil fields, which are 0 (recoil is not computed on extension rows)."""
     entry = move_registry()['moves'].get(move_id)
     info = dex.move_info(move_id)
     if entry is None or info is None:
         return None
     _check_against_dex(move_id, entry, info)
     record = entry['record']
-    if record is None or (record['recoil_num'] and not v5):
+    if record is None or move_id not in VERIFIED_MOVES:
         return None
     plain = dc.move_record(move_id, dex)
     if plain is None or any(plain[k] != record[k] for k in ('bp', 'type', 'phys')):
@@ -377,7 +442,7 @@ def move_record(move_id, dex, *, v5=False):
     out = {k: record[k] for k in _RECORD_DEFAULTS}
     out['ko_n'] = False   # KO within n uses: not computed for any extension move
     if v5:
-        out.update(recoil_num=record['recoil_num'], recoil_den=record['recoil_den'])
+        out.update(recoil_num=0, recoil_den=0)   # recoil: not computed for any extension move
     return out
 
 
@@ -443,6 +508,7 @@ def _extend_row(T, row, token, dex):
     elif _move_key(t) is not None:
         record = move_record(_move_key(t), dex)
         T['mv_computed'][row] = record is not None
+        T['mv_generic_hp'][row] = False   # no generic Hidden Power bypass on an extension row
         for field, value in (record or _RECORD_DEFAULTS).items():
             T['mv_' + field][row] = value
     elif t.startswith('belief:possible_ability:'):
@@ -458,9 +524,11 @@ def _extend_row(T, row, token, dex):
 
 
 def _move_key(t):
-    """The move id of an extension row's token, or None (not a move row; 'move:hiddenpower' keeps the plain row)."""
+    """The move id of an extension row's token, or None (not a move row). A generic 'move:hiddenpower' row is a move row
+    like any other: its registry record is not computed, and _extend_row clears its generic flag, so the decoder's
+    generic Hidden Power path (which takes the type from the observation) cannot turn it back on."""
     kind, _, name = t.partition(':')
-    if kind == 'move' and normalize_id(name) != 'hiddenpower':
+    if kind == 'move':
         return normalize_id(name)
     if t.startswith('belief:possible_move:'):
         return normalize_id(t[len('belief:possible_move:'):])
@@ -484,6 +552,7 @@ def build_v5_tables(tokens, dex, *, rows=None, extension=(), oov_buckets=16):
         tables['mv_fixed_level'][row] = False
         for field, value in (record or dict(_RECORD_DEFAULTS, recoil_num=0, recoil_den=0)).items():
             tables['mv_' + field][row] = value
+    meta = dict(meta, computed_move_rows=int(np.asarray(tables['mv_computed']).sum()))   # v5's own count
     return tables, meta
 
 
