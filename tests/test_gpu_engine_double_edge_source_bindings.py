@@ -24,10 +24,12 @@ class DoubleEdgeSourceBindingTests(unittest.TestCase):
   # 72670171 and 3b0cc40e (plan_for_state's effect axes and SUSPENDED_ROOT_SAVED_BLOCKS, conditional_law's saved
   # effect block, residual_order.py in SOURCE_PINS and the domain lists) and 53dc3add (ordinary_law's effect bank).
   # Certify the integrated gate bodies and pin inventories at the merge commit.
-  certified={'chance_consumers.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
+  # The side-screens group (side_screens.py joins the transition domain lists) re-certifies the three bodies holding
+  # those lists at its own commit 75b01a1d; nothing else in their bodies changed.
+  certified={'chance_consumers.py':'75b01a1d6f3dd557c4f3a450fd85e054c3fab85e',
              'chance_consumers_pins.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
-             'phase_d_chance.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
-             'conditional_law.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
+             'phase_d_chance.py':'75b01a1d6f3dd557c4f3a450fd85e054c3fab85e',
+             'conditional_law.py':'75b01a1d6f3dd557c4f3a450fd85e054c3fab85e',
              'engine_source_frame_witness.py':'790a9715be8bc49181a43a3f763422e89936c5b2',
              'ordinary_law.py':'790a9715be8bc49181a43a3f763422e89936c5b2'}
   constants={'SOURCE_PINS','MAPPING_PINS','DOMAIN_PINS','KERNEL_PINS','DOMAIN_SHA256','KERNEL_SHA256'}
