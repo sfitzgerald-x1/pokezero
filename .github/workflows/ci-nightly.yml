@@ -166,7 +166,9 @@ jobs:
           tests.test_gen3_generator_items_table
           tests.test_v5_label_extension
           tests.test_damage_calc_extension
+          tests.test_table_gate
           tests.test_v6_contract
+          tests.test_v6_data
 
   mark-tested:
     needs: [source, light, extended, depthn, search-serving, learner-and-adapters]
