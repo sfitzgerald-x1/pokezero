@@ -164,7 +164,7 @@ SOURCE_PINS = {
     'state.py': '4cb9d910e8eb8cd70e80185fe4352132fd8933321a9fb00132623077b5993387',
     'sustain.py': '0b575a55f091312679058e0ab990116b1f2348f163654ae777e293c1e7b51b24',
     'transform.py': '5ff5f4613ec84b6ca7a72efec3ffd6b64dcf28d1f1672c633428a8e5dc45e20b',
-    'transition.py': '56b1d43af0d4fe1bb481904002ed4fbf2d6afbe00b93c88b6fe810eac8c8b9cd',
+    'transition.py': '40e0b841513b5155eb146a2625773aa3592b84776607136803d2f17a2fb46979',
     'v5_hypothetical_profile.py': '8f5b621576270dfcc172c28bce4c3dacfb1928666caf9a748cde8d9f3343a53c',
     'variable_moves.py': '0d3655aac5b547782457be46ebfee0b8b66ece3a360d05d4ec34cebbf801ea6d',
     'weather.py': '3c861027e16d27917fa47fa5cf5d6dc0c68d3a74af282108dfb94369d4db57e5',

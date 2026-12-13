@@ -23,8 +23,9 @@ Gen 3 Toxic SwitchIn composes with the saved Shed Skin cure bank at 85abfe4f.
 The device Focus Punch preparation order is bound at 1123d927.
 Narrowing A adds opt-in strike callbacks while preserving the default transition at f5e0eda1.
 #2046 adds the opt-in set-posterior law hooks and settlement at 447dc073.
+N4 (#12374: Knock Off then Trick and switch-in item strip at 24c80eef) moves it to d58814b2 (lane-local; dropped at integration).
 """
-CURRENT_TRANSITION = '447dc07351c02613005b53f4d56fea85274cc2b9'
+CURRENT_TRANSITION = 'd58814b2281927d917f3738988fc82007cac2686'
 
 # #2046's reveal-only Focus Punch preparation row changes the FULL writer separately.
 CURRENT_FULL_EVENT_DEVICE = '447dc07351c02613005b53f4d56fea85274cc2b9'
