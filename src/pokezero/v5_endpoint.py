@@ -236,8 +236,7 @@ def _checked_result(row,result,configs,protocol):
     # its label vocabulary names (a lineage's label vocabulary, or none for the default).
     from . import set_source as declared_source
     set_source=declared_source.read_declaration(recipe,context='endpoint recipe')[0]
-    trained_on=next((name for name,record in declared_source.LINEAGES.items()
-                     if record.label_vocabulary_sha256==model.label_vocabulary.sha256),None)
+    trained_on=declared_source.name_of_label_vocabulary(model.label_vocabulary.sha256)
     declared_source.require_equal(set_source,trained_on,context='endpoint recipe')
     contract=replace(ActorContract.for_set_source(set_source),checkpoint_sha256=snapshot['checkpoint_sha256'],
         model_config_sha256=snapshot['model_sha256'],self_moves=declared,set_posterior_law=read(recipe,context='endpoint recipe'))

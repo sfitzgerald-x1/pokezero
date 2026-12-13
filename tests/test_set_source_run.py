@@ -59,9 +59,10 @@ class ContractTests(unittest.TestCase):
         declared = ActorContract.for_set_source(DEC)
         for field, value in (('belief_set_source_hash', 'f5a5265143d423af'), ('category_vocab_sha256', 'a' * 64),
                              ('categorical_vocab_size', 916)):
-            with self.subTest(field=field), self.assertRaises(ValueError) as caught:
-                replace(declared, **{field: value})
-            self.assertIn(f"set source '{DEC}' needs its lineage's source, vocabulary and size", str(caught.exception))
+            with self.subTest(field=field):
+                with self.assertRaises(ValueError) as caught:
+                    replace(declared, **{field: value})
+                self.assertIn(f"set source '{DEC}' needs its lineage's source, vocabulary and size", str(caught.exception))
         with self.assertRaises(SetSourceError) as caught:
             replace(ActorContract.champion(), set_source='pinned')
         self.assertIn("'pinned' is never declared", str(caught.exception))
@@ -115,9 +116,10 @@ class CalculatorK1Tests(unittest.TestCase):
             check_k1_source(april, DEC)
         self.assertIn(f"not on set source '{DEC}'", str(caught.exception))
         for field in ('prior_sha256', 'sha256'):
-            with self.subTest(field=field), self.assertRaises(ValueError) as caught:
-                check_k1_source(dict(december, **{field: '0' * 64}), DEC)
-            self.assertIn(f"not set source '{DEC}''s lineage tables", str(caught.exception))
+            with self.subTest(field=field):
+                with self.assertRaises(ValueError) as caught:
+                    check_k1_source(dict(december, **{field: '0' * 64}), DEC)
+                self.assertIn(f"not set source '{DEC}''s lineage tables", str(caught.exception))
 
     def test_the_calculator_build_refuses_k1_tables_of_another_source_first(self):
         from pokezero import v5_calc_model
@@ -226,8 +228,8 @@ class PlanAndRuntimeTests(unittest.TestCase):
             with self.assertRaises(ValueError) as caught:
                 self.authored.load(declared, self.declared_runtime(record, vocab_source=None), self.contract)
             self.assertIn('complete exact runtime declaration fields required', str(caught.exception))
-            changed = dict(record.__dict__, category_vocabulary_binding='9' * 64)
-            with mock.patch.object(set_source, 'LINEAGES', {DEC: SetSourceLineage(**changed)}):
+            changed = record._replace(category_vocabulary_binding='9' * 64)
+            with mock.patch.object(set_source, 'LINEAGES', {DEC: changed}):
                 with self.assertRaises(ValueError) as caught:
                     self.authored.load(declared, self.declared_runtime(record), self.contract)
             self.assertIn(f"set source '{DEC}': the category vocabulary", str(caught.exception))
@@ -406,7 +408,7 @@ class TrainerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             paths = {}
             for name in (None, DEC):
-                runtime = v2.create(model, loss, train, enable_v5=True, set_source=name)
+                runtime = v2.create(model, loss, train, enable_v5=True, self_moves=True, set_source=name)
                 metadata = v2._v5_metadata(runtime)
                 self.assertEqual(set_source.read_declaration(metadata), set_source.run_declaration(name))
                 if name is None:
@@ -416,9 +418,10 @@ class TrainerTests(unittest.TestCase):
             self.assertEqual(v2.load_checkpoint(paths[DEC], enable_v5=True, set_source=DEC).set_source, DEC)
             self.assertIsNone(v2.load_checkpoint(paths[None], enable_v5=True).set_source)
             for path, name, recorded in ((paths[DEC], None, DEC), (paths[None], DEC, None)):
-                with self.subTest(name=name), self.assertRaises(SetSourceError) as caught:
-                    v2.load_checkpoint(path, enable_v5=True, set_source=name)
-                self.assertIn(f"checkpoint resume: built on set source '{recorded or 'pinned'}'", str(caught.exception))
+                with self.subTest(name=name):
+                    with self.assertRaises(SetSourceError) as caught:
+                        v2.load_checkpoint(path, enable_v5=True, set_source=name)
+                    self.assertIn(f"checkpoint resume: built on set source '{recorded or 'pinned'}'", str(caught.exception))
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
@@ -535,10 +538,11 @@ class EndpointTests(unittest.TestCase):
         declared = set_source.write_declaration({}, DEC)
         for recipe, label, recorded, trained in ((declared, '0' * 64, DEC, 'pinned'),
                                                  ({}, record.label_vocabulary_sha256, 'pinned', DEC)):
-            with self.subTest(recorded=recorded), self.assertRaises(SetSourceError) as caught:
-                self.check(recipe, label)
-            self.assertIn(f"endpoint recipe: built on set source '{recorded}', but this consumer is built on '{trained}'",
-                          str(caught.exception))
+            with self.subTest(recorded=recorded):
+                with self.assertRaises(SetSourceError) as caught:
+                    self.check(recipe, label)
+                self.assertIn(f"endpoint recipe: built on set source '{recorded}', but this consumer is built on '{trained}'",
+                              str(caught.exception))
         for recipe, label in ((declared, record.label_vocabulary_sha256), ({}, '0' * 64)):
             with self.assertRaisesRegex(ValueError, 'original endpoint panel/frozen actor binding differs'):
                 self.check(recipe, label)   # past the set-source check: the rest of the (synthetic) recipe differs
