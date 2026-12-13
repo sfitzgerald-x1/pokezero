@@ -389,6 +389,15 @@ class Builder:
         head = ranked[:top];random.Random(f'{SEED}|{self.move_id}|{tag}').shuffle(head)
         return head + ranked[top:]
 
+    def passive_defender(self):
+        """A bulky, neutral, contract-free defender that carries only status moves, so an attacker-side holder lives to
+        use the move (a faster foe's super-effective hit would otherwise end the case before it starts)."""
+        for sid in self._spread((sid for sid in self.ids if self.eligible(sid)), 'passive'):
+            status = [m for m in usable_pool(self.facts, self.species[sid], self.move_id)
+                      if self.facts['moves'][m]['category'] == 'Status'][:4]
+            if status:return member(self.facts, sid, status, self.plain_ability(sid))
+        return None
+
     def stab_attacker(self):
         stab = [sid for sid in self.ids if self.move['type'] in self.species[sid]['types']
                 and self.plain_ability(sid)] or [sid for sid in self.ids if self.plain_ability(sid)]
@@ -465,7 +474,8 @@ def contract_cases(b, contract, facts):
                 if 'this.add(' in src and mc.foe_targeting(move):reveal_controls.append((e, sid))
             else:
                 lead = member(facts, sid, b.with_move(sid), e['name'])
-                foes = defenders
+                passive = b.passive_defender()
+                foes = _with_lead(passive, defenders) if passive else defenders
                 other = counterpart(facts, e, b)
                 if other:
                     osid, oaid = other
@@ -483,7 +493,9 @@ def contract_cases(b, contract, facts):
                 else:
                     lead = (member(facts, bound, b.with_move(bound), b.plain_ability(bound) or b.species[bound]['abilities'][0],
                                    item=e['name']) if bound else dict(attackers[0], item=e['name']))
-                    case(e['id'] + tag, [e['id']], [_with_lead(lead, attackers), defenders], force)
+                    passive = b.passive_defender()
+                    case(e['id'] + tag, [e['id']], [_with_lead(lead, attackers),
+                                                    _with_lead(passive, defenders) if passive else defenders], force)
         elif e['kind'] == 'type':
             sid = b.of_type(e['ref'])
             if sid is None:continue
@@ -813,6 +825,10 @@ def compare_full(ep, engine, view, snap, vocab, mask, unmapped):
             m = snap['sides'][int(parts[0])]['mons'][int(parts[1])]
             if m['hp'] <= 0 and int(view['hp'][int(parts[0]), int(parts[1])]) <= 0 and m['transform']['ability'] == 'colorchange':
                 d['deferred'] = 'CC-FAINT'
+        if name == 'ability' and len(parts) == 2 and d['showdown'] == 'trace':
+            if (snap['sides'][int(parts[0])]['mons'][int(parts[1])]['hp'] <= 0
+                    and int(view['hp'][int(parts[0]), int(parts[1])]) <= 0):
+                d['deferred'] = 'TRACE-FAINT'
     def check(field, showdown, got):
         if showdown != got:diffs.append(dict(field=field, showdown=showdown, engine=got))
     for side in range(2):
@@ -1208,7 +1224,11 @@ def mutation_targets(table, metadata, move_id, contract, foe_move=True, always_h
 DEFERRED_CLASSES = {'CC-FAINT': "the engine defers a fainted Pokemon's type reset to the replacement's arrival, as the "
                                 "play-time tracker does; the simulator resets at the faint with no protocol line; nothing "
                                 "reads the value in between except the observation, which is identical in training and "
-                                "play (measured on 4,000 recorded games: 93 such faints, 0 of 49 raw actions change)"}
+                                "play (measured on 4,000 recorded games: 93 such faints, 0 of 49 raw actions change)",
+                    'TRACE-FAINT': "a fainted Trace holder keeps its copied ability in the engine state; the simulator "
+                                   "restores Trace at the faint (clearVolatile), with no protocol line. Nothing in the "
+                                   "transition reads a fainted mon's ability (read from code, unmeasured); what the "
+                                   "observations show for it is the Trace tracking work's measurement"}
 ROW_BLOCKING = frozenset({'type', 'accuracy', 'power', 'base_power', 'category', 'physical', 'priority', 'target_boosts',
                           'self_boosts', 'confuse', 'protectable', 'targets_foe', 'crit_ratio', 'critical', 'drain',
                           'recoil', 'status', 'chance', 'flinch', 'contact'})
