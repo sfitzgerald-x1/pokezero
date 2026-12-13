@@ -156,8 +156,9 @@ sides.
 ## When the full gate is required
 
 The full gate is required when EITHER of two rules in `gpu_engine/table_gate_rule.py` fires. **The trigger is
-deliberately coarse.** It decides from changed paths and from the leg-1 report the same invocation produced, only. No reasoning about imports and no
-measurement can turn it off, so almost every change to the engine's source needs the full gate once, at its final head.
+deliberately coarse.** It decides only from changed paths and from the leg-1 report the same invocation produced. No
+reasoning about imports and no measurement can turn it off, so almost every change to the engine's source needs the
+full gate once, at its final head.
 
 **(a) The PATH rule.** The full gate is required when any changed, added, removed or renamed path lies under one of
 the engine's source roots, or is a Python file anywhere, unless it is exempt. The roots (`ENGINE_ROOTS`, each with its
@@ -192,8 +193,8 @@ merge base, so a renamed file counts as the removal of its old path and the addi
 
 - It sees any change to a file under the roots, whatever the file does, and any new file there.
 - It cannot see what lies outside the repository (the simulator checkout, the installed packages themselves),
-  environment variables and flags, a change to an exempt file, or a file outside the roots that code under a root reads
-  by its path. For the last, the build measurement below checks that every data file the build opens through Python
+  environment variables and flags, a change to an exempt file's content, what a changed gitlink's submodule now
+  contains (the gitlink itself is seen), or a file outside the roots that code under a root reads by its path. For the last, the build measurement below checks that every data file the build opens through Python
   lies under a root.
 
 **(b) The VALUE rule.** Leg 1 found a difference in a leaf whose manifest class is fold-read (the engine step's
