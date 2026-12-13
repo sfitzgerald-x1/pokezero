@@ -323,12 +323,14 @@ class LabelIdentityTests(unittest.TestCase):
 
 
 MODULE_NAME = 'v5_label_extension'
-# Mentions of the module name in a source file that are NOT imports: (file, the exact value of the string literal that
-# holds the mention, reason). Identified by the literal's value, not by line. Any other mention fails the scan; add an
-# entry here, with a reason, only for a mention that cannot import the module.
+# Mentions of the module name in source text that are NOT imports: (file, the whole physical line holding the one
+# mention, character for character, indentation and quotes included; reason). The file must contain the name exactly
+# once, on exactly that line. Any other mention, in any file, fails the scan; add an entry here, with a reason, only
+# for a line that cannot import the module.
 NON_IMPORT_MENTIONS = (
-    ('src/pokezero/v6_contract.py', 'classes follow every plain switch class (v5_label_extension.AppendedMoveLabels)',
-     'the labels.appended block rule text names the class this module defines; a string, never executed'),
+    ('src/pokezero/v6_contract.py',
+     "                  'classes follow every plain switch class (v5_label_extension.AppendedMoveLabels)'),",
+     'the labels.appended block rule text names the class this module defines; a plain string, never executed'),
 )
 
 
@@ -374,30 +376,30 @@ class SourceScanTests(unittest.TestCase):
         self.assertEqual(hits, [])
 
     def test_no_existing_source_imports_the_module(self):
-        """Fail closed: any mention of the module name in a source file fails, unless it is the exact string literal of a
-        committed allow-list entry for that file (NON_IMPORT_MENTIONS); an entry that no longer matches exactly once
-        also fails. This catches every way of importing the module without enumerating them."""
-        hits, unmatched = [], []
+        """LITERAL coverage of the module's name in source text, by raw text only: no source file contains the name,
+        except a file listed in NON_IMPORT_MENTIONS, which must contain it exactly once, on a line equal to the
+        committed line character for character. This catches every import that spells the name in source, without
+        enumerating the ways Python can import; it does not catch a name computed at run time from other text."""
+        allowed = {}
+        for file, line, _ in NON_IMPORT_MENTIONS:
+            self.assertNotIn(file, allowed)
+            allowed[file] = line
+        hits, mismatched = [], []
         for path in self.sources():
             text = path.read_text(errors='replace')
-            if MODULE_NAME not in text:
-                continue
             rel = str(path.relative_to(REPO))
-            allowed = [literal for file, literal, _ in NON_IMPORT_MENTIONS if file == rel]
-            for literal in allowed:
-                segments = [ast.get_source_segment(text, node) for node in ast.walk(ast.parse(text))
-                            if isinstance(node, ast.Constant) and type(node.value) is str and node.value == literal]
-                if len(segments) != 1 or text.count(segments[0]) != 1:
-                    unmatched.append((rel, literal))
-                    continue
-                text = text.replace(segments[0], '', 1)
-            if MODULE_NAME in text:
-                hits.append(rel)
-        for file, literal, _ in NON_IMPORT_MENTIONS:   # an entry whose file has no mention at all is stale too
-            if MODULE_NAME not in (REPO / file).read_text(errors='replace') or literal.count(MODULE_NAME) != 1:
-                unmatched.append((file, literal))
+            count = text.count(MODULE_NAME)
+            if rel not in allowed:
+                if count:
+                    hits.append((rel, count))
+                continue
+            lines = [line for line in text.splitlines() if MODULE_NAME in line]
+            if count != 1 or lines != [allowed[rel]]:
+                mismatched.append((rel, count, lines))
+        for file in allowed:   # an entry whose file is gone is stale
+            self.assertTrue((REPO / file).is_file(), file)
         self.assertEqual(hits, [])
-        self.assertEqual(unmatched, [])
+        self.assertEqual(mismatched, [])
 
     def test_no_existing_source_imports_the_module_by_any_static_import(self):
         """A second, independent check: no import statement, at any depth, names the module (the substring scan above
