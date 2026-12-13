@@ -156,11 +156,16 @@ class AssemblerTests(projector_tests.RefusalAssertions, unittest.TestCase):
         self.assertRefuses(ValueError, assembly().OTHER_DECLARATION, swapped._assemble_unbound, {}, batch=2)
 
     def test_open_facts_and_unknown_keys(self):
-        assembler = assembly().V6Assembler(catalogue())
-        for fact in sorted(ref.open_facts()):
+        # Every catalogue STATE block is closed; the refusal is shown on a declaration that reopens the duration blocks.
+        self.assertEqual(ref.open_facts(), frozenset())
+        reopened = projector_tests.reopened_declaration()
+        self.assertEqual(len(ref.open_facts(reopened)), 7)
+        refusing = assembly().V6Assembler(reopened)
+        for fact in sorted(ref.open_facts(reopened)):
             value = projector_tests.VALUES[fact]
-            self.assertRefuses(ValueError, ref.OPEN_REFUSAL, assembler._assemble_unbound, {fact: value}, np.ones((2, 12), bool),
+            self.assertRefuses(ValueError, ref.OPEN_REFUSAL, refusing._assemble_unbound, {fact: value}, np.ones((2, 12), bool),
                                batch=2)
+        assembler = assembly().V6Assembler(catalogue())
         prepared, _ = self.built(assembler._prepare_unbound_facts, {'toxic_stage': np.zeros(2, np.float64),
                                                                     'self_reflect_turns': [1, 2]}, batch=2)
         self.assertEqual(sorted(prepared), ['self_reflect_turns'])   # an unknown key is dropped, never converted
