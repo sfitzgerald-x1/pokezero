@@ -338,6 +338,22 @@ MUTATIONS = (
          old='        raise _KeyOnly(compilation_cache.get_cache_key(computation, devices, compile_options, backend, ignore),',
          new='        raise _KeyOnly(hashlib.sha256(canonical).hexdigest(),',
          tests=(REUSE,), expect=(REUSE,)),
+    dict(id='m68-oracle-compile-options-differ', property="the oracle's ACTUAL compile requests the gate's key (refused before compiling otherwise)",
+         change="only the oracle's actual compile options changed (another optimization level)", file=WORLD,
+         old="        compiled, identity = self.spec.compile(self.lower(name, *args), expect=expect, label=f'oracle {name}')",
+         new="        compiled, identity = table_gate_spec().of(dict(self.spec.compiler_options() or {}, xla_backend_optimization_level=1))"
+             ".compile(self.lower(name, *args), expect=expect, label=f'oracle {name}')",
+         tests=(REUSE,), expect=(REUSE,)),
+    dict(id='m69-probe-and-compile-specs-differ', property='the key a compile is checked against is the key it requests (one spec for probe and compile)',
+         change='the actual compile built from another spec than the identity probe', file=GATE,
+         old='        return self._compile(lowered), identity',
+         new='        return CompileSpec.of(dict(self.compiler_options() or {}, xla_backend_optimization_level=1))._compile(lowered), identity',
+         tests=(REUSE,), expect=(REUSE,)),
+    dict(id='m70-decision-rows-are-stored-rows', property='coverage counts decision-bearing rows apart from stored rows',
+         change='decision-bearing rows counted as every stored row', file=WORLD,
+         old='    rows_decided = lambda mask: int((present(mask) & decided).sum())',
+         new='    rows_decided = lambda mask: int(present(mask).sum())',
+         tests=(FIXTURE,), expect=(FIXTURE,)),
 )
 
 

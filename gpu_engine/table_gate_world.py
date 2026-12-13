@@ -62,13 +62,15 @@ ORACLE_STEPS = 12
 
 
 def low_optimization():
-    """On CPU, the XLA options CI's low-optimization cases compile the public engine step with; None on an accelerator.
-    The gate and its oracle compile the engine programs with the same ones."""
+    """The CompileSpec of the engine programs: on CPU, the XLA options CI's low-optimization cases compile the public
+    engine step with; no options on an accelerator. Built once per run and handed to the gate's programs, the direct
+    oracle and every identity measurement (table_gate.CompileSpec)."""
     import jax
+    from gpu_engine import table_gate
     if jax.default_backend() != 'cpu':
-        return None
+        return table_gate.CompileSpec()
     from gpu_engine.effect_probe import LOW_OPTIMIZATION
-    return dict(LOW_OPTIMIZATION)
+    return table_gate.CompileSpec.of(LOW_OPTIMIZATION)
 
 
 class OracleEngine:
@@ -78,16 +80,18 @@ class OracleEngine:
     tables closed over; the same outputs). The two lowerings are then the same module with the same compile-cache key
     (``table_gate.lowered_identity``; tests/test_table_gate_full.py checks it before compiling), so on an accelerator
     the persistent compilation cache serves the oracle the gate's executables instead of a second cold compile of the
-    engine step. ``compiler_options``: the recording's."""
+    engine step. ``spec``: the recording's CompileSpec, the one the gate's programs compile with."""
 
-    def __init__(self, engine_tables, tables, compiler_options=None):
+    def __init__(self, engine_tables, tables, spec):
         import jax
         from gpu_engine import transition
         leaves, tree = jax.tree.flatten(tables)
         dynamic = [isinstance(x, (jax.Array, np.ndarray)) for x in leaves]
         statics = [None if d else x for d, x in zip(dynamic, leaves)]
         self.arrays = [x for d, x in zip(dynamic, leaves) if d]
-        self.compiler_options = compiler_options
+        if type(spec) is not table_gate_spec():
+            raise TypeError('a CompileSpec is required')
+        self.spec = spec
         table = engine_tables
 
         def rebuild(arrays):
@@ -113,33 +117,52 @@ class OracleEngine:
     def lower(self, name, *args):
         return self.jitted[name].lower(self.arrays, *args)
 
-    def compile(self, name, *args, lowered=None):
-        options = None if self.compiler_options is None else dict(self.compiler_options)
-        self.compiled[name] = (lowered or self.lower(name, *args)).compile(compiler_options=options)
-        return self.compiled[name]
+    def compile(self, name, *args, expect):
+        """Compile one program with the spec, after computing the cache key this compile is about to request: a key
+        other than ``expect`` (the gate's, from its own compile) refuses before compiling. Returns the identity."""
+        compiled, identity = self.spec.compile(self.lower(name, *args), expect=expect, label=f'oracle {name}')
+        self.compiled[name] = compiled
+        return identity
 
     def __call__(self, name, *args):
         return self.compiled[name](self.arrays, *args)
 
 
-def reuse_evidence(gate_programs, oracle, args, tables, compiler_options, also=()):
-    """For each program in ``args`` (name -> its positional arguments): the gate's and the oracle's lowerings'
-    ``lowered_identity`` (module name, canonical-module SHA-256, persistent compile-cache key) under
-    ``compiler_options``, and whether their StableHLO text (no debug info) is equal. ``also``: (label, options) pairs
-    under which the same two lowerings are keyed again (the lowering does not depend on the options). Nothing is
-    compiled."""
+def table_gate_spec():
+    from gpu_engine import table_gate
+    return table_gate.CompileSpec
+
+
+def reuse_evidence(gate_programs, oracle, args, tables, also=()):
+    """For each program in ``args`` (name -> its positional arguments), nothing compiled:
+    - ``gate``/``oracle``: the two lowerings' ``lowered_identity`` under THEIR OWN programs' CompileSpec (module name,
+      canonical-module SHA-256, persistent compile-cache key), and whether their StableHLO text is equal;
+    - ``requested``: the cache key each side's ACTUAL compile call requests (the gate's program called, the oracle's
+      ``compile`` called with the gate's key as ``expect``, each stopped at the key by ``table_gate.stop_at_cache_key``),
+      or the refusal the oracle's compile raised before compiling;
+    - ``also``: (label, CompileSpec) pairs under which the same two lowerings are keyed again (the lowering does not
+      depend on the options)."""
     import hashlib
     from gpu_engine import table_gate
     out = {}
     for name, call in args.items():
+        program = getattr(gate_programs, name)
         mine = oracle.lower(name, *call)
-        theirs = getattr(gate_programs, name).lower(*call, tables=tables)
+        theirs = program.lower(*call, tables=tables)
         text = [hashlib.sha256(low.as_text().encode()).hexdigest() for low in (theirs, mine)]
-        e = dict(gate=table_gate.lowered_identity(theirs, compiler_options),
-                 oracle=table_gate.lowered_identity(mine, compiler_options), text_sha256=dict(gate=text[0], oracle=text[1]))
-        e['same'] = e['gate'] == e['oracle'] and text[0] == text[1]
-        for label, options in also:
-            e[label] = dict(gate=table_gate.lowered_identity(theirs, options), oracle=table_gate.lowered_identity(mine, options))
+        e = dict(gate=table_gate.lowered_identity(theirs, program.spec), oracle=table_gate.lowered_identity(mine, oracle.spec),
+                 text_sha256=dict(gate=text[0], oracle=text[1]))
+        gate_key = table_gate.stop_at_cache_key(lambda: program(*call, tables=tables))[0]
+        try:
+            oracle_key = table_gate.stop_at_cache_key(lambda: oracle.compile(name, *call, expect=gate_key))[0]
+            refused = None
+        except table_gate.Refused as refusal:
+            oracle_key, refused = None, str(refusal)
+        e['requested'] = dict(gate=gate_key, oracle=oracle_key, oracle_refused=refused)
+        e['same'] = (e['gate'] == e['oracle'] and text[0] == text[1] and refused is None
+                     and gate_key == oracle_key == e['gate']['cache_key'])
+        for label, spec in also:
+            e[label] = dict(gate=table_gate.lowered_identity(theirs, spec), oracle=table_gate.lowered_identity(mine, spec))
             e['same'] = e['same'] and e[label]['gate'] == e[label]['oracle']
         out[name] = e
     return out
@@ -491,9 +514,11 @@ def _fixture_games(path):
 def coverage(snap, world):
     """What a stored fixture's states contain (over every stored step of every game, both sides): the species, moves,
     items and abilities on the constructed teams and how many of them the opponent's trackers revealed; the source
-    species they map to, against the source's count; weather values; and the conditional features and belief
-    evidence present (number of stored (step, game) rows with at least one). Measured, not assumed: a zero-difference
-    report is evidence about these states and the branches they activate only."""
+    species they map to, against the source's count; weather values (0 none, 1 rain, 2 sun, 3 sand, 4 hail); and the
+    conditional features and belief evidence present: ``features``/``evidence`` count the stored (step, game) rows with
+    at least one, ``features_decision``/``evidence_decision`` only those rows where a seat also has a decision (the
+    rows whose encoding the gate compares). Measured, not assumed: a zero-difference report is evidence about these
+    states and the branches they activate only."""
     belief = world.bundle_a.observation.belief
     source_species = np.asarray(belief.source_species)
     get = lambda trees, name: np.stack([np.asarray(_leaf(t, name)) for t in trees])
@@ -502,26 +527,32 @@ def coverage(snap, world):
     team_species = sorted(set(species[species > 0].tolist()))
     shown = lambda trees, name: sorted(set(v for v in get(trees, name).ravel().tolist() if v > 0))
     hp, max_hp = get(states, 'hp'), get(states, 'max_hp')
-    rows = lambda mask: int(mask.reshape(mask.shape[0], mask.shape[1], -1).any(-1).sum())
-    features = dict(
-        weather=rows(get(states, 'weather') != 0), recharge=rows(get(states, 'recharge_counter') > 0),
-        hp_below_max=rows((hp > 0) & (hp < max_hp)), hp_at_most_half=rows((hp > 0) & (2 * hp <= max_hp)),
-        hp_at_most_third=rows((hp > 0) & (3 * hp <= max_hp)), hp_at_most_quarter=rows((hp > 0) & (4 * hp <= max_hp)),
-        fainted=rows(get(publics, 'fainted')), status=rows(get(states, 'status') != 0),
-        substitute=rows(get(states, 'substitute_hp') > 0), transformed=rows(get(states, 'transformed')),
-        charge=rows(get(states, 'charge_counter') > 0), encore=rows(get(states, 'encore_counter') > 0),
-        spikes=rows(get(states, 'spikes') > 0), wish=rows(get(states, 'wish_counter') > 0))
-    evidence = dict(
-        move_revealed=rows(get(publics, 'observed_moves') > 0), ability_shown=rows(get(publics, 'shown_ability') > 0),
-        item_shown=rows(get(publics, 'shown_item') > 0), item_removed=rows(get(publics, 'item_removed')),
-        damage_dealt=rows(get(publics, 'damage_exact_dealt') != 0), damage_taken=rows(get(publics, 'damage_exact_taken') != 0),
-        nonproc_item=rows(get(publics, 'negative_items.known')), belief_pin=rows(get(publics, 'visible_belief.pin_active')),
-        visible_pin=rows(get(publics, 'visible_belief.visible_pin_active')),
-        excluded_abilities=rows(get(publics, 'visible_belief.excluded_abilities') != 0),
-        excluded_items=rows(get(publics, 'visible_belief.excluded_items') != 0),
-        belief_conflicts=rows(get(publics, 'visible_belief.conflicts') != 0), law_evidence=rows(get(publics, 'law.evid') != 0),
-        law_conflict=rows(get(publics, 'law.conflict')), law_stay_move=rows(get(publics, 'law.stay_move') != 0),
-        port_known=rows(get(publics, 'public_port.known')))
+    decided = np.asarray(snap.requested).reshape(species.shape[0], species.shape[1], -1).any(-1)
+    present = lambda mask: mask.reshape(mask.shape[0], mask.shape[1], -1).any(-1)
+    rows = lambda mask: int(present(mask).sum())
+    rows_decided = lambda mask: int((present(mask) & decided).sum())
+    feature_masks = dict(
+        weather=get(states, 'weather') != 0, recharge=get(states, 'recharge_counter') > 0,
+        hp_below_max=(hp > 0) & (hp < max_hp), hp_at_most_half=(hp > 0) & (2 * hp <= max_hp),
+        hp_at_most_third=(hp > 0) & (3 * hp <= max_hp), hp_at_most_quarter=(hp > 0) & (4 * hp <= max_hp),
+        fainted=get(publics, 'fainted'), status=get(states, 'status') != 0,
+        substitute=get(states, 'substitute_hp') > 0, transformed=get(states, 'transformed'),
+        charge=get(states, 'charge_counter') > 0, encore=get(states, 'encore_counter') > 0,
+        spikes=get(states, 'spikes') > 0, wish=get(states, 'wish_counter') > 0)
+    evidence_masks = dict(
+        move_revealed=get(publics, 'observed_moves') > 0, ability_shown=get(publics, 'shown_ability') > 0,
+        item_shown=get(publics, 'shown_item') > 0, item_removed=get(publics, 'item_removed'),
+        damage_dealt=get(publics, 'damage_exact_dealt') != 0, damage_taken=get(publics, 'damage_exact_taken') != 0,
+        nonproc_item=get(publics, 'negative_items.known'), belief_pin=get(publics, 'visible_belief.pin_active'),
+        visible_pin=get(publics, 'visible_belief.visible_pin_active'),
+        excluded_abilities=get(publics, 'visible_belief.excluded_abilities') != 0,
+        excluded_items=get(publics, 'visible_belief.excluded_items') != 0,
+        belief_conflicts=get(publics, 'visible_belief.conflicts') != 0, law_evidence=get(publics, 'law.evid') != 0,
+        law_conflict=get(publics, 'law.conflict'), law_stay_move=get(publics, 'law.stay_move') != 0,
+        port_known=get(publics, 'public_port.known'))
+    features = {k: rows(m) for k, m in feature_masks.items()}
+    evidence = {k: rows(m) for k, m in evidence_masks.items()}
+    weather = get(states, 'weather')
     active = np.take_along_axis(species, get(states, 'active')[..., None].astype(np.int64), axis=-1)[..., 0]
     return dict(
         stored_rows=int(species.shape[0] * species.shape[1]), decision_states=int(np.asarray(snap.requested).sum()),
@@ -532,7 +563,11 @@ def coverage(snap, world):
         moves=len(shown(states, 'moves')), moves_revealed=len(shown(publics, 'observed_moves')),
         items=len(shown(states, 'item')), items_shown=len(shown(publics, 'shown_item')),
         abilities=len(shown(states, 'ability')), abilities_shown=len(shown(publics, 'shown_ability')),
-        weather_values=sorted(set(get(states, 'weather').ravel().tolist())), features=features, evidence=evidence)
+        weather_values=sorted(set(weather.ravel().tolist())),
+        weather_values_decision=sorted(set(weather.reshape(weather.shape[0], weather.shape[1], -1)[decided].ravel().tolist())),
+        features=features, evidence=evidence,
+        features_decision={k: rows_decided(m) for k, m in feature_masks.items()},
+        evidence_decision={k: rows_decided(m) for k, m in evidence_masks.items()})
 
 
 def _leaf(tree, dotted):
@@ -611,7 +646,7 @@ def main(argv=None):
                                                  config=world.config())
         elif args.command == 'record':
             recording = table_gate.record(world.engine_tables, world.initial, world.bundle_a, policy_seed=world.POLICY_SEED,
-                                          compiler_options=low_optimization(), progress=_progress)
+                                          compile_spec=low_optimization(), progress=_progress)
             table_gate.save_recording(args.out, recording, **world.identity())
             print(json.dumps(dict(states=recording.states, steps=len(recording.actions), capped=int(recording.capped.sum()),
                                   recording=table_gate.recording_digest(recording)), sort_keys=True), flush=True)

@@ -70,7 +70,7 @@ class TableGateFullTests(GAMES_WORLD, unittest.TestCase):
             _progress('setup: loaded the common recording')
         else:
             cls.recording = cls.gate.record(cls.engine_tables, cls.initial, cls.bundle_a, policy_seed=cls.POLICY_SEED,
-                                            compiler_options=low_optimization(), progress=_progress)
+                                            compile_spec=low_optimization(), progress=_progress)
             if common:
                 cls.gate.save_recording(common, cls.recording, **cls.identity())
         _progress(f'setup: recorded {cls.recording.states} decision states in {len(cls.recording.actions)} steps')
@@ -97,30 +97,39 @@ class TableGateFullTests(GAMES_WORLD, unittest.TestCase):
 
     served = {}
 
-    def served_from_cache(self, compile_now, name, key):
-        """Compile one of the oracle's engine programs. With a persistent compilation cache configured (an accelerator
-        run), its key must already be there (the gate's compile put it there), the compile must be a cache hit and not a
-        miss; else this fails, before compiling when the key is absent. Without one (CPU), it compiles."""
+    def served_from_cache(self, oracle, name, args, gate_key):
+        """Compile one of the oracle's engine programs (OracleEngine.compile: the key it is about to request is
+        computed from the one CompileSpec first, and a key other than ``gate_key``, the key the gate's own compile
+        requested for these arguments, refuses BEFORE compiling). With a persistent compilation cache configured (an
+        accelerator run), ``gate_key`` must already be in it and the compile must be a cache hit and not a miss; else
+        this fails, before compiling when the key is absent. Without one (CPU), it compiles."""
         from jax._src import config, monitoring
         directory = config.compilation_cache_dir.value
+
+        def compile_now():
+            try:
+                return oracle.compile(name, *args, expect=gate_key)
+            except self.gate.Refused as refusal:
+                self.fail(str(refusal))
         if not directory:
             self.served[name] = 'compiled (no persistent compilation cache configured)'
             return compile_now()
-        self.assertTrue((Path(directory) / f'{key}-cache').exists(),
-                        f'{name}: the oracle\'s key is not in the persistent compilation cache; not compiling it cold')
+        self.assertTrue((Path(directory) / f'{gate_key}-cache').exists(),
+                        f'{name}: the gate\'s key is not in the persistent compilation cache; not compiling it cold')
         events = []
 
         def listen(event, **kwargs):
             events.append(event)
         monitoring.register_event_listener(listen)
         try:
-            result = compile_now()
+            identity = compile_now()
         finally:
             monitoring.unregister_event_listener(listen)
+        self.assertEqual(identity['cache_key'], gate_key, name)
         self.assertIn('/jax/compilation_cache/cache_hits', events, name)
         self.assertNotIn('/jax/compilation_cache/cache_misses', events, name)
         self.served[name] = 'served from the persistent compilation cache'
-        return result
+        return identity
 
     @classmethod
     def bundle_b(cls):
@@ -168,19 +177,19 @@ class TableGateFullTests(GAMES_WORLD, unittest.TestCase):
             return sampling.request_seats(state), [encoder.encode(state, trackers.readout(public, j.full(b, s, j.int32)), t,
                                                                   observer_sides=j.full(b, s, j.int32),
                                                                   legal_action_mask=masks[:, s]) for s in range(2)]
-        # The engine programs: called here (OracleEngine), lowered with the gate's argument layout and the recording's
-        # compiler options (TableGateReuseTests shows on CPU that the two lowerings are one module with one compile-cache
-        # key). With a persistent compilation cache configured (an accelerator run), the oracle's key must already be
-        # in it, written by the gate's compile, and its compile must be served from it; else this fails, before
-        # compiling when the key is absent (no second cold compile of the engine step).
-        options = self.recording.compiler_options
-        oracle = OracleEngine(table, tables, options)
+        # The engine programs: called here (OracleEngine), lowered with the gate's argument layout and compiled with
+        # the recording's CompileSpec, the one the gate's programs compiled with (TableGateReuseTests shows on CPU that
+        # the two lowerings are one module with one compile-cache key, and that both actual compile calls request it).
+        # The key the oracle's compile is about to request must be the key the gate's compile requested, else it
+        # refuses before compiling; on an accelerator it must then be served from the persistent cache.
+        spec = self.recording.compile_spec
+        programs = self.gate.engine_programs(table, spec)
+        oracle = OracleEngine(table, tables, spec)
         evidence = {}
 
         def compiled(name, *args):
-            lowered = oracle.lower(name, *args)
-            evidence[name] = self.gate.lowered_identity(lowered, options)
-            return self.served_from_cache(lambda: oracle.compile(name, lowered=lowered), name, evidence[name]['cache_key'])
+            gate_key = getattr(programs, name).requested(*args, tables=tables)['cache_key']
+            evidence[name] = self.served_from_cache(oracle, name, args, gate_key)
         compiled('initialize', self.initial)
         state, public = oracle('initialize', self.initial)
         observe = jax.jit(observe)
@@ -371,8 +380,10 @@ class TableGateReuseTests(CorpusWorld, unittest.TestCase):
     """The direct oracle reuses the gate's compiled engine programs (lowered, not compiled; the step's lowering takes
     minutes on CPU, so not in the nightly subset). For the initialisation and the step, on the stored fixture's states:
     the oracle's lowering (OracleEngine) and the gate's (table_gate.engine_programs) are the same module, with the same
-    canonical-module digest, StableHLO text and persistent compile-cache key, under the gate's CPU options and without
-    options. And the key is a real measurement: it differs between the two programs and between the two option sets."""
+    canonical-module digest, StableHLO text and persistent compile-cache key, under the one CompileSpec and under no
+    options; and each side's ACTUAL compile call (the gate's program called; the oracle's compile with the gate's key as
+    its expectation), stopped at the key, requests that same key, with no refusal. And the key is a real measurement:
+    it differs between the two programs and between the two specs."""
     _cache = {}
 
     @classmethod
@@ -390,13 +401,16 @@ class TableGateReuseTests(CorpusWorld, unittest.TestCase):
         state, public = (jax.tree.map(j.asarray, tree) for tree in (snap.states[1], snap.publics[1]))
         actions = j.zeros((state.hp.shape[0], 2), j.int32)
         args = dict(initialize=(self.initial,), advance=(state, public, actions))
-        options = low_optimization()
-        oracle = OracleEngine(table, tables, options)
-        programs = self.gate.engine_programs(table, options)
-        found = reuse_evidence(programs, oracle, args, tables, options, also=(('no_options', None),))
+        spec = low_optimization()
+        oracle = OracleEngine(table, tables, spec)
+        programs = self.gate.engine_programs(table, spec)
+        found = reuse_evidence(programs, oracle, args, tables, also=(('no_options', self.gate.CompileSpec()),))
         print('TABLE_GATE ' + json.dumps(dict(case='oracle_reuse_cpu', evidence=found), sort_keys=True),
               file=sys.stderr, flush=True)
         for name, e in found.items():
+            self.assertIsNone(e['requested']['oracle_refused'], name)
+            self.assertEqual(e['requested']['gate'], e['gate']['cache_key'], f'{name}: the gate requests another key than probed')
+            self.assertEqual(e['requested']['oracle'], e['gate']['cache_key'], f'{name}: the oracle requests another key')
             self.assertTrue(e['same'], f'{name}: ' + json.dumps(e, sort_keys=True))
             self.assertEqual(e['gate']['module'], 'jit_run')
             self.assertEqual(len(e['gate']['ir_sha256']), 64)
