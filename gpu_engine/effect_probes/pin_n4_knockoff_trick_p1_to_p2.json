@@ -164,7 +164,7 @@
   ],
   [
    "move 4",
-   "switch 2"
+   "switch 1"
   ],
   [
    "move 4",
@@ -184,7 +184,7 @@
   ],
   [
    "move 2",
-   "switch 2"
+   "switch 1"
   ]
  ],
  "axes": [
