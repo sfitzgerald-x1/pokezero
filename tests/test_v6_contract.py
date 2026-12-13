@@ -1,14 +1,16 @@
-"""The v6 input contract skeleton (pokezero.v6_contract): declared blocks, a declaration digest and a v6 observation
-type that every existing v5 consumer refuses.
+"""The v6 input contract skeleton (pokezero.v6_contract): declared blocks, a declaration digest and a v6 observation type
+that the v5 admission points refuse.
 
 Rules, each shown here by a test:
-1. Invisible by default: the frozen v5 sources and the actor's recorded digests equal main; no existing source imports
-   the module or reads a name its types expose (``FrozenSourceTests``, ``SourceScanTests``).
-2. A separate type: each v5 consumer refuses a v6 observation, declaration or v6-stamped data at its public entry
-   point, with a plain control that gets past the same point; writers leave no file (``*ConsumerRefusalTests``). The
-   list of consumers is itself checked against a source scan of main (``ConsumerCompletenessTests``).
+1. Invisible by default: the frozen v5 sources, the actor's recorded digests, the v5 contract descriptor and the
+   registered capture source binding equal main; no existing source imports the module or reads a name its types
+   expose (``FrozenSourceTests``, ``SourceScanTests``).
+2. A separate type: every guard site a scan of main finds, plus the named boundary points, has a direct control (a v5
+   object passes that entry point) and a direct refusal (a v6 object, declaration or v6-stamped data is refused there),
+   and a generated "accept v6 here" mutation of that site must fail the suite (``GuardMutationTests``).
 3. It declares; it does not admit: a LIVE descriptor is refused; an open block carries no data.
-4. Ordered and frozen: any reorder, removal or in-place edit gives a different digest or is refused; growth appends.
+4. Ordered and frozen: exact types, printable-ASCII strings and canonical bytes fixed at construction; any reorder,
+   removal or edit gives a different digest or is refused; growth appends.
 5. The v5-over-v6 identity: a v6 observation with all blocks absent or zero projects to exactly its v5 observation,
    shown on recorded states (``RecordedStateIdentityTests``).
 
@@ -16,7 +18,9 @@ Oracles are independent of the code under test: digests of main's files pinned h
 here, token positions read from the v5 encoder's own constants.
 """
 import ast
+import concurrent.futures
 import dataclasses
+import fractions
 import hashlib
 import importlib.util
 import json
@@ -58,12 +62,18 @@ MAIN_ACTOR_DIGESTS = dict(
                                              'b6a823195350ff3fed68699ea70bd925c4e9df1ff4f65e222928098d75080170'])
 # The golden sample's own manifest digest of arrays.npz (five recorded v4 states from one game).
 GOLDEN_ARRAYS_SHA256 = '1c8f7e8ffa5c22ab587734336ce3475c879f7986f33dccd2d413d657b6f13a2f'
-# Digests of declarations built from the V0 catalogue, pinned so any change to a descriptor is a visible diff.
-PINNED = {'empty': '7c45da42fbe8e5cd716836a1834cae6afc2bfa0ec578ef2750f3b7fe88f250b9',
-          'catalogue': '5f7f7dbb905b53daf9eab3eeb46e66bd7ce3d1a87e55501d27c0ef40b967cb16',
-          'v5_contract_descriptor': '3af63db4ae90d55ba4af5ffb752b719c646bad1661168d0a58d19c4a79173799'}
+# Digests pinned so any change to a descriptor, or to the v5 identities, is a visible diff.
+PINNED = {'empty': 'PIN',
+          'catalogue': 'PIN',
+          'v5_contract_descriptor': '3af63db4ae90d55ba4af5ffb752b719c646bad1661168d0a58d19c4a79173799',
+          'capture_source_binding': 'PIN'}
 SMALL = dict(width=8, layers=1, attention_heads=2, expert_width=8, value_hidden=(8, 8))
 V6_SCHEMAS = dict(schema=v6.TRAINING_CONTRACT_SCHEMA_V6, observation_schema=v6.OBSERVATION_SCHEMA_VERSION_V6)
+STAMPS = (V6_SCHEMAS, dict(schema=v6.TRAINING_CONTRACT_SCHEMA_V6), dict(observation_schema=v6.OBSERVATION_SCHEMA_VERSION_V6))
+CHECKPOINT_STAMPS = (dict(training_schema=v6.TRAINING_CONTRACT_SCHEMA_V6, observation_schema=v6.OBSERVATION_SCHEMA_VERSION_V6),
+                     dict(training_schema=v6.TRAINING_CONTRACT_SCHEMA_V6),
+                     dict(observation_schema=v6.OBSERVATION_SCHEMA_VERSION_V6))
+CHECKPOINT_REFUSAL = 'explicit intact same-source v5 checkpoint required'
 NO_OBSERVATION_ATTRIBUTE = "'V6Observation' object has no attribute"
 NO_DECLARATION_ATTRIBUTE = "'V6Declaration' object has no attribute"
 
@@ -100,6 +110,13 @@ def descriptor(**change):
     return dataclasses.replace(v6.v0_catalogue_block('state.hail.v1'), **change)
 
 
+def hail_cell(value):
+    """A nested-list hail tensor whose only non-zero cell is token 22, holding ``value`` as given (no numpy)."""
+    rows = [[0.0] for _ in range(29)]
+    rows[22] = [value]
+    return rows
+
+
 def plain():
     return c.LabelVocabulary('a' * 64, ('surf', 'rest'), (('blissey', 3), ('swalot', 2)))
 
@@ -130,10 +147,12 @@ def listing(directory):
 
 class RefusalAssertions:
     def assertRefuses(self, error, message, call, *args, **kwargs):
-        """The call raises ``error`` and the message contains ``message``: assertRaises, then an assertion on the
-        message, so a failure elsewhere is not counted as the guard."""
-        with self.assertRaises(error) as caught:
+        """The call raises, the exception is an ``error`` and its message contains ``message``. Any other outcome,
+        including a different exception, is an assertion failure, so a guard that stops refusing is caught by
+        assertion and not reported as an error."""
+        with self.assertRaises(Exception) as caught:
             call(*args, **kwargs)
+        self.assertIsInstance(caught.exception, error, repr(caught.exception))
         self.assertIn(message, str(caught.exception))
 
 
@@ -154,17 +173,18 @@ class FrozenSourceTests(unittest.TestCase):
                          MAIN_ACTOR_DIGESTS)
         actor._sources()
 
-    def test_importing_the_module_changes_no_v5_identity(self):
-        code = ('import json,hashlib\nfrom pokezero import v5_contract as c\n'
-                'a=c._sha(c.contract_descriptor())\n'
+    def test_importing_the_module_changes_no_v5_or_capture_identity(self):
+        code = ('import json\nfrom pokezero import v5_contract as c, v5_evaluation_capture as capture\n'
+                'a=[c._sha(c.contract_descriptor()), capture.source_binding()]\n'
                 'import pokezero.v6_contract\n'
-                'b=c._sha(c.contract_descriptor())\nprint(json.dumps([a,b]))\n')
+                'b=[c._sha(c.contract_descriptor()), capture.source_binding()]\nprint(json.dumps([a,b]))\n')
         out = subprocess.run([sys.executable, '-c', code], cwd=REPO, capture_output=True, text=True, check=True,
                              env=subproc_env())
-        before, after = json.loads(out.stdout)
+        before, after = json.loads(out.stdout.strip().splitlines()[-1])
         self.assertEqual(before, after)
-        self.assertEqual(before, c._sha(c.contract_descriptor()))
-        self.assertEqual(before, PINNED['v5_contract_descriptor'])
+        self.assertEqual(before[0], PINNED['v5_contract_descriptor'])
+        self.assertEqual(before[0], c._sha(c.contract_descriptor()))
+        self.assertEqual(sha_json(before[1]), PINNED['capture_source_binding'])
 
 
 class TokenLayoutTests(unittest.TestCase):
@@ -204,49 +224,88 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
                          ('own_move', 'possible_move', 'possible_ability', 'possible_item', 'traced_ability', 'species'))
         self.assertEqual(v6.v0_catalogue_block('state.hail.v1').v6_shape, (29, 1))   # hail: one column
         self.assertEqual([f for f, _ in v6.v0_catalogue_block('slot.v1').v6_open], ['v6_rank', 'v6_rules'])
-        restrict = v6.v0_catalogue_block('state.restrict.v1')
-        self.assertIsNone(restrict.v6_shape)
-        self.assertEqual([f for f, _ in restrict.v6_open], ['v6_shape', 'v6_columns', 'v6_divisors', 'v6_rules'])
+        self.assertIsNone(v6.v0_catalogue_block('slot.v1').v6_rank)
         self.assertRefuses(ValueError, 'not in the V0 catalogue', v6.v0_catalogue_block, 'state.screens.v1')
 
+    def test_restrict_block_does_not_carry_the_opponents_disabled_move(self):
+        restrict = v6.v0_catalogue_block('state.restrict.v1')
+        self.assertEqual(restrict.v6_shape, (29, 3))
+        self.assertEqual(restrict.v6_columns, ('taunt_turns', 'disable_turns', 'own_move_disabled'))
+        self.assertEqual([f for f, _ in restrict.v6_open], ['v6_divisors'])
+        self.assertTrue(any('appended companion block' in rule for rule in restrict.v6_rules))
+        for block in v6.V0_CATALOGUE:   # no open field claims to implement anything by being filled
+            for _, filler in block.v6_open:
+                self.assertNotRegex(filler, r'\bthe Captain\b|represented')
+
     def test_live_status_is_refused(self):
-        self.assertRefuses(ValueError, v6.LIVE_REFUSAL, descriptor, v6_status='LIVE')
-        for status in ('live', 'ADMITTED', '', None):
-            with self.subTest(status=status):
+        for status in ('LIVE', 'live', 'ADMITTED', '', None, np.str_('DECLARED_ONLY'), np.array('DECLARED_ONLY')):
+            with self.subTest(status=repr(status)):
                 self.assertRefuses(ValueError, v6.LIVE_REFUSAL, descriptor, v6_status=status)
 
     def test_zero_start(self):
-        self.assertRefuses(ValueError, 'every block starts at zero weight', descriptor, v6_initial_weight='RANDOM')
+        for weight in ('RANDOM', np.str_('ZERO'), np.array('ZERO')):
+            self.assertRefuses(ValueError, 'every block starts at zero weight', descriptor, v6_initial_weight=weight)
 
     def test_kind_fixes_carrier_and_entry(self):
         self.assertRefuses(ValueError, 'fixed by the block kind', descriptor, v6_carrier='v6_bag')
         self.assertRefuses(ValueError, 'fixed by the block kind', descriptor, v6_entry='EMBEDDING_SUM')
+        self.assertRefuses(ValueError, 'fixed by the block kind', descriptor, v6_carrier=np.str_('v6_state'))
+        self.assertRefuses(ValueError, 'fixed by the block kind', descriptor, v6_entry=np.array('TOKEN_TERM'))
         self.assertRefuses(ValueError, 'unknown block kind', descriptor, v6_kind='SCREENS')
+        self.assertRefuses(ValueError, 'unknown block kind', descriptor, v6_kind=np.str_('STATE'))
 
     def test_identity_fields(self):
-        for name in ('State.hail', 'state..hail', 'state.hail.', '1state', 'state-hail', ''):
+        for name in ('State.hail', 'state..hail', 'state.hail.', '1state', 'state-hail'):
             with self.subTest(name=name):
                 self.assertRefuses(ValueError, 'dotted lowercase words', descriptor, v6_name=name)
-        for version in (0, -1, True, 1.0, '1'):
-            with self.subTest(version=version):
+        for version in (0, -1, True, 1.0, '1', np.int64(1)):
+            with self.subTest(version=repr(version)):
                 self.assertRefuses(ValueError, 'positive integer', descriptor, v6_version=version)
         self.assertEqual(descriptor(v6_version=2).v6_key, 'state.hail.v2')
 
-    def test_tokens(self):
-        for tokens in ((22, 22), (23, 22), (29,), (-1,), (True,)):
-            with self.subTest(tokens=tokens):
-                self.assertRaises(ValueError, descriptor, v6_tokens=tokens)
-        self.assertRefuses(ValueError, 'enters at least one', descriptor, v6_tokens=())
-        labels = v6.v0_catalogue_block('labels.appended.v1')
-        self.assertRefuses(ValueError, 'a label block enters no token', dataclasses.replace, labels, v6_tokens=(0,))
+    def test_every_string_is_exact_printable_ascii(self):
+        class Text(str):
+            pass
+        astral, surrogates = '\U0001F600', '\ud83d\ude00'
+        # The hazard: both forms serialise to the same JSON bytes, so they must never be admitted.
+        self.assertEqual(json.dumps(astral, ensure_ascii=True), json.dumps(surrogates, ensure_ascii=True))
+        bad_strings = (astral, surrogates, 'caf\u00e9', 'tab\there', 'new\nline', ' padded', '', Text('hail'),
+                       np.str_('hail'))
+        for bad in bad_strings:
+            with self.subTest(bad=repr(bad)):
+                self.assertRefuses(ValueError, v6.ASCII_REFUSAL, descriptor, v6_columns=(bad,))
+                self.assertRefuses(ValueError, v6.ASCII_REFUSAL, descriptor, v6_rules=(bad,))
+                self.assertRefuses(ValueError, v6.ASCII_REFUSAL, descriptor, v6_engine_facts=(bad,))
+                self.assertRefuses(ValueError, v6.ASCII_REFUSAL, descriptor, v6_divisors=None,
+                                   v6_open=(('v6_divisors', bad),))
+                self.assertRaises(ValueError, descriptor, v6_name=bad)
+        self.assertRefuses(ValueError, v6.ASCII_REFUSAL, descriptor, v6_divisors=None, v6_open=((Text('v6_divisors'), 'V6'),))
+        hail = v6.v0_catalogue_block('state.hail.v1')
+        self.assertRefuses(ValueError, v6.ASCII_REFUSAL, v6_observation, declaration=v6.V6Declaration((hail,)),
+                           data={Text(hail.v6_key): np.zeros((29, 1), np.float32)})
+
+    def test_every_field_has_an_exact_type(self):
+        cases = dict(v6_tokens=([22], np.array([22]), (np.int64(22),), (True,)),
+                     v6_shape=([29, 1], (np.int64(29), 1)),
+                     v6_columns=(['hail_set_this_game_by_opponent'],),
+                     v6_rules=(['x'],),
+                     v6_engine_facts=(['x'],),
+                     v6_divisors=([1.0], (1,), (np.float64(1.0),), (fractions.Fraction(1, 1),), (True,)),
+                     v6_rank=(0.0, np.int64(0), False),
+                     v6_open=([],))
+        for field, values in cases.items():
+            for value in values:
+                with self.subTest(field=field, value=repr(value)):
+                    self.assertRaises(ValueError, descriptor, **{field: value})
 
     def test_shapes_columns_and_divisors(self):
         self.assertRefuses(ValueError, 'state and bag blocks are (29, columns)', descriptor, v6_shape=(28, 1))
         self.assertRefuses(ValueError, 'one per column', descriptor, v6_shape=(29, 2))
         self.assertRefuses(ValueError, 'one divisor per float column', descriptor, v6_divisors=(1.0, 2.0))
-        for divisors in ((0.0,), (-5.0,), (float('nan'),), (float('inf'),), (True,), ('5',)):
-            with self.subTest(divisors=divisors):
-                self.assertRaises(ValueError, descriptor, v6_divisors=divisors)
+        for divisors in ((0.0,), (-5.0,), (float('nan'),), (float('inf'),), (fractions.Fraction(1, 10 ** 500),)):
+            with self.subTest(divisors=repr(divisors)):
+                self.assertRefuses(ValueError, 'divisors must be exact finite positive floats', descriptor,
+                                   v6_divisors=divisors)
         rows = v6.v0_catalogue_block('rows.unknown.v1')
         self.assertRefuses(ValueError, 'without observation data has shape ()', dataclasses.replace, rows,
                            v6_shape=(29, 6))
@@ -254,29 +313,49 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
         self.assertRefuses(ValueError, 'name columns have no divisors', dataclasses.replace, bag, v6_divisors=(1.0,) * 6)
         self.assertRefuses(ValueError, 'only a slot block has a low-rank map', descriptor, v6_rank=64)
 
+    def test_tokens(self):
+        for tokens in ((22, 22), (23, 22), (29,), (-1,)):
+            with self.subTest(tokens=tokens):
+                self.assertRefuses(ValueError, 'tokens must be sorted', descriptor, v6_tokens=tokens)
+        self.assertRefuses(ValueError, 'enters at least one', descriptor, v6_tokens=())
+        labels = v6.v0_catalogue_block('labels.appended.v1')
+        self.assertRefuses(ValueError, 'a label block enters no token', dataclasses.replace, labels, v6_tokens=(0,))
+
     def test_open_fields_are_exactly_the_empty_ones(self):
         self.assertRefuses(ValueError, 'None exactly when it is listed as open', descriptor, v6_divisors=None)
         self.assertRefuses(ValueError, 'None exactly when it is listed as open', descriptor,
                            v6_open=(('v6_divisors', 'someone'),))
-        filled = descriptor(v6_divisors=None, v6_open=(('v6_divisors', 'V6'),))
-        self.assertTrue(filled.v6_is_open)
-        for bad in ((('v6_name', 'x'),), (('v6_divisors', ''),), (('v6_divisors',),), ('v6_divisors',)):
+        self.assertTrue(descriptor(v6_divisors=None, v6_open=(('v6_divisors', 'V6'),)).v6_is_open)
+        self.assertRefuses(ValueError, 'distinct openable fields', descriptor, v6_divisors=None, v6_open=(('v6_name', 'x'),))
+        for bad in ((('v6_divisors',),), ('v6_divisors',), (['v6_divisors', 'V6'],)):
             with self.subTest(bad=bad):
-                self.assertRaises(ValueError, descriptor, v6_divisors=None, v6_open=bad)
+                self.assertRefuses(ValueError, 'open fields are a tuple of (field, filler) pairs', descriptor,
+                                   v6_divisors=None, v6_open=bad)
         slot = v6.v0_catalogue_block('slot.v1')
         self.assertRefuses(ValueError, 'in field order', dataclasses.replace, slot, v6_open=tuple(reversed(slot.v6_open)))
 
-    def test_descriptors_are_frozen_values(self):
-        block = v6.v0_catalogue_block('state.side_timers.v1')
+    def test_canonical_bytes_are_fixed_at_construction(self):
+        block = descriptor()
         with self.assertRaises(dataclasses.FrozenInstanceError):
-            block.v6_shape = (29, 9)
-        self.assertIsInstance(block.v6_columns, tuple)
-        self.assertEqual(descriptor(v6_columns=['hail_set_this_game_by_opponent']), descriptor())
-        self.assertEqual(hash(descriptor()), hash(v6.v0_catalogue_block('state.hail.v1')))
+            block.v6_status = 'LIVE'
+        payload = block.v6_payload()
+        payload['status'] = 'LIVE'
+        self.assertEqual(block.v6_payload()['status'], 'DECLARED_ONLY')   # a decoded copy, not the held value
+        forced = descriptor()
+        object.__setattr__(forced, 'v6_status', 'LIVE')   # forcing past the frozen dataclass
+        self.assertRefuses(ValueError, v6.LIVE_REFUSAL, v6.V6Declaration, (forced,))
+        edited = descriptor()
+        object.__setattr__(edited, 'v6_columns', ('renamed',))
+        self.assertRefuses(ValueError, 'descriptor changed after construction', v6.V6Declaration, (edited,))
+        declaration = v6.V6Declaration((descriptor(),))
+        object.__setattr__(declaration, 'v6_blocks', (v6.v0_catalogue_block('state.stockpile.v1'),))
+        self.assertRefuses(ValueError, 'declaration changed after construction', v6.v6_contract_descriptor, declaration)
+        self.assertRefuses(ValueError, 'declaration changed after construction', v6.V6Observation, v5_observation(),
+                           declaration, {})
 
 
 class DeclarationTests(RefusalAssertions, unittest.TestCase):
-    def oracle(self, blocks):
+    def oracle(self, blocks, base_sha256=None):
         """The digest formula, written out independently of the module."""
         def payload(b):
             return {'name': b.v6_name, 'version': b.v6_version, 'kind': b.v6_kind, 'carrier': b.v6_carrier,
@@ -290,7 +369,7 @@ class DeclarationTests(RefusalAssertions, unittest.TestCase):
                          'training_schema': 'pokezero.training_contract.v6',
                          'base': {'observation_schema': 'pokezero.observation.v5',
                                   'training_schema': 'pokezero.training_contract.v5',
-                                  'contract_descriptor_sha256': c._sha(c.contract_descriptor())},
+                                  'contract_descriptor_sha256': base_sha256 or PINNED['v5_contract_descriptor']},
                          'blocks': [payload(b) for b in blocks]})
 
     def test_schema_strings(self):
@@ -305,6 +384,15 @@ class DeclarationTests(RefusalAssertions, unittest.TestCase):
         self.assertEqual(v6.V6Declaration(()).v6_digest, PINNED['empty'])
         self.assertEqual(catalogue().v6_digest, PINNED['catalogue'])
 
+    def test_the_v5_base_is_part_of_the_digest(self):
+        original = c.contract_descriptor()
+        with patch.object(c, 'contract_descriptor', lambda: dict(original, perturbed=True)):
+            perturbed = v6.V6Declaration(())
+        self.assertNotEqual(perturbed.v6_digest, v6.V6Declaration(()).v6_digest)
+        self.assertEqual(perturbed.v6_digest, self.oracle((), c._sha(dict(original, perturbed=True))))
+        self.assertEqual(v6.v6_contract_descriptor(perturbed)['base']['contract_descriptor_sha256'],
+                         c._sha(dict(original, perturbed=True)))
+
     def test_digest_is_independent_of_dict_order_and_interpreter(self):
         payload = catalogue().v6_payload()
         reordered = json.loads(json.dumps(payload), object_pairs_hook=lambda pairs: dict(reversed(pairs)))
@@ -316,12 +404,11 @@ class DeclarationTests(RefusalAssertions, unittest.TestCase):
             with self.subTest(seed=seed):
                 out = subprocess.run([sys.executable, '-c', code], cwd=REPO, capture_output=True, text=True, check=True,
                                      env=dict(subproc_env(), PYTHONHASHSEED=seed))
-                self.assertEqual(out.stdout.split(), [catalogue().v6_digest, v6.V6Declaration(()).v6_digest])
+                self.assertEqual(out.stdout.split()[-2:], [catalogue().v6_digest, v6.V6Declaration(()).v6_digest])
 
     def test_reorder_removal_and_edit_change_the_digest(self):
         blocks = v6.V0_CATALOGUE
-        base = catalogue().v6_digest
-        seen = {base}
+        seen = {catalogue().v6_digest}
         variants = [blocks[1:], blocks[:-1], blocks[:3] + blocks[4:], (blocks[1], blocks[0]) + blocks[2:],
                     tuple(reversed(blocks))]
         hail = blocks.index(v6.v0_catalogue_block('state.hail.v1'))
@@ -336,8 +423,10 @@ class DeclarationTests(RefusalAssertions, unittest.TestCase):
 
     def test_filling_an_open_field_changes_the_digest(self):
         slot = v6.v0_catalogue_block('slot.v1')
-        filled = dataclasses.replace(slot, v6_rank=64, v6_open=slot.v6_open[1:])
-        self.assertNotEqual(v6.V6Declaration((slot,)).v6_digest, v6.V6Declaration((filled,)).v6_digest)
+        rank64 = dataclasses.replace(slot, v6_rank=64, v6_open=slot.v6_open[1:])
+        rank32 = dataclasses.replace(slot, v6_rank=32, v6_open=slot.v6_open[1:])
+        digests = {v6.V6Declaration((block,)).v6_digest for block in (slot, rank64, rank32)}
+        self.assertEqual(len(digests), 3)   # open, and two different filled values
 
     def test_growth_appends_only(self):
         blocks = v6.V0_CATALOGUE
@@ -362,17 +451,21 @@ class DeclarationTests(RefusalAssertions, unittest.TestCase):
         self.assertEqual(first.v6_carrier_layout('v6_state'), (('state.hail.v1', 0, 1), ('state.side_timers.v1', 1, 9)))
         self.assertEqual(grown.v6_carrier_layout('v6_state')[:2], first.v6_carrier_layout('v6_state'))
         self.assertEqual(grown.v6_carrier_layout('v6_state')[2], ('state.stockpile.v1', 9, 10))
-        blocked = first.v6_extend(v6.v0_catalogue_block('state.restrict.v1'), stockpile)
+        unshaped = dataclasses.replace(stockpile, v6_name='state.unshaped', v6_shape=None,
+                                       v6_open=(('v6_shape', 'a later PR'),))
+        blocked = first.v6_extend(unshaped, v6.v0_catalogue_block('state.locked.v1'))
         self.assertRefuses(ValueError, 'open shape has no packed position', blocked.v6_carrier_layout, 'v6_state')
         self.assertRefuses(ValueError, 'only observation carriers', first.v6_carrier_layout, 'NAME_IDS')
 
-    def test_only_exact_descriptors(self):
+    def test_only_exact_descriptors_and_tuples(self):
         class Sub(v6.V6BlockDescriptor):
             pass
         sub = Sub(**{f.name: getattr(descriptor(), f.name) for f in dataclasses.fields(v6.V6BlockDescriptor)})
-        for blocks in ((sub,), (descriptor().v6_payload(),), 'state.hail.v1', None):
+        self.assertRefuses(ValueError, 'exact V6BlockDescriptor', v6.V6Declaration, (sub,))
+        self.assertRefuses(ValueError, 'exact V6BlockDescriptor', v6.V6Declaration, (descriptor().v6_payload(),))
+        for blocks in ([descriptor()], 'state.hail.v1', None, np.array([descriptor()], dtype=object)):
             with self.subTest(blocks=type(blocks)):
-                self.assertRaises(ValueError, v6.V6Declaration, blocks)
+                self.assertRefuses(ValueError, 'a declaration is a tuple', v6.V6Declaration, blocks)
 
     def test_contract_descriptor(self):
         declaration = catalogue()
@@ -389,34 +482,46 @@ class ObservationTests(RefusalAssertions, unittest.TestCase):
         self.assertIs(observation.v6_base.__class__, c.V5Observation)
         self.assertEqual(observation.v6_present, tuple(b.v6_key for b in closed_observation_blocks()))
         self.assertTrue(observation.v6_all_zero)
-        absent = v6_observation(data={})
-        self.assertEqual(absent.v6_present, ())
+        self.assertEqual(v6_observation(data={}).v6_present, ())
 
     def test_an_open_block_cannot_carry_data(self):
-        for key in ('state.delayed.v1', 'state.locked.v1', 'slot.v1'):
+        for key in ('state.delayed.v1', 'state.locked.v1', 'state.restrict.v1', 'slot.v1'):
             block = v6.v0_catalogue_block(key)
             self.assertTrue(block.v6_is_open)
             with self.subTest(key=key):
                 self.assertRefuses(ValueError, v6.OPEN_DATA_REFUSAL, v6_observation, data={key: zeros(block)})
-        restrict = v6.v0_catalogue_block('state.restrict.v1')
-        self.assertRefuses(ValueError, v6.OPEN_DATA_REFUSAL, v6_observation, data={restrict.v6_key: np.zeros((29, 3))})
 
     def test_data_must_match_its_declaration(self):
         hail = v6.v0_catalogue_block('state.hail.v1')
         self.assertRefuses(ValueError, 'carries no observation data', v6_observation, data={'rows.unknown.v1': ()})
-        self.assertRefuses(ValueError, 'shape differs', v6_observation, data={hail.v6_key: np.zeros((29, 2))})
-        self.assertRefuses(ValueError, 'undeclared blocks', v6_observation,
-                           declaration=v6.V6Declaration((hail,)), data={'state.stockpile.v1': np.zeros((29, 1))})
-        outside = np.zeros((29, 1)); outside[0, 0] = 1.0
+        self.assertRefuses(ValueError, 'shape differs', v6_observation, data={hail.v6_key: np.zeros((29, 2), np.float32)})
+        self.assertRefuses(ValueError, 'undeclared blocks', v6_observation, declaration=v6.V6Declaration((hail,)),
+                           data={'state.stockpile.v1': np.zeros((29, 1), np.float32)})
+        outside = np.zeros((29, 1), np.float32); outside[0, 0] = 1.0
         self.assertRefuses(ValueError, 'outside its declared tokens', v6_observation, data={hail.v6_key: outside})
-        for value in (float('nan'), float('inf')):
-            bad = np.zeros((29, 1)); bad[22, 0] = value
-            self.assertRefuses(ValueError, 'finite real numbers', v6_observation, data={hail.v6_key: bad})
-        bag = v6.v0_catalogue_block('bag.overflow.v1')
-        negative = np.zeros((29, 6), np.int64); negative[1, 0] = -1
-        self.assertRefuses(ValueError, 'non-negative integer rows', v6_observation, data={bag.v6_key: negative})
         self.assertRefuses(ValueError, 'a block appears once', v6_observation,
                            data=((hail.v6_key, np.zeros((29, 1))), (hail.v6_key, np.zeros((29, 1)))))
+
+    def test_numbers_are_converted_then_validated(self):
+        hail = v6.v0_catalogue_block('state.hail.v1')
+        bag = v6.v0_catalogue_block('bag.overflow.v1')
+        exact = np.zeros((29, 1), np.float32); exact[22, 0] = np.float32(0.1)
+        self.assertEqual(v6_observation(data={hail.v6_key: exact}).v6_block_data[0][1][22][0], float(np.float32(0.1)))
+        self.assertEqual(v6_observation(data={hail.v6_key: hail_cell(3)}).v6_block_data[0][1][22][0], 3.0)
+        for value, message in ((fractions.Fraction(1, 10 ** 500), 'exact Python floats or ints'),
+                               (1e40, 'outside the float32 range'), (0.1, 'not exactly representable as float32'),
+                               (2 ** 25 + 1, 'not exactly representable as float32'), (10 ** 400, 'not exactly representable'),
+                               (float('nan'), 'finite'), (float('inf'), 'finite'), (True, 'exact Python floats or ints'),
+                               (np.float32(1.0), 'exact Python floats or ints'), ('1.0', 'exact Python floats or ints')):
+            with self.subTest(value=repr(value)[:40]):
+                self.assertRefuses(ValueError, message, v6_observation, data={hail.v6_key: hail_cell(value)})
+        rows = [[0] * 6 for _ in range(29)]
+        for value in (2 ** 70, 2 ** 63, -1, 1.0, True, np.int64(3)):
+            rows[1][0] = value
+            with self.subTest(row=repr(value)):
+                self.assertRefuses(ValueError, 'exact non-negative int64 rows', v6_observation, data={bag.v6_key: rows})
+        rows[1][0] = 2 ** 63 - 1
+        self.assertEqual(v6_observation(data={bag.v6_key: rows}).v6_block_data[-1][1][1][0], 2 ** 63 - 1)
 
     def test_exact_types_only(self):
         class SubObservation(c.V5Observation):
@@ -428,8 +533,8 @@ class ObservationTests(RefusalAssertions, unittest.TestCase):
                                  opponent_slot_map=tuple(range(6)), peer_category_vocabulary_sha256='b' * 64)
         self.assertRefuses(ValueError, 'exactly one public V5Observation', v6_observation, base=peer)
         self.assertRefuses(ValueError, 'exact V6Declaration', v6.V6Observation, base, v6.V0_CATALOGUE, {})
-        self.assertRefuses(ValueError, 'v6 observation schema required', v6.V6Observation, base, catalogue(), {},
-                           c.OBSERVATION_SCHEMA_VERSION_V5)
+        for schema in (c.OBSERVATION_SCHEMA_VERSION_V5, np.str_(v6.OBSERVATION_SCHEMA_VERSION_V6)):
+            self.assertRefuses(ValueError, 'v6 observation schema required', v6.V6Observation, base, catalogue(), {}, schema)
 
     def test_not_a_subclass_and_only_v6_names(self):
         for value in (v6_observation(), catalogue(), v6.v0_catalogue_block('slot.v1')):
@@ -444,8 +549,7 @@ class ObservationTests(RefusalAssertions, unittest.TestCase):
         self.assertIs(v6.v6_project_v5(v6_observation(base=base, data={})), base)
         self.assertIs(v6.v6_project_v5(v6_observation(base=base, declaration=v6.V6Declaration(()), data={})), base)
         hail = v6.v0_catalogue_block('state.hail.v1')
-        live = np.zeros((29, 1)); live[22, 0] = 1.0
-        self.assertRefuses(ValueError, 'has no v5 projection', v6.v6_project_v5, v6_observation(data={hail.v6_key: live}))
+        self.assertRefuses(ValueError, 'has no v5 projection', v6.v6_project_v5, v6_observation(data={hail.v6_key: hail_cell(1.0)}))
         bag = v6.v0_catalogue_block('bag.overflow.v1')
         row = np.zeros((29, 6), np.int64); row[1, 0] = 3
         self.assertRefuses(ValueError, 'has no v5 projection', v6.v6_project_v5, v6_observation(data={bag.v6_key: row}))
@@ -457,16 +561,15 @@ def recorded_v5_states():
     tests/data/golden_corpus_sample (one game), lifted to v5 through the merged constructor append_belief_tokens with
     NO_SOURCE posteriors. This carries no real belief content: every belief token is the no-source row.
     HOOK: when the table gate's stored fixture of recorded v5 states (PR #2083) is on main, add its loader here."""
-    from pokezero.observation import ObservationPerspective, PokeZeroObservationV0
+    from pokezero.observation import PokeZeroObservationV0
     blob = (GOLDEN / 'arrays.npz').read_bytes()
     if hashlib.sha256(blob).hexdigest() != GOLDEN_ARRAYS_SHA256:
         raise AssertionError('golden sample arrays differ from their manifest')
     with np.load(GOLDEN / 'arrays.npz', allow_pickle=False) as arrays:
         data = {name: arrays[name] for name in arrays.files}
-    count = data['categorical_ids'].shape[0]
     posteriors = (c.PublicPosterior(fixture.vocabulary(), None, 0, (), reason='NO_SOURCE'),) * 6
     states = []
-    for i in range(count):
+    for i in range(data['categorical_ids'].shape[0]):
         old = PokeZeroObservationV0(**{name: data[name][i].tolist() for name in data},
                                     schema_version=c.OBSERVATION_SCHEMA_VERSION_V4)
         states.append((old, c.append_belief_tokens(old, posteriors, address=c.DecisionAddress(0, i, 0),
@@ -527,57 +630,66 @@ class SourceScanTests(unittest.TestCase):
                 imported.update(a.name for a in node.names)
             elif isinstance(node, ast.ImportFrom):
                 imported.update((node.module or '') + ':' + a.name for a in node.names)
-        self.assertEqual(imported, {'__future__:annotations', 'dataclasses:dataclass', 'hashlib', 'json', 'math',
-                                    'numbers:Real', 're', 'typing:Mapping', ':v5_contract'})
+        self.assertEqual(imported, {'__future__:annotations', 'dataclasses:dataclass', 'dataclasses:fields', 'hashlib',
+                                    'json', 'math', 're', 'struct', 'typing:Mapping', ':v5_contract'})
 
 
-# Every function on main that accepts a V5Observation or a V5ModelConfig by exact type, or compares a v5 schema string,
-# found by the scan below, and the refusal test that covers it.
+# ---- Consumer coverage, made mechanical (rule 2) --------------------------------------------------------------------
+# Guard sites: every line on main that type-checks a V5Observation or V5ModelConfig, or compares a v5 schema string,
+# found by the scan below; each (file, function) names the tests holding its direct control and direct refusal.
 SCANNED_CONSUMERS = {
-    ('src/pokezero/checkpoint_self_moves.py', 'checked_checkpoint'): 'test_checkpoint_loaders_and_export',
-    ('src/pokezero/v2_trainer.py', 'row_store'): 'test_trainer_creation',
-    ('src/pokezero/v2_trainer.py', '_restore_checkpoint'): 'test_checkpoint_loaders_and_export',
-    ('src/pokezero/v5_contract.py', 'V5Observation.__post_init__'): 'test_v5_observation_refuses_the_v6_schema',
-    ('src/pokezero/v5_contract.py', 'privileged_view'): 'test_privileged_view',
-    ('src/pokezero/v5_contract.py', 'batch_columns'): 'test_batch_columns_and_labels',
-    ('src/pokezero/v5_contract.py', 'warm_start_shape_plan'): 'test_warm_start_plan',
-    ('src/pokezero/v5_data.py', 'DecisionRow.__post_init__'): 'test_decision_row',
-    ('src/pokezero/v5_data.py', 'validate_batch'): 'test_batch_validation',
-    ('src/pokezero/v5_evaluation_capture.py', 'observation_to_dict'): 'test_capture_observation_writer',
-    ('src/pokezero/v5_evaluation_capture.py', 'resolve_original_capture'): 'test_capture_resolver',
-    ('src/pokezero/v5_label_extension.py', 'appended_head_shapes'): 'test_appended_head_shapes',
-    ('src/pokezero/v5_loss.py', 'v5_loss'): 'test_v5_loss',
-    ('src/pokezero/v5_model.py', 'V5ModelConfig.from_metadata'): 'test_model_metadata',
-    ('src/pokezero/v5_model.py', 'require_v5_bindings'): 'test_batch_bindings',
-    ('src/pokezero/v5_model.py', 'build_v5_model'): 'test_model_builder',
-    ('src/pokezero/v5_run.py', 'Plan.__post_init__'): 'test_run_plan',
-    ('src/pokezero/v5_training.py', 'create'): 'test_trainer_creation',
-    ('src/pokezero/v5_training.py', 'load_checkpoint'): 'test_checkpoint_loaders_and_export',
-    ('gpu_engine/device_selfplay_profile.py', 'profile_fixed'): 'test_fixed_input_profiler',
-    ('gpu_engine/v2_collector.py', 'RefillCollector.__init__'): 'test_collectors',
-    ('gpu_engine/v5_depth1_provider.py', 'DecisionContext.__post_init__'): 'test_depth1_decision_context',
-    ('gpu_engine/v5_device_rollout.py', 'make_collector'): 'test_collectors',
-    ('gpu_engine/v5_model.py', 'shapes'): 'test_actor_shapes',
-    ('gpu_engine/v5_model.py', 'export'): 'test_checkpoint_loaders_and_export',
-    ('gpu_engine/v5_model.py', 'forward'): 'test_actor_inputs_and_forward',
-    ('gpu_engine/v5_observation.py', 'compile_adapter'): 'test_device_adapter',
+    ('src/pokezero/checkpoint_self_moves.py', 'checked_checkpoint'): ('test_checkpoint_gate_and_loaders',),
+    ('src/pokezero/v2_trainer.py', 'row_store'): ('test_row_store',),
+    ('src/pokezero/v2_trainer.py', '_restore_checkpoint'): ('test_loaders_own_schema_checks',),
+    ('src/pokezero/v5_contract.py', 'V5Observation.__post_init__'): ('test_v5_observation_refuses_the_v6_schema',),
+    ('src/pokezero/v5_contract.py', 'privileged_view'): ('test_privileged_view',),
+    ('src/pokezero/v5_contract.py', 'batch_columns'): ('test_batch_columns',),
+    ('src/pokezero/v5_contract.py', 'warm_start_shape_plan'): ('test_warm_start_plan',),
+    ('src/pokezero/v5_data.py', 'DecisionRow.__post_init__'): ('test_decision_row',),
+    ('src/pokezero/v5_data.py', 'validate_batch'): ('test_batch_validation',),
+    ('src/pokezero/v5_evaluation_capture.py', 'observation_to_dict'): ('test_capture_observation_writer',),
+    ('src/pokezero/v5_evaluation_capture.py', 'resolve_original_capture'): ('test_capture_resolver',),
+    ('src/pokezero/v5_label_extension.py', 'appended_head_shapes'): ('test_appended_head_shapes',),
+    ('src/pokezero/v5_loss.py', 'v5_loss'): ('test_v5_loss',),
+    ('src/pokezero/v5_model.py', 'V5ModelConfig.from_metadata'): ('test_model_metadata',),
+    ('src/pokezero/v5_model.py', 'require_v5_bindings'): ('test_batch_bindings',),
+    ('src/pokezero/v5_model.py', 'build_v5_model'): ('test_model_builder',),
+    ('src/pokezero/v5_run.py', 'Plan.__post_init__'): ('test_run_plan',),
+    ('src/pokezero/v5_training.py', 'create'): ('test_trainer_creation',),
+    ('src/pokezero/v5_training.py', 'load_checkpoint'): ('test_loaders_own_schema_checks',),
+    ('gpu_engine/device_selfplay_profile.py', 'profile_fixed'): ('test_fixed_input_profiler',),
+    ('gpu_engine/v2_collector.py', 'RefillCollector.__init__'): ('test_refill_collector',),
+    ('gpu_engine/v5_depth1_provider.py', 'DecisionContext.__post_init__'): ('test_depth1_decision_context',),
+    ('gpu_engine/v5_device_rollout.py', 'make_collector'): ('test_device_collector',),
+    ('gpu_engine/v5_model.py', 'shapes'): ('test_actor_shapes',),
+    ('gpu_engine/v5_model.py', 'export'): ('test_loaders_own_schema_checks',),
+    ('gpu_engine/v5_model.py', 'forward'): ('test_actor_forward',),
+    ('gpu_engine/v5_observation.py', 'compile_adapter'): ('test_device_adapter',),
 }
-# Consumers the scan cannot see (duck-typed, or reached through another guard), named by the brief, each with its test.
+# Boundary points the scan cannot see, each with its direct tests. ``guard`` names the guard line inside the function to
+# rewrite; without one the function has no guard of its own (it refuses through a scanned guard or by duck typing), and
+# its "accept v6 here" mutation converts v6 arguments to their v5 counterparts and lets every scanned guard admit v6
+# for the duration of the call.
 OTHER_CONSUMERS = {
-    ('src/pokezero/v5_contract.py', 'append_belief_tokens'): 'test_v5_encoder',
-    ('src/pokezero/v5_contract.py', 'V5Labels.columns'): 'test_batch_columns_and_labels',
-    ('src/pokezero/v5_loss.py', 'v5_batch_to_torch'): 'test_batch_adapter',
-    ('src/pokezero/v5_model.py', 'forward_v5'): 'test_torch_forward',
-    ('src/pokezero/v2_trainer.py', 'static_v5_loss'): 'test_static_v2_loss',
-    ('src/pokezero/v5_training.py', 'save_checkpoint'): 'test_checkpoint_writers_write_nothing',
-    ('src/pokezero/v2_trainer.py', 'save_checkpoint'): 'test_checkpoint_writers_write_nothing',
-    ('src/pokezero/v2_trainer.py', 'load_checkpoint'): 'test_checkpoint_loaders_and_export',
-    ('gpu_engine/v5_model.py', 'load'): 'test_actor_archive_loader_and_live_actor',
-    ('gpu_engine/v5_model.py', 'prepare_inputs'): 'test_actor_inputs_and_forward',
-    ('gpu_engine/v5_live_protocol.py', 'load_factory'): 'test_actor_archive_loader_and_live_actor',
-    ('gpu_engine/v2_engine_evaluation_device.py', 'make_batch'): 'test_evaluation_batch_factory',
-    ('gpu_engine/v2_search_head_to_head.py', 'make_step'): 'test_search_step_factory',
+    ('src/pokezero/v5_contract.py', 'append_belief_tokens'): dict(tests=('test_v5_encoder',), guard='type(v4) is not PokeZeroObservationV0'),
+    ('src/pokezero/v5_contract.py', 'V5Labels.columns'): dict(tests=('test_labels',)),
+    ('src/pokezero/v5_loss.py', 'v5_batch_to_torch'): dict(tests=('test_batch_adapter',)),
+    ('src/pokezero/v5_model.py', 'forward_v5'): dict(tests=('test_torch_forward',)),
+    ('src/pokezero/v5_training.py', 'save_checkpoint'): dict(tests=('test_checkpoint_writers_write_nothing',)),
+    ('src/pokezero/v2_trainer.py', 'save_checkpoint'): dict(tests=('test_checkpoint_writers_write_nothing',)),
+    ('src/pokezero/v2_trainer.py', 'load_checkpoint'): dict(tests=('test_checkpoint_gate_and_loaders',)),
+    ('gpu_engine/v5_model.py', 'load'): dict(tests=('test_actor_archive_loader_and_live_actor',)),
+    ('gpu_engine/v5_model.py', 'prepare_inputs'): dict(tests=('test_actor_prepare_inputs',)),
+    ('gpu_engine/v5_live_protocol.py', 'load_factory'): dict(tests=('test_actor_archive_loader_and_live_actor',)),
+    ('gpu_engine/v5_observation.py', '_append_device'): dict(tests=('test_device_append',),
+                                                             guard='type(encoded) is not v4_encoder.Encoded'),
+    ('gpu_engine/v5_observation.py', 'actor_inputs'): dict(tests=('test_device_actor_inputs',),
+                                                           guard='type(observation) is not Observation'),
+    ('gpu_engine/v2_engine_evaluation_device.py', 'make_batch'): dict(tests=('test_evaluation_batch_factory',)),
+    ('gpu_engine/v2_search_head_to_head.py', 'make_step'): dict(tests=('test_search_step_factory',)),
 }
+# Helpers that take already-prepared tensors are outside the guarantee (docs/v6_contract.md): v2_trainer.static_v5_loss
+# and the Torch model's own forward called directly with tensors.
 _CONSUMER_PATTERN = re.compile(r'type\([^()]*\)\s*is\s+not\s+(?:\w+\.)?(?:V5Observation|V5ModelConfig)\b'
                                r'|(?:!=|==)\s*(?:\w+\.)?(?:OBSERVATION_SCHEMA_VERSION_V5|TRAINING_CONTRACT_SCHEMA)\b')
 
@@ -597,34 +709,224 @@ def _qualified_spans(tree):
     return spans
 
 
+def _enclosing(spans, number):
+    inner = [s for s in spans if s[0] <= number <= s[1]]
+    return max(inner, key=lambda s: s[0])[2] if inner else '<module>'
+
+
+def scanned_guard_lines():
+    """((path, qualname, line number, line text), ...) for every guard line the scan finds."""
+    found = []
+    for top in ('src', 'gpu_engine', 'scripts'):
+        for path in sorted((REPO / top).rglob('*.py')):
+            text = path.read_text(encoding='utf-8', errors='replace')
+            if path.name == 'v6_contract.py' or not _CONSUMER_PATTERN.search(text):
+                continue
+            spans = _qualified_spans(ast.parse(text))
+            for number, line in enumerate(text.splitlines(), 1):
+                if _CONSUMER_PATTERN.search(line):
+                    found.append((str(path.relative_to(REPO)), _enclosing(spans, number), number, line))
+    return tuple(found)
+
+
+def mutation_sites():
+    """Every site with its generated "accept v6 here" mutation and the tests that must catch it."""
+    sites = []
+    for path, name, number, _ in scanned_guard_lines():
+        sites.append(dict(id=f'{path}:{number}', path=path, qualname=name, line=number, mode='guard',
+                          tests=SCANNED_CONSUMERS.get((path, name), ())))
+    for (path, name), spec in OTHER_CONSUMERS.items():
+        if 'guard' in spec:
+            text = (REPO / path).read_text().splitlines()
+            spans = _qualified_spans(ast.parse('\n'.join(text)))
+            lines = [i for i, line in enumerate(text, 1) if spec['guard'] in line and _enclosing(spans, i) == name]
+            sites.append(dict(id=f'{path}:{name}', path=path, qualname=name, line=lines[0] if len(lines) == 1 else None,
+                              mode='own_guard', tests=spec['tests']))
+        else:
+            sites.append(dict(id=f'{path}:{name}', path=path, qualname=name, line=None, mode='entry',
+                              tests=spec['tests']))
+    return sites
+
+
+_MUTATION_BOOTSTRAP = r'''
+import builtins, dataclasses, importlib.abc, importlib.machinery, json, re, sys, unittest
+spec = json.loads(sys.argv[1])
+V6_TYPES = ('V6Observation', 'V6Declaration', 'V6BlockDescriptor')
+V6_STRINGS = ('pokezero.observation.v6', 'pokezero.training_contract.v6')
+V5_FOR_V6 = {'pokezero.observation.v6': 'pokezero.observation.v5', 'pokezero.training_contract.v6': 'pokezero.training_contract.v5'}
+state = {'on': spec['mode'] != 'entry'}
+def _v6_refuses(actual, expected):
+    return actual is not expected and not (state['on'] and actual.__name__ in V6_TYPES)
+class _Schema(str):
+    def __eq__(self, other):
+        if state['on'] and isinstance(other, str) and str(other) in V6_STRINGS:
+            return True
+        return str.__eq__(self, other)
+    def __ne__(self, other):
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+    __hash__ = str.__hash__
+def _v6_schema(value):
+    return _Schema(value)
+builtins._v6_refuses, builtins._v6_schema = _v6_refuses, _v6_schema
+TYPE = re.compile(r'type\(([^()]*)\)\s*is\s+not\s+((?:\w+\.)?\w+)\b')
+SCHEMA = re.compile(r'((?:!=|==)\s*)((?:\w+\.)?(?:OBSERVATION_SCHEMA_VERSION_V5|TRAINING_CONTRACT_SCHEMA))\b')
+def rewrite(line, only=None):
+    if only is not None:
+        new = line.replace(only, '_v6_refuses(type(' + re.match(r'type\(([^()]*)\)', only).group(1) + '), ' + only.split(' is not ')[1] + ')')
+        return new
+    line = TYPE.sub(lambda m: '_v6_refuses(type(' + m.group(1) + '), ' + m.group(2) + ')' if m.group(2).split('.')[-1] in ('V5Observation', 'V5ModelConfig') else m.group(0), line)
+    return SCHEMA.sub(lambda m: m.group(1) + '_v6_schema(' + m.group(2) + ')', line)
+plan = {}   # module file -> {line number: rewriter}
+for path, numbers in spec['rewrite'].items():
+    plan[path] = {int(k): v for k, v in numbers.items()}
+applied = []
+class Loader(importlib.machinery.SourceFileLoader):
+    def get_code(self, fullname):
+        source = self.get_data(self.path).decode()
+        lines = source.split('\n')
+        for number, guard in plan.get(self.rel, {}).items():
+            new = rewrite(lines[number - 1], guard)
+            if new == lines[number - 1]:
+                raise SystemExit('mutation did not change line %s:%s' % (self.rel, number))
+            lines[number - 1] = new
+            applied.append([self.rel, number])
+        return compile('\n'.join(lines), self.path, 'exec', dont_inherit=True)
+    def exec_module(self, module):
+        super().exec_module(module)
+        if spec['mode'] == 'entry' and self.rel == spec['path']:
+            wrap(module, spec['qualname'])
+class Finder(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path, target=None):
+        for root, prefix in (('src/', ''), ('', '')):
+            for rel in list(plan) + ([spec['path']] if spec['mode'] == 'entry' else []):
+                module = rel[len('src/'):] if rel.startswith('src/') else rel
+                if module[:-3].replace('/', '.') == fullname:
+                    loader = Loader(fullname, spec['repo'] + '/' + rel)
+                    loader.rel = rel
+                    return importlib.util.spec_from_file_location(fullname, loader.path, loader=loader)
+        return None
+import importlib.util
+sys.meta_path.insert(0, Finder())
+def convert(value):
+    name = type(value).__name__
+    if name == 'V6Observation':
+        return value.v6_base
+    if name == 'V6Declaration':
+        from pokezero import v5_contract as c
+        from pokezero.v5_model import V5ModelConfig
+        return V5ModelConfig(1000, 'b' * 64, c.LabelVocabulary('a' * 64, ('surf', 'rest'), (('blissey', 3), ('swalot', 2))),
+                             arm='B', width=8, layers=1, attention_heads=2, expert_width=8, value_hidden=(8, 8))
+    if type(value) is dict and any(isinstance(v, str) and v in V6_STRINGS for v in value.values()):
+        return {k: V5_FOR_V6.get(v, v) if isinstance(v, str) else v for k, v in value.items()}
+    if dataclasses.is_dataclass(value) and not isinstance(value, type) and name not in V6_TYPES:
+        changes = {f.name: convert(getattr(value, f.name)) for f in dataclasses.fields(value) if f.init
+                   and type(getattr(value, f.name)).__name__ in V6_TYPES}
+        return dataclasses.replace(value, **changes) if changes else value
+    return value
+def wrap(module, qualname):
+    owner = module
+    *parents, name = qualname.split('.')
+    for parent in parents:
+        owner = getattr(owner, parent)
+    original = getattr(owner, name)
+    def mutated(*args, **kwargs):
+        state['on'] = True
+        try:
+            return original(*[convert(a) for a in args], **{k: convert(v) for k, v in kwargs.items()})
+        finally:
+            state['on'] = False
+    setattr(owner, name, mutated)
+    applied.append([spec['path'], qualname])
+suite = unittest.TestSuite()
+for test in spec['tests']:
+    suite.addTest(unittest.defaultTestLoader.loadTestsFromName(test))
+outcomes, broken = {}, []
+class Result(unittest.TestResult):
+    def addSuccess(self, t): outcomes.setdefault(t.id(), 'PASS')
+    def addFailure(self, t, e): outcomes[t.id()] = 'FAIL'
+    def addError(self, t, e):
+        if type(t).__name__ in ('_FailedTest', '_ErrorHolder'): broken.append(t.id())
+        elif outcomes.get(t.id()) != 'FAIL': outcomes[t.id()] = 'ERROR'
+    def addSkip(self, t, r): outcomes[t.id()] = 'SKIP'
+    def addSubTest(self, test, sub, err):
+        if err is not None:
+            if issubclass(err[0], test.failureException): outcomes[test.id()] = 'FAIL'
+            elif outcomes.get(test.id()) != 'FAIL': outcomes[test.id()] = 'ERROR'
+result = Result()
+suite.run(result)
+print('V6MUTATION ' + json.dumps(dict(outcomes=outcomes, broken=broken, applied=applied, run=result.testsRun)))
+'''
+
+
+def run_site_mutation(site):
+    """Run the site's direct tests with its "accept v6 here" mutation applied at import; classify the outcome."""
+    by_class = {name: cls for cls in _TEST_CLASSES for name in dir(cls) if name.startswith('test_')}
+    tests = [f'tests.test_v6_contract.{by_class[t].__name__}.{t}' for t in site['tests'] if t in by_class]
+    if site['mode'] == 'entry':
+        rewrite = {}
+        for path, _, number, _ in scanned_guard_lines():
+            rewrite.setdefault(path, {})[str(number)] = None
+    elif site['line'] is None:
+        return dict(site, cls='BROKEN', note='guard line not found exactly once')
+    else:
+        guard = OTHER_CONSUMERS.get((site['path'], site['qualname']), {}).get('guard')
+        rewrite = {site['path']: {str(site['line']): guard}}
+    spec = dict(mode=site['mode'], path=site['path'], qualname=site['qualname'], rewrite=rewrite, tests=tests,
+                repo=str(REPO))
+    process = subprocess.run([sys.executable, '-c', _MUTATION_BOOTSTRAP, json.dumps(spec)], cwd=REPO,
+                             capture_output=True, text=True, env=dict(subproc_env(), PYTHONDONTWRITEBYTECODE='1'),
+                             timeout=1200)
+    lines = [l for l in process.stdout.splitlines() if l.startswith('V6MUTATION ')]
+    if not lines:
+        return dict(site, cls='BROKEN', note=(process.stdout + process.stderr)[-1500:])
+    report = json.loads(lines[-1][len('V6MUTATION '):])
+    values = list(report['outcomes'].values())
+    if report['broken'] or not report['applied'] or report['run'] == 0 or not tests or 'SKIP' in values:
+        cls = 'BROKEN'
+    elif 'FAIL' in values:
+        cls = 'DETECTED'
+    elif 'ERROR' in values:
+        cls = 'ERRORED'
+    else:
+        cls = 'SURVIVED'
+    return dict(site, cls=cls, outcomes=report['outcomes'], applied=report['applied'], broken=report['broken'])
+
+
 class ConsumerCompletenessTests(unittest.TestCase):
-    def scan(self):
-        found = set()
-        for top in ('src', 'gpu_engine', 'scripts'):
-            for path in sorted((REPO / top).rglob('*.py')):
-                text = path.read_text(encoding='utf-8', errors='replace')
-                if path.name == 'v6_contract.py' or not _CONSUMER_PATTERN.search(text):
-                    continue
-                spans = _qualified_spans(ast.parse(text))
-                for number, line in enumerate(text.splitlines(), 1):
-                    if _CONSUMER_PATTERN.search(line):
-                        inner = [s for s in spans if s[0] <= number <= s[1]]
-                        name = max(inner, key=lambda s: s[0])[2] if inner else '<module>'
-                        found.add((str(path.relative_to(REPO)), name))
-        return found
+    def test_every_scanned_guard_has_a_mapped_consumer(self):
+        self.assertEqual({(p, n) for p, n, _, _ in scanned_guard_lines()}, set(SCANNED_CONSUMERS))
 
-    def test_every_scanned_consumer_has_a_refusal_test(self):
-        self.assertEqual(self.scan(), set(SCANNED_CONSUMERS))
-
-    def test_every_named_consumer_exists_and_every_test_exists(self):
+    def test_every_named_consumer_and_test_exists(self):
         for path, name in OTHER_CONSUMERS:
             names = {s[2] for s in _qualified_spans(ast.parse((REPO / path).read_text()))}
             self.assertIn(name, names, path)
-        module = sys.modules[__name__]
-        methods = {name for value in vars(module).values() if isinstance(value, type) and issubclass(value, unittest.TestCase)
-                   for name in dir(value) if name.startswith('test_')}
-        for test in {**SCANNED_CONSUMERS, **OTHER_CONSUMERS}.values():
-            self.assertIn(test, methods)
+        methods = {name for cls in _TEST_CLASSES for name in dir(cls) if name.startswith('test_')}
+        for tests in [*SCANNED_CONSUMERS.values(), *(spec['tests'] for spec in OTHER_CONSUMERS.values())]:
+            self.assertTrue(tests)
+            for test in tests:
+                self.assertIn(test, methods)
+        for site in mutation_sites():
+            if site['mode'] != 'entry':
+                self.assertIsNotNone(site['line'], site['id'])
+
+
+@unittest.skipUnless(HAS_TORCH and HAS_JAX, 'requires Torch and JAX')
+class GuardMutationTests(unittest.TestCase):
+    """Each site's generated "accept v6 here" mutation must make its direct tests fail by assertion."""
+
+    def test_every_site_mutation_is_detected(self):
+        sites = mutation_sites()
+        workers = max(1, min(2, (os.cpu_count() or 1)))
+        with concurrent.futures.ThreadPoolExecutor(workers) as pool:
+            results = list(pool.map(run_site_mutation, sites))
+        report = os.environ.get('POKEZERO_V6_MUTATION_REPORT')
+        if report:
+            Path(report).write_text(json.dumps(results, indent=1, default=str))
+        undetected = [(r['id'], r['cls'], r.get('outcomes'), r.get('note', '')[-300:]) for r in results
+                      if r['cls'] != 'DETECTED']
+        self.assertGreaterEqual(len(results), 45)
+        self.assertEqual(undetected, [])
 
 
 class ConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
@@ -633,7 +935,7 @@ class ConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
     def test_v5_encoder(self):
         posterior = c.PublicPosterior(fixture.vocabulary(), 'blissey', 0b101, (0.2, 0.3, 0.5))
         args = dict(address=c.DecisionAddress(8, 9, 0), category_vocabulary_sha256='b' * 64)
-        c.append_belief_tokens(fixture.v4(), (posterior,) * 6, **args)   # control
+        self.assertIs(type(c.append_belief_tokens(fixture.v4(), (posterior,) * 6, **args)), c.V5Observation)   # control
         self.assertRefuses(ValueError, 'an explicit original v4 observation is required', c.append_belief_tokens,
                            v6_observation(), (posterior,) * 6, **args)
 
@@ -643,19 +945,24 @@ class ConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
         self.assertRefuses(ValueError, 'explicit v5 decision/view contract required', dataclasses.replace, base,
                            schema_version=v6.OBSERVATION_SCHEMA_VERSION_V6)
 
-    def test_batch_columns_and_labels(self):
+    def test_batch_columns(self):
         base = v5_observation()
         labels = c.V5Labels(base.address)
         self.assertEqual(c.batch_columns([base], [labels])['batch_size'], 1)   # control
         self.assertRefuses(ValueError, 'one exact observation/label namespace per v5 batch required', c.batch_columns,
                            [v6_observation()], [labels])
+
+    def test_labels(self):
+        base = v5_observation()
+        labels = c.V5Labels(base.address)
+        self.assertIn('search_status', labels.columns(base))   # control
         self.assertRefuses(AttributeError, NO_OBSERVATION_ATTRIBUTE, labels.columns, v6_observation())
 
     def test_privileged_view(self):
         base = v5_observation()
         args = dict(peer_address=dataclasses.replace(base.address, owner=1), opponent_slot_map=tuple(range(6)),
                     peer_category_vocabulary_sha256='b' * 64)
-        c.privileged_view(base, fixture.v4(owner=1, offset=100), **args)   # control
+        self.assertEqual(c.privileged_view(base, fixture.v4(owner=1, offset=100), **args).view, 'PRIVILEGED')   # control
         self.assertRefuses(ValueError, 'same original stream/frame and opposite owning seat required', c.privileged_view,
                            v6_observation(), fixture.v4(owner=1, offset=100), **args)
 
@@ -672,7 +979,7 @@ class ConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
         row = rows.row()   # control
         self.assertRefuses(ValueError, 'explicit original trajectory/v5 public decision required', dataclasses.replace,
                            row, observation=v6_observation(base=row.observation))
-        peer = rows.row(privileged=True)
+        peer = rows.row(privileged=True)   # control
         self.assertRefuses(ValueError, 'separate same-address training-only privileged view required',
                            dataclasses.replace, peer, privileged=v6_observation(base=row.observation))
 
@@ -682,9 +989,11 @@ class ConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
         decisions = [rows.row(0), rows.row(1)]
         batch = v5_data.attach_batch(rows.base_batch(decisions), decisions)
         v5_data.validate_batch(batch)   # control
-        # The batch type runs validate_batch in its own constructor, so the re-stamped batch cannot even be built.
-        self.assertRefuses(ValueError, 'v5 batch schema differs', dataclasses.replace, batch,
-                           v5_columns=MappingProxyType(dict(batch.v5_columns, **V6_SCHEMAS)))
+        # The batch type runs validate_batch in its own constructor, so a re-stamped batch cannot even be built.
+        for stamp in STAMPS:
+            with self.subTest(stamp=stamp):
+                self.assertRefuses(ValueError, 'v5 batch schema differs', dataclasses.replace, batch,
+                                   v5_columns=MappingProxyType(dict(batch.v5_columns, **stamp)))
 
     def test_capture_observation_writer(self):
         from pokezero import v5_evaluation_capture as capture
@@ -701,9 +1010,8 @@ class ConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
 
     def test_batch_bindings(self):
         from pokezero.v5_model import require_v5_bindings
-        require_v5_bindings(columns(), config())   # control
-        for stamp in (V6_SCHEMAS, dict(schema=v6.TRAINING_CONTRACT_SCHEMA_V6),
-                      dict(observation_schema=v6.OBSERVATION_SCHEMA_VERSION_V6)):
+        self.assertIsNone(require_v5_bindings(columns(), config()))   # control
+        for stamp in STAMPS:
             with self.subTest(stamp=stamp):
                 self.assertRefuses(ValueError, 'explicit v5 batch and exact category/label namespaces required',
                                    require_v5_bindings, columns(**stamp), config())
@@ -711,6 +1019,8 @@ class ConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
 
     def test_model_builder(self):
         from pokezero.v5_model import build_v5_model
+        if HAS_TORCH:
+            self.assertEqual(build_v5_model(config(**SMALL), enable_v5=True).config, config(**SMALL))   # control
         for slot in (catalogue(), v6_observation()):
             self.assertRefuses(ValueError, 'explicit v5 model configuration/enablement required', build_v5_model, slot,
                                enable_v5=True)
@@ -725,6 +1035,7 @@ class ConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
     def test_run_plan(self):
         import test_v5_run as runs
         plan = runs.plan()   # control
+        self.assertEqual(dataclasses.replace(plan).model, plan.model)
         self.assertRefuses(ValueError, 'explicit same-arm scratch model/loss/trainer and finite declaration required',
                            dataclasses.replace, plan, model=catalogue())
 
@@ -733,22 +1044,31 @@ class ConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
 class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
     def test_actor_shapes(self):
         from gpu_engine import v5_model as actor
-        actor.shapes(config())   # control
+        self.assertIn('category_embedding.weight', actor.shapes(config()))   # control
         for slot in (catalogue(), v6_observation()):
             self.assertRefuses(ValueError, 'explicit v5 model configuration required', actor.shapes, slot)
             self.assertRefuses(ValueError, 'explicit v5 model configuration required', actor.shapes, slot,
                                include_auxiliary=True)
 
-    def test_actor_inputs_and_forward(self):
+    def small_actor(self):
         from gpu_engine import v5_model as actor
         cfg = config(**SMALL)
         rng = np.random.default_rng(5)
         params = {k: rng.normal(0, .1, s).astype(np.float32) for k, s in actor.shapes(cfg).items()}
-        inputs = actor.prepare_inputs(columns(), cfg)   # control
-        self.assertEqual(tuple(actor.forward(params, inputs, cfg).policy_logits.shape), (2, 9))
-        self.assertRefuses(ValueError, 'explicit v5 batch and exact category/label namespaces required',
-                           actor.prepare_inputs, columns(**V6_SCHEMAS), cfg)
+        return actor, cfg, params
+
+    def test_actor_prepare_inputs(self):
+        actor, cfg, _ = self.small_actor()
+        self.assertEqual(set(actor.prepare_inputs(columns(), cfg)), set(actor.MODEL_INPUTS))   # control
+        for stamp in STAMPS:
+            self.assertRefuses(ValueError, 'explicit v5 batch and exact category/label namespaces required',
+                               actor.prepare_inputs, columns(**stamp), cfg)
         self.assertRefuses(AttributeError, NO_DECLARATION_ATTRIBUTE, actor.prepare_inputs, columns(), catalogue())
+
+    def test_actor_forward(self):
+        actor, cfg, params = self.small_actor()
+        inputs = actor.prepare_inputs(columns(), cfg)
+        self.assertEqual(tuple(actor.forward(params, inputs, cfg).policy_logits.shape), (2, 9))   # control
         for dtype in ('float32', 'bfloat16'):
             self.assertRefuses(ValueError, 'explicit v5 config and float32/bfloat16 precision required', actor.forward,
                                params, inputs, catalogue(), compute_dtype=dtype)
@@ -762,8 +1082,35 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
             self.assertRefuses(ValueError, 'explicit v5 model/source namespace required', observation.compile_adapter,
                                SimpleNamespace(), model_config=catalogue())
 
-    def test_collectors(self):
-        from gpu_engine import v2_collector, v5_device_rollout as rollout
+    def test_device_append(self):
+        from gpu_engine import v4_encoder, v5_observation as observation
+        encoded = v4_encoder.Encoded(*([None] * len(v4_encoder.Encoded._fields)))
+        state = v4_encoder.State(*([None] * len(v4_encoder.State._fields)))
+        adapter = observation.Adapter(config(), None)
+        # control: genuine Encoded/State/Adapter types pass the type guard and reach the retained-catalog check
+        self.assertRefuses(ValueError, 'live original retained encoder catalog required', observation.append_device,
+                           encoded, state, adapter, observer_sides=None)
+        self.assertRefuses(ValueError, 'actual retained Encoded and public State required', observation.append_device,
+                           v6_observation(), state, adapter, observer_sides=None)
+
+    def test_device_actor_inputs(self):
+        from gpu_engine import v5_observation as observation
+        b = 2
+        device = observation.Observation(
+            numeric_features=np.zeros((b, 29, 132), np.float32), categorical_ids=np.zeros((b, 29, 41), np.int32),
+            token_type_ids=np.zeros((b, 29), np.int32), attention_mask=np.ones((b, 29), bool),
+            legal_action_mask=np.ones((b, 9), bool), switch_targets=None, admitted=np.ones(b, bool), error=None,
+            posterior_weights=None, prior_weights=None, posterior_reason=None, pin_conflict=None)
+        adapter = observation.Adapter(config(), None)
+        inputs = observation.actor_inputs(device, adapter)   # control
+        self.assertEqual(inputs['observation_schema'], c.OBSERVATION_SCHEMA_VERSION_V5)
+        self.assertRefuses(ValueError, 'explicit appended public v5 observation required', observation.actor_inputs,
+                           v6_observation(), adapter)
+        self.assertRefuses(ValueError, 'explicit appended public v5 observation required', observation.actor_inputs,
+                           device, catalogue())
+
+    def test_device_collector(self):
+        from gpu_engine import v5_device_rollout as rollout
         bindings = rollout.Bindings(label_vocabulary=plain(), category_sha256='b' * 64, source_sha256='d' * 64,
                                     actor_archives=('e' * 64, 'f' * 64), learner_sides=(True, False),
                                     declaration_sha256='0' * 64)
@@ -771,6 +1118,12 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
                            bindings, sampling_seed=1, chunk_steps=0)   # control
         self.assertRefuses(ValueError, 'explicit model/config bindings required', rollout.make_collector, None, None,
                            catalogue(), None, bindings, sampling_seed=1, chunk_steps=0)
+
+    def test_refill_collector(self):
+        from gpu_engine import v2_collector, v5_device_rollout as rollout
+        bindings = rollout.Bindings(label_vocabulary=plain(), category_sha256='b' * 64, source_sha256='d' * 64,
+                                    actor_archives=('e' * 64, 'f' * 64), learner_sides=(True, False),
+                                    declaration_sha256='0' * 64)
         roster = SimpleNamespace(bindings=bindings)
         self.assertRefuses(ValueError, 'declared refill roster required', v2_collector.RefillCollector, None, None,
                            config(), None, roster, lanes=1)   # control
@@ -798,7 +1151,7 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
         args = dict(address=base.address, source_frame_sha256='c' * 64, raw_policy_logits=(0.0,) * 9,
                     raw_public_value=0.0, actor_archive_sha256='d' * 64, opponent_archive_sha256='e' * 64,
                     history=None, own_static=None, battle_id='battle', battle_seed=7)
-        DecisionContext(public_observation=base, **args)   # control
+        self.assertIs(DecisionContext(public_observation=base, **args).public_observation, base)   # control
         self.assertRefuses(ValueError, 'same actual PUBLIC observation/address required', DecisionContext,
                            public_observation=v6_observation(base=base), **args)
 
@@ -809,11 +1162,13 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
             root = Path(temp)
             reference, document = captures.bank(root)
             protocol = captures.archives(root, reference, document)
-            capture.resolve_original_capture(protocol, None)   # control
-            stamped = captures.mutate(root, protocol, 'siblings',
-                                      lambda rows: rows[1]['origin']['root_view'].update(V6_SCHEMAS))
-            self.assertRefuses(ValueError, 'original root policy source namespace differs',
-                               capture.resolve_original_capture, stamped, None)
+            self.assertTrue(capture.resolve_original_capture(protocol, None).positions)   # control
+            for index, stamp in enumerate(STAMPS):
+                stamped = captures.mutate(root, protocol, 'siblings',
+                                          lambda rows, stamp=stamp: rows[1]['origin']['root_view'].update(stamp))
+                with self.subTest(stamp=stamp):
+                    self.assertRefuses(ValueError, 'original root policy source namespace differs',
+                                       capture.resolve_original_capture, stamped, None)
 
     def test_evaluation_batch_factory(self):
         """make_batch validates nothing when built; its first call refuses."""
@@ -847,8 +1202,8 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
                 play = device.make_batch(None, SimpleNamespace(belief=0), model_config, None, max_requests=3)
                 return play(State(jnp.zeros(2, bool), seats), seats, seats, jnp.ones(2, bool), None, None)
 
-        with self.assertRaises(KeyError):   # control: the plain configuration reaches the actor's input checks
-            run(config(**SMALL))
+        # control: the plain configuration reaches the actor's input checks (the stubbed inputs are empty)
+        self.assertRefuses(KeyError, '', run, config(**SMALL))
         self.assertRefuses(ValueError, 'explicit v5 config and float32/bfloat16 precision required', run, catalogue())
         self.assertEqual(reached, ['inputs', 'inputs'])
 
@@ -886,10 +1241,34 @@ class JaxConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
                 decide, _ = h2h.make_step(None, None, model_config, sampling_seed=1, max_requests=3)
                 return decide(carry, (None, None), 0)
 
-        with self.assertRaises(KeyError):   # control
-            run(config(**SMALL))
+        self.assertRefuses(KeyError, '', run, config(**SMALL))   # control
         self.assertRefuses(ValueError, 'explicit v5 config and float32/bfloat16 precision required', run, catalogue())
         self.assertEqual(reached, ['inputs'] * 4)
+
+
+def _restamp(source, target, stamp):
+    """Copy a saved checkpoint with its metadata re-stamped and its metadata digest recomputed, so only the stamp
+    differs; returns the new file's provenance proof for the self-moves resolver."""
+    import torch
+    from pokezero import checkpoint_self_moves as checkpoints
+    payload = torch.load(source, map_location='cpu', weights_only=True)
+    payload['metadata'] = dict(payload['metadata'], **stamp)
+    payload['metadata_sha256'] = checkpoints._sha(payload['metadata'])
+    torch.save(payload, target)
+    digest = hashlib.sha256(Path(target).read_bytes()).hexdigest()
+    return checkpoints.off_from_receipt(checkpoints._writer_receipt(
+        target, checkpoint_sha256=digest, metadata_sha256=payload['metadata_sha256'], self_moves=False)), digest
+
+
+def _schema_blind_gate(path, *, expected_checkpoint_sha256=None):
+    """checked_checkpoint without its schema comparisons: lets a loader's own schema check be reached directly."""
+    import io
+    import torch
+    from pokezero import checkpoint_self_moves as checkpoints
+    blob, digest = checkpoints._snapshot(path)
+    if expected_checkpoint_sha256 is not None and digest != expected_checkpoint_sha256:
+        raise ValueError('original checkpoint SHA256 differs')
+    return checkpoints.CheckedCheckpoint(blob, digest, torch.load(io.BytesIO(blob), map_location='cpu', weights_only=True))
 
 
 @unittest.skipUnless(HAS_TORCH, 'requires Torch')
@@ -923,6 +1302,18 @@ class TorchConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
         tensors = v5_batch_to_torch(columns(), cfg)
         return cfg, model, tensors, forward_v5(model, tensors, include_auxiliary=True)
 
+    def test_row_store(self):
+        from pokezero import v2_trainer
+        from pokezero.v5_loss import V5LossConfig, v5_batch_to_torch
+        cfg = config(**SMALL)
+        store = v5_batch_to_torch(columns(), cfg)
+        self.assertEqual(v2_trainer.row_store(store, cfg, V5LossConfig(), validate=False).rows, 2)   # control
+        self.assertRefuses(ValueError, 'same-arm explicit v5 model/loss configuration required', v2_trainer.row_store,
+                           store, catalogue(), V5LossConfig(), validate=False)
+        for stamp in STAMPS:
+            self.assertRefuses(ValueError, 'explicit v5 batch and exact category/label namespaces required',
+                               v2_trainer.row_store, dict(store, **stamp), cfg, V5LossConfig(), validate=False)
+
     def test_batch_adapter(self):
         from pokezero.v5_loss import v5_batch_to_torch
         cfg, _, tensors, _ = self.tensors_and_output()   # control
@@ -952,41 +1343,90 @@ class TorchConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
         self.assertRefuses(ValueError, 'explicit v5 batch and exact category/label namespaces required', v5_loss,
                            output, dict(tensors, **V6_SCHEMAS), cfg, V5LossConfig())
 
-    def test_static_v2_loss(self):
-        import torch
-        from pokezero.v2_trainer import static_v5_loss
-        from pokezero.v5_loss import V5LossConfig
-        cfg, _, _, output = self.tensors_and_output()
-        tensors = dict(training_weights=torch.ones(2))
-        counts = torch.tensor([3, 2])
-        self.assertRefuses(KeyError, 'legal_action_mask', static_v5_loss, output, tensors, cfg, V5LossConfig(),
-                           variant_counts=counts)   # control: past the configuration reads
-        self.assertRefuses(AttributeError, NO_DECLARATION_ATTRIBUTE, static_v5_loss, output, tensors, catalogue(),
-                           V5LossConfig(), variant_counts=counts)
-
     def test_checkpoint_writers_write_nothing(self):
         from pokezero import v2_trainer, v5_training as training
         model, loss, train = self.configurations()
         runtime = training.create(model, loss, train, enable_v5=True)
         v2_runtime = v2_trainer.create(model, loss, train, enable_v5=True)
-        with tempfile.TemporaryDirectory() as directory:
-            training.save_checkpoint(Path(directory) / 'plain.pt', runtime)   # control
-            self.assertIn('plain.pt', listing(directory))
-        with tempfile.TemporaryDirectory() as directory:
-            v2_trainer.save_checkpoint(Path(directory) / 'plain.pt', v2_runtime)   # control
-            self.assertIn('plain.pt', listing(directory))
         for save, genuine in ((training.save_checkpoint, runtime), (v2_trainer.save_checkpoint, v2_runtime)):
+            with self.subTest(writer=save.__module__), tempfile.TemporaryDirectory() as directory:
+                save(Path(directory) / 'plain.pt', genuine)   # control
+                self.assertIn('plain.pt', listing(directory))
             bad = dataclasses.replace(genuine, model_config=catalogue())
             self.assertIs(type(bad), type(genuine))
             with self.subTest(writer=save.__module__), tempfile.TemporaryDirectory() as directory:
                 self.assertRefuses(AttributeError, NO_DECLARATION_ATTRIBUTE, save, Path(directory) / 'v6.pt', bad)
                 self.assertEqual(listing(directory), [])
 
-    def synthetic_checkpoint(self, directory, *, stamp=None, name=None):
-        """A tiny plain v5 checkpoint written the way the actor tests write one; ``stamp`` re-stamps its metadata."""
+    def saved(self, directory, which):
+        """A plain checkpoint from the real writer, and its real provenance (the writer's own encoding receipt)."""
+        from pokezero import v2_trainer, v5_training as training
+        from pokezero.checkpoint_self_moves import off_from_receipt
+        model, loss, train = self.configurations()
+        create, save = ((training.create, training.save_checkpoint) if which == 'v5'
+                        else (v2_trainer.create, v2_trainer.save_checkpoint))
+        path = Path(directory) / f'plain-{which}.pt'
+        receipt = save(path, create(model, loss, train, enable_v5=True))
+        return path, off_from_receipt(receipt['encoding_receipt'])
+
+    @unittest.skipUnless(HAS_JAX, 'requires JAX')
+    def test_checkpoint_gate_and_loaders(self):
+        """The shared gate and both loaders: real provenance for every file; controls load; nothing is caught broadly."""
+        from pokezero import v2_trainer, v5_training as training
+        from pokezero.checkpoint_self_moves import checked_checkpoint
+        from pokezero import checkpoint_self_moves as checkpoints
+        v6_descriptor = v6.v6_contract_descriptor(catalogue())
+        descriptor_stamp = dict(source_contract=v6_descriptor, source_contract_sha256=checkpoints._sha(v6_descriptor))
+        for which, load in (('v5', training.load_checkpoint), ('v2', v2_trainer.load_checkpoint)):
+            with tempfile.TemporaryDirectory() as directory:
+                plain_path, proof = self.saved(directory, which)
+                checked_checkpoint(plain_path)   # control: the gate
+                self.assertIsNotNone(load(plain_path, enable_v5=True, off_provenance=proof))   # control: the loader
+                for index, stamp in enumerate(CHECKPOINT_STAMPS + (descriptor_stamp,)):
+                    target = Path(directory) / f'v6-{index}.pt'
+                    stamped_proof, _ = _restamp(plain_path, target, stamp)
+                    with self.subTest(loader=which, stamp=index):
+                        self.assertRefuses(ValueError, CHECKPOINT_REFUSAL, checked_checkpoint, target)
+                        self.assertRefuses(ValueError, CHECKPOINT_REFUSAL, load, target, enable_v5=True,
+                                           off_provenance=stamped_proof)
+
+    @unittest.skipUnless(HAS_JAX, 'requires JAX')
+    def test_loaders_own_schema_checks(self):
+        """Each loader's (and export's) own schema comparisons, reached directly by making the shared gate schema-blind."""
+        from gpu_engine import v5_model as actor
+        from pokezero import v2_trainer, v5_training as training
+        cases = (('v5', lambda p, proof: training.load_checkpoint(p, enable_v5=True, off_provenance=proof)),
+                 ('v2', lambda p, proof: v2_trainer.load_checkpoint(p, enable_v5=True, off_provenance=proof)),
+                 ('v5', None))
+        for which, load in cases:
+            with tempfile.TemporaryDirectory() as directory, \
+                    patch('pokezero.checkpoint_self_moves.checked_checkpoint', _schema_blind_gate):
+                plain_path, proof = self.saved(directory, which)
+                if load is None:   # export: control writes an archive; a refusal writes nothing
+                    digest = hashlib.sha256(plain_path.read_bytes()).hexdigest()
+                    actor.export(plain_path, Path(directory) / 'plain.npz', expected_checkpoint_sha256=digest,
+                                 enable_v5=True, off_provenance=proof)
+                else:
+                    self.assertIsNotNone(load(plain_path, proof))   # control
+                for index, stamp in enumerate(CHECKPOINT_STAMPS):
+                    target = Path(directory) / f'v6-{index}.pt'
+                    stamped_proof, digest = _restamp(plain_path, target, stamp)
+                    with self.subTest(loader=which if load else 'export', stamp=index):
+                        if load is None:
+                            before = listing(directory)
+                            self.assertRefuses(ValueError, CHECKPOINT_REFUSAL, actor.export, target,
+                                               Path(directory) / f'v6-{index}.npz', expected_checkpoint_sha256=digest,
+                                               enable_v5=True, off_provenance=stamped_proof)
+                            self.assertEqual(listing(directory), before)
+                        else:
+                            self.assertRefuses(ValueError, CHECKPOINT_REFUSAL, load, target, stamped_proof)
+
+    def synthetic_checkpoint(self, directory):
+        """A tiny plain v5 checkpoint written the way the actor tests write one."""
         import torch
         from gpu_engine import v5_model as actor
         from pokezero.v5_model import build_v5_model
+        from pokezero.checkpoint_self_moves import _writer_receipt, off_from_receipt
         torch.manual_seed(3)
         cfg = config(**SMALL)
         model = build_v5_model(cfg, enable_v5=True).eval()
@@ -995,74 +1435,20 @@ class TorchConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
                         source_contract=c.contract_descriptor(), source_contract_sha256=actor._sha(c.contract_descriptor()),
                         category_vocabulary_sha256=cfg.category_vocabulary_sha256,
                         label_vocabulary_sha256=cfg.label_vocabulary.sha256)
-        metadata.update(stamp or {})
         payload = dict(metadata=metadata, metadata_sha256=actor._sha(metadata), state_dict=model.state_dict())
-        path = Path(directory) / (name or ('v6.pt' if stamp else 'plain.pt'))
+        path = Path(directory) / 'synthetic.pt'
         torch.save(payload, path)
-        return path, hashlib.sha256(path.read_bytes()).hexdigest(), payload
-
-    @unittest.skipUnless(HAS_JAX, 'requires JAX')
-    def test_checkpoint_loaders_and_export(self):
-        """Each loader gets its own writer's plain checkpoint as the control and a copy re-stamped with the v6 schema
-        strings (or carrying a v6 contract descriptor), whose metadata digest is recomputed so only the stamp differs."""
-        import torch
-        from gpu_engine import v5_model as actor
-        from pokezero import v2_trainer, v5_training as training
-        from pokezero import checkpoint_self_moves as checkpoints
-        from pokezero.checkpoint_self_moves import _writer_receipt, checked_checkpoint, off_from_receipt
-        refusal = 'explicit intact same-source v5 checkpoint required'
-        descriptor = v6.v6_contract_descriptor(catalogue())
-        stamps = (dict(training_schema=v6.TRAINING_CONTRACT_SCHEMA_V6, observation_schema=v6.OBSERVATION_SCHEMA_VERSION_V6),
-                  dict(observation_schema=v6.OBSERVATION_SCHEMA_VERSION_V6),
-                  dict(source_contract=descriptor, source_contract_sha256=checkpoints._sha(descriptor)))
-
-        def restamped(plain_path, directory, stamp, index):
-            payload = torch.load(plain_path, map_location='cpu', weights_only=True)
-            payload['metadata'] = dict(payload['metadata'], **stamp)
-            payload['metadata_sha256'] = checkpoints._sha(payload['metadata'])
-            path = Path(directory) / f'v6-{index}.pt'
-            torch.save(payload, path)
-            return path
-
-        model, loss, train = self.configurations()
-        for create, save, load in ((training.create, training.save_checkpoint, training.load_checkpoint),
-                                   (v2_trainer.create, v2_trainer.save_checkpoint, v2_trainer.load_checkpoint)):
-            with self.subTest(loader=load.__module__), tempfile.TemporaryDirectory() as directory:
-                plain_path = Path(directory) / 'plain.pt'
-                save(plain_path, create(model, loss, train, enable_v5=True))
-                checked_checkpoint(plain_path)   # control: the shared first gate
-                try:
-                    load(plain_path, enable_v5=True)   # control: the plain file gets past every schema gate
-                except Exception as error:
-                    self.assertNotIn(refusal, str(error))
-                for index, stamp in enumerate(stamps):
-                    path = restamped(plain_path, directory, stamp, index)
-                    self.assertRefuses(ValueError, refusal, checked_checkpoint, path)
-                    self.assertRefuses(ValueError, refusal, load, path, enable_v5=True)
-        with tempfile.TemporaryDirectory() as directory:
-            plain_path, plain_sha, plain_payload = self.synthetic_checkpoint(directory)
-            proof = off_from_receipt(_writer_receipt(plain_path, checkpoint_sha256=plain_sha,
-                                                     metadata_sha256=plain_payload['metadata_sha256'], self_moves=False))
-            actor.export(plain_path, Path(directory) / 'plain.npz', expected_checkpoint_sha256=plain_sha, enable_v5=True,
-                         off_provenance=proof)   # control
-            for index, stamp in enumerate(stamps):
-                path, digest, payload = self.synthetic_checkpoint(directory, stamp=stamp, name=f'v6-{index}.pt')
-                stamped_proof = off_from_receipt(_writer_receipt(path, checkpoint_sha256=digest,
-                                                 metadata_sha256=payload['metadata_sha256'], self_moves=False))
-                before = listing(directory)
-                self.assertRefuses(ValueError, refusal, actor.export, path, Path(directory) / f'v6-{index}.npz',
-                                   expected_checkpoint_sha256=digest, enable_v5=True, off_provenance=stamped_proof)
-                self.assertEqual(listing(directory), before)
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        proof = off_from_receipt(_writer_receipt(path, checkpoint_sha256=digest, metadata_sha256=payload['metadata_sha256'],
+                                                 self_moves=False))
+        return path, digest, proof
 
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_actor_archive_loader_and_live_actor(self):
         from gpu_engine import v5_model as actor, v5_live_protocol as protocol
-        from pokezero.checkpoint_self_moves import _writer_receipt, off_from_receipt
         from pokezero.live_protocol_actor import ActorContract
         with tempfile.TemporaryDirectory() as directory:
-            path, digest, payload = self.synthetic_checkpoint(directory)
-            proof = off_from_receipt(_writer_receipt(path, checkpoint_sha256=digest,
-                                                     metadata_sha256=payload['metadata_sha256'], self_moves=False))
+            path, digest, proof = self.synthetic_checkpoint(directory)
             archive = Path(directory) / 'plain.npz'
             receipt = actor.export(path, archive, expected_checkpoint_sha256=digest, enable_v5=True, off_provenance=proof)
             with np.load(archive, allow_pickle=False) as data:
@@ -1075,7 +1461,8 @@ class TorchConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
             forged_sha = hashlib.sha256(forged.read_bytes()).hexdigest()
             names = dict(expected_checkpoint_sha256=digest, expected_category_vocabulary_sha256='b' * 64,
                          expected_label_vocabulary_sha256=plain().sha256)
-            actor.load(archive, expected_archive_sha256=receipt['weights_archive_sha256'], enable_v5=True, **names)   # control
+            loaded = actor.load(archive, expected_archive_sha256=receipt['weights_archive_sha256'], enable_v5=True, **names)
+            self.assertEqual(loaded[1], config(**SMALL))   # control
             self.assertRefuses(ValueError, 'explicit public v5 model metadata required', actor.load, forged,
                                expected_archive_sha256=forged_sha, enable_v5=True, **names)
             contract = ActorContract.champion()
@@ -1086,6 +1473,9 @@ class TorchConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
             self.assertRefuses(ValueError, 'explicit public v5 model metadata required', protocol.load_factory, forged,
                                catalog=None, contract=contract, expected_archive_sha256=forged_sha, enable_v5=True,
                                **names)
+
+
+_TEST_CLASSES = (ConsumerRefusalTests, JaxConsumerRefusalTests, TorchConsumerRefusalTests)
 
 
 if __name__ == '__main__':
