@@ -65,7 +65,7 @@ MAIN_ACTOR_DIGESTS = dict(
 GOLDEN_ARRAYS_SHA256 = '1c8f7e8ffa5c22ab587734336ce3475c879f7986f33dccd2d413d657b6f13a2f'
 # Digests pinned so any change to a descriptor, or to the v5 identities, is a visible diff.
 PINNED = {'empty': '7c45da42fbe8e5cd716836a1834cae6afc2bfa0ec578ef2750f3b7fe88f250b9',
-          'catalogue': 'aadb592f21a75041e01127211f0954f09cf9fc2cf1b91fc72ec375b342a89546',
+          'catalogue': 'e472127bf958bbb15f07c3cc8553cea3072d04c0abbf7e91bca1bed904e68209',
           'v5_contract_descriptor': '3af63db4ae90d55ba4af5ffb752b719c646bad1661168d0a58d19c4a79173799',
           'capture_source_binding': '01fc599ee8f72853f655c4e79120063422b4ab3557cf35ee6db65043b84170ea'}
 SMALL = dict(width=8, layers=1, attention_heads=2, expert_width=8, value_hidden=(8, 8))
@@ -640,9 +640,10 @@ class RecordedStateIdentityTests(unittest.TestCase):
 
 
 class SourceScanTests(unittest.TestCase):
-    # The v6 modules themselves: the contract, and the training carrier (which reads the contract and is read by
-    # nothing). Exactly these may name the contract.
-    V6_MODULES = ('src/pokezero/v6_contract.py', 'src/pokezero/v6_data.py')
+    # The v6 modules themselves: the contract, the training carrier and the two STATE projectors (each reads the
+    # contract and is read by nothing). Exactly these may name the contract.
+    V6_MODULES = ('src/pokezero/v6_contract.py', 'src/pokezero/v6_data.py', 'src/pokezero/v6_state_projector.py',
+                  'gpu_engine/v6_state_projector.py')
 
     def sources(self):
         mine = {(REPO / path).resolve() for path in self.V6_MODULES}

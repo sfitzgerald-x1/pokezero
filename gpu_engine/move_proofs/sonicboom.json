@@ -1,0 +1,1468 @@
+{
+ "schema": "pokezero.move_proof.record.v2",
+ "harness_version": 2,
+ "move": "sonicboom",
+ "name": "Sonic Boom",
+ "verdict": {
+  "state": "THIN",
+  "public": "NOT_RUN"
+ },
+ "registry_eligible": false,
+ "reasons": {
+  "state": [
+   "contract ability:battlearmor:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding, 162 more without it",
+   "contract ability:hugepower:attacker: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 27 with its precondition holding",
+   "contract ability:marvelscale:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding, 60 more without it",
+   "contract ability:purepower:attacker: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 26 with its precondition holding",
+   "contract ability:shellarmor:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding, 139 more without it",
+   "contract item:silkscarf:attacker: 0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 25 with its precondition holding",
+   "contract item:stick:attacker: 0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 131 with its precondition holding",
+   "contract item:thickclub:attacker: 0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 29 with its precondition holding",
+   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
+   "self-test ability:colorchange:defender .secondary.color_change[8]: UNATTRIBUTED: {'first_unattributed': {'scenario': 'fuzz_holders', 'case': None, 'step': 2, 'fields': ['1:1:types']}, 'unattributed_lanes': 1}",
+   "self-test ability:battlearmor:defender .critical.armor[3]: SURVIVED: every scenario still exact",
+   "self-test ability:hugepower:attacker .combat.doubled_attack[20]: SURVIVED: every scenario still exact",
+   "self-test ability:marvelscale:defender .combat.marvel_scale[35]: SURVIVED: every scenario still exact",
+   "self-test ability:purepower:attacker .combat.doubled_attack[48]: SURVIVED: every scenario still exact",
+   "self-test ability:shellarmor:defender .critical.armor[59]: SURVIVED: every scenario still exact",
+   "self-test item:silkscarf:attacker .items.type_boost[107]: SURVIVED: every scenario still exact",
+   "self-test item:stick:attacker .critical.stick[116]: SURVIVED: every scenario still exact",
+   "self-test item:thickclub:attacker .items.thick_club[119]: SURVIVED: every scenario still exact",
+   "self-test row .damage_moves.hits .damage_moves.hits[301]: SURVIVED: every scenario still exact",
+   "boundary ability:compoundeyes:attacker accuracy: threshold 117 (simulator) is 100 or more: no draw can miss, so the modifier has no observable boundary (unmet; never credited)"
+  ],
+  "public": "not certified by this harness; a --device run is diagnostic only"
+ },
+ "backend": {
+  "state": "cpu (transition.step_with_chance)",
+  "public": "not run"
+ },
+ "move_data": {
+  "type": "Normal",
+  "category": "Physical",
+  "base_power": 0,
+  "accuracy": 90,
+  "target": "normal",
+  "secondaries": [],
+  "status": null,
+  "volatile": null,
+  "boosts": null
+ },
+ "contract": [
+  {
+   "id": "ability:hustle:attacker",
+   "kind": "ability",
+   "name": "Hustle",
+   "side": "attacker",
+   "why": [
+    "onSourceModifyAccuracy",
+    "onModifyAtk"
+   ],
+   "encountered": 183,
+   "outcomes": {
+    "hit": 50,
+    "missed": 133
+   }
+  },
+  {
+   "id": "ability:pressure:defender",
+   "kind": "ability",
+   "name": "Pressure",
+   "side": "defender",
+   "why": [
+    "onDeductPP"
+   ],
+   "encountered": 94,
+   "outcomes": {
+    "hit": 86,
+    "missed": 8
+   }
+  },
+  {
+   "id": "ability:colorchange:defender",
+   "kind": "ability",
+   "name": "Color Change",
+   "side": "defender",
+   "why": [
+    "onDamagingHit"
+   ],
+   "encountered": 2,
+   "outcomes": {
+    "hit": 2,
+    "revealed:Color Change": 2,
+    "witness": 2
+   }
+  },
+  {
+   "id": "ability:compoundeyes:attacker",
+   "kind": "ability",
+   "name": "Compound Eyes",
+   "side": "attacker",
+   "why": [
+    "onSourceModifyAccuracy"
+   ],
+   "encountered": 132,
+   "outcomes": {
+    "hit": 132
+   }
+  },
+  {
+   "id": "ability:sandveil:defender",
+   "kind": "ability",
+   "name": "Sand Veil",
+   "side": "defender",
+   "why": [
+    "onModifyAccuracy"
+   ],
+   "encountered": 202,
+   "outcomes": {
+    "hit": 103,
+    "missed": 99
+   }
+  },
+  {
+   "id": "ability:wonderguard:defender",
+   "kind": "ability",
+   "name": "Wonder Guard",
+   "side": "defender",
+   "why": [
+    "onTryHit"
+   ],
+   "encountered": 80,
+   "outcomes": {
+    "immune": 63,
+    "protected": 17,
+    "revealed:Wonder Guard": 62,
+    "witness": 62
+   }
+  },
+  {
+   "id": "ability:battlearmor:defender",
+   "kind": "ability",
+   "name": "Battle Armor",
+   "side": "defender",
+   "why": [
+    "onCriticalHit"
+   ],
+   "encountered": 0,
+   "outcomes": {}
+  },
+  {
+   "id": "ability:hugepower:attacker",
+   "kind": "ability",
+   "name": "Huge Power",
+   "side": "attacker",
+   "why": [
+    "onModifyAtk"
+   ],
+   "encountered": 27,
+   "outcomes": {
+    "hit": 27
+   }
+  },
+  {
+   "id": "ability:marvelscale:defender",
+   "kind": "ability",
+   "name": "Marvel Scale",
+   "side": "defender",
+   "why": [
+    "onModifyDef"
+   ],
+   "encountered": 0,
+   "outcomes": {}
+  },
+  {
+   "id": "ability:purepower:attacker",
+   "kind": "ability",
+   "name": "Pure Power",
+   "side": "attacker",
+   "why": [
+    "onModifyAtk"
+   ],
+   "encountered": 26,
+   "outcomes": {
+    "hit": 26
+   }
+  },
+  {
+   "id": "ability:shellarmor:defender",
+   "kind": "ability",
+   "name": "Shell Armor",
+   "side": "defender",
+   "why": [
+    "onCriticalHit"
+   ],
+   "encountered": 0,
+   "outcomes": {}
+  },
+  {
+   "id": "item:silkscarf:attacker",
+   "kind": "item",
+   "name": "Silk Scarf",
+   "side": "attacker",
+   "why": [
+    "onModifyAtk"
+   ],
+   "encountered": 25,
+   "outcomes": {
+    "hit": 25
+   }
+  },
+  {
+   "id": "item:choiceband:attacker",
+   "kind": "item",
+   "name": "Choice Band",
+   "side": "attacker",
+   "why": [
+    "onModifyAtk"
+   ],
+   "encountered": 26,
+   "outcomes": {
+    "hit": 26
+   }
+  },
+  {
+   "id": "item:stick:attacker",
+   "kind": "item",
+   "name": "Stick",
+   "side": "attacker",
+   "why": [
+    "onModifyCritRatio"
+   ],
+   "encountered": 131,
+   "outcomes": {
+    "hit": 131
+   }
+  },
+  {
+   "id": "item:thickclub:attacker",
+   "kind": "item",
+   "name": "Thick Club",
+   "side": "attacker",
+   "why": [
+    "onModifyAtk"
+   ],
+   "encountered": 29,
+   "outcomes": {
+    "hit": 29
+   }
+  },
+  {
+   "id": "type:ghost:immune",
+   "kind": "type",
+   "name": "Ghost",
+   "side": "defender",
+   "why": [
+    "type chart: Ghost is immune to Normal"
+   ],
+   "encountered": 215,
+   "outcomes": {
+    "immune": 198,
+    "protected": 17,
+    "revealed:Wonder Guard": 62,
+    "witness": 186
+   }
+  },
+  {
+   "id": "volatile:substitute",
+   "kind": "volatile",
+   "name": "Substitute",
+   "side": "defender",
+   "why": [
+    "a Substitute stands between the move and its target"
+   ],
+   "encountered": 177,
+   "outcomes": {
+    "missed": 16,
+    "substitute": 161,
+    "witness": 161
+   }
+  },
+  {
+   "id": "volatile:protect",
+   "kind": "volatile",
+   "name": "Protect",
+   "side": "defender",
+   "why": [
+    "flags.protect: Protect blocks it"
+   ],
+   "encountered": 82,
+   "outcomes": {
+    "protected": 82,
+    "witness": 82
+   }
+  },
+  {
+   "id": "ability:battlearmor:defender+miss",
+   "kind": "negative-control",
+   "encountered": 5,
+   "outcomes": {
+    "missed": 5
+   }
+  },
+  {
+   "id": "ability:colorchange:defender+miss",
+   "kind": "negative-control",
+   "encountered": 3,
+   "outcomes": {
+    "missed": 3
+   }
+  },
+  {
+   "id": "ability:marvelscale:defender+miss",
+   "kind": "negative-control",
+   "encountered": 2,
+   "outcomes": {
+    "missed": 2
+   }
+  },
+  {
+   "id": "ability:pressure:defender+miss",
+   "kind": "negative-control",
+   "encountered": 8,
+   "outcomes": {
+    "missed": 8
+   }
+  },
+  {
+   "id": "ability:sandveil:defender+miss",
+   "kind": "negative-control",
+   "encountered": 99,
+   "outcomes": {
+    "missed": 99
+   }
+  },
+  {
+   "id": "ability:wonderguard:defender+protect",
+   "kind": "negative-control",
+   "encountered": 17,
+   "outcomes": {
+    "protected": 17
+   }
+  }
+ ],
+ "requirements": [
+  {
+   "name": "uses",
+   "met": true,
+   "detail": "3040 uses"
+  },
+  {
+   "name": "executed in matchups",
+   "met": true,
+   "detail": "557 uses"
+  },
+  {
+   "name": "executed in thresholds",
+   "met": true,
+   "detail": "567 uses"
+  },
+  {
+   "name": "executed in contract_1",
+   "met": true,
+   "detail": "409 uses"
+  },
+  {
+   "name": "executed in contract_2",
+   "met": true,
+   "detail": "423 uses"
+  },
+  {
+   "name": "executed in contract_3",
+   "met": true,
+   "detail": "316 uses"
+  },
+  {
+   "name": "executed in fuzz_holders",
+   "met": true,
+   "detail": "238 uses"
+  },
+  {
+   "name": "executed in fuzz_mirror_substitute",
+   "met": true,
+   "detail": "435 uses"
+  },
+  {
+   "name": "executed in boundary_1",
+   "met": true,
+   "detail": "51 uses"
+  },
+  {
+   "name": "executed in boundary_2",
+   "met": true,
+   "detail": "44 uses"
+  },
+  {
+   "name": "hits",
+   "met": true,
+   "detail": "1968 successful hits"
+  },
+  {
+   "name": "threshold accuracy<90 (hit)",
+   "met": true,
+   "detail": "266 qualifying uses"
+  },
+  {
+   "name": "threshold accuracy>=90 (miss)",
+   "met": true,
+   "detail": "282 qualifying uses"
+  },
+  {
+   "name": "contract ability:hustle:attacker",
+   "met": true,
+   "detail": "attributable mutation detection (1 leaves); encountered 183"
+  },
+  {
+   "name": "contract ability:pressure:defender",
+   "met": true,
+   "detail": "attributable mutation detection (1 leaves); encountered 94"
+  },
+  {
+   "name": "contract ability:colorchange:defender",
+   "met": true,
+   "detail": "2 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 2 with its precondition holding, 50 more without it"
+  },
+  {
+   "name": "contract ability:compoundeyes:attacker",
+   "met": true,
+   "detail": "attributable mutation detection (1 leaves); encountered 132"
+  },
+  {
+   "name": "contract ability:sandveil:defender",
+   "met": true,
+   "detail": "attributable mutation detection (1 leaves); encountered 202"
+  },
+  {
+   "name": "contract ability:wonderguard:defender",
+   "met": true,
+   "detail": "committed exemption: Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares."
+  },
+  {
+   "name": "contract ability:battlearmor:defender",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding, 162 more without it"
+  },
+  {
+   "name": "contract ability:hugepower:attacker",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 27 with its precondition holding"
+  },
+  {
+   "name": "contract ability:marvelscale:defender",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding, 60 more without it"
+  },
+  {
+   "name": "contract ability:purepower:attacker",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 26 with its precondition holding"
+  },
+  {
+   "name": "contract ability:shellarmor:defender",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding, 139 more without it"
+  },
+  {
+   "name": "contract item:silkscarf:attacker",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 25 with its precondition holding"
+  },
+  {
+   "name": "contract item:choiceband:attacker",
+   "met": true,
+   "detail": "attributable mutation detection (1 leaves); encountered 26"
+  },
+  {
+   "name": "contract item:stick:attacker",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 131 with its precondition holding"
+  },
+  {
+   "name": "contract item:thickclub:attacker",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 29 with its precondition holding"
+  },
+  {
+   "name": "contract type:ghost:immune",
+   "met": true,
+   "detail": "attributable mutation detection (1 leaves); encountered 215"
+  },
+  {
+   "name": "contract volatile:substitute",
+   "met": true,
+   "detail": "161 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 177 with its precondition holding"
+  },
+  {
+   "name": "contract volatile:protect",
+   "met": true,
+   "detail": "82 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 82 with its precondition holding"
+  },
+  {
+   "name": "negative control ability:wonderguard:defender+protect",
+   "met": true,
+   "detail": "encountered 17 times"
+  },
+  {
+   "name": "self-test ability:hustle:attacker .combat.hustle[21]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:hustle:attacker@acc72', 'step': 0, 'fields': ['1:0:hp']}"
+  },
+  {
+   "name": "self-test ability:pressure:defender .entry.pressure[47]",
+   "met": false,
+   "detail": "SURVIVED: every scenario still exact"
+  },
+  {
+   "name": "self-test ability:pressure:defender .pressure.pressure[47]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:pressure:defender', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
+  },
+  {
+   "name": "self-test ability:colorchange:defender .secondary.color_change[8]",
+   "met": false,
+   "detail": "UNATTRIBUTED: {'first_unattributed': {'scenario': 'fuzz_holders', 'case': None, 'step': 2, 'fields': ['1:1:types']}, 'unattributed_lanes': 1}"
+  },
+  {
+   "name": "self-test ability:compoundeyes:attacker .combat.compound_eyes[9]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:compoundeyes:attacker@acc90', 'step': 0, 'fields': ['1:0:hp']}"
+  },
+  {
+   "name": "self-test ability:sandveil:defender .weather.sand_veil[55]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:sandveil:defender@acc72', 'step': 0, 'fields': ['1:0:hp']}"
+  },
+  {
+   "name": "self-test ability:battlearmor:defender .critical.armor[3]",
+   "met": false,
+   "detail": "SURVIVED: every scenario still exact"
+  },
+  {
+   "name": "self-test ability:hugepower:attacker .combat.doubled_attack[20]",
+   "met": false,
+   "detail": "SURVIVED: every scenario still exact"
+  },
+  {
+   "name": "self-test ability:marvelscale:defender .combat.marvel_scale[35]",
+   "met": false,
+   "detail": "SURVIVED: every scenario still exact"
+  },
+  {
+   "name": "self-test ability:purepower:attacker .combat.doubled_attack[48]",
+   "met": false,
+   "detail": "SURVIVED: every scenario still exact"
+  },
+  {
+   "name": "self-test ability:shellarmor:defender .critical.armor[59]",
+   "met": false,
+   "detail": "SURVIVED: every scenario still exact"
+  },
+  {
+   "name": "self-test item:silkscarf:attacker .items.type_boost[107]",
+   "met": false,
+   "detail": "SURVIVED: every scenario still exact"
+  },
+  {
+   "name": "self-test item:choiceband:attacker .items.choice_band[17]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'contract_3', 'case': 'item:choiceband:attacker', 'step': 0, 'fields': ['0:0:choice_move', '0:mask', '0:0:volatile_set']}"
+  },
+  {
+   "name": "self-test item:stick:attacker .critical.stick[116]",
+   "met": false,
+   "detail": "SURVIVED: every scenario still exact"
+  },
+  {
+   "name": "self-test item:thickclub:attacker .items.thick_club[119]",
+   "met": false,
+   "detail": "SURVIVED: every scenario still exact"
+  },
+  {
+   "name": "self-test type:ghost:immune .type_num[(1, 8)]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x0 Misdreavus', 'step': 0, 'fields': ['1:0:hp']}"
+  },
+  {
+   "name": "self-test row .type .type[301]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x0 Misdreavus', 'step': 0, 'fields': ['1:0:hp']}"
+  },
+  {
+   "name": "self-test row .accuracy .accuracy[301]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x0.5 Regirock', 'step': 0, 'fields': ['1:0:hp']}"
+  },
+  {
+   "name": "self-test row .effects.protectable .effects.protectable[301]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x1 Dewgong', 'step': 0, 'fields': ['1:0:hp']}"
+  },
+  {
+   "name": "self-test row .pressure.targets_foe .pressure.targets_foe[301]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:pressure:defender', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
+  },
+  {
+   "name": "self-test row .damage_moves.constant_damage .damage_moves.constant_damage[301]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x0.25 Aggron', 'step': 0, 'fields': ['1:0:hp']}"
+  },
+  {
+   "name": "self-test row .damage_moves.hits .damage_moves.hits[301]",
+   "met": false,
+   "detail": "SURVIVED: every scenario still exact"
+  },
+  {
+   "name": "boundary ability:hustle:attacker accuracy",
+   "met": true,
+   "detail": "threshold 72 (simulator): draw 71 hit x2, draw 72 miss x2"
+  },
+  {
+   "name": "boundary ability:compoundeyes:attacker accuracy",
+   "met": false,
+   "detail": "threshold 117 (simulator) is 100 or more: no draw can miss, so the modifier has no observable boundary (unmet; never credited)"
+  },
+  {
+   "name": "boundary ability:sandveil:defender accuracy",
+   "met": true,
+   "detail": "threshold 72 (simulator): draw 71 hit x2, draw 72 miss x2"
+  }
+ ],
+ "minimums": {
+  "uses": {
+   "value": 64,
+   "basis": "one use per default lane: below this the move barely ran"
+  },
+  "hits": {
+   "value": 32,
+   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
+  },
+  "applied": {
+   "value": 4,
+   "basis": "four applications of each effect: one per forced lane of a threshold case"
+  },
+  "eligible_not_applied": {
+   "value": 4,
+   "basis": "four eligible non-applications of each effect under 100%: the effect's absence is compared as often as its presence is required"
+  },
+  "threshold_side": {
+   "value": 1,
+   "basis": "each side of each threshold consumed at least once against an eligible target"
+  },
+  "entry": {
+   "value": 1,
+   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  }
+ },
+ "thresholds": [
+  {
+   "label": "accuracy<90",
+   "field": "draws.0.6",
+   "value": 89,
+   "expect": "hit",
+   "note": null
+  },
+  {
+   "label": "accuracy>=90",
+   "field": "draws.0.6",
+   "value": 90,
+   "expect": "miss",
+   "note": null
+  }
+ ],
+ "self_test": [
+  {
+   "entry": "ability:hustle:attacker",
+   "leaf": ".combat.hustle[21]",
+   "leaves": [
+    ".combat.hustle[21]"
+   ],
+   "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "scenario": "contract_1",
+    "case": "ability:hustle:attacker@acc72",
+    "step": 0,
+    "fields": [
+     "1:0:hp"
+    ]
+   }
+  },
+  {
+   "entry": "ability:pressure:defender",
+   "leaf": ".entry.pressure[47]",
+   "leaves": [
+    ".entry.pressure[47]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": true,
+   "exempt": null,
+   "detail": "every scenario still exact"
+  },
+  {
+   "entry": "ability:pressure:defender",
+   "leaf": ".pressure.pressure[47]",
+   "leaves": [
+    ".pressure.pressure[47]"
+   ],
+   "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "scenario": "contract_1",
+    "case": "ability:pressure:defender",
+    "step": 0,
+    "fields": [
+     "0:0:base_pp",
+     "0:0:pp"
+    ]
+   }
+  },
+  {
+   "entry": "ability:colorchange:defender",
+   "leaf": ".secondary.color_change[8]",
+   "leaves": [
+    ".secondary.color_change[8]"
+   ],
+   "detected": true,
+   "attributed": false,
+   "result": "UNATTRIBUTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "first_unattributed": {
+     "scenario": "fuzz_holders",
+     "case": null,
+     "step": 2,
+     "fields": [
+      "1:1:types"
+     ]
+    },
+    "unattributed_lanes": 1
+   }
+  },
+  {
+   "entry": "ability:compoundeyes:attacker",
+   "leaf": ".combat.compound_eyes[9]",
+   "leaves": [
+    ".combat.compound_eyes[9]"
+   ],
+   "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "scenario": "contract_1",
+    "case": "ability:compoundeyes:attacker@acc90",
+    "step": 0,
+    "fields": [
+     "1:0:hp"
+    ]
+   }
+  },
+  {
+   "entry": "ability:sandveil:defender",
+   "leaf": ".weather.sand_veil[55]",
+   "leaves": [
+    ".weather.sand_veil[55]"
+   ],
+   "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "scenario": "contract_1",
+    "case": "ability:sandveil:defender@acc72",
+    "step": 0,
+    "fields": [
+     "1:0:hp"
+    ]
+   }
+  },
+  {
+   "entry": "ability:wonderguard:defender",
+   "leaf": ".combat.wonder_guard[80]",
+   "leaves": [
+    ".combat.wonder_guard[80]"
+   ],
+   "detected": true,
+   "attributed": false,
+   "result": "UNATTRIBUTED",
+   "blocking": false,
+   "exempt": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+   "detail": {
+    "first_unattributed": {
+     "scenario": "fuzz_holders",
+     "case": null,
+     "step": 6,
+     "fields": [
+      "0:4:hp",
+      "0:4:status_counter",
+      "1:3:hp",
+      "1:3:fainted"
+     ]
+    },
+    "unattributed_lanes": 1
+   }
+  },
+  {
+   "entry": "ability:battlearmor:defender",
+   "leaf": ".critical.armor[3]",
+   "leaves": [
+    ".critical.armor[3]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": true,
+   "exempt": null,
+   "detail": "every scenario still exact"
+  },
+  {
+   "entry": "ability:hugepower:attacker",
+   "leaf": ".combat.doubled_attack[20]",
+   "leaves": [
+    ".combat.doubled_attack[20]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": true,
+   "exempt": null,
+   "detail": "every scenario still exact"
+  },
+  {
+   "entry": "ability:marvelscale:defender",
+   "leaf": ".combat.marvel_scale[35]",
+   "leaves": [
+    ".combat.marvel_scale[35]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": true,
+   "exempt": null,
+   "detail": "every scenario still exact"
+  },
+  {
+   "entry": "ability:purepower:attacker",
+   "leaf": ".combat.doubled_attack[48]",
+   "leaves": [
+    ".combat.doubled_attack[48]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": true,
+   "exempt": null,
+   "detail": "every scenario still exact"
+  },
+  {
+   "entry": "ability:shellarmor:defender",
+   "leaf": ".critical.armor[59]",
+   "leaves": [
+    ".critical.armor[59]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": true,
+   "exempt": null,
+   "detail": "every scenario still exact"
+  },
+  {
+   "entry": "item:silkscarf:attacker",
+   "leaf": ".items.type_boost[107]",
+   "leaves": [
+    ".items.type_boost[107]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": true,
+   "exempt": null,
+   "detail": "every scenario still exact"
+  },
+  {
+   "entry": "item:choiceband:attacker",
+   "leaf": ".items.choice_band[17]",
+   "leaves": [
+    ".items.choice_band[17]"
+   ],
+   "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "scenario": "contract_3",
+    "case": "item:choiceband:attacker",
+    "step": 0,
+    "fields": [
+     "0:0:choice_move",
+     "0:mask",
+     "0:0:volatile_set"
+    ]
+   }
+  },
+  {
+   "entry": "item:stick:attacker",
+   "leaf": ".critical.stick[116]",
+   "leaves": [
+    ".critical.stick[116]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": true,
+   "exempt": null,
+   "detail": "every scenario still exact"
+  },
+  {
+   "entry": "item:thickclub:attacker",
+   "leaf": ".items.thick_club[119]",
+   "leaves": [
+    ".items.thick_club[119]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": true,
+   "exempt": null,
+   "detail": "every scenario still exact"
+  },
+  {
+   "entry": "type:ghost:immune",
+   "leaf": ".type_num[(1, 8)]",
+   "leaves": [
+    ".type_num[(1, 8)]"
+   ],
+   "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "scenario": "matchups",
+    "case": "matchup:x0 Misdreavus",
+    "step": 0,
+    "fields": [
+     "1:0:hp"
+    ]
+   }
+  },
+  {
+   "entry": "row .type",
+   "leaf": ".type[301]",
+   "leaves": [
+    ".type[301]"
+   ],
+   "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "scenario": "matchups",
+    "case": "matchup:x0 Misdreavus",
+    "step": 0,
+    "fields": [
+     "1:0:hp"
+    ]
+   }
+  },
+  {
+   "entry": "row .physical",
+   "leaf": ".physical[301]",
+   "leaves": [
+    ".physical[301]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": false,
+   "exempt": "fixed_damage: A fixed-damage move's Gen 3 physical/special class is read only by Counter and Mirror Coat (FILLER_EXCLUDED), never by its own damage.",
+   "detail": "every scenario still exact"
+  },
+  {
+   "entry": "row .accuracy",
+   "leaf": ".accuracy[301]",
+   "leaves": [
+    ".accuracy[301]"
+   ],
+   "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "scenario": "matchups",
+    "case": "matchup:x0.5 Regirock",
+    "step": 0,
+    "fields": [
+     "1:0:hp"
+    ]
+   }
+  },
+  {
+   "entry": "row .effects.protectable",
+   "leaf": ".effects.protectable[301]",
+   "leaves": [
+    ".effects.protectable[301]"
+   ],
+   "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "scenario": "matchups",
+    "case": "matchup:x1 Dewgong",
+    "step": 0,
+    "fields": [
+     "1:0:hp"
+    ]
+   }
+  },
+  {
+   "entry": "row .pressure.targets_foe",
+   "leaf": ".pressure.targets_foe[301]",
+   "leaves": [
+    ".pressure.targets_foe[301]"
+   ],
+   "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "scenario": "contract_1",
+    "case": "ability:pressure:defender",
+    "step": 0,
+    "fields": [
+     "0:0:base_pp",
+     "0:0:pp"
+    ]
+   }
+  },
+  {
+   "entry": "row .damage_moves.constant_damage",
+   "leaf": ".damage_moves.constant_damage[301]",
+   "leaves": [
+    ".damage_moves.constant_damage[301]"
+   ],
+   "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "scenario": "matchups",
+    "case": "matchup:x0.25 Aggron",
+    "step": 0,
+    "fields": [
+     "1:0:hp"
+    ]
+   }
+  },
+  {
+   "entry": "row .damage_moves.hits",
+   "leaf": ".damage_moves.hits[301]",
+   "leaves": [
+    ".damage_moves.hits[301]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": true,
+   "exempt": null,
+   "detail": "every scenario still exact"
+  },
+  {
+   "entry": "row .sleep_talk.callable",
+   "leaf": ".sleep_talk.callable[301]",
+   "leaves": [
+    ".sleep_talk.callable[301]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": false,
+   "exempt": "always: Read only when Sleep Talk picks a move (gpu_engine/sleep_talk.py); Sleep Talk is not a filler move (move_proof.FILLER_EXCLUDED), so no proof of this move can read it: it belongs to Sleep Talk's proof.",
+   "detail": "every scenario still exact"
+  },
+  {
+   "entry": "row .encore.allowed_last",
+   "leaf": ".encore.allowed_last[301]",
+   "leaves": [
+    ".encore.allowed_last[301]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": false,
+   "exempt": "always: Read only when Encore is used (gpu_engine/encore.py); Encore is not a filler move (FILLER_EXCLUDED): it belongs to Encore's proof.",
+   "detail": "every scenario still exact"
+  },
+  {
+   "entry": "row .focus_punch.damaging",
+   "leaf": ".focus_punch.damaging[301]",
+   "leaves": [
+    ".focus_punch.damaging[301]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": false,
+   "exempt": "always: Read only to decide whether a hit interrupts a Focus Punch charge; Focus Punch is not a filler move (FILLER_EXCLUDED): it belongs to Focus Punch's proof.",
+   "detail": "every scenario still exact"
+  },
+  {
+   "entry": "row .transform.copied_pp",
+   "leaf": ".transform.copied_pp[301]",
+   "leaves": [
+    ".transform.copied_pp[301]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": false,
+   "exempt": "always: Read only when Transform copies the move's PP (gpu_engine/transform.py); Transform is not a filler move (FILLER_EXCLUDED): it belongs to Transform's proof.",
+   "detail": "every scenario still exact"
+  }
+ ],
+ "coverage": {
+  "basis": "lanes compared exactly to their end only (documented-class, unresolved and failed lanes contribute nothing)",
+  "uses": 3040,
+  "hits": 1968,
+  "misses": 631,
+  "crits": 0,
+  "applied": {},
+  "eligible_applied": {},
+  "eligible_not_applied": {},
+  "unmet_precondition": {
+   "ability:colorchange:defender": 50,
+   "ability:battlearmor:defender": 162,
+   "ability:marvelscale:defender": 60,
+   "ability:shellarmor:defender": 139
+  }
+ },
+ "compared": {
+  "scenarios": [
+   {
+    "name": "matchups",
+    "lanes": 64,
+    "max_steps": 12,
+    "requests_compared": 768,
+    "uses": 557,
+    "status_counts": {
+     "EXACT": 64
+    },
+    "device": null,
+    "cases": [
+     "matchup:x0 Misdreavus",
+     "matchup:x0.25 Aggron",
+     "matchup:x0.5 Regirock",
+     "matchup:x1 Blissey",
+     "matchup:x1 Dewgong",
+     "matchup:x1 Latios"
+    ]
+   },
+   {
+    "name": "thresholds",
+    "lanes": 64,
+    "max_steps": 12,
+    "requests_compared": 768,
+    "uses": 567,
+    "status_counts": {
+     "EXACT": 64
+    },
+    "device": null,
+    "cases": [
+     "accuracy<90",
+     "accuracy>=90"
+    ]
+   },
+   {
+    "name": "contract_1",
+    "lanes": 64,
+    "max_steps": 8,
+    "requests_compared": 512,
+    "uses": 409,
+    "status_counts": {
+     "EXACT": 64
+    },
+    "device": null,
+    "cases": [
+     "ability:hustle:attacker@acc71",
+     "ability:hustle:attacker@acc72",
+     "ability:hustle:attacker@acc81",
+     "ability:hustle:attacker@acc89",
+     "ability:hustle:attacker@acc90",
+     "ability:pressure:defender",
+     "ability:colorchange:defender",
+     "ability:compoundeyes:attacker@acc71",
+     "ability:compoundeyes:attacker@acc72",
+     "ability:compoundeyes:attacker@acc81",
+     "ability:compoundeyes:attacker@acc89",
+     "ability:compoundeyes:attacker@acc90",
+     "ability:sandveil:defender@acc71",
+     "ability:sandveil:defender@acc72",
+     "ability:sandveil:defender@acc81",
+     "ability:sandveil:defender@acc89"
+    ]
+   },
+   {
+    "name": "contract_2",
+    "lanes": 64,
+    "max_steps": 8,
+    "requests_compared": 512,
+    "uses": 423,
+    "status_counts": {
+     "EXACT": 64
+    },
+    "device": null,
+    "cases": [
+     "ability:sandveil:defender@acc90",
+     "ability:wonderguard:defender",
+     "ability:battlearmor:defender@crit0",
+     "ability:battlearmor:defender@crit1",
+     "ability:battlearmor:defender@crit2",
+     "ability:battlearmor:defender@crit3",
+     "ability:battlearmor:defender@crit7",
+     "ability:hugepower:attacker",
+     "ability:marvelscale:defender",
+     "ability:purepower:attacker",
+     "ability:shellarmor:defender@crit0",
+     "ability:shellarmor:defender@crit1",
+     "ability:shellarmor:defender@crit2",
+     "ability:shellarmor:defender@crit3",
+     "ability:shellarmor:defender@crit7",
+     "item:silkscarf:attacker"
+    ]
+   },
+   {
+    "name": "contract_3",
+    "lanes": 44,
+    "max_steps": 8,
+    "requests_compared": 352,
+    "uses": 316,
+    "status_counts": {
+     "EXACT": 44
+    },
+    "device": null,
+    "cases": [
+     "item:choiceband:attacker",
+     "item:stick:attacker@crit0",
+     "item:stick:attacker@crit1",
+     "item:stick:attacker@crit2",
+     "item:stick:attacker@crit3",
+     "item:stick:attacker@crit7",
+     "item:thickclub:attacker",
+     "type:ghost:immune",
+     "volatile:substitute",
+     "volatile:protect",
+     "ability:wonderguard:defender+protect"
+    ]
+   },
+   {
+    "name": "fuzz_holders",
+    "lanes": 32,
+    "max_steps": 12,
+    "requests_compared": 384,
+    "uses": 238,
+    "status_counts": {
+     "EXACT": 32
+    },
+    "device": null,
+    "cases": []
+   },
+   {
+    "name": "fuzz_mirror_substitute",
+    "lanes": 32,
+    "max_steps": 12,
+    "requests_compared": 384,
+    "uses": 435,
+    "status_counts": {
+     "EXACT": 32
+    },
+    "device": null,
+    "cases": []
+   },
+   {
+    "name": "boundary_1",
+    "lanes": 8,
+    "max_steps": 8,
+    "requests_compared": 64,
+    "uses": 51,
+    "status_counts": {
+     "EXACT": 8
+    },
+    "device": null,
+    "cases": [
+     "ability:hustle:attacker@bndacc71",
+     "ability:hustle:attacker@bndacc72"
+    ]
+   },
+   {
+    "name": "boundary_2",
+    "lanes": 8,
+    "max_steps": 8,
+    "requests_compared": 64,
+    "uses": 44,
+    "status_counts": {
+     "EXACT": 8
+    },
+    "device": null,
+    "cases": [
+     "ability:sandveil:defender@bndacc71",
+     "ability:sandveil:defender@bndacc72"
+    ]
+   }
+  ],
+  "battles": 380,
+  "requests_compared": 3808
+ },
+ "comparison": {
+  "compared": [
+   "every mon: hp, max hp, fainted, status and its counters, item, knocked-off item, pp, species, stats, types, ability, move identities, gender; transform flags",
+   "every living mon on and off the field: stat stages, confusion, choice lock, Encore, Substitute HP, perish/yawn/partial-trap/recharge counters, Destiny Bond, Attract, Protect's stall counter, the mapped volatile set (a bench mon must hold none)",
+   "each side: active slot, Spikes layers, Wish (turns; Gen 3 stores no HP), the linked Mean Look / Block trap (trapped and trapper), both legal-action masks",
+   "field: weather and its remaining turns; winner"
+  ],
+  "not_compared": [
+   "protocol text and message order on the CPU leg (the device leg compares the public fields the model reads)",
+   "volatiles of fainted mons",
+   "Reflect, Light Screen, Safeguard, Mist, Mud Sport, Water Sport, Future Sight, Taunt, Torment, Disable, Foresight, Lock-On, Nightmare, Curse, Uproar, Rage, Bide, Imprison, Grudge, Snatch, Magic Coat, Charge, Helping Hand, Follow Me, Stockpile and two-turn charge volatiles (moves that create them are not filler; a move under proof that defines one of them is HARNESS_GAP)"
+  ],
+  "defining_state": [],
+  "turn_local_volatiles": {
+   "protect": "lives until the end of the turn it was used in; a request inside that turn (a replacement after a faint) has no move left to block (data/moves.ts protect condition duration 1)",
+   "endure": "as Protect: duration 1, nothing left to endure at a request inside the turn",
+   "pursuit": "Pursuit's beforeTurnCallback marker, removed when the turn's actions end",
+   "stall-expiring": "Protect's stall counter at a request inside a turn, before the residual that expires it (duration 1), on a mon with no move still queued that turn: nothing reads it before it expires; compared as absent",
+   "substitutebroken": "a marker with no handlers in Gen 3 (data/mods/gen4/conditions.ts; read only by U-turn)"
+  },
+  "harness_limits": [
+   "one forme per base species per side (Custom Game names a forme by its base species on the protocol)",
+   "teams are authored; levels are the random-battle levels; filler moves come from the Gen 3 random-battle pools"
+  ],
+  "out_of_format": [
+   "item Bright Powder (defender)",
+   "item Focus Band (defender)",
+   "item King's Rock (attacker)",
+   "item Lax Incense (defender)",
+   "item Lucky Punch (attacker)",
+   "item Metal Powder (defender)",
+   "item Scope Lens (attacker)",
+   "item Shell Bell (attacker)"
+  ]
+ },
+ "unmapped_volatiles": {},
+ "provenance": {
+  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
+  "simulator": {
+   "certified": true,
+   "checks": {
+    "head_is_pinned": true,
+    "compiled_tree_matches_pool": true,
+    "pool_label_is_pinned": true
+   },
+   "showdown_commit": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
+   "compiled_tree": "d22c0cc51aa32b983c2946108834418e824b0056a727e121e19dc56919350a01"
+  },
+  "format": "gen3customgame@@@sleepclausemod",
+  "seed": "move-proof-v2",
+  "backend": "cpu",
+  "device_leg": "not run",
+  "lanes": 64,
+  "patched": []
+ },
+ "deferred_classes": {},
+ "seconds": {
+  "proof": 22.3,
+  "self_test": 66.7
+ },
+ "contract_digest": "0e09791ec37b5f3eae42e22b087967a7b0f3c862c3b2673ad9f617ddb883e159",
+ "scenario_inventory": [
+  "ability:battlearmor:defender@crit0",
+  "ability:battlearmor:defender@crit1",
+  "ability:battlearmor:defender@crit2",
+  "ability:battlearmor:defender@crit3",
+  "ability:battlearmor:defender@crit7",
+  "ability:colorchange:defender",
+  "ability:compoundeyes:attacker@acc71",
+  "ability:compoundeyes:attacker@acc72",
+  "ability:compoundeyes:attacker@acc81",
+  "ability:compoundeyes:attacker@acc89",
+  "ability:compoundeyes:attacker@acc90",
+  "ability:hugepower:attacker",
+  "ability:hustle:attacker@acc71",
+  "ability:hustle:attacker@acc72",
+  "ability:hustle:attacker@acc81",
+  "ability:hustle:attacker@acc89",
+  "ability:hustle:attacker@acc90",
+  "ability:hustle:attacker@bndacc71",
+  "ability:hustle:attacker@bndacc72",
+  "ability:marvelscale:defender",
+  "ability:pressure:defender",
+  "ability:purepower:attacker",
+  "ability:sandveil:defender@acc71",
+  "ability:sandveil:defender@acc72",
+  "ability:sandveil:defender@acc81",
+  "ability:sandveil:defender@acc89",
+  "ability:sandveil:defender@acc90",
+  "ability:sandveil:defender@bndacc71",
+  "ability:sandveil:defender@bndacc72",
+  "ability:shellarmor:defender@crit0",
+  "ability:shellarmor:defender@crit1",
+  "ability:shellarmor:defender@crit2",
+  "ability:shellarmor:defender@crit3",
+  "ability:shellarmor:defender@crit7",
+  "ability:wonderguard:defender",
+  "ability:wonderguard:defender+protect",
+  "accuracy<90",
+  "accuracy>=90",
+  "fuzz_holders",
+  "fuzz_mirror_substitute",
+  "item:choiceband:attacker",
+  "item:silkscarf:attacker",
+  "item:stick:attacker@crit0",
+  "item:stick:attacker@crit1",
+  "item:stick:attacker@crit2",
+  "item:stick:attacker@crit3",
+  "item:stick:attacker@crit7",
+  "item:thickclub:attacker",
+  "matchup:x0 Misdreavus",
+  "matchup:x0.25 Aggron",
+  "matchup:x0.5 Regirock",
+  "matchup:x1 Blissey",
+  "matchup:x1 Dewgong",
+  "matchup:x1 Latios",
+  "type:ghost:immune",
+  "volatile:protect",
+  "volatile:substitute"
+ ],
+ "policy": {
+  "exemptions": [
+   {
+    "move": "sonicboom",
+    "entry": "ability:wonderguard:defender",
+    "leaf": "*",
+    "reason": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
+    "scope": "Scope: the natural holder only, Shedinja with its own Bug/Ghost typing and its own ability, with no earlier type change or copied ability; a Wonder Guard obtained by Trace or Skill Swap, or a holder whose type changed, is not covered."
+   }
+  ],
+  "handler_gaps": [],
+  "handled": []
+ }
+}

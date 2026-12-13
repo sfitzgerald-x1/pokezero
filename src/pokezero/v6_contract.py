@@ -500,13 +500,27 @@ _SIMULATOR = 'V6: read from the pinned simulator'
 # An open field names who records the decision; recording it builds nothing (the layer, table or writer is its own PR).
 V0_CATALOGUE = (
     _block('rows.universe', 'ROWS', ALL_TOKENS, shape=(), columns=('move', 'hidden_power_typed', 'ability', 'item',
-           'species_forme'), divisors=(), rules=None,
+           'species_forme'), divisors=(),
+           rules=('extension offset k is embedding row base_size + k; the extension is ordered groups, each sorted '
+                  'inside and never edited once declared; later groups append after every earlier row',
+                  'group 1: the latched extension at the pinned simulator, frozen as committed strings '
+                  '(pokezero/data/vocab_extension_group1.json); 885 rows at extension offsets 0-884 on the v4 '
+                  'configuration (include_feature_pack_v4, not include_turn_merged)',
+                  'group 2: one unknown row per name family (rows.unknown.v1), at extension offsets 885-890 on the v4 '
+                  'configuration',
+                  'groups after group 1 are declared for the v4 configuration only'),
            engine_facts=('an admitted encode path for the extended vocabulary (V1)',
-                         'the reverse lookups admit extension rows (V1)'),
-           open_fields=(('v6_rules', 'V2 records the ordered extension groups, row strings and row count'),)),
-    _block('rows.unknown', 'ROWS', ALL_TOKENS, shape=(), divisors=(), rules=None,
+                         'the reverse lookups admit extension rows (V1)')),
+    _block('rows.unknown', 'ROWS', ALL_TOKENS, shape=(), divisors=(),
            columns=('own_move', 'possible_move', 'possible_ability', 'possible_item', 'traced_ability', 'species'),
-           open_fields=(('v6_rules', 'V2 records the row string and position of each family\'s unknown row'),)),
+           rules=('own_move: move:#unknown at extension offset 889',
+                  'possible_move: belief:possible_move:#unknown at extension offset 888',
+                  'possible_ability: belief:possible_ability:#unknown at extension offset 886',
+                  'possible_item: belief:possible_item:#unknown at extension offset 887',
+                  'traced_ability: ability:#unknown at extension offset 885',
+                  'species: species:#unknown at extension offset 890',
+                  'offsets are on the v4 configuration; the families are derived from the universe strings '
+                  '(pokezero.vocab_extension_groups.name_families)')),
     _block('labels.appended', 'LABELS', (), shape=(), columns=None, divisors=(),
            rules=('a training label only, never a play-time input',
                   'classes follow every plain switch class (v5_label_extension.AppendedMoveLabels)'),

@@ -52,6 +52,8 @@ class MoveEffects(NamedTuple):
     wrap: jax.Array               # [M], volatileStatus partiallytrapped (duration 3+draws[s][7]; Gen 3 pool: Wrap)
     # Fidelity WH (C-lite, appended).
     defrost: jax.Array            # [M], move flag `defrost`: a frozen user still moves and its ModifyMove thaws it (Sacred Fire)
+    # Mechanics batch 1 (appended, default None: every field above keeps its position and value).
+    confuse: jax.Array | None = None  # [M], primary volatileStatus confusion on the target (Swagger)
 
 
 # Gen 3 inherits gen4's Curse (data/mods/gen4/moves.ts:268-281): a non-Ghost user
@@ -59,11 +61,18 @@ class MoveEffects(NamedTuple):
 # (data/moves.ts:18494-18499); Charm's boosts (data/moves.ts:2345-2347).
 CURSE_BOOSTS = [1, 1, 0, 0, -1, 0, 0]
 HIT_SELF_BOOSTS = {"superpower": [-1, -1, 0, 0, 0, 0, 0]}
-TARGET_BOOSTS = {"charm": [-2, 0, 0, 0, 0, 0, 0]}
+TARGET_BOOSTS = {"charm": [-2, 0, 0, 0, 0, 0, 0],
+    # Mechanics batch 1: primary boosts (data/moves.ts leer def -1, flash accuracy -1 with gen3 accuracy 70,
+    # swagger atk +2 with its volatileStatus confusion below; gen6's accuracy 90 is inherited by Gen 3).
+    "leer": [0, -1, 0, 0, 0, 0, 0], "flash": [0, 0, 0, 0, 0, -1, 0], "swagger": [2, 0, 0, 0, 0, 0, 0]}
+# Primary volatileStatus confusion on the target (data/moves.ts swagger), after the boosts (runMoveEffects order).
+PRIMARY_CONFUSION = ("swagger",)
 # onTryBoost of a foe-caused drop (data/abilities.ts clearbody/whitesmoke delete
 # every negative stage, hypercutter only Attack; gen3 inherits them unchanged).
 DROP_BLOCK = {"clearbody": [True] * 7, "whitesmoke": [True] * 7,
-              "hypercutter": [True, False, False, False, False, False, False]}
+              "hypercutter": [True, False, False, False, False, False, False],
+              # data/abilities.ts keeneye onTryBoost deletes a foe-caused accuracy drop (no gen3/gen4 override).
+              "keeneye": [False, False, False, False, False, True, False]}
 
 
 def from_metadata(metadata):
@@ -120,7 +129,7 @@ def from_metadata(metadata):
         jnp.asarray(types.index("ghost") if "ghost" in types else -1,jnp.int32),
         jnp.asarray(hit_self),jnp.asarray(target),jnp.asarray(drop_block),
         flags({"aromatherapy"}),flags({"refresh"}),flags({"destinybond"}),move_flag("recharge"),
-        flags({"perishsong"}),flags({"yawn"}),flags({"wrap"}),move_flag("defrost"))
+        flags({"perishsong"}),flags({"yawn"}),flags({"wrap"}),move_flag("defrost"),flags(set(PRIMARY_CONFUSION)))
 
 
 def cure_team(state,side,table,*,eligible,_return_write_mask=False):

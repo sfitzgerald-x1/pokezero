@@ -46,7 +46,9 @@ Examples: legal mask `bool [B, 9]`; action indices `int [B]`; categorical ids `i
 
 The complete snapshot is then validated once through the full `TrainingBatch` constructor, which runs `v5_data.validate_batch`. So nothing is accepted at construction that access would refuse.
 
-`v6_base` rebuilds a fresh `TrainingBatch` from the snapshot on every access: arrays are fresh read-only headers over the owned bytes, and JSON values are freshly decoded. Nothing a caller still holds, and no file on disk, can change a constructed batch.
+`v6_base` builds a fresh `TrainingBatch` from the validated snapshot on every access, **without re-running the constructor's checks**: arrays are fresh read-only headers over the owned immutable bytes, and JSON values are freshly decoded, so no nested mutable state is shared between accesses. That fast path is private to a snapshot that has passed the full constructor once (`_trusted_batch` accepts only a `_ValidatedSnapshot`, which only `_validate_snapshot` makes); there is no caller flag. Nothing a caller still holds, and no file on disk, can change a constructed batch.
+
+A batch read from a store holds the checked file bytes themselves as its snapshot: the reader validates that snapshot once through the full constructor and keeps no second copy of the arrays. Declaration, vocabulary, inventory and result-identity checks are unchanged.
 
 **The declaration** is revalidated by the contract.
 

@@ -168,6 +168,8 @@ jobs:
           tests.test_damage_calc_extension
           tests.test_table_gate
           tests.test_v6_contract
+          tests.test_vocab_extension_groups
+          tests.test_v6_state_projector
           tests.test_v6_data
 
   mark-tested:
