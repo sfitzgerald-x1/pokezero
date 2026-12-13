@@ -352,6 +352,11 @@ class FailClosedTests(unittest.TestCase):
             self.assertEqual(mc.state_verdict({'EXACT': 64}, reqs, Counter(), [])[0], 'THIN', extra)
         # a truthy non-True requirement value never earns PROVEN
         self.assertEqual(mc.state_verdict({'EXACT': 64}, [('x', 'errored', '')], Counter(), [])[0], 'THIN')
+        # need() itself keeps only a literal True: a truthy value passed straight through (a boundary) is unmet
+        for value in ('errored', 1, ['x']):
+            reqs = mc.requirements(m, [], self.coverage(), {'matchups': 10}, cases=[], mutations=[],
+                                   boundaries=[('boundary x', value, '')])
+            self.assertEqual([ok for n, ok, _ in reqs if n == 'boundary x'], [False], value)
 
     def test_an_unattributed_detection_is_not_credited(self):
         m = facts()['moves']['tackle']
