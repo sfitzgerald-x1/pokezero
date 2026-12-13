@@ -642,7 +642,8 @@ class RecordedStateIdentityTests(unittest.TestCase):
 class SourceScanTests(unittest.TestCase):
     # The v6 modules themselves: the contract, and the two STATE projectors (which read the contract's descriptors and
     # are read by nothing). Exactly these may name the contract.
-    V6_MODULES = ('src/pokezero/v6_contract.py', 'src/pokezero/v6_state_projector.py', 'gpu_engine/v6_state_projector.py')
+    V6_MODULES = ('src/pokezero/v6_contract.py', 'src/pokezero/v6_state_projector.py', 'gpu_engine/v6_state_projector.py',
+                  'gpu_engine/v6_observation.py')
 
     def sources(self):
         mine = {(REPO / path).resolve() for path in self.V6_MODULES}

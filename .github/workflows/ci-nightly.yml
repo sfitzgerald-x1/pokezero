@@ -168,6 +168,7 @@ jobs:
           tests.test_v6_contract
           tests.test_vocab_extension_groups
           tests.test_v6_state_projector
+          tests.test_v6_observation
 
   mark-tested:
     needs: [source, light, extended, depthn, search-serving, learner-and-adapters]

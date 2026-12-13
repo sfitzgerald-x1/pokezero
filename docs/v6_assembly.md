@@ -1,0 +1,35 @@
+# v6 state assembly and fact sources
+
+Two modules sit between the engine's trackers and the v6 STATE blocks. Nothing reads them, and every block stays DECLARED_ONLY.
+
+## Assembly (`gpu_engine.v6_observation`)
+
+`V6Assembler(declaration)` binds **one declaration for the run**:
+- the contract revalidates the declaration when the assembler is built and at every call;
+- a call that names another declaration is refused, and the message names both digests.
+
+`assemble(facts, active, batch=...)`:
+
+1. **Prepares the facts on the host, before the first jit boundary.** Each fact of the declaration's projectable blocks becomes an exact int32 array.
+   - Integer and boolean inputs are converted only if every value fits in int32.
+   - Refused: a value outside int32, any float, complex, string or object input, and any traced value. With x64 off, `jax.jit` would silently wrap 4294967297 to the count 1; a test shows that hazard and the refusal.
+   - Keys that are not facts of the projectable blocks are dropped. A fact of an open block is refused.
+   - The active mask must be a concrete bool array.
+2. **Projects on the device** through `gpu_engine.v6_state_projector` under `jax.jit`. The compiled function is built once per call signature (batch size, fact keys, mask given) and reused.
+
+The output is bitwise equal to the reference projector's on the same prepared facts. Only STATE blocks are assembled here.
+
+## Fact sources (`gpu_engine.v6_fact_sources`)
+
+`SOURCES` lists each engine group's producer array, its layout, the fact names it emits and the conversion between them. Conversion means taking an absolute-side array to observer-relative `self_`/`opp_` facts.
+
+Rules for every source:
+- the producer array is already int32, and a source never converts it;
+- a row whose observer side is not 0 or 1 gets -1 in every fact, so the projector marks it bad;
+- facts are distinct across sources, and each one is a fact name the projector knows.
+
+**Today, screens (#2094).** `Trackers.side_screens` (device) and `ScreenFieldState.screen_turns` (play-time fold) are int32 `[B, 2, 2]`: absolute side, then (Reflect, Light Screen), as turns remaining. They give the four screen facts. Safeguard and Mist come from a later group.
+
+The equality test against #2094's own block (`observation_ext_screens.ScreenBlock`) is added when #2094 merges.
+
+**Later groups.** Hidden lengths (Disable, locked moves, Uproar) are counted as turns *elapsed* from public information. Each of those sources must show that two engine states with the same public history and different hidden remaining lengths give byte-identical facts, on the device and on the legacy producer.
