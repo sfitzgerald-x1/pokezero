@@ -58,11 +58,12 @@ class DeclarationTests(unittest.TestCase):
 
     def test_a_recorded_declaration_needs_both_keys_and_the_registered_digest(self):
         digest = set_source.LINEAGES[DEC].sha256
-        with self.assertRaises(SetSourceError) as caught:
-            set_source.read_declaration({'set_source': DEC})
-        self.assertIn('lineage digest other than the registered one', str(caught.exception))
+        # The wrong digest first: if the digest check were gone this case raises nothing, so it fails by assertion.
         with self.assertRaises(SetSourceError) as caught:
             set_source.read_declaration({'set_source': DEC, 'set_source_sha256': 'f' * 64})
+        self.assertIn('lineage digest other than the registered one', str(caught.exception))
+        with self.assertRaises(SetSourceError) as caught:
+            set_source.read_declaration({'set_source': DEC})
         self.assertIn('lineage digest other than the registered one', str(caught.exception))
         with self.assertRaises(SetSourceError) as caught:
             set_source.read_declaration({'set_source_sha256': digest})
