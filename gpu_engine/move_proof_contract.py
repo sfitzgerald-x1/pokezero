@@ -360,7 +360,7 @@ def new_coverage():
     TRACE-FAINT), stopped by an unresolved roll, or failed contributes nothing."""
     return dict(uses=0, hits=0, misses=0, crits=0, applied=Counter(), eligible_applied=Counter(),
                 eligible_not_applied=Counter(), cases={}, entries={}, outcomes=Counter(), roles=Counter(),
-                rolls=Counter(), unmet_precondition=Counter())
+                rolls=Counter(), unmet_precondition=Counter(), secondary_drawn=Counter())
 
 
 def add_use(cov, outcome, case_label=None, entries=(), unmet=(), rolls=(), witnessed=(), unnatural=()):
@@ -400,7 +400,8 @@ def merge_coverage(covs):
     out = new_coverage()
     for c in covs:
         for k in ('uses', 'hits', 'misses', 'crits'):out[k] += c[k]
-        for k in ('applied', 'eligible_applied', 'eligible_not_applied', 'outcomes', 'roles', 'rolls', 'unmet_precondition'):
+        for k in ('applied', 'eligible_applied', 'eligible_not_applied', 'outcomes', 'roles', 'rolls', 'unmet_precondition',
+                  'secondary_drawn'):
             out[k].update(c.get(k) or {})
         for label, v in c['cases'].items():
             d = out['cases'].setdefault(label, dict(uses=0, hits=0, misses=0, crits=0, hit_no_crit=0,
@@ -504,6 +505,18 @@ WITNESSES = {
 }
 
 
+def secondary_effect_of(move, e):
+    """The move's SECONDARY effect a state-refusal entry concerns, or None (pure): has-status:<s> -> status:<s>,
+    has-volatile:<v> -> volatile:<v>, stage-limit:<stat> -> boost:<stat><n>, when that effect comes from a secondary."""
+    eid = e['id']
+    if eid.startswith('state:has-status:'):key = 'status:' + e['ref']
+    elif eid.startswith('state:has-volatile:'):key = 'volatile:' + e['ref']
+    elif eid.startswith('state:stage-limit:'):key = f"boost:{e['ref']}{target_boosts(move).get(e['ref'], 0):+d}"
+    else:return None
+    eff = next((x for x in effects(move) if x['id'] == key), None)
+    return eff if eff is not None and eff['secondary'] else None
+
+
 def witness_kind(e):
     """The WITNESSES key for a contract entry, or None (pure)."""
     eid = e['id']
@@ -582,6 +595,13 @@ def requirements(move, contract, cov, scenario_uses, *, cases, mutations, contro
             need(f'contract {e["id"]}', False, e.get('unplaced', 'no usable holder to place'));continue
         got = cov['entries'].get(e['id'], Counter())
         n, w = got['encountered'], got['witness']
+        sec = secondary_effect_of(move, e)
+        if sec is not None and w:
+            # independent of the witness count: a secondary effect's state witness is credited only up to the uses the
+            # coverage records as the simulator's own successful secondary draw for that effect that did not apply
+            # (secondary_drawn, written beside the audited roll); a hand-supplied or miscounted witness gets no more
+            backed = cov.get('secondary_drawn', Counter())[sec['id']]
+            w = min(w, backed)
         u = cov.get('unmet_precondition', Counter())[e['id']]
         detected = [m for m in mutations if m.get('entry') == e['id'] and mutation_class(m) == 'DETECTED']
         kind = witness_kind(e)

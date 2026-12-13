@@ -672,6 +672,21 @@ class FailClosedTests(unittest.TestCase):
         self.assertEqual(W(dlim, base, dict(low, transform=dict(ability='clearbody', types=['steel'])), rs,
                            rolls={'secondary': (12, 50)}), [])
 
+    def test_requirements_cap_secondary_witnesses_by_recorded_draws(self):
+        """requirements() does not trust a witness count for a secondary effect's state entry: it is credited only up to
+        the coverage's own record of successful, unapplied secondary draws for that effect."""
+        f = facts();wp = f['moves']['waterpulse']
+        c = [dict(id='state:has-volatile:confusion', kind='state', ref='confusion', side='defender', placeable=True)]
+        cov = self.coverage();cov['entries'][c[0]['id']] = Counter(encountered=40, witness=40)
+        met = lambda: {n: ok for n, ok, _ in mc.requirements(wp, c, cov, {'matchups': 10}, cases=[], mutations=[])}
+        self.assertFalse(met()['contract state:has-volatile:confusion'])                 # no recorded draws
+        cov['secondary_drawn'] = Counter({'volatile:confusion': 40})
+        self.assertTrue(met()['contract state:has-volatile:confusion'])
+        # a primary effect (Swagger) is not capped
+        sw = f['moves']['swagger'];cov2 = self.coverage();cov2['entries'][c[0]['id']] = Counter(encountered=40, witness=40)
+        self.assertTrue({n: ok for n, ok, _ in mc.requirements(sw, c, cov2, {'matchups': 10}, cases=[], mutations=[])}[
+            'contract state:has-volatile:confusion'])
+
     def test_an_exemption_covers_only_the_natural_holder(self):
         c = [dict(id='ability:wonderguard:defender', kind='ability', name='Wonder Guard', ref='wonderguard', side='defender')]
         nat = lambda ability, types, now_ability=None, now_types=None: dict(

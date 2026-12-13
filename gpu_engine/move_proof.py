@@ -1320,6 +1320,13 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move, contract, block
                                       else 'applied' if any(out['applied'].values()) else 'not_applied')
                             obs.append(f'{case["label"]}|{kind}|{raw}|{thr}|{result}')
                     unnatural = [eid for eid in met if not natural_holder(eid, contract, pre_target, pre_user)]
+                    # the simulator's own successful secondary draw on this use, per secondary effect that did not apply:
+                    # the independent record requirements() caps secondary state witnesses by
+                    raw_s, thr_s = rolls.get('secondary', (None, None))
+                    if raw_s is not None and thr_s is not None and raw_s < thr_s and not out['fainted']:
+                        for eff in mc.effects(move):
+                            if eff['secondary'] and eff['on'] == 'target' and not out['applied'].get(eff['id']):
+                                lane_cov[i]['secondary_drawn'][eff['id']] += 1
                     mc.add_use(lane_cov[i], out, label, met, unmet, rolls=obs, unnatural=unnatural,
                                witnessed=witnessed(contract, use, out, pre_target, pre_user, move, rolls=rolls,
                                                    side_conditions=pre['sides'][ts].get('side_conditions') if ts is not None else None,
