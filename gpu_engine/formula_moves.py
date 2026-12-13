@@ -1,19 +1,25 @@
-"""Gen 3 formula-variant move tables (OHKO, Revenge, Smelling Salts, Low Kick).
+"""Gen 3 formula-variant move tables (batches 1 & 2).
+
+Batch 1: OHKO (Fissure, Horn Drill, Sheer Cold, Guillotine) + Sturdy, Revenge,
+Smelling Salts, Low Kick (plus Absorb, Leech Life, Mega Drain in damage_moves.py).
+Batch 2: Dream Eater (sleep/sub immunity + drain in damage_moves.py), Endeavor,
+Eruption, Water Spout, Super Fang.
 
 Tables are derived from the pinned simulator's Gen 3 data (data/moves.ts,
-data/mods/gen3/scripts.ts, data/mods/gen4/abilities.ts, data/mods/gen5/moves.ts,
-data/mods/gen6/moves.ts, data/pokedex.ts) and appended to MoveTable so existing
-leaves and rows stay unchanged.
+data/mods/gen3/scripts.ts, data/mods/gen4/abilities.ts, data/mods/gen4/moves.ts,
+data/mods/gen5/moves.ts, data/mods/gen6/moves.ts, data/pokedex.ts) and appended
+to MoveTable so existing leaves and rows stay unchanged.
 """
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
 
-from .mechanics import PAR
+from .mechanics import PAR, SLP
 
 
 OHKO_MOVES = frozenset({"fissure", "horndrill", "sheercold", "guillotine"})
+HP_RATIO_MOVES = frozenset({"eruption", "waterspout"})
 
 # Gen 3 Low Kick weight tiers (data/moves.ts lowkick basePowerCallback, data/pokedex.ts weightkg;
 # weighthg = weightkg * 10; <100 -> 20, >=100 -> 40, >=250 -> 60, >=500 -> 80, >=1000 -> 100, >=2000 -> 120).
@@ -91,6 +97,11 @@ class FormulaMoveTable(NamedTuple):
     smelling_salts: jax.Array  # [M] bool: doubles BP on paralyzed target and cures par onHit
     low_kick: jax.Array        # [M] bool: target-weight base power (20..120)
     low_kick_power: jax.Array  # [S] int32: Low Kick base power per species ID
+    # Batch 2 (appended)
+    dream_eater: jax.Array     # [M] bool: onTryImmunity requires target.status=='slp' && !substitute
+    endeavor: jax.Array        # [M] bool: onTry fails if pokemon.hp >= target.hp; deals target.hp - pokemon.hp
+    hp_ratio_power: jax.Array  # [M] bool: eruption, waterspout (max(1, floor(bp * hp / maxhp)))
+    super_fang: jax.Array      # [M] bool: deals max(1, floor(target.hp / 2))
 
 
 def from_metadata(metadata: dict) -> FormulaMoveTable:
@@ -105,15 +116,33 @@ def from_metadata(metadata: dict) -> FormulaMoveTable:
         smelling_salts=jnp.asarray([name == "smellingsalts" for name in moves]),
         low_kick=jnp.asarray([name == "lowkick" for name in moves]),
         low_kick_power=jnp.asarray([low_kick_bp_for_species(name) for name in species], jnp.int32),
+        dream_eater=jnp.asarray([name == "dreameater" for name in moves]),
+        endeavor=jnp.asarray([name == "endeavor" for name in moves]),
+        hp_ratio_power=jnp.asarray([name in HP_RATIO_MOVES for name in moves]),
+        super_fang=jnp.asarray([name == "superfang" for name in moves]),
     )
 
 
-def base_power(table: FormulaMoveTable, move, power, *, revenge_doubled, foe_status, foe_species):
+def base_power(table: FormulaMoveTable, move, power, *, revenge_doubled, foe_status, foe_species,
+               actor_hp, actor_max_hp):
     """Resolve basePowerCallback before ModifyBasePower (Thick Fat, pinch abilities)."""
     power = jnp.where(table.revenge[move] & revenge_doubled, power * 2, power)
     power = jnp.where(table.smelling_salts[move] & (foe_status == PAR), power * 2, power)
     power = jnp.where(table.low_kick[move], jnp.maximum(20, table.low_kick_power[foe_species]), power)
+    # Eruption / Water Spout (data/moves.ts basePowerCallback + sim/battle-actions.ts clampIntRange(bp, 1)).
+    ratio_bp = jnp.maximum(1, power * actor_hp // jnp.maximum(1, actor_max_hp))
+    power = jnp.where(table.hp_ratio_power[move], ratio_bp, power)
     return power
+
+
+def dream_eater_immune(table: FormulaMoveTable, move, foe_status, foe_sub_hp):
+    """Gen 3 Dream Eater onTryImmunity (data/mods/gen4/moves.ts): target.status === 'slp' && !substitute."""
+    return table.dream_eater[move] & ((foe_status != SLP) | (foe_sub_hp > 0))
+
+
+def endeavor_fails(table: FormulaMoveTable, move, actor_hp, foe_hp):
+    """Gen 3 Endeavor onTry (data/mods/gen4/moves.ts): fails before accuracy/TryHit if pokemon.hp >= target.hp."""
+    return table.endeavor[move] & (actor_hp >= foe_hp)
 
 
 def ohko_level_immune(table: FormulaMoveTable, move, actor_level, foe_level):
@@ -134,6 +163,15 @@ def sturdy_blocks(table: FormulaMoveTable, move, foe_ability):
 def resolve_ohko(table: FormulaMoveTable, move, foe_hp, ordinary_damage, *, immune):
     """Gen 3 getDamage: if (move.ohko) return target.hp (no crit or randomizer; Endure/Sub cap dealt)."""
     return jnp.where(table.ohko[move], jnp.where(jnp.asarray(immune), 0, foe_hp), ordinary_damage)
+
+
+def resolve_fixed_formula(table: FormulaMoveTable, move, actor_hp, foe_hp, ordinary_damage, *, immune):
+    """Resolve OHKO, Endeavor and Super Fang fixed damageCallbacks (sim/battle-actions.ts getDamage)."""
+    imm = jnp.asarray(immune)
+    damage = jnp.where(table.ohko[move], jnp.where(imm, 0, foe_hp), ordinary_damage)
+    damage = jnp.where(table.endeavor[move], jnp.where(imm, 0, jnp.maximum(0, foe_hp - actor_hp)), damage)
+    damage = jnp.where(table.super_fang[move], jnp.where(imm, 0, jnp.maximum(1, foe_hp // 2)), damage)
+    return damage
 
 
 def smelling_salts_cures(table: FormulaMoveTable, move, foe_status, foe_hp, *, eligible):

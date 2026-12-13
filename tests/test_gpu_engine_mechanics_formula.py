@@ -1,13 +1,13 @@
-"""Formula-variant Gen 3 moves (batch 1): Absorb, Leech Life, Mega Drain, Revenge,
-Fissure, Smelling Salts, Horn Drill, Sheer Cold, Guillotine, Low Kick, plus Sturdy.
+"""Formula-variant Gen 3 moves (batches 1 & 2):
+Batch 1: Absorb, Leech Life, Mega Drain, Revenge, Fissure, Smelling Salts,
+         Horn Drill, Sheer Cold, Guillotine, Low Kick, plus Sturdy.
+Batch 2: Dream Eater, Endeavor, Eruption, Water Spout, Super Fang.
 
 Checks:
 - identity: only the batch moves' rows (and Sturdy / appended formula_moves leaves) change;
 - simulator data: every row and every Gen 3 species Low Kick weight tier matches Showdown's
   pinned Gen 3 dex (when POKEZERO_SHOWDOWN_ROOT and node are available);
-- behavioral unit tests: drain/Liquid Ooze, Revenge doubling (direct hit vs Substitute vs
-  unhit), Smelling Salts doubling + paralysis cure (surviving vs KO vs Substitute vs Endure),
-  OHKO level gate/accuracy/Sturdy/Endure/Substitute/immunity, Low Kick tiers + Transform.
+- behavioral unit tests for every move and edge case.
 """
 import importlib.util
 import json
@@ -20,10 +20,11 @@ import unittest
 import numpy as np
 
 HAS_JAX = bool(importlib.util.find_spec('jax'))
-DRAIN_BATCH = ('absorb', 'leechlife', 'megadrain')
+DRAIN_BATCH = ('absorb', 'leechlife', 'megadrain', 'dreameater')
 OHKO_BATCH = ('fissure', 'horndrill', 'sheercold', 'guillotine')
-FORMULA_BATCH = ('revenge', 'smellingsalts', 'lowkick') + OHKO_BATCH
-BATCH = DRAIN_BATCH + FORMULA_BATCH
+HP_RATIO_BATCH = ('eruption', 'waterspout')
+FORMULA_BATCH = ('revenge', 'smellingsalts', 'lowkick', 'dreameater', 'endeavor', 'superfang') + OHKO_BATCH + HP_RATIO_BATCH
+BATCH = tuple(dict.fromkeys(DRAIN_BATCH + FORMULA_BATCH))
 OTHER_MOVES = ('splash', 'tackle', 'gigadrain', 'seismictoss', 'protect', 'endure', 'struggle')
 TYPES = ['_none', 'normal', 'fire', 'water', 'electric', 'grass', 'ice', 'fighting', 'poison', 'ground', 'flying',
          'psychic', 'bug', 'rock', 'ghost', 'dragon', 'dark', 'steel']
@@ -36,6 +37,7 @@ def metadata(moves):
         'absorb': dict(base_power=20, type=5, source_type='Grass', category='Special', pp=20, accuracy=100, priority=0, flags={'protect': 1}),
         'leechlife': dict(base_power=20, type=12, source_type='Bug', category='Physical', pp=15, accuracy=100, priority=0, flags={'protect': 1, 'contact': 1}),
         'megadrain': dict(base_power=40, type=5, source_type='Grass', category='Special', pp=10, accuracy=100, priority=0, flags={'protect': 1}),
+        'dreameater': dict(base_power=100, type=11, source_type='Psychic', category='Special', pp=15, accuracy=100, priority=0, flags={'protect': 1}),
         'revenge': dict(base_power=60, type=7, source_type='Fighting', category='Physical', pp=10, accuracy=100, priority=-4, flags={'protect': 1, 'contact': 1}),
         'smellingsalts': dict(base_power=60, type=1, source_type='Normal', category='Physical', pp=10, accuracy=100, priority=0, flags={'protect': 1, 'contact': 1}),
         'lowkick': dict(base_power=0, type=7, source_type='Fighting', category='Physical', pp=20, accuracy=100, priority=0, flags={'protect': 1, 'contact': 1}),
@@ -43,6 +45,10 @@ def metadata(moves):
         'horndrill': dict(base_power=0, type=1, source_type='Normal', category='Physical', pp=5, accuracy=30, priority=0, flags={'protect': 1, 'contact': 1}),
         'sheercold': dict(base_power=0, type=6, source_type='Ice', category='Special', pp=5, accuracy=30, priority=0, flags={'protect': 1}),
         'guillotine': dict(base_power=0, type=1, source_type='Normal', category='Physical', pp=5, accuracy=30, priority=0, flags={'protect': 1, 'contact': 1}),
+        'endeavor': dict(base_power=0, type=1, source_type='Normal', category='Physical', pp=5, accuracy=100, priority=0, flags={'protect': 1, 'contact': 1}),
+        'eruption': dict(base_power=150, type=2, source_type='Fire', category='Special', pp=5, accuracy=100, priority=0, flags={'protect': 1}),
+        'waterspout': dict(base_power=150, type=3, source_type='Water', category='Special', pp=5, accuracy=100, priority=0, flags={'protect': 1}),
+        'superfang': dict(base_power=0, type=1, source_type='Normal', category='Physical', pp=10, accuracy=90, priority=0, flags={'protect': 1, 'contact': 1}),
         'tackle': dict(base_power=35, type=1, source_type='Normal', category='Physical', pp=35, accuracy=95, priority=0, flags={'protect': 1, 'contact': 1}),
         'gigadrain': dict(base_power=60, type=5, source_type='Grass', category='Special', pp=5, accuracy=100, priority=0, flags={'protect': 1}),
         'seismictoss': dict(base_power=0, type=7, source_type='Fighting', category='Physical', pp=20, accuracy=100, priority=0, flags={'protect': 1, 'contact': 1}),
@@ -53,10 +59,11 @@ def metadata(moves):
     default = dict(base_power=0, type=1, source_type='Normal', category='Status', pp=10, accuracy=100, priority=0, flags={'protect': 1})
     rows = [None] + [dict(id=name, **meta_map.get(name, default)) for name in moves[1:]]
     chart = np.ones((17, 17), dtype=np.float32)
-    # Normal -> Ghost (0), Fighting -> Ghost (0), Ground -> Flying (0)
+    # Normal -> Ghost (0), Fighting -> Ghost (0), Ground -> Flying (0), Psychic -> Dark (0)
     chart[0, 13] = 0.0
     chart[6, 13] = 0.0
     chart[8, 9] = 0.0
+    chart[10, 15] = 0.0
     return {
         'vocabulary': dict(moves=list(moves), abilities=ABILITIES, items=['_none'], species=SPECIES, types=TYPES),
         'moves': rows,
@@ -89,7 +96,7 @@ class FormulaIdentityTests(unittest.TestCase):
             self.assertTrue(rows <= batch_rows, (field, sorted(rows - batch_rows)))
 
         fm_a, fm_b = formula_moves.from_metadata(meta), formula_moves.from_metadata(other)
-        for field in ('ohko', 'revenge', 'smelling_salts', 'low_kick'):
+        for field in ('ohko', 'revenge', 'smelling_salts', 'low_kick', 'dream_eater', 'endeavor', 'hp_ratio_power', 'super_fang'):
             a, b = np.asarray(getattr(fm_a, field)), np.asarray(getattr(fm_b, field))
             self.assertFalse(b.any(), field)
             rows = {int(i) for i in np.argwhere(a != b)[:, 0]}
@@ -150,7 +157,7 @@ class FormulaBehaviorTests(unittest.TestCase):
                                         chance if chance is not None else self.chance(b)).state
 
     def test_drain_moves_heal_and_respect_liquid_ooze(self):
-        for name in DRAIN_BATCH:
+        for name in ('absorb', 'leechlife', 'megadrain'):
             with self.subTest(move=name):
                 s = self.live(2)
                 s = s._replace(
@@ -167,10 +174,88 @@ class FormulaBehaviorTests(unittest.TestCase):
                 self.assertEqual(int(r.hp[0, 0, 0]), 200 + heal)
                 self.assertEqual(int(r.hp[1, 0, 0]), 200 - heal)
 
+    def test_dream_eater_sleep_substitute_dark_and_liquid_ooze(self):
+        # Lane 0: awake target -> immune (0 dmg, 0 heal).
+        # Lane 1: sleeping target -> hits and drains 1/2.
+        # Lane 2: sleeping target behind Substitute -> immune in Gen 3 (sub untouched, 0 heal).
+        # Lane 3: sleeping Liquid Ooze target -> drainer takes 1/2 damage.
+        # Lane 4: sleeping Dark target -> type immune (0 dmg, 0 heal).
+        s = self.live(5)
+        s = s._replace(
+            moves=s.moves.at[:, 0, 0, 0].set(self.idx['dreameater']),
+            hp=s.hp.at[:, 0, 0].set(200),
+            status=s.status.at[1:, 1, 0].set(self.m.SLP),
+            status_counter=s.status_counter.at[1:, 1, 0].set(3),
+            substitute_hp=s.substitute_hp.at[2, 1, 0].set(100),
+            ability=s.ability.at[3, 1, 0].set(ABILITIES.index('liquidooze')),
+            types=s.types.at[4, 1, 0, 0].set(TYPES.index('dark')),
+        )
+        r = self.step(s)
+        self.assertEqual((int(r.hp[0, 1, 0]), int(r.hp[0, 0, 0])), (400, 200))
+        dealt1 = 400 - int(r.hp[1, 1, 0])
+        self.assertGreater(dealt1, 0)
+        heal = max(1, dealt1 // 2)
+        self.assertEqual(int(r.hp[1, 0, 0]), 200 + heal)
+        self.assertEqual((int(r.substitute_hp[2, 1, 0]), int(r.hp[2, 0, 0])), (100, 200))
+        self.assertEqual((400 - int(r.hp[3, 1, 0]), int(r.hp[3, 0, 0])), (dealt1, 200 - heal))
+        self.assertEqual((int(r.hp[4, 1, 0]), int(r.hp[4, 0, 0])), (400, 200))
+
+    def test_endeavor_hp_gate_damage_ghost_and_substitute(self):
+        # Lane 0: actor HP (200) >= foe HP (200) -> fails (0 dmg).
+        # Lane 1: actor HP (120) < foe HP (400) -> deals 280 (foe -> 120).
+        # Lane 2: actor HP (120) < Ghost foe HP (400) -> immune (0 dmg).
+        # Lane 3: actor HP (120) < foe HP (400) behind 100-HP Sub -> breaks Sub, foe intact.
+        s = self.live(4)
+        s = s._replace(
+            moves=s.moves.at[:, 0, 0, 0].set(self.idx['endeavor']),
+            hp=s.hp.at[0, 0, 0].set(200).at[0, 1, 0].set(200).at[1:, 0, 0].set(120),
+            types=s.types.at[2, 1, 0, 0].set(TYPES.index('ghost')),
+            substitute_hp=s.substitute_hp.at[3, 1, 0].set(100),
+        )
+        r = self.step(s)
+        self.assertEqual(r.hp[:, 1, 0].tolist(), [200, 120, 400, 400])
+        self.assertEqual(int(r.substitute_hp[3, 1, 0]), 0)
+
+    def test_eruption_and_water_spout_scale_with_live_hp(self):
+        for name in HP_RATIO_BATCH:
+            with self.subTest(move=name):
+                # Lane 0: 400/400 -> 150 BP; Lane 1: 200/400 -> 75 BP; Lane 2: 1/400 -> 1 BP.
+                # Lane 3: starts at 400/400, slower than foe using Seismic Toss (80 dmg -> 320/400 -> 120 BP).
+                s = self.live(4)
+                s = s._replace(
+                    moves=s.moves.at[:, 0, 0, 0].set(self.idx[name]).at[3, 1, 0, 0].set(self.idx['seismictoss']),
+                    hp=s.hp.at[1, 0, 0].set(200).at[2, 0, 0].set(1),
+                    stats=s.stats.at[3, 1, 0, 5].set(500),
+                )
+                r = self.step(s)
+                d = [400 - int(r.hp[i, 1, 0]) for i in range(4)]
+                self.assertGreater(d[0], d[3])
+                self.assertGreater(d[3], d[1])
+                self.assertGreater(d[1], d[2])
+                self.assertGreater(d[2], 0)
+                self.assertEqual(int(r.hp[3, 0, 0]), 320)
+
+    def test_super_fang_halves_hp_with_floor_and_accuracy_90(self):
+        # Lane 0: 400 HP, acc 89 -> deals 200 (foe -> 200).
+        # Lane 1: 400 HP, acc 90 -> misses (foe -> 400).
+        # Lane 2: 1 HP, acc 0 -> min 1 dmg (foe -> 0).
+        # Lane 3: Ghost target -> immune (foe -> 400).
+        # Lane 4: 400 HP behind 100-HP Sub -> deals 200 capped to 100 (sub -> 0, foe -> 400).
+        j = self.j
+        s = self.live(5)
+        s = s._replace(
+            moves=s.moves.at[:, 0, 0, 0].set(self.idx['superfang']),
+            hp=s.hp.at[2, 1, 0].set(1),
+            types=s.types.at[3, 1, 0, 0].set(TYPES.index('ghost')),
+            substitute_hp=s.substitute_hp.at[4, 1, 0].set(100),
+        )
+        ch = self.chance(5)
+        ch = ch._replace(draws=ch.draws.at[:, 0, 6].set(j.array([89, 90, 0, 0, 0], j.int32)))
+        r = self.step(s, ch)
+        self.assertEqual(r.hp[:, 1, 0].tolist(), [200, 400, 0, 400, 400])
+        self.assertEqual(int(r.substitute_hp[4, 1, 0]), 0)
+
     def test_revenge_doubles_only_after_direct_damage_from_target(self):
-        # Lane 0: foe uses Splash (no damage) -> 60 BP.
-        # Lane 1: foe uses Tackle (direct hit) -> 120 BP.
-        # Lane 2: foe uses Tackle into actor's Substitute -> 60 BP.
         s = self.live(3)
         s = s._replace(
             moves=s.moves.at[:, 0, 0, 0].set(self.idx['revenge'])
@@ -187,11 +272,6 @@ class FormulaBehaviorTests(unittest.TestCase):
         self.assertGreater(d1, d0 * 1.8)
 
     def test_smelling_salts_doubles_on_par_and_cures_only_surviving_direct_target(self):
-        # Lane 0: unparalyzed target -> 60 BP.
-        # Lane 1: paralyzed surviving target -> 120 BP, cures par.
-        # Lane 2: paralyzed target behind Substitute -> 120 BP to Sub, keeps par.
-        # Lane 3: paralyzed target KO'd -> keeps par on fainted mon.
-        # Lane 4: paralyzed target at 1 HP using Endure -> survives at 1 HP and cures par.
         s = self.live(5)
         s = s._replace(
             moves=s.moves.at[:, 0, 0, 0].set(self.idx['smellingsalts']).at[4, 1, 0, 0].set(self.idx['endure']),
@@ -213,15 +293,6 @@ class FormulaBehaviorTests(unittest.TestCase):
         self.assertEqual(int(r.status[4, 1, 0]), self.m.NONE)
 
     def test_ohko_level_accuracy_sturdy_endure_substitute_and_immunity(self):
-        # Lane 0: level 80 vs 80, acc roll 29 -> KO (30 + 0 = 30).
-        # Lane 1: level 80 vs 80, acc roll 30 -> miss.
-        # Lane 2: level 85 vs 80, acc roll 34 -> KO (30 + 5 = 35).
-        # Lane 3: level 79 vs 80, acc roll 0 -> level-immune (0 dmg).
-        # Lane 4: Sturdy defender -> blocked.
-        # Lane 5: Enduring defender -> 1 HP.
-        # Lane 6: Substitute defender -> Sub broken, foe HP intact.
-        # Lane 7: Flying defender vs Fissure -> immune.
-        # Lane 8: Hustle attacker, level 80 vs 80, acc roll 29 -> still hits (bypasses ModifyAccuracy).
         j = self.j
         s = self.live(9)
         s = s._replace(
@@ -240,8 +311,6 @@ class FormulaBehaviorTests(unittest.TestCase):
         self.assertEqual(int(r.substitute_hp[6, 1, 0]), 0)
 
     def test_low_kick_weight_tiers_and_transform(self):
-        # Species 1..6 map to BP 20, 40, 60, 80, 100, 120.
-        # Lane 6: Bulbasaur (20) transformed into Aggron (120) -> deals same damage as Aggron.
         j = self.j
         s = self.live(7)
         sp = j.array([1, 2, 3, 4, 5, 6, 1], j.int32)
@@ -296,6 +365,10 @@ class SimulatorOracleTests(unittest.TestCase):
             i = MOVES.index(name)
             self.assertTrue(facts[name]['ohko'], name)
             self.assertTrue(bool(np.asarray(fm.ohko)[i]), name)
+        for name in HP_RATIO_BATCH:
+            i = MOVES.index(name)
+            self.assertEqual(facts[name]['basePower'], 150, name)
+            self.assertTrue(bool(np.asarray(fm.hp_ratio_power)[i]), name)
 
 
 if __name__ == '__main__':

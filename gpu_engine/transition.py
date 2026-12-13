@@ -1171,6 +1171,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # -immune [ohko] before accuracy roll and before TryHit (Protect, Sturdy, Wonder Guard).
             acts &= ~formula_hits.ohko_level_immune(table.formula_moves,move,
                 _active(work.level,work,side),_active(work.level,work,foe))
+            # Gen 3 Endeavor onTry (data/mods/gen4/moves.ts): pokemon.hp >= target.hp fails before
+            # accuracy roll and before TryHit (Protect, Wonder Guard).
+            acts &= ~formula_hits.endeavor_fails(table.formula_moves,move,
+                _active(work.hp,work,side),_active(work.hp,work,foe))
         effective_weather=work.weather
         if table.weather is not None:
             effective_weather=climate.effective(table.weather,work.weather,
@@ -1240,7 +1244,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _formula_power=power
             power=formula_hits.base_power(table.formula_moves,move,power,
                 revenge_doubled=_revenge_doubled,foe_status=_active(work.status,work,foe),
-                foe_species=_target_species)
+                foe_species=_target_species,actor_hp=_active(work.hp,work,side),
+                actor_max_hp=_active(work.max_hp,work,side))
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & (power!=_formula_power))
         # Struggle's ??? (gen4 struggle onModifyMove) is resolved before the stat events: no type item matches it.
         is_struggle = move == table.struggle
@@ -1270,6 +1275,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         immune = num == 0
         if table.entry is not None:
             immune |= (typ == table.entry.ground_type) & table.entry.levitate[_active(work.ability,work,foe)]
+        if table.formula_moves is not None:
+            # Gen 3 Dream Eater onTryImmunity (data/mods/gen4/moves.ts): natural immunity when target
+            # is not asleep or is behind a Substitute (runs after runImmunity, before accuracy/TryHit).
+            immune |= formula_hits.dream_eater_immune(table.formula_moves,move,
+                _active(work.status,work,foe),_active(work.substitute_hp,work,foe))
         # Fidelity tier D: Wonder Guard (combat.wonder_guard_blocks) returns null from TryHit for a typed, non-Status hit
         # that is not super-effective. Every effect gated on an immune hit (damage, fixed damage and Counter, the
         # secondaries, contact, Knock Off, drain, recoil, self effects, the second hit) then does nothing, as for a type
@@ -1331,8 +1341,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             damage=jnp.where(table.damage_moves.counter_kind[move]>0,
                 jnp.where(immune,0,special_hits.counter_damage(_taken_amount[rows,side])),damage)
         if table.formula_moves is not None:
-            damage=formula_hits.resolve_ohko(table.formula_moves,move,_active(work.hp,work,foe),
-                damage,immune=immune)
+            damage=formula_hits.resolve_fixed_formula(table.formula_moves,move,
+                _active(work.hp,work,side),_active(work.hp,work,foe),damage,immune=immune)
         # Bonemerang's second hit (design R.2): every hit of Gen 3's multihit loop is its own moveHit, so it
         # runs its own getDamage: a critical roll and a damage roll, here from the appended effect stream
         # (effect[s][0], 85+effect[s][1]). Same attacker, target and modifiers as the first hit.

@@ -36,7 +36,7 @@ def from_metadata(metadata):
         jnp.asarray([recoil.get(name,0) for name in names]),
         jnp.asarray([name=="struggle" for name in names]),
         jnp.asarray([name=="rockhead" for name in vocab["abilities"]]),
-        jnp.asarray([{"gigadrain":2,"absorb":2,"leechlife":2,"megadrain":2}.get(name,0) for name in names],jnp.int32),
+        jnp.asarray([{"gigadrain":2,"absorb":2,"leechlife":2,"megadrain":2,"dreameater":2}.get(name,0) for name in names],jnp.int32),
         jnp.asarray([name=="liquidooze" for name in vocab["abilities"]]),
         jnp.asarray([{"counter":1,"mirrorcoat":2}.get(name,0) for name in names],jnp.int32),
         jnp.asarray([name.startswith("hiddenpower") for name in names]),
