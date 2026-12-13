@@ -824,11 +824,12 @@ class StoreTests(contract.RefusalAssertions, unittest.TestCase):
             path, metadata = self.store(root, batch)
             self.assertEqual(metadata['category_vocabulary_sha256'], VOCAB)
             other = 'c' * 64
-            with self.assertRaises(ValueError) as caught:
-                read(path, vocabulary=other)
-            self.assertIn(v6_data.OTHER_VOCABULARY, str(caught.exception))
-            self.assertIn(VOCAB, str(caught.exception))
-            self.assertIn(other, str(caught.exception))
+            opened, real_read = [], Path.read_bytes
+            with mock.patch.object(Path, 'read_bytes', lambda q: opened.append(q.name) or real_read(q)):
+                with self.assertRaises(ValueError) as caught:
+                    read(path, vocabulary=other)
+            self.assertIn(f'{v6_data.OTHER_VOCABULARY}: store {VOCAB}, given {other}', str(caught.exception))
+            self.assertEqual(opened, ['v6_metadata.json'])   # refused from the manifest, before any array is read
             relabelled = dict(metadata, category_vocabulary_sha256=other)
             reseal(path, relabelled)   # the v6 metadata relabelled, the v5 part still says VOCAB
             self.assertRefuses(ValueError, 'the v5 part was written under another vocabulary', read, path,

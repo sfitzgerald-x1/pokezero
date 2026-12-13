@@ -10,8 +10,7 @@ declaration's digest. Appending a block to a declaration appends one entry; no e
 
 **V6Batch.** ``V6Batch(base, declaration, blocks)`` validates and then OWNS everything it holds:
 
-- the base, one explicit v5 ``TrainingBatch`` (``v5_columns`` set) checked by ``v5_data.validate_batch``, is stored as a
-  canonical snapshot under a fixed schema: every non-``None`` field except ``step_metadata`` and every v5 target array
+- the base, one explicit v5 ``TrainingBatch`` (``v5_columns`` set), is stored as a canonical snapshot under a fixed schema: every non-``None`` field except ``step_metadata`` and every v5 target array
   as (dtype, shape, immutable bytes) (a tuple-backed field becomes an array here, as the v5 writer stores it);
   ``step_metadata`` and the v5 ``STATIC`` and ``META_ROWS`` columns as canonical JSON bytes of plain values (str-keyed
   mappings, sequences, str, int, bool, finite float, ``None``; anything else is refused). The COMPLETE snapshot is then
@@ -280,9 +279,9 @@ class V6Batch:
     def __init__(self, base, declaration, blocks, schema_version=V6_BATCH_SCHEMA):
         if type(base) is not TrainingBatch or base.v5_columns is None:
             raise ValueError('a v6 batch holds exactly one explicit v5 TrainingBatch')
-        v5_data.validate_batch(base)
         snapshot = _snapshot_batch(base)
         owned = _batch_from_snapshot(snapshot)   # the complete owned snapshot, validated once by the full constructor
+                                                 # (which runs v5_data.validate_batch)
         _verified(declaration)
         if type(schema_version) is not str or schema_version != V6_BATCH_SCHEMA:
             raise ValueError('v6 batch schema required')

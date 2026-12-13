@@ -19,12 +19,12 @@ For the V0 catalogue the layout is hail, side timers, Stockpile (float32, 29 × 
 
 `V6Batch(base, declaration, blocks)` validates, then **owns**, everything it holds.
 
-**The base.** One explicit v5 `TrainingBatch`, checked by `v5_data.validate_batch`, is stored as a canonical snapshot under a fixed schema derived from the v5 contract:
+**The base.** One explicit v5 `TrainingBatch` is stored as a canonical snapshot under a fixed schema derived from the v5 contract:
 - every non-`None` field except `step_metadata`, and every v5 target array (`ARRAY_SHAPES`), becomes (dtype, shape, immutable bytes). A tuple-backed field becomes an array here, as the v5 writer stores it;
 - `step_metadata` and the v5 `STATIC` and `META_ROWS` columns become canonical JSON bytes of plain values: str-keyed mappings, sequences, str, int, bool, finite float and `None`. Anything else is refused rather than held by reference;
 - only fields whose default is `None` may be `None`.
 
-The complete snapshot is then validated once through the full `TrainingBatch` constructor. So nothing is accepted at construction that access would refuse: a caller's rewards array whose header is reshaped after the v5 batch was built is refused here.
+The complete snapshot is then validated once through the full `TrainingBatch` constructor, which runs `v5_data.validate_batch`. So nothing is accepted at construction that access would refuse: a caller's rewards array whose header is reshaped after the v5 batch was built is refused here.
 
 `v6_base` rebuilds a fresh `TrainingBatch` from the snapshot on every access: arrays are fresh read-only headers over the owned bytes, and JSON values are freshly decoded. Nothing a caller still holds, and no file on disk, can change a constructed batch.
 
