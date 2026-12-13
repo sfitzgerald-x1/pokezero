@@ -1,0 +1,1464 @@
+"""Sprint acceptance gate: exact-match random play + directed scenarios + Grudge census at target.
+
+Measures the nine April -> December (24c80eef) mechanics causes from Showdown's own protocol,
+serialized battle state, and chance audit — never from engine code:
+  1. pressure_sleep_talk               Pressure with Sleep Talk calling a move into Pressure
+  2. white_herb_intimidate             White Herb + Intimidate at switch-in
+  3. encore_slower_after_moved         Slower Encore onto a target that already moved
+  4. simultaneous_weather_switch_in    Simultaneous weather-setter switch-ins (Turn > 0)
+  5. forecast_vs_air_lock_double_faint Forecast vs Air Lock / Cloud Nine on a double faint
+  6. spikes_ko_simultaneous_replacement Spikes KO during simultaneous replacement
+  7. knock_off_then_trick              Knock Off then Trick (and switch-in item strip)
+  8. equal_speed_switch_in             Equal-Speed switch-ins (counting each order taken)
+  9. grudge_recoil_ko                  Grudge on a recoil KO (census-exempt: 0 December sets)
+
+Receipt schema: pokezero.pin_gate_receipt.v1. Any cause with fewer than 20 total triggers is
+marked NOT CHECKED.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+import hashlib
+import io
+import json
+import multiprocessing as mp
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+RECEIPT_SCHEMA = 'pokezero.pin_gate_receipt.v1'
+CENSUS_SCHEMA = 'pokezero.grudge_census.v1'
+CENSUS_RECEIPT_SCHEMA = 'pokezero.grudge_census_receipt.v1'
+MIN_TRIGGERS = 20
+DEFAULT_SCENARIO_DIR = ROOT / 'gpu_engine/pin_gate_scenarios'
+DEFAULT_GRUDGE_CENSUS = DEFAULT_SCENARIO_DIR / 'grudge_census_24c80eef.json'
+SLEEP_CLAUSE_FORMAT = 'gen3customgame@@@sleepclausemod'
+
+CAUSES = (
+    ('pressure_sleep_talk', 'Pressure with Sleep Talk calling a move into Pressure'),
+    ('white_herb_intimidate', 'White Herb + Intimidate at switch-in'),
+    ('encore_slower_after_moved', 'Slower Encore onto a target that already moved'),
+    ('simultaneous_weather_switch_in', 'Simultaneous weather-setter switch-ins'),
+    ('forecast_vs_air_lock_double_faint', 'Forecast vs Air Lock / Cloud Nine on a double faint'),
+    ('spikes_ko_simultaneous_replacement', 'Spikes KO during simultaneous replacement'),
+    ('knock_off_then_trick', 'Knock Off then Trick (and switch-in item strip)'),
+    ('equal_speed_switch_in', 'Equal-Speed switch-ins'),
+    ('grudge_recoil_ko', 'Grudge on a recoil KO'),
+)
+CAUSE_IDS = tuple(k for k, _ in CAUSES)
+CAUSE_LABELS = dict(CAUSES)
+EXEMPT_BY_CENSUS = frozenset({'grudge_recoil_ko'})
+
+WEATHER_ABILITIES = frozenset({'drizzle', 'drought', 'sandstream'})
+SUPPRESSOR_ABILITIES = frozenset({'airlock', 'cloudnine'})
+ACTIVE_FORECAST_WEATHERS = frozenset({'raindance', 'sunnyday', 'hail'})
+EQUAL_SPEED_STEP_ROLES = frozenset({'entry_tie', 'run_switch_tie', 'switch_tie', 'drag_entry_tie'})
+EQUAL_SPEED_ALL_ROLES = frozenset({'initial_tie', 'entry_tie', 'run_switch_tie', 'switch_tie', 'drag_entry_tie'})
+
+HARNESS_ERROR_STATUSES = frozenset({
+    'HARNESS_ERROR',
+    'NO_REFERENCE_REQUEST',
+    'GPU_INVALID_ACTION',
+})
+DIRECTED_HARNESS_ERROR_STATUSES = frozenset({
+    'SHOWDOWN_ERROR',
+    'SHOWDOWN_LINES_MISSING',
+    'SCRIPT_INVALID_FOR_ENGINE',
+    'ENGINE_INVALID_ACTION',
+    'MISSING_ENGINE_FIELDS',
+    'UNRESOLVED_INITIAL_CHANCE',
+    'UNRESOLVED',
+})
+DIRECTED_MISMATCH_STATUSES = frozenset({'MISMATCH', 'INITIAL_MISMATCH'})
+
+
+def toid(name: str) -> str:
+    return ''.join(ch for ch in str(name).lower() if ch.isalnum())
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with Path(path).open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def is_matched_status(status: str | None) -> bool:
+    return status == 'MATCHED_TERMINAL' or (isinstance(status, str) and status.startswith('MATCHED_THROUGH_TURN'))
+
+
+def _parse_side(ident: str | None) -> int | None:
+    if not ident:
+        return None
+    if ident.startswith('p1'):
+        return 0
+    if ident.startswith('p2'):
+        return 1
+    return None
+
+
+def _active_mon(battle: dict, side: int) -> dict | None:
+    sides = battle.get('sides') or ()
+    if side < 0 or side >= len(sides):
+        return None
+    mons = sides[side].get('pokemon') or ()
+    return mons[0] if mons else None
+
+
+def _find_mon_by_species(battle: dict, side: int, species_id: str) -> dict | None:
+    sides = battle.get('sides') or ()
+    if side < 0 or side >= len(sides):
+        return None
+    for mon in sides[side].get('pokemon') or ():
+        spec = toid((mon.get('set') or {}).get('species', ''))
+        if spec == species_id:
+            return mon
+    return None
+
+
+def _switch_species_id(parts: list[str]) -> str:
+    """Extract canonical species id from |switch|p1a: Nick|Species, L75, ...|hp."""
+    if len(parts) < 4:
+        return ''
+    details = parts[3].split(',')[0].strip()
+    return toid(details)
+
+
+def _move_slot_pp(mon: dict | None, move_id: str) -> int | None:
+    if not mon:
+        return None
+    for slot in mon.get('moveSlots') or ():
+        if toid(slot.get('id', '')) == move_id:
+            return int(slot['pp'])
+    return None
+
+
+def _both_forced_replacement(pre_battle: dict, pre_requests: dict | None) -> bool:
+    if isinstance(pre_requests, dict):
+        p1_req = pre_requests.get('p1') or {}
+        p2_req = pre_requests.get('p2') or {}
+        f1 = bool(p1_req.get('forceSwitch') and p1_req['forceSwitch'][0])
+        f2 = bool(p2_req.get('forceSwitch') and p2_req['forceSwitch'][0])
+        if f1 and f2:
+            return True
+    m0 = _active_mon(pre_battle, 0)
+    m1 = _active_mon(pre_battle, 1)
+    if m0 and m1:
+        d0 = bool(m0.get('fainted')) or int(m0.get('hp', 1)) <= 0
+        d1 = bool(m1.get('fainted')) or int(m1.get('hp', 1)) <= 0
+        if d0 and d1:
+            return True
+    return False
+
+
+def _both_chose_switch(showdown_actions: dict | None) -> bool:
+    if not isinstance(showdown_actions, dict):
+        return False
+    if 'p1' not in showdown_actions or 'p2' not in showdown_actions:
+        return False
+    a1, a2 = showdown_actions['p1'], showdown_actions['p2']
+    if isinstance(a1, int) and isinstance(a2, int):
+        return a1 >= 4 and a2 >= 4
+    if isinstance(a1, str) and isinstance(a2, str):
+        return a1.startswith('switch') and a2.startswith('switch')
+    return False
+
+
+# ---------------------------------------------------------------------------
+# Simulator-side trigger detection (pure: Showdown log + serialized state + audit).
+
+def empty_trigger_counts() -> dict[str, int]:
+    return {cid: 0 for cid in CAUSE_IDS}
+
+
+def empty_order_counts() -> dict[str, int]:
+    return {'p1_first': 0, 'p2_first': 0}
+
+
+def detect_initial_triggers(initial_battle: dict, initial_events: list[dict]) -> dict:
+    """Detect Turn-0 triggers from Showdown's initial battle log and chance audit."""
+    triggers = empty_trigger_counts()
+    order_counts = empty_order_counts()
+    role_counts: dict[str, int] = {}
+
+    log = initial_battle.get('log') or []
+    intimidate_targets: set[int] = set()
+    for line in log:
+        parts = line.split('|')
+        if len(parts) < 2:
+            continue
+        tag = parts[1]
+        if tag == 'move':
+            intimidate_targets.clear()
+        elif tag == '-ability' and len(parts) >= 4 and toid(parts[3]) == 'intimidate':
+            actor = _parse_side(parts[2])
+            if actor is not None:
+                intimidate_targets.add(1 - actor)
+        elif tag == '-enditem' and len(parts) >= 4 and toid(parts[3]) == 'whiteherb':
+            holder = _parse_side(parts[2])
+            if holder is not None and holder in intimidate_targets:
+                triggers['white_herb_intimidate'] += 1
+                intimidate_targets.discard(holder)
+
+    # Turn-0 equal-Speed switch-in tie (deduplicated across insertChoice + runSwitch).
+    seen_initial_tie = False
+    for event in initial_events or ():
+        if event.get('kind') == 'COUPLED_INITIAL' and event.get('role') == 'initial_tie':
+            role_counts['initial_tie'] = role_counts.get('initial_tie', 0) + 1
+            if not seen_initial_tie:
+                seen_initial_tie = True
+                raw = event.get('raw')
+                if raw in (0, 1):
+                    triggers['equal_speed_switch_in'] += 1
+                    order_counts['p1_first' if raw == 0 else 'p2_first'] += 1
+
+    return dict(triggers=triggers, order_counts=order_counts, role_counts=role_counts)
+
+
+def new_game_tracker_state() -> dict:
+    return dict(
+        active_slower_encore={0: False, 1: False},
+        encore_ended_this_step={0: False, 1: False},
+        forecast_after_suppressor={0: False, 1: False},
+        grudge_active={0: False, 1: False},
+    )
+
+
+def detect_step_triggers(
+    pre_battle: dict,
+    post_battle: dict,
+    step_log: list[str],
+    showdown_actions: dict | None,
+    chance_audit: list[dict],
+    game_state: dict,
+    *,
+    pre_requests: dict | None = None,
+) -> dict:
+    """Detect all nine causes on one Turn > 0 request step strictly from Showdown outputs."""
+    triggers = empty_trigger_counts()
+    order_counts = empty_order_counts()
+    role_counts: dict[str, int] = {}
+
+    game_state['encore_ended_this_step'] = {0: False, 1: False}
+
+    # Sync pre-step active species & grudge volatiles from Showdown's pre_battle state.
+    current_species: dict[int, str] = {}
+    for side in (0, 1):
+        mon = _active_mon(pre_battle, side)
+        current_species[side] = toid((mon.get('set') or {}).get('species', '')) if mon else ''
+        if mon and 'grudge' in (mon.get('volatiles') or {}):
+            game_state['grudge_active'][side] = True
+
+    both_forced = _both_forced_replacement(pre_battle, pre_requests)
+    both_switch = both_forced or _both_chose_switch(showdown_actions)
+    pre_weather = (pre_battle.get('field') or {}).get('weather', '')
+
+    # Track sequential protocol windows within this step.
+    intimidate_unboosted: set[int] = set()
+    intimidate_ability_actor: int | None = None
+    acted_this_turn: set[int] = set()
+    pending_encore: tuple[int, int, bool] | None = None  # (actor, target, target_already_acted)
+    pending_trick: tuple[int, int, bool] | None = None   # (actor, target, either_knocked_off)
+    last_move_actor: int | None = None
+    ko_grudge_defender: set[int] = set()
+    recoil_faint_actor: set[int] = set()
+
+    # Simultaneous switch-in window (switches before any |move| line).
+    pre_move_switches: list[tuple[int, str]] = []
+    seen_move = False
+    spikes_ko_sides: set[int] = set()
+    last_switch_side: int | None = None
+    counted_spikes_ko_this_step = False
+    counted_trick_knockoff_this_step = False
+
+    for line in step_log:
+        parts = line.split('|')
+        if len(parts) < 2:
+            continue
+        tag = parts[1]
+
+        if tag == 'turn':
+            acted_this_turn.clear()
+            pending_encore = None
+            pending_trick = None
+            intimidate_unboosted.clear()
+            intimidate_ability_actor = None
+            last_switch_side = None
+            continue
+
+        if tag in ('switch', 'drag') and len(parts) >= 4:
+            side = _parse_side(parts[2])
+            spec = _switch_species_id(parts)
+            if side is not None:
+                game_state['active_slower_encore'][side] = False
+                game_state['forecast_after_suppressor'][side] = False
+                game_state['grudge_active'][side] = False
+                current_species[side] = spec
+                last_switch_side = side
+                if tag == 'switch' and not seen_move:
+                    pre_move_switches.append((side, spec))
+                # Cause 7B: switch-in item strip of a knocked-off Pokemon holding an item.
+                pre_mon = _find_mon_by_species(pre_battle, side, spec)
+                post_mon = _find_mon_by_species(post_battle, side, spec)
+                if (pre_mon and post_mon and pre_mon.get('itemKnockedOff')
+                        and pre_mon.get('item') and not post_mon.get('item')):
+                    triggers['knock_off_then_trick'] += 1
+            pending_encore = None
+            pending_trick = None
+            continue
+
+        if tag == '-hint' and len(parts) >= 3 and 'knocked off' in parts[2].lower():
+            # Already counted by pre/post item comparison when visible; avoid double-counting.
+            continue
+
+        if tag == '-damage' and len(parts) >= 4:
+            target = _parse_side(parts[2])
+            rest = '|'.join(parts[3:])
+            if target is not None and '0 fnt' in parts[3] and 'spikes' in rest.lower():
+                spikes_ko_sides.add(target)
+                if both_switch and not seen_move and not counted_spikes_ko_this_step:
+                    triggers['spikes_ko_simultaneous_replacement'] += 1
+                    counted_spikes_ko_this_step = True
+            if target is not None and '0 fnt' in parts[3] and 'recoil' in rest.lower():
+                if last_move_actor == target:
+                    recoil_faint_actor.add(target)
+            continue
+
+        if tag == 'faint' and len(parts) >= 3:
+            side = _parse_side(parts[2])
+            if side is not None:
+                if game_state['grudge_active'].get(side) and last_move_actor == 1 - side:
+                    ko_grudge_defender.add(side)
+                game_state['active_slower_encore'][side] = False
+                game_state['forecast_after_suppressor'][side] = False
+                game_state['grudge_active'][side] = False
+            continue
+
+        if tag == '-ability' and len(parts) >= 4 and toid(parts[3]) == 'intimidate':
+            actor = _parse_side(parts[2])
+            if actor is not None:
+                intimidate_ability_actor = actor
+            continue
+
+        if tag == '-unboost' and len(parts) >= 5 and toid(parts[3]) == 'atk':
+            target = _parse_side(parts[2])
+            if target is not None and intimidate_ability_actor == 1 - target:
+                intimidate_unboosted.add(target)
+                intimidate_ability_actor = None
+            continue
+
+        if tag == '-enditem' and len(parts) >= 4 and toid(parts[3]) == 'whiteherb':
+            holder = _parse_side(parts[2])
+            if holder is not None and holder in intimidate_unboosted:
+                triggers['white_herb_intimidate'] += 1
+                intimidate_unboosted.discard(holder)
+            continue
+
+        if tag == 'cant' and len(parts) >= 3:
+            actor = _parse_side(parts[2])
+            if actor is not None:
+                acted_this_turn.add(actor)
+            intimidate_unboosted.clear()
+            intimidate_ability_actor = None
+            pending_encore = None
+            pending_trick = None
+            continue
+
+        if tag == 'move' and len(parts) >= 4:
+            # Flush any prior move's Grudge recoil KO check before starting the next move.
+            if ko_grudge_defender and recoil_faint_actor:
+                for d in list(ko_grudge_defender):
+                    if (1 - d) in recoil_faint_actor:
+                        triggers['grudge_recoil_ko'] += 1
+            ko_grudge_defender.clear()
+            recoil_faint_actor.clear()
+
+            seen_move = True
+            intimidate_unboosted.clear()
+            intimidate_ability_actor = None
+            pending_encore = None
+            pending_trick = None
+
+            actor = _parse_side(parts[2])
+            move_id = toid(parts[3])
+            target_ident = parts[4] if len(parts) >= 5 else ''
+            target = _parse_side(target_ident)
+            extra = '|'.join(parts[5:]).lower() if len(parts) >= 6 else ''
+            last_move_actor = actor
+
+            if actor is not None:
+                game_state['grudge_active'][actor] = False
+
+                # Cause 1: Sleep Talk calling a move into Pressure.
+                if '[from]' in extra and 'sleep talk' in extra:
+                    foe = 1 - actor
+                    foe_mon = _find_mon_by_species(post_battle, foe, current_species.get(foe, '')) or _active_mon(post_battle, foe)
+                    pre_foe_mon = _find_mon_by_species(pre_battle, foe, current_species.get(foe, '')) or _active_mon(pre_battle, foe)
+                    foe_pressure = (
+                        toid((foe_mon or {}).get('ability', '')) == 'pressure'
+                        or toid((pre_foe_mon or {}).get('ability', '')) == 'pressure'
+                    )
+                    if foe_pressure:
+                        pre_actor = _find_mon_by_species(pre_battle, actor, current_species.get(actor, '')) or _active_mon(pre_battle, actor)
+                        post_actor = _find_mon_by_species(post_battle, actor, current_species.get(actor, '')) or _active_mon(post_battle, actor)
+                        pre_pp = _move_slot_pp(pre_actor, 'sleeptalk')
+                        post_pp = _move_slot_pp(post_actor, 'sleeptalk')
+                        if pre_pp is not None and post_pp is not None:
+                            if (pre_pp - post_pp) >= 2:
+                                triggers['pressure_sleep_talk'] += 1
+                            elif pre_pp == 1 and post_pp == 0 and target == foe:
+                                triggers['pressure_sleep_talk'] += 1
+
+                # Cause 3: Slower Encore onto a target that already moved this turn.
+                if move_id == 'encore':
+                    enc_target = target if target is not None else (1 - actor)
+                    pending_encore = (actor, enc_target, enc_target in acted_this_turn)
+
+                # Cause 7A: Knock Off then Trick (user or target had itemKnockedOff in pre_battle).
+                if move_id == 'trick':
+                    trick_target = target if target is not None else (1 - actor)
+                    u_mon = _find_mon_by_species(pre_battle, actor, current_species.get(actor, '')) or _active_mon(pre_battle, actor)
+                    t_mon = _find_mon_by_species(pre_battle, trick_target, current_species.get(trick_target, '')) or _active_mon(pre_battle, trick_target)
+                    either_knocked = bool((u_mon or {}).get('itemKnockedOff') or (t_mon or {}).get('itemKnockedOff'))
+                    pending_trick = (actor, trick_target, either_knocked)
+                    counted_trick_knockoff_this_step = False
+
+                acted_this_turn.add(actor)
+            continue
+
+        if tag == '-singlemove' and len(parts) >= 4 and toid(parts[3]) == 'grudge':
+            side = _parse_side(parts[2])
+            if side is not None:
+                game_state['grudge_active'][side] = True
+            continue
+
+        if tag == '-start' and len(parts) >= 4 and toid(parts[3]) == 'encore':
+            t = _parse_side(parts[2])
+            if pending_encore is not None and t == pending_encore[1] and pending_encore[2]:
+                triggers['encore_slower_after_moved'] += 1
+                game_state['active_slower_encore'][t] = True
+            pending_encore = None
+            continue
+
+        if tag == '-end' and len(parts) >= 4 and toid(parts[3]) == 'encore':
+            t = _parse_side(parts[2])
+            if t is not None and game_state['active_slower_encore'].get(t):
+                game_state['encore_ended_this_step'][t] = True
+                game_state['active_slower_encore'][t] = False
+            continue
+
+        if tag in ('-activate', '-item') and pending_trick is not None and pending_trick[2] and not counted_trick_knockoff_this_step:
+            rest = '|'.join(parts[2:]).lower()
+            if 'trick' in rest:
+                triggers['knock_off_then_trick'] += 1
+                counted_trick_knockoff_this_step = True
+            continue
+
+    # Flush final move's Grudge recoil KO check.
+    if ko_grudge_defender and recoil_faint_actor:
+        for d in list(ko_grudge_defender):
+            if (1 - d) in recoil_faint_actor:
+                triggers['grudge_recoil_ko'] += 1
+
+    # Causes 4 & 5: Simultaneous Turn > 0 double-faint replacements (weather setters; Forecast vs suppressor).
+    if both_forced and len(pre_move_switches) >= 2:
+        # Take the first switch per side in this replacement window.
+        first_by_side: dict[int, str] = {}
+        for side, spec in pre_move_switches:
+            if side not in first_by_side:
+                first_by_side[side] = spec
+        if 0 in first_by_side and 1 in first_by_side and not spikes_ko_sides:
+            m0 = _find_mon_by_species(post_battle, 0, first_by_side[0]) or _find_mon_by_species(pre_battle, 0, first_by_side[0])
+            m1 = _find_mon_by_species(post_battle, 1, first_by_side[1]) or _find_mon_by_species(pre_battle, 1, first_by_side[1])
+            a0 = toid((m0 or {}).get('ability', ''))
+            a1 = toid((m1 or {}).get('ability', ''))
+            if a0 in WEATHER_ABILITIES and a1 in WEATHER_ABILITIES:
+                triggers['simultaneous_weather_switch_in'] += 1
+            if pre_weather in ACTIVE_FORECAST_WEATHERS:
+                if a0 == 'forecast' and a1 in SUPPRESSOR_ABILITIES:
+                    triggers['forecast_vs_air_lock_double_faint'] += 1
+                    game_state['forecast_after_suppressor'][0] = True
+                elif a1 == 'forecast' and a0 in SUPPRESSOR_ABILITIES:
+                    triggers['forecast_vs_air_lock_double_faint'] += 1
+                    game_state['forecast_after_suppressor'][1] = True
+
+    # Cause 8: Equal-Speed switch-ins from Showdown's chance audit.
+    # Deduplicate (entry_tie, run_switch_tie) when both audit the same step's entry coin.
+    seen_entry_raw: int | None = None
+    for event in chance_audit or ():
+        if event.get('kind') != 'COUPLED':
+            continue
+        role = event.get('role')
+        if role not in EQUAL_SPEED_STEP_ROLES:
+            continue
+        role_counts[role] = role_counts.get(role, 0) + 1
+        raw = event.get('raw')
+        if raw not in (0, 1):
+            continue
+        if role == 'run_switch_tie' and seen_entry_raw == raw:
+            continue
+        if role == 'entry_tie':
+            seen_entry_raw = raw
+        triggers['equal_speed_switch_in'] += 1
+        order_counts['p1_first' if raw == 0 else 'p2_first'] += 1
+
+    return dict(triggers=triggers, order_counts=order_counts, role_counts=role_counts)
+
+
+# ---------------------------------------------------------------------------
+# First-divergence mismatch attribution.
+
+def _diff_field_kinds(first_divergence) -> set[str]:
+    if not isinstance(first_divergence, list):
+        return set()
+    return {str(d.get('field', '')).rsplit(':', 1)[-1] for d in first_divergence if isinstance(d, dict)}
+
+
+def attribute_mismatch(row: dict, last_step_triggers: dict[str, int], game_state: dict,
+                       *, last_audit: list[dict] | None = None) -> str | None:
+    """Attribute a non-matched game's first divergence to one of the 9 causes, or None."""
+    status = row.get('status')
+    if is_matched_status(status) or status in HARNESS_ERROR_STATUSES or status == 'REQUEST_CAP':
+        return None
+    fields = _diff_field_kinds(row.get('first_divergence'))
+
+    if last_step_triggers.get('spikes_ko_simultaneous_replacement', 0) > 0:
+        return 'spikes_ko_simultaneous_replacement'
+    if last_step_triggers.get('forecast_vs_air_lock_double_faint', 0) > 0:
+        return 'forecast_vs_air_lock_double_faint'
+    if any(game_state.get('forecast_after_suppressor', {}).values()) and (fields & {'types', 'hp'}):
+        return 'forecast_vs_air_lock_double_faint'
+    if last_step_triggers.get('simultaneous_weather_switch_in', 0) > 0 and (fields & {'weather', 'hp'} or not fields):
+        return 'simultaneous_weather_switch_in'
+    if last_step_triggers.get('white_herb_intimidate', 0) > 0 and (fields & {'item', 'boosts', 'hp'} or not fields):
+        return 'white_herb_intimidate'
+    if last_step_triggers.get('knock_off_then_trick', 0) > 0 and (fields & {'item', 'item_knocked', 'choice_move', 'legal_actions'} or not fields):
+        return 'knock_off_then_trick'
+    if last_step_triggers.get('encore_slower_after_moved', 0) > 0 and (fields & {'encore_counter', 'encore_move', 'legal_actions'} or not fields):
+        return 'encore_slower_after_moved'
+    if (any(game_state.get('encore_ended_this_step', {}).values()) or any(game_state.get('active_slower_encore', {}).values())) and (
+        fields & {'encore_counter', 'encore_move', 'legal_actions'}
+    ):
+        return 'encore_slower_after_moved'
+    if last_step_triggers.get('pressure_sleep_talk', 0) > 0 and (fields & {'pp', 'legal_actions'} or not fields):
+        return 'pressure_sleep_talk'
+    if last_step_triggers.get('grudge_recoil_ko', 0) > 0 and (fields & {'pp', 'legal_actions'} or not fields):
+        return 'grudge_recoil_ko'
+    if last_step_triggers.get('equal_speed_switch_in', 0) > 0:
+        return 'equal_speed_switch_in'
+    if status == 'UNRESOLVED_CHANCE_ROLE' and last_audit:
+        if any(e.get('kind') == 'UNRESOLVED' and e.get('role') in ('TIE_ORDER', 'ENTRY_INSERTION_CONTEXT') for e in last_audit):
+            return 'equal_speed_switch_in'
+    return None
+
+
+class GameStepObserver:
+    """Step observer plugged into gpu_engine.fidelity.run_one_game for one worker."""
+
+    def __init__(self):
+        self.triggers = empty_trigger_counts()
+        self.order_counts = empty_order_counts()
+        self.role_counts: Counter = Counter()
+        self._game_state: dict = new_game_tracker_state()
+        self._last_triggers: dict[str, int] = empty_trigger_counts()
+        self._last_audit: list[dict] = []
+
+    def reset_game(self):
+        self._game_state = new_game_tracker_state()
+        self._last_triggers = empty_trigger_counts()
+        self._last_audit = []
+
+    def _merge(self, found: dict):
+        self._last_triggers = found['triggers']
+        for k, v in found['triggers'].items():
+            self.triggers[k] += v
+        for k, v in found['order_counts'].items():
+            self.order_counts[k] += v
+        for k, v in found['role_counts'].items():
+            self.role_counts[k] += v
+
+    def on_initial(self, game, snapshot, initial_events, original, vocab):
+        self.reset_game()
+        self._last_audit = list(initial_events or ())
+        battle = snapshot.bridge_snapshot['battle']
+        self._merge(detect_initial_triggers(battle, initial_events))
+
+    def on_step(self, game, index, pre_snapshot, post_snapshot, step_log, native, events, original, vocab):
+        self._last_audit = list(events or ())
+        pre_battle = pre_snapshot.bridge_snapshot['battle']
+        post_battle = post_snapshot.bridge_snapshot['battle']
+        pre_requests = pre_snapshot.bridge_snapshot.get('boundaryRequests')
+        found = detect_step_triggers(
+            pre_battle, post_battle, step_log, native, events, self._game_state, pre_requests=pre_requests
+        )
+        self._merge(found)
+
+    def on_step_error(self, game, index, pre_snapshot, native, events, failure, original, vocab):
+        self._last_audit = list(events or ())
+        self._last_triggers = empty_trigger_counts()
+        # Still record any equal-Speed coupled events audited before the error.
+        for event in events or ():
+            if event.get('kind') == 'COUPLED' and event.get('role') in EQUAL_SPEED_STEP_ROLES:
+                role = event['role']
+                self.role_counts[role] += 1
+
+    def attribute(self, row: dict) -> str | None:
+        return attribute_mismatch(row, self._last_triggers, self._game_state, last_audit=self._last_audit)
+
+
+# ---------------------------------------------------------------------------
+# Grudge census (December generator sets: all species, all roles).
+
+def run_grudge_census(
+    showdown_root: Path,
+    *,
+    out_census: Path | None = None,
+    out_receipt: Path | None = None,
+    job_name: str | None = None,
+) -> dict:
+    """Exhaustive census of December (24c80eef) generator sets proving 0 sets carry Grudge."""
+    showdown_root = Path(showdown_root)
+    sets_path = showdown_root / 'data/random-battles/gen3/sets.json'
+    teams_ts_path = showdown_root / 'data/random-battles/gen3/teams.ts'
+    teams_js_path = showdown_root / 'dist/data/random-battles/gen3/teams.js'
+    head_path = showdown_root / '.git/HEAD'
+
+    sets_data = json.loads(sets_path.read_text(encoding='utf-8'))
+    sets_sha = sha256_file(sets_path)
+    teams_ts_text = teams_ts_path.read_text(encoding='utf-8')
+    teams_ts_sha = sha256_file(teams_ts_path)
+    teams_js_text = teams_js_path.read_text(encoding='utf-8')
+    teams_js_sha = sha256_file(teams_js_path)
+    showdown_commit = head_path.read_text(encoding='utf-8').strip() if head_path.exists() else 'unknown'
+
+    species_count = 0
+    roles_count = 0
+    movepool_slots_count = 0
+    unique_moves: set[str] = set()
+    grudge_hits: list[dict] = []
+
+    for species, entry in sorted(sets_data.items()):
+        species_count += 1
+        for role_idx, role in enumerate(entry.get('sets') or ()):
+            roles_count += 1
+            role_name = role.get('role', f'role_{role_idx}')
+            movepool = role.get('movepool') or ()
+            for move in movepool:
+                movepool_slots_count += 1
+                mid = toid(move)
+                unique_moves.add(mid)
+                if mid == 'grudge':
+                    grudge_hits.append(dict(species=species, role=role_name, move=move))
+        # Also check any top-level moves key if present.
+        for move in entry.get('moves') or ():
+            movepool_slots_count += 1
+            mid = toid(move)
+            unique_moves.add(mid)
+            if mid == 'grudge':
+                grudge_hits.append(dict(species=species, role='_top_level', move=move))
+
+    grudge_in_teams_ts = len(re.findall(r'\bgrudge\b', teams_ts_text, flags=re.IGNORECASE))
+    grudge_in_teams_js = len(re.findall(r'\bgrudge\b', teams_js_text, flags=re.IGNORECASE))
+
+    # Cross-check through pokezero.search_tables.load_source('sets-24c80eef', showdown_root).
+    sys.path.insert(0, str(ROOT / 'src'))
+    variant_check: dict = dict(checked=False)
+    try:
+        from pokezero import search_tables
+        src = search_tables.load_source('sets-24c80eef', showdown_root)
+        total_variants = 0
+        generated_variants = 0
+        grudge_variants: list[dict] = []
+        for sp, variants in src.variants_by_species.items():
+            for v in variants:
+                total_variants += 1
+                if getattr(v, 'generated', True):
+                    generated_variants += 1
+                if any(toid(m) == 'grudge' for m in v.moves):
+                    grudge_variants.append(dict(species=sp, variant_id=v.variant_id, moves=list(v.moves)))
+        variant_check = dict(
+            checked=True,
+            pin='sets-24c80eef',
+            source_hash=src.source_hash,
+            total_variants=total_variants,
+            generated_variants=generated_variants,
+            grudge_variants=len(grudge_variants),
+            grudge_variant_hits=grudge_variants,
+        )
+    except Exception as exc:
+        variant_check = dict(checked=False, error=str(exc))
+
+    census = dict(
+        schema=CENSUS_SCHEMA,
+        showdown_commit=showdown_commit,
+        generator_files=dict(
+            sets_json=dict(path='data/random-battles/gen3/sets.json', sha256=sets_sha),
+            teams_ts=dict(path='data/random-battles/gen3/teams.ts', sha256=teams_ts_sha),
+            teams_js=dict(path='dist/data/random-battles/gen3/teams.js', sha256=teams_js_sha),
+        ),
+        species_count=species_count,
+        roles_count=roles_count,
+        movepool_slots_count=movepool_slots_count,
+        unique_moves_count=len(unique_moves),
+        grudge_sets=len(grudge_hits),
+        grudge_hits=grudge_hits,
+        grudge_mentions_in_teams_ts=grudge_in_teams_ts,
+        grudge_mentions_in_teams_js=grudge_in_teams_js,
+        variant_port_check=variant_check,
+        unique_moves=sorted(unique_moves),
+        conclusion='NO_SET_CARRIES_GRUDGE' if (
+            len(grudge_hits) == 0 and grudge_in_teams_ts == 0 and grudge_in_teams_js == 0
+            and variant_check.get('grudge_variants', 0) == 0
+        ) else 'GRUDGE_FOUND',
+    )
+
+    if out_census is not None:
+        out_census = Path(out_census)
+        out_census.parent.mkdir(parents=True, exist_ok=True)
+        out_census.write_text(json.dumps(census, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+        census_sha = sha256_file(out_census)
+        if out_receipt is not None:
+            out_receipt = Path(out_receipt)
+            try:
+                source_commit = subprocess.check_output(
+                    ['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True
+                ).strip()
+            except Exception:
+                source_commit = 'unknown'
+            receipt = dict(
+                schema=CENSUS_RECEIPT_SCHEMA,
+                generated_at=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+                source_commit=source_commit,
+                showdown_commit=showdown_commit,
+                job_name=job_name,
+                census_file=str(out_census.relative_to(ROOT)) if out_census.is_relative_to(ROOT) else str(out_census),
+                census_sha256=census_sha,
+                sets_json_sha256=sets_sha,
+                teams_ts_sha256=teams_ts_sha,
+                teams_js_sha256=teams_js_sha,
+                species_count=species_count,
+                roles_count=roles_count,
+                grudge_sets=len(grudge_hits),
+                conclusion=census['conclusion'],
+            )
+            out_receipt.write_text(json.dumps(receipt, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+    return census
+
+
+# ---------------------------------------------------------------------------
+# Parallel N-pair random-play runner (scales gpu_engine/fidelity.py).
+
+def _worker_run_slice(args: dict) -> dict:
+    """Run one contiguous slice of games in its own process with a warm LocalShowdownEnv."""
+    sys.path.insert(0, str(ROOT / 'src'))
+    import jax
+    import jax.numpy as j
+    from gpu_engine import fidelity as F, transition
+    from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv
+    from pokezero.observation import ObservationFeatureMasks
+
+    t0 = time.monotonic()
+    pool_path = Path(args['pool_path'])
+    showdown = Path(args['showdown'])
+    node = args['node']
+    format_id = args['format_id']
+    lo_offset = args['lo_offset']
+    hi_offset = args['hi_offset']
+    first_game = args['first_game']
+    turn_cap = args['turn_cap']
+    request_cap = args['request_cap']
+    full_state = args['full_state']
+    packed_slice = args['packed_slice']
+    jsonl_path = Path(args['jsonl_path'])
+
+    with np.load(pool_path, allow_pickle=False) as archive:
+        metadata = json.loads(archive['metadata_utf8'].tobytes())
+        pool = {k: archive[k] for k in archive.files if k != 'metadata_utf8'}
+
+    n = hi_offset - lo_offset
+    lo_game = first_game + lo_offset
+    hi_game = first_game + hi_offset
+
+    table = transition.tables_from_metadata(metadata)
+    F.reference_actions.table = table
+    base = transition.state_from_pool(pool, np.arange(2 * lo_game, 2 * hi_game).reshape(n, 2), seed=719)
+    base = base._replace(keys=jax.vmap(lambda g: jax.random.fold_in(jax.random.PRNGKey(719), g))(j.arange(lo_game, hi_game)))
+    base = F.initialize_comparison_genders(base, metadata, showdown, node, np.arange(lo_game, hi_game))
+    base = jax.block_until_ready(transition.initialize(base, table))
+    advance = jax.jit(lambda s, a: transition.step(s, a, table))
+
+    observer = GameStepObserver()
+    status_counts: Counter = Counter()
+    mismatches_by_cause = empty_trigger_counts()
+    unattributed_samples: list[dict] = []
+    unattributed_count = 0
+    harness_errors = 0
+    skips = 0
+
+    def open_warm(folder: Path):
+        bridge = folder / 'bridge.mjs'
+        bridge.write_text('await import(' + json.dumps((ROOT / 'gpu_engine/fidelity_bridge.mjs').as_uri()) + ');\n')
+        control = folder / 'chance.json'
+        audit = folder / 'chance-audit.jsonl'
+        initializing = folder / 'initializing.json'
+        env = LocalShowdownEnv(LocalShowdownConfig(
+            showdown_root=showdown,
+            node_binary=node,
+            bridge_path=bridge,
+            feature_masks=ObservationFeatureMasks(transition_token_budget=0),
+        ))
+        return (folder, control, audit, initializing, env)
+
+    with tempfile.TemporaryDirectory(prefix=f'pokezero-pingate-w{args["worker_id"]}-') as tmp, jsonl_path.open('w') as stream:
+        folder = Path(tmp)
+        warm = open_warm(folder)
+        try:
+            for local_idx in range(n):
+                offset = lo_offset + local_idx
+                game = first_game + offset
+                state = jax.tree.map(lambda x: x[local_idx:local_idx + 1], base)
+                row, needs_reset = F.run_one_game(
+                    state,
+                    packed_slice[2 * local_idx]['packed'],
+                    packed_slice[2 * local_idx + 1]['packed'],
+                    metadata,
+                    showdown,
+                    node,
+                    format_id,
+                    advance,
+                    game=game,
+                    seed_offset=offset,
+                    turn_cap=turn_cap,
+                    request_cap=request_cap,
+                    full_state=full_state,
+                    compact=True,
+                    step_observer=observer,
+                    warm=warm,
+                )
+                status = row['status']
+                status_counts[status] += 1
+                if status in HARNESS_ERROR_STATUSES:
+                    harness_errors += 1
+                elif not is_matched_status(status) and status != 'REQUEST_CAP':
+                    cause = observer.attribute(row)
+                    row['attributed_cause'] = cause
+                    if cause is not None:
+                        mismatches_by_cause[cause] += 1
+                    else:
+                        unattributed_count += 1
+                        if len(unattributed_samples) < 50:
+                            unattributed_samples.append(dict(
+                                game_id=game,
+                                status=status,
+                                turn=row.get('gpu_ordinary_turns'),
+                                mismatch_step=row.get('mismatch_step'),
+                                first_divergence=row.get('first_divergence'),
+                                unresolved=[e for e in (row.get('last_step') or {}).get('chance_audit', []) if e.get('kind') == 'UNRESOLVED'],
+                                log_tail=(row.get('native_log_tail') or [])[-25:],
+                            ))
+                stream.write(json.dumps(dict(
+                    game_id=game,
+                    status=status,
+                    ordinary_turns=row.get('gpu_ordinary_turns'),
+                    request_steps=row.get('request_steps'),
+                    attributed_cause=row.get('attributed_cause'),
+                    first_divergence=row.get('first_divergence'),
+                )) + '\n')
+                if (local_idx + 1) % 50 == 0 or local_idx + 1 == n:
+                    stream.flush()
+                if needs_reset:
+                    try:
+                        warm[4].close()
+                    except Exception:
+                        pass
+                    warm = open_warm(folder)
+        finally:
+            try:
+                warm[4].close()
+            except Exception:
+                pass
+
+    return dict(
+        worker_id=args['worker_id'],
+        games=n,
+        wall_seconds=round(time.monotonic() - t0, 3),
+        status_counts=dict(status_counts),
+        triggers=observer.triggers,
+        order_counts=observer.order_counts,
+        role_counts=dict(observer.role_counts),
+        mismatches_by_cause=mismatches_by_cause,
+        unattributed_mismatches=unattributed_count,
+        unattributed_samples=unattributed_samples,
+        harness_errors=harness_errors,
+        skips=skips,
+        jsonl_path=str(jsonl_path),
+    )
+
+
+def run_random_play(
+    pool_path: Path,
+    showdown_root: Path,
+    node: str,
+    out_dir: Path,
+    *,
+    expected_pool_sha: str | None = None,
+    first_game: int = 0,
+    games: int = 200,
+    turn_cap: int | None = 200,
+    request_cap: int = 1000,
+    format_id: str = SLEEP_CLAUSE_FORMAT,
+    workers: int = 1,
+    full_state: bool = True,
+) -> dict:
+    """Run N-pair exact-match random play on December teams with per-cause trigger counters."""
+    from gpu_engine import fidelity as F
+
+    t0 = time.monotonic()
+    pool_path = Path(pool_path)
+    showdown_root = Path(showdown_root)
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    blob = pool_path.read_bytes()
+    pool_sha = hashlib.sha256(blob).hexdigest()
+    if expected_pool_sha is not None and pool_sha != expected_pool_sha:
+        raise ValueError(f'team pool sha {pool_sha} differs from expected {expected_pool_sha}')
+    with np.load(io.BytesIO(blob), allow_pickle=False) as archive:
+        metadata = json.loads(archive['metadata_utf8'].tobytes())
+        pool = {k: archive[k] for k in archive.files if k != 'metadata_utf8'}
+
+    t_recon = time.monotonic()
+    packed, roster = F.reconstruct(pool, metadata, showdown_root, node, first_game=first_game, games=games)
+    recon_seconds = round(time.monotonic() - t_recon, 3)
+
+    actual_workers = max(1, min(workers, games))
+    per = -(-games // actual_workers)
+    tasks = []
+    for w in range(actual_workers):
+        lo = w * per
+        hi = min(games, lo + per)
+        if lo >= hi:
+            continue
+        tasks.append(dict(
+            worker_id=w,
+            pool_path=str(pool_path),
+            showdown=str(showdown_root),
+            node=node,
+            format_id=format_id,
+            lo_offset=lo,
+            hi_offset=hi,
+            first_game=first_game,
+            turn_cap=turn_cap,
+            request_cap=request_cap,
+            full_state=full_state,
+            packed_slice=packed[2 * lo:2 * hi],
+            jsonl_path=str(out_dir / f'random_play.worker{w}.jsonl'),
+        ))
+
+    if len(tasks) == 1:
+        worker_results = [_worker_run_slice(tasks[0])]
+    else:
+        ctx = mp.get_context('spawn')
+        with ctx.Pool(processes=len(tasks)) as pool_exec:
+            worker_results = pool_exec.map(_worker_run_slice, tasks)
+
+    # Merge worker JSONLs in deterministic game_id order.
+    merged_jsonl = out_dir / 'random_play.jsonl'
+    with merged_jsonl.open('w', encoding='utf-8') as out_stream:
+        for res in sorted(worker_results, key=lambda r: r['worker_id']):
+            wp = Path(res['jsonl_path'])
+            out_stream.write(wp.read_text(encoding='utf-8'))
+            wp.unlink()
+
+    status_counts: Counter = Counter()
+    triggers = empty_trigger_counts()
+    order_counts = empty_order_counts()
+    role_counts: Counter = Counter()
+    mismatches_by_cause = empty_trigger_counts()
+    unattributed_samples: list[dict] = []
+    unattributed_count = 0
+    harness_errors = 0
+    skips = 0
+
+    for res in worker_results:
+        status_counts.update(res['status_counts'])
+        for k, v in res['triggers'].items():
+            triggers[k] += v
+        for k, v in res['order_counts'].items():
+            order_counts[k] += v
+        role_counts.update(res['role_counts'])
+        for k, v in res['mismatches_by_cause'].items():
+            mismatches_by_cause[k] += v
+        unattributed_count += res['unattributed_mismatches']
+        if len(unattributed_samples) < 50:
+            unattributed_samples.extend(res['unattributed_samples'][:50 - len(unattributed_samples)])
+        harness_errors += res['harness_errors']
+        skips += res['skips']
+
+    matched = sum(v for k, v in status_counts.items() if is_matched_status(k))
+    wall_seconds = round(time.monotonic() - t0, 3)
+
+    return dict(
+        pool_sha256=pool_sha,
+        roster=roster,
+        first_game=first_game,
+        games=games,
+        seed_range=roster['original_seed_range'],
+        turn_cap=turn_cap,
+        request_cap=request_cap,
+        full_state=full_state,
+        workers=len(tasks),
+        reconstruct_seconds=recon_seconds,
+        wall_seconds=wall_seconds,
+        status_counts=dict(status_counts),
+        matched=matched,
+        nonmatched=games - matched,
+        harness_errors=harness_errors,
+        skips=skips,
+        triggers=triggers,
+        order_counts=order_counts,
+        role_counts=dict(role_counts),
+        mismatches_by_cause=mismatches_by_cause,
+        unattributed_mismatches=unattributed_count,
+        unattributed_samples=unattributed_samples,
+        jsonl_path=str(merged_jsonl),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Directed scenario runner (through gpu_engine/effect_probe.py at target).
+
+def discover_directed_scenarios(scenario_dir: Path) -> list[tuple[Path, dict]]:
+    """Load every effect_probe scenario JSON in scenario_dir (ignoring census/receipt files)."""
+    from gpu_engine import effect_probe as probe
+
+    found: list[tuple[Path, dict]] = []
+    for path in sorted(Path(scenario_dir).glob('*.json')):
+        raw = json.loads(path.read_text(encoding='utf-8'))
+        if raw.get('schema') != probe.SCENARIO_SCHEMA:
+            continue
+        scenario = probe.load_scenario(path)
+        cause = scenario.get('pin_cause')
+        if cause not in CAUSE_LABELS:
+            raise ValueError(f'{path}: pin_cause must be one of {CAUSE_IDS}, got {cause!r}')
+        found.append((path, scenario))
+    return found
+
+
+def run_directed_scenarios(
+    scenario_dir: Path,
+    pool_path: Path,
+    showdown_root: Path,
+    node: str,
+    out_dir: Path,
+    *,
+    expected_pool_sha: str | None = None,
+    lanes: int = 16,
+) -> dict:
+    """Run all directed scenarios through gpu_engine/effect_probe.py against target Showdown."""
+    from gpu_engine import effect_probe as probe
+
+    t0 = time.monotonic()
+    scenario_dir = Path(scenario_dir)
+    out_dir = Path(out_dir)
+    probe_out = out_dir / 'directed_probes'
+    probe_out.mkdir(parents=True, exist_ok=True)
+
+    metadata, pool_sha = probe.load_pool(pool_path, expected_pool_sha)
+    scenarios = discover_directed_scenarios(scenario_dir)
+    if not scenarios:
+        raise ValueError(f'no directed scenarios found in {scenario_dir}')
+
+    max_cases = max(len(probe.enumerate_cases(s)) for _, s in scenarios)
+    effective_lanes = max(lanes, max_cases)
+    engine = probe.Engine(metadata, effective_lanes)
+    showdown = probe.Showdown(node, showdown_root)
+
+    triggers = empty_trigger_counts()
+    mismatches_by_cause = empty_trigger_counts()
+    order_counts = empty_order_counts()
+    role_counts: Counter = Counter()
+    status_counts: Counter = Counter()
+    harness_errors = 0
+    skips = 0
+    total_cases = 0
+    per_scenario: dict[str, dict] = {}
+
+    try:
+        for path, scenario in scenarios:
+            cause = scenario['pin_cause']
+            result = probe.run_scenario(scenario, engine, showdown, metadata)
+            (probe_out / f"{scenario['move']}.json").write_text(
+                json.dumps(result, indent=2, sort_keys=True) + '\n', encoding='utf-8'
+            )
+            cases = result.get('results') or []
+            total_cases += len(cases)
+            sc_triggers = 0
+            sc_mismatches = 0
+            sc_errors = 0
+
+            if cases:
+                init_ties = [
+                    ev for ev in (cases[0].get('initial_audit') or ())
+                    if ev.get('kind') == 'COUPLED_INITIAL' and ev.get('role') == 'initial_tie'
+                ]
+                if init_ties:
+                    role_counts['initial_tie'] += len(init_ties)
+                    if (len(init_ties) == 2 * len(cases)
+                            and all(init_ties[2 * i].get('raw') == init_ties[2 * i + 1].get('raw')
+                                    for i in range(len(cases)))):
+                        init_ties = [init_ties[2 * i] for i in range(len(cases))]
+                    for ev in init_ties:
+                        if ev.get('raw') in (0, 1):
+                            order_counts['p1_first' if ev['raw'] == 0 else 'p2_first'] += 1
+
+            for rec in cases:
+                st = rec.get('status')
+                status_counts[st] += 1
+                if st in DIRECTED_HARNESS_ERROR_STATUSES:
+                    harness_errors += 1
+                    sc_errors += 1
+                else:
+                    # Showdown completed and showdown_lines (if present) matched: trigger verified.
+                    triggers[cause] += 1
+                    sc_triggers += 1
+                    if st in DIRECTED_MISMATCH_STATUSES:
+                        mismatches_by_cause[cause] += 1
+                        sc_mismatches += 1
+
+                # Count Turn > 0 equal-Speed switch-in orders directly from Showdown's audit.
+                for step in rec.get('steps') or ():
+                    seen_entry_raw = None
+                    for role, _side, raw in step.get('coupled') or ():
+                        if role not in EQUAL_SPEED_STEP_ROLES:
+                            continue
+                        role_counts[role] += 1
+                        if raw not in (0, 1):
+                            continue
+                        if role == 'run_switch_tie' and seen_entry_raw == raw:
+                            continue
+                        if role == 'entry_tie':
+                            seen_entry_raw = raw
+                        order_counts['p1_first' if raw == 0 else 'p2_first'] += 1
+
+            per_scenario[scenario['move']] = dict(
+                file=path.name,
+                pin_cause=cause,
+                cases=len(cases),
+                triggers=sc_triggers,
+                mismatches=sc_mismatches,
+                harness_errors=sc_errors,
+                status_counts=result.get('status_counts', {}),
+                diff_fields=sorted({f for rec in cases for f in rec.get('diff_fields', [])}),
+            )
+    finally:
+        showdown.close()
+
+    return dict(
+        scenario_dir=str(scenario_dir),
+        pool_sha256=pool_sha,
+        scenario_count=len(scenarios),
+        total_cases=total_cases,
+        lanes=effective_lanes,
+        wall_seconds=round(time.monotonic() - t0, 3),
+        status_counts=dict(status_counts),
+        harness_errors=harness_errors,
+        skips=skips,
+        triggers=triggers,
+        mismatches_by_cause=mismatches_by_cause,
+        order_counts=order_counts,
+        role_counts=dict(role_counts),
+        per_scenario=per_scenario,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Receipt builder & Markdown renderer (pure).
+
+def build_receipt(
+    *,
+    source_commit: str,
+    showdown_root: str,
+    showdown_commit: str,
+    team_pool: str,
+    team_pool_sha256: str,
+    format_id: str,
+    random_play: dict | None,
+    directed_scenarios: dict | None,
+    grudge_census: dict | None,
+    grudge_census_path: str | None = None,
+    grudge_census_sha256: str | None = None,
+    min_triggers: int = MIN_TRIGGERS,
+) -> dict:
+    """Assemble the pokezero.pin_gate_receipt.v1 JSON document."""
+    rand_tr = (random_play or {}).get('triggers') or empty_trigger_counts()
+    dir_tr = (directed_scenarios or {}).get('triggers') or empty_trigger_counts()
+    rand_mm = (random_play or {}).get('mismatches_by_cause') or empty_trigger_counts()
+    dir_mm = (directed_scenarios or {}).get('mismatches_by_cause') or empty_trigger_counts()
+
+    rand_ord = (random_play or {}).get('order_counts') or empty_order_counts()
+    dir_ord = (directed_scenarios or {}).get('order_counts') or empty_order_counts()
+    total_ord = dict(
+        p1_first=int(rand_ord.get('p1_first', 0)) + int(dir_ord.get('p1_first', 0)),
+        p2_first=int(rand_ord.get('p2_first', 0)) + int(dir_ord.get('p2_first', 0)),
+    )
+
+    causes_table: dict[str, dict] = {}
+    causes_checked = 0
+    causes_not_checked: list[str] = []
+    causes_with_mismatches: list[str] = []
+
+    for cid, label in CAUSES:
+        tr_r = int(rand_tr.get(cid, 0))
+        tr_d = int(dir_tr.get(cid, 0))
+        tr_t = tr_r + tr_d
+        mm_r = int(rand_mm.get(cid, 0))
+        mm_d = int(dir_mm.get(cid, 0))
+        mm_t = mm_r + mm_d
+        checked = tr_t >= min_triggers
+        if not checked:
+            status = 'NOT CHECKED'
+            causes_not_checked.append(cid)
+        elif mm_t == 0:
+            status = 'PASS'
+            causes_checked += 1
+        else:
+            status = 'MISMATCH'
+            causes_checked += 1
+            causes_with_mismatches.append(cid)
+
+        entry = dict(
+            label=label,
+            triggers_random=tr_r,
+            triggers_directed=tr_d,
+            triggers_total=tr_t,
+            mismatches_random=mm_r,
+            mismatches_directed=mm_d,
+            mismatches_total=mm_t,
+            checked=checked,
+            status=status,
+        )
+        if cid == 'equal_speed_switch_in':
+            entry['order_counts_random'] = dict(rand_ord)
+            entry['order_counts_directed'] = dict(dir_ord)
+            entry['order_counts_total'] = total_ord
+            entry['role_counts_random'] = dict((random_play or {}).get('role_counts') or {})
+            entry['role_counts_directed'] = dict((directed_scenarios or {}).get('role_counts') or {})
+        if cid in EXEMPT_BY_CENSUS:
+            entry['exemption'] = (
+                'Ruled not implemented (Captain 22:14Z); 0 sets carry Grudge in December generator census'
+            )
+        causes_table[cid] = entry
+
+    harness_errors = int((random_play or {}).get('harness_errors', 0)) + int((directed_scenarios or {}).get('harness_errors', 0))
+    skips = int((random_play or {}).get('skips', 0)) + int((directed_scenarios or {}).get('skips', 0))
+    unattributed = int((random_play or {}).get('unattributed_mismatches', 0))
+    total_mm_random = sum(int(v) for v in rand_mm.values()) + unattributed
+    total_mm_directed = sum(int(v) for v in dir_mm.values())
+
+    grudge_ok = bool(grudge_census and grudge_census.get('grudge_sets') == 0 and grudge_census.get('conclusion') == 'NO_SET_CARRIES_GRUDGE')
+    non_exempt_unchecked = [c for c in causes_not_checked if c not in EXEMPT_BY_CENSUS]
+    gate_pass = (
+        harness_errors == 0
+        and skips == 0
+        and unattributed == 0
+        and total_mm_random == 0
+        and total_mm_directed == 0
+        and not non_exempt_unchecked
+        and (grudge_ok or 'grudge_recoil_ko' not in causes_not_checked)
+    )
+
+    census_summary = None
+    if grudge_census is not None:
+        census_summary = dict(
+            path=grudge_census_path,
+            sha256=grudge_census_sha256,
+            showdown_commit=grudge_census.get('showdown_commit'),
+            species_count=grudge_census.get('species_count'),
+            roles_count=grudge_census.get('roles_count'),
+            grudge_sets=grudge_census.get('grudge_sets'),
+            conclusion=grudge_census.get('conclusion'),
+        )
+
+    return dict(
+        schema=RECEIPT_SCHEMA,
+        generated_at=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        source_commit=source_commit,
+        showdown_root=str(showdown_root),
+        showdown_commit=showdown_commit,
+        team_pool=str(team_pool),
+        team_pool_sha256=team_pool_sha256,
+        format_id=format_id,
+        min_triggers_required=min_triggers,
+        random_play=random_play,
+        directed_scenarios=directed_scenarios,
+        grudge_census=census_summary,
+        causes=causes_table,
+        summary=dict(
+            causes_checked=causes_checked,
+            causes_not_checked=causes_not_checked,
+            causes_with_mismatches=causes_with_mismatches,
+            total_mismatches_random=total_mm_random,
+            total_mismatches_directed=total_mm_directed,
+            unattributed_mismatches=unattributed,
+            harness_errors=harness_errors,
+            skips=skips,
+            gate_pass=gate_pass,
+        ),
+    )
+
+
+def render_receipt_markdown(receipt: dict) -> str:
+    """Render a compact Markdown table for reports and logs."""
+    lines = [
+        f"# Pin-Move Acceptance Gate Receipt (`{receipt['schema']}`)",
+        '',
+        f"- Source commit: `{receipt['source_commit']}`",
+        f"- Showdown target: `{receipt['showdown_commit']}` (`{receipt['showdown_root']}`)",
+        f"- Team pool sha256: `{receipt['team_pool_sha256']}`",
+        f"- Gate pass: **{receipt['summary']['gate_pass']}** "
+        f"(harness errors: {receipt['summary']['harness_errors']}, skips: {receipt['summary']['skips']}, "
+        f"unattributed mismatches: {receipt['summary']['unattributed_mismatches']})",
+        '',
+        '| Cause | Random triggers | Directed triggers | Total triggers | Random mismatches | Directed mismatches | Status |',
+        '|---|---:|---:|---:|---:|---:|---|',
+    ]
+    for cid, _ in CAUSES:
+        c = receipt['causes'][cid]
+        extra = ''
+        if cid == 'equal_speed_switch_in':
+            oc = c['order_counts_total']
+            extra = f" (p1_first={oc['p1_first']}, p2_first={oc['p2_first']})"
+        lines.append(
+            f"| `{cid}`{extra} | {c['triggers_random']} | {c['triggers_directed']} | "
+            f"{c['triggers_total']} | {c['mismatches_random']} | {c['mismatches_directed']} | **{c['status']}** |"
+        )
+    if receipt.get('random_play'):
+        rp = receipt['random_play']
+        lines += [
+            '',
+            f"## Random play ({rp['games']} pairs, {rp['workers']} workers, {rp['wall_seconds']}s)",
+            f"- Status counts: `{json.dumps(rp['status_counts'], sort_keys=True)}`",
+        ]
+    if receipt.get('directed_scenarios'):
+        ds = receipt['directed_scenarios']
+        lines += [
+            '',
+            f"## Directed scenarios ({ds['scenario_count']} scenarios, {ds['total_cases']} cases, {ds['wall_seconds']}s)",
+            f"- Status counts: `{json.dumps(ds['status_counts'], sort_keys=True)}`",
+        ]
+    return '\n'.join(lines) + '\n'
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--team-pool', type=Path, help='December team pool .npz')
+    parser.add_argument('--expected-pool-sha', default=None)
+    parser.add_argument('--showdown-root', required=True, type=Path)
+    parser.add_argument('--node', default='node')
+    parser.add_argument('--out', required=True, type=Path, help='output directory')
+    parser.add_argument('--format', default=SLEEP_CLAUSE_FORMAT)
+    parser.add_argument('--games', type=int, default=200)
+    parser.add_argument('--first-game', type=int, default=0)
+    parser.add_argument('--turn-cap', type=int, default=200, help='ordinary turn cap; 0 runs to battle end')
+    parser.add_argument('--request-cap', type=int, default=1000)
+    parser.add_argument('--workers', type=int, default=1)
+    parser.add_argument('--no-full-state', action='store_true')
+    parser.add_argument('--scenario-dir', type=Path, default=DEFAULT_SCENARIO_DIR)
+    parser.add_argument('--lanes', type=int, default=16)
+    parser.add_argument('--grudge-census', type=Path, default=None, help='existing census JSON (else generated from showdown-root)')
+    parser.add_argument('--skip-random', action='store_true')
+    parser.add_argument('--skip-directed', action='store_true')
+    parser.add_argument('--census-only', action='store_true')
+    parser.add_argument('--job-name', default=None)
+    args = parser.parse_args(argv)
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    if args.census_only:
+        census_out = args.out / 'grudge_census_24c80eef.json'
+        receipt_out = args.out / 'grudge_census_24c80eef.receipt.json'
+        census = run_grudge_census(args.showdown_root, out_census=census_out, out_receipt=receipt_out, job_name=args.job_name)
+        print(json.dumps(dict(
+            species_count=census['species_count'],
+            roles_count=census['roles_count'],
+            grudge_sets=census['grudge_sets'],
+            conclusion=census['conclusion'],
+        )))
+        raise SystemExit(0 if census['conclusion'] == 'NO_SET_CARRIES_GRUDGE' else 1)
+
+    if args.team_pool is None:
+        parser.error('--team-pool is required unless --census-only is given')
+
+    try:
+        source_commit = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip()
+    except Exception:
+        source_commit = 'unknown'
+    head_file = args.showdown_root / '.git/HEAD'
+    showdown_commit = head_file.read_text(encoding='utf-8').strip() if head_file.exists() else 'unknown'
+    pool_sha = sha256_file(args.team_pool)
+
+    # 1. Grudge census
+    if args.grudge_census is not None and args.grudge_census.exists():
+        census = json.loads(args.grudge_census.read_text(encoding='utf-8'))
+        census_path = str(args.grudge_census)
+        census_sha = sha256_file(args.grudge_census)
+    else:
+        census_file = args.out / 'grudge_census_24c80eef.json'
+        census_receipt = args.out / 'grudge_census_24c80eef.receipt.json'
+        census = run_grudge_census(args.showdown_root, out_census=census_file, out_receipt=census_receipt, job_name=args.job_name)
+        census_path = str(census_file)
+        census_sha = sha256_file(census_file)
+
+    # 2. Directed scenarios
+    directed = None
+    if not args.skip_directed:
+        directed = run_directed_scenarios(
+            args.scenario_dir, args.team_pool, args.showdown_root, args.node, args.out,
+            expected_pool_sha=args.expected_pool_sha, lanes=args.lanes,
+        )
+
+    # 3. Random play
+    random_play = None
+    if not args.skip_random:
+        random_play = run_random_play(
+            args.team_pool, args.showdown_root, args.node, args.out,
+            expected_pool_sha=args.expected_pool_sha,
+            first_game=args.first_game,
+            games=args.games,
+            turn_cap=(None if args.turn_cap <= 0 else args.turn_cap),
+            request_cap=args.request_cap,
+            format_id=args.format,
+            workers=args.workers,
+            full_state=not args.no_full_state,
+        )
+
+    receipt = build_receipt(
+        source_commit=source_commit,
+        showdown_root=str(args.showdown_root),
+        showdown_commit=showdown_commit,
+        team_pool=str(args.team_pool),
+        team_pool_sha256=pool_sha,
+        format_id=args.format,
+        random_play=random_play,
+        directed_scenarios=directed,
+        grudge_census=census,
+        grudge_census_path=census_path,
+        grudge_census_sha256=census_sha,
+    )
+    (args.out / 'pin_gate_receipt.json').write_text(json.dumps(receipt, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+    (args.out / 'pin_gate_receipt.md').write_text(render_receipt_markdown(receipt), encoding='utf-8')
+    print(render_receipt_markdown(receipt), flush=True)
+    raise SystemExit(0 if receipt['summary']['harness_errors'] == 0 and receipt['summary']['skips'] == 0 else 1)
+
+
+if __name__ == '__main__':
+    main()

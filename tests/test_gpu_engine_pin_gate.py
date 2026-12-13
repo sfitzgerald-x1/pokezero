@@ -1,0 +1,430 @@
+"""Unit tests for the pin-move acceptance gate (gpu_engine/pin_gate.py) and fidelity scaling."""
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'src'))
+
+from gpu_engine import effect_probe as probe
+from gpu_engine import pin_gate as gate
+
+
+def _mon(species, *, ability='Run Away', item='', hp=100, fainted=False, item_knocked=False, moves=None, volatiles=None):
+    return dict(
+        set=dict(species=species),
+        ability=ability,
+        item=item,
+        hp=hp,
+        fainted=fainted,
+        itemKnockedOff=item_knocked,
+        moveSlots=[dict(id=m, pp=pp) for m, pp in (moves or [('splash', 40)])],
+        volatiles=volatiles or {},
+    )
+
+
+def _battle(p1_mons, p2_mons, *, weather='', log=None):
+    return dict(
+        field=dict(weather=weather),
+        sides=[dict(pokemon=p1_mons), dict(pokemon=p2_mons)],
+        log=list(log or ()),
+    )
+
+
+class TriggerDetectionTests(unittest.TestCase):
+    def test_cause1_pressure_sleep_talk_positive_and_negative(self):
+        gs = gate.new_game_tracker_state()
+        pre = _battle(
+            [_mon('Snorlax', ability='thickfat', moves=[('sleeptalk', 16), ('bodyslam', 24), ('rest', 16)])],
+            [_mon('Zapdos', ability='pressure', moves=[('thunderbolt', 24)])],
+        )
+        post = _battle(
+            [_mon('Snorlax', ability='thickfat', moves=[('sleeptalk', 14), ('bodyslam', 24), ('rest', 16)])],
+            [_mon('Zapdos', ability='pressure', moves=[('thunderbolt', 24)])],
+        )
+        log = [
+            '|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax',
+            '|move|p1a: Snorlax|Body Slam|p2a: Zapdos|[from] move: Sleep Talk',
+        ]
+        res = gate.detect_step_triggers(pre, post, log, {'p1': 0, 'p2': 0}, [], gs)
+        self.assertEqual(res['triggers']['pressure_sleep_talk'], 1)
+
+        # Negative control: Sleep Talk calling Rest (self-targeting, only 1 PP deducted).
+        post_rest = _battle(
+            [_mon('Snorlax', ability='thickfat', moves=[('sleeptalk', 15), ('bodyslam', 24), ('rest', 16)])],
+            [_mon('Zapdos', ability='pressure', moves=[('thunderbolt', 24)])],
+        )
+        log_rest = [
+            '|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax',
+            '|move|p1a: Snorlax|Rest|p1a: Snorlax|[from] move: Sleep Talk',
+        ]
+        res_neg = gate.detect_step_triggers(pre, post_rest, log_rest, {'p1': 0, 'p2': 0}, [], gs)
+        self.assertEqual(res_neg['triggers']['pressure_sleep_talk'], 0)
+
+    def test_cause2_white_herb_intimidate_switch_in_and_turn0(self):
+        init_battle = _battle(
+            [_mon('Deoxys-Attack', item='')],
+            [_mon('Salamence', ability='intimidate')],
+            log=[
+                '|switch|p1a: Deoxys|Deoxys-Attack, L70|180/180',
+                '|switch|p2a: Salamence|Salamence, L75, M|260/260',
+                '|-ability|p2a: Salamence|Intimidate|boost',
+                '|-unboost|p1a: Deoxys|atk|1',
+                '|-enditem|p1a: Deoxys|White Herb',
+                '|-clearnegativeboost|p1a: Deoxys|[silent]',
+            ],
+        )
+        init_res = gate.detect_initial_triggers(init_battle, [])
+        self.assertEqual(init_res['triggers']['white_herb_intimidate'], 1)
+
+        gs = gate.new_game_tracker_state()
+        pre = _battle([_mon('Snorlax', item='whiteherb')], [_mon('Blissey'), _mon('Gyarados', ability='intimidate')])
+        post = _battle([_mon('Snorlax', item='')], [_mon('Gyarados', ability='intimidate'), _mon('Blissey')])
+        log = [
+            '|switch|p2a: Gyarados|Gyarados, L75, M|266/266',
+            '|-ability|p2a: Gyarados|Intimidate|boost',
+            '|-unboost|p1a: Snorlax|atk|1',
+            '|-enditem|p1a: Snorlax|White Herb',
+            '|-clearnegativeboost|p1a: Snorlax|[silent]',
+            '|move|p1a: Snorlax|Body Slam|p2a: Gyarados',
+        ]
+        res = gate.detect_step_triggers(pre, post, log, {'p1': 0, 'p2': 4}, [], gs)
+        self.assertEqual(res['triggers']['white_herb_intimidate'], 1)
+
+        # Negative control: White Herb after Overheat self-drop (no Intimidate).
+        log_overheat = [
+            '|move|p1a: Arcanine|Overheat|p2a: Blissey',
+            '|-unboost|p1a: Arcanine|spa|2',
+            '|-enditem|p1a: Arcanine|White Herb',
+        ]
+        res_neg = gate.detect_step_triggers(pre, post, log_overheat, {'p1': 0, 'p2': 0}, [], gs)
+        self.assertEqual(res_neg['triggers']['white_herb_intimidate'], 0)
+
+    def test_cause3_encore_slower_after_moved_positive_and_faster_negative(self):
+        gs = gate.new_game_tracker_state()
+        b = _battle([_mon('Smeargle')], [_mon('Jolteon')])
+        log_slower = [
+            '|move|p2a: Jolteon|Splash|p2a: Jolteon',
+            '|move|p1a: Smeargle|Encore|p2a: Jolteon',
+            '|-start|p2a: Jolteon|Encore',
+        ]
+        res = gate.detect_step_triggers(b, b, log_slower, {'p1': 0, 'p2': 0}, [], gs)
+        self.assertEqual(res['triggers']['encore_slower_after_moved'], 1)
+        self.assertTrue(gs['active_slower_encore'][1])
+
+        # Later expiry sets encore_ended_this_step for delayed LEGAL_ACTION_MISMATCH attribution.
+        log_end = ['|move|p2a: Jolteon|Splash|p2a: Jolteon', '|-end|p2a: Jolteon|Encore']
+        gate.detect_step_triggers(b, b, log_end, {'p1': 0, 'p2': 0}, [], gs)
+        self.assertTrue(gs['encore_ended_this_step'][1])
+        self.assertFalse(gs['active_slower_encore'][1])
+
+        # Negative control: faster Encore BEFORE target moved.
+        gs2 = gate.new_game_tracker_state()
+        log_faster = [
+            '|move|p1a: Alakazam|Encore|p2a: Blissey',
+            '|-start|p2a: Blissey|Encore',
+            '|move|p2a: Blissey|Soft-Boiled|p2a: Blissey',
+        ]
+        res_fast = gate.detect_step_triggers(b, b, log_faster, {'p1': 0, 'p2': 0}, [], gs2)
+        self.assertEqual(res_fast['triggers']['encore_slower_after_moved'], 0)
+
+    def test_cause4_simultaneous_weather_switch_in(self):
+        gs = gate.new_game_tracker_state()
+        pre = _battle(
+            [_mon('Forretress', hp=0, fainted=True), _mon('Kyogre', ability='drizzle')],
+            [_mon('Pineco', hp=0, fainted=True), _mon('Groudon', ability='drought')],
+        )
+        post = _battle(
+            [_mon('Kyogre', ability='drizzle'), _mon('Forretress', hp=0, fainted=True)],
+            [_mon('Groudon', ability='drought'), _mon('Pineco', hp=0, fainted=True)],
+            weather='sunnyday',
+        )
+        log = [
+            '|switch|p1a: Kyogre|Kyogre, L65|220/220',
+            '|-weather|RainDance|[from] ability: Drizzle|[of] p1a: Kyogre',
+            '|switch|p2a: Groudon|Groudon, L80|290/290',
+            '|-weather|SunnyDay|[from] ability: Drought|[of] p2a: Groudon',
+        ]
+        res = gate.detect_step_triggers(pre, post, log, {'p1': 4, 'p2': 4}, [], gs)
+        self.assertEqual(res['triggers']['simultaneous_weather_switch_in'], 1)
+
+    def test_cause5_forecast_vs_air_lock_double_faint(self):
+        gs = gate.new_game_tracker_state()
+        pre = _battle(
+            [_mon('Forretress', hp=0, fainted=True), _mon('Castform', ability='forecast')],
+            [_mon('Pineco', hp=0, fainted=True), _mon('Rayquaza', ability='airlock')],
+            weather='raindance',
+        )
+        post = _battle(
+            [_mon('Castform', ability='forecast'), _mon('Forretress', hp=0, fainted=True)],
+            [_mon('Rayquaza', ability='airlock'), _mon('Pineco', hp=0, fainted=True)],
+            weather='raindance',
+        )
+        log = [
+            '|switch|p1a: Castform|Castform, L85, M|250/250',
+            '|-formechange|p1a: Castform|Castform-Rainy|[from] ability: Forecast',
+            '|switch|p2a: Rayquaza|Rayquaza, L65|230/230',
+            '|-ability|p2a: Rayquaza|Air Lock',
+        ]
+        res = gate.detect_step_triggers(pre, post, log, {'p1': 4, 'p2': 4}, [], gs)
+        self.assertEqual(res['triggers']['forecast_vs_air_lock_double_faint'], 1)
+        self.assertTrue(gs['forecast_after_suppressor'][0])
+
+    def test_cause6_spikes_ko_simultaneous_replacement(self):
+        gs = gate.new_game_tracker_state()
+        pre = _battle(
+            [_mon('Forretress', hp=0, fainted=True), _mon('Dugtrio', hp=1)],
+            [_mon('Smeargle', hp=0, fainted=True), _mon('Groudon', ability='drought')],
+        )
+        post = _battle(
+            [_mon('Dugtrio', hp=0, fainted=True), _mon('Forretress', hp=0, fainted=True)],
+            [_mon('Smeargle', hp=0, fainted=True), _mon('Groudon', ability='drought')],
+        )
+        log = [
+            '|switch|p1a: Dugtrio|Dugtrio, L30, M|1/76',
+            '|-damage|p1a: Dugtrio|0 fnt|[from] Spikes',
+            '|faint|p1a: Dugtrio',
+        ]
+        res = gate.detect_step_triggers(pre, post, log, {'p1': 4, 'p2': 4}, [], gs)
+        self.assertEqual(res['triggers']['spikes_ko_simultaneous_replacement'], 1)
+
+        # Negative control: single-side switch into Spikes KO.
+        pre_single = _battle([_mon('Blissey', hp=100), _mon('Dugtrio', hp=1)], [_mon('Smeargle', hp=100)])
+        res_neg = gate.detect_step_triggers(pre_single, post, log, {'p1': 4, 'p2': 0}, [], gs)
+        self.assertEqual(res_neg['triggers']['spikes_ko_simultaneous_replacement'], 0)
+
+    def test_cause7_knock_off_then_trick_and_switch_in_strip(self):
+        gs = gate.new_game_tracker_state()
+        pre = _battle([_mon('Houndoom', item='choiceband')], [_mon('Blissey', item='', item_knocked=True)])
+        post = _battle([_mon('Houndoom', item='')], [_mon('Blissey', item='choiceband', item_knocked=True)])
+        log_trick = [
+            '|move|p1a: Houndoom|Splash|p1a: Houndoom',
+            '|move|p2a: Blissey|Trick|p1a: Houndoom',
+            '|-activate|p2a: Blissey|move: Trick|[of] p1a: Houndoom',
+            '|-item|p2a: Blissey|Choice Band|[from] move: Trick',
+        ]
+        res = gate.detect_step_triggers(pre, post, log_trick, {'p1': 2, 'p2': 0}, [], gs)
+        self.assertEqual(res['triggers']['knock_off_then_trick'], 1)
+
+        # Part B: switch-in item strip.
+        pre_sw = _battle([_mon('Houndoom')], [_mon('Snorlax'), _mon('Blissey', item='choiceband', item_knocked=True)])
+        post_sw = _battle([_mon('Houndoom')], [_mon('Blissey', item='', item_knocked=True), _mon('Snorlax')])
+        log_sw = ['|switch|p2a: Blissey|Blissey, L75, F|500/500', '|-hint|Blissey lost its item because it was knocked off.']
+        res_sw = gate.detect_step_triggers(pre_sw, post_sw, log_sw, {'p1': 2, 'p2': 4}, [], gs)
+        self.assertEqual(res_sw['triggers']['knock_off_then_trick'], 1)
+
+    def test_cause8_equal_speed_switch_in_dedup_and_orders(self):
+        # Turn 0 dedup: insertChoice + runSwitch both audit initial_tie -> counts once.
+        init_events = [
+            dict(kind='COUPLED_INITIAL', role='initial_tie', raw=0),
+            dict(kind='COUPLED_INITIAL', role='initial_tie', raw=0),
+        ]
+        init_res = gate.detect_initial_triggers(_battle([_mon('Kyogre')], [_mon('Groudon')]), init_events)
+        self.assertEqual(init_res['triggers']['equal_speed_switch_in'], 1)
+        self.assertEqual(init_res['order_counts'], {'p1_first': 1, 'p2_first': 0})
+
+        # Turn > 0: entry_tie + run_switch_tie with same raw -> counts once; switch_tie counts separately.
+        gs = gate.new_game_tracker_state()
+        b = _battle([_mon('Kyogre')], [_mon('Groudon')])
+        audit = [
+            dict(kind='COUPLED', role='switch_tie', side=0, raw=1),
+            dict(kind='COUPLED', role='entry_tie', side=0, raw=0),
+            dict(kind='COUPLED', role='run_switch_tie', side=0, raw=0),
+        ]
+        res = gate.detect_step_triggers(b, b, [], {'p1': 4, 'p2': 4}, audit, gs)
+        self.assertEqual(res['triggers']['equal_speed_switch_in'], 2)
+        self.assertEqual(res['order_counts'], {'p1_first': 1, 'p2_first': 1})
+
+    def test_cause9_grudge_recoil_ko(self):
+        gs = gate.new_game_tracker_state()
+        b = _battle([_mon('Gardevoir')], [_mon('Snorlax')])
+        log = [
+            '|move|p1a: Gardevoir|Grudge|p1a: Gardevoir',
+            '|-singlemove|p1a: Gardevoir|Grudge',
+            '|move|p2a: Snorlax|Double-Edge|p1a: Gardevoir',
+            '|-damage|p1a: Gardevoir|0 fnt',
+            '|faint|p1a: Gardevoir',
+            '|-damage|p2a: Snorlax|0 fnt|[from] Recoil',
+            '|faint|p2a: Snorlax',
+        ]
+        res = gate.detect_step_triggers(b, b, log, {'p1': 0, 'p2': 0}, [], gs)
+        self.assertEqual(res['triggers']['grudge_recoil_ko'], 1)
+
+
+class AttributionAndReceiptTests(unittest.TestCase):
+    def test_attribution_covers_causes_and_preserves_unattributed(self):
+        gs = gate.new_game_tracker_state()
+        tr = gate.empty_trigger_counts()
+        tr['pressure_sleep_talk'] = 1
+        row = dict(status='STATE_MISMATCH', first_divergence=[dict(field='0:0:pp', showdown=[14], gpu=[15])])
+        self.assertEqual(gate.attribute_mismatch(row, tr, gs), 'pressure_sleep_talk')
+
+        # Unrelated HP mismatch with no trigger stays unattributed (None).
+        empty = gate.empty_trigger_counts()
+        row_other = dict(status='STATE_MISMATCH', first_divergence=[dict(field='0:0:hp', showdown=100, gpu=99)])
+        self.assertIsNone(gate.attribute_mismatch(row_other, empty, gs))
+
+    def test_receipt_marks_under_20_as_not_checked_and_passes_when_all_clean(self):
+        rand = dict(
+            games=200, workers=1, wall_seconds=10.0, status_counts={'MATCHED_TERMINAL': 200},
+            matched=200, nonmatched=0, harness_errors=0, skips=0, unattributed_mismatches=0,
+            triggers={cid: (30 if cid == 'pressure_sleep_talk' else 0) for cid in gate.CAUSE_IDS},
+            mismatches_by_cause=gate.empty_trigger_counts(),
+            order_counts={'p1_first': 12, 'p2_first': 10},
+            role_counts={'initial_tie': 22},
+        )
+        directed = dict(
+            scenario_count=24, total_cases=192, wall_seconds=5.0, status_counts={'EXACT': 192},
+            harness_errors=0, skips=0,
+            triggers={cid: (0 if cid == 'grudge_recoil_ko' else 24) for cid in gate.CAUSE_IDS},
+            mismatches_by_cause=gate.empty_trigger_counts(),
+            order_counts={'p1_first': 12, 'p2_first': 12},
+            role_counts={'initial_tie': 8, 'entry_tie': 16},
+        )
+        census = dict(showdown_commit='24c80eef', species_count=220, roles_count=350, grudge_sets=0, conclusion='NO_SET_CARRIES_GRUDGE')
+
+        receipt = gate.build_receipt(
+            source_commit='abc', showdown_root='/shared/v2p/sd-dec', showdown_commit='24c80eef',
+            team_pool='pool.npz', team_pool_sha256='deadbeef', format_id=gate.SLEEP_CLAUSE_FORMAT,
+            random_play=rand, directed_scenarios=directed, grudge_census=census,
+        )
+        self.assertTrue(receipt['summary']['gate_pass'])
+        self.assertEqual(receipt['causes']['grudge_recoil_ko']['status'], 'NOT CHECKED')
+        self.assertEqual(receipt['causes']['equal_speed_switch_in']['order_counts_total'], {'p1_first': 24, 'p2_first': 22})
+        md = gate.render_receipt_markdown(receipt)
+        self.assertIn('p1_first=24, p2_first=22', md)
+
+        # Dropping a non-exempt cause below 20 triggers marks it NOT CHECKED and fails gate_pass.
+        directed_low = dict(directed, triggers=dict(directed['triggers'], knock_off_then_trick=19))
+        receipt_low = gate.build_receipt(
+            source_commit='abc', showdown_root='/shared/v2p/sd-dec', showdown_commit='24c80eef',
+            team_pool='pool.npz', team_pool_sha256='deadbeef', format_id=gate.SLEEP_CLAUSE_FORMAT,
+            random_play=rand, directed_scenarios=directed_low, grudge_census=census,
+        )
+        self.assertEqual(receipt_low['causes']['knock_off_then_trick']['status'], 'NOT CHECKED')
+        self.assertFalse(receipt_low['summary']['gate_pass'])
+
+
+class DirectedScenarioSuiteTests(unittest.TestCase):
+    def test_directed_scenarios_cover_all_8_implemented_causes_with_at_least_20_cases(self):
+        scenarios = gate.discover_directed_scenarios(gate.DEFAULT_SCENARIO_DIR)
+        self.assertGreaterEqual(len(scenarios), 15)
+        counts = gate.empty_trigger_counts()
+        for path, sc in scenarios:
+            cases = probe.enumerate_cases(sc)
+            self.assertGreater(len(cases), 0, path)
+            self.assertLessEqual(len(cases), 16, path)
+            counts[sc['pin_cause']] += len(cases)
+        for cid in gate.CAUSE_IDS:
+            if cid in gate.EXEMPT_BY_CENSUS:
+                continue
+            self.assertGreaterEqual(counts[cid], gate.MIN_TRIGGERS, f'{cid} has only {counts[cid]} directed cases')
+
+
+class GrudgeCensusTests(unittest.TestCase):
+    def test_grudge_census_detects_absence_and_presence(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / 'data/random-battles/gen3').mkdir(parents=True)
+            (root / 'dist/data/random-battles/gen3').mkdir(parents=True)
+            (root / '.git').mkdir()
+            (root / '.git/HEAD').write_text('24c80eefdadc02bbcac1d3a3e69c9f89dad244f7\n')
+            (root / 'data/random-battles/gen3/sets.json').write_text(json.dumps({
+                'gardevoir': {'level': 80, 'sets': [{'role': 'Setup Sweeper', 'movepool': ['Psychic', 'Calm Mind']}]},
+            }))
+            (root / 'data/random-battles/gen3/teams.ts').write_text('// no grudge here? wait: avoid the word\n')
+            (root / 'dist/data/random-battles/gen3/teams.js').write_text('// clean build\n')
+            # Clean check (remove the comment word first).
+            (root / 'data/random-battles/gen3/teams.ts').write_text('// clean generator\n')
+            c_out = root / 'census.json'
+            r_out = root / 'receipt.json'
+            census = gate.run_grudge_census(root, out_census=c_out, out_receipt=r_out)
+            self.assertEqual(census['grudge_sets'], 0)
+            self.assertEqual(census['conclusion'], 'NO_SET_CARRIES_GRUDGE')
+            rec = json.loads(r_out.read_text())
+            self.assertEqual(rec['census_sha256'], hashlib.sha256(c_out.read_bytes()).hexdigest())
+
+            # Positive detection if Grudge is added to a set.
+            (root / 'data/random-battles/gen3/sets.json').write_text(json.dumps({
+                'gardevoir': {'level': 80, 'sets': [{'role': 'Support', 'movepool': ['Psychic', 'Grudge']}]},
+            }))
+            census2 = gate.run_grudge_census(root)
+            self.assertEqual(census2['grudge_sets'], 1)
+            self.assertEqual(census2['conclusion'], 'GRUDGE_FOUND')
+
+    def test_committed_grudge_census_matches_receipt(self):
+        census_path = gate.DEFAULT_GRUDGE_CENSUS
+        receipt_path = census_path.with_suffix('.receipt.json')
+        if not census_path.exists():
+            self.skipTest('committed December Grudge census not generated yet')
+        census = json.loads(census_path.read_text(encoding='utf-8'))
+        receipt = json.loads(receipt_path.read_text(encoding='utf-8'))
+        self.assertEqual(census['schema'], gate.CENSUS_SCHEMA)
+        self.assertEqual(receipt['schema'], gate.CENSUS_RECEIPT_SCHEMA)
+        self.assertEqual(receipt['census_sha256'], gate.sha256_file(census_path))
+        self.assertEqual(census['grudge_sets'], 0)
+        self.assertEqual(census['grudge_mentions_in_teams_ts'], 0)
+        self.assertEqual(census['grudge_mentions_in_teams_js'], 0)
+        self.assertEqual(census['conclusion'], 'NO_SET_CARRIES_GRUDGE')
+
+
+@unittest.skipUnless(importlib.util.find_spec('jax'), 'requires JAX')
+class FidelityScalingTests(unittest.TestCase):
+    def test_completion_turn_cap_variants(self):
+        import jax.numpy as j
+        from gpu_engine.fidelity import completion, protocol_completed
+        from gpu_engine.state import empty_state
+        s = empty_state(1)._replace(hp=j.full((1, 2, 6), 100), done=j.array([False]), turn=j.array([20]))
+        self.assertEqual(completion(s, None)[0], 'MATCHED_THROUGH_TURN20')
+        self.assertIsNone(completion(s, None, turn_cap=None)[0])
+        self.assertIsNone(completion(s, None, turn_cap=100)[0])
+        self.assertEqual(completion(s._replace(turn=j.array([100])), None, turn_cap=100)[0], 'MATCHED_THROUGH_TURN100')
+        self.assertTrue(protocol_completed([dict(status='MATCHED_TERMINAL')] * 5, expected=5))
+        self.assertFalse(protocol_completed([dict(status='MATCHED_TERMINAL')] * 4, expected=5))
+
+    def test_compare_full_state_catches_pp_weather_item_boosts_encore(self):
+        import jax.numpy as j
+        from gpu_engine.fidelity import compare
+        from gpu_engine.state import empty_state
+        s = empty_state(1)._replace(
+            hp=j.full((1, 2, 6), 100),
+            weather=j.array([1]),
+            pp=j.full((1, 2, 6, 4), 15),
+            item=j.zeros((1, 2, 6), j.int32),
+            ability=j.ones((1, 2, 6), j.int32),
+            types=j.ones((1, 2, 6, 2), j.int32),
+            encore_counter=j.zeros((1, 2, 6), j.int32).at[0, 1, 0].set(4),
+        )
+        vocab = dict(
+            items=['_none', 'whiteherb'],
+            abilities=['_none', 'pressure'],
+            types=['_none', 'normal', 'water'],
+            moves=['_none', 'splash'],
+        )
+        parties = [[dict(
+            hp=100, status='', fainted=False, item='', itemKnockedOff=False, ability='pressure',
+            types=['Normal', 'Normal'], boosts={'atk': 0, 'def': 0, 'spa': 0, 'spd': 0, 'spe': 0, 'accuracy': 0, 'evasion': 0},
+            moveSlots=[dict(id='splash', pp=15)], volatiles={},
+        ) for _ in range(6)] for _ in range(2)]
+        parties[0][0]['moveSlots'][0]['pp'] = 14
+        parties[1][0]['volatiles'] = {'encore': {'duration': 3, 'move': ''}}
+        battle = dict(field=dict(weather='sunnyday'))
+        with patch('gpu_engine.fidelity.native_view', return_value=(battle, parties, [0, 0])):
+            self.assertEqual(compare(s, None, None, vocab, full_state=False), [])
+            diffs = compare(s, None, None, vocab, full_state=True)
+            fields = {d['field'] for d in diffs}
+            self.assertIn('weather', fields)
+            self.assertIn('0:0:pp', fields)
+            self.assertIn('1:0:encore_counter', fields)
+
+
+if __name__ == '__main__':
+    unittest.main()
