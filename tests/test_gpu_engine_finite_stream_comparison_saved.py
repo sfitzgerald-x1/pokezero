@@ -166,6 +166,8 @@ class SavedConstructorComparisonTests(unittest.TestCase):
                 self.assertEqual(kwargs['native_seed_start'],700+index)
                 self.assertEqual(state.hp.shape,(1,2,6))
                 np.testing.assert_array_equal(state.shed_skin_draws,np.zeros((1,2),np.int32))
+                np.testing.assert_array_equal(state.queued_switch_target,np.full((1,2),-1,np.int32))
+                np.testing.assert_array_equal(state.queued_run_switch,np.zeros((1,2),np.bool_))
                 for name,value in packet['initial_engine_state'].items():
                     actual = getattr(state, name)
                     if name == 'effect_draws':
