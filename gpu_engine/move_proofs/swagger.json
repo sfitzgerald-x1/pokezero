@@ -5,16 +5,19 @@
  "name": "Swagger",
  "verdict": {
   "state": "PROVEN",
-  "public": "NOT_RUN"
+  "public": "FAILED"
  },
  "registry_eligible": false,
  "reasons": {
   "state": [],
-  "public": "device leg not run"
+  "public": {
+   "EXACT": 165,
+   "MISMATCH": 3
+  }
  },
  "backend": {
   "state": "cpu (transition.step_with_chance)",
-  "public": "not run"
+  "public": "transition.step_with_public on gpu"
  },
  "move_data": {
   "type": "Normal",
@@ -1045,7 +1048,8 @@
   "backend": "cpu",
   "device_leg": "not run",
   "lanes": 64,
-  "patched": []
+  "patched": [],
+  "public_engine_source": "889c2e849cc942be38a3a81f80f56c5bf9dce25b"
  },
  "deferred_classes": {
   "TRACE-FAINT": {
@@ -1056,5 +1060,73 @@
  "seconds": {
   "proof": 15.5,
   "self_test": 24.8
- }
+ },
+ "public_compared": {
+  "battles": 168,
+  "lanes_per_scenario": 16,
+  "requests_compared": 1600,
+  "mixed_order_steps": 83
+ },
+ "public_discrepancies": [
+  {
+   "scenario": "contract_1",
+   "case": "ability:hustle:attacker@acc71",
+   "status": "MISMATCH",
+   "first": {
+    "step": 5,
+    "fields": [
+     {
+      "field": "1:0:borrowed_ability",
+      "b2": "hustle",
+      "device": ""
+     },
+     {
+      "field": "1:0:shown_ability",
+      "b2": "hustle",
+      "device": ""
+     }
+    ]
+   }
+  },
+  {
+   "scenario": "contract_3",
+   "case": "ability:compoundeyes:attacker@acc89",
+   "status": "MISMATCH",
+   "first": {
+    "step": 6,
+    "fields": [
+     {
+      "field": "1:0:borrowed_ability",
+      "b2": "compoundeyes",
+      "device": ""
+     },
+     {
+      "field": "1:0:shown_ability",
+      "b2": "compoundeyes",
+      "device": ""
+     }
+    ]
+   }
+  },
+  {
+   "scenario": "contract_3",
+   "case": "ability:compoundeyes:attacker@acc90",
+   "status": "MISMATCH",
+   "first": {
+    "step": 4,
+    "fields": [
+     {
+      "field": "1:0:borrowed_ability",
+      "b2": "compoundeyes",
+      "device": ""
+     },
+     {
+      "field": "1:0:shown_ability",
+      "b2": "compoundeyes",
+      "device": ""
+     }
+    ]
+   }
+  }
+ ]
 }

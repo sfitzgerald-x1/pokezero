@@ -5,16 +5,18 @@
  "name": "Rock Smash",
  "verdict": {
   "state": "PROVEN",
-  "public": "NOT_RUN"
+  "public": "DEVICE_CONFIRMED"
  },
- "registry_eligible": false,
+ "registry_eligible": true,
  "reasons": {
   "state": [],
-  "public": "device leg not run"
+  "public": {
+   "EXACT": 271
+  }
  },
  "backend": {
   "state": "cpu (transition.step_with_chance)",
-  "public": "not run"
+  "public": "transition.step_with_public on gpu"
  },
  "move_data": {
   "type": "Fighting",
@@ -2042,7 +2044,8 @@
   "backend": "cpu",
   "device_leg": "not run",
   "lanes": 64,
-  "patched": []
+  "patched": [],
+  "public_engine_source": "889c2e849cc942be38a3a81f80f56c5bf9dce25b"
  },
  "deferred_classes": {
   "CC-FAINT": {
@@ -2053,5 +2056,12 @@
  "seconds": {
   "proof": 31.7,
   "self_test": 58.8
- }
+ },
+ "public_compared": {
+  "battles": 271,
+  "lanes_per_scenario": 16,
+  "requests_compared": 2420,
+  "mixed_order_steps": 128
+ },
+ "public_discrepancies": []
 }

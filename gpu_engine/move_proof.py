@@ -1596,7 +1596,7 @@ def merge_public(records, device_out):
     for path in sorted(records.glob('*.json')):
         run = device_out / path.name
         if not run.exists():continue
-        rec, dev = json.loads(path.read_text()), json.loads(run.read_text())['record']
+        full = json.loads(run.read_text());rec, dev = json.loads(path.read_text()), full['record']
         a, b = rec['provenance']['engine_source'], dev['provenance']['engine_source']
         if dev['harness_version'] != rec['harness_version'] or (a != b and not _harness_only(a, b)):
             raise ValueError(f'{path.name}: the device run is not of the same harness and engine source')
@@ -1607,7 +1607,12 @@ def merge_public(records, device_out):
         rec['reasons']['public'] = dev['reasons']['public']
         rec['backend']['public'] = dev['backend']['public']
         rec['public_compared'] = dict(battles=dev['compared']['battles'], lanes_per_scenario=dev['provenance']['lanes'],
-                                      requests_compared=dev['compared']['requests_compared'])
+                                      requests_compared=dev['compared']['requests_compared'],
+                                      mixed_order_steps=sum(sc.get('device_mixed_order_steps') or 0 for sc in full['scenarios']))
+        rec['public_discrepancies'] = [dict(scenario=sc['name'], case=r['case'], status=r['status'],
+                                            first=dict(step=r['discrepancies'][0]['step'],
+                                                       fields=r['discrepancies'][0]['diffs'][:6]) if r['discrepancies'] else None)
+                                       for sc in full['scenarios'] for r in sc.get('device_not_exact', [])]
         path.write_text(json.dumps(rec, indent=1, default=str) + '\n');merged += 1
     print(json.dumps(dict(merged=merged)))
     return 0
@@ -1620,7 +1625,8 @@ def _harness_only(a, b):
     """Whether two engine source commits differ only in the harness's own files and records (git, in this checkout)."""
     out = subprocess.run(['git', '-C', str(ROOT), 'diff', '--name-only', a, b, '--', 'src', 'gpu_engine', 'schemas'],
                          capture_output=True, text=True)
-    return out.returncode == 0 and all(f in HARNESS_FILES or f.startswith('gpu_engine/move_proofs/') for f in out.stdout.split())
+    return out.returncode == 0 and all(f in HARNESS_FILES or f.startswith('gpu_engine/move_proofs/') or f.endswith('.md')
+                                       for f in out.stdout.split())
 
 
 def main(argv=None):
@@ -1628,10 +1634,10 @@ def main(argv=None):
     parser.add_argument('moves', nargs='*')
     parser.add_argument('--merge-public', default=None, help='a device run\'s --out: copy each move\'s public verdict '
                         'into the records under --records (the state part stays the CPU run\'s), then exit')
-    parser.add_argument('--team-pool', required=True)
-    parser.add_argument('--showdown-root', required=True)
+    parser.add_argument('--team-pool')
+    parser.add_argument('--showdown-root')
     parser.add_argument('--node', default='node')
-    parser.add_argument('--out', required=True)
+    parser.add_argument('--out')
     parser.add_argument('--records', default=None, help='write the per-move records here (never with --patch)')
     parser.add_argument('--lanes', type=int, default=DEFAULT_LANES)
     parser.add_argument('--steps', type=int, default=DEFAULT_STEPS)
@@ -1650,6 +1656,7 @@ def main(argv=None):
     if args.merge_public:
         if not args.records:parser.error('--merge-public needs --records')
         return merge_public(Path(args.records), Path(args.merge_public))
+    if not (args.team_pool and args.showdown_root and args.out):parser.error('--team-pool, --showdown-root and --out are required')
     if args.patch and args.records:parser.error('a patched run never writes records')
     require = set((args.require or ('state,public' if args.device else 'state')).split(','))
     out = Path(args.out);out.mkdir(parents=True, exist_ok=False)
