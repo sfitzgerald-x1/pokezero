@@ -153,7 +153,7 @@ class MeasuredCopies(unittest.TestCase):
   historical_entry=subprocess.check_output(['git','show','d7300cc4:gpu_engine/entry.py'],text=True)
   self.assertEqual(dump_default_program(enter(old_entry)),dump_default_program(enter(historical_entry)))
   # entry.py and engine_execution_completeness.py: byte-exact against reviewed SOURCE_PINS in transition_observer_wiring's source-binding subtests.
-  root=Path(os.environ['POKEZERO_SHOWDOWN_ROOT']);self.assertEqual(subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip(),'f76228a1354b5d0f307ca2d16101294ad3a2308b')
+  root=Path(os.environ['POKEZERO_SHOWDOWN_ROOT']);self.assertEqual(subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip(),'24c80eefdadc02bbcac1d3a3e69c9f89dad244f7')
   script=r'''
 const path=require('node:path');const root=process.argv[1];const {Dex}=require(path.join(root,'dist/sim/dex.js'));const {Pokemon}=require(path.join(root,'dist/sim/pokemon.js'));
 const dex=Dex.mod('gen3');const trace=dex.abilities.get('trace');const results=[];

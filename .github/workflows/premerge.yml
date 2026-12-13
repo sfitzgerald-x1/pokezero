@@ -110,7 +110,7 @@ jobs:
         if: matrix.showdown
         with:
           repository: smogon/pokemon-showdown
-          ref: f76228a1354b5d0f307ca2d16101294ad3a2308b
+          ref: 24c80eefdadc02bbcac1d3a3e69c9f89dad244f7
           path: .ci/pokemon-showdown
           persist-credentials: false
       - uses: actions/setup-node@v5
@@ -131,7 +131,7 @@ jobs:
         run: |
           pool="$RUNNER_TEMP/premerge-teams.npz"
           python -m gpu_engine.team_pool --showdown-root "$POKEZERO_SHOWDOWN_ROOT" \
-            --source-commit-label f76228a1354b5d0f307ca2d16101294ad3a2308b \
+            --source-commit-label 24c80eefdadc02bbcac1d3a3e69c9f89dad244f7 \
             --teams 1024 --seed-start 650200000 --out "$pool"
           echo "POKEZERO_GPU_TEAM_POOL=$pool" >> "$GITHUB_ENV"
       - name: Run core tests without skips

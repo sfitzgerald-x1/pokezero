@@ -3,7 +3,7 @@ const path=require('node:path');const {execFileSync}=require('node:child_process
 const root=path.resolve(process.argv[2]);
 const commit=execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
 const compiled=require('../gpu_engine/gender_policy.cjs').compiledTree(path.join(root,'dist'));
-if(commit!=='f76228a1354b5d0f307ca2d16101294ad3a2308b'||compiled.files!==500||compiled.sha256!=='d22c0cc51aa32b983c2946108834418e824b0056a727e121e19dc56919350a01')throw Error('pinned simulator source changed');
+if(commit!=='24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'||compiled.files!==572||compiled.sha256!=='291c46c77cf9b43193ee5888861bdc7193f2b58e91fb4b65cf07a14ef9e1c059')throw Error('pinned simulator source changed');
 const {Battle}=require(path.join(root,'dist/sim/battle.js'));
 const rows=[];
 for(const side of [0,1])for(const move of ['protect','detect','endure'])for(const failed of [false,true])for(const foe of ['splash','switch']){

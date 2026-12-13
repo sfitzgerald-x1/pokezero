@@ -97,7 +97,7 @@ def compile_recoil(*,engine_catalog,metadata,source_rules=None):
         from . import engine_request_source as request
         origin=request._rules_origin(source_rules)
         if not np.array_equal(source_rules.device.engine_binding,engine_catalog.engine_binding):raise ValueError('same original recoil rules required')
-        script=r"""const path=require('path'),c=require('crypto'),d=require(path.join(process.argv[1],'dist/sim/dex.js')).Dex.mod('gen3'),{Battle}=require(path.join(process.argv[1],'dist/sim/battle.js')),h=x=>c.createHash('sha256').update(x.toString()).digest('hex');console.log(JSON.stringify({tryMoveHit:h(d.data.Scripts.actions.tryMoveHit),calcRecoilDamage:h(d.data.Scripts.actions.calcRecoilDamage),spreadDamage:h(Battle.prototype.spreadDamage),faintMessages:h(Battle.prototype.faintMessages),runAction:h(Battle.prototype.runAction),recoil:d.moves.get('doubleedge').recoil}));"""
+        script=r"""const path=require('path'),c=require('crypto'),d=require(path.join(process.argv[1],'dist/sim/dex.js')).Dex.mod('gen3'),{Battle}=require(path.join(process.argv[1],'dist/sim/battle.js')),h=x=>c.createHash('sha256').update(x.toString()).digest('hex');console.log(JSON.stringify({tryMoveHit:h(d.data.Scripts.actions.tryMoveHit),applyRecoilDamage:h(d.data.Scripts.actions.applyRecoilDamage),spreadDamage:h(Battle.prototype.spreadDamage),resolveFaints:h(Battle.prototype.resolveFaints),runAction:h(Battle.prototype.runAction),recoil:d.moves.get('doubleedge').recoil}));"""
         source=json.loads(subprocess.run([origin.node,'-e',script,origin.root],capture_output=True,text=True,check=True,timeout=30).stdout)
         if source!=KO_SOURCE:raise ValueError('original target KO/recoil/faint source changed')
         ko_source=True
@@ -286,7 +286,7 @@ def record_device(tape,pending,write):
     return tape._replace(refusal=tape.refusal|jnp.where(pending.requested&(~good|~inside),UNKNOWN_RECOIL,0))
 
 # Separate source capability; legacy compiler calls never enable target-KO.
-KO_SOURCE=dict(tryMoveHit='af529997d52b6d856301bc8f958ead5963f68abc58d9568c82df24f212b0a97f',calcRecoilDamage='5272ac5de33ad15ed00cb18b2e119d25294de30bab6383a9bd92517ed82a6238',spreadDamage='aeefec5d8ad3851ec46a5d1bf73bfffcd74924aa36eda154873de9129a29a7bb',faintMessages='62f5ba2782de2f0716c5071a3555ac238a430105b1e2e04e8b96b9cb6c9e5c4b',runAction='6c36c083886cd9f924699a934ba43e3aee101c4c435fdb00a811b476bc9f23df',recoil=[1,3])
+KO_SOURCE=dict(tryMoveHit='6a569a811b6a572db24b87fbd6e15017e9111ad665c5d43e07f1ed2c9ea33493',applyRecoilDamage='4540af02ccd49380f75e529d2c4b0245de51cd47dc1eb343ffb039c09a82017d',spreadDamage='09a8b470f2e4ddee59f59391f1f2370b7a61b3fc151c80bf1c8fa9d724e54062',resolveFaints='0b91de41a53324b21267f40a9f31d29dfea1e6410cbccb704ce62b9cbad18255',runAction='faeea4f18454d5f11a179d6e561955aa99851cff2b13357dfb1f293b7b701b3a',recoil=[1,3])
 
 class KOBefore(NamedTuple):
     context:Context
