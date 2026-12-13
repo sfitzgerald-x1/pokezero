@@ -427,7 +427,7 @@ FIXTURE = Path(__file__).resolve().parents[1] / 'tests' / 'fixtures' / 'table_ga
 # and tracker carries). The counts are checked first, so a truncated corpus is refused by name.
 CANONICAL_CORPUS = dict(stored_steps=15, stored_rows=480, decision_states=657,
                         fixture_sha256='c754f58c164c8eaa0b76ee853e49f2b52886b78021ffc52f05698a607398ced9',
-                        snapshot_sha256='728b4baf5236f1f9ffcd5cd2e4f11c02e1caf18f4445f1446f1fe1656b6d648d')
+                        snapshot_sha256='45f096f307a1efd6d7e3c044cca62ff9574fb4fb954ae92259a1bfe6ca50d5ff')
 CANONICAL = 'canonical'
 NON_CANONICAL = 'NON-CANONICAL: an unpinned fixture, not the committed corpus'
 
