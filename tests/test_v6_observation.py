@@ -273,6 +273,10 @@ class FactSourceTests(projector_tests.RefusalAssertions, unittest.TestCase):
         self.assertEqual([int(v) for v in mixed['opp_light_screen_turns']], [2, 5])
         invalid = self.unbound(turns, np.array([0, 2], np.int32))   # the unbound reader marks it; assemble refuses it
         self.assertEqual([int(v) for v in invalid['self_reflect_turns']], [5, -1])
+        for wrong in (turns.astype(np.int64), turns.astype(np.float32), turns.tolist()):   # the source itself never converts
+            self.assertRefuses(TypeError, sources().SOURCE_REFUSAL, self.unbound, wrong, np.array([0, 1], np.int32))
+        self.assertRefuses(ValueError, 'one int32 observer side per row', self.unbound, turns,
+                           np.array([0, 1], np.int64))
 
     def test_screens_through_the_one_operation_land_in_the_contract_columns(self):
         """Each screen fact lands in its side-timer column on the field token as count / 5 (the contract's divisor);
@@ -410,8 +414,8 @@ class FactSourceTests(projector_tests.RefusalAssertions, unittest.TestCase):
         """The reviewer's two surviving mutations: a stream truncated through int32, and every owner replaced by 0."""
         rows = np.array([[2 ** 40 + 3, 2 ** 33 + 1, 1], [2 ** 40 + 3, 2 ** 33 + 2, 0], [5, 2 ** 35, 1]], np.int64)
         turns = np.concatenate([self.turns(), self.turns()[:1]])
-        out = assembly().V6Assembler(catalogue()).assemble({'screens': turns}, rows[:, 2].astype(np.int32), rows,
-                                                           batch=3)
+        out = self.built(assembly().V6Assembler(catalogue()).assemble, {'screens': turns}, rows[:, 2].astype(np.int32),
+                         rows, batch=3)
         self.assertEqual(out.addresses.tolist(), rows.tolist())
         self.assertEqual(out.addresses[:, 2].tolist(), [1, 0, 1])
         self.assertEqual(out.addresses.dtype, np.int64)
