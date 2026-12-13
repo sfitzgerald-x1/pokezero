@@ -198,17 +198,21 @@ for _case in ('selfhit=99,paralysis=0', 'selfhit=99,paralysis=99'):
 # from_tag) and its damage credit (transition.step_with_chance's intercept), 10 entries retired.
 # Fixed (history): OPEN BUG G, Sleep Talk's failing called Counter (the reveal precedes the called move's gates:
 # transition.step_with_chance's _called_line), 2 entries retired.
-# Explained, tracker-only (not an encoder input): a copied ability on an off-field Pokemon. Trace leaves the tracer's
-# original ability unknown in both tracks. When a Pokemon running a copied ability leaves the field (a switch, a drag,
-# or a faint and its replacement), Showdown prints nothing and the simulator reverts it to its own ability; the device
-# clears the copy then (engine_device_public_hooks.depart), while B2 keeps it on that Pokemon's slot
-# (public_abilities.running) until the same Pokemon returns (public_abilities.arrive). The observation encoder never
-# reads a copied ability for an off-field slot (B2 encodes the active side's Trace feature, cleared at every arrival;
-# the device projects borrowed_ability for the active Pokemon only), so the encoder input and the raw policy are the
-# same either way; tests/test_gpu_engine_offfield_copied_ability.py pins that. A Ditto that faints while Transformed is
-# the same class (B2's faint clears the Transform mark and keeps the copy; the device clears both at the replacement).
-_TRACE_SWITCH_OUT = ('Explained, tracker-only: B2 keeps a copied ability on an off-field Pokemon until it returns; '
-                     'the device and the simulator clear it at departure; the encoder never reads it off the field')
+# Explained for observation inputs, OPEN for search: a Trace copy held for an off-field Pokemon. Trace leaves the
+# tracer's original ability unknown in both tracks. When a Trace holder leaves the field (a switch, a drag, or a faint
+# and its replacement), Showdown prints nothing and the simulator reverts it to its own ability; the device clears the
+# copy then (engine_device_public_hooks.depart), while B2 keeps it on that Pokemon's slot (public_abilities.running)
+# until the same Pokemon returns (public_abilities.arrive). Valid off-field copies do not contribute to observation
+# features in either encoder (B2's v4 encode and the device's engine_device_observation.encode), so valid observation
+# inputs and raw-policy decisions are the same either way; tests/test_gpu_engine_offfield_copied_ability.py pins that.
+# Search is excluded from that claim: search worlds built from B2 carry the copy onto benched opponents' physical
+# ability (phase_d_live_worlds exports the running ledger for every slot; device_public_world_state writes a borrowed
+# ability into the world's ability array for every assigned opponent), and an entering Pokemon's ability drives on-entry
+# mechanics (entry.enter); a known open defect under investigation. A Ditto that faints while Transformed differs the
+# same way (B2's faint clears the Transform mark and keeps the copy; the device clears both at the replacement); a
+# Transformed Pokemon that switches out keeps its copy until it returns in both tracks.
+_TRACE_SWITCH_OUT = ('Explained for observation inputs (valid off-field copies do not contribute to observation '
+                     'features); open for search worlds, which carry the copy onto benched slots')
 for _step in (3, 4):
     for _field in ('1:0:borrowed_ability', '1:0:shown_ability'):
         ALLOWLIST[('wonderguard_trace', 'base', _step, _field)] = _TRACE_SWITCH_OUT

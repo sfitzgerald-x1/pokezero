@@ -1,12 +1,17 @@
-"""A copied ability held for an off-field Pokemon never reaches the observation encoder.
+"""A valid copied ability held for an off-field Pokemon does not contribute to observation features.
 
-When a Pokemon running a copied ability (a Trace copy) leaves the field, Showdown prints nothing and the simulator
-reverts it to its own ability. The public fold keeps the copy in public_abilities' running ledger for that slot until
-the same Pokemon returns; the device public carry clears it at departure. That difference is tracker-only because the
-encoder never reads a copied ability for an off-field slot. This pins it: with a tracer benched or fainted and replaced,
-every output of the v4 encode, for both owners, is byte-identical whether the off-field slot holds the copy, a trapping
-ability, or nothing. If the encoder ever starts reading that ledger off the field, the observations differ and this
-fails.
+When a Trace holder leaves the field, Showdown prints nothing and the simulator reverts it to its own ability. The host
+public fold keeps the copy in public_abilities' running ledger for that slot until the same Pokemon returns; the device
+public carry clears it at the departure. For observation inputs (and so for raw-policy decisions) the difference does not
+matter, because valid off-field copies do not contribute to observation features; this module pins that for both
+encoders. It makes no claim about search: search worlds built from the host fold carry the copy onto benched slots
+(see the note at the trace entries of gpu_engine/effect_probe_device.py ALLOWLIST).
+
+- The host fold's v4 encode (the play-time adapter and the retained collector): with a tracer switched out, switched out
+  asleep, or fainted and replaced, every output for both owners is byte-identical whether the off-field slot holds the
+  copy, a trapping ability, Early Bird, or nothing.
+- The device collector's encoder (engine_device_observation.encode): a borrowed ability held on a present off-field
+  slot, own or foe, leaves every output unchanged, while the same value on the active slot is a written input.
 """
 import importlib.util
 import unittest
@@ -22,6 +27,7 @@ class OffFieldCopiedAbilityTests(unittest.TestCase):
         cls.f.shared_jit = True
 
     def test_off_field_copied_ability_never_changes_the_encoded_observation(self):
+        """The host fold's v4 encode: the play-time adapter (JaxRecordedAdapter) and the retained collector's encoder."""
         import jax
         import numpy as np
         f = self.f
@@ -47,8 +53,10 @@ class OffFieldCopiedAbilityTests(unittest.TestCase):
                                      '|switch|p2a: Absol|Absol, L80|100/100', '|turn|3'],
         }
         copy = f.catalog.abilities.ability_id('Immunity')
-        # Also hold a trapping ability: the exact-state features key a benched foe's trap flag on its known ability.
+        # Also hold a trapping ability and Early Bird: the exact-state features key a benched foe's trap flag and a
+        # sleeping foe's wake certainty on its known ability.
         trapper = f.catalog.abilities.ability_id('Arena Trap')
+        early_bird = f.catalog.abilities.ability_id('Early Bird')
         encode = f.shared()[1]
         for name, lines in cases.items():
             with self.subTest(case=name):
@@ -70,7 +78,7 @@ class OffFieldCopiedAbilityTests(unittest.TestCase):
                     cleared = encode(holding(0), own, side)
                     self.assertEqual(np.asarray(cleared.observation.admitted).tolist(), [True])
                     right = jax.tree_util.tree_leaves(cleared)
-                    for held in (copy, trapper):
+                    for held in (copy, trapper, early_bird):
                         kept = encode(holding(held), own, side)
                         self.assertEqual(np.asarray(kept.observation.admitted).tolist(), [True])
                         left = jax.tree_util.tree_leaves(kept)
@@ -80,6 +88,42 @@ class OffFieldCopiedAbilityTests(unittest.TestCase):
                             where = f'owner {owner} held {held} leaf {index}'
                             self.assertEqual((x.dtype, x.shape), (y.dtype, y.shape), where)
                             self.assertEqual(x.tobytes(), y.tobytes(), where + ' differs')
+
+    def test_device_encoder_masks_off_field_borrowed_abilities(self):
+        """The device collector's encoder (engine_device_observation.encode): a borrowed ability held on a present,
+        off-field slot, own or foe, leaves every output unchanged; the same value on the active slot is written."""
+        import jax
+        import numpy as np
+        import jax.numpy as j
+        from gpu_engine import engine_device_observation as e
+        from test_gpu_engine_device_observation import DeviceObservationTests
+        DeviceObservationTests.setUpClass()
+        fixture = DeviceObservationTests()
+        state, public, owners, legal = fixture.facts(b=2)
+        # A second present, living, off-field foe (public slot 1) beside the active foe (public slot 0).
+        public = public._replace(species=public.species.at[:, 1].set(2), level=public.level.at[:, 1].set(80),
+                                 present=public.present.at[:, 1].set(True))
+        tables = DeviceObservationTests.tables
+        zero = j.zeros((2, 6), j.int32)
+        def run(foe, own):
+            return e.encode(state, public._replace(borrowed_ability=foe, own_borrowed_ability=own), tables,
+                            observer_sides=owners, legal_action_mask=legal)
+        def leaves(x):
+            return [np.asarray(v) for v in jax.tree_util.tree_leaves(x)]
+        cleared = leaves(run(zero, zero))
+        # Own tokens are in request order: token 0 is the active (own_order puts physical 1, the active, first).
+        off_field = j.zeros((2, 6), bool).at[:, 1:].set(True)
+        for held in (1, 2):   # the fixture's engine abilities: immunity, pressure
+            with self.subTest(held=held):
+                value = j.where(off_field, held, 0)
+                kept = leaves(run(value, value))
+                self.assertEqual(len(kept), len(cleared))
+                for index, (x, y) in enumerate(zip(kept, cleared)):
+                    self.assertEqual((x.dtype, x.shape), (y.dtype, y.shape), f'held {held} leaf {index}')
+                    self.assertEqual(x.tobytes(), y.tobytes(), f'held {held} leaf {index} differs')
+                # Positive control: on the active slot the same value is a written input.
+                active = leaves(run(zero.at[:, 0].set(held), zero.at[:, 0].set(held)))
+                self.assertTrue(any(x.tobytes() != y.tobytes() for x, y in zip(active, cleared)))
 
 
 if __name__ == '__main__':
