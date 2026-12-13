@@ -124,6 +124,9 @@ function snapshot(battle) {
           destinybond:!!v.destinybond,
           attract:!!v.attract,
           substitute:v.substitute ? v.substitute.hp : null,
+          // move_proof's comparison contract: Protect/Detect/Endure's stall counter and the linked trap volatiles
+          stall:v.stall ? (v.stall.counter ?? null) : null,
+          trapped:!!v.trapped, trapper:!!v.trapper,
           names:Object.keys(v).sort(),
         },
         // Transform (compared only under require_fields ["transform"]): the copy's species, stats, types, ability and
@@ -133,10 +136,16 @@ function snapshot(battle) {
           ability:p.ability || '', hp_type:(p.hpType || '').toLowerCase(), hp_power:p.hpPower ?? null,
           base_moves:p.baseMoveSlots.map(m => m.id), base_pp:p.baseMoveSlots.map(m => m.pp)}};
     });
-    return {active:originalIndex(side.active[0]), mons, mask:requestMask(battle, side.n)};
+    // move_proof's comparison contract: Spikes layers and the active slot's Wish (duration and stored HP).
+    const wish = side.slotConditions && side.slotConditions[0] && side.slotConditions[0].wish;
+    return {active:originalIndex(side.active[0]), mons, mask:requestMask(battle, side.n),
+      spikes:side.sideConditions.spikes ? side.sideConditions.spikes.layers : 0,
+      wish:wish ? {duration:wish.duration ?? null, hp:wish.hp ?? null} : null};
   });
   const winner = !battle.ended ? null : battle.winner === 'p1' ? 0 : battle.winner === 'p2' ? 1 : 2;
-  return {turn:battle.turn, ended:!!battle.ended, winner, sides, log_tail:battle.log.slice(-40)};
+  const field = battle.field;
+  return {turn:battle.turn, ended:!!battle.ended, winner, sides, log_tail:battle.log.slice(-40),
+    weather:field.weather || '', weather_duration:field.weather ? (field.weatherState.duration ?? null) : null};
 }
 
 // Device mode (effect_probe.py --device): each player's own protocol channel since the previous call, as

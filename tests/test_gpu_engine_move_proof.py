@@ -1,14 +1,17 @@
-"""The differential move-proof harness (gpu_engine/move_proof.py): its pure parts, on synthetic Showdown facts.
+"""The differential move-proof harness (gpu_engine/move_proof.py, move_proof_contract.py): its pure parts, on synthetic
+simulator facts and protocol lines.
 
-Light by design: no simulator, no engine step. The two-engine runs themselves (a correct table row proves, a wrong one
-fails) are measured on the cluster and quoted in the records under gpu_engine/move_proofs.
+Light by design: no simulator, no engine step. The two-engine runs (exact lanes, coverage counted from the simulator's
+protocol, the self-mutation leg) are measured on the cluster and quoted in the records under gpu_engine/move_proofs;
+the last test reads those records and checks that every verdict is the one its own requirements earn.
 """
-import copy
+from collections import Counter
 import json
 from pathlib import Path
 import unittest
 
 from gpu_engine import move_proof as mp
+from gpu_engine import move_proof_contract as mc
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -18,191 +21,301 @@ def facts():
         out = dict(id=id, name=id.title(), type=type, category=category, basePower=power, accuracy=accuracy,
                    priority=0, pp=10, target=target, flags=flags or {'protect': 1}, status=None, volatileStatus=None,
                    boosts=None, self=None, secondaries=list(secondaries), critRatio=1, multihit=None, recoil=None,
-                   drain=None, ohko=False, damage=None, weather=None, selfSwitch=None, forceSwitch=False, heal=None)
+                   drain=None, ohko=False, damage=None, weather=None, sideCondition=None, slotCondition=None,
+                   pseudoWeather=None, ignoreImmunity=None, selfSwitch=None, forceSwitch=False, heal=None)
         out.update(kw)
         return out
+    sec = lambda chance, **kw: dict(dict(chance=chance, status=None, volatileStatus=None, boosts=None, self=None), **kw)
     moves = {m['id']: m for m in [
-        move('mudslap', 'Ground', 'Special', 20, secondaries=[dict(chance=100, status=None, volatileStatus=None,
-             boosts={'accuracy': -1}, self=None)]),
-        move('waterpulse', 'Water', 'Special', 60, secondaries=[dict(chance=20, status=None,
-             volatileStatus='confusion', boosts=None, self=None)]),
+        move('mudslap', 'Ground', 'Special', 20, secondaries=[sec(100, boosts={'accuracy': -1})]),
+        move('waterpulse', 'Water', 'Special', 60, secondaries=[sec(20, volatileStatus='confusion')]),
+        move('blizzard', 'Ice', 'Special', 120, accuracy=70, secondaries=[sec(10, status='frz')]),
         move('leer', 'Normal', 'Status', 0, boosts={'def': -1}),
         move('swagger', 'Normal', 'Status', 0, accuracy=90, volatileStatus='confusion', boosts={'atk': 2}),
         move('tackle', 'Normal', 'Physical', 35, flags={'contact': 1, 'protect': 1}),
         move('surf', 'Water', 'Special', 95), move('earthquake', 'Ground', 'Physical', 100),
         move('substitute', 'Normal', 'Status', 0, target='self'), move('protect', 'Normal', 'Status', 0, target='self'),
-        move('roar', 'Normal', 'Status', 0), move('thunderbolt', 'Electric', 'Special', 95),
+        move('psybeam', 'Psychic', 'Special', 65, secondaries=[sec(10, volatileStatus='confusion')]),
+        move('reflect', 'Psychic', 'Status', 0, target='allySide', sideCondition='reflect'),
+        move('thunderbolt', 'Electric', 'Special', 95), move('flash', 'Normal', 'Status', 0, accuracy=70, boosts={'accuracy': -1}),
     ]}
-    chart = {t: {} for t in ('normal', 'water', 'ground', 'electric', 'ghost', 'flying', 'grass', 'fire')}
+    chart = {t.lower(): {} for t in mc.GEN3_TYPES}
     chart['ghost'] = {'Normal': 3}; chart['flying'] = {'Ground': 3}; chart['grass'] = {'Water': 2, 'Ground': 2}
-    chart['fire'] = {'Water': 1, 'Ground': 1}; chart['water'] = {'Water': 2}
-    names = [('z', ['Normal'], 'Run Away'), ('y', ['Electric'], 'Static'), ('a', ['Normal'], 'Serene Grace'), ('b', ['Water'], 'Torrent'), ('c', ['Ground'], 'Clear Body'),
-             ('d', ['Ghost'], 'Levitate'), ('e', ['Flying'], 'Keen Eye'), ('f', ['Grass'], 'Own Tempo'),
-             ('g', ['Fire'], 'Shield Dust'), ('h', ['Electric'], 'Compound Eyes'), ('i', ['Water', 'Ground'], 'Water Absorb'),
-             ('j', ['Normal'], 'Hyper Cutter'), ('k', ['Fire'], 'White Smoke'), ('l', ['Grass'], 'Inner Focus'),
-             ('m', ['Normal'], 'Clear Body'), ('n', ['Normal'], 'Keen Eye'), ('o', ['Normal'], 'Shield Dust'),
-             ('p', ['Normal'], 'Levitate'), ('q', ['Normal'], 'Own Tempo'), ('x', ['Normal'], 'Pressure')]
-    speeds = {'z': 1, 'x': 999}
-    species = {sid: dict(id=sid, name=sid.upper(), types=types, level=80, spe=speeds.get(sid, 10 + n), gender=None, abilities=[ability],
-                         legal_abilities=[ability], movepool=['earthquake', 'protect', 'roar', 'surf', 'tackle', 'thunderbolt'])
+    chart['fire'] = {'Water': 1, 'Ground': 1, 'brn': 3}; chart['water'] = {'Water': 2}; chart['ice'] = {'frz': 3}
+    names = [('z', ['Normal'], 'Run Away'), ('a', ['Normal'], 'Serene Grace'), ('b', ['Water'], 'Torrent'),
+             ('c', ['Ground'], 'Clear Body'), ('d', ['Ghost'], 'Levitate'), ('e', ['Flying'], 'Keen Eye'),
+             ('f', ['Grass'], 'Own Tempo'), ('g', ['Fire'], 'Shield Dust'), ('h', ['Electric'], 'Compound Eyes'),
+             ('i', ['Water', 'Ground'], 'Water Absorb'), ('j', ['Normal'], 'Hyper Cutter'), ('k', ['Ice'], 'Magma Armor'),
+             ('m', ['Normal'], 'Inner Focus'), ('n', ['Psychic'], 'Synchronize'), ('o', ['Normal'], 'Thick Fat'),
+             ('p', ['Normal'], 'Pressure'), ('q', ['Normal'], 'Early Bird'), ('r', ['Normal'], 'Sturdy')]
+    species = {sid: dict(id=sid, name=sid.upper(), base=sid.upper(), types=types, level=80, spe=10 + n, bulk=300 + n,
+                         gender=None, abilities=[ability], legal_abilities=[ability],
+                         movepool=['earthquake', 'protect', 'substitute', 'surf', 'tackle', 'thunderbolt', 'psybeam'])
                for n, (sid, types, ability) in enumerate(names)}
-    return dict(moves=moves, species=species, typeChart=chart)
+    abilities = {a.lower().replace(' ', ''): dict(id=a.lower().replace(' ', ''), name=a, handlers={}, immune_to=[])
+                 for _, _, a in names}
+    abilities['owntempo']['handlers'] = {'onHit': "onHit(t,s,m){ this.add('-immune', t, 'confusion') }",
+                                         'onTryAddVolatile': 'x'}
+    interactions = {
+        'swagger': [dict(kind='ability', id='owntempo', name='Own Tempo', side='defender',
+                         why=['onHit', 'onTryAddVolatile(confusion)']),
+                    dict(kind='ability', id='compoundeyes', name='Compound Eyes', side='attacker', why=['onSourceModifyAccuracy']),
+                    dict(kind='ability', id='notinformat', name='Not In Format', side='defender', why=['onTryHit']),
+                    dict(kind='item', id='brightpowder', name='BrightPowder', side='defender', why=['onModifyAccuracy'])],
+        'blizzard': [dict(kind='ability', id='magmaarmor', name='Magma Armor', side='defender', why=['onUpdate', 'onImmunity(frz)']),
+                     dict(kind='ability', id='serenegrace', name='Serene Grace', side='attacker', why=['onModifyMove']),
+                     dict(kind='ability', id='shielddust', name='Shield Dust', side='defender', why=['onModifySecondaries'])],
+        'leer': [dict(kind='ability', id='clearbody', name='Clear Body', side='defender', why=['onTryBoost[def]']),
+                 dict(kind='ability', id='hypercutter', name='Hyper Cutter', side='defender', why=['onTryBoost'])],
+    }
+    for m in moves:interactions.setdefault(m, [])
+    return dict(moves=moves, species=species, typeChart=chart, abilities=abilities, items={},
+                interactions=interactions, formatAbilities=sorted(abilities), formatItems=['lumberry'])
+
+
+VOCAB_ABILITIES = {a for a in facts()['abilities']}
+
+
+def contract(move, f=None):
+    f = f or facts()
+    c = mc.interaction_contract(f['moves'][move], f, abilities=VOCAB_ABILITIES, items={'lumberry'},
+                                holders=lambda a: mp.holders_of(f, a, move))
+    for e in c:e['move_type'] = f['moves'][move]['type']
+    return c
+
+
+class ContractTests(unittest.TestCase):
+    def test_simulator_interactions_enter_only_inside_the_format(self):
+        ids = {e['id'] for e in contract('swagger')}
+        self.assertIn('ability:owntempo:defender', ids)
+        self.assertIn('ability:compoundeyes:attacker', ids)
+        self.assertNotIn('ability:notinformat:defender', ids)
+        self.assertNotIn('item:brightpowder:defender', ids)
+        f = facts()
+        self.assertEqual(mc.out_of_format(f['moves']['swagger'], f, abilities=VOCAB_ABILITIES, items={'lumberry'}),
+                         ['ability Not In Format (defender)', 'item BrightPowder (defender)'])
+
+    def test_types_volatiles_and_states_from_the_move_data(self):
+        ids = {e['id'] for e in contract('blizzard')}
+        self.assertIn('type:ice:frz', ids)                       # the type chart: Ice cannot be frozen
+        self.assertIn('volatile:substitute', ids)
+        self.assertIn('volatile:protect', ids)
+        self.assertIn('state:has-status:frz', ids)
+        ids = {e['id'] for e in contract('tackle')}
+        self.assertIn('type:ghost:immune', ids)
+        self.assertNotIn('state:has-status:frz', ids)
+        self.assertIn('state:stage-limit:def', {e['id'] for e in contract('leer')})
+        self.assertEqual([e['id'] for e in contract('substitute')], [])   # a self move meets no defender
+
+    def test_blockers_read_the_handlers(self):
+        b = mc.blockers_from_contract(contract('blizzard'))
+        self.assertIn('magmaarmor', b['frz'])
+        self.assertIn('shielddust', b['frz'])
+        self.assertIn('Ice', b['type:frz'])
+        b = mc.blockers_from_contract(contract('leer'))
+        self.assertEqual(b['drop:def'], {'clearbody'})           # Hyper Cutter deleted nothing for Leer
+
+    def test_defining_state(self):
+        f = facts()
+        self.assertEqual(mc.defining_state(f['moves']['swagger']), [('volatile confusion', True)])
+        self.assertEqual(mc.defining_state(f['moves']['reflect']), [('side condition reflect', False)])
+        self.assertFalse(mc.filler_allowed(f['moves']['reflect']))
+        self.assertEqual(mc.defining_state(dict(f['moves']['protect'], volatileStatus='protect')),
+                         [('volatile protect', True), ('stall counter', True)])
 
 
 class ScenarioTests(unittest.TestCase):
-    def test_deterministic_and_six_member_teams(self):
-        a = mp.build_scenarios('waterpulse', facts())
-        b = mp.build_scenarios('waterpulse', facts())
+    def scenarios(self, move):
+        return mp.build_scenarios(move, facts(), contract(move))
+
+    def test_deterministic_and_six_member_sides_without_a_repeated_base_species(self):
+        a, b = self.scenarios('blizzard'), self.scenarios('blizzard')
         self.assertEqual(json.dumps(a, sort_keys=True), json.dumps(b, sort_keys=True))
-        for scenario in a:
-            self.assertEqual([len(t) for t in scenario['teams']], [6, 6], scenario['name'])
-            for team in scenario['teams']:
-                self.assertEqual(len({m['species'] for m in team}), 6, scenario['name'])
-                for m in team:
-                    self.assertLessEqual(len(m['moves']), 4)
-                    self.assertTrue(set(m['moves']) <= set(facts()['moves']))
-                    self.assertNotIn('roar', m['moves'])      # excluded filler
+        for s in a:
+            for lane in range(s['lanes']):
+                teams = mp.lane_teams(s, lane)
+                for team in teams:
+                    self.assertTrue(1 <= len(team) <= 6, s['name'])
+                    self.assertEqual(len({m['species'] for m in team}), len(team), s['name'])
+                    self.assertTrue(all(m['gender'] in ('M', 'F', 'N') for m in team))
 
-    def test_every_member_has_an_explicit_gender(self):
-        """Showdown samples an unset gender at battle start (an uncoupled draw when Attract or Cute Charm is present)."""
-        for scenario in mp.build_scenarios('mudslap', facts()):
-            for team in scenario['teams']:
-                self.assertTrue(all(m['gender'] in ('M', 'F', 'N') for m in team), scenario['name'])
+    def test_every_placeable_contract_entry_has_its_own_lanes(self):
+        c = contract('blizzard')
+        cases = [x for s in self.scenarios('blizzard') if s['name'].startswith('contract_') for x in s['lane_cases']]
+        covered = {e for x in cases for e in x['entries']}
+        for e in c:
+            if e['placeable']:self.assertIn(e['id'], covered)
 
-    def test_member_drops_a_repeated_move(self):
+    def test_defender_holder_leads_side_one_with_the_roll_forced(self):
+        cases = {x['label']: x for s in self.scenarios('blizzard') for x in s.get('lane_cases', [])}
+        magma = cases['ability:magmaarmor:defender']
+        self.assertEqual(magma['teams'][1][0]['ability'], 'Magma Armor')
+        self.assertEqual(magma['force']['secondary.0'], 0)
+        self.assertEqual(magma['force']['draws.0.6'], 0)
+        ice = cases['type:ice:frz']
+        self.assertIn('Ice', facts()['species'][ice['teams'][1][0]['species'].lower()]['types'])
+        grace = [k for k in cases if k.startswith('ability:serenegrace:attacker')]
+        self.assertTrue(grace)
+        self.assertEqual(cases[grace[0]]['teams'][0][0]['ability'], 'Serene Grace')
+
+    def test_threshold_defender_is_eligible(self):
+        th = next(s for s in self.scenarios('blizzard') if s['name'] == 'thresholds')
+        labels = [x['label'] for x in th['lane_cases']]
+        for want in ('status:frz<10', 'status:frz>=10', 'accuracy<70', 'accuracy>=70', 'crit<1', 'crit>=1'):
+            self.assertIn(want, labels)
+        self.assertTrue(any('(Serene Grace)' in x for x in labels))
         f = facts()
-        self.assertEqual(mp.member(f, 'a', ['tackle', 'surf', 'tackle'])['moves'], ['tackle', 'surf'])
+        for x in th['lane_cases']:
+            d = x['teams'][1][0]
+            sid = d['species'].lower()
+            self.assertEqual(mp.effectiveness(f, 'Ice', f['species'][sid]['types']), 1.0)
+            self.assertNotIn(d['ability'], ('Magma Armor', 'Shield Dust'))
+            self.assertNotIn('Ice', f['species'][sid]['types'])
 
-    def test_move_under_proof_on_the_lead_and_both_seats_in_the_mirror(self):
-        scenarios = {s['name']: s for s in mp.build_scenarios('mudslap', facts())}
-        self.assertEqual(scenarios['matchups']['teams'][0][0]['moves'][0], 'mudslap')
-        mirror = scenarios['mirror_substitute']
-        self.assertTrue(all(m['moves'][:2] == ['substitute', 'mudslap'] for m in mirror['teams'][1]))
-        self.assertEqual(mirror['opening'], [['', 'move 1']])
+    def test_negative_controls_for_a_revealing_ability(self):
+        labels = {x['label'] for s in self.scenarios('swagger') for x in s.get('lane_cases', [])}
+        for tag in ('protect', 'substitute', 'miss', 'secondary-control'):
+            self.assertIn(f'ability:owntempo:defender+{tag}', labels)
+        self.assertEqual(mp.secondary_control(facts()['moves']['swagger'], facts()), 'psybeam')
 
-    def test_matchups_cover_immunity_and_effectiveness(self):
-        labels = {s['name']: s for s in mp.build_scenarios('mudslap', facts())}['matchups']['covers']['defenders']
-        self.assertTrue(any(x.startswith('x0 ') for x in labels), labels)      # Flying: immune to Ground
-        self.assertTrue(any(x.startswith('x2 ') for x in labels), labels)
-        self.assertTrue(any(x.startswith('x0.5 ') for x in labels), labels)
-
-    def test_ability_holders_follow_the_effect(self):
-        scenario = {s['name']: s for s in mp.build_scenarios('mudslap', facts())}['abilities']
-        drop = scenario['covers']['defenders']
-        for ability in ('Shield Dust', 'Clear Body', 'Keen Eye', 'Levitate'):
-            self.assertTrue(any(x.startswith(ability) for x in drop), (ability, drop))
-        self.assertTrue(any(x.startswith(a) for a in ('White Smoke', 'Hyper Cutter') for x in drop), drop)
-        self.assertEqual(len(drop), 6)
-        self.assertFalse(any(x.startswith(('Sturdy', 'Wonder Guard')) for x in drop[:5]), drop)   # effect holders first
-        confusion = {s['name']: s for s in mp.build_scenarios('waterpulse', facts())}['abilities']['covers']['defenders']
-        self.assertTrue(any(x.startswith('Own Tempo') for x in confusion), confusion)
-
-    def test_thresholds_force_both_sides_of_each(self):
-        scenarios = {s['name']: s for s in mp.build_scenarios('waterpulse', facts())}
-        forced = [c['force'] for c in scenarios['thresholds']['lane_cases']]
-        self.assertIn({'secondary.0': 19}, forced)
-        self.assertIn({'secondary.0': 20}, forced)
-        self.assertIn({'secondary.0': 39}, forced)                       # Serene Grace doubles 20 to 40
-        self.assertIn({'secondary.0': 40}, forced)
-        self.assertIn({'draws.0.4': 0, 'draws.0.6': 0}, forced)           # critical roll either side of 1/16
-        self.assertIn({'draws.0.4': 1, 'draws.0.6': 0}, forced)
-        swagger = {s['name']: s for s in mp.build_scenarios('swagger', facts())}['thresholds']['lane_cases']
-        self.assertEqual([c['force'] for c in swagger], [{'draws.0.6': 89}, {'draws.0.6': 90}])
-
-    def test_status_move_without_thresholds_has_no_threshold_scenario(self):
-        self.assertNotIn('thresholds', [s['name'] for s in mp.build_scenarios('leer', facts())])
-
-    def test_threshold_lane_teams_lead_with_the_case_attacker(self):
-        scenario = {s['name']: s for s in mp.build_scenarios('waterpulse', facts())}['thresholds']
-        cases = scenario['lane_cases']
-        grace = next(i for i, c in enumerate(cases) if c['lead'] != 0)
-        teams = mp.lane_teams(scenario, grace)
-        self.assertEqual(teams[0][0]['ability'], 'Serene Grace')
-        self.assertEqual(sorted(json.dumps(m) for m in teams[0]), sorted(json.dumps(m) for m in scenario['teams'][0]))
+    def test_matchup_lead_rotates(self):
+        m = next(s for s in self.scenarios('tackle') if s['name'] == 'matchups')
+        leads = {x['teams'][1][0]['species'] for x in m['lane_cases']}
+        self.assertEqual(len(leads), len(m['lane_cases']))
 
 
 class PolicyTests(unittest.TestCase):
-    def scenario(self, **kw):
-        s = dict(move='mudslap', name='t', policy=dict(prefer=['mudslap', None], p_move=[1.0, 0.0], p_switch=[0.0, 0.0]))
-        s.update(kw)
-        return s
+    scenario = dict(move='tackle', name='t', policy=dict(prefer=['tackle', None], p_move=[1.0, 0.0], p_switch=[0.0, 0.0]),
+                    lane_cases=[dict(label='c', entries=[], teams=[], force={}, script={0: ['', 'move:protect']})])
+    side = dict(active=0, mask=[True, True, True, True, True, True, False, False, False])
 
-    def side(self, mask, active=0):
-        return dict(mask=mask, active=active)
+    def test_prefers_the_move_and_resolves_scripts_by_move_id(self):
+        self.assertEqual(mp.policy_choice(self.scenario, 0, 1, 0, self.side, ['surf', 'tackle', 'protect', 'roar']), 'move 2')
+        self.assertEqual(mp.policy_choice(self.scenario, 0, 0, 1, self.side, ['surf', 'tackle', 'protect', 'roar']), 'move 3')
 
-    def test_prefers_the_move_when_legal(self):
-        moves = ['tackle', 'mudslap', 'surf', 'protect']
-        self.assertEqual(mp.policy_choice(self.scenario(), 0, 0, 0, self.side([True] * 4 + [True] * 5), moves), 'move 2')
-
-    def test_disabled_move_falls_back_to_a_legal_choice(self):
-        moves = ['tackle', 'mudslap', 'surf', 'protect']
-        mask = [True, False, False, False] + [False] * 5
-        self.assertEqual(mp.policy_choice(self.scenario(), 0, 0, 0, self.side(mask), moves), 'move 1')
-
-    def test_forced_switch_names_the_authored_position(self):
-        mask = [False] * 4 + [False, False, True, False, False]       # bench order 0,1,3,4,5 around active 2
-        self.assertEqual(mp.policy_choice(self.scenario(), 0, 0, 0, self.side(mask, active=2), ['a'] * 4), 'switch 4')
-
-    def test_not_asked_is_empty_and_choices_are_seeded(self):
-        self.assertEqual(mp.policy_choice(self.scenario(), 0, 0, 1, self.side([False] * 9), ['a'] * 4), '')
-        s = self.scenario(policy=dict(prefer=[None, None], p_move=[0, 0], p_switch=[0.5, 0.5]))
-        mask = [True] * 9
-        picks = [mp.policy_choice(s, lane, 3, 0, self.side(mask), ['a', 'b', 'c', 'd']) for lane in range(40)]
-        self.assertEqual(picks, [mp.policy_choice(s, lane, 3, 0, self.side(mask), ['a', 'b', 'c', 'd']) for lane in range(40)])
-        self.assertGreater(len(set(picks)), 3)
-
-    def test_opening_is_used_when_legal(self):
-        s = self.scenario(opening=[['', 'move 1']])
-        self.assertEqual(mp.policy_choice(s, 0, 0, 1, self.side([True] * 9), ['substitute', 'b', 'c', 'd']), 'move 1')
+    def test_not_asked_is_empty(self):
+        self.assertEqual(mp.policy_choice(self.scenario, 0, 0, 0, dict(self.side, mask=[False] * 9), ['tackle']), '')
 
 
-class OutcomeTests(unittest.TestCase):
+def use_lines(*lines, after=()):
+    return dict(user='p1a: A', target='p2a: B', lines=list(lines), after=list(after))
+
+
+def mon(status='', boosts=None, ability='runaway', types=('normal',), volatiles=None):
+    return dict(status=status, boosts=boosts or [0] * 7, volatiles=volatiles or {}, item='',
+                transform=dict(ability=ability, types=list(types)))
+
+
+class ProtocolTests(unittest.TestCase):
     def test_new_lines_from_sliding_tails(self):
-        prev = [f'|l{i}' for i in range(40)]
-        cur = prev[5:] + ['|n1', '|n2', '|n3', '|n4', '|n5']
-        self.assertEqual(mp.new_lines(prev, cur), (['|n1', '|n2', '|n3', '|n4', '|n5'], False))
-        self.assertEqual(mp.new_lines(prev[:10], prev[:12]), (['|l10', '|l11'], False))
-        self.assertEqual(mp.new_lines(prev, prev), ([], False))
-        self.assertEqual(mp.new_lines(prev, [f'|x{i}' for i in range(40)])[1], True)
+        self.assertEqual(mp.new_lines(['a', 'b'], ['b', 'c']), (['c'], False))
+        self.assertEqual(mp.new_lines(None, ['a']), (['a'], False))
 
-    def test_outcomes_attributes_lines_to_the_move(self):
-        lines = ['|move|p1a: A|Mud-Slap|p2a: B', '|-damage|p2a: B|80/100', '|-unboost|p2a: B|accuracy|1',
-                 '|move|p2a: B|Tackle|p1a: A', '|-damage|p1a: A|90/100', '|move|p1a: A|Mud-Slap|p2a: B', '|-miss|p1a: A|p2a: B',
-                 '|move|p1a: A|Mud-Slap|p2a: C', '|-fail|p2a: C|unboost|[from] ability: Keen Eye', '|upkeep', '|-damage|p2a: B|1/100']
-        uses, counts = mp.outcomes(lines, 'Mud-Slap')
-        self.assertEqual(uses, 3)
-        self.assertEqual(counts['-damage'], 1)
-        self.assertEqual(counts['-unboost:accuracy'], 1)
-        self.assertEqual(counts['-miss'], 1)
-        self.assertEqual(counts['-fail:ability'], 1)
+    def test_parse_uses_splits_at_the_next_move_and_keeps_the_turn(self):
+        lines = ['|move|p1a: A|Waterpulse|p2a: B', '|-damage|p2a: B|50/100', '|move|p2a: B|Surf|p1a: A',
+                 '|-damage|p1a: A|10/100', '|turn|3']
+        uses = mc.parse_uses(lines, 'Waterpulse')
+        self.assertEqual(len(uses), 1)
+        self.assertEqual(uses[0]['lines'], ['|-damage|p2a: B|50/100'])
+        self.assertIn('|move|p2a: B|Surf|p1a: A', uses[0]['after'])
+
+    def test_status_applied_and_eligible_non_application(self):
+        m = facts()['moves']['blizzard']
+        hit = mc.classify_use(use_lines('|-damage|p2a: B|50/100', '|-status|p2a: B|frz'), m, mon(), mon(), {})
+        self.assertTrue(hit['hit'] and hit['applied']['status:frz'] and hit['eligible']['status:frz'])
+        no = mc.classify_use(use_lines('|-damage|p2a: B|50/100'), m, mon(), mon(), {})
+        self.assertTrue(no['eligible']['status:frz'] and not no['applied']['status:frz'])
+        already = mc.classify_use(use_lines('|-damage|p2a: B|50/100'), m, mon(status='par'), mon(), {})
+        self.assertFalse(already['eligible']['status:frz'])
+        b = mc.blockers_from_contract(contract('blizzard'))
+        self.assertFalse(mc.classify_use(use_lines('|-damage|p2a: B|50/100'), m, mon(ability='magmaarmor'), mon(), b)['eligible']['status:frz'])
+        self.assertFalse(mc.classify_use(use_lines('|-damage|p2a: B|50/100'), m, mon(types=['ice']), mon(), b)['eligible']['status:frz'])
+
+    def test_miss_protect_substitute_and_immunity_are_not_hits(self):
+        m = facts()['moves']['tackle']
+        self.assertTrue(mc.classify_use(use_lines('|-miss|p1a: A|p2a: B'), m, mon(), mon(), {})['missed'])
+        self.assertTrue(mc.classify_use(use_lines('|-activate|p2a: B|move: Protect'), m, mon(), mon(), {})['protected'])
+        self.assertTrue(mc.classify_use(use_lines('|-activate|p2a: B|Substitute|[damage]'), m, mon(), mon(), {})['substitute'])
+        self.assertTrue(mc.classify_use(use_lines('|-immune|p2a: B'), m, mon(), mon(), {})['immune'])
+        for out in (mc.classify_use(use_lines(x), m, mon(), mon(), {}) for x in
+                    ('|-miss|p1a: A|p2a: B', '|-activate|p2a: B|move: Protect', '|-immune|p2a: B')):
+            self.assertFalse(out['hit'])
+
+    def test_own_tempo_reveal_and_a_blocked_drop(self):
+        m = facts()['moves']['swagger']
+        out = mc.classify_use(use_lines('|-boost|p2a: B|atk|2', '|-immune|p2a: B|confusion|[from] ability: Own Tempo'),
+                              m, mon(ability='owntempo'), mon(), mc.blockers_from_contract(contract('swagger')))
+        self.assertEqual(out['revealed'], ['Own Tempo'])
+        self.assertTrue(out['applied']['boost:atk+2'])
+        self.assertFalse(out['eligible']['volatile:confusion'])
+        leer = facts()['moves']['leer']
+        out = mc.classify_use(use_lines('|-fail|p2a: B|unboost|Defense|[from] ability: Clear Body'), leer,
+                              mon(ability='clearbody'), mon(), mc.blockers_from_contract(contract('leer')))
+        self.assertTrue(out['hit'])
+        self.assertFalse(out['eligible']['boost:def-1'])
+        self.assertFalse(mc.classify_use(use_lines(), leer, mon(boosts=[0, -6, 0, 0, 0, 0, 0]), mon(), {})['eligible']['boost:def-1'])
+
+    def test_flinch_counts_only_when_the_target_could_move(self):
+        m = dict(facts()['moves']['tackle'], secondaries=[dict(chance=30, status=None, volatileStatus='flinch', boosts=None, self=None)])
+        got = mc.classify_use(use_lines('|-damage|p2a: B|5/100', after=['|cant|p2a: B|flinch']), m, mon(), mon(), {})
+        self.assertTrue(got['applied']['volatile:flinch'] and got['eligible']['volatile:flinch'])
+        moved = mc.classify_use(use_lines('|-damage|p2a: B|5/100', after=['|move|p2a: B|Surf|p1a: A']), m, mon(), mon(), {})
+        self.assertTrue(moved['eligible']['volatile:flinch'] and not moved['applied']['volatile:flinch'])
+        slower = mc.classify_use(use_lines('|-damage|p2a: B|5/100'), m, mon(), mon(), {})
+        self.assertFalse(slower['eligible']['volatile:flinch'])
+
+    def test_encounters(self):
+        c = contract('swagger')
+        out = dict(protected=True, substitute=False, missed=False)
+        met = mp.encounters(c, None, out, mon(ability='owntempo'), mon())
+        self.assertIn('ability:owntempo:defender', met)
+        self.assertIn('ability:owntempo:defender+protect', met)
+        self.assertIn('volatile:protect', met)
+        self.assertIn('ability:owntempo:defender+secondary-control',
+                      mp.encounters(c, None, out, mon(ability='owntempo'), mon(), control=True))
 
 
 class VerdictTests(unittest.TestCase):
-    def result(self, name='matchups', counts=None, uses=100, outcomes=None, not_exact=()):
-        return dict(name=name, status_counts=counts or {'EXACT': 64}, uses=uses,
-                    outcomes={'-miss': 3} if outcomes is None else outcomes,
-                    not_exact=list(not_exact), lanes=64, steps=12, requests_compared=700, covers={}, unmapped_volatiles={})
+    def coverage(self, **kw):
+        cov = mc.new_coverage()
+        cov.update(uses=200, hits=150)
+        for k, v in kw.items():cov[k] = v
+        return cov
 
-    def test_proven_failed_gap_thin(self):
-        move = facts()['moves']['swagger']
-        both = [self.result(), self.result('thresholds')]
-        self.assertEqual(mp.verdict(move, both)[0], 'PROVEN')
-        bad = dict(lane=3, status='MISMATCH', first_divergence=dict(step=2, diffs=[dict(field='1:0:boosts')]))
-        value, detail = mp.verdict(move, [self.result(counts={'EXACT': 63, 'MISMATCH': 1}, not_exact=[bad]), self.result('thresholds')])
-        self.assertEqual(value, 'FAILED')
-        self.assertEqual(detail['first']['first_divergence']['step'], 2)
-        self.assertEqual(mp.verdict(move, [self.result(counts={'EXACT': 63, 'UNRESOLVED': 1},
-            not_exact=[dict(lane=1, status='UNRESOLVED')]), self.result('thresholds')])[0], 'HARNESS_GAP')
-        self.assertEqual(mp.verdict(move, [self.result(uses=10), self.result('thresholds', uses=10)])[0], 'THIN')
-        self.assertEqual(mp.verdict(move, [self.result(outcomes={}), self.result('thresholds', outcomes={})])[0], 'THIN')
-        self.assertEqual(mp.verdict(move, [self.result()])[0], 'THIN')        # no threshold scenario
+    def test_a_threshold_side_never_consumed_is_thin(self):
+        m = facts()['moves']['waterpulse']
+        cases = mc.threshold_cases(m, 1)
+        cov = self.coverage(applied=Counter({'volatile:confusion': 10}), eligible_not_applied=Counter({'volatile:confusion': 10}))
+        reqs = mc.requirements(m, [], cov, {'matchups': 10}, cases=cases, mutations=[])
+        state, why = mc.state_verdict({'EXACT': 64}, reqs, Counter(), [])
+        self.assertEqual(state, 'THIN')
+        self.assertTrue(any('threshold volatile:confusion<20' in w for w in why))
 
-    def test_mismatch_outranks_harness_statuses(self):
-        move = facts()['moves']['leer']
-        bad = dict(lane=0, status='MISMATCH', first_divergence=dict(step=0, diffs=[]))
-        value, _ = mp.verdict(move, [self.result(counts={'UNRESOLVED': 1, 'MISMATCH': 1, 'EXACT': 62},
-                                                 not_exact=[dict(lane=1, status='UNRESOLVED'), bad])])
-        self.assertEqual(value, 'FAILED')
+    def test_a_surviving_self_mutation_blocks_proven(self):
+        m = facts()['moves']['tackle']
+        reqs = mc.requirements(m, [], self.coverage(), {'matchups': 10}, cases=[],
+                               mutations=[dict(entry='ability:x', detected=False, detail='SURVIVED'),
+                                          dict(entry='ability:y', detected=None)])
+        self.assertEqual(mc.state_verdict({'EXACT': 64}, reqs, Counter(), [])[0], 'THIN')
+        reqs = mc.requirements(m, [], self.coverage(), {'matchups': 10}, cases=[], mutations=[dict(entry='a', detected=True)])
+        self.assertEqual(mc.state_verdict({'EXACT': 64}, reqs, Counter(), []), ('PROVEN', []))
+
+    def test_failed_outranks_gaps_and_gaps_outrank_thin(self):
+        reqs = [('uses', False, '1 use')]
+        self.assertEqual(mc.state_verdict({'EXACT': 1, 'MISMATCH': 1, 'UNRESOLVED': 1}, reqs, Counter(), [])[0], 'FAILED')
+        self.assertEqual(mc.state_verdict({'EXACT': 1}, reqs, Counter({'lockedmove': 3}), [])[0], 'HARNESS_GAP')
+        self.assertEqual(mc.state_verdict({'EXACT': 1}, reqs, Counter(), [('side condition reflect', False)])[0], 'HARNESS_GAP')
+        self.assertEqual(mc.state_verdict({'EXACT': 1}, reqs, Counter(), [])[0], 'THIN')
+
+    def test_public_verdict(self):
+        self.assertEqual(mc.public_verdict({}), 'NOT_RUN')
+        self.assertEqual(mc.public_verdict({'EXACT': 4}), 'DEVICE_CONFIRMED')
+        self.assertEqual(mc.public_verdict({'EXACT': 3, 'MISMATCH': 1}), 'FAILED')
+        self.assertEqual(mc.public_verdict({'EXACT': 3, 'B2_LIMIT': 1}), 'OPEN')
+
+    def test_a_hundred_percent_effect_has_no_not_applied_side(self):
+        cases = mc.threshold_cases(facts()['moves']['mudslap'], 1)
+        self.assertFalse([c for c in cases if c['expect'] == 'not_applied'])
 
 
 class PatchTests(unittest.TestCase):
@@ -222,17 +335,26 @@ class PatchTests(unittest.TestCase):
 
 
 class RecordTests(unittest.TestCase):
-    def test_committed_records_are_proven_and_name_what_they_compared(self):
-        for path in sorted((ROOT / 'gpu_engine/move_proofs').glob('*.json')):
+    def test_committed_records_earn_their_verdicts(self):
+        paths = sorted((ROOT / 'gpu_engine/move_proofs').glob('*.json'))
+        self.assertTrue(paths)
+        for path in paths:
             rec = json.loads(path.read_text())
             self.assertEqual(rec['schema'], mp.RECORD_SCHEMA, path.name)
             self.assertEqual(rec['move'], path.stem)
-            self.assertIn(rec['verdict'], ('PROVEN',), path.name)
+            self.assertTrue(rec['provenance']['simulator']['certified'], path.name)
             self.assertEqual(rec['provenance']['patched'], [], path.name)
-            self.assertIn(rec['provenance']['backend'], ('cpu', 'gpu'), path.name)
-            self.assertTrue(rec['scope'].startswith(f"proven on {rec['provenance']['backend']}"), path.name)
-            self.assertGreaterEqual(rec['compared']['uses'], mp.MIN_USES, path.name)
-            self.assertTrue(rec['compared']['scenarios'] and rec['not_compared'], path.name)
+            state, public = rec['verdict']['state'], rec['verdict']['public']
+            self.assertIn(state, ('PROVEN', 'THIN', 'HARNESS_GAP', 'FAILED'), path.name)
+            self.assertIn(public, ('DEVICE_CONFIRMED', 'OPEN', 'FAILED', 'NOT_RUN'), path.name)
+            self.assertEqual(rec['registry_eligible'], state == 'PROVEN' and public == 'DEVICE_CONFIRMED', path.name)
+            unmet = [r for r in rec['requirements'] if not r['met']]
+            self.assertEqual(state == 'PROVEN', not unmet and not rec['unmapped_volatiles']
+                             and all(d['compared'] for d in rec['comparison']['defining_state'])
+                             and state not in ('FAILED',), path.name)
+            if state == 'PROVEN':
+                self.assertTrue(all(x['detected'] is not False for x in rec['self_test']), path.name)
+            self.assertTrue(rec['comparison']['compared'] and rec['comparison']['not_compared'], path.name)
 
 
 if __name__ == '__main__':

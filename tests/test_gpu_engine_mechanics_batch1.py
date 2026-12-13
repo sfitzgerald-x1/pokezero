@@ -126,5 +126,67 @@ class SimulatorDataTests(unittest.TestCase):
                 self.assertEqual(int(np.asarray(self.e.status)[i]), 0)
 
 
+@unittest.skipUnless(HAS_JAX and shutil.which('node') and showdown_root(), 'requires JAX, node and a built Showdown')
+class EveryImplementedRowTests(unittest.TestCase):
+    """Every move with a non-neutral cell in the secondary or primary effect tables, built over the whole Gen 3 move
+    list, against the simulator's own Gen 3 data: so a changed row of any move (not only this batch's) fails here."""
+    @classmethod
+    def setUpClass(cls):
+        from gpu_engine import effects, mechanics as m, move_proof, secondary
+        cls.facts = move_proof.load_facts(shutil.which('node'), showdown_root())['moves']
+        cls.moves = ['_none'] + sorted(cls.facts)
+        meta = metadata(cls.moves)
+        cls.e, cls.s, cls.m = effects.from_metadata(meta), secondary.from_metadata(meta), m
+        cls.status = {'par': m.PAR, 'brn': m.BRN, 'psn': m.PSN, 'tox': m.TOX, 'slp': m.SLP, 'frz': m.FRZ}
+
+    def stages(self, boosts):
+        return [int((boosts or {}).get(k, 0)) for k in STAGES]
+
+    def implemented(self):
+        a = lambda t: np.asarray(t)
+        s, e = self.s, self.e
+        rows = (a(s.chance) > 0) | (a(s.status) != 0) | a(s.confusion) | a(s.speed_drop) | a(s.spd_drop) | a(s.flinch) \
+            | a(s.self_omni) | a(s.target_drops).any(1) | a(s.self_boosts).any(1) | a(e.target_boosts).any(1) | a(e.confuse)
+        return [self.moves[i] for i in np.flatnonzero(rows)]
+
+    def test_rows_cover_more_than_the_batch(self):
+        self.assertTrue(set(BATCH) <= set(self.implemented()))
+        self.assertGreater(len(self.implemented()), 30)
+
+    def test_secondary_rows_match_the_simulator(self):
+        a = lambda t: np.asarray(t)
+        for move in self.implemented():
+            f = self.facts[move]
+            i = self.moves.index(move)
+            if f['category'] == 'Status':continue
+            with self.subTest(move=move):
+                entries = f['secondaries']
+                self.assertEqual(len(entries), 1, entries)
+                entry = entries[0]
+                self.assertEqual(int(a(self.s.chance)[i]), entry['chance'])
+                self.assertEqual(int(a(self.s.status)[i]), self.status.get(entry['status'], self.m.NONE))
+                self.assertEqual(bool(a(self.s.confusion)[i]), entry['volatileStatus'] == 'confusion')
+                self.assertEqual(bool(a(self.s.flinch)[i]), entry['volatileStatus'] == 'flinch')
+                target = [0] * 7
+                target[3] -= int(bool(a(self.s.spd_drop)[i]))
+                target[4] -= int(bool(a(self.s.speed_drop)[i]))
+                target = [x + y for x, y in zip(target, a(self.s.target_drops)[i].tolist())]
+                self.assertEqual(target, self.stages(entry['boosts']))
+                own = a(self.s.self_boosts)[i].tolist()
+                if a(self.s.self_omni)[i]:own = [x + y for x, y in zip(own, [1, 1, 1, 1, 1, 0, 0])]
+                self.assertEqual(own, self.stages((entry['self'] or {}).get('boosts')))
+
+    def test_primary_rows_match_the_simulator(self):
+        a = lambda t: np.asarray(t)
+        for move in self.implemented():
+            f = self.facts[move]
+            i = self.moves.index(move)
+            if f['category'] != 'Status':continue
+            with self.subTest(move=move):
+                self.assertEqual(a(self.e.target_boosts)[i].tolist(),
+                                 self.stages(f['boosts']) if f['target'] != 'self' else [0] * 7)
+                self.assertEqual(bool(a(self.e.confuse)[i]), f['volatileStatus'] == 'confusion')
+
+
 if __name__ == '__main__':
     unittest.main()

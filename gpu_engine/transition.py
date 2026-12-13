@@ -1968,6 +1968,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 work=work._replace(confusion_counter=_set_active(work.confusion_counter,work,foe,
                     jnp.where(_confuse,2+chance[:,7],_active(work.confusion_counter,work,foe))))
                 if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & effects.confuse[move])
+                if _device_public is not None:
+                    # Own Tempo's onHit prints -immune|T|confusion|[from] ability: Own Tempo for a move whose primary
+                    # volatileStatus is confusion that hits it (not behind a Substitute): the ability is revealed.
+                    device_public.reveal_ability(_device_public,work,foe,acts & hit & effects.confuse[move]
+                        & (_active(work.hp,work,foe)>0) & ((_active(work.substitute_hp,work,foe)==0) | effects.bypass_sub[move])
+                        & table.secondary.own_tempo[_active(work.ability,work,foe)])
             if table.infatuation is not None:
                 # Status moves ignore type immunity; Attract has bypasssub.
                 work,_attracted=infatuation.apply(work,foe,table.infatuation,
