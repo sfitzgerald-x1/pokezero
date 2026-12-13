@@ -54,6 +54,9 @@ class MoveEffects(NamedTuple):
     defrost: jax.Array            # [M], move flag `defrost`: a frozen user still moves and its ModifyMove thaws it (Sacred Fire)
     # Mechanics batch 1 (appended, default None: every field above keeps its position and value).
     confuse: jax.Array | None = None  # [M], primary volatileStatus confusion on the target (Swagger)
+    # Soundproof (appended, default None): the pinned move flag `sound`. With `soundproof` [A] above, a Soundproof
+    # target's onTryHit refuses a sound move aimed at it (data/abilities.ts soundproof; no gen3/gen4 override).
+    sound: jax.Array | None = None    # [M]
 
 
 # Gen 3 inherits gen4's Curse (data/mods/gen4/moves.ts:268-281): a non-Ghost user
@@ -129,7 +132,8 @@ def from_metadata(metadata):
         jnp.asarray(types.index("ghost") if "ghost" in types else -1,jnp.int32),
         jnp.asarray(hit_self),jnp.asarray(target),jnp.asarray(drop_block),
         flags({"aromatherapy"}),flags({"refresh"}),flags({"destinybond"}),move_flag("recharge"),
-        flags({"perishsong"}),flags({"yawn"}),flags({"wrap"}),move_flag("defrost"),flags(set(PRIMARY_CONFUSION)))
+        flags({"perishsong"}),flags({"yawn"}),flags({"wrap"}),move_flag("defrost"),flags(set(PRIMARY_CONFUSION)),
+        move_flag("sound"))
 
 
 def cure_team(state,side,table,*,eligible,_return_write_mask=False):

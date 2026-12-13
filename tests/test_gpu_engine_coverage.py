@@ -10,12 +10,12 @@ class CoverageTests(unittest.TestCase):
     def fixture(self):
         return dict(move_slots=100,move_frequency=[
             {'id':'earthquake','count':40},{'id':'hiddenpowergrass','count':20},
-            {'id':'brickbreak','count':10},{'id':'sing','count':10},
+            {'id':'brickbreak','count':10},{'id':'sing','count':10},   # Sing: complete since its Soundproof guard
             {'id':'transform','count':20}])
 
     def test_partial_and_placeholders_receive_no_selected_effect_credit(self):
         r=ledger(self.fixture(),root=Path(__file__).resolve().parents[1])
-        self.assertEqual(r['weighted_status_shares'],dict(SELECTED_EFFECT_IMPLEMENTED=.6,PARTIAL=.2,PLACEHOLDER=.2))
+        self.assertEqual(r['weighted_status_shares'],dict(SELECTED_EFFECT_IMPLEMENTED=.7,PARTIAL=.1,PLACEHOLDER=.2))
         self.assertIsNone(r['game_qualified_move_share'])
         self.assertIn('not full-game qualification',r['rows'][0]['evidence'])
 
@@ -43,7 +43,7 @@ class CoverageTests(unittest.TestCase):
         r=registry()
         self.assertEqual(r['brickbreak']['status'],'PARTIAL')
         self.assertIn('Screen',r['brickbreak']['missing_intrinsic_effect'])
-        self.assertIn('Soundproof',r['sing']['missing_intrinsic_effect'])
+        self.assertEqual((r['sing']['status'],r['sing']['missing_intrinsic_effect']),('SELECTED_EFFECT_IMPLEMENTED',None))
         # Fidelity M2: Rapid Spin now releases Wrap's partial trap, so it is no longer partial.
         self.assertEqual((r['rapidspin']['status'],r['rapidspin']['missing_intrinsic_effect']),('SELECTED_EFFECT_IMPLEMENTED',None))
 

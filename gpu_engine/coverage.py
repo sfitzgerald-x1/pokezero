@@ -70,8 +70,8 @@ def registry():
         'Substitute hit included)','sustain','rapid_spin fidelity_m2')
     group('brickbreak','Ordinary Fighting damage','mechanics','mechanics',
         partial='Reflect/Light Screen removal is not represented')
-    group('sing','Primary sleep status application','effects','effects',
-        partial='Soundproof admission guard is missing for this sound move')
+    group('sing','Primary sleep status application; a Soundproof target refuses it at TryHit','effects','effects move_proof')
+    group('hypervoice','Ordinary damage; a Soundproof target refuses it at TryHit','effects','move_proof')
     # Fidelity patch A1. The status group above also gained Sleep Clause Mod and
     # Insomnia/Vital Spirit admission (its text predates them and is unchanged).
     group('lovelykiss','Primary sleep at 75% accuracy, Sleep Clause Mod and Insomnia/Vital Spirit admission',

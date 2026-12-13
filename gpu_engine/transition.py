@@ -1460,6 +1460,17 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                         source_class=device_public.negative_items.HP_ACTION)
                 device_public.observe(_device_public,work,acts)
             hit &= ~absorbed.blocked
+            if table.effects is not None and table.effects.sound is not None:
+                # Soundproof (data/abilities.ts soundproof onTryHit, inherited by Gen 3): a sound move aimed at a
+                # Soundproof target fails with -immune [from] ability: Soundproof, at the same TryHit as the absorbing
+                # abilities (after accuracy and Protect, before a Substitute). PP is already spent. The moves that
+                # reach here and carry the flag are Sing's and Hyper Voice's kind: a damaging or primary-status sound
+                # move (Perish Song and Heal Bell keep their own Soundproof rules above and below).
+                _soundproof=(acts & hit & targets_mon & (_active(work.hp,work,foe)>0) & table.effects.sound[move]
+                    & table.effects.soundproof[_active(work.ability,work,foe)])
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_soundproof)
+                if _device_public is not None:device_public.reveal_ability(_device_public,work,foe,_soundproof)
+                hit &= ~_soundproof
         hp = _active(work.hp, work, foe)
         sub_hp = _active(work.substitute_hp,work,foe)
         hits_sub = (sub_hp > 0) & ~bypass_sub
