@@ -1725,9 +1725,13 @@ def boundary_requirements(move, contract, scenarios, cov):
                 if not mod:out.append((name, False, f'the modifier did not act: every audited threshold is the plain {plain[kind]}'));continue
                 if len(mod) > 1:out.append((name, False, f'several modified thresholds {mod} in one entry\'s lanes'));continue
                 t = mod[0]
+                if t >= 100 and not discriminating_rule(case['label'], kind):
+                    out.append((name, False, f'threshold {t:g} (simulator) is 100 or more: no draw can miss, so the '
+                                             'modifier has no observable boundary (unmet; never credited)'));continue
                 if t >= 100:
-                    # no draw can miss at this threshold: the modifier is shown only by a DISCRIMINATING roll, a draw at or
-                    # above the plain threshold (a miss without the modifier) that the simulator hits with it
+                    # the reviewer's Compound Eyes ruling, and only it: no draw can miss at this threshold, so the modifier
+                    # is shown only by a DISCRIMINATING roll, a draw at or above the plain threshold (a miss without the
+                    # modifier) that the simulator hits with it
                     lo = math.ceil(plain[kind])
                     disc = sum(1 for o in obs if lo <= int(o[2]) < 100 and float(o[3]) == t and o[4] == want[kind][0])
                     out.append((name, disc >= 1, f'threshold {t:g} (simulator) is 100 or more: no miss side; discriminating '
@@ -1739,6 +1743,12 @@ def boundary_requirements(move, contract, scenarios, cov):
                 out.append((name, below >= 1 and at >= 1, f'threshold {t:g} (simulator): draw {c - 1} {want[kind][0]} x{below}, '
                                                           f'draw {c} {want[kind][1]} x{at}'))
     return out
+
+
+def discriminating_rule(label, kind):
+    """The discriminating-draw rule for a modified threshold of 100 or more applies to Compound Eyes' accuracy only
+    (the reviewer's ruling); every other modifier at 100 or more stays unmet (pure)."""
+    return kind == 'accuracy' and label.split('@')[0] == 'ability:compoundeyes:attacker'
 
 
 def boundary_scenarios(move, scenarios, cov, lanes, steps):
@@ -1758,7 +1768,8 @@ def boundary_scenarios(move, scenarios, cov, lanes, steps):
                 if any(c['label'].startswith(base + '@bnd') for x in out for c in x['lane_cases']):continue
                 # below 100: the pair straddling the threshold; at 100 or more (no miss side): discriminating draws, the
                 # plain threshold and 99, each a miss without the modifier and a hit with it
-                draws = (t - 1, t) if t < 100 else ((math.ceil(plain), 99) if math.ceil(plain) < 100 else ())
+                draws = ((t - 1, t) if t < 100 else (math.ceil(plain), 99)
+                         if discriminating_rule(case['label'], kind) and math.ceil(plain) < 100 else ())
                 if not draws:continue
                 cases = [dict(case, label=f'{base}@bnd{kind[:3]}{r}', force=dict(case['force'], **{field: r})) for r in draws]
                 out.append(dict(name=f'boundary_{len(out) + 1}', lane_cases=cases, steps=CONTRACT_STEPS,

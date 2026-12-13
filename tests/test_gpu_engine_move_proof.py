@@ -507,6 +507,14 @@ class FailClosedTests(unittest.TestCase):
         self.assertEqual([ok for _, ok, _ in mp.boundary_requirements(flash, [], sc, rolls((70, 110, 'hit')))], [True])
         self.assertEqual([ok for _, ok, _ in mp.boundary_requirements(flash, [], sc, rolls((99, 110, 'hit')))], [True])
         self.assertEqual([ok for _, ok, _ in mp.boundary_requirements(flash, [], sc, rolls((70, 70, 'hit')))], [False])
+        # the ruling covers Compound Eyes only: another modifier at 100 or more (Serene Grace doubling a 50% chance)
+        # stays unmet, a discriminating draw notwithstanding
+        rs = dict(facts()['moves']['mudslap'], id='rocksmash', secondaries=[dict(chance=50, status=None, volatileStatus=None,
+                                                                                boosts={'def': -1}, self=None)])
+        sg = [dict(name='contract_1', move='rocksmash', lane_cases=[dict(label='ability:serenegrace:attacker@sec49', force={})])]
+        sgr = self.coverage(rolls=Counter({'ability:serenegrace:attacker@sec49|secondary|60|100|applied': 1}))
+        self.assertEqual([ok for _, ok, _ in mp.boundary_requirements(rs, [], sg, sgr)], [False])
+        self.assertEqual(mp.boundary_scenarios(rs, sg, sgr, 64, 12), [])
 
     def test_the_hits_row_exclusion_covers_ordinary_status_moves_only(self):
         f = facts()
