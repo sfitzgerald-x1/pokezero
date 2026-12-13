@@ -2,9 +2,11 @@
 that the v5 admission points refuse.
 
 Rules, each shown here by a test:
-1. Invisible by default: the frozen v5 sources, the actor's recorded digests, the v5 contract descriptor and the
-   registered capture source binding equal main; no existing source imports the module or reads a name its types
-   expose (``FrozenSourceTests``, ``SourceScanTests``).
+1. Invisible by default: the frozen v5 sources, the actor's recorded digests and the v5 contract descriptor equal their
+   pinned values; importing the module changes neither the v5 contract descriptor nor the registered capture source
+   binding, compared relatively in fresh interpreters of the same tree; the capture's sources neither list nor
+   statically import a v6 module; no existing source imports the module or reads a name its types expose
+   (``FrozenSourceTests``, ``SourceScanTests``).
 2. A separate type: every guard site a scan of main finds, plus the named boundary points, has a direct control (a v5
    object passes that entry point) and a direct refusal (a v6 object, declaration or v6-stamped data is refused there),
    and a generated "accept v6 here" mutation of that site must fail the suite (``GuardMutationTests``).
@@ -169,7 +171,7 @@ def capture_reach():
 class ImportIdentityAssertions:
     """Importing a v6 module changes no v5 or capture identity: compared RELATIVELY and exactly, in fresh interpreters
     of the same tree, with no literal value of any identity; plus the structural fact that the capture's registered
-    sources neither list nor reach a v6 module."""
+    sources neither list nor statically import a v6 module (see the static-reachability test for its limits)."""
 
     def assert_import_changes_no_identity(self, target):
         without = identity_probe(target, 'without')
@@ -185,6 +187,7 @@ class ImportIdentityAssertions:
         self.assertEqual(set(without['identities']), {'v5_contract_descriptor', 'capture_source_binding'})
 
     def assert_capture_neither_lists_nor_reaches_v6(self):
+        """Listing, and STATIC import reachability; dynamic imports are covered by the literal scans."""
         from pokezero import v5_evaluation_capture as capture
         listed = [name for name in capture.SOURCE_FILES if Path(name).name.startswith('v6_')]
         self.assertEqual(listed, [])
@@ -302,7 +305,13 @@ class FrozenSourceTests(unittest.TestCase):
         self.assertEqual(identity_probe('pokezero.v6_contract', 'without')['identities']['v5_contract_descriptor'],
                          PINNED['v5_contract_descriptor'])   # the frozen v5 contract every v6 digest is computed over
 
-    def test_the_capture_sources_neither_list_nor_reach_a_v6_module(self):
+    def test_the_capture_sources_neither_list_nor_statically_reach_a_v6_module(self):
+        """STATIC reachability only: import statements in the capture's registered source files, followed at any depth.
+        Dynamic imports (importlib with a computed name) and path-based reads are outside it; they are covered by the
+        literal scans of the v6 test files: tests.test_v6_contract SourceScanTests
+        (test_no_existing_source_imports_the_module_or_reads_an_exposed_name), tests.test_v6_data
+        InvisibilityTests.test_nothing_imports_the_carrier and tests.test_v6_state_projector
+        test_only_the_device_projector_imports_the_reference."""
         ImportIdentityAssertions.assert_capture_neither_lists_nor_reaches_v6(self)
 
 

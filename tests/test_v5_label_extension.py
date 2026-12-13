@@ -322,6 +322,16 @@ class LabelIdentityTests(unittest.TestCase):
                 ext.appended_head_shapes(forged, config(arm=arm, **SMALL))
 
 
+MODULE_NAME = 'v5_label_extension'
+# Mentions of the module name in a source file that are NOT imports: (file, the exact value of the string literal that
+# holds the mention, reason). Identified by the literal's value, not by line. Any other mention fails the scan; add an
+# entry here, with a reason, only for a mention that cannot import the module.
+NON_IMPORT_MENTIONS = (
+    ('src/pokezero/v6_contract.py', 'classes follow every plain switch class (v5_label_extension.AppendedMoveLabels)',
+     'the labels.appended block rule text names the class this module defines; a string, never executed'),
+)
+
+
 class SourceScanTests(unittest.TestCase):
     EXPOSED = ['appended_base_classes', 'appended_base_moves', 'appended_base_source_binding_sha256',
                'appended_base_species_variants', 'appended_base_vocabulary_sha256', 'appended_class_order',
@@ -364,25 +374,43 @@ class SourceScanTests(unittest.TestCase):
         self.assertEqual(hits, [])
 
     def test_no_existing_source_imports_the_module(self):
-        """An import of the module, in any form and at any depth (function-level imports included). A mention in a
-        string or comment is not an import: the v6 contract names this module in a block's rule text."""
+        """Fail closed: any mention of the module name in a source file fails, unless it is the exact string literal of a
+        committed allow-list entry for that file (NON_IMPORT_MENTIONS); an entry that no longer matches exactly once
+        also fails. This catches every way of importing the module without enumerating them."""
+        hits, unmatched = [], []
+        for path in self.sources():
+            text = path.read_text(errors='replace')
+            if MODULE_NAME not in text:
+                continue
+            rel = str(path.relative_to(REPO))
+            allowed = [literal for file, literal, _ in NON_IMPORT_MENTIONS if file == rel]
+            for literal in allowed:
+                segments = [ast.get_source_segment(text, node) for node in ast.walk(ast.parse(text))
+                            if isinstance(node, ast.Constant) and type(node.value) is str and node.value == literal]
+                if len(segments) != 1 or text.count(segments[0]) != 1:
+                    unmatched.append((rel, literal))
+                    continue
+                text = text.replace(segments[0], '', 1)
+            if MODULE_NAME in text:
+                hits.append(rel)
+        for file, literal, _ in NON_IMPORT_MENTIONS:   # an entry whose file has no mention at all is stale too
+            if MODULE_NAME not in (REPO / file).read_text(errors='replace') or literal.count(MODULE_NAME) != 1:
+                unmatched.append((file, literal))
+        self.assertEqual(hits, [])
+        self.assertEqual(unmatched, [])
+
+    def test_no_existing_source_imports_the_module_by_any_static_import(self):
+        """A second, independent check: no import statement, at any depth, names the module (the substring scan above
+        is the primary, fail-closed one)."""
         def imports_it(path):
             for node in ast.walk(ast.parse(path.read_text(errors='replace'))):
-                if isinstance(node, ast.Import) and any(a.name.split('.')[-1] == 'v5_label_extension' for a in node.names):
+                if isinstance(node, ast.Import) and any(a.name.split('.')[-1] == MODULE_NAME for a in node.names):
                     return True
                 if isinstance(node, ast.ImportFrom) and (
-                        (node.module or '').split('.')[-1] == 'v5_label_extension'
-                        or any(a.name == 'v5_label_extension' for a in node.names)):
-                    return True
-                if isinstance(node, ast.Call) and getattr(node.func, 'attr', getattr(node.func, 'id', None)) in (
-                        'import_module', '__import__') and any(
-                        isinstance(a, ast.Constant) and isinstance(a.value, str) and a.value.split('.')[-1] == 'v5_label_extension'
-                        for a in node.args):
+                        (node.module or '').split('.')[-1] == MODULE_NAME or any(a.name == MODULE_NAME for a in node.names)):
                     return True
             return False
-        hits = [str(p.relative_to(REPO)) for p in self.sources() if imports_it(p)]
-        self.assertEqual(hits, [])
-
+        self.assertEqual([str(p.relative_to(REPO)) for p in self.sources() if imports_it(p)], [])
 
 class ConsumerRefusalTests(unittest.TestCase):
     """The record in each existing entry point's vocabulary or configuration slot fails there; the plain control passes."""
