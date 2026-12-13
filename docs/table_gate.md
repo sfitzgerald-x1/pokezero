@@ -156,6 +156,27 @@ remain a stated limit.
 
 ## Floats are compared in-process, never through a pinned digest
 
+**The rule.** Computed floating-point outputs (encoder features, calculator features, actor outputs, tracker beliefs)
+may be compared only between runs produced inside one controlled job, on the same device, with the same runtime and
+libraries, and only when that job also shows a self-comparison, the same tree run twice in separate processes,
+bit-identical. They are never compared with, or pinned as, a value or fingerprint persisted from another job, run or
+machine. Stored input bytes (a committed fixture's arrays, as written) may be pinned anywhere.
+
+**What the code enforces today, and what it does not.** At this commit the tool does not bind an encoding to a job:
+
+- the full gate's base-against-head test admits any base encoding of the same recording (it checks only that the
+  encoding's `states_from` equals the recording's digest, and both are read from paths given in the environment);
+- `save_encoded` records no job, device or runtime in an encoding's header;
+- the `compare` command compares any two encoding files, wherever and whenever they were made.
+
+Only the full-gate GPU job's procedure produces both sides in one job on one device: the base tree's encoding and the
+head tree's run in two processes of the same job, one after the other. The determinism controls (bundle A against an
+independently compiled bundle B, in every channel and in the replay) run in ONE process, in the head tree; they are not
+the separate-process self-comparison the rule requires, and the base-against-head verdict does not depend on them. So
+a base-against-head result is evidence under the rule only when the job that produced it is known to have followed
+that procedure, and a non-empty difference cannot yet be told apart from cross-process noise by the tool. Binding
+encodings to a job, and making a separate-process self-comparison a precondition of the verdict, is a separate change.
+
 XLA's CPU float output differs between x86_64 and ARM64 by up to 1 ulp. No digest in S0 that is carried across runs
 covers float bytes:
 
@@ -186,8 +207,8 @@ states), with the nightly runner's XLA flags and with none (the flags change not
 
 So, as the section above states, the nightly test pins no digest of floating-point output. It runs unchanged, with
 nothing skipped, on x86_64 Linux (the hosted nightly runner, GitHub's `ubuntu-latest`, and the cluster's CPU nodes),
-on ARM64 Linux and on macOS ARM64. A base-versus-head comparison of encodings (`compare`) and the full gate encode both sides on the same
-platform, in the same job.
+on ARM64 Linux and on macOS ARM64. A base-versus-head comparison of encodings (`compare`) and the full gate must encode both sides on the same
+platform, in the same job; by procedure only, since the tool does not check it ([above](#floats-are-compared-in-process-never-through-a-pinned-digest)).
 
 ## Two forms
 
@@ -206,8 +227,9 @@ python -m gpu_engine.table_gate_world compare base.npz head.npz --json report.js
 
 `compare` prints states compared, bytes compared and differing bytes per channel, and the first differences located by
 game, step, seat and position. It exits 0 when identical, 1 on any difference and 2 when it refuses. Quote those numbers
-in the change's description. Both encodings come from one job on one machine: their float fields are compared byte for
-byte, and float output differs across CPU architectures.
+in the change's description. Both encodings must come from one job on one machine: their float fields are compared byte
+for byte, and float output differs across CPU architectures. `compare` does not check where they came from (see the
+rule above).
 
 **Full gate** (`tests/test_table_gate_full.py`), **PROVISIONAL**: it replays the games through the public engine step,
 so the tables the belief fold reads inside the step (the fact masks, the pool mask, the law's tables) are covered too.
