@@ -410,7 +410,10 @@ def _snapshot_batch(batch):
     columns = batch.v5_columns
     if not hasattr(columns, 'keys') or set(columns.keys()) != {*V5_STATIC, *V5_ROWS, *V5_ARRAYS}:
         raise ValueError('exact explicit v5 sidecar columns required')
-    rows = len(batch.action_indices)
+    actions = batch.action_indices   # the row count, before any field is admitted against it
+    if actions is None or not hasattr(actions, '__len__'):
+        raise ValueError(f'{FIELD_REFUSAL}: action_indices is required')
+    rows = len(actions)
     none, arrays, plain = [], [], []
     for name in BASE_FIELDS:
         record = _admit(SCHEMA['base', name], getattr(batch, name), rows)
@@ -858,9 +861,10 @@ def read_v6_cache(path, declaration, *, category_vocabulary_sha256):
         for name in names:
             field = SCHEMA[schema_partition, name]
             where = f'v6 store {partition} {name}'
-            dtype, shape, data = _read_array(path, _file_name(partition, name), manifest[partition][name], where,
-                                             dtypes=ARRAY_DTYPES[field.kind], shape=_shape(field, rows))
-            arrays[partition, name] = _admit(field, _array_view((dtype, shape, data)), rows, where)
+            # dtype and shape admitted here from the schema row; the content by the same validator when the batch
+            # below is constructed from these bytes.
+            arrays[partition, name] = _read_array(path, _file_name(partition, name), manifest[partition][name], where,
+                                                  dtypes=ARRAY_DTYPES[field.kind], shape=_shape(field, rows))
     blocks = {}
     for entry in layout:
         dtype, shape, data = _read_array(path, entry.array + FILE_SUFFIX, manifest['blocks'][entry.array],
