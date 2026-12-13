@@ -1489,7 +1489,7 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
     blockers = mc.blockers_from_contract(contract, facts)
     scenarios = build_scenarios(move_id, facts, contract, lanes=args.lanes, steps=args.steps)
     if args.scenarios:
-        scenarios = [sc for sc in scenarios if any(sc['name'].startswith(x) for x in args.scenarios.split(','))]
+        scenarios = [sc for sc in scenarios if sc['name'] in args.scenarios.split(',')]
     control_id = secondary_control(move, facts)
     control = facts['moves'][control_id] if control_id else None
     replay = Replay()
@@ -1625,7 +1625,7 @@ def main(argv=None):
     parser.add_argument('--device-low-optimization', action='store_true', help='compile step_with_public with LOW_OPTIMIZATION')
     parser.add_argument('--device-eager', action='store_true', help='run step_with_public op by op (no compile): a CPU check '
                         'of a device job before it is allocated')
-    parser.add_argument('--scenarios', default=None, help='comma-separated scenario name prefixes to run (a check run)')
+    parser.add_argument('--scenarios', default=None, help='comma-separated scenario names to run (a check run)')
     args = parser.parse_args(argv)
     if args.merge_public:
         if not args.records:parser.error('--merge-public needs --records')
