@@ -30,11 +30,8 @@ do not name the same states (the stored fixture's or the recording's digest) and
 ## Leg 1: the tables profile
 
 Byte identity of a layout change has two legs, both required: the compiled tables (leg 1) and the encoding of recorded
-states (leg 2, the forms below). Leg 1 is `gpu_engine/table_gate_tables.py`:
-
-```sh
-python -m gpu_engine.table_gate_world tables BASE_TREE HEAD_TREE --json tables.json
-```
+states (leg 2, the forms below). Leg 1 is `gpu_engine/table_gate_tables.py`, run by the gate command
+([below](#the-gate-command-two-commit-ids-in)) on the two trees it writes from two commits.
 
 It builds each tree's tables in its own interpreter (its own source, home and caches; CPU, no engine step) and
 compares every leaf of the prepared observation tables (the encoder's and the belief tables), every leaf of the v5
@@ -49,8 +46,8 @@ of which 115 are fold-read belief leaves and 60 encoder-only, 129 calculator lea
 are rank 0), each of its rank and dtype. A leaf missing on both sides is refused there, as is any extra leaf. Every leaf
 must be nonempty (a zero-byte leaf refuses, and so does a comparison of zero bytes), and the 80 leaves the manifest
 puts on the source species axis must have its 221 rows (padding row 0 and the 220 species), so a zero-length species
-axis refuses. The command exits 0 when every leaf is identical, 1 on any difference and 2 when it refuses. Every later
-layout change runs it against its base and quotes its leaf counts per family.
+axis refuses. Every later layout change runs the gate command against its base and quotes leg 1's leaf counts per
+family.
 
 **A layout change changes the manifest in its diff.** A change that adds, removes or reshapes a leaf (a new version
 axis, a lane map) writes the next manifest version (`python -m gpu_engine.table_gate_world manifest OUT.json --version
@@ -59,6 +56,72 @@ reviewer reads. The profile compares two trees under one manifest; a base whose 
 refused, so a layout change also adds the entry-for-entry proof of its mapping.
 
 The report's `value_rule` lists the differing leaves that require the full gate (below).
+
+## The gate command: two commit ids in
+
+```sh
+python -m gpu_engine.table_gate_world gate BASE_COMMIT HEAD_COMMIT [--json REPORT.json] [--advise]
+```
+
+One command computes leg 1 and the trigger decision ([below](#when-the-full-gate-is-required)) in the same invocation
+(`table_gate_rule.gate`). It takes two full commit ids and nothing else. A ref, a branch name, an abbreviation or a tree
+id refuses, and there is no option to pass a checkout, a folder or a report.
+
+1. It resolves each commit to its tree in the object database of the repository it runs from.
+2. It writes each tree into a fresh temporary folder from git objects (`git archive` of the commit) and verifies the
+   folder file by file against `git ls-tree -r`. Every blob must be a file of its mode whose bytes hash to the listed
+   blob id, every gitlink an empty folder, with nothing missing and nothing else. It never reads a checkout, an index
+   or `git status`, so an assume-unchanged or skip-worktree edit, an untracked file or an ignored file in the caller's
+   checkout cannot reach the build.
+3. Leg 1 builds both trees' tables from those folders, each in its own interpreter, and compares them. Both folders
+   are verified again after the build, so a build that writes into the tree it builds from refuses.
+4. The changed paths come from a diff of the two TREE objects: `git -c diff.ignoreSubmodules=none diff-tree -r
+   --no-renames -z --ignore-submodules=none BASE_TREE HEAD_TREE`. The diff is cross-checked against the two trees'
+   own `ls-tree` listings, and any disagreement refuses. Git's submodule-ignore settings (`ignore = all` in
+   `.gitmodules`, or in the repository's configuration) cannot hide a changed gitlink.
+5. It checks the report it has just produced for internal consistency (`check_report`, below) and applies the two rules
+   to the report and the changed paths.
+
+It prints leg 1's counts and the decision. It exits 0 when leg 1 is identical and the full gate is not required, 1
+when leg 1 is identical and the full gate is required, 3 when leg 1 found a difference (the decision then says whether
+the full gate is required too), and 2 when it refuses. `--json` writes the report: the two commit ids and their tree
+ids, every leaf's bytes and shape, the differing leaves, the submodules' commits and the decision. The report is an
+output only. No command reads a decision back from a file; the earlier `tables BASE_TREE HEAD_TREE` and `triggers
+BASE HEAD --tables REPORT` commands are gone.
+
+**Submodules.** The table build does not need submodule contents. The repository has one submodule,
+`third_party/foul-play`. In a materialised tree its gitlink is an empty folder, and leg 1 builds every manifest leaf
+there, so the build demonstrably runs without it. The report records each side's gitlink commits (`submodules`) and
+`submodules_materialised: false`. A changed gitlink is a changed path. Under `third_party/` it lies under a root, and a
+gitlink anywhere else requires the full gate too, because its contents are not paths of the tree. `.gitmodules` is a
+root.
+
+**The internal consistency assertion** (`check_report`) on the report the command has just produced. It refuses (exit
+2), whatever the types it meets, unless:
+
+- every manifest leaf is measured and nothing else, each with a positive byte count equal to its recorded shape's size
+  times its manifest dtype's item size, at the manifest's rank, on the manifest's 221 rows when it lies on the species
+  axis (the manifest records rank and dtype, not whole shapes);
+- every differing leaf is a manifest leaf, listed once, with known kinds, a differing byte count that is positive
+  exactly when its bytes differ and never more than the leaf holds, and both sides' shapes;
+- the per-family, total and K1 counts (leaves, bytes, differing leaves and differing BYTES) equal the sums over the
+  leaves;
+- `identical` holds exactly when no leaf differs, the located examples are exactly the first entries of the differing
+  list, and `value_rule` is the one the rule computes.
+
+**A stored report.** A later step that consumes a stored report must call `table_gate_rule.check_stored(report)`. It
+re-derives both tree identities from the report's commit ids in the object database, refuses when the base's tree or
+the head's tree differs from the report's (each checked on its own), and re-runs the consistency assertion under the
+head commit's committed manifest. Today's consumer is the full-gate job's record: the corpus recording packet of the
+corpus change stacked on this one, which quotes leg 1's report for the heads it ran on.
+
+**Trust boundary.** The gate trusts two things and nothing else: the git object database of the repository it runs
+from, and the Python environment it runs in (the interpreter, the installed packages and this tool's own code). It
+reads no checkout, index, `git status` or report. Its git commands read no system or global git configuration, no
+`GIT_*` variable and no replacement objects. The repository's own configuration can change neither the diff (submodule
+ignoring is overridden) nor the trees (each is checked against `ls-tree`). What lies outside that boundary stays a
+stated limit. The simulator checkout and node, which the build runs, are external simulator inputs. The installed
+packages are trusted, not checked. Environment settings (for example the JAX and XLA flags) are not checked either.
 
 ## Two forms
 
@@ -84,15 +147,16 @@ so the tables the belief fold reads inside the step (the fact masks, the pool ma
 It is base versus head on a common recording: the games are recorded once in the base tree, and the same decision
 coordinates, actions and actor parameters are replayed and encoded in each tree (`table_gate_world record` and
 `replay`; the module docstring has the commands). The engine step's compile does not fit a hosted runner, so it runs on
-an accelerator. It has not yet had its first clean run in this form; until it has, it is not an admission criterion,
-and a change that uses it says that it ran on the provisional gate. Its in-tree determinism control (bundle A against an
+an accelerator. An earlier commit of the gate's code had one clean base-versus-head run (10 tests; 5,240 states and
+373,585,800 bytes compared, 0 differing). The gate's code at this head has not had one yet. Until it has, it is not an
+admission criterion, and a change that uses it says that it ran on the provisional gate. Its in-tree determinism control (bundle A against an
 independently compiled bundle in the same tree) is not the gate: a change in the shared compiler moves both of its
 sides.
 
 ## When the full gate is required
 
 The full gate is required when EITHER of two rules in `gpu_engine/table_gate_rule.py` fires. **The trigger is
-deliberately coarse.** It decides from changed paths and from leg 1's report only. No reasoning about imports and no
+deliberately coarse.** It decides from changed paths and from the leg-1 report the same invocation produced, only. No reasoning about imports and no
 measurement can turn it off, so almost every change to the engine's source needs the full gate once, at its final head.
 
 **(a) The PATH rule.** The full gate is required when any changed, added, removed or renamed path lies under one of
@@ -107,8 +171,10 @@ reason in the code):
 | `third_party/` | vendored code and patches: `src/pokezero/foulplay_bridge.py` puts `third_party/foul-play` on the import path, and the native search engine is built with the patches |
 | `rust/` | the native search engine, which `src/pokezero` imports as an installed extension |
 | `pyproject.toml`, `uv.lock` | the dependency pins and locked versions: another jax or numpy can change the compiled step or a table |
+| `.gitmodules` | the submodule settings: where `third_party/foul-play` comes from, and whether git ignores its changes |
 
-A Python file outside these roots also counts, because the repository root is on the import path.
+A Python file outside these roots also counts, because the repository root is on the import path, and so does a
+changed gitlink (a submodule) anywhere.
 
 Exempt, and nothing else:
 
@@ -118,8 +184,11 @@ Exempt, and nothing else:
   and a new file or package under a root is on no list. An entry must name a file that exists under a root and is
   neither a closure entry nor build data, so an entry whose file was removed or renamed refuses (`check_exempt`).
 
-The changed paths come from `git diff --no-renames -z` of the same two trees leg 1 compares, not from the merge base,
-so a renamed file counts as the removal of its old path and the addition of its new one.
+A change to an exempt file's CONTENT is not gated: the rule sees an exempt path and lets it through, whatever the file
+now does. Such a change needs a human look in review. That is the residual cost of exact-path exemptions.
+
+The changed paths come from the diff of the same two tree objects leg 1 compares (the command, above), not from the
+merge base, so a renamed file counts as the removal of its old path and the addition of its new one.
 
 - It sees any change to a file under the roots, whatever the file does, and any new file there.
 - It cannot see what lies outside the repository (the simulator checkout, the installed packages themselves),
@@ -133,14 +202,8 @@ initialisation or step reads it), or in a leaf the manifest does not classify. E
 unclassified field fails the nightly test. A belief leaf takes its field's class. Every other leaf (the encoder's
 tables, the calculator's tables, the binding) is encoder-only, because the step is given the belief tables alone.
 
-Its input must be a structurally valid leg-1 report, and anything else refuses (`check_report`). A valid report has:
-
-- the committed manifest version;
-- every manifest leaf measured, each with a nonzero byte count, and no other leaf;
-- per-family, total and K1 counts that agree with the measured leaves and with the differing leaves;
-- the identities of the two trees compared.
-
-So a file holding only `{"differing": []}` refuses; it is never read as "not required".
+It reads the report the same invocation has just produced from the trees it materialised, never a file, and only
+after that report passed the internal consistency assertion.
 
 - It sees a changed table value whatever caused it: a constant bound when a module is imported, a data file, the
   simulator checkout, an installed package.
@@ -148,26 +211,14 @@ So a file holding only `{"differing": []}` refuses; it is never read as "not req
   identical), the engine's own mechanics tables (which the step reads and leg 1 does not dump), and tables under other
   build inputs than leg 1's single contract, team bank and simulator.
 
-Leg 1 names its two trees: each must be a git checkout whose files are exactly its HEAD tree (no tracked file changed,
-no untracked file, no ignored Python file), and the report records both tree ids.
-
-```sh
-python -m gpu_engine.table_gate_world tables BASE_TREE HEAD_TREE --json tables.json
-python -m gpu_engine.table_gate_world triggers BASE_REV HEAD_REV --tables tables.json [--repo REPO] [--advise]
-```
-
-`triggers` refuses revisions whose trees differ from the two the report names. It exits 1 when the full gate is
-required and 0 when neither rule fires. It exits 2 when it refuses: a report that is not structurally valid, a report
-on other trees, a stale exemption, or no report while the PATH rule does not fire.
-
 **Advisory only.** These help a reviewer judge an exemption; neither can turn the full gate off.
 
 - *The static closure.* It is the static import closure of the engine step, the belief fold, the belief tables'
   schema and builder, the table preparation, the team build and the gate's own build of tables and games (10 entry
   modules; 443 files today). It comes from an AST walk over every import statement in each file, nested ones
   included, with relative imports resolved and parent packages added. A name that is both a module (`name.py`) and a
-  package (`name/__init__.py`) resolves to both files, since the import system prefers the package. `triggers
-  --advise` prints the importer chain of each path the PATH rule flags.
+  package (`name/__init__.py`) resolves to both files, since the import system prefers the package. `gate
+  --advise` prints the importer chain of each path the PATH rule flags, from the materialised trees.
 - *The measurements.* The tests trace the engine step's initialisation and step and the encoder (without compiling
   them) with the belief tables wrapped and labelled. They also record what the table and game build runs, imports and
   starts, and the regular files it opens through Python in the build process (by a str, bytes or path-like path).
@@ -189,7 +240,13 @@ which lies under `src/`.
 
 ## Proof that it can fail
 
-Leg 1 is tested on this tree's dumps: one changed byte, a dtype changed with the same bytes, a scalar against a
+The gate command is tested on synthetic repositories, with leg 1's build replaced by tables made from the manifest:
+an assume-unchanged edit and a skip-worktree edit in the checkout (git status empty) never reach leg 1; a materialised
+tree whose file bytes, mode, entries or gitlink folder differ refuses, and so does a build that writes into either
+tree; a changed gitlink is a changed path with git's submodule-ignore settings off and on; a change to `.gitmodules`
+alone requires the full gate; the diff must agree with the two trees' listings; a stored report whose base tree or
+whose head tree is not its commit's refuses (each tested on its own); a ref, an abbreviation, a tree id and a report
+input are refused. Leg 1 is tested on this tree's dumps: one changed byte, a dtype changed with the same bytes, a scalar against a
 one-element vector and a changed K1 padding row are each found; a leaf removed on one side, a fold-read field or a
 calculator field omitted on both sides, six leaves on both sides, every leaf sliced to zero length and the species axis
 cut to its padding row are each refused; and the dump's shapes equal the production tables' own, read directly as an
@@ -198,9 +255,12 @@ calculator class-table entry and one category vocabulary row (encoder-only check
 the fold (full gate). Each must report differing bytes in the channel that reads it. The comparator is also tested
 directly: one flipped byte in each of the 29 fields the `complete` profile admits is found in its channel, counted once
 and located; 0.0 against -0.0 is a difference. `gpu_engine/table_gate_mutations.py` breaks each check on a copy of the
-source: the guards of the comparator, the profiles, leg 1 and its manifest, the VALUE rule and its report check, the
-PATH rule's changed paths (added, removed and renamed files, the two trees rather than the merge base), the report's
-trees, the exempt list, the advisory closure's edges and the cross-check. It requires each named test to fail by
+source: the guards of the comparator, the profiles, leg 1 and its manifest, the VALUE rule and the report's consistency
+assertion (the K1 differing-byte total among it), the PATH rule's changed paths (added, removed and renamed files, the
+two trees rather than the merge base, changed gitlinks under both submodule-ignore settings, `.gitmodules`, the
+cross-check against the listings), the trees written from git objects (an assume-unchanged edit, a skip-worktree edit,
+the verification after the build), a stored report's base tree and head tree checked separately, the exempt list, and
+the advisory closure's edges and its cross-check. It requires each named test to fail by
 assertion, judged from the test results: detected, errored (the test raised something else), broken (a test was not
 run) or survived.
 

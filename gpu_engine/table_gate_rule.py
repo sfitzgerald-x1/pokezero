@@ -5,22 +5,28 @@ rule fires.
 The trigger is deliberately coarse. It decides from paths and from leg 1's report, never from reasoning about imports
 or from a measurement, so almost every change to the engine's source needs the full gate once, at its final head.
 
-(a) The PATH rule (``path_rule``). The changed paths are those of ``git diff --no-renames`` between the two trees leg 1
-    compares (``changed_paths``), so a renamed file is the removal of its old path and the addition of its new one. A
-    changed, added or removed path requires the full gate when it lies under one of ``ENGINE_ROOTS``, or is a Python
-    file anywhere (the repository root is on the step's and the build's import path), unless it lies under one of
+``gate`` is the single command: it takes two commit ids and nothing else, writes each commit's tree from git objects
+into a fresh folder and verifies it there file by file (``materialise``, ``verify_tree``), runs leg 1 on those folders,
+checks the report it has just produced for internal consistency (``check_report``) and applies both rules. The report
+is an output; a later consumer of a stored one calls ``check_stored``, which re-derives both trees from its commits.
+The gate trusts the git object database of the repository it runs from and the Python environment it runs in, and
+nothing else.
+
+(a) The PATH rule (``path_rule``). The changed paths are those of ``git diff-tree --no-renames`` of the two TREE objects
+    leg 1 compares, with submodule ignoring disabled (``changed_paths``), so a renamed file is the removal of its old
+    path and the addition of its new one, and a changed gitlink is a changed path. A changed, added or removed path
+    requires the full gate when it lies under one of ``ENGINE_ROOTS`` (``.gitmodules`` among them), is a gitlink, or is
+    a Python file anywhere (the repository root is on the step's and the build's import path), unless it lies under one of
     ``EXEMPT_PREFIXES`` (tests, docs, workflow files) or is an exact path on the committed ``EXEMPT`` list, each entry
     with a reason. A new file or package under a root is on no list, so it requires the full gate; nothing is inferred.
     An exemption must name a file that exists under a root (``check_exempt``), so a stale entry refuses.
     It cannot see what lies outside the repository (the simulator checkout, the installed packages themselves), a file
     outside the roots that code under a root reads by path (the build measurement checks that every data file the build
     opens through Python lies under a root; ``check_closure``), environment variables and flags, or a change to an
-    exempt file.
+    exempt file's content (which needs a human look in review).
 (b) The VALUE rule (``value_rule``): leg 1 found a difference in a table leaf whose class in the committed leaf manifest
-    is fold-read (the engine step's initialisation or step reads it), or in a leaf the manifest does not classify. Its
-    input must be a structurally valid leg-1 report (``check_report``): the committed manifest version, every manifest
-    leaf measured with nonzero bytes, counts that agree with each other and with the leaves, and the identities of the
-    two trees compared. Anything else refuses; it is never read as "not required".
+    is fold-read (the engine step's initialisation or step reads it), or in a leaf the manifest does not classify. It
+    reads the report the same invocation has just produced, after the consistency assertion (``check_report``).
     It sees a changed value whatever caused it: a constant bound when a module is imported (Pressure's never-pressured
     move set in src/pokezero/belief.py feeds the fold-read field public_foe_targeted), a data file, the simulator
     checkout, a dependency. It cannot see what leg 1 does not build or compare: a change to the step's or the fold's
@@ -28,8 +34,6 @@ or from a measurement, so almost every change to the engine's source needs the f
     and leg 1 does not dump), and tables under other build inputs than leg 1's (its one contract, team bank and
     simulator).
 
-``triggers`` applies both to two revisions of a repository and leg 1's report on their trees, after checking that the
-report names exactly those two trees.
 
 ADVISORY only (they help a reviewer judge an exemption; neither can turn the full gate off):
 
@@ -57,9 +61,11 @@ from __future__ import annotations
 
 import ast
 from contextlib import contextmanager
+import hashlib
 import os
 from pathlib import Path
 import re
+import shutil  # noqa: F401 - the mutation table's checkout-copy breaks use it
 import subprocess
 import sys
 
@@ -138,6 +144,8 @@ ENGINE_ROOTS = {
     'rust': 'the native search engine, which src/pokezero imports as an installed extension',
     'pyproject.toml': 'the dependency pins: another jax or numpy can change the compiled step or a table',
     'uv.lock': 'the locked dependency versions (as pyproject.toml)',
+    '.gitmodules': 'the submodule settings: where each submodule (third_party/foul-play) comes from, and whether git '
+                   'ignores its changes',
 }
 
 # Folders whose paths never require the full gate, Python files included: the ruling exempts tests, documentation and
@@ -220,10 +228,11 @@ def is_exempt(path, exempt):
     return path in exempt
 
 
-def path_rule(changed, *, exempt=None):
+def path_rule(changed, *, exempt=None, gitlinks=()):
     """{changed path: why} for each changed, added or removed repository path (relative, '/'-separated) that requires the
-    full gate: under an engine root, or a Python file anywhere; and not under an exempt prefix, and not on the exempt
-    list. Paths only: nothing is read, imported or inferred."""
+    full gate: under an engine root, a submodule (``gitlinks``: a changed gitlink anywhere, since its contents are not
+    paths of the tree and may hold Python), or a Python file anywhere; and not under an exempt prefix, and not on the
+    exempt list. Paths only: nothing is read, imported or inferred."""
     exempt = EXEMPT if exempt is None else exempt
     required = {}
     for path in sorted(set(changed)):
@@ -232,6 +241,8 @@ def path_rule(changed, *, exempt=None):
         root = root_of(path)
         if root is not None:
             required[path] = f'under the engine root {root}'
+        elif path in gitlinks:
+            required[path] = 'a submodule (gitlink): its contents are not paths of the tree'
         elif path.endswith('.py'):
             required[path] = 'a Python file (the repository root is on the import path)'
     return required
@@ -267,10 +278,34 @@ def check_exempt(exempt=None, files=None, *, root=ROOT):
         raise Refused('exempt list: ' + '; '.join(problems))
 
 
-# ------------------------------------------------------------------------------------------------ the two trees
+# ------------------------------------------------------------------------------------------------ the two commits
+
+# What the gate trusts: the git object database of the repository it runs from (REPOSITORY), and the Python environment
+# it runs in. It takes two commit ids and nothing else: no checkout, no index, no git status and no report is read. Each
+# commit's tree is written into a fresh folder from git objects (materialise) and verified there file by file against
+# git ls-tree (verify_tree); leg 1 builds from those folders; the changed paths come from a diff of the two tree objects.
+REPOSITORY = ROOT
+SIDES = ('base', 'head')
+GITLINK = '160000'
+_OBJECT_ID = re.compile(r'[0-9a-f]{40}([0-9a-f]{24})?')
+# Forced on every git command the gate runs, so that settings outside the object database cannot change what it reads:
+# paths unquoted, no line-ending conversion and no attributes file when the archive is written (verify_tree checks the
+# bytes against the blobs in any case).
+_GIT_OVERRIDES = ('-c', 'core.quotepath=off', '-c', 'core.autocrlf=false', '-c', 'core.eol=lf',
+                  '-c', f'core.attributesFile={os.devnull}')
+
+
+def _git_env():
+    """The environment of the gate's git commands: none of the caller's GIT_* variables, no system or global
+    configuration, and replacement objects ignored."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull, GIT_NO_REPLACE_OBJECTS='1', GIT_TERMINAL_PROMPT='0',
+               LC_ALL='C')
+    return env
+
 
 def _git(repo, *args):
-    p = subprocess.run(['git', '-C', str(repo), *args], capture_output=True)
+    p = subprocess.run(['git', '-C', str(repo), *_GIT_OVERRIDES, *args], capture_output=True, env=_git_env())
     if p.returncode != 0:
         raise Refused(f'git {" ".join(args)}: ' + p.stderr.decode(errors='replace').strip()[-400:])
     return p.stdout
@@ -281,66 +316,283 @@ def tree_of(repo, revision):
     return _git(repo, 'rev-parse', '--verify', '--quiet', f'{revision}^{{tree}}').decode().strip()
 
 
+def commit_identity(repo, commit):
+    """{commit, tree} of a commit given by its full object id. Refuses anything else: a ref or branch name (which the
+    caller's repository state resolves), an abbreviation, a tree or a blob."""
+    if not isinstance(commit, str) or not _OBJECT_ID.fullmatch(commit):
+        raise Refused(f'{commit!r}: not a full commit id (a ref, a name or an abbreviation is not admitted)')
+    kind = _git(repo, 'cat-file', '-t', commit).decode().strip()
+    if kind != 'commit':
+        raise Refused(f'{commit}: a {kind}, not a commit')
+    return dict(commit=commit, tree=tree_of(repo, commit))
+
+
+def tree_listing(repo, tree):
+    """{path: (mode, type, object id)} of every entry of a tree object, recursively: blobs (100644, 100755), symbolic
+    links (120000) and gitlinks (160000, a submodule's commit), from ``git ls-tree -r -z --full-tree``."""
+    listing = {}
+    for record in _git(repo, 'ls-tree', '-r', '-z', '--full-tree', tree).decode('utf-8', 'surrogateescape').split('\0'):
+        if record:
+            meta, path = record.split('\t', 1)
+            mode, kind, oid = meta.split(' ')
+            listing[path] = (mode, kind, oid)
+    return listing
+
+
 def changed_paths(repo, base_tree, head_tree):
-    """[(status, path)] for every path that differs between two trees: ``git diff --no-renames -z --name-status``, so a
-    renamed file is the removal (D) of its old path and the addition (A) of its new one. Refuses any other status."""
-    out = _git(repo, '-c', 'core.quotepath=off', 'diff', '--no-renames', '--no-ext-diff', '--no-relative', '-z',
-               '--name-status', base_tree, head_tree, '--')
+    """[(status, path, base mode, head mode)] for every path whose entry differs between two TREE objects:
+    ``git -c diff.ignoreSubmodules=none diff-tree -r --no-renames -z --ignore-submodules=none``, so submodule ignoring
+    is disabled on the command line and by a -c override (git's submodule-ignore settings, in the repository's
+    configuration or in .gitmodules, cannot hide a changed gitlink), and a renamed file is the removal (D) of its old
+    path and the addition (A) of its new one. A changed gitlink is a changed path. Nothing is read from a working tree.
+    The list is cross-checked against the two trees' own listings (check_changed); any disagreement refuses."""
+    out = _git(repo, '-c', 'diff.ignoreSubmodules=none', 'diff-tree', '-r', '--no-renames', '-z',
+               '--ignore-submodules=none', base_tree, head_tree)
     tokens = out.decode('utf-8', 'surrogateescape').split('\0')
     if tokens and tokens[-1] == '':
         tokens.pop()
     found, k = [], 0
     while k < len(tokens):
-        status = tokens[k]
+        meta = tokens[k]
+        if not meta.startswith(':') or len(meta[1:].split(' ')) != 5:
+            raise Refused(f'git diff-tree: unexpected record {meta!r}')
+        old_mode, new_mode, _, _, status = meta[1:].split(' ')
         if status not in ('A', 'D', 'M', 'T'):
-            raise Refused(f'git diff: unexpected status {status!r}')
-        found.append((status, tokens[k + 1]))
+            raise Refused(f'git diff-tree: unexpected status {status!r}')
+        found.append((status, tokens[k + 1], old_mode, new_mode))
         k += 2
+    check_changed(found, tree_listing(repo, base_tree), tree_listing(repo, head_tree))
     return found
 
 
-def tree_files(repo, revision):
-    """Every path in a revision's tree (submodules as their path)."""
-    out = _git(repo, 'ls-tree', '-r', '-z', '--name-only', revision)
-    return set(out.decode('utf-8', 'surrogateescape').split('\0')) - {''}
+def _type_of(mode):
+    return mode[:2]     # 10: a regular file, 12: a symbolic link, 16: a gitlink
 
 
-def triggers(base, head, *, report=None, repo=ROOT, exempt=None, manifest=None, advise=False):
-    """Both rules on two revisions of ``repo``. The PATH rule reads the paths that differ between the two revisions'
-    trees (``changed_paths``); the VALUE rule reads leg 1's ``report``, which must be structurally valid
-    (``check_report``) and name exactly these two trees. The exempt list must be sound in the head tree
-    (``check_exempt``). Returns dict(code=1 when the full gate is required, 0 when neither rule fires, 2 when the VALUE
-    rule could not be applied (no report) and the PATH rule does not fire; ...). Refuses (Refused) on any invalid input.
-    ``advise`` adds, for each path the PATH rule flags, its importer chain in the advisory static closure of either
-    revision (None when neither holds it); it decides nothing."""
+def check_changed(found, base, head):
+    """Refuse unless ``found`` (changed_paths' diff) lists exactly the paths whose entries differ between the two
+    trees' listings (tree_listing), each once, with the status and modes those listings give: an independent second
+    reading of the same two tree objects."""
+    want = {}
+    for path in set(base) | set(head):
+        b, h = base.get(path), head.get(path)
+        if b == h:
+            continue
+        status = 'A' if b is None else 'D' if h is None else 'M' if _type_of(b[0]) == _type_of(h[0]) else 'T'
+        want[path] = (status, b[0] if b else '000000', h[0] if h else '000000')
+    have = {path: (status, old, new) for status, path, old, new in found}
+    if len(have) != len(found) or have != want:
+        missing, extra = sorted(set(want) - set(have)), sorted(set(have) - set(want))
+        other = sorted(p for p in set(want) & set(have) if want[p] != have[p])
+        raise Refused('the diff of the two trees disagrees with their listings: '
+                      f'{len(missing)} changed paths missing ({", ".join(missing[:6])}), {len(extra)} extra '
+                      f'({", ".join(extra[:6])}), {len(other)} with another status or mode ({", ".join(other[:6])})'
+                      + ('' if len(have) == len(found) else '; a path listed twice'))
+
+
+def _blob_id(data):
+    return hashlib.sha1(b'blob %d\0' % len(data) + data).hexdigest()
+
+
+def materialise(repo, commit, folder):
+    """Write a commit's tree into ``folder`` (new, or empty) from git objects alone: ``git archive`` of the commit,
+    unpacked here, then verified file by file against ``git ls-tree -r`` (verify_tree). No checkout, index or git status
+    is read, so assume-unchanged and skip-worktree flags, untracked and ignored files cannot matter. A submodule is not
+    materialised: its gitlink becomes an empty folder (the table build does not need submodule contents; the gate's
+    report records each gitlink's commit). Returns {commit, tree, listing}."""
+    identity = commit_identity(repo, commit)
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    if any(folder.iterdir()):
+        raise Refused(f'{folder}: not a fresh folder')
+    listing = tree_listing(repo, identity['tree'])
+    _unpack(_git(repo, 'archive', '--format=tar', identity['commit']), folder)
+    verify_tree(listing, folder)
+    return dict(identity, listing=listing)
+
+
+def _unpack(data, folder):
+    """Unpack a git archive (tar) into ``folder``: regular files with their executable bit, symbolic links as links,
+    folders; refuses any other member and any path that is absolute or climbs out."""
+    import io
+    import tarfile
+    with tarfile.open(fileobj=io.BytesIO(data), mode='r:') as archive:
+        for member in archive:
+            parts = [p for p in member.name.split('/') if p not in ('', '.')]
+            if member.name.startswith('/') or '..' in parts or not parts:
+                raise Refused(f'the archive holds a path outside its tree: {member.name!r}')
+            target = folder.joinpath(*parts)
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if member.issym():
+                os.symlink(member.linkname, target)
+            elif member.isfile():
+                target.write_bytes(archive.extractfile(member).read())
+                os.chmod(target, 0o755 if member.mode & 0o100 else 0o644)
+            else:
+                raise Refused(f'the archive holds {member.name!r}, neither a file, a link nor a folder')
+
+
+def verify_tree(listing, folder):
+    """Refuse unless ``folder`` holds exactly a tree's entries (``listing``, tree_listing) and nothing else: every blob
+    as a regular file of its mode (100644, or 100755 when executable) or a symbolic link (120000), whose bytes hash as
+    a git blob to the listed object id; every gitlink as an empty folder; and no other file, link or folder. Returns
+    the number of entries."""
+    folder = Path(folder)
+    parents = {''}
+    for path in listing:
+        parts = path.split('/')
+        parents.update('/'.join(parts[:k]) for k in range(1, len(parts)))
+    problems, seen = [], set()
+    for dirpath, dirs, files in os.walk(folder):
+        rel = os.path.relpath(dirpath, folder).replace(os.sep, '/')
+        rel = '' if rel == '.' else rel
+        for name in sorted(dirs):
+            path, full = f'{rel}/{name}' if rel else name, Path(dirpath) / name
+            entry = listing.get(path)
+            if full.is_symlink():
+                dirs.remove(name)
+                files.append(name)
+            elif entry is not None and entry[0] == GITLINK:
+                dirs.remove(name)
+                seen.add(path)
+                if any(full.iterdir()):
+                    problems.append(f'{path}: a submodule (gitlink), but not an empty folder')
+            elif path not in parents:
+                problems.append(f'{path}: a folder the tree does not have')
+        for name in sorted(files):
+            path, full = f'{rel}/{name}' if rel else name, Path(dirpath) / name
+            entry = listing.get(path)
+            if entry is None:
+                problems.append(f'{path}: not in the tree')
+                continue
+            seen.add(path)
+            mode, _, oid = entry
+            if full.is_symlink():
+                actual, data = '120000', os.readlink(os.fsencode(full))
+            elif full.is_file():
+                actual, data = '100755' if full.stat().st_mode & 0o100 else '100644', full.read_bytes()
+            else:
+                problems.append(f'{path}: neither a regular file nor a link')
+                continue
+            if actual != mode:
+                problems.append(f'{path}: mode {actual}, the tree says {mode}')
+            if _blob_id(data) != oid:
+                problems.append(f'{path}: its bytes are not the tree\'s blob {oid}')
+    missing = sorted(set(listing) - seen)
+    if missing:
+        problems.append(f'{len(missing)} entries of the tree missing ({", ".join(missing[:6])})')
+    if problems:
+        raise Refused(f'{folder}: not the tree it was written from: ' + '; '.join(problems[:12])
+                      + (f' (and {len(problems) - 12} more)' if len(problems) > 12 else ''))
+    return len(listing)
+
+
+def same_trees(claimed, derived, what):
+    """Refuse unless ``claimed`` names, for the base and for the head separately, the tree ``derived`` holds."""
+    problems = []
+    for side in SIDES:
+        if not isinstance(claimed, dict) or claimed.get(side) != derived[side]:
+            named = claimed.get(side) if isinstance(claimed, dict) else None
+            problems.append(f'{side}: {what} names the tree {named!r}, the {side} commit\'s tree is {derived[side]}')
+    if problems:
+        raise Refused('; '.join(problems))
+
+
+def _manifest_at(repo, commit):
+    """The leaf manifest committed in a commit, read from the object database."""
+    from gpu_engine import table_gate_tables as tt
+    import json
+    try:
+        data = json.loads(_git(repo, 'show', f'{commit}:gpu_engine/{tt.MANIFEST.name}'))
+        return tt._manifest(data, f'{commit}:gpu_engine/{tt.MANIFEST.name}')
+    except (Refused, tt.Refused, ValueError) as error:
+        raise Refused(f'no valid leaf manifest in commit {commit} ({error})') from error
+
+
+def gate(base, head, *, repo=None, showdown_root=None, leg1=None, exempt=None, advise=False):
+    """The single command (``python -m gpu_engine.table_gate_world gate BASE_COMMIT HEAD_COMMIT``): leg 1 and the
+    trigger decision, computed in one invocation from the two commits' trees as this function materialises them.
+
+    1. Each commit id is resolved in the object database of ``repo`` (default REPOSITORY, the repository this tool
+       runs from) to its tree (commit_identity), and each tree is written into a fresh temporary folder from git
+       objects and verified there file by file against git ls-tree (materialise).
+    2. The head's committed manifest is the one leg 1 compares under (a base whose manifest lists other leaves
+       refuses); the exempt list must be sound in the head tree (check_exempt).
+    3. The changed paths come from a diff of the two tree objects (changed_paths).
+    4. Leg 1 builds each materialised tree's tables (``leg1``, default table_gate_tables.build_trees: each in its own
+       interpreter) and compares them (table_gate_tables.compare); both folders are verified again after the build.
+    5. The report is checked for internal consistency (check_report) and the two rules are applied to it and to the
+       changed paths: the full gate is required when either fires.
+
+    Returns dict(code: 0 leg 1 identical and the full gate not required, 1 leg 1 identical and the full gate
+    required, 3 leg 1 found a difference (full_gate_required says whether the full gate is required too); ...,
+    report: the report, an OUTPUT, never read back). Refuses (Refused) on anything it cannot establish."""
+    from gpu_engine import table_gate_tables as tt
+    import tempfile
+    repo = REPOSITORY if repo is None else repo
     exempt = EXEMPT if exempt is None else exempt
-    trees = dict(base=tree_of(repo, base), head=tree_of(repo, head))
-    values = None
-    if report is not None:
-        if manifest is None:
-            from gpu_engine import table_gate_tables
-            try:
-                manifest = table_gate_tables.manifest_of_revision(repo, trees['head'])
-            except table_gate_tables.Refused as refusal:
-                raise Refused(str(refusal)) from refusal
-        check_report(report, manifest)
-        if report.get('trees') != trees:
-            raise Refused(f'the tables report compared other trees ({report.get("trees")}) than the revisions name ({trees})')
-        values = value_rule(report, manifest)
-    check_exempt(exempt, tree_files(repo, trees['head']))
-    changed = changed_paths(repo, trees['base'], trees['head'])
-    paths = path_rule([p for _, p in changed], exempt=exempt)
+    leg1 = tt.build_trees if leg1 is None else leg1
+    commits = {side: commit_identity(repo, commit) for side, commit in zip(SIDES, (base, head))}
+    trees = {side: commits[side]['tree'] for side in SIDES}
+    with tempfile.TemporaryDirectory(prefix='table-gate-') as scratch:
+        folders = {side: Path(scratch) / side for side in SIDES}
+        listings = {side: materialise(repo, commits[side]['commit'], folders[side])['listing'] for side in SIDES}
+        try:
+            manifest = tt.manifest_of_trees(folders['base'], folders['head'])
+        except tt.Refused as refusal:
+            raise Refused(str(refusal)) from refusal
+        check_exempt(exempt, set(listings['head']))
+        changed = changed_paths(repo, trees['base'], trees['head'])
+        base_tables, head_tables = leg1(folders['base'], folders['head'], showdown_root=showdown_root)
+        for side in SIDES:
+            verify_tree(listings[side], folders[side])
+        closures = None
+        if advise:
+            closures = [static_closure([e for e in CLOSURE_ENTRIES if (folders[side] / e).is_file()],
+                                       tree=_Tree(folders[side])) for side in SIDES]
+    try:
+        report = tt.compare(base_tables, head_tables, manifest=manifest, trees=trees)
+    except tt.Refused as refusal:
+        raise Refused(str(refusal)) from refusal
+    report['commits'] = {side: commits[side]['commit'] for side in SIDES}
+    report['submodules'] = {side: {path: oid for path, (mode, _, oid) in sorted(listings[side].items()) if mode == GITLINK}
+                            for side in SIDES}
+    report['submodules_materialised'] = False
+    same_trees(report['trees'], trees, 'the report just produced')
+    check_report(report, manifest)
+    values = value_rule(report, manifest)
+    gitlinks = {path for _, path, old, new in changed if GITLINK in (old, new)}
+    paths = path_rule([path for _, path, _, _ in changed], exempt=exempt, gitlinks=gitlinks)
     required = bool(paths) or bool(values)
-    out = dict(code=1 if required else 0 if values is not None else 2, trees=trees,
-               changed={s: sum(1 for t, _ in changed if t == s) for s in sorted({t for t, _ in changed})},
-               path_rule=paths, value_rule=values, full_gate_required=required if (required or values is not None) else None)
+    decision = dict(code=(1 if required else 0) if report['identical'] else 3, full_gate_required=required,
+                    leg1_identical=report['identical'], path_rule=paths, value_rule=values,
+                    changed={s: sum(1 for t, *_ in changed if t == s) for s in sorted({t for t, *_ in changed})},
+                    changed_paths=[[status, path] for status, path, _, _ in changed])
+    report['decision'] = decision
+    out = dict(decision, commits=report['commits'], trees=trees, report=report)
     if advise:
-        closures = []
-        for side in ('base', 'head'):
-            tree = _Tree(repo, ref=trees[side])
-            closures.append(static_closure([e for e in CLOSURE_ENTRIES if tree.exists(e)], tree=tree))
         out['advisory_closure'] = {p: next((chain(c, p) for c in closures if p in c), None) for p in paths}
     return out
+
+
+def check_stored(report, *, repo=None, manifest=None):
+    """What a later consumer of a STORED gate report must call before relying on it (the full-gate job's record is one:
+    it quotes leg 1's report). Re-derives both tree identities from the report's commit ids in the object database of
+    ``repo`` and refuses when the report names another tree for the base or for the head (same_trees); then re-runs
+    the internal consistency check (check_report) under the head commit's committed manifest. Returns the trees."""
+    repo = REPOSITORY if repo is None else repo
+    if not isinstance(report, dict):
+        raise Refused('a stored gate report must be a JSON object')
+    commits = report.get('commits')
+    if not (isinstance(commits, dict) and set(commits) == set(SIDES)):
+        raise Refused('the stored report names no commits (commits: base and head)')
+    derived = {side: commit_identity(repo, commits[side])['tree'] for side in SIDES}
+    same_trees(report.get('trees'), derived, 'the stored report')
+    check_report(report, _manifest_at(repo, commits['head']) if manifest is None else manifest)
+    return derived
 
 
 # ------------------------------------------------------------------------------------------------ advisory: the closure
@@ -366,27 +618,18 @@ PACKAGES = {'gpu_engine': 'gpu_engine', 'pokezero': 'src/pokezero', 'scripts': '
 
 
 class _Tree:
-    """Read access to the repository files of a source tree: a folder (``root``), or a git revision of the repository at
-    ``root`` (``ref``), listed with ``git ls-tree`` and read with ``git show``."""
+    """Read access to the repository files of a source tree in a folder (``root``): this checkout, or a tree the gate
+    materialised."""
 
-    def __init__(self, root=ROOT, ref=None):
-        self.root, self.ref, self._cache = Path(root), ref, {}
-        self._files = None
-        if ref is not None:
-            out = subprocess.run(['git', '-C', str(root), 'ls-tree', '-r', '--name-only', ref, '--', *PACKAGES.values()],
-                                 capture_output=True, text=True, check=True).stdout
-            self._files = set(out.split('\n')) - {''}
+    def __init__(self, root=ROOT):
+        self.root, self._cache = Path(root), {}
 
     def exists(self, path):
-        return path in self._files if self._files is not None else (self.root / path).is_file()
+        return (self.root / path).is_file()
 
     def read(self, path):
         if path not in self._cache:
-            if self.ref is None:
-                self._cache[path] = (self.root / path).read_text()
-            else:
-                self._cache[path] = subprocess.run(['git', '-C', str(self.root), 'show', f'{self.ref}:{path}'],
-                                                   capture_output=True, text=True, check=True).stdout
+            self._cache[path] = (self.root / path).read_text()
         return self._cache[path]
 
 
@@ -519,7 +762,6 @@ def check_closure(closure, *, exempt=None, data=None, traced=None, imported=None
 
 # ------------------------------------------------------------------------------------------------ the VALUE rule
 
-_TREE_ID = re.compile(r'[0-9a-f]{40}([0-9a-f]{24})?')
 _KINDS = ('dtype', 'shape', 'bytes')
 
 
@@ -527,42 +769,85 @@ def _count(value):
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
+def _shape(value):
+    return isinstance(value, list) and all(_count(n) for n in value)
+
+
+def _size(shape):
+    out = 1
+    for n in shape:
+        out *= n
+    return out
+
+
 def check_report(report, manifest):
-    """Refuse unless ``report`` is a structurally valid leg-1 report (table_gate_tables.compare) under ``manifest``:
-    the tables profile at the manifest's version; the identities of the two trees compared; every manifest leaf of
-    every family measured, each with a nonzero byte count, and nothing else; family, total and K1 counts that agree
-    with the measured leaves and with the differing leaves; each differing leaf a manifest leaf, listed once, with known
-    kinds and a byte count consistent with them; ``identical`` exactly when no leaf differs; and the report's own
-    ``value_rule`` (when present) the one the rule computes. A report missing any of this is refused, never read as
-    "no difference"."""
+    """The internal consistency assertion on the leg-1 report this invocation has just produced (gate), and on a stored
+    one after its trees were re-derived (check_stored). Refuses, whatever the types it meets (a wrong type is a refusal,
+    never another exception), unless:
+
+    - the tables profile at the manifest's version, with the two tree identities well formed;
+    - every manifest leaf of every family measured and nothing else, each with a positive byte count equal to its
+      recorded shape's size times the item size of its manifest dtype, at the manifest's rank, and on the manifest's
+      row count when the manifest puts it on the species axis (the manifest records rank and dtype, not whole shapes);
+    - every differing leaf a manifest leaf, listed once, with known kinds; a differing byte count that is positive
+      exactly when its bytes differ and never more than the larger of its two sides holds; both sides' shapes
+      recorded, equal unless the kinds say shape, the base's being the measured one;
+    - per-family, total and K1 counts (leaves, bytes, differing leaves and differing BYTES) equal to the sums over the
+      leaves; ``identical`` exactly when no leaf differs; the located examples (``differences``) exactly the first
+      ``examples`` entries of the differing list; and ``value_rule`` the one the rule computes."""
+    try:
+        problems = _report_problems(report, manifest)
+    except (TypeError, ValueError, KeyError, AttributeError, OverflowError) as error:
+        problems = [f'malformed ({type(error).__name__}: {error})']
+    if problems:
+        raise Refused('the tables report is not internally consistent: ' + '; '.join(problems[:12]))
+
+
+def _report_problems(report, manifest):
     from gpu_engine.table_gate_tables import FAMILIES, is_k1
     if not isinstance(report, dict):
-        raise Refused('the tables report is not a JSON object')
+        return ['not a JSON object']
+    import numpy as np
     problems = []
     if report.get('profile') != 'tables':
         problems.append(f'profile {report.get("profile")!r}, not the tables profile')
-    if report.get('manifest_version') != manifest['version'] or isinstance(report.get('manifest_version'), bool):
+    if not _count(report.get('manifest_version')) or report['manifest_version'] != manifest['version']:
         problems.append(f'manifest version {report.get("manifest_version")!r}, the committed manifest is version '
                         f'{manifest["version"]}')
     trees = report.get('trees')
-    if not (isinstance(trees, dict) and set(trees) == {'base', 'head'}
-            and all(isinstance(v, str) and _TREE_ID.fullmatch(v) for v in trees.values())):
+    if not (isinstance(trees, dict) and set(trees) == set(SIDES)
+            and all(isinstance(v, str) and _OBJECT_ID.fullmatch(v) for v in trees.values())):
         problems.append('the identities of the two trees compared (trees: base and head) are missing or malformed')
-    leaves = manifest['leaves']
-    measured = report.get('measured')
-    if not isinstance(measured, dict) or set(measured) != set(FAMILIES) or not all(isinstance(measured[f], dict) for f in FAMILIES):
-        problems.append('the measured leaves (measured: bytes per leaf of each family) are missing or malformed')
+    leaves, rows = manifest['leaves'], manifest['species_axis']['rows']
+    axis = set(manifest['species_axis']['leaves'])
+    itemsize = {f: {p: np.dtype(e['dtype']).itemsize for p, e in g.items()} for f, g in leaves.items()}
+    measured, shapes = report.get('measured'), report.get('shapes')
+    if not (isinstance(measured, dict) and isinstance(shapes, dict) and set(measured) == set(FAMILIES) == set(shapes)
+            and all(isinstance(measured[f], dict) and isinstance(shapes[f], dict) for f in FAMILIES)):
+        problems.append('the measured leaves and their shapes (measured, shapes: per leaf of each family) are missing or '
+                        'malformed')
         measured = None
     else:
         for family in FAMILIES:
-            missing, unlisted = sorted(set(leaves[family]) - set(measured[family])), sorted(set(measured[family]) - set(leaves[family]))
+            missing = sorted(set(leaves[family]) - set(measured[family]))
+            unlisted = sorted(set(measured[family]) - set(leaves[family]))
             if missing:
                 problems.append(f'{family}: {len(missing)} manifest leaves not measured ({", ".join(missing[:6])})')
             if unlisted:
                 problems.append(f'{family}: {len(unlisted)} measured leaves not in the manifest ({", ".join(unlisted[:6])})')
-            zero = sorted(p for p, b in measured[family].items() if not (_count(b) and b > 0))
-            if zero:
-                problems.append(f'{family}: {len(zero)} leaves measured with no bytes ({", ".join(zero[:6])})')
+            if set(shapes[family]) != set(measured[family]):
+                problems.append(f'{family}: the recorded shapes are not of the measured leaves')
+            for path in sorted(set(leaves[family]) & set(measured[family])):
+                size, shape, entry = measured[family][path], shapes[family].get(path), leaves[family][path]
+                if not (_count(size) and size > 0):
+                    problems.append(f'{family}:{path}: measured with {size!r} bytes')
+                elif not _shape(shape) or len(shape) != entry['rank']:
+                    problems.append(f'{family}:{path}: shape {shape!r}, the manifest says rank {entry["rank"]}')
+                elif size != _size(shape) * itemsize[family][path]:
+                    problems.append(f'{family}:{path}: {size} bytes, but its shape {shape} of {entry["dtype"]} holds '
+                                    f'{_size(shape) * itemsize[family][path]}')
+                elif f'{family}:{path}' in axis and shape[0] != rows:
+                    problems.append(f'{family}:{path}: shape {shape}, not on the {rows}-row species axis')
     differing = report.get('differing')
     if not isinstance(differing, list) or not all(isinstance(d, dict) for d in differing):
         problems.append('the differing leaves (differing) are missing or malformed')
@@ -570,55 +855,80 @@ def check_report(report, manifest):
     else:
         seen = set()
         for d in differing:
-            key = (d.get('family'), d.get('path'))
+            family, path, kinds, count = d.get('family'), d.get('path'), d.get('kinds'), d.get('differing_bytes')
+            if not (isinstance(family, str) and isinstance(path, str)):
+                problems.append(f'a differing leaf named {family!r}:{path!r}')
+                continue
+            key = f'{family}:{path}'
             if key in seen:
-                problems.append(f'{key[0]}:{key[1]}: listed twice as differing')
+                problems.append(f'{key}: listed twice as differing')
             seen.add(key)
-            if key[0] not in leaves or key[1] not in leaves[key[0]]:
-                problems.append(f'{key[0]}:{key[1]}: a differing leaf that is not in the manifest')
-            kinds = d.get('kinds')
-            if not (isinstance(kinds, list) and kinds and set(kinds) <= set(_KINDS) and len(set(kinds)) == len(kinds)):
-                problems.append(f'{key[0]}:{key[1]}: differing kinds {kinds!r}')
-            elif not _count(d.get('differing_bytes')) or ('bytes' in kinds) != (d['differing_bytes'] > 0):
-                problems.append(f'{key[0]}:{key[1]}: {d.get("differing_bytes")!r} differing bytes for kinds {kinds}')
-    if measured is not None and differing is not None and not problems:
-        families = report.get('families')
-        if not isinstance(families, dict) or set(families) != set(FAMILIES):
-            problems.append('the per-family counts (families) are missing or malformed')
-        else:
-            for family in FAMILIES:
-                f = families[family] if isinstance(families[family], dict) else {}
-                mine = [d for d in differing if d['family'] == family]
-                want = dict(leaves=len(leaves[family]), bytes=sum(measured[family].values()), differing_leaves=len(mine),
-                            differing_bytes=sum(d['differing_bytes'] for d in mine))
-                for key, value in want.items():
-                    if not _count(f.get(key)) or f[key] != value:
-                        problems.append(f'{family}: {key} is {f.get(key)!r}, the measured leaves give {value}')
-        want = dict(leaves=sum(len(leaves[f]) for f in FAMILIES), bytes=sum(sum(measured[f].values()) for f in FAMILIES),
-                    differing_leaves=len(differing))
-        for key, value in want.items():
-            if not _count(report.get(key)) or report[key] != value:
-                problems.append(f'{key} is {report.get(key)!r}, the measured leaves give {value}')
-        if report.get('identical') is not (len(differing) == 0):
-            problems.append(f'identical is {report.get("identical")!r} with {len(differing)} differing leaves')
-        k1 = report.get('k1') if isinstance(report.get('k1'), dict) else {}
-        names = [(f, p) for f in FAMILIES for p in leaves[f] if is_k1(f, p)]
-        want = dict(leaves=len(names), rows=manifest['species_axis']['rows'],
-                    bytes=sum(measured[f][p] for f, p in names),
-                    differing_leaves=sum(1 for d in differing if is_k1(d['family'], d['path'])))
-        for key, value in want.items():
-            if not _count(k1.get(key)) or k1[key] != value:
-                problems.append(f'k1: {key} is {k1.get(key)!r}, the measured leaves give {value}')
-        if 'value_rule' in report and report['value_rule'] != value_rule(report, manifest):
-            problems.append('the report\'s value_rule is not the one the rule computes from its differing leaves')
+            if family not in leaves or path not in leaves[family]:
+                problems.append(f'{key}: a differing leaf that is not in the manifest')
+                continue
+            if not (isinstance(kinds, list) and kinds and all(isinstance(k, str) for k in kinds)
+                    and set(kinds) <= set(_KINDS) and len(set(kinds)) == len(kinds)):
+                problems.append(f'{key}: differing kinds {kinds!r}')
+                continue
+            if not _count(count) or ('bytes' in kinds) != (count > 0):
+                problems.append(f'{key}: {count!r} differing bytes for kinds {kinds}')
+                continue
+            base_shape, head_shape = d.get('base_shape'), d.get('head_shape')
+            if not (_shape(base_shape) and _shape(head_shape)):
+                problems.append(f'{key}: the two sides\' shapes are missing or malformed')
+                continue
+            if (base_shape != head_shape) != ('shape' in kinds):
+                problems.append(f'{key}: shapes {base_shape} and {head_shape} for kinds {kinds}')
+            if measured is not None and shapes[family].get(path) != base_shape:
+                problems.append(f'{key}: base shape {base_shape}, the measured shape is {shapes[family].get(path)}')
+            limit = max(_size(base_shape), _size(head_shape)) * itemsize[family][path]
+            if count > limit:
+                problems.append(f'{key}: {count} differing bytes, more than the {limit} bytes it holds')
     if problems:
-        raise Refused('the tables report is not a valid leg-1 report: ' + '; '.join(problems[:12]))
+        return problems
+    families = report.get('families')
+    if not isinstance(families, dict) or set(families) != set(FAMILIES):
+        problems.append('the per-family counts (families) are missing or malformed')
+    else:
+        for family in FAMILIES:
+            f = families[family] if isinstance(families[family], dict) else {}
+            mine = [d for d in differing if d['family'] == family]
+            want = dict(leaves=len(leaves[family]), bytes=sum(measured[family].values()), differing_leaves=len(mine),
+                        differing_bytes=sum(d['differing_bytes'] for d in mine))
+            for key, value in want.items():
+                if not _count(f.get(key)) or f[key] != value:
+                    problems.append(f'{family}: {key} is {f.get(key)!r}, the leaves give {value}')
+    want = dict(leaves=sum(len(leaves[f]) for f in FAMILIES), bytes=sum(sum(measured[f].values()) for f in FAMILIES),
+                differing_leaves=len(differing))
+    for key, value in want.items():
+        if not _count(report.get(key)) or report[key] != value:
+            problems.append(f'{key} is {report.get(key)!r}, the leaves give {value}')
+    if report.get('identical') is not (len(differing) == 0):
+        problems.append(f'identical is {report.get("identical")!r} with {len(differing)} differing leaves')
+    k1 = report.get('k1') if isinstance(report.get('k1'), dict) else {}
+    names = [(f, p) for f in FAMILIES for p in leaves[f] if is_k1(f, p)]
+    want = dict(leaves=len(names), rows=rows,
+                bytes=sum(measured[f][p] for f, p in names),
+                differing_leaves=sum(1 for d in differing if is_k1(d['family'], d['path'])),
+                differing_bytes=sum(d['differing_bytes'] for d in differing if is_k1(d['family'], d['path'])))
+    for key, value in want.items():
+        if not _count(k1.get(key)) or k1[key] != value:
+            problems.append(f'k1: {key} is {k1.get(key)!r}, the K1 leaves give {value}')
+    examples, differences = report.get('examples'), report.get('differences')
+    located = [(d['family'], d['path'], d['kinds'], d['differing_bytes']) for d in differing]
+    if not (_count(examples) and isinstance(differences, list) and all(isinstance(d, dict) for d in differences)):
+        problems.append('the located examples (examples, differences) are missing or malformed')
+    elif [(d.get('family'), d.get('path'), d.get('kinds'), d.get('differing_bytes')) for d in differences] != located[:examples]:
+        problems.append(f'the located examples are not the first {examples} differing leaves')
+    if report.get('value_rule') != value_rule(report, manifest):
+        problems.append('the report\'s value_rule is not the one the rule computes from its differing leaves')
+    return problems
 
 
 def value_rule(report, manifest):
     """{leaf: why} for each leaf that leg 1 (the tables profile's report) found differing and whose class in the
-    manifest is fold-read, or that the manifest does not classify: each requires the full gate. ``triggers`` admits a
-    report only through check_report first."""
+    manifest is fold-read, or that the manifest does not classify: each requires the full gate. ``gate`` applies it only to a report that passed
+    check_report."""
     leaves = manifest['leaves']
     required = {}
     for d in report['differing']:

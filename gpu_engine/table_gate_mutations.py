@@ -53,14 +53,20 @@ CLOSURE_SYNTH, P_PRESSURE, EXACT, CROSS, V_UNIT, MANIFEST_T = (R + t for t in (
     'test_path_rule_is_the_roots_less_prefixes_and_exact_exemptions', 'test_the_cross_check_refuses_what_the_closure_misses',
     'test_the_value_rule_requires_the_full_gate_for_fold_read_and_unclassified_leaves',
     'test_the_manifest_is_versioned_and_classified_by_the_rule'))
-SHADOW, EXEMPT_SOUND, V_REPORT = (R + t for t in (
+SHADOW, EXEMPT_SOUND, V_REPORT, K1_TOTAL = (R + t for t in (
     'test_a_package_shadowing_a_module_is_in_the_closure', 'test_the_exempt_list_is_sound_and_a_stale_entry_refuses',
-    'test_the_value_rule_admits_only_a_valid_report'))
-T_NEW, T_REMOVED_FILE, T_RENAMED, T_OUTSIDE, T_TREES_DIFF, T_OTHER_TREES, T_VACUOUS_REPORT, T_STALE, T_TREE_ID = (TR + t for t in (
+    'test_the_value_rule_admits_only_a_valid_report', 'test_the_k1_total_is_checked'))
+T_NEW, T_REMOVED_FILE, T_RENAMED, T_OUTSIDE, T_TREES_DIFF, T_OTHER_TREES, T_VACUOUS_REPORT, T_STALE, T_TAMPER = (TR + t for t in (
     'test_a_new_file_under_a_root_requires_the_full_gate', 'test_a_removed_file_requires_the_full_gate',
     'test_a_renamed_file_counts_as_a_removal_and_an_addition', 'test_changes_outside_the_roots_and_exempt_files_do_not',
     'test_the_diff_is_of_the_two_trees_not_the_merge_base', 'test_a_report_on_other_trees_refuses',
-    'test_a_vacuous_report_refuses', 'test_a_stale_exemption_refuses', 'test_a_tree_is_named_only_when_it_is_its_head'))
+    'test_a_vacuous_report_refuses', 'test_a_stale_exemption_refuses', 'test_a_materialised_tree_is_verified_file_by_file'))
+T_ASSUME, T_SKIP, T_GITLINK, T_GITMODULES, T_CROSS, T_BUILD_WRITES, T_BASE_ONLY, T_HEAD_ONLY, T_CLI = (TR + t for t in (
+    'test_an_assume_unchanged_edit_cannot_reach_leg_1', 'test_a_skip_worktree_edit_cannot_reach_leg_1',
+    'test_a_changed_gitlink_requires_the_full_gate_under_both_ignore_settings', 'test_a_gitmodules_change_requires_the_full_gate',
+    'test_the_diff_agrees_with_the_tree_listings', 'test_a_build_that_changes_its_tree_refuses',
+    'test_a_base_only_tree_mismatch_refuses', 'test_a_head_only_tree_mismatch_refuses',
+    'test_the_command_takes_two_commit_ids_and_nothing_else'))
 ABSENT, CHANNEL, ROWS, COORDS, EMPTY, HEADER = (K + t for t in (
     'test_refuses_absent_arrays', 'test_refuses_a_missing_channel_or_field', 'test_refuses_a_row_count_other_than_the_state_count',
     'test_refuses_duplicate_or_malformed_coordinates', 'test_refuses_zero_states',
@@ -72,8 +78,9 @@ ALL = (FIXTURE, MEASURED, L + 'test_mutation_table_sites_are_unique', ORACLE, DI
     R + 'test_a_removed_classification_fails_closed', R + 'test_a_contradicted_classification_is_refused',
     CLOSURE_SYNTH, P_PRESSURE, EXACT, CROSS, V_UNIT, MANIFEST_T, OPENED, STEP,
     T_SELF, T_BYTE, T_REMOVED, T_DTYPE, T_PADDING, T_VACUOUS, T_SCALAR, T_RANKS, T_OMIT_FOLD, T_OMIT_CALC, T_SIX, T_ZERO,
-    V_PRESSURE, SHADOW, EXEMPT_SOUND, V_REPORT, T_NEW, T_REMOVED_FILE, T_RENAMED, T_OUTSIDE, T_TREES_DIFF, T_OTHER_TREES,
-    T_VACUOUS_REPORT, T_STALE, T_TREE_ID)
+    V_PRESSURE, SHADOW, EXEMPT_SOUND, V_REPORT, K1_TOTAL, T_NEW, T_REMOVED_FILE, T_RENAMED, T_OUTSIDE, T_TREES_DIFF,
+    T_OTHER_TREES, T_VACUOUS_REPORT, T_STALE, T_TAMPER, T_ASSUME, T_SKIP, T_GITLINK, T_GITMODULES, T_CROSS, T_BUILD_WRITES,
+    T_BASE_ONLY, T_HEAD_ONLY, T_CLI)
 CALC, ROW = FAILS[2], FAILS[3]
 
 MUTATIONS = (
@@ -223,38 +230,96 @@ MUTATIONS = (
          tests=(SHADOW, CROSS), expect=(SHADOW, CROSS)),
     dict(id='m32-new-file-ignored', property='a new file or package under a root requires the full gate',
          change='added paths dropped from the changed paths', file=RULE,
-         old="'--name-status', base_tree, head_tree, '--')", new="'--name-status', '--diff-filter=a', base_tree, head_tree, '--')",
+         old="'--ignore-submodules=none', base_tree, head_tree)", new="'--ignore-submodules=none', '--diff-filter=a', base_tree, head_tree)",
          tests=(T_NEW, T_OUTSIDE), expect=(T_NEW,)),
     dict(id='m33-rename-collapsed', property='a renamed file is the removal of its old path and the addition of its new one',
          change='rename detection on, and a rename read as its new path only',
-         edits=((RULE, "'diff', '--no-renames',", "'diff', '--find-renames',"),
-                (RULE, "        if status not in ('A', 'D', 'M', 'T'):\n",
-                 "        if status[:1] == 'R':\n            found.append(('A', tokens[k + 2]))\n            k += 3\n            continue\n"
-                 "        if status not in ('A', 'D', 'M', 'T'):\n")),
+         edits=((RULE, "'diff-tree', '-r', '--no-renames', '-z',", "'diff-tree', '-r', '--find-renames', '-z',"),
+                (RULE, "        if status not in ('A', 'D', 'M', 'T'):\n            raise Refused(f'git diff-tree: unexpected status",
+                 "        if status[:1] == 'R':\n            found.append(('A', tokens[k + 2], old_mode, new_mode))\n            k += 3\n"
+                 "            continue\n        if status not in ('A', 'D', 'M', 'T'):\n            raise Refused(f'git diff-tree: unexpected status")),
          tests=(T_RENAMED, T_NEW), expect=(T_RENAMED,)),
     dict(id='m34-removed-file-ignored', property='a removed file under a root requires the full gate',
          change='removed paths dropped from the changed paths', file=RULE,
-         old="'--name-status', base_tree, head_tree, '--')", new="'--name-status', '--diff-filter=d', base_tree, head_tree, '--')",
+         old="'--ignore-submodules=none', base_tree, head_tree)", new="'--ignore-submodules=none', '--diff-filter=d', base_tree, head_tree)",
          tests=(T_REMOVED_FILE, T_NEW), expect=(T_REMOVED_FILE,)),
     dict(id='m35-stale-exemption-admitted', property='an exempt entry whose file no longer exists refuses',
          change='the existence check of exempt entries removed', file=RULE,
          old="        if not exists(path):\n            problems.append(f'{path}: exempt, but no such file",
          new="        if False:\n            problems.append(f'{path}: exempt, but no such file",
          tests=(EXEMPT_SOUND, T_STALE), expect=(EXEMPT_SOUND, T_STALE)),
-    dict(id='m36-vacuous-report-admitted', property='the VALUE rule admits only a structurally valid leg-1 report',
-         change='the report check accepts anything', file=RULE,
+    dict(id='m36-vacuous-report-admitted', property='the report is internally consistent (the assertion on the report the gate has just produced, and on a stored one)',
+         change='the consistency check accepts anything', file=RULE,
          old='    from gpu_engine.table_gate_tables import FAMILIES, is_k1\n    if not isinstance(report, dict):',
-         new='    from gpu_engine.table_gate_tables import FAMILIES, is_k1\n    return\n    if not isinstance(report, dict):',
-         tests=(V_REPORT, T_VACUOUS_REPORT, T_OUTSIDE), expect=(V_REPORT, T_VACUOUS_REPORT)),
-    dict(id='m37-report-trees-unchecked', property='a report on other trees than the revisions\' refuses',
-         change='the comparison of the report\'s trees with the revisions\' removed', file=RULE,
-         old="        if report.get('trees') != trees:", new='        if False:',
-         tests=(T_OTHER_TREES, T_OUTSIDE), expect=(T_OTHER_TREES,)),
+         new='    from gpu_engine.table_gate_tables import FAMILIES, is_k1\n    return []\n    if not isinstance(report, dict):',
+         tests=(V_REPORT, K1_TOTAL, T_VACUOUS_REPORT, T_OUTSIDE), expect=(V_REPORT, K1_TOTAL, T_VACUOUS_REPORT)),
+    dict(id='m37-report-trees-unchecked', property='a stored report on other trees than its commits\' refuses at its consumer',
+         change='the consumer\'s comparison of the stored report\'s trees with the trees re-derived from its commits removed', file=RULE,
+         old="    same_trees(report.get('trees'), derived, 'the stored report')", new='    pass',
+         tests=(T_OTHER_TREES, T_BASE_ONLY, T_HEAD_ONLY, T_OUTSIDE), expect=(T_OTHER_TREES, T_BASE_ONLY, T_HEAD_ONLY)),
     dict(id='m38-merge-base-diff', property='the changed paths are those of the two trees leg 1 compares, not of the merge base',
          change='the changed paths taken from the merge base to the head (the review\'s finding)', file=RULE,
          old="    changed = changed_paths(repo, trees['base'], trees['head'])",
          new="    changed = changed_paths(repo, _git(repo, 'merge-base', base, head).decode().strip(), trees['head'])",
          tests=(T_TREES_DIFF, T_OUTSIDE), expect=(T_TREES_DIFF,)),
+    # The fourth review: the gate takes two commit ids and nothing else (trees from git objects, changed paths from the
+    # tree objects, no report input), and the consistency of the report it produces.
+    dict(id='m39-checkout-trusted-by-status', property='leg 1 builds from the commits\' trees as git objects hold them, so an assume-unchanged edit in the checkout cannot reach it',
+         change='each tree copied from the caller\'s checkout and admitted when git status is clean (the design the review broke)', file=RULE,
+         old="    _unpack(_git(repo, 'archive', '--format=tar', identity['commit']), folder)\n    verify_tree(listing, folder)",
+         new="    shutil.copytree(repo, folder, ignore=shutil.ignore_patterns('.git'), dirs_exist_ok=True)\n"
+             "    if _git(repo, 'status', '--porcelain').strip():\n        raise Refused('the checkout is not clean')",
+         tests=(T_ASSUME, T_SKIP), expect=(T_ASSUME, T_SKIP)),
+    dict(id='m40-blob-content-unchecked', property='each materialised file is verified against its tree blob (a skip-worktree edit of the same size cannot pass)',
+         change='each tree copied from the caller\'s checkout, and the verification compares paths and modes but not blob contents',
+         edits=((RULE, "    _unpack(_git(repo, 'archive', '--format=tar', identity['commit']), folder)",
+                 "    shutil.copytree(repo, folder, ignore=shutil.ignore_patterns('.git'), dirs_exist_ok=True)"),
+                (RULE, '            if _blob_id(data) != oid:', '            if False:')),
+         tests=(T_SKIP, T_ASSUME, T_TAMPER), expect=(T_SKIP, T_ASSUME, T_TAMPER)),
+    dict(id='m41-gitlink-ignore-honoured', property='a changed gitlink is a changed path whatever git\'s submodule-ignore settings say (ignore = all)',
+         change='the diff without the submodule overrides (command line and -c), and without the cross-check against the listings', edits=(
+             (RULE, "    out = _git(repo, '-c', 'diff.ignoreSubmodules=none', 'diff-tree', '-r', '--no-renames', '-z',\n"
+                    "               '--ignore-submodules=none', base_tree, head_tree)",
+              "    out = _git(repo, 'diff-tree', '-r', '--no-renames', '-z',\n               base_tree, head_tree)"),
+             (RULE, "    check_changed(found, tree_listing(repo, base_tree), tree_listing(repo, head_tree))\n    return found",
+              '    return found')),
+         tests=(T_GITLINK,), expect=(T_GITLINK,)),
+    dict(id='m42-gitlink-records-dropped', property='a changed gitlink is a changed path (ignore = none)',
+         change='gitlink entries dropped from the diff and from the tree listings', edits=(
+             (RULE, '        found.append((status, tokens[k + 1], old_mode, new_mode))\n        k += 2',
+              '        if GITLINK not in (old_mode, new_mode):\n            found.append((status, tokens[k + 1], old_mode, new_mode))\n        k += 2'),
+             (RULE, '            listing[path] = (mode, kind, oid)',
+              '            if mode != GITLINK:\n                listing[path] = (mode, kind, oid)')),
+         tests=(T_GITLINK,), expect=(T_GITLINK,)),
+    dict(id='m43-gitmodules-not-a-root', property='a change to .gitmodules requires the full gate',
+         change='.gitmodules removed from the engine roots', file=RULE,
+         old="    '.gitmodules': 'the submodule settings: where each submodule (third_party/foul-play) comes from, and whether git '\n"
+             "                   'ignores its changes',\n",
+         new='',
+         tests=(T_GITMODULES, EXACT), expect=(T_GITMODULES, EXACT)),
+    dict(id='m44-base-tree-unchecked', property='a stored report whose BASE tree is not its base commit\'s refuses (the review\'s surviving mutation checked the head only)',
+         change='only the head tree compared', file=RULE,
+         old='    for side in SIDES:\n        if not isinstance(claimed, dict) or claimed.get(side) != derived[side]:',
+         new="    for side in ('head',):\n        if not isinstance(claimed, dict) or claimed.get(side) != derived[side]:",
+         tests=(T_BASE_ONLY, T_HEAD_ONLY), expect=(T_BASE_ONLY,)),
+    dict(id='m45-head-tree-unchecked', property='a stored report whose HEAD tree is not its head commit\'s refuses',
+         change='only the base tree compared', file=RULE,
+         old='    for side in SIDES:\n        if not isinstance(claimed, dict) or claimed.get(side) != derived[side]:',
+         new="    for side in ('base',):\n        if not isinstance(claimed, dict) or claimed.get(side) != derived[side]:",
+         tests=(T_BASE_ONLY, T_HEAD_ONLY), expect=(T_HEAD_ONLY,)),
+    dict(id='m46-diff-cross-check-removed', property='the diff of the two tree objects is cross-checked against their listings',
+         change='the cross-check removed', file=RULE,
+         old="    check_changed(found, tree_listing(repo, base_tree), tree_listing(repo, head_tree))\n", new='',
+         tests=(T_CROSS, T_NEW), expect=(T_CROSS,)),
+    dict(id='m47-k1-total-unchecked', property='the K1 family\'s differing bytes equal the sum over the K1 leaves (the review\'s surviving mutation)',
+         change='the K1 differing-byte total no longer checked', file=RULE,
+         old="),\n                differing_bytes=sum(d['differing_bytes'] for d in differing if is_k1(d['family'], d['path'])))",
+         new='))',
+         tests=(K1_TOTAL, V_REPORT), expect=(K1_TOTAL,)),
+    dict(id='m48-tree-unchecked-after-build', property='both materialised trees are verified again after leg 1\'s build',
+         change='the verification after the build removed', file=RULE,
+         old='        for side in SIDES:\n            verify_tree(listings[side], folders[side])\n', new='',
+         tests=(T_BUILD_WRITES,), expect=(T_BUILD_WRITES,)),
 )
 
 

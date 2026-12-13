@@ -9,9 +9,8 @@ Command line (the per-change check: run ``encode`` in the base tree and in the c
 
     python -m gpu_engine.table_gate_world encode OUT.npz [--fixture tests/fixtures/table_gate/states.npz]
     python -m gpu_engine.table_gate_world compare BASE.npz HEAD.npz [--json REPORT.json]
-    python -m gpu_engine.table_gate_world triggers BASE_REF HEAD_REF [--tables REPORT.json] [--repo REPO] [--advise]
+    python -m gpu_engine.table_gate_world gate BASE_COMMIT HEAD_COMMIT [--json REPORT.json] [--advise]   (leg 1 and the trigger)
     python -m gpu_engine.table_gate_world coverage [--fixture ...]
-    python -m gpu_engine.table_gate_world tables BASE_TREE HEAD_TREE [--json REPORT.json]   (leg 1; gpu_engine/table_gate_tables.py)
     python -m gpu_engine.table_gate_world manifest OUT.json --version N --mapping TEXT   (a layout change's new manifest)
     python -m gpu_engine.table_gate_world record RECORDING.npz            (full gate; engine step, accelerator)
     python -m gpu_engine.table_gate_world replay RECORDING.npz OUT.npz    (full gate; engine step, accelerator)
@@ -20,12 +19,15 @@ Command line (the per-change check: run ``encode`` in the base tree and in the c
 ``compare`` admits two encodings only under the 'complete' profile (table_gate.PROFILES: the whole observation schema,
 the calculator feature set and the three actor outputs, the same states and actor parameters), then reports states,
 bytes and differing bytes per channel; it exits 0 when identical, 1 on any difference and 2 when it refuses.
-``triggers`` applies the two rules of table_gate_rule (``triggers``): the PATH rule to the paths that differ between
-the two revisions' trees (``git diff --no-renames``), and, given leg 1's report on those two trees (``tables --json``),
-the VALUE rule to the leaves it found differing. It exits 1 when the full gate is required, 0 when neither rule fires,
-and 2 when it refuses: no report and the PATH rule does not fire, a report that is not structurally valid, a report on
-other trees than the revisions', or a stale exemption. ``--advise`` prints, for each path the PATH rule flags, its
-importer chain in the advisory static closure; it decides nothing. ``manifest`` writes this tree's leaf manifest. ``coverage`` states what
+``gate`` takes two commit ids and nothing else (table_gate_rule.gate). It writes each commit's tree into a fresh
+temporary folder from the git objects of the repository it runs from, verifies each file there against git ls-tree,
+builds and compares both trees' tables there (leg 1, gpu_engine/table_gate_tables.py), takes the changed paths from a
+diff of the two tree objects, checks the report it has just produced for internal consistency, and applies the two rules
+of table_gate_rule: the full gate is required when the PATH rule or the VALUE rule fires. It exits 0 when leg 1 is
+identical and the full gate is not required, 1 when leg 1 is identical and the full gate is required, 3 when leg 1
+found a difference (the output says whether the full gate is required too), and 2 when it refuses. ``--json`` writes the
+report, an output only: the decision is never read back from a file. ``--advise`` adds, for each path the PATH rule
+flags, its importer chain in the advisory static closure; it decides nothing. ``manifest`` writes this tree's leaf manifest. ``coverage`` states what
 the fixture's states contain. ``record`` plays the games once (in the base tree) and ``replay`` encodes that common
 recording in each tree: the full gate in base-versus-head form, which is PROVISIONAL until its first clean run and not
 an admission criterion.
@@ -424,12 +426,11 @@ def main(argv=None):
     compare.add_argument('base')
     compare.add_argument('head')
     compare.add_argument('--json')
-    triggers = sub.add_parser('triggers', help='whether the full gate is required: the PATH and VALUE rules')
-    triggers.add_argument('base')
-    triggers.add_argument('head')
-    triggers.add_argument('--tables', help="leg 1's report (tables --json) on the two revisions' trees, for the VALUE rule")
-    triggers.add_argument('--repo', default=str(table_gate_rule.ROOT), help='the repository holding both revisions')
-    triggers.add_argument('--advise', action='store_true', help='also print the advisory closure chain of each flagged path')
+    gate = sub.add_parser('gate', help='leg 1 and whether the full gate is required, from two commit ids')
+    gate.add_argument('base', help='the base commit id (full)')
+    gate.add_argument('head', help='the head commit id (full)')
+    gate.add_argument('--json', help='write the report here (an output only; it is never read back)')
+    gate.add_argument('--advise', action='store_true', help='also print the advisory closure chain of each flagged path')
     manifest = sub.add_parser('manifest', help="write this tree's leaf manifest (a layout change's new version)")
     manifest.add_argument('out')
     manifest.add_argument('--version', type=int, required=True)
@@ -441,23 +442,20 @@ def main(argv=None):
     replay = sub.add_parser('replay', help="encode a common recording with this tree's tables (engine step)")
     replay.add_argument('recording')
     replay.add_argument('out')
-    tables = sub.add_parser('tables', help="leg 1: two source trees' compiled tables compared entry for entry")
-    tables.add_argument('base_tree')
-    tables.add_argument('head_tree')
-    tables.add_argument('--json')
     sub.add_parser('build-files', help='internal: the files a fresh build runs, opens and starts (table_gate_rule)')
     args = parser.parse_args(argv)
-    if args.command == 'tables':
+    if args.command == 'gate':
         from gpu_engine import table_gate_tables
-        from pokezero.local_showdown import default_showdown_root
         try:
-            report = table_gate_tables.compare_trees(args.base_tree, args.head_tree, showdown_root=str(default_showdown_root()))
-        except table_gate_tables.Refused as refusal:
+            out = table_gate_rule.gate(args.base, args.head, advise=args.advise)
+        except (table_gate_rule.Refused, table_gate_tables.Refused) as refusal:
             raise table_gate.Refused(str(refusal)) from refusal
+        report = out.pop('report')
         print(table_gate_tables.text(report))
+        print(json.dumps(out, indent=1, sort_keys=True))
         if args.json:
             Path(args.json).write_text(json.dumps(report, indent=1, sort_keys=True) + '\n')
-        return 0 if report['identical'] else 1
+        return out['code']
     if args.command == 'build-files':
         with table_gate_rule.watch_build() as build:
             _Command.build()
@@ -486,21 +484,6 @@ def main(argv=None):
         if args.json:
             Path(args.json).write_text(json.dumps(report.summary(), indent=1, sort_keys=True, default=str) + '\n')
         return 0 if report.identical else 1
-    if args.command == 'triggers':
-        report = None
-        if args.tables:
-            try:
-                report = json.loads(Path(args.tables).read_text())
-            except (OSError, ValueError) as error:
-                raise table_gate.Refused(f'{args.tables}: not a readable JSON report ({error})') from error
-        try:
-            out = table_gate_rule.triggers(args.base, args.head, report=report, repo=args.repo, advise=args.advise)
-        except table_gate_rule.Refused as refusal:
-            raise table_gate.Refused(str(refusal)) from refusal
-        if out['value_rule'] is None:
-            out['value_rule'] = "not applied: pass leg 1's report on these two trees with --tables"
-        print(json.dumps(out, indent=1, sort_keys=True))
-        return out['code']
     world = _Command
     world.build()
     try:
