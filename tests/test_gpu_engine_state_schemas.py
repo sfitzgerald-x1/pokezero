@@ -100,5 +100,28 @@ class OrdinaryPanelRootTests(unittest.TestCase):
         with self.assertRaises(KeyError):ordinary_panel._batched(missing)
 
 
+class TableGateSnapshotTests(unittest.TestCase):
+    def test_a_snapshot_recorded_before_the_screen_leaves_loads_them_as_zeros_and_nothing_else(self):
+        import tempfile
+        from collections import namedtuple
+        import jax
+        from gpu_engine import table_gate
+        S = namedtuple('S', 'hp reflect_turns light_screen_turns')
+        P = namedtuple('P', 'turn side_screens')
+        state = S(np.ones((1, 2), np.int32), np.zeros((1, 2), np.int32), np.zeros((1, 2), np.int32))
+        public = P(np.ones((1,), np.int32), np.zeros((1, 2, 2), np.int32))
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / 's.npz'
+            np.savez(path, steps=np.zeros(1, np.int32), requested=np.zeros((1, 2), bool), identity=np.frombuffer(b'{}', np.uint8),
+                     **{'0/state.hp': np.full((1, 2), 7, np.int32), '0/public.turn': np.full((1,), 3, np.int32)})
+            snap, _ = table_gate.load_snapshot(path, state, public)
+            self.assertEqual(snap.states[0].hp.tolist(), [[7, 7]])
+            self.assertEqual(snap.states[0].reflect_turns.tolist(), [[0, 0]])
+            self.assertEqual(snap.publics[0].side_screens.shape, (1, 2, 2))
+            np.savez(path, steps=np.zeros(1, np.int32), requested=np.zeros((1, 2), bool), identity=np.frombuffer(b'{}', np.uint8),
+                     **{'0/public.turn': np.full((1,), 3, np.int32)})
+            with self.assertRaises(KeyError):table_gate.load_snapshot(path, state, public)
+
+
 if __name__ == '__main__':
     unittest.main()

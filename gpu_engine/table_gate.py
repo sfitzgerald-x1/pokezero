@@ -445,6 +445,17 @@ def save_snapshot(path, snap, **identity):
         np.savez_compressed(stream, **arrays)
 
 
+# Leaves added to the engine state (and the device carry) after snapshots were first recorded, by their last path key.
+# A stored snapshot without one of them loads it as zeros; every other missing or extra leaf still refuses.
+ADDED_LEAVES = frozenset({'reflect_turns', 'light_screen_turns', 'side_screens'})   # side_screens.py (#2094)
+
+
+def _added_leaf(path):
+    last = path[-1] if path else None
+    name = getattr(last, 'name', None) or getattr(last, 'key', None)
+    return name in ADDED_LEAVES
+
+
 def load_snapshot(path, state_template, public_template):
     """(Snapshot, identity) of a saved npz. The templates (e.g. jax.eval_shape of the initialisation) give the tree
     structure; every stored path, shape and dtype must match them exactly."""
@@ -460,7 +471,11 @@ def load_snapshot(path, state_template, public_template):
             paths, tree = jax.tree_util.tree_flatten_with_path(template)
             leaves = []
             for path, leaf in paths:
-                value = stored.pop(f'{k}/{prefix}{jax.tree_util.keystr(path)}')
+                key = f'{k}/{prefix}{jax.tree_util.keystr(path)}'
+                if key not in stored and _added_leaf(path):
+                    # A snapshot recorded before the leaf existed: no game then held the state (inactive is 0).
+                    leaves.append(np.zeros(tuple(leaf.shape), np.dtype(leaf.dtype)));continue
+                value = stored.pop(key)
                 if value.shape != tuple(leaf.shape) or value.dtype != np.dtype(leaf.dtype):
                     raise ValueError(f'stored {prefix} leaf {jax.tree_util.keystr(path)} differs from the template')
                 leaves.append(value)
