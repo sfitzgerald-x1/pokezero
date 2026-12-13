@@ -59,7 +59,9 @@ MAIN_ACTOR_DIGESTS = dict(
 # The golden sample's own manifest digest of arrays.npz (five recorded v4 states from one game).
 GOLDEN_ARRAYS_SHA256 = '1c8f7e8ffa5c22ab587734336ce3475c879f7986f33dccd2d413d657b6f13a2f'
 # Digests of declarations built from the V0 catalogue, pinned so any change to a descriptor is a visible diff.
-PINNED = {'empty': 'PIN', 'catalogue': 'PIN', 'v5_contract_descriptor': 'PIN'}
+PINNED = {'empty': '7c45da42fbe8e5cd716836a1834cae6afc2bfa0ec578ef2750f3b7fe88f250b9',
+          'catalogue': '5f7f7dbb905b53daf9eab3eeb46e66bd7ce3d1a87e55501d27c0ef40b967cb16',
+          'v5_contract_descriptor': '3af63db4ae90d55ba4af5ffb752b719c646bad1661168d0a58d19c4a79173799'}
 SMALL = dict(width=8, layers=1, attention_heads=2, expert_width=8, value_hidden=(8, 8))
 V6_SCHEMAS = dict(schema=v6.TRAINING_CONTRACT_SCHEMA_V6, observation_schema=v6.OBSERVATION_SCHEMA_VERSION_V6)
 NO_OBSERVATION_ATTRIBUTE = "'V6Observation' object has no attribute"
@@ -680,8 +682,9 @@ class ConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
         decisions = [rows.row(0), rows.row(1)]
         batch = v5_data.attach_batch(rows.base_batch(decisions), decisions)
         v5_data.validate_batch(batch)   # control
-        stamped = dataclasses.replace(batch, v5_columns=MappingProxyType(dict(batch.v5_columns, **V6_SCHEMAS)))
-        self.assertRefuses(ValueError, 'v5 batch schema differs', v5_data.validate_batch, stamped)
+        # The batch type runs validate_batch in its own constructor, so the re-stamped batch cannot even be built.
+        self.assertRefuses(ValueError, 'v5 batch schema differs', dataclasses.replace, batch,
+                           v5_columns=MappingProxyType(dict(batch.v5_columns, **V6_SCHEMAS)))
 
     def test_capture_observation_writer(self):
         from pokezero import v5_evaluation_capture as capture
