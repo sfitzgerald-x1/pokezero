@@ -180,7 +180,7 @@ class V5LiveSearchTests(unittest.TestCase):
             self.assertIs(bound.allow_maybe_trapped_switches, False)
             # The generic v5 implementation still takes an enabled factory (only the websocket path refuses it).
             client = live_actor.Client('127.0.0.1', server.port, rung='DN2W32', deadline_seconds=6., reserve_seconds=.15)
-            generic = search.search_factory(enabled, client=client, telemetry_path=tmp / 'generic.jsonl')
+            generic = search.search_factory(enabled, client=client, telemetry_path=tmp / 'generic.jsonl', cell=None)
             self.assertIs(generic.allow_maybe_trapped_switches, True)
         finally:
             server.close()
