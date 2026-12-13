@@ -68,8 +68,11 @@ def registry():
     group('crosschop razorleaf leafblade','Ordinary damage with catalog high-crit stage','critical','critical')
     group('rapidspin','Gen3 damage and represented Leech Seed/Spikes/partial-trap cleanup (fidelity M2: Wrap released, a '
         'Substitute hit included)','sustain','rapid_spin fidelity_m2')
-    group('brickbreak','Ordinary Fighting damage','mechanics','mechanics',
-        partial='Reflect/Light Screen removal is not represented')
+    group('brickbreak','Ordinary Fighting damage; removes the foe side\'s Reflect and Light Screen after accuracy, Protect, '
+        'Wonder Guard and type immunity, before Substitute and its own damage','side_screens','side_screens')
+    group('reflect lightscreen','Five-turn side condition on the user\'s side: halves non-critical Physical (Reflect) or '
+        'Special (Light Screen, Hidden Power by its resolved type) hits from the foe; fails while active; counts down at '
+        'side residual orders 1 and 2, before Wish and weather','side_screens','side_screens')
     group('sing','Primary sleep status application','effects','effects',
         partial='Soundproof admission guard is missing for this sound move')
     # Fidelity patch A1. The status group above also gained Sleep Clause Mod and

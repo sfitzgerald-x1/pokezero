@@ -123,6 +123,12 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       &&h.state===p.volatiles[id]&&Number.isInteger(h.state?.duration)&&h.state.duration>0
       &&!h.state.linkedPokemon;
   };
+  const screenCountdown=(b,h)=>{
+    const side=h.effectHolder,id=h.effect?.id;
+    return ['reflect','lightscreen'].includes(id)&&side&&b.sides[side.n]===side&&!h.callback
+      &&h.end===side.removeSideCondition&&h.effect===gen3Dex?.conditions.get(id)
+      &&h.state===side.sideConditions[id]&&Number.isInteger(h.state?.duration)&&h.state.duration>0;
+  };
   const localWish=(b,h)=>{
     const p=h.effectHolder;
     return active(b,p)&&!p.fainted&&h.order===7&&h.effect===gen3Dex?.conditions.get('wish')
@@ -518,6 +524,14 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
         &&x.effectHolder&&Array.isArray(x.effectHolder.moveSlots))&&group.some(x=>x.effect.id==='whiteherb')
         &&new Set(group.map(x=>x.effectHolder)).size===group.length){
         audit({kind:'INERT_ITEM_TIE',nonce:c.nonce,effects:group.map(x=>x.effect.id),sides:group.map(x=>x.effectHolder.side?.n)});return;
+      }
+      // Side screens: both sides' Reflect (side residual order 1) or Light Screen (order 2) tie at Speed 0, subOrder 4.
+      // Each is a duration-only handler (no Residual callback) on its own side's condition: a countdown, and at 0 the
+      // side's own -sideend. Neither reads or writes the other side, so the order is inert; side 0's runs first.
+      if(singles(battle)&&fieldEventId==='Residual'&&group.length===2&&group.every(h=>screenCountdown(battle,h))
+        &&group[0].effect.id===group[1].effect.id&&group[0].effectHolder!==group[1].effectHolder){
+        group.sort((a,b)=>a.effectHolder.n-b.effectHolder.n);items.splice(start,2,...group);
+        audit({kind:'INERT_SCREEN_TIE',nonce:c.nonce,effect:group[0].effect.id});return;
       }
       // Residual handler pairs on both actives: partiallytrapped (subOrder 9) and Perish.
       const residual={partiallytrapped:['partial_trap_tie',0],perishsong:['perish_tie',1]}[group[0]?.effect?.id];

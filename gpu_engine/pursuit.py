@@ -77,9 +77,13 @@ def intercept(state, side, slot, move, chance, table, *, eligible, contact_roll,
     critical=chance[:,4]==0
     if table.critical is not None:
         critical=crits.is_critical(table.critical,move,get(state.ability,foe,target),chance[:,4])
+    # Light Screen on the target's side halves the Special hit (side_screens); a critical hit ignores it.
+    screen = jnp.zeros_like(used)
+    if getattr(table,'screens',None) is not None and getattr(state,'light_screen_turns',None) is not None:
+        screen = state.light_screen_turns[rows,foe] > 0
     damage = m.gen3_damage(level=get(state.level,side,own),power=80,
         attack=attack[:,3],defense=defense[:,4],attack_stage=attack_boosts[:,2],
-        defense_stage=defense_boosts[:,3],physical=False,critical=critical,
+        defense_stage=defense_boosts[:,3],physical=False,critical=critical,screen=screen,
         attack_num=attack_num,attack_den=attack_den,
         defense_num=defense_num,defense_den=defense_den,
         stab=jnp.any(own_types==typ[:,None],axis=1),effectiveness_num=num,

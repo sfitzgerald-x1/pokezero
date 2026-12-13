@@ -43,6 +43,7 @@ from . import focus_punch as focusing
 from . import infatuation
 from . import transform as shift
 from . import forecast as forecasting
+from . import side_screens as screens_rules
 from .effects import MoveEffects, from_metadata as effects_from_metadata, stall_success, cure_team, weather_healing
 from .state import FLINCH, FOCUS_PUNCH, FOCUS_LOST, BattleState, bench_indices, empty_state, legal_actions, usable_moves
 from .state import DESTINY_BOND, ATTRACT
@@ -83,6 +84,7 @@ class MoveTable(NamedTuple):
     infatuation: infatuation.InfatuationTable | None = None
     transform: shift.TransformTable | None = None
     forecast: forecasting.ForecastTable | None = None
+    screens: screens_rules.ScreenTable | None = None
 
 
 def tables_from_metadata(metadata: dict) -> MoveTable:
@@ -119,7 +121,7 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
         secondaries.from_metadata(metadata),talking.from_metadata(metadata),exploding.from_metadata(metadata),
         repeating.from_metadata(metadata),focusing.from_metadata(metadata),charging.from_metadata(metadata),public_port.compile_tables(metadata),
         infatuation=infatuation.from_metadata(metadata),transform=shift.from_metadata(metadata),
-        forecast=forecasting.from_metadata(metadata))
+        forecast=forecasting.from_metadata(metadata),screens=screens_rules.from_metadata(metadata))
 
 
 def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
@@ -1282,6 +1284,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # Stick: the attacker's ModifyCritRatio +2 when a Farfetch'd holds it (critical.ratio; 1/4 is roll < 4).
             critical = crits.is_critical(table.critical,move,_active(work.ability,work,foe),chance[:,4],
                 item=_active(work.item,work,side),species=_active(work.species,work,side))
+        # Reflect / Light Screen (side_screens): the defender side's screen for the runtime category; Brick Break's
+        # TryHit has removed them before its own damage. gen3_damage drops the factor on a critical hit.
+        screen = jnp.zeros_like(acts)
+        if table.screens is not None and screens_rules.present(work):
+            screen = screens_rules.halves(work,foe,physical,rows) & ~table.screens.brick_break[move]
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & screen)
         damage = m.gen3_damage(level=_active(work.level, work, side), power=power,
             attack=jnp.where(physical, attack_stats[:, 1], attack_stats[:, 3]),
             defense=jnp.where(physical, defense_stats[:, 2], defense_stats[:, 4]),
@@ -1291,7 +1299,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             attack_num=attack_num,attack_den=attack_den,
             defense_num=defense_num,defense_den=defense_den,
             weather_num=weather_num,weather_den=weather_den,
-            phase1_num=phase1_num,phase1_den=phase1_den,
+            phase1_num=phase1_num,phase1_den=phase1_den,screen=screen,
             stab=jnp.any(own_types == typ[:, None], axis=1) & (typ != 0),
             typeless=typ == 0,
             burned=_active(work.status, work, side) == m.BRN,
@@ -1322,7 +1330,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             attack_num=attack_num,attack_den=attack_den,
             defense_num=defense_num,defense_den=defense_den,
             weather_num=weather_num,weather_den=weather_den,
-            phase1_num=phase1_num,phase1_den=phase1_den,
+            phase1_num=phase1_num,phase1_den=phase1_den,screen=screen,
             stab=jnp.any(own_types == typ[:, None], axis=1) & (typ != 0),
             typeless=typ == 0,
             burned=_active(work.status, work, side) == m.BRN,
@@ -1341,7 +1349,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             attack_num=attack_num,attack_den=attack_den,
             defense_num=defense_num,defense_den=defense_den,
             weather_num=weather_num,weather_den=weather_den,
-            phase1_num=phase1_num,phase1_den=phase1_den,
+            phase1_num=phase1_num,phase1_den=phase1_den,screen=screen,
             stab=jnp.any(own_types == typ[:, None], axis=1) & (typ != 0),
             typeless=typ == 0,
             burned=_active(work.status, work, side) == m.BRN,
@@ -1460,6 +1468,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                         source_class=device_public.negative_items.HP_ACTION)
                 device_public.observe(_device_public,work,acts)
             hit &= ~absorbed.blocked
+        if table.screens is not None and screens_rules.present(work):
+            # Brick Break's own TryHit (side_screens): after accuracy, Protect, Wonder Guard and natural immunity,
+            # before Substitute and damage.
+            _shatter=screens_rules.brick_break(work,table.screens,foe,move,acts & hit & ~immune,rows)
+            work=_shatter.state
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_shatter.reflect | _shatter.light)
+            screens_rules.device_end(_device_public,foe,_shatter.reflect,_shatter.light)
         hp = _active(work.hp, work, foe)
         sub_hp = _active(work.substitute_hp,work,foe)
         hits_sub = (sub_hp > 0) & ~bypass_sub
@@ -2363,6 +2378,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                     acts & table.entry.spikes_move[move],active=live,
                     captured=(kernel_risks.CapturedSpikes(_spikes_context,_spikes_ticket,side,
                         work.active[rows,side],move,_spikes_write) if _spikes_context is not None else None))
+        if table.screens is not None and screens_rules.present(work):
+            # Reflect / Light Screen on the user's side: added for 5 turns, or -fail while already active.
+            _screen_use=screens_rules.use(work,table.screens,side,move,acts,rows)
+            work=_screen_use.state
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_screen_use.started | _screen_use.failed)
+            screens_rules.device_start(_device_public,side,_screen_use.started,_screen_use.kind)
         moves_cancelled |= acts & ((foe_hp == 0) | (hp == 0))
         if _lifecycle_trace:
             _public_trace=self_destruct_callbacks.actor_faint(_public_trace,work)
@@ -2483,6 +2504,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 & (end_speed[:,0]!=end_speed[:,1])
                 & jnp.all(_leftovers_context.data.engine_binding==_leftovers_context.weather_profile_data.engine_binding)
                 & jnp.all(_leftovers_context.data.source_binding==_leftovers_context.weather_profile_data.source_binding))
+    if table.screens is not None and screens_rules.present(work):
+        # Side residual orders 1 (Reflect) and 2 (Light Screen) come before Wish: each active screen counts down
+        # and ends at 0 (side_screens.residual).
+        _screen_tick=screens_rules.residual(work,residual_ready & jnp.all(jnp.any(work.hp > 0,axis=2),axis=1))
+        work=_screen_tick.state
+        if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,jnp.any(_screen_tick.ended,axis=(1,2)))
+        screens_rules.device_residual(_device_public,residual_ready & jnp.all(jnp.any(work.hp > 0,axis=2),axis=1))
     if table.sustain is not None:
         ordinary = residual_ready & jnp.all(jnp.any(work.hp > 0,axis=2),axis=1)
         for side in range(2):
