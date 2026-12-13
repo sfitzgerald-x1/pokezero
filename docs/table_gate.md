@@ -172,6 +172,23 @@ covers float bytes:
 - The fixture header's earlier all-bytes table digest is recorded provenance, not checked. A regenerated fixture records
   the discrete digest and the architecture it was taken on.
 
+## Supported environments
+
+The encoder's floating-point output is not the same bytes on every CPU. Measured on the stored fixture (657 decision
+states), with the nightly runner's XLA flags and with none (the flags change nothing):
+
+- x86_64 (AMD EPYC with AVX-512, the cluster's CPU nodes) and ARM64 (Arm Neoverse N1 and AmpereOne on the cluster, and
+  Apple ARM64 under macOS) form two classes. Within a class every field is bit-identical.
+- Between the classes, 96 of 2,514,996 `numeric_features` elements differ by 1 ulp (at most 1.5e-8), all in the first
+  belief token of 5 states, and 9 elements of the calculator's `mine` field by at most 4 float16 ulp, downstream of
+  them. Every integer, boolean and categorical field, the other calculator fields and the actor's three outputs are
+  identical.
+
+So, as the section above states, the nightly test pins no digest of floating-point output. It runs unchanged, with
+nothing skipped, on x86_64 Linux (the hosted nightly runner, GitHub's `ubuntu-latest`, and the cluster's CPU nodes),
+on ARM64 Linux and on macOS ARM64. A base-versus-head comparison of encodings (`compare`) and the full gate encode both sides on the same
+platform, in the same job.
+
 ## Two forms
 
 **Encoder-only check, over a stored fixture** (`tests/fixtures/table_gate/states.npz`): the engine states and public
@@ -197,8 +214,12 @@ so the tables the belief fold reads inside the step (the fact masks, the pool ma
 It is base versus head on a common recording: the games are recorded once in the base tree, and the same decision
 coordinates, actions and actor parameters are replayed and encoded in each tree (`table_gate_world record` and
 `replay`; the module docstring has the commands). The engine step's compile does not fit a hosted runner, so it runs on
-an accelerator. An earlier commit of the gate's code had one clean base-versus-head run (10 tests; 5,240 states and
-373,585,800 bytes compared, 0 differing). The gate's code at this head has not had one yet. Until it has, it is not an
+an accelerator. The direct oracle compiles the engine programs with the gate's own `CompileSpec` (the one statement of
+their XLA options, `table_gate.CompileSpec`); before compiling it computes the compile-cache key it is about to request
+and refuses, before anything is compiled, unless it is the key the gate's compile requested, so an accelerator run
+compiles the engine step once. `TableGateReuseTests` shows on CPU that both lowerings are one module and that both
+actual compile calls request that key. An earlier commit of the gate's code had one clean base-versus-head run (10
+tests; 5,240 states and 373,585,800 bytes compared, 0 differing). The gate's code at this head has not had one yet. Until it has, it is not an
 admission criterion, and a change that uses it says that it ran on the provisional gate. Its in-tree determinism control (bundle A against an
 independently compiled bundle in the same tree) is not the gate: a change in the shared compiler moves both of its
 sides.
@@ -250,25 +271,52 @@ The stored fixture is the gate's leg-2 corpus: 32 games (table_gate_world.Corpus
 fixture (`python -m gpu_engine.table_gate_world coverage`; pinned in `tests/test_table_gate.py`): 657 decision states
 from 480 stored (step, game) rows at 15 steps.
 
+Two counts are given for each feature: stored rows (stored (step, game) rows with at least one) and decision-bearing
+rows (those rows where a seat also has a decision, the rows whose encoding the gate compares).
+
 - Teams: all 220 source species (208 of them active in a stored row), 117 moves, 71 abilities and 13 items; revealed to
   the opponent by the stored steps: 96 moves, 27 abilities and 6 items.
-- Conditional features (stored rows with at least one): weather 64 (all four weather values), recharge 1, charge turn 1,
-  encore 1, substitute 24, wish 12, spikes 109; HP below maximum 404, at most half 268, at most a third 226, at most a
-  quarter 166; fainted 346; status 307. Absent: transform.
-- Belief evidence: moves revealed 443, abilities shown 346, items shown 424, items removed 203, damage dealt 390 and
-  taken 423, non-proc item exclusions 189, excluded items 401, law evidence 480, law stay-move 441, port knowledge 2.
-  Absent: belief pins, visible pins, excluded abilities, belief conflicts, law conflicts.
+- Weather values: none, rain, sun and sand; no hail.
+
+| Conditional feature | Stored rows | Decision-bearing rows |
+|---|---|---|
+| Weather | 64 | 39 |
+| Recharge | 1 | 1 |
+| Charge turn | 1 | 1 |
+| Encore | 1 | 1 |
+| Substitute | 24 | 18 |
+| Wish | 12 | 1 |
+| Spikes | 109 | 55 |
+| HP below maximum / at most half / a third / a quarter | 404 / 268 / 226 / 166 | 293 / 190 / 158 / 117 |
+| Fainted | 346 | 206 |
+| Status | 307 | 217 |
+| Transform | 0 | 0 |
+
+| Belief evidence | Stored rows | Decision-bearing rows |
+|---|---|---|
+| Moves revealed | 443 | 303 |
+| Abilities shown | 346 | 219 |
+| Items shown | 424 | 284 |
+| Items removed | 203 | 101 |
+| Damage dealt / taken | 390 / 423 | 258 / 283 |
+| Non-proc item exclusions | 189 | 53 |
+| Excluded items | 401 | 261 |
+| Law evidence | 480 | 340 |
+| Law stay-move | 441 | 301 |
+| Port knowledge | 2 | 2 |
+| Belief pins, visible pins, excluded abilities, belief conflicts, law conflicts | 0 | 0 |
 
 The full gate's recording of the same 32 games covers more than the stored steps (5,240 decision states over 185
-steps; recharge, charge turns and encore in more rows). A zero-difference report is evidence about the measured states
-and the branches they activate only: here, nothing about transform or the absent evidence kinds, and recharge, charge
-turns and encore rest on a handful of rows.
+steps; weather in 814 recorded rows, again none, rain, sun and sand, no hail; recharge, charge turns and encore in more
+rows; its decision-bearing rows were not counted separately). A zero-difference report is evidence about the measured
+states and the branches they activate only: here, nothing about hail, transform or the absent evidence kinds, and
+recharge, charge turns, encore and wish rest on one decision-bearing row each in the stored fixture.
 
 ## Regenerating the fixture
 
 The fixture's header records what produced it: source and Showdown commits, table digests, the seeds and the command.
-Apart from the observation-table digest, which the nightly test checks against bundle A, those values are recorded
-provenance and are not enforced at run time. The header also lists the random keys and where each is used; the
+Those values are recorded provenance and are not enforced at run time (the nightly test pins the discrete digest of
+bundle A's observation tables instead). The header also lists the random keys and where each is used; the
 engine's per-battle keys travel in the stored state arrays.
 
 ```sh
