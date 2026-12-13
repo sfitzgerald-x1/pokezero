@@ -107,14 +107,14 @@ def _compound_eyes_cases(b: mp.Builder, move_id: str, facts: dict, contract: lis
     atk_rest = [m for m in attackers if m['ability'] != 'Compound Eyes']
     def_rest = [m for m in defenders if m['ability'] != 'Compound Eyes']
     defender = _bulky_neutral_defender(
-        b, facts, ['doubleteam', *_PASSIVE_MOVES],
+        b, facts, ['doubleteam', 'recover', 'amnesia', 'irondefense'],
         exclude_bases=(),
     )
     team0 = mp._with_lead(lead, atk_rest)
     team1 = mp._with_lead(defender, def_rest)
     script = {s: ['move:amnesia', 'move:doubleteam'] for s in range(stage)}
     for s in range(stage, mp.CONTRACT_STEPS):
-        script[s] = [f'move:{move_id}', 'move:amnesia']
+        script[s] = [f'move:{move_id}', 'move:recover']
     base_force = dict(**mp.APPLY, **mp.NO_CRIT, **{'draws.0.5': 0})
     return [
         dict(
@@ -143,12 +143,12 @@ def _always_hit_cases(b: mp.Builder, move_id: str, facts: dict, contract: list[d
         return []
     atk_sid = b.stab_attacker()
     lead = mp.member(facts, atk_sid, [move_id, *_PASSIVE_MOVES], b.plain_ability(atk_sid))
-    defender = _bulky_neutral_defender(b, facts, ['doubleteam', *_PASSIVE_MOVES])
+    defender = _bulky_neutral_defender(b, facts, ['doubleteam', 'recover', 'amnesia', 'irondefense'])
     team0 = mp._with_lead(lead, attackers)
     team1 = mp._with_lead(defender, defenders)
     script = {0: ['move:amnesia', 'move:doubleteam']}
     for s in range(1, mp.CONTRACT_STEPS):
-        script[s] = [f'move:{move_id}', 'move:amnesia']
+        script[s] = [f'move:{move_id}', 'move:recover']
     force = dict(**mp.APPLY, **mp.NO_CRIT, **{'draws.0.6': 99, 'draws.0.5': 0})
     return [
         dict(
