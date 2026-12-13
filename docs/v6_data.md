@@ -19,12 +19,30 @@ For the V0 catalogue the layout is hail, side timers, Stockpile (float32, 29 × 
 
 `V6Batch(base, declaration, blocks)` validates, then **owns**, everything it holds.
 
-**The base.** One explicit v5 `TrainingBatch` is stored as a canonical snapshot under a fixed schema derived from the v5 contract:
-- every non-`None` field except `step_metadata`, and every v5 target array (`ARRAY_SHAPES`), becomes (dtype, shape, immutable bytes). A tuple-backed field becomes an array here, as the v5 writer stores it;
-- `step_metadata` and the v5 `STATIC` and `META_ROWS` columns become canonical JSON bytes of plain values: str-keyed mappings, sequences, str, int, bool, finite float and `None`. Anything else is refused rather than held by reference;
-- only fields whose default is `None` may be `None`.
+**The base.** One explicit v5 `TrainingBatch` is stored as a canonical snapshot under **one committed field schema**, `FIELD_SCHEMA` in `v6_data.py`. It has one row per field the carrier holds: every `TrainingBatch` field, and every v5 static, row and target column. Each row gives the field's kind and, for arrays, its shape as a pattern in the row count B and known constants.
 
-The complete snapshot is then validated once through the full `TrainingBatch` constructor, which runs `v5_data.validate_batch`. So nothing is accepted at construction that access would refuse: a caller's rewards array whose header is reshaped after the v5 batch was built is refused here.
+| Kind | Admitted | Stored as |
+|---|---|---|
+| `bool` | `bool` arrays (bytes 0 or 1) | raw file |
+| `int` | int32 (device) or int64 (reference) arrays | raw file |
+| `float` | float32 (device) or float64 (reference) arrays | raw file |
+| `real` (targets) | float32, float64, int32 or int64 arrays; never bool | raw file |
+| `str`, `str_rows`, `opt_str_rows` | a str; exactly B str (or `None`) | canonical JSON |
+| `record`, `records`, `opt_records` | a mapping; exactly B mappings (or `None`) | canonical JSON |
+| `none` | `None` only | — |
+
+Examples: legal mask `bool [B, 9]`; action indices `int [B]`; categorical ids `int [B, 1, 29, 41]`; rewards `real [B]`; seeds `int [B]`; battle ids `str_rows`; addresses `records`.
+
+**One validator**, `_admit`, built from the table, is used by direct construction, by the observation join (which constructs), by the writer (which re-admits every record before writing) and by the reader (which admits every field it reads). A field not in the table refuses; a test checks the table covers exactly the `TrainingBatch` fields and the v5 contract's columns, so a field added later without a row fails the suite.
+
+**Lossless or refused.**
+- An array of an admitted dtype is stored as it is; any other dtype, byte order or shape is refused.
+- A tuple-backed array field (the reference producer's form) is converted to int64 (integers, with a range check, never through float), float64 (floats and reals) or bool, and the result is compared element by element with the caller's values before it is accepted. A bool where an integer belongs, a float in an integer column, or an integer a float64 cannot hold exactly is refused.
+- Strings are stored as JSON strings, never NumPy fixed-width text (which drops trailing NULs), and must be Unicode scalar values (no lone surrogates), in keys as well as values.
+- Row-valued metadata must be a list or tuple of exactly B items of the required type: a two-character string is not two records.
+- The device rollout form (`gpu_engine/v5_device_rollout.py`: seeds as a tuple of Python ints, battle ids as a tuple of str, float32, int32 and bool arrays) is admitted as it is.
+
+The complete snapshot is then validated once through the full `TrainingBatch` constructor, which runs `v5_data.validate_batch`. So nothing is accepted at construction that access would refuse.
 
 `v6_base` rebuilds a fresh `TrainingBatch` from the snapshot on every access: arrays are fresh read-only headers over the owned bytes, and JSON values are freshly decoded. Nothing a caller still holds, and no file on disk, can change a constructed batch.
 
@@ -98,12 +116,17 @@ Every v5 and v2 cache reader opens `<dir>/metadata.json`, so none of them can op
 - a static vocabulary that differs from the manifest's;
 - an extra or missing file;
 - a bool where an int belongs (the row count, any dimension);
-- a dtype or shape other than the canonical one; v5 target and block shapes are derived, not read;
+- any field its schema row does not admit: dtypes, shapes, containers and contents are derived from the table and the declaration, never read from the store;
 - a layout that differs as canonical serialised bytes.
 
 It reads each file once, checks those bytes (sha256 and exact length) and builds the snapshot from the same bytes, converting nothing.
 
-**It checks the result, not only the inputs.** Before returning, it compares the reconstructed batch's category and label vocabulary, declaration digest, batch schema and row count with what was asked for and what the manifest states. It also requires the batch's own snapshot to equal the one read: the store must be the canonical serialisation of its batch.
+**It checks the result, not only the inputs.** Before returning, it compares the reconstructed batch's category and label vocabulary, declaration digest, batch schema and row count, each separately, and requires the batch's own snapshot to equal the one read: the store must be the canonical serialisation of its batch.
+
+**What the reader binds to the caller, and what only to the manifest.**
+- Bound to the **caller**: the declaration and the category vocabulary. Each is passed to `read_v6_cache`, and a store under another is refused, naming both.
+- Bound only to the **manifest**: the label vocabulary and the row count. The reconstructed batch must agree with the manifest, but no caller states what they should be.
+- **Requirement on the later training-admission change:** it must supply, or explicitly compare, the run's label vocabulary and the expected row count, because this reader cannot.
 
 ## Boundary
 

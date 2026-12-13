@@ -10,14 +10,15 @@ declaration's digest. Appending a block to a declaration appends one entry; no e
 
 **V6Batch.** ``V6Batch(base, declaration, blocks)`` validates and then OWNS everything it holds:
 
-- the base, one explicit v5 ``TrainingBatch`` (``v5_columns`` set), is stored as a canonical snapshot under a fixed schema: every non-``None`` field except ``step_metadata`` and every v5 target array
-  as (dtype, shape, immutable bytes) (a tuple-backed field becomes an array here, as the v5 writer stores it);
-  ``step_metadata`` and the v5 ``STATIC`` and ``META_ROWS`` columns as canonical JSON bytes of plain values (str-keyed
-  mappings, sequences, str, int, bool, finite float, ``None``; anything else is refused). The COMPLETE snapshot is then
-  validated once through the full ``TrainingBatch`` constructor, so nothing is accepted at construction that access
-  would refuse. ``v6_base`` rebuilds a fresh ``TrainingBatch`` from the snapshot on every access (arrays are fresh
-  read-only headers over the owned bytes, JSON values are freshly decoded), so nothing a caller still holds and no
-  file on disk can change a constructed batch;
+- the base, one explicit v5 ``TrainingBatch`` (``v5_columns`` set), is stored as a canonical snapshot under ONE
+  committed field schema (``FIELD_SCHEMA``): a row per field with its kind and, for arrays, its shape pattern in the row
+  count. One validator (``_admit``) built from that table admits every field at construction, in the writer and in the
+  reader: arrays of an admitted dtype and exact shape as immutable bytes; tuple-backed array fields converted only when
+  every element is proven exact (integers never through float); strings as JSON strings of Unicode scalar values; row
+  metadata as exactly B records. The COMPLETE snapshot is then validated once through the full ``TrainingBatch``
+  constructor. ``v6_base`` rebuilds a fresh ``TrainingBatch`` from the snapshot on every access (arrays are fresh
+  read-only headers over the owned bytes, JSON values are freshly decoded), so nothing a caller still holds and no file
+  on disk can change a constructed batch;
 - the declaration, a ``V6Declaration`` revalidated by the contract;
 - the data of exactly the layout's blocks, given as numpy arrays of the descriptor's element type (float32, or int64 for
   name columns) and shape ``(rows, *row shape)``: finite (float) or non-negative (names), zero outside the block's
@@ -53,7 +54,8 @@ belongs, a dtype or shape other than the canonical one. It reads each file once,
 length) and builds the snapshot from the same bytes, converting nothing. Before returning it checks the RESULT: the
 reconstructed batch's category and label vocabulary, declaration digest, batch schema and row count must equal what
 was asked for and what the manifest states, and the batch's own snapshot must equal the one read (the store is
-canonical).
+canonical). The declaration and category vocabulary are bound to the CALLER; the label vocabulary and row count only to
+the manifest, so the later training-admission change must supply or compare those two.
 
 **Boundary.** Revalidation happens at construction, when a batch is written, and when it is projected. Surgery on a
 constructed object through ``object.__setattr__`` is outside the guarantee.
@@ -95,15 +97,100 @@ JOIN_REFUSAL = 'v6 observations join v5 rows by decision address'
 NOT_CANONICAL = 'a v6 store is the canonical serialisation of its batch'
 OWNED_TWICE = 'a v6 store file is owned by one field'
 
-# The fixed schema of the base snapshot, derived from the v5 contract.
-BASE_FIELDS = tuple(f.name for f in fields(TrainingBatch) if f.name != 'v5_columns')
-OPTIONAL_FIELDS = frozenset(f.name for f in fields(TrainingBatch) if f.name != 'v5_columns' and f.default is None)
-JSON_FIELDS = ('step_metadata',)
-V5_STATIC = tuple(v5_data.STATIC)
-V5_ROWS = tuple(v5_data.META_ROWS)
-V5_ARRAYS = tuple(v5_data.ARRAY_SHAPES)
+FIELD_REFUSAL = 'a v6 batch field holds exactly what its schema row admits'
+
+# ---- The committed field schema ----------------------------------------------------------------------------------
+# One row per field of the v5 batch the carrier holds: where it lives, its kind and, for arrays, its shape as a pattern
+# in the row count B and known constants. Array kinds admit exactly these dtypes (int32 device and int64 reference
+# integers, float32 device and float64 reference floats; a "real" target also admits the integer dtypes a tuple of
+# Python ints becomes, never bool) and are stored as raw files; a tuple-backed array field is converted to its tuple
+# dtype only when every element is proven exact. JSON kinds are stored as canonical JSON of plain values whose strings
+# are Unicode scalar values. "none" fields must be None; an optional field may be None.
+ARRAY_DTYPES = MappingProxyType({'bool': ('|b1',), 'int': ('<i4', '<i8'), 'float': ('<f4', '<f8'),
+                                 'real': ('<f4', '<f8', '<i4', '<i8')})
+TUPLE_DTYPE = MappingProxyType({'bool': '|b1', 'int': '<i8', 'float': '<f8', 'real': '<f8'})
+JSON_KINDS = ('str', 'record', 'str_rows', 'opt_str_rows', 'records', 'opt_records')
+B = 'B'
+
+
+class FieldSchema(NamedTuple):
+    partition: str    # 'base' (a TrainingBatch field) or 'v5_static' / 'v5_rows' / 'v5_arrays' (a v5 column)
+    name: str
+    kind: str         # an ARRAY_DTYPES key, a JSON_KINDS entry, or 'none'
+    shape: tuple      # array kinds: the shape pattern ('B' is the row count); () otherwise
+    optional: bool = False
+
+
+def _rows(partition, kind, names, shape=(B,), optional=False):
+    return tuple(FieldSchema(partition, name, kind, shape, optional) for name in names)
+
+
+FIELD_SCHEMA = (
+    FieldSchema('base', 'categorical_ids', 'int', (B, 1, 29, 41)),
+    FieldSchema('base', 'numeric_features', 'float', (B, 1, 29, 132)),
+    FieldSchema('base', 'token_type_ids', 'int', (B, 1, 29)),
+    FieldSchema('base', 'attention_mask', 'bool', (B, 1, 29)),
+    FieldSchema('base', 'history_mask', 'bool', (B, 1)),
+    FieldSchema('base', 'legal_action_mask', 'bool', (B, 9)),
+    FieldSchema('base', 'action_indices', 'int', (B,)),
+    *_rows('base', 'real', ('rewards', 'returns', 'value_estimates')),
+    FieldSchema('base', 'value_estimate_mask', 'bool', (B,)),
+    FieldSchema('base', 'ppo_advantages', 'real', (B,)),
+    FieldSchema('base', 'ppo_advantage_mask', 'bool', (B,)),
+    FieldSchema('base', 'ppo_value_targets', 'real', (B,)),
+    FieldSchema('base', 'ppo_value_target_mask', 'bool', (B,)),
+    FieldSchema('base', 'opponent_action_indices', 'int', (B,)),
+    FieldSchema('base', 'opponent_action_mask', 'bool', (B,)),
+    FieldSchema('base', 'action_probabilities', 'real', (B,)),
+    FieldSchema('base', 'action_probability_mask', 'bool', (B,)),
+    FieldSchema('base', 'training_weights', 'real', (B,)),
+    FieldSchema('base', 'battle_ids', 'str_rows', ()),
+    FieldSchema('base', 'seeds', 'int', (B,)),
+    FieldSchema('base', 'format_ids', 'str_rows', ()),
+    FieldSchema('base', 'player_ids', 'str_rows', ()),
+    FieldSchema('base', 'turn_indices', 'int', (B,)),
+    FieldSchema('base', 'terminal_capped', 'bool', (B,)),
+    FieldSchema('base', 'step_metadata', 'records', ()),
+    *_rows('base', 'none', ('row_categorical_ids', 'row_numeric_features', 'row_token_type_ids', 'row_attention_mask',
+                            'window_row_indices'), ()),
+    FieldSchema('base', 'search_policy_targets', 'real', (B, 9), True),
+    FieldSchema('base', 'search_policy_target_mask', 'bool', (B,), True),
+    FieldSchema('base', 'search_value_targets', 'real', (B,), True),
+    FieldSchema('base', 'search_value_target_mask', 'bool', (B,), True),
+    *_rows('v5_static', 'str', ('schema', 'observation_schema', 'category_vocabulary_sha256', 'label_vocabulary_sha256',
+                                'source_binding_sha256'), ()),
+    FieldSchema('v5_static', 'label_vocabulary', 'record', ()),
+    FieldSchema('v5_rows', 'addresses', 'records', ()),
+    *_rows('v5_rows', 'str_rows', ('source_frame_sha256', 'terminal_status', 'search_status'), ()),
+    FieldSchema('v5_rows', 'search_refusal', 'opt_str_rows', ()),
+    FieldSchema('v5_rows', 'root_improvement_records', 'opt_records', ()),
+    FieldSchema('v5_rows', 'terminal_source_sha256', 'opt_str_rows', ()),
+    FieldSchema('v5_arrays', 'opponent_semantic_action_targets', 'int', (B,)),
+    FieldSchema('v5_arrays', 'opponent_semantic_action_target_mask', 'bool', (B,)),
+    FieldSchema('v5_arrays', 'hidden_set_targets', 'real', (B, 6, 64)),
+    FieldSchema('v5_arrays', 'hidden_set_target_mask', 'bool', (B, 6)),
+    FieldSchema('v5_arrays', 'hidden_set_species', 'int', (B, 6)),
+    FieldSchema('v5_arrays', 'survival_targets', 'real', (B, 12)),
+    FieldSchema('v5_arrays', 'final_hp_targets', 'real', (B, 12)),
+    FieldSchema('v5_arrays', 'pokemon_end_target_mask', 'bool', (B, 12)),
+    FieldSchema('v5_arrays', 'outcome_targets', 'real', (B,)),
+    FieldSchema('v5_arrays', 'outcome_target_mask', 'bool', (B,)),
+    FieldSchema('v5_arrays', 'privileged_view_mask', 'bool', (B,)),
+    FieldSchema('v5_arrays', 'privileged_categorical_ids', 'int', (B, 1, 29, 41)),
+    FieldSchema('v5_arrays', 'privileged_numeric_features', 'float', (B, 1, 29, 132)),
+    FieldSchema('v5_arrays', 'privileged_token_type_ids', 'int', (B, 1, 29)),
+    FieldSchema('v5_arrays', 'privileged_attention_mask', 'bool', (B, 1, 29)),
+)
+SCHEMA = MappingProxyType({(f.partition, f.name): f for f in FIELD_SCHEMA})
+BASE_FIELDS = tuple(f.name for f in FIELD_SCHEMA if f.partition == 'base')
+BASE_ARRAY_FIELDS = tuple(f.name for f in FIELD_SCHEMA if f.partition == 'base' and f.kind in ARRAY_DTYPES)
+BASE_JSON_FIELDS = tuple(f.name for f in FIELD_SCHEMA if f.partition == 'base' and f.kind in JSON_KINDS)
+NONE_FIELDS = frozenset(f.name for f in FIELD_SCHEMA if f.partition == 'base' and f.kind == 'none')
+OPTIONAL_FIELDS = frozenset(f.name for f in FIELD_SCHEMA if f.partition == 'base' and f.optional) | NONE_FIELDS
+V5_STATIC = tuple(f.name for f in FIELD_SCHEMA if f.partition == 'v5_static')
+V5_ROWS = tuple(f.name for f in FIELD_SCHEMA if f.partition == 'v5_rows')
+V5_ARRAYS = tuple(f.name for f in FIELD_SCHEMA if f.partition == 'v5_arrays')
 ARRAY_PREFIX = {'base_arrays': 'base__', 'v5_arrays': 'v5__'}
-STORED_DTYPE = re.compile(r'(\|b1|\|[iu]1|<[iu][248]|<f[48]|<U[1-9][0-9]{0,5})\Z')
 SHA256 = re.compile(r'[0-9a-f]{64}\Z')
 MANIFEST_FIELDS = ('schema_version', 'batch_schema', 'example_count', 'declaration_sha256', 'category_vocabulary_sha256',
                    'label_vocabulary_sha256', 'layout', 'layout_sha256', 'base_none', 'base_arrays', 'base_json',
@@ -159,11 +246,24 @@ def layout_sha256(declaration):
 
 
 # ---- Owned snapshots ------------------------------------------------------------------------------------------------
+def _scalar_text(value, where):
+    """``value`` as a str of Unicode scalar values (no lone surrogate), or refused."""
+    if not isinstance(value, str):
+        raise TypeError(f'{FIELD_REFUSAL}: {where} is a {type(value).__name__}, not a str')
+    value = str(value)
+    if any(0xD800 <= ord(char) <= 0xDFFF for char in value):
+        raise ValueError(f'{FIELD_REFUSAL}: {where} holds a surrogate code point, not a Unicode scalar value')
+    return value
+
+
 def _plain(value, where):
-    """``value`` as plain JSON data (str-keyed dict, list, str, int, bool, finite float, None); anything else refused."""
+    """``value`` as plain JSON data (str-keyed dict, list, str, int, bool, finite float, None) whose strings, keys
+    included, are Unicode scalar values; anything else refused."""
     kind = type(value)
-    if value is None or kind in (bool, int, str):
+    if value is None or kind in (bool, int):
         return value
+    if isinstance(value, str):
+        return _scalar_text(value, where)
     if kind in (float, np.float64):
         value = float(value)   # exact: a float64 is a Python float
         if not math.isfinite(value):
@@ -172,23 +272,115 @@ def _plain(value, where):
     if kind in (dict, MappingProxyType):
         if any(type(key) is not str for key in value):
             raise TypeError(f'{where}: metadata mappings have str keys')
-        return {key: _plain(item, f'{where}.{key}') for key, item in value.items()}
+        return {_scalar_text(key, f'{where} key'): _plain(item, f'{where}.{key}') for key, item in value.items()}
     if kind in (tuple, list):
         return [_plain(item, f'{where}[{index}]') for index, item in enumerate(value)]
     raise TypeError(f'{where}: a v6 batch holds only plain JSON metadata, not {kind.__name__}')
 
 
-def _json_record(value, where):
-    return _canonical(_plain(value, where))
+def _shape(field, rows):
+    return tuple(rows if part == B else part for part in field.shape)
 
 
-def _array_record(value, where):
-    """(dtype, shape, bytes) of ``value``; a tuple-backed field becomes an array here, as the v5 writer stores it."""
-    array = np.asarray(value)
-    dtype = array.dtype.str
-    if not STORED_DTYPE.match(dtype):
-        raise TypeError(f'{where}: a v6 batch stores arrays of bool, integer, float32/64 or str, not {dtype}')
-    return dtype, tuple(int(n) for n in array.shape), np.ascontiguousarray(array).tobytes()
+def _exact_leaf(kind, leaf, where):
+    """A Python value of one tuple element, refused unless it belongs to the field's kind exactly."""
+    if kind == 'bool':
+        if type(leaf) in (bool, np.bool_):
+            return bool(leaf)
+    elif type(leaf) is int or (isinstance(leaf, np.integer) and not isinstance(leaf, np.bool_)):
+        return int(leaf)
+    elif kind in ('real', 'float') and (type(leaf) is float or isinstance(leaf, np.floating)):
+        return float(leaf)
+    raise TypeError(f'{FIELD_REFUSAL}: {where} holds a {type(leaf).__name__} in a {kind} field')
+
+
+def _leaves(value, shape, depth, out, kind, where):
+    if depth == len(shape):
+        out.append(_exact_leaf(kind, value, where))
+        return
+    if type(value) is np.ndarray:
+        if value.dtype.str not in ARRAY_DTYPES[kind]:
+            raise TypeError(f'{FIELD_REFUSAL}: {where} holds a {value.dtype.str} array in a {kind} field')
+        value = value.tolist()
+    if type(value) not in (tuple, list) or len(value) != shape[depth]:
+        raise ValueError(f'{FIELD_REFUSAL}: {where} is not a sequence of {shape[depth]} at depth {depth}')
+    for item in value:
+        _leaves(item, shape, depth + 1, out, kind, where)
+
+
+def _same(back, original):
+    if type(back) is float and type(original) is float and math.isnan(back) and math.isnan(original):
+        return True
+    return back == original and type(back) is type(original) or (type(back) is float and type(original) is int
+                                                                  and back == original)
+
+
+def _array_record(field, value, rows, where):
+    """(dtype, shape, bytes) of one array field: an array of an admitted dtype and exactly the field's shape, or a
+    tuple-backed value converted to the field's tuple dtype only when every element is proven exact."""
+    shape = _shape(field, rows)
+    if type(value) is np.ndarray:
+        dtype = value.dtype.str
+        if dtype not in ARRAY_DTYPES[field.kind]:
+            raise TypeError(f'{FIELD_REFUSAL}: {where} is {dtype}; a {field.kind} field is one of '
+                            f'{list(ARRAY_DTYPES[field.kind])}')
+        if value.shape != shape:
+            raise ValueError(f'{FIELD_REFUSAL}: {where} has shape {value.shape}, not {shape}')
+        data = np.ascontiguousarray(value).tobytes()
+        if dtype == '|b1' and data and max(data) > 1:
+            raise ValueError(f'{FIELD_REFUSAL}: {where} holds a bool byte other than 0 or 1')
+        return dtype, shape, data
+    if type(value) not in (tuple, list):
+        raise TypeError(f'{FIELD_REFUSAL}: {where} is a {type(value).__name__}, not an array or a sequence')
+    leaves = []
+    _leaves(value, shape, 0, leaves, field.kind, where)
+    dtype = TUPLE_DTYPE[field.kind]
+    if dtype == '<i8' and any(not -2 ** 63 <= leaf < 2 ** 63 for leaf in leaves):
+        raise ValueError(f'{FIELD_REFUSAL}: {where} holds an integer outside int64')
+    array = np.array(leaves, dtype=np.dtype(dtype)).reshape(shape)
+    if not all(_same(back, original) for back, original in zip(array.ravel().tolist(), leaves)):
+        raise ValueError(f'{FIELD_REFUSAL}: {where} cannot be stored as {dtype} without changing a value')
+    return dtype, shape, array.tobytes()
+
+
+_ROW_ITEM = {'str_rows': (str,), 'opt_str_rows': (str, type(None)), 'records': (dict, MappingProxyType),
+             'opt_records': (dict, MappingProxyType, type(None))}
+
+
+def _json_record(field, value, rows, where):
+    """Canonical JSON bytes of one JSON field: its container checked against the field's kind and row count, every
+    element copied by ``_plain`` with its exact type."""
+    kind = field.kind
+    if kind == 'str':
+        _scalar_text(value, where)
+    elif kind == 'record':
+        if type(value) not in (dict, MappingProxyType):
+            raise TypeError(f'{FIELD_REFUSAL}: {where} is a {type(value).__name__}, not a mapping')
+    else:
+        if type(value) not in (tuple, list) or len(value) != rows:
+            raise ValueError(f'{FIELD_REFUSAL}: {where} is not a sequence of exactly {rows} rows')
+        allowed = _ROW_ITEM[kind]
+        for index, item in enumerate(value):
+            if not ((item is None and type(None) in allowed) or (str in allowed and isinstance(item, str))
+                    or (type(item) in allowed and type(item) is not type(None))):
+                raise TypeError(f'{FIELD_REFUSAL}: {where}[{index}] is a {type(item).__name__} in a {kind} field')
+    return _canonical(_plain(value, where))   # exact: strings are Unicode scalar values, so the encoding is injective
+
+
+def _admit(field, value, rows, where=None):
+    """The ONE field validator: the canonical record of ``value`` under its schema row, or refused."""
+    where = where or field.name
+    if field.kind == 'none':
+        if value is not None:
+            raise ValueError(f'{FIELD_REFUSAL}: {where} must be None')
+        return None
+    if value is None:
+        if not field.optional:
+            raise ValueError(f'{FIELD_REFUSAL}: {where} is required')
+        return None
+    if field.kind in ARRAY_DTYPES:
+        return _array_record(field, value, rows, where)
+    return _json_record(field, value, rows, where)
 
 
 def _array_view(record):
@@ -211,24 +403,27 @@ class _Snapshot(NamedTuple):
 
 
 def _snapshot_batch(batch):
+    """The canonical snapshot of a v5 batch: every field admitted by its schema row; a field without a row refuses."""
+    names = {f.name for f in fields(TrainingBatch)} - {'v5_columns'}
+    if names != set(BASE_FIELDS):
+        raise ValueError(f'{FIELD_REFUSAL}: TrainingBatch fields without a schema row: {sorted(names - set(BASE_FIELDS))}')
     columns = batch.v5_columns
     if not hasattr(columns, 'keys') or set(columns.keys()) != {*V5_STATIC, *V5_ROWS, *V5_ARRAYS}:
         raise ValueError('exact explicit v5 sidecar columns required')
+    rows = len(batch.action_indices)
     none, arrays, plain = [], [], []
     for name in BASE_FIELDS:
-        value = getattr(batch, name)
-        if value is None:
-            if name not in OPTIONAL_FIELDS:
-                raise ValueError(f'the v5 base field {name} is required')
+        record = _admit(SCHEMA['base', name], getattr(batch, name), rows)
+        if record is None:
             none.append(name)
-        elif name in JSON_FIELDS:
-            plain.append((name, _json_record(value, name)))
+        elif name in BASE_JSON_FIELDS:
+            plain.append((name, record))
         else:
-            arrays.append((name, _array_record(value, name)))
+            arrays.append((name, record))
     return _Snapshot(tuple(none), tuple(arrays), tuple(plain),
-                     tuple((name, _json_record(columns[name], name)) for name in V5_STATIC),
-                     tuple((name, _json_record(columns[name], name)) for name in V5_ROWS),
-                     tuple((name, _array_record(columns[name], name)) for name in V5_ARRAYS))
+                     tuple((name, _admit(SCHEMA['v5_static', name], columns[name], rows)) for name in V5_STATIC),
+                     tuple((name, _admit(SCHEMA['v5_rows', name], columns[name], rows)) for name in V5_ROWS),
+                     tuple((name, _admit(SCHEMA['v5_arrays', name], columns[name], rows)) for name in V5_ARRAYS))
 
 
 def _columns(snapshot):
@@ -485,6 +680,19 @@ def _write_file(file, data):
         stream.write(data)
 
 
+def _check_snapshot(snapshot, rows):
+    """Every record of a snapshot re-admitted by the one validator (as the reader will), before anything is written."""
+    for partition, schema_partition, records in (
+            ('base_arrays', 'base', snapshot.base_arrays), ('v5_arrays', 'v5_arrays', snapshot.v5_arrays),
+            ('base_json', 'base', snapshot.base_json), ('v5_static', 'v5_static', snapshot.v5_static),
+            ('v5_rows', 'v5_rows', snapshot.v5_rows)):
+        for name, record in records:
+            field = SCHEMA[schema_partition, name]
+            value = _array_view(record) if field.kind in ARRAY_DTYPES else json.loads(record)
+            if _admit(field, value, rows, f'{partition} {name}') != record:
+                raise ValueError(f'{FIELD_REFUSAL}: {partition} {name} is not canonical')
+
+
 def _manifest(batch):
     snapshot = batch._base
     rows = batch.v6_rows
@@ -520,6 +728,7 @@ def write_v6_cache(path, batch):
     work = path.parent / f'.{path.name}{WRITING_INFIX}{uuid.uuid4().hex}'
     work.mkdir()
     try:
+        _check_snapshot(batch._base, batch.v6_rows)
         manifest = _manifest(batch)
         snapshot = batch._base
         for partition, records in (('base_arrays', snapshot.base_arrays), ('v5_arrays', snapshot.v5_arrays)):
@@ -560,21 +769,18 @@ def _exact_int(value, where, low=0):
     return value
 
 
-def _array_description(description, where, rows, *, dtype=None, shape=None):
-    """(dtype, shape, sha256) of one manifest array entry, refused unless every part is exactly canonical."""
+def _array_description(description, where, *, dtypes, shape):
+    """(dtype, shape, sha256) of one manifest array entry, refused unless its dtype is one ``dtypes`` admits and its
+    shape is exactly ``shape`` (both derived here, never read from the store)."""
     _exact_fields(description, ('dtype', 'shape', 'sha256'), where)
     kind, given, digest = description['dtype'], description['shape'], description['sha256']
-    if type(kind) is not str or not STORED_DTYPE.match(kind) or np.dtype(kind).str != kind:
-        raise ValueError(f'{where} has no stored dtype: {kind!r}')
-    if dtype is not None and kind != dtype:
-        raise ValueError(f'{where} is declared {kind}, not {dtype}')
-    if type(given) is not list or not 1 <= len(given) <= 8:
-        raise ValueError(f'{where} shape is a list of one to eight dimensions')
+    if type(kind) is not str or kind not in dtypes:
+        raise ValueError(f'{FIELD_REFUSAL}: {where} is declared {kind!r}, not one of {list(dtypes)}')
+    if type(given) is not list:
+        raise ValueError(f'{where} shape is a list')
     given = tuple(_exact_int(n, f'{where} shape') for n in given)
-    if given[0] != rows:
-        raise ValueError(f'{where} has {given[0]} rows, not {rows}')
-    if shape is not None and given != tuple(shape):
-        raise ValueError(f'{where} is declared shape {list(given)}, not {list(shape)}')
+    if given != tuple(shape):
+        raise ValueError(f'{FIELD_REFUSAL}: {where} is declared shape {list(given)}, not {list(shape)}')
     if type(digest) is not str or not SHA256.match(digest):
         raise ValueError(f'{where} sha256 is 64 lowercase hex digits')
     return kind, given, digest
@@ -590,8 +796,8 @@ def _checked_bytes(file, sha256, size):
     return data
 
 
-def _read_array(path, file, description, where, rows, **canonical):
-    dtype, shape, digest = _array_description(description, where, rows, **canonical)
+def _read_array(path, file, description, where, **canonical):
+    dtype, shape, digest = _array_description(description, where, **canonical)
     size = int(np.prod(shape, dtype=np.int64)) * np.dtype(dtype).itemsize
     return dtype, shape, _checked_bytes(path / file, digest, size)
 
@@ -623,10 +829,11 @@ def read_v6_cache(path, declaration, *, category_vocabulary_sha256):
     # The complete expected field sets, derived here from the v5 contract and the declaration.
     none = manifest['base_none']
     if (type(none) is not list or any(type(n) is not str or n not in OPTIONAL_FIELDS for n in none)
-            or none != [n for n in BASE_FIELDS if n in set(none)]):
+            or none != [n for n in BASE_FIELDS if n in set(none)] or not NONE_FIELDS <= set(none)):
         raise ValueError('v6 store base_none lists optional base fields once each, in field order')
-    base_arrays = [n for n in BASE_FIELDS if n not in none and n not in JSON_FIELDS]
-    for partition, expected in (('base_arrays', base_arrays), ('base_json', JSON_FIELDS), ('v5_static', V5_STATIC),
+    base_arrays = [n for n in BASE_ARRAY_FIELDS if n not in none]
+    base_json = [n for n in BASE_JSON_FIELDS if n not in none]
+    for partition, expected in (('base_arrays', base_arrays), ('base_json', base_json), ('v5_static', V5_STATIC),
                                 ('v5_rows', V5_ROWS), ('v5_arrays', V5_ARRAYS),
                                 ('blocks', [e.array for e in layout])):
         _exact_fields(manifest[partition], expected, f'v6 store {partition}')
@@ -645,25 +852,30 @@ def read_v6_cache(path, declaration, *, category_vocabulary_sha256):
         extra, missing = sorted(inventory - expected), sorted(expected - inventory)
         raise ValueError(f'v6 store file inventory differs from its layout: undeclared {extra}, missing {missing}')
 
-    # Each file read once; the bytes checked are the bytes used.
+    # Each file read once; the bytes checked are the bytes used; every field admitted by its schema row.
     arrays = {}
-    for partition, names in (('base_arrays', base_arrays), ('v5_arrays', V5_ARRAYS)):
+    for partition, schema_partition, names in (('base_arrays', 'base', base_arrays), ('v5_arrays', 'v5_arrays', V5_ARRAYS)):
         for name in names:
-            shape = (rows, *v5_data.ARRAY_SHAPES[name]) if partition == 'v5_arrays' else None
-            arrays[partition, name] = _read_array(path, _file_name(partition, name), manifest[partition][name],
-                                                  f'v6 store {partition} {name}', rows, shape=shape)
+            field = SCHEMA[schema_partition, name]
+            where = f'v6 store {partition} {name}'
+            dtype, shape, data = _read_array(path, _file_name(partition, name), manifest[partition][name], where,
+                                             dtypes=ARRAY_DTYPES[field.kind], shape=_shape(field, rows))
+            arrays[partition, name] = _admit(field, _array_view((dtype, shape, data)), rows, where)
     blocks = {}
     for entry in layout:
         dtype, shape, data = _read_array(path, entry.array + FILE_SUFFIX, manifest['blocks'][entry.array],
-                                         f'v6 store block {entry.key}', rows, dtype=_STORED_DTYPES[entry.dtype],
+                                         f'v6 store block {entry.key}', dtypes=(_STORED_DTYPES[entry.dtype],),
                                          shape=(rows, *entry.shape))
         blocks[entry.key] = np.frombuffer(data, dtype=np.dtype(dtype)).reshape(shape)
+
+    def admitted(partition, schema_partition, name):
+        return _admit(SCHEMA[schema_partition, name], manifest[partition][name], rows, f'v6 store {partition} {name}')
     snapshot = _Snapshot(
         tuple(none),
         tuple((name, arrays['base_arrays', name]) for name in base_arrays),
-        tuple((name, _json_record(manifest['base_json'][name], name)) for name in JSON_FIELDS),
-        tuple((name, _json_record(static[name], name)) for name in V5_STATIC),
-        tuple((name, _json_record(manifest['v5_rows'][name], name)) for name in V5_ROWS),
+        tuple((name, admitted('base_json', 'base', name)) for name in base_json),
+        tuple((name, admitted('v5_static', 'v5_static', name)) for name in V5_STATIC),
+        tuple((name, admitted('v5_rows', 'v5_rows', name)) for name in V5_ROWS),
         tuple((name, arrays['v5_arrays', name]) for name in V5_ARRAYS))
     batch = V6Batch(_batch_from_snapshot(snapshot), declaration, blocks)
 
@@ -673,9 +885,12 @@ def read_v6_cache(path, declaration, *, category_vocabulary_sha256):
                          f'{batch.v6_category_vocabulary_sha256}, not {category_vocabulary_sha256}')
     if batch.v6_label_vocabulary_sha256 != manifest['label_vocabulary_sha256']:
         raise ValueError('the reconstructed batch is bound to another label vocabulary than its store')
-    if (batch.v6_declaration.v6_digest != declaration.v6_digest or batch.v6_schema_version != V6_BATCH_SCHEMA
-            or batch.v6_rows != rows):
-        raise ValueError('the reconstructed batch differs from its store\'s declaration, schema or row count')
+    if batch.v6_declaration.v6_digest != declaration.v6_digest:
+        raise ValueError(f'{OTHER_DECLARATION}: the reconstructed batch is bound to {batch.v6_declaration.v6_digest}')
+    if batch.v6_schema_version != V6_BATCH_SCHEMA:
+        raise ValueError('the reconstructed batch has another batch schema than its store')
+    if batch.v6_rows != rows:
+        raise ValueError(f'the reconstructed batch has {batch.v6_rows} rows, its store {rows}')
     if batch._base != snapshot:
         raise ValueError(NOT_CANONICAL)
     return batch
@@ -683,5 +898,6 @@ def read_v6_cache(path, declaration, *, category_vocabulary_sha256):
 
 __all__ = ('V6_BATCH_SCHEMA', 'V6_CACHE_SCHEMA', 'V6_LAYOUT_SCHEMA', 'V6_METADATA', 'LayoutEntry', 'V6Batch',
            'store_layout', 'absent_blocks', 'layout_payload', 'layout_sha256', 'v6_batch_project_v5',
-           'v6_batch_from_observations', 'write_v6_cache', 'read_v6_cache', 'leftover_siblings', 'BASE_FIELDS',
-           'OPTIONAL_FIELDS', 'JSON_FIELDS', 'MANIFEST_FIELDS')
+           'v6_batch_from_observations', 'write_v6_cache', 'read_v6_cache', 'leftover_siblings', 'FieldSchema',
+           'FIELD_SCHEMA', 'ARRAY_DTYPES', 'TUPLE_DTYPE', 'JSON_KINDS', 'BASE_FIELDS', 'OPTIONAL_FIELDS',
+           'MANIFEST_FIELDS')

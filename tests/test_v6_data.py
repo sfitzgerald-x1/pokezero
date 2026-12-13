@@ -11,6 +11,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -334,7 +335,11 @@ class BatchTests(contract.RefusalAssertions, unittest.TestCase):
         base = dataclasses.replace(plain, rewards=rewards)
         rewards.shape = (1, 2)
         v5_data.validate_batch(base)   # the v5-specific check does not see it
-        self.assertRefuses(ValueError, 'rewards must contain 2 values', v6_data.V6Batch, base, catalogue(), blocks())
+        self.assertRefuses(ValueError, 'rewards has shape (1, 2), not (2,)', v6_data.V6Batch, base, catalogue(), blocks())
+        # A batch every schema row admits but the full constructor refuses (player ids against address owners).
+        swapped = dataclasses.replace(v5_batch())
+        object.__setattr__(swapped, 'player_ids', ('p2', 'p1'))
+        self.assertRefuses(ValueError, 'v5 address owner differs', v6_data.V6Batch, swapped, catalogue(), blocks())
 
     def test_metadata_is_plain_json(self):
         plain = v5_batch()
@@ -586,7 +591,7 @@ class StoreTests(contract.RefusalAssertions, unittest.TestCase):
             declared_f8 = json.loads(json.dumps(metadata))
             declared_f8['blocks']['v6__state.hail.v1'].update(dtype='<f8', sha256=digest)
             reseal(path, declared_f8)
-            self.assertRefuses(ValueError, 'v6 store block state.hail.v1 is declared <f8, not <f4', read, path)
+            self.assertRefuses(ValueError, "v6 store block state.hail.v1 is declared '<f8', not one of ['<f4']", read, path)
             declared_f4 = json.loads(json.dumps(metadata))
             declared_f4['blocks']['v6__state.hail.v1'].update(sha256=digest)
             reseal(path, declared_f4)   # the manifest says <f4, the file holds <f8 bytes
@@ -782,6 +787,19 @@ class StoreTests(contract.RefusalAssertions, unittest.TestCase):
             v6_data.write_v6_cache(path, v6_batch())   # the look-alike does not block
             self.assertIs(type(read(path)), v6_data.V6Batch)
 
+    def test_the_writer_readmits_every_record(self):
+        """The writer runs every snapshot record through the one validator before writing: a record changed by
+        surgery (a legal mask declared int8) is refused and nothing is left at the path."""
+        batch = v6_batch()
+        snapshot = batch._base
+        records = tuple((name, ('|i1', record[1], record[2]) if name == 'legal_action_mask' else record)
+                        for name, record in snapshot.base_arrays)
+        object.__setattr__(batch, '_base', snapshot._replace(base_arrays=records))
+        with tempfile.TemporaryDirectory() as root:
+            self.assertRefuses(TypeError, 'legal_action_mask is |i1', v6_data.write_v6_cache, Path(root) / 'store',
+                               batch)
+            self.assertEqual(contract.listing(root), [])
+
     def test_reader_uses_the_bytes_it_checked(self):
         """Each store file is read once; every array is built from those bytes (never re-opened from the store)."""
         with tempfile.TemporaryDirectory() as root:
@@ -872,6 +890,318 @@ class StoreTests(contract.RefusalAssertions, unittest.TestCase):
                                model, loss, device='cpu')
 
 
+# ---- The committed field schema, made mechanical --------------------------------------------------------------------
+# Every inadmissible dtype family and a wrong-rank shape, for every array field of the schema, refused at construction
+# and at read; every JSON field's wrong container refused at both. Generated from the table, so a field added later is
+# covered by its schema row.
+CANDIDATE_DTYPES = ('|b1', '|i1', '|u1', '<i2', '<i4', '<i8', '<u4', '<u8', '<f2', '<f4', '<f8', '>i4', '>f8', '<c8')
+
+
+def with_field(base, field, value):
+    """A copy of the v5 batch ``base`` whose ``field`` holds ``value`` (no TrainingBatch check runs)."""
+    changed = dataclasses.replace(base)
+    if field.partition == 'base':
+        object.__setattr__(changed, field.name, value)
+    else:
+        object.__setattr__(changed, 'v5_columns', MappingProxyType(dict(changed.v5_columns, **{field.name: value})))
+    return changed
+
+
+def array_cases(field, rows=2):
+    """(label, dtype, shape) of every inadmissible array for ``field``: each other dtype, and a wrong rank."""
+    shape = tuple(rows if part == v6_data.B else part for part in field.shape)
+    allowed = v6_data.ARRAY_DTYPES[field.kind]
+    cases = [(f'dtype {d}', d, shape) for d in CANDIDATE_DTYPES if d not in allowed]
+    cases.append(('rank + 1', allowed[0], (*shape, 1)))
+    if len(shape) > 1:
+        cases.append(('rank - 1', allowed[0], shape[:-1]))
+    return cases
+
+
+JSON_BAD = {'str': (5, None, ['x']), 'record': ('x', [1], 3), 'str_rows': ('xx', ['a'], [1, 2], ['a', None]),
+            'opt_str_rows': ('xx', ['a'], [1, None]), 'records': ('xx', [{}], [1, 2], [{}, 'x']),
+            'opt_records': ('xx', [None], [1, None])}
+ARRAY_FIELDS = tuple(f for f in v6_data.FIELD_SCHEMA if f.kind in v6_data.ARRAY_DTYPES)
+JSON_FIELDS = tuple(f for f in v6_data.FIELD_SCHEMA if f.kind in v6_data.JSON_KINDS)
+STORE_PARTITION = {('base', True): 'base_arrays', ('base', False): 'base_json', ('v5_arrays', True): 'v5_arrays',
+                   ('v5_static', False): 'v5_static', ('v5_rows', False): 'v5_rows'}
+
+
+class SchemaTests(contract.RefusalAssertions, unittest.TestCase):
+    def test_the_schema_covers_exactly_the_batch_and_v5_contract_fields(self):
+        names = [f.name for f in v6_data.FIELD_SCHEMA]
+        self.assertEqual(len(names), len(set(names)))
+        base = [f.name for f in v6_data.FIELD_SCHEMA if f.partition == 'base']
+        self.assertEqual(base, [f.name for f in dataclasses.fields(TrainingBatch) if f.name != 'v5_columns'])
+        by = lambda part: tuple(f.name for f in v6_data.FIELD_SCHEMA if f.partition == part)
+        self.assertEqual(by('v5_static'), tuple(v5_data.STATIC))
+        self.assertEqual(by('v5_rows'), tuple(v5_data.META_ROWS))
+        self.assertEqual(by('v5_arrays'), tuple(v5_data.ARRAY_SHAPES))
+        for field in v6_data.FIELD_SCHEMA:
+            with self.subTest(field=field.name):
+                self.assertIn(field.kind, (*v6_data.ARRAY_DTYPES, *v6_data.JSON_KINDS, 'none'))
+                if field.kind in v6_data.ARRAY_DTYPES:
+                    self.assertEqual(field.shape[0], v6_data.B)
+                else:
+                    self.assertEqual(field.shape, ())
+                if field.partition == 'v5_arrays':
+                    self.assertEqual(field.shape, (v6_data.B, *v5_data.ARRAY_SHAPES[field.name]))
+        optional = {f.name for f in dataclasses.fields(TrainingBatch) if f.default is None and f.name != 'v5_columns'}
+        self.assertEqual({f.name for f in v6_data.FIELD_SCHEMA if f.partition == 'base' and (f.optional or f.kind == 'none')},
+                         optional)
+
+    def test_a_field_without_a_schema_row_refuses(self):
+        with mock.patch.object(v6_data, 'BASE_FIELDS', v6_data.BASE_FIELDS[:-1]):
+            self.assertRefuses(ValueError, 'TrainingBatch fields without a schema row', v6_data.V6Batch, v5_batch(),
+                               catalogue(), blocks())
+        extra = v5_batch()
+        object.__setattr__(extra, 'v5_columns', MappingProxyType(dict(extra.v5_columns, new_column=(1, 2))))
+        self.assertRefuses(ValueError, 'exact explicit v5 sidecar columns', v6_data.V6Batch, extra, catalogue(), blocks())
+
+    def test_every_inadmissible_array_is_refused_at_construction(self):
+        base, count = v5_batch(), 0
+        for field in ARRAY_FIELDS:
+            for label, dtype, shape in array_cases(field):
+                with self.subTest(field=field.name, case=label):
+                    self.assertRefuses((TypeError, ValueError), field.name, v6_data.V6Batch,
+                                       with_field(base, field, np.zeros(shape, np.dtype(dtype))), catalogue(), blocks())
+                    count += 1
+        self.assertGreater(count, 500)
+
+    def test_every_inadmissible_json_value_is_refused_at_construction(self):
+        base = v5_batch()
+        for field in JSON_FIELDS:
+            for bad in JSON_BAD[field.kind]:
+                with self.subTest(field=field.name, bad=repr(bad)):
+                    with self.assertRaises(Exception) as caught:
+                        v6_data.V6Batch(with_field(base, field, bad), catalogue(), blocks())
+                    self.assertIsInstance(caught.exception, (TypeError, ValueError))
+                    self.assertIn(v6_data.FIELD_REFUSAL, str(caught.exception))
+                    self.assertIn(field.name, str(caught.exception))
+
+    def test_required_fields_are_present_and_none_fields_none(self):
+        base = v5_batch()
+        for field in v6_data.FIELD_SCHEMA:
+            if field.partition != 'base':
+                continue
+            with self.subTest(field=field.name):
+                if field.kind == 'none':
+                    self.assertRefuses(ValueError, f'{field.name} must be None', v6_data.V6Batch,
+                                       with_field(base, field, np.zeros(2, np.int64)), catalogue(), blocks())
+                elif not field.optional:
+                    self.assertRefuses(ValueError, f'{field.name} is required', v6_data.V6Batch,
+                                       with_field(base, field, None), catalogue(), blocks())
+
+    def test_integers_are_never_converted_through_float(self):
+        base = v5_batch()
+        seeds = SCHEMA('base', 'seeds')
+        self.assertRefuses(ValueError, 'seeds holds an integer outside int64', v6_data.V6Batch,
+                           with_field(base, seeds, (2 ** 63 + 5, 11)), catalogue(), blocks())
+        big = (2 ** 63 - 1, -2 ** 63)   # the int64 extremes are kept exactly
+        kept = v6_data.V6Batch(with_field(base, seeds, big), catalogue(), blocks())
+        self.assertEqual([int(x) for x in kept.v6_base.seeds], list(big))
+        rewards = SCHEMA('base', 'rewards')
+        self.assertRefuses(ValueError, 'rewards cannot be stored as <f8 without changing a value', v6_data.V6Batch,
+                           with_field(base, rewards, (2 ** 53 + 1, 0.5)), catalogue(), blocks())
+        for field, bad, shown in ((seeds, (True, 11), 'bool'), (seeds, (1.0, 11), 'float'),
+                                  (rewards, (True, 0.5), 'bool'), (SCHEMA('base', 'legal_action_mask'),
+                                                                   ((1,) * 9, (True,) * 9), 'int')):
+            with self.subTest(field=field.name, shown=shown):
+                self.assertRefuses(TypeError, f'holds a {shown} in a {field.kind} field', v6_data.V6Batch,
+                                   with_field(base, field, bad), catalogue(), blocks())
+
+    def test_strings_are_kept_exactly_as_unicode_scalar_values(self):
+        base = v5_batch()
+        ids = SCHEMA('base', 'battle_ids')
+        kept = v6_data.V6Batch(with_field(base, ids, ('foo\x00', 'foo')), catalogue(), blocks())
+        self.assertEqual(list(kept.v6_base.battle_ids), ['foo\x00', 'foo'])
+        with tempfile.TemporaryDirectory() as root:
+            v6_data.write_v6_cache(Path(root) / 'store', kept)
+            self.assertEqual(list(read(Path(root) / 'store').v6_base.battle_ids), ['foo\x00', 'foo'])
+        self.assertRefuses(ValueError, 'surrogate code point', v6_data.V6Batch,
+                           with_field(base, ids, ('foo\ud800', 'foo')), catalogue(), blocks())
+        metadata = SCHEMA('base', 'step_metadata')
+        twins = ({'\U0001F600': 1, '\ud83d\ude00': 2}, dict(base.step_metadata[1]))   # one key after escaping
+        self.assertRefuses(ValueError, 'surrogate code point', v6_data.V6Batch, with_field(base, metadata, twins),
+                           catalogue(), blocks())
+        astral = ({'\U0001F600': 1, 'x': 'caf\u00e9'}, dict(base.step_metadata[1]))   # ordinary Unicode is kept
+        self.assertEqual(v6_data.V6Batch(with_field(base, metadata, astral), catalogue(), blocks()).v6_base.step_metadata[0],
+                         {'\U0001F600': 1, 'x': 'caf\u00e9'})
+
+    def test_the_device_rollout_form_is_admitted(self):
+        """gpu_engine/v5_device_rollout.py supplies seeds as a tuple of Python ints, battle ids as a tuple of str, and
+        float32 / int32 / bool arrays; a numpy str is a str."""
+        base = v5_batch()
+        device = dataclasses.replace(base, categorical_ids=np.asarray(base.categorical_ids, np.int32),
+                                     numeric_features=np.asarray(base.numeric_features, np.float32),
+                                     legal_action_mask=np.asarray(base.legal_action_mask, bool),
+                                     action_indices=np.asarray(base.action_indices, np.int32),
+                                     rewards=np.asarray(base.rewards, np.float32),
+                                     seeds=tuple(int(x) for x in base.seeds),
+                                     battle_ids=tuple(np.str_(x) for x in base.battle_ids))
+        batch = v6_data.V6Batch(device, catalogue(), blocks())
+        self.assertEqual(np.asarray(batch.v6_base.categorical_ids).dtype, np.int32)
+        self.assertEqual(list(batch.v6_base.battle_ids), list(base.battle_ids))
+
+    def test_construction_and_reading_use_the_same_shape_rules(self):
+        """The reviewer's nine-dimensional rewards: refused at construction, so nothing constructs that cannot be
+        read back."""
+        rewards = SCHEMA('base', 'rewards')
+        self.assertRefuses(ValueError, 'rewards has shape (2, 1, 1, 1, 1, 1, 1, 1, 1), not (2,)', v6_data.V6Batch,
+                           with_field(v5_batch(), rewards, np.zeros((2, 1, 1, 1, 1, 1, 1, 1, 1), np.float32)),
+                           catalogue(), blocks())
+
+
+def SCHEMA(partition, name):
+    return v6_data.SCHEMA[partition, name]
+
+
+class SchemaReadTests(contract.RefusalAssertions, unittest.TestCase):
+    """The same schema rows at the reader: every case above, written into a resealed store."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.root = tempfile.TemporaryDirectory()
+        cls.store = Path(cls.root.name) / 'store'
+        v6_data.write_v6_cache(cls.store, v6_batch(nonzero=True))
+        cls.manifest = json.loads((cls.store / 'v6_metadata.json').read_text())
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.root.cleanup()
+
+    def edited(self, scratch, change):
+        path = Path(scratch) / 'store'
+        shutil.copytree(self.store, path)
+        manifest = json.loads(json.dumps(self.manifest))
+        change(path, manifest)
+        reseal(path, manifest)
+        return path
+
+    def test_every_inadmissible_array_is_refused_at_read(self):
+        count = 0
+        for field in ARRAY_FIELDS:
+            partition = STORE_PARTITION[field.partition, True]
+            if field.name not in self.manifest[partition]:
+                continue
+            prefix = 'base__' if partition == 'base_arrays' else 'v5__'
+            for label, dtype, shape in array_cases(field):
+                def change(path, manifest):
+                    data = np.zeros(shape, np.dtype(dtype)).tobytes()
+                    (path / f'{prefix}{field.name}.bin').write_bytes(data)
+                    manifest[partition][field.name] = dict(dtype=dtype, shape=list(shape),
+                                                           sha256=hashlib.sha256(data).hexdigest())
+                with self.subTest(field=field.name, case=label), tempfile.TemporaryDirectory() as scratch:
+                    path = self.edited(scratch, change)
+                    self.assertRefuses(ValueError, v6_data.FIELD_REFUSAL, read, path)
+                    self.assertRefuses(ValueError, field.name, read, path)
+                    count += 1
+        self.assertGreater(count, 500)
+
+    def test_every_inadmissible_json_value_is_refused_at_read(self):
+        for field in JSON_FIELDS:
+            partition = STORE_PARTITION[field.partition, False]
+            for bad in JSON_BAD[field.kind]:
+                def change(path, manifest):
+                    manifest[partition][field.name] = bad
+                with self.subTest(field=field.name, bad=repr(bad)), tempfile.TemporaryDirectory() as scratch:
+                    path = self.edited(scratch, change)
+                    with self.assertRaises(Exception) as caught:
+                        read(path)
+                    self.assertIsInstance(caught.exception, (TypeError, ValueError))
+                    if field.name not in ('category_vocabulary_sha256', 'label_vocabulary_sha256'):
+                        self.assertIn(v6_data.FIELD_REFUSAL, str(caught.exception))
+                        self.assertIn(field.name, str(caught.exception))
+
+    def test_the_reviewers_stores_are_refused(self):
+        """Legal mask declared int8 with its bytes unchanged; action indices and rewards reshaped to [2, 1]; rewards
+        as strings; outcome targets as booleans; one-record strings for two rows of row metadata."""
+        def declared(partition, name, **change):
+            def edit(path, manifest):
+                manifest[partition][name].update(change)
+            return edit
+
+        def replaced(partition, name, array):
+            def edit(path, manifest):
+                prefix = 'base__' if partition == 'base_arrays' else 'v5__'
+                data = array.tobytes()
+                (path / f'{prefix}{name}.bin').write_bytes(data)
+                manifest[partition][name] = dict(dtype=array.dtype.str, shape=list(array.shape),
+                                                 sha256=hashlib.sha256(data).hexdigest())
+            return edit
+
+        def json_value(partition, name, value):
+            def edit(path, manifest):
+                manifest[partition][name] = value
+            return edit
+        cases = (
+            ('legal mask int8', declared('base_arrays', 'legal_action_mask', dtype='|i1'), 'legal_action_mask'),
+            ('action indices [2, 1]', declared('base_arrays', 'action_indices',
+                                               shape=[2, 1]), 'action_indices'),
+            ('rewards [2, 1]', declared('base_arrays', 'rewards', shape=[2, 1]), 'rewards'),
+            ('rewards as strings', replaced('base_arrays', 'rewards', np.array(['a', 'b'])), 'rewards'),
+            ('outcome targets as booleans', replaced('v5_arrays', 'outcome_targets', np.array([True, False])),
+             'outcome_targets'),
+            ('privileged categories as booleans', replaced('v5_arrays', 'privileged_categorical_ids',
+                                                           np.zeros((2, 1, 29, 41), bool)), 'privileged_categorical_ids'),
+            ('step metadata "xx"', json_value('base_json', 'step_metadata', 'xx'), 'step_metadata'),
+            ('search refusal "xx"', json_value('v5_rows', 'search_refusal', 'xx'), 'search_refusal'),
+            ('a bool byte 2', replaced('base_arrays', 'legal_action_mask',
+                                       np.frombuffer(bytes([2] * 18), bool).reshape(2, 9)), 'bool byte'),
+        )
+        for label, change, message in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as scratch:
+                path = self.edited(scratch, change)
+                self.assertRefuses(ValueError, message, read, path)
+                self.assertRefuses(ValueError, v6_data.FIELD_REFUSAL, read, path)
+
+    def test_every_file_corrupted_by_one_byte_is_refused(self):
+        """Each store file in turn, same length, one byte changed (the lowest bit of the first byte of an array file,
+        which keeps every value valid; a middle byte of the manifest)."""
+        files = sorted(p.name for p in self.store.iterdir())
+        self.assertGreater(len(files), 40)
+        for name in files:
+            def change(path, manifest):
+                pass
+            with self.subTest(file=name), tempfile.TemporaryDirectory() as scratch:
+                path = Path(scratch) / 'store'
+                shutil.copytree(self.store, path)
+                data = bytearray((path / name).read_bytes())
+                index = len(data) // 2 if name == 'v6_metadata.json' else 0
+                data[index] ^= 0x01
+                (path / name).write_bytes(bytes(data))
+                with self.assertRaises(Exception) as caught:
+                    read(path)
+                self.assertIsInstance(caught.exception, ValueError, repr(caught.exception))
+
+    def test_a_base_array_corruption_that_training_would_accept_is_refused(self):
+        """The reviewer's survivor: skip the checksum of base arrays only. A one-bit change in the first numeric
+        feature is a valid finite value; only the checksum refuses it."""
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / 'store'
+            shutil.copytree(self.store, path)
+            file = path / 'base__numeric_features.bin'
+            data = bytearray(file.read_bytes())
+            data[0] ^= 0x01
+            file.write_bytes(bytes(data))
+            changed = np.frombuffer(bytes(data), np.dtype(self.manifest['base_arrays']['numeric_features']['dtype']))
+            self.assertTrue(np.isfinite(changed).all())
+            self.assertRefuses(ValueError, 'v6 store bytes changed: base__numeric_features.bin', read, path)
+
+    def test_each_result_identity_is_checked(self):
+        """Category vocabulary (test_reader_checks_the_reconstructed_batch), label vocabulary, declaration digest,
+        batch schema and row count: each refused on its own when the reconstruction differs."""
+        cases = (('v6_label_vocabulary_sha256', 'e' * 64, 'another label vocabulary'),
+                 ('v6_declaration', extended(), 'the reconstructed batch is bound to'),
+                 ('v6_schema_version', 'pokezero.training_batch.v5', 'another batch schema'),
+                 ('v6_rows', 3, 'the reconstructed batch has 3 rows, its store 2'))
+        for name, value, message in cases:
+            with self.subTest(identity=name), \
+                    mock.patch.object(v6_data.V6Batch, name, new=property(lambda self, value=value: value)):
+                self.assertRefuses(ValueError, message, read, self.store)
+        self.assertIs(type(read(self.store)), v6_data.V6Batch)   # control
+
+
 # ---- Batch consumers, made mechanical ------------------------------------------------------------------------------
 # Every function on main that reads a v5 batch's columns (``.v5_columns``, ``getattr(..., 'v5_columns')``) or checks for
 # a ``TrainingBatch`` by type, found by the scan below, names the tests holding its direct control and direct refusal.
@@ -926,7 +1256,7 @@ def _builtin_name(func):
 
 
 def _is_type_call(node):
-    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'type'
+    return isinstance(node, ast.Call) and _builtin_name(node.func) == 'type'
 
 
 def batch_consumer_lines(tree):
@@ -988,6 +1318,7 @@ PLANTED = {
     'isinstance_alias': 'from pokezero.dataset import TrainingBatch as TB\ndef planted(batch):\n    return isinstance(batch, TB)\n',
     'type_is_alias': 'from pokezero.dataset import TrainingBatch as TB\ndef planted(batch):\n    return type(batch) is TB\n',
     'builtins_getattr': "import builtins\ndef planted(batch):\n    return builtins.getattr(batch, 'v5_columns')\n",
+    'builtins_type': "import builtins\ndef planted(batch):\n    return builtins.type(batch) is TrainingBatch\n",
 }
 NOT_CONSUMERS = {
     'other_attribute': 'def planted(batch):\n    return batch.categorical_ids\n',
