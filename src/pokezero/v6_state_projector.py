@@ -1,30 +1,39 @@
-"""Hand-written state for the v6 contract's STATE blocks: a fact table and a reference projector (NumPy). Nothing reads
-it: every block stays DECLARED_ONLY, and no encoder, collector, model or actor imports this module.
+"""Hand-written state for the v6 contract's STATE blocks: a projection specification and a reference projector (NumPy).
+Nothing reads it: every block stays DECLARED_ONLY, and no encoder, collector, model or actor imports this module.
 
-**What it does.** The v6 contract (pokezero.v6_contract) declares six STATE blocks. Their columns, order, tokens,
-divisors and shapes are the contract's; this module does not redefine them. It adds one thing per column: the NAME of the
-engine fact the column reads (``FACTS``). A projector takes a batch of named facts and writes, per block, a float32 tensor
-``(B, 29, columns)``, as the contract's v6 observation carries it, plus a bad-row mask:
+**The specification.** The v6 contract (pokezero.v6_contract) declares six STATE blocks; their columns, order, tokens,
+divisors and shapes are the contract's. This module adds one thing per column: the NAME of the engine fact the column
+reads (``FACTS``). ``projection_spec(declaration)`` is the one constructor of a ``ProjectionSpec``, the only thing either
+projector accepts. It validates every STATE block of the declaration and carries, per block:
 
-- a fact that is not given leaves its column at zero; with no facts at all every block is all zero;
-- a value that is not finite, is negative, or exceeds the column's divisor marks its row bad (the value written is
-  clipped into [0, 1], as the v4 device projector does);
-- keys outside V6's fact names are ignored, as the v4 device projector ignores keys outside its own table, so the v4
-  fact dictionaries can be passed unchanged and produce nothing here.
+- the descriptor's columns in order, each with its fact name and scope;
+- the complete token assignment: each scope writes a fixed token list (``SCOPE_TOKENS``), and the union of the block's
+  scope tokens must EQUAL the descriptor's declared tokens (partial, missing or extra tokens are refused); every write
+  goes to the column's carried tokens;
+- each column's divisor, a whole number 1..64, and the shared quotient table;
+- whether the block is open (a field still to be filled; today the divisors of three blocks). A fact of an open block is
+  refused by the specification itself.
 
-Fact scopes: ``field`` facts are per row ``[B]`` (observer-relative ``self_``/``opp_`` names) and write the field token
-(or, for the tendency block, token 22); ``mon`` facts are ``[B, 12]`` in token order (own Pokemon then opponent Pokemon,
-tokens 1-12) and are written only where ``active`` (``[B, 12]`` bool) is true; ``move`` facts are ``[B, 4]`` for the own
-move tokens 13-16.
+A specification is immutable and sealed: its constructor is private, and at every projection it is re-derived from its
+declaration and must be equal, so a hand-built or altered one is refused.
 
-**Projectable today.** A block with an open field cannot be projected (its divisors are not fixed). Three of the six
-STATE blocks are closed and projectable: ``state.hail.v1``, ``state.side_timers.v1`` and ``state.stockpile.v1``. The
-other three (``state.delayed.v1``, ``state.restrict.v1``, ``state.locked.v1``) await their divisors, which are maximum
-durations read from the simulator at the pin the owner chooses; ``python -m pokezero.v6_state_projector --durations
-SHOWDOWN_ROOT`` prints what a checkout says. Giving a fact of an open block is refused.
+**Facts are integer counts.** Every STATE column holds a count: turns remaining, a layer or chain count, a 0/1 flag. A
+fact is an int32 array (any other dtype is refused as a type error): ``[B]`` for a field or tendency scope (observer-
+relative ``self_``/``opp_`` names), ``[B, 12]`` in token order for a Pokemon scope (own Pokemon, then opponent Pokemon;
+written only where ``active`` ``[B, 12]`` bool is true), ``[B, 4]`` for the own move tokens. A count below 0 or above the
+divisor marks its row bad and is written clipped into [0, divisor]. A fact that is not given leaves its column at zero;
+keys outside ``FACTS`` are ignored (so the v4 device fact dictionaries produce nothing here).
 
-The device projector (gpu_engine.v6_state_projector) uses the same table and must equal this one bitwise. Both write
-the float32 nearest the exact quotient value / divisor; divisors are whole numbers 1..64.
+**The quotient table.** The value written for count v with divisor d is ``QUOTIENT_TABLE[d, v]``: the float32 nearest the
+exact rational v/d, ties to even (no tie occurs: v/d is either exact in float32, when d's odd part divides v, or has a
+non-terminating binary expansion). It is built once from integers, is read-only, and both the reference and the device
+projector (gpu_engine.v6_state_projector) index it, so they are bitwise equal by construction, with no division at run
+time.
+
+**Projectable today**: ``state.hail.v1``, ``state.side_timers.v1`` and ``state.stockpile.v1``. ``state.delayed.v1``,
+``state.restrict.v1`` and ``state.locked.v1`` await their divisors, which must be read from the simulator at the pin
+the owner chooses. ``python -m pokezero.v6_state_projector --durations SHOWDOWN_ROOT`` is an INSPECTION aid for that
+reading, not a source of values: see docs/v6_contract.md.
 """
 from __future__ import annotations
 
@@ -40,7 +49,7 @@ from . import v6_contract as v6
 FIELD, TENDENCY, MON, MOVE = 'field', 'tendency', 'mon', 'move'
 SCOPE_TOKENS = MappingProxyType({FIELD: (v6.FIELD_TOKEN,), TENDENCY: (v6.TENDENCY_TOKEN,),
                                  MON: v6.OWN_POKEMON_TOKENS + v6.OPPONENT_POKEMON_TOKENS, MOVE: v6.MOVE_TOKENS})
-SCOPE_SHAPES = MappingProxyType({FIELD: (), TENDENCY: (), MON: (12,), MOVE: (4,)})
+_ROW_SCOPES = (FIELD, TENDENCY)   # one value per row, written to the scope's single token
 _SIDES = (('own', 'self'), ('opponent', 'opp'))
 # Block key -> ((contract column, fact name, scope), ...) in the contract's column order.
 FACTS = MappingProxyType({
@@ -56,125 +65,224 @@ FACTS = MappingProxyType({
     'state.stockpile.v1': (('stockpile_count', 'stockpile_count', MON),),
 })
 STATE_BLOCKS = tuple(FACTS)
+MAX_DIVISOR = 64
 OPEN_REFUSAL = 'a fact of a block whose divisors are still open cannot be projected'
+INTEGER_REFUSAL = 'a state fact is an int32 count'
+SPEC_REFUSAL = 'a projection specification built by projection_spec is required'
+
+
+def _nearest_float32(v, d):
+    """The float32 nearest v/d (0 <= v <= d <= 64), ties to even, from integers only."""
+    if v == 0:
+        return 0.0
+    k = 23
+    while (v << k) < (d << 23):   # scale so that the quotient has 24 significant bits: 2**23 <= q < 2**24
+        k += 1
+    q, r = divmod(v << k, d)
+    if 2 * r > d or (2 * r == d and q & 1):
+        q += 1
+    return q * 2.0 ** -k   # exact: q <= 2**24 and k <= 30
+
+
+def _quotient_table():
+    table = np.zeros((MAX_DIVISOR + 1, MAX_DIVISOR + 1), np.float32)
+    for d in range(1, MAX_DIVISOR + 1):
+        for v in range(d + 1):
+            table[d, v] = _nearest_float32(v, d)
+    # Read-only, over an immutable buffer: it cannot be made writable again.
+    return np.frombuffer(table.tobytes(), np.float32).reshape(table.shape)
+
+
+QUOTIENT_TABLE = _quotient_table()
 
 
 class Column(NamedTuple):
-    index: int        # column index inside the block
-    fact: str         # the named engine fact
-    scope: str        # field, tendency, mon or move
-    divisor: float    # the contract's divisor
+    index: int              # column index inside the block
+    fact: str               # the named engine fact
+    scope: str              # field, tendency, mon or move
+    tokens: tuple           # the tokens this column writes, in fact order
+    divisor: int | None     # whole number 1..64; None while the block's divisors are open
 
 
-class BlockTable(NamedTuple):
+class Block(NamedTuple):
     key: str
     width: int
+    open: bool
     columns: tuple
 
 
-def block_table(descriptor):
-    """The fact table of one STATE block, from its contract descriptor. Refused for a block with an open field, a
-    non-STATE block, or a descriptor whose columns or tokens are not the ones the fact names were written for."""
-    if type(descriptor) is not v6.V6BlockDescriptor or descriptor.v6_kind != 'STATE':
-        raise ValueError('a STATE block descriptor is required')
-    if descriptor.v6_is_open:
-        raise ValueError('a block with an open field has no fact table: ' + descriptor.v6_key)
-    facts = FACTS.get(descriptor.v6_key)
-    if facts is None or tuple(column for column, _, _ in facts) != descriptor.v6_columns:
-        raise ValueError('the fact names do not match the declared columns of ' + descriptor.v6_key)
-    allowed = set(descriptor.v6_tokens)
-    if any(not set(SCOPE_TOKENS[scope]) & allowed for _, _, scope in facts):
-        raise ValueError('a fact scope writes no declared token of ' + descriptor.v6_key)
+def _block(descriptor):
+    key = descriptor.v6_key
+    facts = FACTS.get(key)
+    if facts is None:
+        raise ValueError('no fact names for the STATE block ' + key)
+    if descriptor.v6_columns is None or tuple(column for column, _, _ in facts) != descriptor.v6_columns:
+        raise ValueError('the fact names do not match the declared columns of ' + key)
     if descriptor.v6_shape != (v6.V6_TOKENS, len(facts)):
-        raise ValueError('a STATE block is (29, columns): ' + descriptor.v6_key)
-    if any(divisor != int(divisor) or not 1 <= divisor <= 64 for divisor in descriptor.v6_divisors):
-        raise ValueError('projector divisors are whole numbers 1..64: ' + descriptor.v6_key)
-    columns = tuple(Column(i, fact, scope, divisor)
-                    for i, ((_, fact, scope), divisor) in enumerate(zip(facts, descriptor.v6_divisors)))
-    return BlockTable(descriptor.v6_key, len(facts), columns)
+        raise ValueError('a STATE block is (29, columns): ' + key)
+    union = sorted({token for _, _, scope in facts for token in SCOPE_TOKENS[scope]})
+    if tuple(union) != descriptor.v6_tokens:
+        raise ValueError(f'the fact scopes write tokens {union} but {key} declares {list(descriptor.v6_tokens)}')
+    is_open = descriptor.v6_is_open
+    if is_open:
+        divisors = (None,) * len(facts)
+    else:
+        if any(d != int(d) or not 1 <= d <= MAX_DIVISOR for d in descriptor.v6_divisors):
+            raise ValueError(f'projector divisors are whole numbers 1..{MAX_DIVISOR}: ' + key)
+        divisors = tuple(int(d) for d in descriptor.v6_divisors)
+    columns = tuple(Column(i, fact, scope, tuple(SCOPE_TOKENS[scope]), divisor)
+                    for i, ((_, fact, scope), divisor) in enumerate(zip(facts, divisors)))
+    return Block(key, len(facts), is_open, columns)
 
 
-def catalogue_tables(declaration=None):
-    """The fact tables of every closed STATE block of a declaration (the V0 catalogue by default), in declaration order,
-    and the fact names of its open STATE blocks."""
-    declaration = v6.V6Declaration(v6.V0_CATALOGUE) if declaration is None else declaration
+def _blocks(declaration):
     if type(declaration) is not v6.V6Declaration:
         raise ValueError('a V6Declaration is required')
-    tables, open_facts = [], set()
-    for block in declaration.v6_blocks:
-        if block.v6_kind != 'STATE':
-            continue
-        if block.v6_is_open:
-            open_facts |= {fact for _, fact, _ in FACTS.get(block.v6_key, ())}
-        else:
-            tables.append(block_table(block))
-    return tuple(tables), frozenset(open_facts)
+    v6.v6_contract_descriptor(declaration)   # revalidates the declaration (a named identity boundary of the contract)
+    return tuple(_block(block) for block in declaration.v6_blocks if block.v6_kind == 'STATE')
 
 
-def fact_names(tables):
-    return frozenset(column.fact for table in tables for column in table.columns)
+_SEAL = object()
 
 
-def project(facts, *, batch, tables=None, open_facts=None, active=None):
-    """Reference projector. ``facts``: a mapping of fact name -> array; ``batch``: rows; ``active``: ``[B, 12]`` bool,
-    required when a mon fact is given. Returns ``({block key: float32 (B, 29, width)}, bad [B] bool)``."""
-    if tables is None:
-        tables, default_open = catalogue_tables()
-        open_facts = default_open if open_facts is None else open_facts
-    open_facts = frozenset() if open_facts is None else open_facts
+class ProjectionSpec:
+    """The validated projection of a declaration's STATE blocks. Build it with ``projection_spec``."""
+    __slots__ = ('declaration', 'blocks', 'quotient_table', '_seal')
+
+    def __init__(self, declaration, blocks, *, seal=None):
+        if seal is not _SEAL:
+            raise ValueError(SPEC_REFUSAL)
+        for name, value in (('declaration', declaration), ('blocks', blocks), ('quotient_table', QUOTIENT_TABLE),
+                            ('_seal', seal)):
+            object.__setattr__(self, name, value)
+
+    def __setattr__(self, name, value):
+        raise AttributeError('a projection specification is immutable')
+
+    def __delattr__(self, name):
+        raise AttributeError('a projection specification is immutable')
+
+    def __reduce__(self):
+        raise TypeError('a projection specification is rebuilt from its declaration, not copied')
+
+    @property
+    def open_facts(self):
+        return frozenset(column.fact for block in self.blocks if block.open for column in block.columns)
+
+    @property
+    def projectable(self):
+        return tuple(block.key for block in self.blocks if not block.open)
+
+
+def projection_spec(declaration=None):
+    """The projection specification of a declaration's STATE blocks (the V0 catalogue by default)."""
+    declaration = v6.V6Declaration(v6.V0_CATALOGUE) if declaration is None else declaration
+    return ProjectionSpec(declaration, _blocks(declaration), seal=_SEAL)
+
+
+def checked_spec(spec):
+    """``spec`` if it is a specification ``projection_spec`` built and still equal to its re-derivation; refused
+    otherwise. Both projectors call this first."""
+    try:
+        sealed = type(spec) is ProjectionSpec and object.__getattribute__(spec, '_seal') is _SEAL
+        current = sealed and object.__getattribute__(spec, 'quotient_table') is QUOTIENT_TABLE
+        current = current and object.__getattribute__(spec, 'blocks') == _blocks(spec.declaration)
+    except (AttributeError, ValueError):
+        current = False
+    if not current:
+        raise ValueError(SPEC_REFUSAL)
+    return spec
+
+
+def check_batch(batch):
     if type(batch) is not int or batch <= 0:
         raise ValueError('a positive batch size is required')
+    return batch
+
+
+def refuse_open(spec, facts):
+    given = sorted(set(facts) & spec.open_facts)
+    if given:
+        raise ValueError(OPEN_REFUSAL + ': ' + ', '.join(given))
+
+
+def require_int32(value, fact):
+    dtype = getattr(value, 'dtype', None)
+    if dtype is None or np.dtype(dtype) != np.int32:
+        raise TypeError(f'{INTEGER_REFUSAL}: {fact} has dtype {dtype}')
+
+
+def fact_shape(column, batch):
+    return (batch,) if column.scope in _ROW_SCOPES else (batch, len(column.tokens))
+
+
+def project(spec, facts, active=None, *, batch):
+    """Reference projector: ``({block key: float32 (B, 29, width)} for each projectable block, bad [B] bool)``."""
+    spec = checked_spec(spec)
+    check_batch(batch)
     facts = {} if facts is None else facts
-    given_open = sorted(set(facts) & set(open_facts))
-    if given_open:
-        raise ValueError(OPEN_REFUSAL + ': ' + ', '.join(given_open))
+    refuse_open(spec, facts)
     bad = np.zeros(batch, bool)
     blocks = {}
-    for table in tables:
-        out = np.zeros((batch, v6.V6_TOKENS, table.width), np.float32)
-        for column in table.columns:
+    for block in spec.blocks:
+        if block.open:
+            continue
+        out = np.zeros((batch, v6.V6_TOKENS, block.width), np.float32)
+        for column in block.columns:
             if column.fact not in facts:
                 continue
-            value = np.asarray(facts[column.fact]).astype(np.float32)
-            if value.shape != (batch,) + SCOPE_SHAPES[column.scope]:
+            value = facts[column.fact]
+            require_int32(value, column.fact)
+            value = np.asarray(value)
+            if value.shape != fact_shape(column, batch):
                 raise ValueError('state fact shape: ' + column.fact)
-            divisor = np.float32(column.divisor)
-            row_bad = ~np.isfinite(value) | (value < 0) | (value > divisor)
-            # The float32 nearest the exact quotient (a float64 quotient of a float32 by a small whole number is never
-            # a float32 tie, so rounding it once more is exact); the device computes the same with the encoder's
-            # exact quotient (gpu_engine.encoder_numeric.normalized), since XLA's own division is not correctly rounded.
-            quotient = (np.nan_to_num(value, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float64)
-                        / np.float64(column.divisor)).astype(np.float32)
-            clean = np.clip(quotient, np.float32(0), np.float32(1)).astype(np.float32)
-            if column.scope in (FIELD, TENDENCY):
-                bad |= row_bad
-                out[:, SCOPE_TOKENS[column.scope][0], column.index] = clean
-            elif column.scope == MON:
+            row_bad = (value < 0) | (value > column.divisor)
+            clean = spec.quotient_table[column.divisor, np.clip(value, 0, column.divisor)]
+            if column.scope == MON:
                 if active is None:
                     raise ValueError('an active mask [B, 12] is required with a mon fact')
                 mask = np.asarray(active)
-                if mask.shape != (batch, 12) or mask.dtype != np.bool_:
+                if mask.shape != (batch, len(column.tokens)) or mask.dtype != np.bool_:
                     raise ValueError('active mask [B, 12] bool required')
-                bad |= np.any(row_bad & mask, axis=-1)
-                out[:, 1:13, column.index] = np.where(mask, clean, np.float32(0))
+                row_bad = row_bad & mask
+                clean = np.where(mask, clean, np.float32(0))
+            if column.scope in _ROW_SCOPES:
+                clean = clean[:, None]
             else:
-                bad |= np.any(row_bad, axis=-1)
-                out[:, 13:17, column.index] = clean
-        blocks[table.key] = out
+                row_bad = np.any(row_bad, axis=-1)
+            bad |= row_bad
+            out[:, list(column.tokens), column.index] = clean
+        blocks[block.key] = out
     return blocks, bad
 
 
 _DURATION_SCRIPT = r'''
 const {Dex} = require(process.argv[1] + '/dist/sim');
 const g = Dex.forGen(3);
-const text = f => (typeof f === 'function') ? String(f) : null;
+const WORDS = /\b(duration|trueDuration|counter|layers|time|stage|random)\b/;
+const handlers = (prefix, effect, into) => {
+  if (!effect) return;
+  for (const key of Object.keys(effect).sort()) {
+    if (typeof effect[key] === 'function') into[prefix + key] = String(effect[key]);
+  }
+};
 const out = {};
 for (const id of JSON.parse(process.argv[2])) {
   const move = g.moves.get(id);
-  const condition = (move && move.exists && move.condition) ? move.condition : g.conditions.get(id);
-  out[id] = {exists: !!(condition && (condition.exists !== false)), duration: condition ? (condition.duration ?? null) : null,
-             durationCallback: condition ? text(condition.durationCallback) : null,
-             onStart: condition ? text(condition.onStart) : null, onRestart: condition ? text(condition.onRestart) : null};
+  const isMove = !!(move && move.exists);
+  const condition = (isMove && move.condition) ? move.condition : g.conditions.get(id);
+  const hasCondition = !!(condition && condition.exists !== false && (isMove ? !!move.condition : true));
+  const all = {};
+  if (isMove) {
+    handlers('move.', move, all);
+    if (move.self) handlers('move.self.', move.self, all);
+    if (move.condition) handlers('move.condition.', move.condition, all);
+  }
+  if (!isMove && hasCondition) handlers('condition.', condition, all);
+  out[id] = {move: isMove, condition: hasCondition,
+             static_duration: hasCondition ? (condition.duration ?? null) : null,
+             handlers: all,
+             duration_handlers: Object.keys(all).filter(name => WORDS.test(all[name]))};
 }
 const clay = g.items.get('lightclay');
 out._lightclay = {gen: clay.gen, isNonstandard: clay.isNonstandard || null};
@@ -183,15 +291,22 @@ console.log(JSON.stringify(out));
 DURATION_IDS = ('reflect', 'lightscreen', 'safeguard', 'mist', 'stockpile', 'futuresight', 'doomdesire', 'futuremove',
                 'taunt', 'disable', 'lockedmove', 'thrash', 'outrage', 'petaldance', 'uproar', 'rollout', 'furycutter',
                 'bide')
+DURATION_NOT_COVERED = (
+    'Handlers of other effects that change these counters (items, abilities, other moves, side and field conditions '
+    'other than the listed ids) and the battle engine itself (sim/battle.ts, sim/battle-actions.ts, residual order and '
+    'the request/observation phase) are not printed. A person reads them at the chosen pin.')
 
 
 def simulator_durations(showdown_root):
-    """What the Gen 3 simulator at ``showdown_root`` declares for each duration a STATE block divides by: the fixed
-    duration, and the source of any duration callback, start or restart handler (where a random or extended duration
-    lives). A tool for filling the open divisors at the chosen pin; it changes nothing."""
+    """INSPECTION aid for filling the open divisors: for each listed Gen 3 move or condition, its static ``duration``
+    and the source of EVERY function handler on the move, ``move.self``, the move's condition, or the condition
+    (``duration_handlers`` names those that mention a duration, counter, layers, time, stage or randomness). It does not
+    compute a maximum and changes nothing; ``DURATION_NOT_COVERED`` says what it does not print."""
     from .node_json import run_node_json
-    return run_node_json(_DURATION_SCRIPT, str(showdown_root), json.dumps(DURATION_IDS),
-                         what='Gen 3 condition durations')
+    out = run_node_json(_DURATION_SCRIPT, str(showdown_root), json.dumps(DURATION_IDS),
+                        what='Gen 3 condition durations and handlers')
+    out['_not_covered'] = DURATION_NOT_COVERED
+    return out
 
 
 def main(argv=None):
