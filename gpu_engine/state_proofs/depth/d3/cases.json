@@ -1,0 +1,6818 @@
+{
+ "schema": "pokezero.move_proof.depth_cases.v1",
+ "lane": "d3",
+ "moves": {
+  "ancientpower": [
+   {
+    "label": "ability:colorchange:defender:d3-survive",
+    "entries": [
+     "ability:colorchange:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Blissey",
+       "moves": [
+        "ancientpower",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "ancientpower",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "ancientpower",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "ancientpower",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Illumise",
+       "moves": [
+        "ancientpower",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Oblivious",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Noctowl",
+       "moves": [
+        "ancientpower",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Insomnia",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Kecleon",
+       "moves": [
+        "irondefense",
+        "recover",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Color Change",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.0.5": 0,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "",
+      "move:irondefense"
+     ],
+     "1": [
+      "",
+      "move:recover"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:irondefense"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:irondefense"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   },
+   {
+    "label": "ability:wonderguard:defender:d3-trace-block",
+    "entries": [
+     "ability:wonderguard:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Shedinja",
+       "moves": [
+        "agility",
+        "swordsdance",
+        "protect",
+        "recover"
+       ],
+       "ability": "Wonder Guard",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "ancientpower",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "ancientpower",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "ancientpower",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "ancientpower",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "ancientpower",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Porygon2",
+       "moves": [
+        "toxic",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.1.6": 0
+    },
+    "script": {
+     "0": [
+      "move:agility",
+      "move:toxic"
+     ],
+     "2": [
+      "",
+      "move:recover"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:recover"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:recover"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "attract": [
+   {
+    "label": "attract:onUpdate+onEnd:source-faint",
+    "entries": [],
+    "teams": [
+     [
+      {
+       "species": "Shuckle",
+       "moves": [
+        "attract",
+        "explosion",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "attract",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "attract",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "attract",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Noctowl",
+       "moves": [
+        "attract",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Insomnia",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Umbreon",
+       "moves": [
+        "attract",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Synchronize",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Blissey",
+       "moves": [
+        "protect",
+        "irondefense",
+        "recover",
+        "amnesia"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Groudon",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Drought",
+       "item": "",
+       "gender": "N"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "effect.1.4": 1
+    },
+    "script": {
+     "0": [
+      "move:attract",
+      "move:irondefense"
+     ],
+     "1": [
+      "move:explosion",
+      "move:protect"
+     ],
+     "2": [
+      "move:irondefense",
+      "move:amnesia"
+     ],
+     "3": [
+      "move:irondefense",
+      "move:recover"
+     ],
+     "4": [
+      "move:irondefense",
+      "move:amnesia"
+     ],
+     "5": [
+      "move:irondefense",
+      "move:recover"
+     ],
+     "6": [
+      "move:irondefense",
+      "move:amnesia"
+     ],
+     "7": [
+      "move:irondefense",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "blastburn": [
+   {
+    "label": "ability:wonderguard:defender:d3-trace-block",
+    "entries": [
+     "ability:wonderguard:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Shedinja",
+       "moves": [
+        "agility",
+        "swordsdance",
+        "protect",
+        "recover"
+       ],
+       "ability": "Wonder Guard",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "blastburn",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "blastburn",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "blastburn",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "blastburn",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "blastburn",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Porygon2",
+       "moves": [
+        "toxic",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.1.6": 0
+    },
+    "script": {
+     "0": [
+      "move:agility",
+      "move:toxic"
+     ],
+     "2": [
+      "",
+      "move:recover"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:recover"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:recover"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "block": [
+   {
+    "label": "block:onHit:trap-and-repeat",
+    "entries": [],
+    "teams": [
+     [
+      {
+       "species": "Shuckle",
+       "moves": [
+        "block",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "block",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "block",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "block",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "block",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "block",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Wailord",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Water Veil",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Umbreon",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Synchronize",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15
+    },
+    "script": {
+     "0": [
+      "move:block",
+      "move:irondefense"
+     ],
+     "1": [
+      "move:block",
+      "move:irondefense"
+     ],
+     "2": [
+      "move:irondefense",
+      "move:irondefense"
+     ],
+     "3": [
+      "move:irondefense",
+      "move:irondefense"
+     ],
+     "4": [
+      "move:irondefense",
+      "move:irondefense"
+     ],
+     "5": [
+      "move:irondefense",
+      "move:irondefense"
+     ],
+     "6": [
+      "move:irondefense",
+      "move:irondefense"
+     ],
+     "7": [
+      "move:irondefense",
+      "move:irondefense"
+     ]
+    }
+   },
+   {
+    "label": "block:onTryImmunity-gen3-ghost:ghost-target",
+    "entries": [],
+    "teams": [
+     [
+      {
+       "species": "Shuckle",
+       "moves": [
+        "block",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "block",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "block",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "block",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "block",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "block",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Misdreavus",
+       "moves": [
+        "irondefense",
+        "recover",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15
+    },
+    "script": {
+     "0": [
+      "move:block",
+      "move:irondefense"
+     ],
+     "1": [
+      "move:block",
+      "move:irondefense"
+     ],
+     "2": [
+      "move:irondefense",
+      "move:irondefense"
+     ],
+     "3": [
+      "move:irondefense",
+      "move:irondefense"
+     ],
+     "4": [
+      "move:irondefense",
+      "move:irondefense"
+     ],
+     "5": [
+      "move:irondefense",
+      "move:irondefense"
+     ],
+     "6": [
+      "move:irondefense",
+      "move:irondefense"
+     ],
+     "7": [
+      "move:irondefense",
+      "move:irondefense"
+     ]
+    }
+   }
+  ],
+  "cut": [
+   {
+    "label": "ability:colorchange:defender:d3-trace-nonnormal",
+    "entries": [
+     "ability:colorchange:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Kecleon",
+       "moves": [
+        "explosion",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Color Change",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "cut",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "cut",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "cut",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "cut",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "cut",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Gardevoir",
+       "moves": [
+        "protect",
+        "irondefense",
+        "recover",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.0.5": 0
+    },
+    "script": {
+     "0": [
+      "move:explosion",
+      "move:protect"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:amnesia"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:amnesia"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "dynamicpunch": [
+   {
+    "label": "ability:colorchange:defender:d3-survive",
+    "entries": [
+     "ability:colorchange:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Shuckle",
+       "moves": [
+        "dynamicpunch",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "dynamicpunch",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "dynamicpunch",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "dynamicpunch",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "dynamicpunch",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "dynamicpunch",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Kecleon",
+       "moves": [
+        "irondefense",
+        "recover",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Color Change",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.0.5": 0,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "",
+      "move:irondefense"
+     ],
+     "1": [
+      "",
+      "move:recover"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:irondefense"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:irondefense"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "eggbomb": [
+   {
+    "label": "ability:colorchange:defender:d3-trace-nonnormal",
+    "entries": [
+     "ability:colorchange:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Kecleon",
+       "moves": [
+        "explosion",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Color Change",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "eggbomb",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "eggbomb",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "eggbomb",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "eggbomb",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "eggbomb",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Gardevoir",
+       "moves": [
+        "protect",
+        "irondefense",
+        "recover",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.0.5": 0
+    },
+    "script": {
+     "0": [
+      "move:explosion",
+      "move:protect"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:amnesia"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:amnesia"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "feintattack": [
+   {
+    "label": "ability:wonderguard:defender:d3-trace-block",
+    "entries": [
+     "ability:wonderguard:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Shedinja",
+       "moves": [
+        "agility",
+        "swordsdance",
+        "protect",
+        "recover"
+       ],
+       "ability": "Wonder Guard",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "feintattack",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "feintattack",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "feintattack",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "feintattack",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "feintattack",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Porygon2",
+       "moves": [
+        "toxic",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.6": 0
+    },
+    "script": {
+     "0": [
+      "move:agility",
+      "move:toxic"
+     ],
+     "2": [
+      "",
+      "move:recover"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:recover"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:recover"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "frustration": [
+   {
+    "label": "ability:colorchange:defender:d3-trace-nonnormal",
+    "entries": [
+     "ability:colorchange:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Kecleon",
+       "moves": [
+        "explosion",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Color Change",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "frustration",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "frustration",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "frustration",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "frustration",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "frustration",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Gardevoir",
+       "moves": [
+        "protect",
+        "irondefense",
+        "recover",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.0.5": 0
+    },
+    "script": {
+     "0": [
+      "move:explosion",
+      "move:protect"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:amnesia"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:amnesia"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "gust": [
+   {
+    "label": "ability:wonderguard:defender:d3-trace-block",
+    "entries": [
+     "ability:wonderguard:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Shedinja",
+       "moves": [
+        "agility",
+        "swordsdance",
+        "protect",
+        "recover"
+       ],
+       "ability": "Wonder Guard",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "gust",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "gust",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "gust",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "gust",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "gust",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Porygon2",
+       "moves": [
+        "toxic",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.1.6": 0
+    },
+    "script": {
+     "0": [
+      "move:agility",
+      "move:toxic"
+     ],
+     "2": [
+      "",
+      "move:recover"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:recover"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:recover"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "hornattack": [
+   {
+    "label": "ability:colorchange:defender:d3-trace-nonnormal",
+    "entries": [
+     "ability:colorchange:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Kecleon",
+       "moves": [
+        "explosion",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Color Change",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "hornattack",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "hornattack",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "hornattack",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "hornattack",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "hornattack",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Gardevoir",
+       "moves": [
+        "protect",
+        "irondefense",
+        "recover",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.0.5": 0
+    },
+    "script": {
+     "0": [
+      "move:explosion",
+      "move:protect"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:amnesia"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:amnesia"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "hypervoice": [
+   {
+    "label": "ability:colorchange:defender:d3-trace-nonnormal",
+    "entries": [
+     "ability:colorchange:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Kecleon",
+       "moves": [
+        "explosion",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Color Change",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "hypervoice",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "hypervoice",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "hypervoice",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "hypervoice",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "hypervoice",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Gardevoir",
+       "moves": [
+        "protect",
+        "irondefense",
+        "recover",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.0.5": 0
+    },
+    "script": {
+     "0": [
+      "move:explosion",
+      "move:protect"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:amnesia"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:amnesia"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "karatechop": [
+   {
+    "label": "ability:colorchange:defender:d3-survive",
+    "entries": [
+     "ability:colorchange:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Shuckle",
+       "moves": [
+        "karatechop",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "karatechop",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "karatechop",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "karatechop",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "karatechop",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "karatechop",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Kecleon",
+       "moves": [
+        "irondefense",
+        "recover",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Color Change",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.0.5": 0,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "",
+      "move:irondefense"
+     ],
+     "1": [
+      "",
+      "move:recover"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:irondefense"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:irondefense"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "megakick": [
+   {
+    "label": "ability:colorchange:defender:d3-trace-nonnormal",
+    "entries": [
+     "ability:colorchange:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Kecleon",
+       "moves": [
+        "explosion",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Color Change",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "megakick",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "megakick",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "megakick",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "megakick",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "megakick",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Gardevoir",
+       "moves": [
+        "protect",
+        "irondefense",
+        "recover",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.0.5": 0
+    },
+    "script": {
+     "0": [
+      "move:explosion",
+      "move:protect"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:amnesia"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:amnesia"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "megapunch": [
+   {
+    "label": "ability:colorchange:defender:d3-trace-nonnormal",
+    "entries": [
+     "ability:colorchange:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Kecleon",
+       "moves": [
+        "explosion",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Color Change",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "megapunch",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "megapunch",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "megapunch",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "megapunch",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "megapunch",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Gardevoir",
+       "moves": [
+        "protect",
+        "irondefense",
+        "recover",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.0.5": 0
+    },
+    "script": {
+     "0": [
+      "move:explosion",
+      "move:protect"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:amnesia"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:amnesia"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "peck": [
+   {
+    "label": "ability:wonderguard:defender:d3-trace-block",
+    "entries": [
+     "ability:wonderguard:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Shedinja",
+       "moves": [
+        "agility",
+        "swordsdance",
+        "protect",
+        "recover"
+       ],
+       "ability": "Wonder Guard",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "peck",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "peck",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "peck",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "peck",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "peck",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Porygon2",
+       "moves": [
+        "toxic",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.1.6": 0
+    },
+    "script": {
+     "0": [
+      "move:agility",
+      "move:toxic"
+     ],
+     "2": [
+      "",
+      "move:recover"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:recover"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:recover"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "pound": [
+   {
+    "label": "ability:colorchange:defender:d3-trace-nonnormal",
+    "entries": [
+     "ability:colorchange:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Kecleon",
+       "moves": [
+        "explosion",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Color Change",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "pound",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "pound",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "pound",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "pound",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "pound",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Gardevoir",
+       "moves": [
+        "protect",
+        "irondefense",
+        "recover",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.0.5": 0
+    },
+    "script": {
+     "0": [
+      "move:explosion",
+      "move:protect"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:amnesia"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:amnesia"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   },
+   {
+    "label": "ability:cutecharm:defender:d3-opposite-gender",
+    "entries": [
+     "ability:cutecharm:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Shuckle",
+       "moves": [
+        "pound",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "pound",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "pound",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "pound",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Noctowl",
+       "moves": [
+        "pound",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Insomnia",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swellow",
+       "moves": [
+        "pound",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Clefable",
+       "moves": [
+        "irondefense",
+        "recover",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Cute Charm",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.0.5": 0,
+     "phazing.0": 0
+    },
+    "script": {
+     "0": [
+      "",
+      "move:irondefense"
+     ],
+     "1": [
+      "",
+      "move:recover"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:irondefense"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:irondefense"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "rockthrow": [
+   {
+    "label": "ability:wonderguard:defender:d3-trace-block",
+    "entries": [
+     "ability:wonderguard:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Shedinja",
+       "moves": [
+        "agility",
+        "swordsdance",
+        "protect",
+        "recover"
+       ],
+       "ability": "Wonder Guard",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "rockthrow",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "rockthrow",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "rockthrow",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "rockthrow",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "rockthrow",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Porygon2",
+       "moves": [
+        "toxic",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.1.6": 0
+    },
+    "script": {
+     "0": [
+      "move:agility",
+      "move:toxic"
+     ],
+     "2": [
+      "",
+      "move:recover"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:recover"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:recover"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "rocktomb": [
+   {
+    "label": "ability:wonderguard:defender:d3-trace-block",
+    "entries": [
+     "ability:wonderguard:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Shedinja",
+       "moves": [
+        "agility",
+        "swordsdance",
+        "protect",
+        "recover"
+       ],
+       "ability": "Wonder Guard",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "rocktomb",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "rocktomb",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "rocktomb",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "rocktomb",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "rocktomb",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Porygon2",
+       "moves": [
+        "toxic",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Groudon",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Drought",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Kyogre",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Drizzle",
+       "item": "",
+       "gender": "N"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.1.6": 0
+    },
+    "script": {
+     "0": [
+      "move:agility",
+      "move:toxic"
+     ],
+     "2": [
+      "",
+      "move:recover"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:recover"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:recover"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "sandstorm": [
+   {
+    "label": "type:ground:sandstorm:d3-user-ground",
+    "entries": [
+     "type:ground:sandstorm"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Donphan",
+       "moves": [
+        "sandstorm",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "sandstorm",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "sandstorm",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "sandstorm",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "sandstorm",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Illumise",
+       "moves": [
+        "sandstorm",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Oblivious",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Illumise",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Oblivious",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Noctowl",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Insomnia",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15
+    },
+    "script": {
+     "0": [
+      "",
+      "move:irondefense"
+     ],
+     "1": [
+      "",
+      "move:recover"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:irondefense"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:irondefense"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   },
+   {
+    "label": "ability:sandveil:defender:d3-user-cacturne",
+    "entries": [
+     "ability:sandveil:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Cacturne",
+       "moves": [
+        "sandstorm",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Sand Veil",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "sandstorm",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "sandstorm",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "sandstorm",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "sandstorm",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Illumise",
+       "moves": [
+        "sandstorm",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Oblivious",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Illumise",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Oblivious",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Noctowl",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Insomnia",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15
+    },
+    "script": {
+     "0": [
+      "",
+      "move:irondefense"
+     ],
+     "1": [
+      "",
+      "move:recover"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:irondefense"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:irondefense"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "scratch": [
+   {
+    "label": "ability:colorchange:defender:d3-trace-nonnormal",
+    "entries": [
+     "ability:colorchange:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Kecleon",
+       "moves": [
+        "explosion",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Color Change",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "scratch",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "scratch",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "scratch",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "scratch",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "scratch",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Gardevoir",
+       "moves": [
+        "protect",
+        "irondefense",
+        "recover",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.0.5": 0
+    },
+    "script": {
+     "0": [
+      "move:explosion",
+      "move:protect"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:amnesia"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:amnesia"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "slam": [
+   {
+    "label": "ability:colorchange:defender:d3-trace-nonnormal",
+    "entries": [
+     "ability:colorchange:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Kecleon",
+       "moves": [
+        "explosion",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Color Change",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "slam",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "slam",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "slam",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "slam",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "slam",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Gardevoir",
+       "moves": [
+        "protect",
+        "irondefense",
+        "recover",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.0.5": 0
+    },
+    "script": {
+     "0": [
+      "move:explosion",
+      "move:protect"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:amnesia"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:amnesia"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "slash": [
+   {
+    "label": "ability:colorchange:defender:d3-trace-nonnormal",
+    "entries": [
+     "ability:colorchange:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Kecleon",
+       "moves": [
+        "explosion",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Color Change",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "slash",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "slash",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "slash",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "slash",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "slash",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Gardevoir",
+       "moves": [
+        "protect",
+        "irondefense",
+        "recover",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.0.5": 0
+    },
+    "script": {
+     "0": [
+      "move:explosion",
+      "move:protect"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:amnesia"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:amnesia"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "sonicboom": [
+   {
+    "label": "ability:colorchange:defender:d3-trace-nonnormal",
+    "entries": [
+     "ability:colorchange:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Kecleon",
+       "moves": [
+        "explosion",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Color Change",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "sonicboom",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "sonicboom",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "sonicboom",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "sonicboom",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "sonicboom",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Gardevoir",
+       "moves": [
+        "protect",
+        "irondefense",
+        "recover",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.0.5": 0
+    },
+    "script": {
+     "0": [
+      "move:explosion",
+      "move:protect"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:amnesia"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:amnesia"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "strength": [
+   {
+    "label": "ability:colorchange:defender:d3-trace-nonnormal",
+    "entries": [
+     "ability:colorchange:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Kecleon",
+       "moves": [
+        "explosion",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Color Change",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "strength",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "strength",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "strength",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "strength",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "strength",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Gardevoir",
+       "moves": [
+        "protect",
+        "irondefense",
+        "recover",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.0.5": 0
+    },
+    "script": {
+     "0": [
+      "move:explosion",
+      "move:protect"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:amnesia"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:amnesia"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "submission": [
+   {
+    "label": "ability:colorchange:defender:d3-survive",
+    "entries": [
+     "ability:colorchange:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Shuckle",
+       "moves": [
+        "submission",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "submission",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "submission",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "submission",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "submission",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "submission",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Kecleon",
+       "moves": [
+        "irondefense",
+        "recover",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Color Change",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.0.5": 0,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "",
+      "move:irondefense"
+     ],
+     "1": [
+      "",
+      "move:recover"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:irondefense"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:irondefense"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "swift": [
+   {
+    "label": "ability:colorchange:defender:d3-trace-nonnormal",
+    "entries": [
+     "ability:colorchange:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Kecleon",
+       "moves": [
+        "explosion",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Color Change",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "swift",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "swift",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "swift",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "swift",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "swift",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Gardevoir",
+       "moves": [
+        "protect",
+        "irondefense",
+        "recover",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.5": 0,
+     "draws.0.6": 0
+    },
+    "script": {
+     "0": [
+      "move:explosion",
+      "move:protect"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:amnesia"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:amnesia"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "tackle": [
+   {
+    "label": "ability:colorchange:defender:d3-trace-nonnormal",
+    "entries": [
+     "ability:colorchange:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Kecleon",
+       "moves": [
+        "explosion",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Color Change",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "tackle",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "tackle",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "tackle",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "tackle",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "tackle",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Gardevoir",
+       "moves": [
+        "protect",
+        "irondefense",
+        "recover",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.0.5": 0
+    },
+    "script": {
+     "0": [
+      "move:explosion",
+      "move:protect"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:amnesia"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:amnesia"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "takedown": [
+   {
+    "label": "ability:colorchange:defender:d3-trace-nonnormal",
+    "entries": [
+     "ability:colorchange:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Kecleon",
+       "moves": [
+        "explosion",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Color Change",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "takedown",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "takedown",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "takedown",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "takedown",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "takedown",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Gardevoir",
+       "moves": [
+        "protect",
+        "irondefense",
+        "recover",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.0.5": 0
+    },
+    "script": {
+     "0": [
+      "move:explosion",
+      "move:protect"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:amnesia"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:amnesia"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "visegrip": [
+   {
+    "label": "ability:colorchange:defender:d3-trace-nonnormal",
+    "entries": [
+     "ability:colorchange:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Kecleon",
+       "moves": [
+        "explosion",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Color Change",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "visegrip",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "visegrip",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "visegrip",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "visegrip",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Nosepass",
+       "moves": [
+        "visegrip",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Magnet Pull",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Gardevoir",
+       "moves": [
+        "protect",
+        "irondefense",
+        "recover",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.0.5": 0
+    },
+    "script": {
+     "0": [
+      "move:explosion",
+      "move:protect"
+     ],
+     "2": [
+      "",
+      "move:irondefense"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:amnesia"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:amnesia"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ],
+  "wingattack": [
+   {
+    "label": "ability:wonderguard:defender:d3-trace-block",
+    "entries": [
+     "ability:wonderguard:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Shedinja",
+       "moves": [
+        "agility",
+        "swordsdance",
+        "protect",
+        "recover"
+       ],
+       "ability": "Wonder Guard",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Shuckle",
+       "moves": [
+        "wingattack",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "wingattack",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Luvdisc",
+       "moves": [
+        "wingattack",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ledian",
+       "moves": [
+        "wingattack",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swarm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "wingattack",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Porygon2",
+       "moves": [
+        "toxic",
+        "recover",
+        "irondefense",
+        "amnesia"
+       ],
+       "ability": "Trace",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "recover",
+        "irondefense",
+        "amnesia",
+        "agility"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.6": 0,
+     "draws.1.6": 0
+    },
+    "script": {
+     "0": [
+      "move:agility",
+      "move:toxic"
+     ],
+     "2": [
+      "",
+      "move:recover"
+     ],
+     "3": [
+      "",
+      "move:recover"
+     ],
+     "4": [
+      "",
+      "move:recover"
+     ],
+     "5": [
+      "",
+      "move:recover"
+     ],
+     "6": [
+      "",
+      "move:recover"
+     ],
+     "7": [
+      "",
+      "move:recover"
+     ]
+    }
+   }
+  ]
+ }
+}
