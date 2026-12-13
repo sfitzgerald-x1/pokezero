@@ -264,8 +264,19 @@ def control_store(directory, games):
         execution = dict(schema='pokezero.reply.prepared-source.v1', source_archive_sha256=view['source_archive_sha256'],
                          resources_sha256=contract.sha(view['resources']), target=None,
                          inputs_sha256=data.array_digest(values), outputs_sha256=data.array_digest(values))
-        prepared = prep._seal(values, dataset=dataset, ordinal=ordinal, census=fx.census(values),
-                              status='excluded' if role in fx.NON_FIT_EXCLUDED else 'accepted', execution=execution)
+        token = None
+        if data.fp_annotated(dataset._declared, dataset._declared['games'][ordinal]):
+            # the shared fixture's test-only stand-in for prepare_archive_batch's verified child result and annotation
+            columns = prep.annotation_columns(['ow00000' if label >= 4 else 'om00000' for label in values['label']])
+            execution['annotations'] = prep._annotation(columns, values)
+            token = object(); prep._VERIFIED_RESULTS[token] = {
+                ordinal: prep.result_digest(ordinal, dataset._declared['games'][ordinal]['game_id'], values, columns)}
+        try:
+            prepared = prep._seal(values, dataset=dataset, ordinal=ordinal, census=fx.census(values),
+                                  status='excluded' if role in fx.NON_FIT_EXCLUDED else 'accepted', execution=execution,
+                                  verified=token)
+        finally:
+            prep._VERIFIED_RESULTS.pop(token, None)
         data.save_prepared(build, prepared, dataset=dataset)
     manifest_sha256 = data.publish_manifest(build, dataset=dataset)
     store_sha256 = store.materialize(build/'manifest.json', directory/'store', dataset=dataset, manifest_sha256=manifest_sha256)
