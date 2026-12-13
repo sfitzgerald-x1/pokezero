@@ -76,6 +76,8 @@ OPTIONAL = {
     'partial_trap_source': (lambda v: -1 if v['partiallytrapped'] is None else v['partiallytrapped']['source'], -1),
     'recharge_counter': (lambda v: v['mustrecharge'] or 0, 0),
 }
+# Side conditions compared per side: (Showdown sideConditions id, engine leaf). A missing leaf reads 0.
+SIDE_CONDITIONS = (('reflect', 'reflect_turns'), ('lightscreen', 'light_screen_turns'))
 # require_fields names: the OPTIONAL leaves, item_knocked, destiny_bond (state.DESTINY_BOND),
 # effect (ChanceInputs.effect) and transform (the Transform leaves: compare_lane's transform fields).
 REQUIRABLE = tuple(OPTIONAL) + ('item_knocked', 'destiny_bond', 'effect', 'transform')
@@ -245,6 +247,12 @@ def compare_lane(view, snapshot, vocab, *, mask, destiny_bond=None, transform=Fa
         check(p + 'attract', v.get('attract', False), bool(int(view['volatile'][side, active]) & 128))
     for side in range(2):
         check(f'{side}:mask', snapshot['sides'][side]['mask'], [bool(x) for x in mask[side]])
+    # Side conditions (gpu_engine/side_screens.py): always compared; an engine without the leaves reads 0.
+    for side in range(2):
+        conditions = snapshot['sides'][side].get('side_conditions', {})
+        for name, leaf in SIDE_CONDITIONS:
+            engine_value = int(view[leaf][side]) if view.get(leaf) is not None else 0
+            check(f'{side}:{leaf}', int(conditions.get(name, 0)), engine_value)
     done = bool(view['done'])
     check('winner', snapshot['winner'] if snapshot['ended'] else None, int(view['winner']) if done else None)
     return diffs
@@ -424,7 +432,8 @@ class Engine:
         return self.jax.block_until_ready(self.pstep(*args))
 
     def views(self, state):
-        arrays = {name: np.asarray(getattr(state, name)) for name in state._fields if name != 'keys'}
+        arrays = {name: np.asarray(getattr(state, name)) for name in state._fields
+                  if name != 'keys' and getattr(state, name) is not None}
         mask = np.asarray(self.mask(state)) & requested_seats(arrays)[..., None]
         return arrays, mask
 

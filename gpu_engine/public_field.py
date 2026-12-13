@@ -23,6 +23,11 @@ from .public_moves import _static_category
 
 SCHEMA = 'pokezero.public_field.v1'
 TURN, WEATHER, SPIKES, WISH = range(4)
+# Side screens (gpu_engine/side_screens.py), an extension that is OFF unless compile_field(..., screens=True): Reflect and
+# Light Screen starts (value 1) and ends (value 0) on a side, and the |upkeep line's one-turn countdown (side -1). A
+# catalog compiled without screens never emits these operations, and a fold without the screen leaf refuses them.
+REFLECT, LIGHT_SCREEN, SCREEN_UPKEEP = 4, 5, 6
+SCREEN_DURATION = 5
 CORE = ('PRESENT', 'TURN_COUNT', 'SELF_HAZARDS', 'OPP_HAZARDS',
         'WEATHER_TURNS', 'WEATHER_PERMANENT', 'SELF_WISH_PENDING', 'OPP_WISH_PENDING',
         'SELF_WISH_TURNS', 'OPP_WISH_TURNS')
@@ -36,6 +41,7 @@ class FieldTables(NamedTuple):
     field_category: jax.Array
     vocabulary_binding: jax.Array
     binding: jax.Array
+    screens: jax.Array | None = None   # present (the screen duration) only when the screen extension is compiled in
 
 
 @dataclass(frozen=True)
@@ -43,9 +49,10 @@ class FieldCatalog:
     weather_names: tuple[str, ...]
     weather_ids: Mapping[str, int]
     device: FieldTables
+    screens: bool = False
 
 
-def compile_field(vocabulary, *, weather_names=()):
+def compile_field(vocabulary, *, weather_names=(), screens=False):
     names = ('',) + tuple(sorted(({'raindance', 'sunnyday', 'sandstorm', 'hail'} |
         {reference._normalize_identifier(n) for n in weather_names}) - {'', 'none'}))
     weather = [0] + [_static_category(vocabulary, 'weather:'+n) for n in names[1:]]
@@ -56,11 +63,14 @@ def compile_field(vocabulary, *, weather_names=()):
     vb = vocabulary_binding(vocabulary)
     payload = dict(schema=SCHEMA, names=names, weather=weather, requests=requests,
                    field=field, vocabulary=np.asarray(vb).tolist())
+    if screens is not False and screens is not True:raise ValueError('screens is a literal switch')
+    if screens:payload['screens'] = SCREEN_DURATION   # only an enabled catalog's binding changes
     digest = hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(',',':')).encode()).digest()
     binding = jnp.asarray(np.frombuffer(digest,dtype='>u4').astype(np.uint32))
     return FieldCatalog(names, MappingProxyType({n:i for i,n in enumerate(names)}),
         FieldTables(jnp.asarray(weather,jnp.int32),jnp.asarray(requests,jnp.int32),
-                    jnp.asarray(field,jnp.int32),vb,binding))
+                    jnp.asarray(field,jnp.int32),vb,binding,
+                    jnp.asarray(SCREEN_DURATION,jnp.int32) if screens else None),screens)
 
 
 class FieldState(NamedTuple):
@@ -72,13 +82,15 @@ class FieldState(NamedTuple):
     weather_upkeeps: jax.Array
     spikes: jax.Array
     wish_set_turn: jax.Array
+    screen_turns: jax.Array | None = None   # [B,2,2] side, (Reflect, Light Screen): public turns remaining (extension)
 
 
 def initialize(batch, tables):
     if type(batch) is not int or batch<=0: raise ValueError('positive field batch required')
     z = jnp.zeros(batch,jnp.int32)
+    screens = jnp.zeros((batch,2,2),jnp.int32) if getattr(tables,'screens',None) is not None else None
     return FieldState(jnp.broadcast_to(tables.binding,(batch,8)),z,z,jnp.zeros(batch,bool),
-        jnp.zeros(batch,bool),z,jnp.zeros((batch,2),jnp.int32),jnp.full((batch,2),-1,jnp.int32))
+        jnp.zeros(batch,bool),z,jnp.zeros((batch,2),jnp.int32),jnp.full((batch,2),-1,jnp.int32),screens)
 
 
 def _batch(state):
@@ -87,7 +99,8 @@ def _batch(state):
     batch=state.turn.shape[0]
     for name in state._fields:
         array=getattr(state,name)
-        shape=(batch,8) if name=='binding' else (batch,2) if name in ('spikes','wish_set_turn') else (batch,)
+        if name=='screen_turns' and array is None:continue
+        shape=(batch,8) if name=='binding' else (batch,2) if name in ('spikes','wish_set_turn') else (batch,2,2) if name=='screen_turns' else (batch,)
         dtype=jnp.uint32 if name=='binding' else jnp.bool_ if name in ('weather_set','weather_ability') else jnp.int32
         if array.shape!=shape or array.dtype!=dtype:
             raise ValueError('field state shape or dtype mismatch: '+name)
@@ -112,14 +125,24 @@ def apply(state, tables, *, operation, side=-1, value=0, upkeep=False, from_abil
     ok = jnp.all(state.binding==tables.binding,axis=-1)&jnp.all(producer_binding==tables.binding)
     weather = operation==WEATHER
     turn = operation==TURN
+    screens = state.screen_turns is not None and getattr(tables,'screens',None) is not None
     targeted = (operation==SPIKES)|(operation==WISH)
-    ok &= (operation>=TURN)&(operation<=WISH)
+    if screens:
+        screen = (operation==REFLECT)|(operation==LIGHT_SCREEN)
+        targeted |= screen
+    ok &= (operation>=TURN)&(operation<=(SCREEN_UPKEEP if screens else WISH))
     ok &= jnp.where(targeted,(side>=0)&(side<=1),side==-1)
     ok &= jnp.where(turn,(state.turn<2**31-1)&(value==state.turn+1),True)
     ok &= jnp.where(weather,(value>=0)&(value<tables.weather_category.shape[0])&
         (~upkeep|(state.weather_upkeeps<2**31-1)),True)
     ok &= jnp.where(targeted,(value==0)|(value==1),True)
     ok &= weather | ~(upkeep|from_ability)
+    if screens:
+        column=jnp.clip(operation-REFLECT,0,1)
+        old=state.screen_turns[jnp.arange(batch),jnp.clip(side,0,1),column]
+        # A start needs an inactive screen and an end an active one (the simulator fails a second use); upkeep carries 0.
+        ok &= jnp.where(screen,jnp.where(value==1,old==0,old>0),True)
+        ok &= jnp.where(operation==SCREEN_UPKEEP,value==0,True)
     use = ok&valid
     row = jnp.arange(state.turn.shape[0]); seat = jnp.clip(side,0,1)
     new_turn = jnp.where(use&turn,value,state.turn)
@@ -130,6 +153,13 @@ def apply(state, tables, *, operation, side=-1, value=0, upkeep=False, from_abil
     wish_old = state.wish_set_turn[row,seat]
     arm = (wish_old<0)|((state.turn-wish_old)>1)
     wish = jnp.where(value==0,-1,jnp.where(arm,state.turn,wish_old))
+    if screens:
+        turns=state.screen_turns
+        set_value=jnp.where(value==1,tables.screens,0)
+        hit=(use&screen)[:,None,None]&(jnp.arange(2)[None,:,None]==seat[:,None,None])&(jnp.arange(2)[None,None,:]==column[:,None,None])
+        turns=jnp.where(hit,set_value[:,None,None],turns)
+        tick=(use&(operation==SCREEN_UPKEEP))[:,None,None]&(turns>0)
+        state=state._replace(screen_turns=jnp.where(tick,turns-1,turns))
     return state._replace(turn=new_turn,weather=jnp.where(use&weather,value,state.weather),
         weather_set=jnp.where(clear,False,jnp.where(fresh,True,state.weather_set)),
         weather_ability=jnp.where(clear,False,jnp.where(fresh,from_ability,state.weather_ability)),
@@ -165,6 +195,13 @@ def project_line(line, *, catalog):
             seat=reference._slot_from_ident(parts[2])
             if seat not in ('p1','p2'): raise ValueError('Spikes requires a public side')
             facts.append((SPIKES,int(seat[1])-1,int(kind=='-sidestart'),False,False))
+        elif catalog.screens and reference._side_condition_identifier(parts[3]) in ('reflect','lightscreen'):
+            seat=reference._slot_from_ident(parts[2])
+            if seat not in ('p1','p2'): raise ValueError('a screen requires a public side')
+            operation=REFLECT if reference._side_condition_identifier(parts[3])=='reflect' else LIGHT_SCREEN
+            facts.append((operation,int(seat[1])-1,int(kind=='-sidestart'),False,False))
+    elif catalog.screens and line=='|upkeep':
+        facts.append((SCREEN_UPKEEP,-1,0,False,False))
     elif kind=='move' and len(parts)>=4:
         if reference._normalize_identifier(parts[3])=='wish':
             seat=reference._slot_from_ident(parts[2])

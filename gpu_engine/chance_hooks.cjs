@@ -47,7 +47,8 @@ function validTape(c){
     &&(hasEntryTies(c)?(row(c.entry_ties,[2,2])&&typeof c.resuming==='boolean'):
       c.entry_ties===undefined&&c.resuming===undefined)
     &&(c.shed_skin===undefined||row(c.shed_skin,[100,100]))
-    &&(c.protect_stall_order===undefined||c.protect_stall_order===0||c.protect_stall_order===1);
+    &&(c.protect_stall_order===undefined||c.protect_stall_order===0||c.protect_stall_order===1)
+    &&(c.screen_tie_order===undefined||c.screen_tie_order===0||c.screen_tie_order===1);
 }
 function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',options={}) {
   const strictNoRng=options.strictNoRng===true;
@@ -527,11 +528,13 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       }
       // Side screens: both sides' Reflect (side residual order 1) or Light Screen (order 2) tie at Speed 0, subOrder 4.
       // Each is a duration-only handler (no Residual callback) on its own side's condition: a countdown, and at 0 the
-      // side's own -sideend. Neither reads or writes the other side, so the order is inert; side 0's runs first.
+      // side's own -sideend. Neither reads or writes the other side; side 0's runs first unless the tape asks otherwise.
       if(singles(battle)&&fieldEventId==='Residual'&&group.length===2&&group.every(h=>screenCountdown(battle,h))
         &&group[0].effect.id===group[1].effect.id&&group[0].effectHolder!==group[1].effectHolder){
-        group.sort((a,b)=>a.effectHolder.n-b.effectHolder.n);items.splice(start,2,...group);
-        audit({kind:'INERT_SCREEN_TIE',nonce:c.nonce,effect:group[0].effect.id});return;
+        // A tape's screen_tie_order 1 runs side 1's first: the proof replays both orders (gpu_engine/screens_proof.py).
+        group.sort((a,b)=>c.screen_tie_order===1?b.effectHolder.n-a.effectHolder.n:a.effectHolder.n-b.effectHolder.n);
+        items.splice(start,2,...group);
+        audit({kind:'INERT_SCREEN_TIE',nonce:c.nonce,effect:group[0].effect.id,order:c.screen_tie_order||0});return;
       }
       // Residual handler pairs on both actives: partiallytrapped (subOrder 9) and Perish.
       const residual={partiallytrapped:['partial_trap_tie',0],perishsong:['perish_tie',1]}[group[0]?.effect?.id];

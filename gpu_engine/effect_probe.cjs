@@ -133,7 +133,11 @@ function snapshot(battle) {
           ability:p.ability || '', hp_type:(p.hpType || '').toLowerCase(), hp_power:p.hpPower ?? null,
           base_moves:p.baseMoveSlots.map(m => m.id), base_pp:p.baseMoveSlots.map(m => m.pp)}};
     });
-    return {active:originalIndex(side.active[0]), mons, mask:requestMask(battle, side.n)};
+    // Side conditions: the Reflect / Light Screen durations (0 when absent) and every side condition's name.
+    const sc = side.sideConditions;
+    return {active:originalIndex(side.active[0]), mons, mask:requestMask(battle, side.n),
+      side_conditions:{reflect:sc.reflect ? sc.reflect.duration : 0, lightscreen:sc.lightscreen ? sc.lightscreen.duration : 0,
+        names:Object.keys(sc).sort()}};
   });
   const winner = !battle.ended ? null : battle.winner === 'p1' ? 0 : battle.winner === 'p2' ? 1 : 2;
   return {turn:battle.turn, ended:!!battle.ended, winner, sides, log_tail:battle.log.slice(-40)};
@@ -198,6 +202,7 @@ function main() {
           if (device) b.reportExactHP = false;
           cmd.sets.forEach((team, s) => b.setPlayer(`p${s + 1}`, {name:`p${s + 1}`, team:device ? nicknamed(team) : team.map(x => ({...x}))}));
           for (const side of b.sides) side.pokemon.forEach((p, i) => {p.pzIndex = i;});
+          b.pzStepCursor = b.log.length;
           return b;
         });
       } finally {env.setInitializing(null);}
@@ -223,7 +228,9 @@ function main() {
           b.makeChoices(...choices);
         } catch (e) {error = String(e && e.message || e);}
         env.setTape(null);
-        const out = {snapshot:snapshot(b), audit:env.takeAudit(), error, ignored};
+        // The step's own protocol lines (the omniscient log since the previous step).
+        const lines = b.log.slice(b.pzStepCursor || 0); b.pzStepCursor = b.log.length;
+        const out = {snapshot:snapshot(b), audit:env.takeAudit(), error, ignored, lines};
         if (device) out.channels = playerChannels(env, b);
         return out;
       });

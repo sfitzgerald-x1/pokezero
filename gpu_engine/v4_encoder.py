@@ -329,7 +329,7 @@ def check_catalog(catalog):
     return catalog
 
 
-def compile_encoder(source,dex,vocabulary,*,checkpoint_sha256,feature_masks):
+def compile_encoder(source,dex,vocabulary,*,checkpoint_sha256,feature_masks,field_screens=False):
     if not isinstance(checkpoint_sha256,str) or len(checkpoint_sha256)!=64 or any(c not in '0123456789abcdef' for c in checkpoint_sha256):
         raise ValueError('exact champion checkpoint SHA256 required')
     masks=Masks.from_checkpoint(feature_masks)
@@ -347,7 +347,9 @@ def compile_encoder(source,dex,vocabulary,*,checkpoint_sha256,feature_masks):
         ability_names=('Natural Cure','Early Bird','Shed Skin','Trace','Pressure','Truant','Levitate','Arena Trap','Shadow Tag','Magnet Pull','Shield Dust'))
     items=public_items.compile_items(source,vocabulary)
     species=public_team.compile_species(source,dex,vocabulary,abilities)
-    field=public_field.compile_field(vocabulary)
+    # field_screens: the public Reflect / Light Screen timers in the fold (public_field's off-by-default extension). It
+    # adds no encoder column; off, the catalog and every binding are the original ones.
+    field=public_field.compile_field(vocabulary,screens=field_screens)
     active=public_active.compile_active(vocabulary,species_catalog=species)
     substitute=public_substitute.compile_substitute(active,species,vocabulary)
     damage=public_damage.compile_damage(vocabulary)
