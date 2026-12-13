@@ -574,7 +574,7 @@ class EnumerationRefusalTests(unittest.TestCase):
     def test_a_file_of_another_build_refuses(self):
         version = dataclasses.replace(DECEMBER_ENTRY, executed_sha256='1' * 64)
         self.refused('recorded from another generator build', version=version)
-        version = dataclasses.replace(DECEMBER_ENTRY, source_hash='2' * 64, weights_sha256='2' * 64)
+        version = dataclasses.replace(DECEMBER_ENTRY, source_hash='2' * 64, weights_sha256='2' * 64, payload_sha256='2' * 64)
         self.refused('the enumeration file is not the version', version=version)
 
     def test_team_context_counts_of_another_build_refuse(self):
