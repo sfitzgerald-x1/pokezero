@@ -303,6 +303,9 @@ class Run:
         # side differs between lanes). A device proof needs at least one: the public carry is written per lane while
         # the step orders its actors per lane, and lanes that all move alike cannot show a lane mix-up.
         self.mixed_order_steps = 0
+        # Device steps on which the compared lanes' screen events (-sidestart/-sideend lines) differ. The carry bug the
+        # device leg found mixed lanes exactly when lanes did different screen things in one step.
+        self.mixed_screen_steps = 0
 
     def close(self):
         self.showdown.close()
@@ -389,7 +392,7 @@ class Run:
                 self.b2.feed([lines for i in range(len(cases)) for lines in (reply['results'][i]['channels'] if live[i] else [None, None])]
                              + [None] * (2 * (lanes - len(cases))))
                 b2_turns = np.asarray(self.b2.host().context.field.screen_turns)
-            first_movers = set()
+            first_movers, screen_events = set(), set()
             for i, rec in enumerate(records):
                 if not live[i]:continue
                 r = reply['results'][i];rec['steps'] += 1
@@ -434,9 +437,11 @@ class Run:
                 rec['coverage'].update(self.coverage.step(r['lines'], rec['snapshot'], r['snapshot'], rec['fold']))
                 mover = next((line.split('|')[2].strip()[:2] for line in r['lines'] if line.startswith('|move|')), None)
                 if mover:first_movers.add(mover)
+                screen_events.add(tuple(l for l in r['lines'] if l.startswith(('|-sidestart|', '|-sideend|'))))
                 rec['snapshot'] = r['snapshot']
                 if r['snapshot']['ended'] or bool(arrays['done'][i]):rec['live'] = False
             if self.args.device and len(first_movers) > 1:self.mixed_order_steps += 1
+            if self.args.device and len(screen_events) > 1:self.mixed_screen_steps += 1
         for rec in records:
             if rec['status'] is None:rec['status'] = 'EXACT'
             rec['final'] = {k: v for k, v in rec['snapshot'].items() if k != 'log_tail'}
@@ -531,7 +536,8 @@ def run(args):
     random_mismatch = sum(v['statuses'].get('MISMATCH', 0) + v['statuses'].get('INITIAL_MISMATCH', 0) for v in summary['random'].values())
     summary['random_mismatches'] = random_mismatch
     summary['device_mixed_order_steps'] = r.mixed_order_steps
-    device_order_ok = not args.device or r.mixed_order_steps >= 1
+    summary['device_mixed_screen_steps'] = r.mixed_screen_steps
+    device_order_ok = not args.device or (r.mixed_order_steps >= 1 and r.mixed_screen_steps >= 1)
     summary['verdict'] = ('PROVEN' if all(s['verdict'] == 'PROVEN' for s in summary['scenarios'].values()) and not random_mismatch
                           and device_order_ok
                           else 'FAILED' if random_mismatch or any(s['verdict'] == 'FAILED' for s in summary['scenarios'].values())
