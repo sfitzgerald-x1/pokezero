@@ -121,19 +121,21 @@ def _carry(c):
     return None if c is None else getattr(c.trackers, 'side_screens', None)
 
 
-def device_start(c, side, started, kind):
+# `side` is per lane ([B]: the step orders its actors per lane), so every carry access is indexed by (rows, side).
+
+def device_start(c, side, started, kind, rows):
     carry = _carry(c)
     if carry is None:return
-    old = carry[:, side]
+    old = carry[rows, side]
     new = jnp.where(started[:, None] & (jnp.arange(2)[None, :] == kind[:, None]), DURATION, old)
-    c._replace(trackers=c.trackers._replace(side_screens=carry.at[:, side].set(new)))
+    c._replace(trackers=c.trackers._replace(side_screens=carry.at[rows, side].set(new)))
 
 
-def device_end(c, side, reflect, light):
+def device_end(c, side, reflect, light, rows):
     carry = _carry(c)
     if carry is None:return
     ended = jnp.stack((reflect, light), axis=-1)
-    c._replace(trackers=c.trackers._replace(side_screens=carry.at[:, side].set(jnp.where(ended, 0, carry[:, side]))))
+    c._replace(trackers=c.trackers._replace(side_screens=carry.at[rows, side].set(jnp.where(ended, 0, carry[rows, side]))))
 
 
 def device_residual(c, eligible):

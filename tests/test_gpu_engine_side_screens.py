@@ -103,5 +103,27 @@ class ResidualTests(unittest.TestCase):
         self.assertEqual(seen, [(4, False), (3, False), (2, False), (1, False), (0, True)])
 
 
+class DeviceCarryTests(unittest.TestCase):
+    """The step orders its actors per lane, so `side` is a [B] array; each lane writes only its own actor's side."""
+    def test_per_lane_sides_start_and_end_only_their_own_lane(self):
+        from typing import NamedTuple
+        class T(NamedTuple):
+            side_screens: object
+        from gpu_engine.engine_device_public_hooks import Context
+        rows = jnp.arange(2)
+        c = Context(T(jnp.zeros((2, 2, 2), jnp.int32)))
+        screens.device_start(c, jnp.asarray([0, 1]), jnp.asarray([True, True]), jnp.asarray([0, 1]), rows)
+        self.assertEqual(np.asarray(c.trackers.side_screens).tolist(), [[[5, 0], [0, 0]], [[0, 0], [0, 5]]])
+        screens.device_residual(c, jnp.asarray([True, False]))
+        self.assertEqual(np.asarray(c.trackers.side_screens).tolist(), [[[4, 0], [0, 0]], [[0, 0], [0, 5]]])
+        screens.device_end(c, jnp.asarray([1, 1]), jnp.asarray([False, False]), jnp.asarray([False, True]), rows)
+        self.assertEqual(np.asarray(c.trackers.side_screens).tolist(), [[[4, 0], [0, 0]], [[0, 0], [0, 0]]])
+        screens.device_end(c, jnp.asarray([0, 0]), jnp.asarray([True, False]), jnp.asarray([False, False]), rows)
+        self.assertEqual(np.asarray(c.trackers.side_screens).tolist(), [[[0, 0], [0, 0]], [[0, 0], [0, 0]]])
+
+    def test_a_carry_without_the_timers_is_left_alone(self):
+        self.assertIsNone(screens.device_start(None, 0, jnp.asarray([True]), jnp.asarray([0]), jnp.arange(1)))
+
+
 if __name__ == '__main__':
     unittest.main()

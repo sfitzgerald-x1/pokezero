@@ -1474,7 +1474,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _shatter=screens_rules.brick_break(work,table.screens,foe,move,acts & hit & ~immune,rows)
             work=_shatter.state
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_shatter.reflect | _shatter.light)
-            screens_rules.device_end(_device_public,foe,_shatter.reflect,_shatter.light)
+            screens_rules.device_end(_device_public,foe,_shatter.reflect,_shatter.light,rows)
         hp = _active(work.hp, work, foe)
         sub_hp = _active(work.substitute_hp,work,foe)
         hits_sub = (sub_hp > 0) & ~bypass_sub
@@ -2383,7 +2383,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _screen_use=screens_rules.use(work,table.screens,side,move,acts,rows)
             work=_screen_use.state
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_screen_use.started | _screen_use.failed)
-            screens_rules.device_start(_device_public,side,_screen_use.started,_screen_use.kind)
+            screens_rules.device_start(_device_public,side,_screen_use.started,_screen_use.kind,rows)
         moves_cancelled |= acts & ((foe_hp == 0) | (hp == 0))
         if _lifecycle_trace:
             _public_trace=self_destruct_callbacks.actor_faint(_public_trace,work)
