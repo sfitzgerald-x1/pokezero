@@ -1154,6 +1154,8 @@ class FastPathTests(contract.RefusalAssertions, unittest.TestCase):
             self.assertEqual(len(calls), 2)   # one more construction; the access and the projection add none
 
     def test_the_fast_rebuild_equals_the_full_constructor(self):
+        """A gate: the fast rebuild skips TrainingBatch.__post_init__, which is correct only while that constructor
+        validates without normalising. If it ever normalises a field, this comparison fails."""
         batch = v6_batch(nonzero=True)
         fast = batch.v6_base
         full = v6_data._batch_from_snapshot(batch._base.snapshot)
