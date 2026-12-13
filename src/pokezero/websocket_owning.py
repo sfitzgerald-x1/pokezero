@@ -242,6 +242,9 @@ def _local_numerics(host: Any, port: int, resolve: Callable) -> tuple[str, ...]:
     return tuple(numerics)
 
 
+_MISSING = object()   # search_factory: a raw factory without the maybe-trapped flag is not taken as having it off
+
+
 def search_factory(raw_factory, *, host: str, port: int, rung: str, telemetry_path, search_tables: str | None = None,
                    cell=None, resolve: Callable = socket.getaddrinfo, **client_options):
     """The raw v5 `raw_factory` with the search arm, for play over this transport: the actor searches through
@@ -254,10 +257,13 @@ def search_factory(raw_factory, *, host: str, port: int, rung: str, telemetry_pa
     no option to reach another host. For the timer evidence to exist, the websocket client must play with the battle timer
     on; without it every decision plays raw (cause timer_unavailable).
 
-    Maybe-trapped switches cannot be enabled on this path: a raw factory whose `allow_maybe_trapped_switches` is anything
-    but False is refused (cause maybe_trapped_search) before any client is built or telemetry file created. The search
-    arm's held-row handling for a refused tentative switch is not qualified over this transport."""
-    if getattr(raw_factory, 'allow_maybe_trapped_switches', False) is not False:
+    Maybe-trapped switches cannot be enabled through this factory: a raw factory whose `allow_maybe_trapped_switches` is
+    not exactly False, or that has no such attribute, is refused (cause maybe_trapped_search) before the host is checked,
+    the search client or backend is built, or the telemetry file is created. The search arm's held-row handling for a
+    refused tentative switch is not qualified over this transport. Scope: the guarantee belongs to this supported
+    websocket search factory; the transport accepts caller-supplied actors and does not itself prohibit every search
+    actor with the flag on; the generic v5 implementation (gpu_engine.v5_live_search) is unchanged."""
+    if getattr(raw_factory, 'allow_maybe_trapped_switches', _MISSING) is not False:   # identity: a missing flag is refused
         raise Refused('maybe_trapped_search', 'the search arm plays with maybe-trapped switches off; this raw factory enables them')
     if type(port) is not int or isinstance(port, bool) or not 0 < port < 65536:
         raise Refused('not_local', 'a search server port in 1..65535 is required')

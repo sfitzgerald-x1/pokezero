@@ -10,6 +10,7 @@ import threading
 import time
 import unittest
 from unittest import mock
+import types
 
 import numpy as np
 
@@ -2565,7 +2566,9 @@ class CapturedTrappedFramesTests(unittest.TestCase):
 class SearchArmTests(unittest.TestCase):
     """websocket_owning.search_factory: the ladder-timed search client, with its pin, on a LOCAL search server only."""
 
-    def build(self, host='127.0.0.1', port=7300, resolve=None, raw='raw', **options):
+    RAW = types.SimpleNamespace(allow_maybe_trapped_switches=False)   # an explicitly disabled raw factory
+
+    def build(self, host='127.0.0.1', port=7300, resolve=None, raw=RAW, **options):
         import sys
         import types
         built = {}
@@ -2598,7 +2601,7 @@ class SearchArmTests(unittest.TestCase):
     def test_the_search_arm_is_the_ladder_timed_client_with_the_pin_on_a_local_server(self):
         out, built = self.build(search_tables='sets-24c80eef', cell=dict(pair_ordinal=0), deadline_seconds=5.)
         client = built['client']
-        self.assertEqual((out, built['factory'], built['telemetry_path'], built['cell']), ('bound', 'raw', 't.jsonl', dict(pair_ordinal=0)))
+        self.assertEqual((out, built['factory'], built['telemetry_path'], built['cell']), ('bound', self.RAW, 't.jsonl', dict(pair_ordinal=0)))
         self.assertEqual((type(client).__name__, client.host, client.address[1], client.rung), ('Client', '127.0.0.1', 7300, 'DN2W8'))
         self.assertIs(client.ladder_timer, True)
         self.assertEqual(client.deadline, 5.)
@@ -2651,6 +2654,40 @@ class SearchArmTests(unittest.TestCase):
             off = types.SimpleNamespace(allow_maybe_trapped_switches=False)
             out, built = self.build(raw=off)
             self.assertEqual((out, built['factory']), ('bound', off))
+
+    def refused_without_side_effects(self, raw):
+        """search_factory(raw) is refused as maybe_trapped_search with no host check, no client or backend built, no file."""
+        import tempfile
+        from pokezero import depthn_live_actor
+        resolved, clients, backends = [], [], []
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(depthn_live_actor.Client, 'for_ladder', side_effect=lambda *a, **k: clients.append(a)), \
+                mock.patch.object(ws, '_local_numerics', side_effect=lambda *a, **k: resolved.append(a)):
+            path = Path(tmp) / 't.jsonl'
+            with self.assertRaises(ws.Refused) as refused:
+                ws.search_factory(raw, host='localhost', port=7300, rung='DN2W8', telemetry_path=str(path),
+                                  resolve=lambda *a, **k: resolved.append(a) or [])
+            self.assertEqual(refused.exception.cause, 'maybe_trapped_search')
+            self.assertFalse(path.exists())
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+        self.assertEqual((resolved, clients, backends), ([], [], []))
+
+    def test_a_raw_factory_without_the_flag_is_refused_before_any_side_effect(self):
+        self.refused_without_side_effects(types.SimpleNamespace())
+        self.refused_without_side_effects(object())
+
+    def test_the_flag_is_checked_by_identity_not_equality(self):
+        """The reviewer's mutation (`is not False` replaced by `!= False`) would let an object equal to False through."""
+        class EqualsFalse:
+            def __eq__(self, other):
+                return other is False or other == 0
+            __hash__ = object.__hash__
+        flag = EqualsFalse()
+        self.assertTrue(flag == False)   # noqa: E712 (the point of the test)
+        self.refused_without_side_effects(types.SimpleNamespace(allow_maybe_trapped_switches=flag))
+        for value in (0, '', 0.0):
+            with self.subTest(value=value):
+                self.refused_without_side_effects(types.SimpleNamespace(allow_maybe_trapped_switches=value))
 
     def test_the_ladder_timer_cannot_be_turned_off(self):
         with self.assertRaises(ValueError):
