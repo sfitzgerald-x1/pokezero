@@ -35,7 +35,7 @@ REQUIRED_COUNTERS: dict[str, tuple[str, ...]] = {
         'choice_struggle', 'encore_struggle', 'sleep_talk_disables_caller', 'sleep_talk_calls_disabled',
         'bypassed_substitute', 'blocked_by_protect', 'pressure_2pp',
         'accuracy_hit_54', 'accuracy_miss_55', 'compoundeyes_hit', 'compoundeyes_miss',
-        'sand_veil_hit', 'sand_veil_miss', 'hustle_encountered',
+        'sand_veil_hit', 'sand_veil_miss', 'hustle_hit_43', 'hustle_miss_44',
     ),
     'imprison': (
         'uses', 'started', 'blocked_before_move', 'failed_no_shared_move', 'failed_already_active',
@@ -66,7 +66,7 @@ REQUIRED_COUNTERS: dict[str, tuple[str, ...]] = {
         'failed_no_last_move', 'failed_zero_pp', 'failed_struggle', 'failed_after_switch',
         'sleep_talk_drains_caller', 'choice_band_to_struggle', 'encore_ended_by_zero_pp',
         'baton_pass_clears_last_move', 'bypassed_substitute', 'blocked_by_protect',
-        'pressure_2pp', 'sand_veil_hit', 'sand_veil_miss', 'hustle_encountered',
+        'pressure_2pp', 'sand_veil_hit', 'sand_veil_miss', 'hustle_hit_79', 'hustle_miss_80',
     ),
     'recycle': (
         'uses', 'restored_item', 'failed_no_last_item', 'failed_holding_item', 'failed_repeat',
@@ -83,7 +83,7 @@ REQUIRED_COUNTERS: dict[str, tuple[str, ...]] = {
     ),
     'mimic': (
         'uses', 'activated', 'slot_overwritten_5pp', 'used_mimicked_move', 'switch_reverted',
-        'failed_no_last_move', 'failed_already_known', 'failed_sleeptalk_failmimic',
+        'failed_no_last_move', 'failed_already_known', 'sleeptalk_mimics_caller',
         'failed_struggle_failmimic', 'failed_transformed', 'failed_on_substitute',
         'blocked_by_protect', 'choice_band_unlocked', 'failed_encore_on_mimic',
         'sleep_talk_calls_mimic', 'baton_pass_reverts', 'pressure_2pp',
@@ -319,8 +319,8 @@ def update_coverage(cov: dict, move_id: str, case_label: str, step: int, lines: 
                     c['compoundeyes_hit'] += 1
                 if 'sand_veil_hit' in case_label:
                     c['sand_veil_hit'] += 1
-                if 'hustle' in case_label:
-                    c['hustle_encountered'] += 1
+                if 'hustle_hit' in case_label:
+                    c['hustle_hit_43'] += 1
                 if '|Disable|Sleep Talk' in joined:
                     c['sleep_talk_disables_caller'] += 1
             if '|-fail|' in joined:
@@ -341,6 +341,8 @@ def update_coverage(cov: dict, move_id: str, case_label: str, step: int, lines: 
                     c['compoundeyes_miss'] += 1
                 if 'sand_veil_miss' in case_label:
                     c['sand_veil_miss'] += 1
+                if 'hustle_miss' in case_label:
+                    c['hustle_miss_44'] += 1
             if 'pressure' in case_label and pp_delta_0 == 2:
                 c['pressure_2pp'] += 1
         for line in lines:
@@ -523,7 +525,7 @@ def update_coverage(cov: dict, move_id: str, case_label: str, step: int, lines: 
         if 'grudge' in v0_pre and 'grudge' not in v0_post:
             if 'switch_ends' in case_label and any(l.startswith('|switch|p1a:') for l in lines):
                 c['ended_by_switch'] += 1
-            if 'baton_pass' in case_label and any(l.startswith('|switch|p1a:') for l in lines):
+            if 'baton_pass' in case_label and any('|move|p1a:' in l and '|Baton Pass|' in l for l in lines):
                 c['baton_pass_clears_before_pass'] += 1
 
     # ------------------------------------------------------------------------------------------------ Spite
@@ -542,8 +544,8 @@ def update_coverage(cov: dict, move_id: str, case_label: str, step: int, lines: 
                         c['bypassed_substitute'] += 1
                     if 'sand_veil_hit' in case_label:
                         c['sand_veil_hit'] += 1
-                    if 'hustle' in case_label:
-                        c['hustle_encountered'] += 1
+                    if 'hustle_hit' in case_label:
+                        c['hustle_hit_79'] += 1
             if '|-fail|' in joined:
                 if 'fail_no_last_move' in case_label:
                     c['failed_no_last_move'] += 1
@@ -559,6 +561,8 @@ def update_coverage(cov: dict, move_id: str, case_label: str, step: int, lines: 
                 c['blocked_by_protect'] += 1
             if '|-miss|' in joined and 'sand_veil_miss' in case_label:
                 c['sand_veil_miss'] += 1
+            if '|-miss|' in joined and 'hustle_miss' in case_label:
+                c['hustle_miss_80'] += 1
             if 'pressure' in case_label and pp_delta_0 == 2:
                 c['pressure_2pp'] += 1
         if p1_pre and p1_post and pre['sides'][1]['active'] == post['sides'][1]['active']:
@@ -664,13 +668,13 @@ def update_coverage(cov: dict, move_id: str, case_label: str, step: int, lines: 
                 lane_state['mimic_copied'] = True
                 if 'sleep_talk_calls_mimic' in case_label and 'Sleep Talk' in b['raw']:
                     c['sleep_talk_calls_mimic'] += 1
+                if 'sleeptalk_copies_caller' in case_label and '|move: Mimic|Sleep Talk' in joined:
+                    c['sleeptalk_mimics_caller'] += 1
             if '|-fail|' in joined:
                 if 'fail_no_last_move' in case_label:
                     c['failed_no_last_move'] += 1
                 if 'already_known' in case_label:
                     c['failed_already_known'] += 1
-                if 'sleeptalk_failmimic' in case_label:
-                    c['failed_sleeptalk_failmimic'] += 1
                 if 'struggle_failmimic' in case_label:
                     c['failed_struggle_failmimic'] += 1
                 if 'transformed' in case_label:
@@ -679,8 +683,11 @@ def update_coverage(cov: dict, move_id: str, case_label: str, step: int, lines: 
                     c['failed_on_substitute'] += 1
             if '|-activate|p2a:' in joined and 'Protect' in joined:
                 c['blocked_by_protect'] += 1
-            if 'pressure' in case_label and pp_delta_0 == 2:
-                c['pressure_2pp'] += 1
+            if 'pressure' in case_label and p0_pre and p0_post:
+                bp_pre = p0_pre.get('transform', {}).get('base_pp', [])
+                bp_post = p0_post.get('transform', {}).get('base_pp', [])
+                if bp_pre and bp_post and (bp_pre[0] - bp_post[0] == 2 or pp_delta_0 == 2):
+                    c['pressure_2pp'] += 1
         for b in blocks:
             if b['side'] == 0 and b['name'] == 'Surf' and 'copy_use_and_switch_revert' in case_label:
                 c['used_mimicked_move'] += 1

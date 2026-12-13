@@ -83,9 +83,10 @@ LAST_MOVE_ANALYSIS: dict[str, dict] = {
         'engine_last_move_sufficient': True,
         'matching_leaf': 'BattleState.last_move [B,2,6]',
         'notes': (
-            'Mimic reads target.lastMove (so targeting a Sleep Talk user sees sleeptalk, which has failmimic: 1 and '
-            'fails). Engine last_move suffices for the read; Mimic still needs per-side/per-mon saved-slot state '
-            '(analogous to transform_moves/transform_pp) to restore baseMoveSlots on clearVolatile.'
+            'Mimic reads target.lastMove (confirmed live: Gen 3 Sleep Talk lacks failmimic per gen6/moves.ts:115, so '
+            'Mimic targeting a Sleep Talk user copies Sleep Talk, NOT the called move Surf). Engine last_move suffices '
+            'for the read; Mimic still needs saved-slot state (analogous to transform_moves/transform_pp) to restore '
+            'baseMoveSlots on clearVolatile.'
         ),
     },
     'grudge': {
@@ -292,7 +293,7 @@ MOVE_CONTRACTS: dict[str, dict] = {
             'substitute': 'flags.bypasssub: 1 -> hits through Substitute',
             'struggle': 'Disabling the sole usable move forces Struggle; Disable fails when target.lastMove is Struggle',
             'protect': 'flags.protect: 1 -> blocked by Protect',
-            'abilities_items': 'Compound Eyes (attacker, 55->71%), Hustle (attacker, contract stub only; no-op on Status), Pressure (defender, 2 PP), Sand Veil (defender, 55->44% in sandstorm)',
+            'abilities_items': 'Compound Eyes (attacker, 55->71%), Hustle (attacker, Gen 3 checks physicalTypes so Normal-type Disable drops 55->44%, gen3/abilities.ts:91-96), Pressure (defender, 2 PP), Sand Veil (defender, 55->44% in sandstorm)',
         },
         'april_vs_target_code_diff': 'data/moves.ts:3663 style-only (!target.lastMove -> target.lastMove === null); no Gen 3 behavioral diff expected in Disable itself.',
     },
@@ -440,7 +441,7 @@ MOVE_CONTRACTS: dict[str, dict] = {
             'choice_band': 'Choice-locked Ghost repeating Curse on already-cursed target fails without losing HP',
             'sleep_talk': 'Sleeping Ghost calling Curse via Sleep Talk pays 50% maxHP and curses target',
             'baton_pass': 'noCopy is false -> Cursed target Baton Passing COPIES volatile curse to recipient, which takes 1/4 residual',
-            'substitute': 'Gen 3-4 gen4/moves.ts:277-280 deletes volatileStatus and onHit when target has Substitute (no curse, no self-damage)',
+            'substitute': 'Gen 3-4 gen4/moves.ts:277-280 deletes volatileStatus and onHit when target has Substitute -> prints |-fail| with no curse and no 50% self-damage',
             'struggle': 'No special interaction',
             'protect': 'NO protect flag in Gen 3-4 (gen4/moves.ts:270) -> bypasses Protect!',
             'abilities_items': 'Pressure (defender, 2 PP); type "???" Status move hits Normal types',
@@ -540,7 +541,7 @@ MOVE_CONTRACTS: dict[str, dict] = {
             'substitute': 'flags.bypasssub: 1 -> hits through Substitute',
             'struggle': 'Fails when target.lastMove is Struggle',
             'protect': 'flags.protect: 1 -> blocked by Protect',
-            'abilities_items': 'Pressure (defender, 2 PP), Sand Veil (defender, 80% in sandstorm), Hustle (contract stub only; no-op on Status); Ghost Status hits Normal types',
+            'abilities_items': 'Pressure (defender, 2 PP), Sand Veil (defender, 80% in sandstorm), Hustle (attacker, Gen 3 checks physicalTypes so Ghost-type Spite drops 100->80%, gen3/abilities.ts:91-96); Ghost Status hits Normal types',
         },
         'april_vs_target_code_diff': 'None in Spite handler.',
     },
@@ -678,14 +679,14 @@ MOVE_CONTRACTS: dict[str, dict] = {
             'source.transformed is true',
             '!target.lastMove',
             'target.volatiles["substitute"] is active (gen4/moves.ts:885 explicit check despite flags.bypasssub: 1)',
-            'target.lastMove.flags.failmimic (Struggle, Mimic, Sleep Talk, Sketch, Transform, etc.)',
+            'target.lastMove.flags.failmimic (Struggle, Mimic, Sketch, Transform, etc.; NOTE: Gen 3 Sleep Talk does NOT have failmimic)',
             'source already knows target.lastMove.id (source.moves.includes(...))',
             'target uses Protect (flags.protect: 1)',
         ],
         'interactions': {
             'encore': 'flags.failencore: 1 -> Encore fails on a target whose lastMove is Mimic',
             'choice_band': 'Choice Band locks onto mimic in onAfterMove, then choicelock.onDisableMove drops the lock at endTurn because !pokemon.hasMove("mimic") -> user is UNLOCKED next turn!',
-            'sleep_talk': 'Gen 3 Mimic has NO nosleeptalk flag -> Sleep Talk CAN call Mimic; targeting a foe whose lastMove is Sleep Talk FAILS (sleeptalk has failmimic: 1)',
+            'sleep_talk': 'Gen 3 Mimic has NO nosleeptalk flag -> Sleep Talk CAN call Mimic; Gen 3 Sleep Talk has NO failmimic flag (gen6/moves.ts:115) -> targeting a Sleep Talk user SUCCEEDS and copies Sleep Talk (target.lastMove), NOT the called move (target.lastMoveUsed)',
             'baton_pass': 'clearVolatile reverts passer moveSlots to baseMoveSlots; recipient does not inherit copied move',
             'substitute': 'Explicitly fails on target Substitute (gen4/moves.ts:885) despite flags.bypasssub: 1',
             'struggle': 'Struggle has failmimic: 1 -> Mimic fails',
