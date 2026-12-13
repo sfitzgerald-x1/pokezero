@@ -252,7 +252,13 @@ def search_factory(raw_factory, *, host: str, port: int, rung: str, telemetry_pa
     The search server must be LOCAL, by the same rule as the websocket: a loopback literal, or `localhost` resolving to
     loopback addresses only; it is dialled at that numeric address (IPv4 first), so nothing re-resolves the name. There is
     no option to reach another host. For the timer evidence to exist, the websocket client must play with the battle timer
-    on; without it every decision plays raw (cause timer_unavailable)."""
+    on; without it every decision plays raw (cause timer_unavailable).
+
+    Maybe-trapped switches cannot be enabled on this path: a raw factory whose `allow_maybe_trapped_switches` is anything
+    but False is refused (cause maybe_trapped_search) before any client is built or telemetry file created. The search
+    arm's held-row handling for a refused tentative switch is not qualified over this transport."""
+    if getattr(raw_factory, 'allow_maybe_trapped_switches', False) is not False:
+        raise Refused('maybe_trapped_search', 'the search arm plays with maybe-trapped switches off; this raw factory enables them')
     if type(port) is not int or isinstance(port, bool) or not 0 < port < 65536:
         raise Refused('not_local', 'a search server port in 1..65535 is required')
     numerics = _local_numerics(host, port, resolve)

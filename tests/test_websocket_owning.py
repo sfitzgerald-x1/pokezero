@@ -2565,13 +2565,14 @@ class CapturedTrappedFramesTests(unittest.TestCase):
 class SearchArmTests(unittest.TestCase):
     """websocket_owning.search_factory: the ladder-timed search client, with its pin, on a LOCAL search server only."""
 
-    def build(self, host='127.0.0.1', port=7300, resolve=None, **options):
+    def build(self, host='127.0.0.1', port=7300, resolve=None, raw='raw', **options):
         import sys
         import types
         built = {}
         fake = types.ModuleType('gpu_engine.v5_live_search')
         fake.search_factory = lambda factory, **kw: built.update(factory=factory, **kw) or 'bound'
-        kw = dict(rung='DN2W8', telemetry_path='t.jsonl', **options)
+        kw = dict(rung='DN2W8', telemetry_path='t.jsonl')
+        kw.update(options)
         if resolve is not None:
             kw['resolve'] = resolve
         # Swap only this one module (mock.patch.dict would also drop every module first imported inside it, such as
@@ -2581,7 +2582,7 @@ class SearchArmTests(unittest.TestCase):
         saved, saved_attr = sys.modules.get(key, missing), getattr(gpu_engine, 'v5_live_search', missing)
         sys.modules[key] = fake
         try:
-            out = ws.search_factory('raw', host=host, port=port, **kw)
+            out = ws.search_factory(raw, host=host, port=port, **kw)
         finally:
             if saved is missing:
                 sys.modules.pop(key, None)
@@ -2632,6 +2633,24 @@ class SearchArmTests(unittest.TestCase):
                 with self.assertRaises(ws.Refused) as refused:
                     self.build(**case)
                 self.assertEqual(refused.exception.cause, 'not_local')
+
+    def test_a_raw_factory_with_maybe_trapped_switches_enabled_is_refused_before_anything_is_built(self):
+        import tempfile
+        import types
+        with tempfile.TemporaryDirectory() as tmp:
+            for flag in (True, 1, 'yes', None):
+                with self.subTest(flag=flag):
+                    path = Path(tmp) / f'telemetry-{flag}.jsonl'
+                    resolved = []
+                    with self.assertRaises(ws.Refused) as refused:
+                        self.build(raw=types.SimpleNamespace(allow_maybe_trapped_switches=flag), telemetry_path=str(path),
+                                   resolve=lambda *a, **k: resolved.append(a) or [])
+                    self.assertEqual(refused.exception.cause, 'maybe_trapped_search')
+                    self.assertFalse(path.exists())
+                    self.assertEqual(resolved, [])
+            off = types.SimpleNamespace(allow_maybe_trapped_switches=False)
+            out, built = self.build(raw=off)
+            self.assertEqual((out, built['factory']), ('bound', off))
 
     def test_the_ladder_timer_cannot_be_turned_off(self):
         with self.assertRaises(ValueError):
