@@ -93,15 +93,21 @@ def depart(state,side,table,*,eligible):
     state=state._replace(types=state.types.at[rows,side,active].set(jnp.where(
         eligible[:,None],state.base_types[rows,side,active],state.types[rows,side,active])))
     counter=state.status_counter[rows,side,active]
+    skipped=state.sleep_skipped[rows,side,active]
+    refunded=counter+skipped
+    refunded=jnp.where(state.rest_origin[rows,side,active],jnp.minimum(3,refunded),refunded)
+    # Showdown 24c80eef data/mods/gen3/conditions.ts:20-23 (commit 437926906): slp moved
+    # skippedTime refund from onSwitchIn to onSwitchOut (living non-cured departure).
+    next_counter=jnp.where(cure,0,jnp.where(status==m.SLP,refunded,counter))
     old_clock=state.truant_loaf[rows,side,active]
     state=state._replace(truant_loaf=state.truant_loaf.at[rows,side,active].set(
         jnp.where(eligible & ~keep_clock,False,old_clock)))
     state=state._replace(status=state.status.at[rows,side,active].set(
         jnp.where(eligible & cure,m.NONE,status)),
         status_counter=state.status_counter.at[rows,side,active].set(
-            jnp.where(eligible & cure,0,counter)),
+            jnp.where(eligible,next_counter,counter)),
         sleep_skipped=state.sleep_skipped.at[rows,side,active].set(jnp.where(
-            eligible & (cure | (status!=m.SLP)),0,state.sleep_skipped[rows,side,active])),
+            eligible,0,skipped)),
         rest_origin=state.rest_origin.at[rows,side,active].set(jnp.where(
             eligible & (cure | (status!=m.SLP)),False,state.rest_origin[rows,side,active])))
     for name in ("boosts","volatile","confusion_counter","protect_counter","substitute_hp","choice_move",
@@ -131,19 +137,16 @@ def depart(state,side,table,*,eligible):
         jnp.where(eligible[:,None] & (linked==active[:,None]),-1,linked)))
 
 
-def enter(state,side,table,*,eligible,hazards=True,startup=False,_weather_trace=None):
-    """One entry event; the caller owns ordering and queued-action cancellation."""
+def entry_hazards(state,side,table,*,eligible,hazards=True,_weather_trace=None):
+    """Gen 3 per-entrant EntryHazard (sim/battle-actions.ts:197, data/mods/gen4/moves.ts:1270-1274)."""
     rows = jnp.arange(state.hp.shape[0])
     active = state.active[rows,side]
-    foe = 1-side
-    foe_active = state.active[rows,foe]
     hp = state.hp[rows,side,active]
     ability = state.ability[rows,side,active]
     grounded = (~jnp.any(state.types[rows,side,active] == table.flying_type,axis=-1)
         & ~table.levitate[ability])
     layers = jnp.clip(state.spikes[rows,side],0,3)
     if _weather_trace is not None:
-        from . import engine_execution_completeness as execution_accounting
         from . import engine_entry_spikes_callbacks as entry_spikes_callbacks
         # Dispatch precedes grounded/Levitate blocking. An absent numerical HP
         # change cannot silently prove no original source output/hook ran.
@@ -157,81 +160,66 @@ def enter(state,side,table,*,eligible,hazards=True,startup=False,_weather_trace=
     state = state._replace(hp=state.hp.at[rows,side,active].set(next_hp))
     if _weather_trace is not None:
         _weather_trace=entry_spikes_callbacks.finish(_weather_trace,_entry_spikes_pending,state.hp[rows,side,active])
-    # Gen3 runs status SwitchIn even after a hazard KO, before faintMessages.
-    state=switch_in_status(state,side,eligible=eligible)
-    starts = eligible & (next_hp > 0)
-    if _weather_trace is not None:
-        from . import engine_weather_callbacks as callbacks
-        _weather_trace=callbacks.unattributed_ability(_weather_trace,
-            eligible=starts & (ability!=state.base_ability[rows,side,active]))
-    if _weather_trace is not None and table.pressure is not None:
-        from . import engine_pressure_callbacks as pressure_callbacks
-        # Effective Gen3 onStart is owner-only addSplit. Use the actual
-        # pre-Trace Start ability, after hazards/status SwitchIn, never a copy.
-        _weather_trace=pressure_callbacks.entry_pressure(_weather_trace,side,active,ability,
-            eligible=starts & table.pressure[ability])
-    if table.truant is not None:
-        old_clock=state.truant_loaf[rows,side,active]
-        # Gen3 onSwitchIn: turn0 starts ACT; every later entry starts LOAF.
-        # The caller supplies startup context rather than guessing from the
-        # step's completed-turn counter during a first-turn action switch.
-        clock=table.truant[ability] & ~jnp.asarray(startup)
-        # Only a Truant holder's onSwitchIn writes the clock; a non-holder keeps its own (False unless a transformed
-        # departure kept a copied Truant's clock, see depart).
-        state=state._replace(truant_loaf=state.truant_loaf.at[rows,side,active].set(
-            jnp.where(eligible & table.truant[ability],starts & clock,old_clock)))
-    # Gen3 Trace attempts only at Ability Start, after hazards/SwitchIn. Keep
-    # the pre-Trace current ability for Start handlers below: gaining weather,
-    # Intimidate or Truant through Trace does not run their Start/SwitchIn.
-    foe_hp = state.hp[rows,foe,foe_active]
-    if table.trace is not None:
-        copied=starts & table.trace[ability] & (foe_hp>0)
-        if _weather_trace is not None:
-            from . import engine_trace_callbacks as trace_callbacks
-            _trace_foe_ability=state.ability[rows,foe,foe_active]
-            _weather_trace,_trace_ticket=execution_accounting.open_attempt(_weather_trace,
-                execution_accounting.Site.TRACE_COPY,side,active=copied)
-        state=state._replace(ability=state.ability.at[rows,side,active].set(jnp.where(
-            copied,state.ability[rows,foe,foe_active],ability)))
-        if _weather_trace is not None:
-            _weather_trace=trace_callbacks.entry_trace(_weather_trace,side,active,foe_active,
-                ability,state.ability[rows,side,active],_trace_foe_ability,table,eligible=copied)
-            _weather_trace=execution_accounting.capture_trace_copy(_weather_trace,_trace_ticket,requested=copied)
-    current=state.ability[rows,side,active]
-    status=state.status[rows,side,active]
-    if table.status_cure is not None:
-        cure=starts & table.status_cure[current,status]
-        state=state._replace(status=state.status.at[rows,side,active].set(jnp.where(cure,m.NONE,status)),
-            status_counter=state.status_counter.at[rows,side,active].set(jnp.where(
-                cure,0,state.status_counter[rows,side,active])),
-            sleep_skipped=state.sleep_skipped.at[rows,side,active].set(jnp.where(
-                cure,0,state.sleep_skipped[rows,side,active])),
-            rest_origin=state.rest_origin.at[rows,side,active].set(jnp.where(
-                cure,False,state.rest_origin[rows,side,active])))
-    if table.own_tempo is not None:
-        if _weather_trace is not None:
-            from . import engine_kernel_frame_risk as kernel_risks
-            # Original Own Tempo Update prints/removes only an existing
-            # confusion volatile. Zero is absent in this state representation;
-            # every nonzero counter (including malformed negatives) stays unknown.
-            _weather_trace=kernel_risks.branch_on_tape(_weather_trace,kernel_risks.Branch.ENTRY_CONFUSION_CURE,
-                starts & table.own_tempo[current] & (state.confusion_counter[rows,side,active]!=0),active=eligible)
-        state=state._replace(confusion_counter=state.confusion_counter.at[rows,side,active].set(jnp.where(
-            starts & table.own_tempo[current],0,state.confusion_counter[rows,side,active])))
+        return state,knocked_out,_weather_trace
+    return state,knocked_out
+
+
+def after_entry_hazard(state,side,table,*,eligible,_weather_trace=None):
+    """Gen 3 per-entrant AfterEntryHazard weather abilities (sim/battle-actions.ts:202-205,
+    data/mods/gen3/abilities.ts:28-43,208-215); also invoked at Turn 0 SwitchIn priority 3."""
+    rows = jnp.arange(state.hp.shape[0])
+    active = state.active[rows,side]
+    hp = state.hp[rows,side,active]
+    ability = state.ability[rows,side,active]
+    starts = eligible & (hp > 0)
     requested = table.weather_ability[ability]
     change = (starts & (requested != weather.NONE)
         & ((state.weather != requested) | (state.weather_counter > 0)))
     if _weather_trace is not None:
+        from . import engine_weather_callbacks as callbacks
         old_weather,old_counter=state.weather,state.weather_counter
+        _weather_trace=callbacks.unattributed_ability(_weather_trace,
+            eligible=starts & (requested != weather.NONE) & (ability!=state.base_ability[rows,side,active]))
     state = state._replace(weather=jnp.where(change,requested,state.weather),
         weather_counter=jnp.where(change,0,state.weather_counter))
     if _weather_trace is not None:
-        from . import engine_weather_callbacks as callbacks
         _weather_trace=callbacks.entry_weather(_weather_trace,side,active,old_weather,state.weather,
             old_counter,state.weather_counter,eligible=change)
+        return state,_weather_trace
+    return state
+
+
+def run_switch_pressure(state,side,table,*,eligible,_weather_trace=None):
+    """Gen 3 SwitchIn priority 3: Pressure (data/mods/gen4/abilities.ts:376) and pre-Trace ability witness."""
+    if _weather_trace is None:
+        return state
+    rows = jnp.arange(state.hp.shape[0])
+    active = state.active[rows,side]
+    ability = state.ability[rows,side,active]
+    starts = eligible & (state.hp[rows,side,active] > 0)
+    from . import engine_weather_callbacks as callbacks
+    _weather_trace=callbacks.unattributed_ability(_weather_trace,
+        eligible=starts & (ability!=state.base_ability[rows,side,active]))
+    if table.pressure is not None:
+        from . import engine_pressure_callbacks as pressure_callbacks
+        # Effective Gen3 onStart is owner-only addSplit. Use the actual
+        # pre-Trace Start ability, after hazards, never a copy.
+        _weather_trace=pressure_callbacks.entry_pressure(_weather_trace,side,active,ability,
+            eligible=starts & table.pressure[ability])
+    return state,_weather_trace
+
+
+def run_switch_intimidate(state,side,table,*,eligible,_weather_trace=None):
+    """Gen 3 SwitchIn priority 2: Intimidate (data/mods/gen3/abilities.ts:98-124), before Trace and White Herb."""
+    rows = jnp.arange(state.hp.shape[0])
+    active = state.active[rows,side]
+    foe = 1-side
+    foe_active = state.active[rows,foe]
+    ability = state.ability[rows,side,active]
+    starts = eligible & (state.hp[rows,side,active] > 0)
+    foe_hp = state.hp[rows,foe,foe_active]
     if _weather_trace is not None:
-        # PRE-Trace Start ability, before foe-live/Substitute/immunity/cap
-        # branches. The source can print controls with zero numeric change.
+        from . import engine_execution_completeness as execution_accounting
         from . import engine_intimidate_callbacks as intimidate_callbacks
         _intimidate_requested=starts & table.intimidate[ability]
         _intimidate_target_ability=state.ability[rows,foe,foe_active]
@@ -239,8 +227,6 @@ def enter(state,side,table,*,eligible,hazards=True,startup=False,_weather_trace=
         _intimidate_initial=(intimidate_callbacks._constructor(_weather_trace)&(foe_hp>0)
             &(_intimidate_substitute==0)&~table.attack_drop_immune[_intimidate_target_ability]
             &(state.boosts[rows,foe,foe_active,0]==0))
-        # Ordinary/blocked attempts retain their own requested obligation.
-        # Only the SAME positive write with a fresh installation can capture it.
         _weather_trace,_intimidate_ordinary_ticket=execution_accounting.open_attempt(_weather_trace,
             execution_accounting.Site.INTIMIDATE_ATTEMPT,side,
             active=_intimidate_requested&~_intimidate_initial)
@@ -252,6 +238,7 @@ def enter(state,side,table,*,eligible,hazards=True,startup=False,_weather_trace=
     drops = starts & table.intimidate[ability] & (foe_hp > 0) & ~blocked
     old = state.boosts[rows,foe,foe_active,0]
     boosts = state.boosts.at[rows,foe,foe_active,0].set(jnp.where(drops,jnp.maximum(-6,old-1),old))
+    state = state._replace(boosts=boosts)
     if _weather_trace is not None:
         _weather_trace=intimidate_callbacks.record_device(_weather_trace,_intimidate_ticket,side,active,foe_active,
             intimidate_callbacks.Write(ability,_intimidate_target_ability,foe_hp,_intimidate_substitute,
@@ -259,8 +246,103 @@ def enter(state,side,table,*,eligible,hazards=True,startup=False,_weather_trace=
         _weather_trace=intimidate_callbacks.record_ordinary_device(_weather_trace,_intimidate_ordinary_ticket,side,active,foe_active,
             intimidate_callbacks.Write(ability,_intimidate_target_ability,foe_hp,_intimidate_substitute,
                 old,boosts[rows,foe,foe_active,0]),table,requested=_intimidate_requested&~_intimidate_initial)
-        return state._replace(boosts=boosts),knocked_out,_weather_trace
-    return state._replace(boosts=boosts),knocked_out
+        return state,_weather_trace
+    return state
+
+
+def run_switch_trace(state,side,table,*,eligible,_weather_trace=None):
+    """Gen 3 SwitchIn priority 1: Trace (data/mods/gen3/abilities.ts:232-243), after Intimidate, before items."""
+    if table.trace is None:
+        return (state,_weather_trace) if _weather_trace is not None else state
+    rows = jnp.arange(state.hp.shape[0])
+    active = state.active[rows,side]
+    foe = 1-side
+    foe_active = state.active[rows,foe]
+    ability = state.ability[rows,side,active]
+    starts = eligible & (state.hp[rows,side,active] > 0)
+    foe_hp = state.hp[rows,foe,foe_active]
+    copied = starts & table.trace[ability] & (foe_hp > 0)
+    if _weather_trace is not None:
+        from . import engine_execution_completeness as execution_accounting
+        from . import engine_trace_callbacks as trace_callbacks
+        _trace_foe_ability=state.ability[rows,foe,foe_active]
+        _weather_trace,_trace_ticket=execution_accounting.open_attempt(_weather_trace,
+            execution_accounting.Site.TRACE_COPY,side,active=copied)
+    state = state._replace(ability=state.ability.at[rows,side,active].set(jnp.where(
+        copied,state.ability[rows,foe,foe_active],ability)))
+    if _weather_trace is not None:
+        _weather_trace=trace_callbacks.entry_trace(_weather_trace,side,active,foe_active,
+            ability,state.ability[rows,side,active],_trace_foe_ability,table,eligible=copied)
+        _weather_trace=execution_accounting.capture_trace_copy(_weather_trace,_trace_ticket,requested=copied)
+        return state,_weather_trace
+    return state
+
+
+def run_switch_post(state,side,table,*,eligible,startup=False):
+    """Gen 3 SwitchIn priority 0: Truant clock (data/mods/gen3/abilities.ts:247-255) and status SwitchIn (tox)."""
+    rows = jnp.arange(state.hp.shape[0])
+    active = state.active[rows,side]
+    starts = eligible & (state.hp[rows,side,active] > 0)
+    state = switch_in_status(state,side,eligible=starts)
+    if table.truant is not None:
+        ability = state.ability[rows,side,active]
+        old_clock = state.truant_loaf[rows,side,active]
+        # Gen3 onSwitchIn: turn0 starts ACT; every later entry starts LOAF.
+        # Only a Truant holder's onSwitchIn writes the clock; a non-holder keeps its own.
+        clock = table.truant[ability] & ~jnp.asarray(startup)
+        state = state._replace(truant_loaf=state.truant_loaf.at[rows,side,active].set(
+            jnp.where(starts & table.truant[ability],clock,old_clock)))
+    return state
+
+
+def run_switch_cures(state,side,table,*,eligible,_weather_trace=None):
+    """Post-SwitchIn Update cures (status-curing abilities and Own Tempo, reading post-Trace current ability)."""
+    rows = jnp.arange(state.hp.shape[0])
+    active = state.active[rows,side]
+    starts = eligible & (state.hp[rows,side,active] > 0)
+    current = state.ability[rows,side,active]
+    status = state.status[rows,side,active]
+    if table.status_cure is not None:
+        cure = starts & table.status_cure[current,status]
+        state = state._replace(status=state.status.at[rows,side,active].set(jnp.where(cure,m.NONE,status)),
+            status_counter=state.status_counter.at[rows,side,active].set(jnp.where(
+                cure,0,state.status_counter[rows,side,active])),
+            sleep_skipped=state.sleep_skipped.at[rows,side,active].set(jnp.where(
+                cure,0,state.sleep_skipped[rows,side,active])),
+            rest_origin=state.rest_origin.at[rows,side,active].set(jnp.where(
+                cure,False,state.rest_origin[rows,side,active])))
+    if table.own_tempo is not None:
+        if _weather_trace is not None:
+            from . import engine_kernel_frame_risk as kernel_risks
+            _weather_trace=kernel_risks.branch_on_tape(_weather_trace,kernel_risks.Branch.ENTRY_CONFUSION_CURE,
+                starts & table.own_tempo[current] & (state.confusion_counter[rows,side,active]!=0),active=eligible)
+        state = state._replace(confusion_counter=state.confusion_counter.at[rows,side,active].set(jnp.where(
+            starts & table.own_tempo[current],0,state.confusion_counter[rows,side,active])))
+    if _weather_trace is not None:
+        return state,_weather_trace
+    return state
+
+
+def enter(state,side,table,*,eligible,hazards=True,startup=False,_weather_trace=None):
+    """Single-entrant entry (dragIn and direct unit callers): EntryHazard -> AfterEntryHazard -> runSwitch."""
+    if _weather_trace is not None:
+        state,knocked_out,_weather_trace = entry_hazards(state,side,table,eligible=eligible,hazards=hazards,_weather_trace=_weather_trace)
+        starts = eligible & ~knocked_out
+        state,_weather_trace = after_entry_hazard(state,side,table,eligible=starts,_weather_trace=_weather_trace)
+        state,_weather_trace = run_switch_pressure(state,side,table,eligible=starts,_weather_trace=_weather_trace)
+        state,_weather_trace = run_switch_intimidate(state,side,table,eligible=starts,_weather_trace=_weather_trace)
+        state,_weather_trace = run_switch_trace(state,side,table,eligible=starts,_weather_trace=_weather_trace)
+        state = run_switch_post(state,side,table,eligible=starts,startup=startup)
+        state,_weather_trace = run_switch_cures(state,side,table,eligible=starts,_weather_trace=_weather_trace)
+        return state,knocked_out,_weather_trace
+    state,knocked_out = entry_hazards(state,side,table,eligible=eligible,hazards=hazards)
+    starts = eligible & ~knocked_out
+    state = after_entry_hazard(state,side,table,eligible=starts)
+    state = run_switch_intimidate(state,side,table,eligible=starts)
+    state = run_switch_trace(state,side,table,eligible=starts)
+    state = run_switch_post(state,side,table,eligible=starts,startup=startup)
+    state = run_switch_cures(state,side,table,eligible=starts)
+    return state,knocked_out
 
 
 def switch_in_status(state,side,*,eligible):
