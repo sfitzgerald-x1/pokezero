@@ -38,12 +38,12 @@
    "why": [
     "onSourceModifyAccuracy"
    ],
-   "encountered": 160,
+   "encountered": 224,
    "outcomes": {
-    "applied:status:slp": 11,
-    "failed": 21,
-    "hit": 11,
-    "missed": 128
+    "applied:status:slp": 21,
+    "failed": 43,
+    "hit": 21,
+    "missed": 160
    }
   },
   {
@@ -54,11 +54,11 @@
    "why": [
     "onDeductPP"
    ],
-   "encountered": 111,
+   "encountered": 110,
    "outcomes": {
-    "applied:status:slp": 43,
+    "applied:status:slp": 42,
     "failed": 30,
-    "hit": 44,
+    "hit": 43,
     "missed": 37
    }
   },
@@ -70,11 +70,12 @@
    "why": [
     "onSourceModifyAccuracy"
    ],
-   "encountered": 160,
+   "encountered": 224,
    "outcomes": {
-    "applied:status:slp": 57,
-    "failed": 103,
-    "hit": 57
+    "applied:status:slp": 69,
+    "failed": 123,
+    "hit": 69,
+    "missed": 32
    }
   },
   {
@@ -103,12 +104,12 @@
    "why": [
     "onModifyAccuracy"
    ],
-   "encountered": 156,
+   "encountered": 208,
    "outcomes": {
-    "applied:status:slp": 22,
-    "failed": 27,
-    "hit": 26,
-    "missed": 103
+    "applied:status:slp": 33,
+    "failed": 46,
+    "hit": 37,
+    "missed": 125
    }
   },
   {
@@ -137,12 +138,11 @@
    "why": [
     "onTryHit"
    ],
-   "encountered": 56,
+   "encountered": 38,
    "outcomes": {
-    "immune": 18,
+    "immune": 4,
     "missed": 34,
-    "protected": 4,
-    "revealed:Soundproof": 18
+    "revealed:Soundproof": 4
    }
   },
   {
@@ -154,10 +154,10 @@
     "onAfterSetStatus(slp)",
     "onUpdate"
    ],
-   "encountered": 68,
+   "encountered": 67,
    "outcomes": {
-    "applied:status:slp": 22,
-    "hit": 22,
+    "applied:status:slp": 21,
+    "hit": 21,
     "immune": 18,
     "missed": 28,
     "revealed:Vital Spirit": 18
@@ -185,9 +185,9 @@
    "why": [
     "flags.protect: Protect blocks it"
    ],
-   "encountered": 61,
+   "encountered": 57,
    "outcomes": {
-    "protected": 61
+    "protected": 57
    }
   },
   {
@@ -198,11 +198,11 @@
    "why": [
     "a statused target cannot take another"
    ],
-   "encountered": 982,
+   "encountered": 1060,
    "outcomes": {
-    "applied:status:slp": 49,
-    "failed": 721,
-    "hit": 49,
+    "applied:status:slp": 66,
+    "failed": 782,
+    "hit": 66,
     "missed": 205,
     "protected": 7
    }
@@ -242,9 +242,9 @@
   {
    "id": "ability:sandveil:defender+miss",
    "kind": "negative-control",
-   "encountered": 103,
+   "encountered": 125,
    "outcomes": {
-    "missed": 103
+    "missed": 125
    }
   },
   {
@@ -253,14 +253,6 @@
    "encountered": 34,
    "outcomes": {
     "missed": 34
-   }
-  },
-  {
-   "id": "ability:soundproof:defender+protect",
-   "kind": "negative-control",
-   "encountered": 4,
-   "outcomes": {
-    "protected": 4
    }
   },
   {
@@ -300,7 +292,7 @@
   {
    "name": "uses",
    "met": true,
-   "detail": "2711 uses"
+   "detail": "2872 uses"
   },
   {
    "name": "executed in matchups",
@@ -333,14 +325,29 @@
    "detail": "361 uses"
   },
   {
+   "name": "executed in boundary_1",
+   "met": true,
+   "detail": "64 uses"
+  },
+  {
+   "name": "executed in boundary_2",
+   "met": true,
+   "detail": "64 uses"
+  },
+  {
+   "name": "executed in boundary_3",
+   "met": true,
+   "detail": "52 uses"
+  },
+  {
    "name": "hits",
    "met": true,
-   "detail": "542 successful hits"
+   "detail": "574 successful hits"
   },
   {
    "name": "applied status:slp",
    "met": true,
-   "detail": "530 applications"
+   "detail": "562 applications"
   },
   {
    "name": "threshold accuracy<55 (hit)",
@@ -355,57 +362,57 @@
   {
    "name": "contract ability:hustle:attacker",
    "met": true,
-   "detail": "encountered 160 times"
+   "detail": "encountered 224 times with its precondition holding"
   },
   {
    "name": "contract ability:pressure:defender",
    "met": true,
-   "detail": "encountered 111 times"
+   "detail": "encountered 110 times with its precondition holding"
   },
   {
    "name": "contract ability:compoundeyes:attacker",
    "met": true,
-   "detail": "encountered 160 times"
+   "detail": "encountered 224 times with its precondition holding"
   },
   {
    "name": "contract ability:insomnia:defender",
    "met": true,
-   "detail": "encountered 157 times"
+   "detail": "encountered 157 times with its precondition holding"
   },
   {
    "name": "contract ability:sandveil:defender",
    "met": true,
-   "detail": "encountered 156 times"
+   "detail": "encountered 208 times with its precondition holding"
   },
   {
    "name": "contract ability:vitalspirit:defender",
    "met": true,
-   "detail": "encountered 143 times"
+   "detail": "encountered 143 times with its precondition holding"
   },
   {
    "name": "contract ability:soundproof:defender",
    "met": true,
-   "detail": "encountered 56 times"
+   "detail": "encountered 38 times with its precondition holding"
   },
   {
    "name": "contract item:lumberry:defender",
    "met": true,
-   "detail": "encountered 68 times"
+   "detail": "encountered 67 times with its precondition holding"
   },
   {
    "name": "contract volatile:substitute",
    "met": true,
-   "detail": "encountered 169 times"
+   "detail": "encountered 169 times with its precondition holding"
   },
   {
    "name": "contract volatile:protect",
    "met": true,
-   "detail": "encountered 61 times"
+   "detail": "encountered 57 times with its precondition holding"
   },
   {
    "name": "contract state:has-status:slp",
    "met": true,
-   "detail": "encountered 982 times"
+   "detail": "encountered 1060 times with its precondition holding"
   },
   {
    "name": "negative control ability:insomnia:defender+miss",
@@ -429,8 +436,8 @@
   },
   {
    "name": "negative control ability:soundproof:defender+protect",
-   "met": true,
-   "detail": "encountered 4 times"
+   "met": false,
+   "detail": "encountered 0 times"
   },
   {
    "name": "negative control ability:soundproof:defender+substitute",
@@ -451,6 +458,21 @@
    "name": "negative control ability:vitalspirit:defender+substitute",
    "met": true,
    "detail": "encountered 28 times"
+  },
+  {
+   "name": "boundary ability:hustle:attacker accuracy",
+   "met": true,
+   "detail": "threshold 44 (simulator): draw 43 hit x2, draw 44 miss x2"
+  },
+  {
+   "name": "boundary ability:compoundeyes:attacker accuracy",
+   "met": true,
+   "detail": "threshold 71 (simulator): draw 70 hit x1, draw 71 miss x1"
+  },
+  {
+   "name": "boundary ability:sandveil:defender accuracy",
+   "met": true,
+   "detail": "threshold 44 (simulator): draw 43 hit x2, draw 44 miss x2"
   }
  ],
  "minimums": {
@@ -501,19 +523,21 @@
  ],
  "self_test": [],
  "coverage": {
-  "uses": 2711,
-  "hits": 542,
-  "misses": 1139,
+  "basis": "lanes compared exactly to their end only (documented-class, unresolved and failed lanes contribute nothing)",
+  "uses": 2872,
+  "hits": 574,
+  "misses": 1225,
   "crits": 0,
   "applied": {
-   "status:slp": 530
+   "status:slp": 562
   },
   "eligible_applied": {
-   "status:slp": 481
+   "status:slp": 496
   },
   "eligible_not_applied": {
    "status:slp": 12
-  }
+  },
+  "unmet_precondition": {}
  },
  "compared": {
   "scenarios": [
@@ -634,10 +658,55 @@
     },
     "device": null,
     "cases": []
+   },
+   {
+    "name": "boundary_1",
+    "lanes": 8,
+    "max_steps": 8,
+    "requests_compared": 64,
+    "uses": 64,
+    "status_counts": {
+     "EXACT": 8
+    },
+    "device": null,
+    "cases": [
+     "ability:hustle:attacker@bndacc43",
+     "ability:hustle:attacker@bndacc44"
+    ]
+   },
+   {
+    "name": "boundary_2",
+    "lanes": 8,
+    "max_steps": 8,
+    "requests_compared": 64,
+    "uses": 64,
+    "status_counts": {
+     "EXACT": 8
+    },
+    "device": null,
+    "cases": [
+     "ability:compoundeyes:attacker@bndacc70",
+     "ability:compoundeyes:attacker@bndacc71"
+    ]
+   },
+   {
+    "name": "boundary_3",
+    "lanes": 8,
+    "max_steps": 8,
+    "requests_compared": 64,
+    "uses": 52,
+    "status_counts": {
+     "EXACT": 8
+    },
+    "device": null,
+    "cases": [
+     "ability:sandveil:defender@bndacc43",
+     "ability:sandveil:defender@bndacc44"
+    ]
    }
   ],
-  "battles": 320,
-  "requests_compared": 3227
+  "battles": 344,
+  "requests_compared": 3419
  },
  "comparison": {
   "compared": [
@@ -672,7 +741,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "f949b65acc90bc6de67f298a0a092b8d2f3f39f4",
+  "engine_source": "c9dbc3b8d85685362064c9ec9a9997a041b63798",
   "simulator": {
    "certified": true,
    "checks": {
@@ -692,7 +761,63 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 20.1,
+  "proof": 20.3,
   "self_test": 0.0
+ },
+ "contract_digest": "e8b19a3593418913e0b1995e6af7a8ccbfc12e4b06189d8b79da384deddbaf35",
+ "scenario_inventory": [
+  "ability:compoundeyes:attacker@acc43",
+  "ability:compoundeyes:attacker@acc44",
+  "ability:compoundeyes:attacker@acc49",
+  "ability:compoundeyes:attacker@acc54",
+  "ability:compoundeyes:attacker@acc55",
+  "ability:compoundeyes:attacker@bndacc70",
+  "ability:compoundeyes:attacker@bndacc71",
+  "ability:hustle:attacker@acc43",
+  "ability:hustle:attacker@acc44",
+  "ability:hustle:attacker@acc49",
+  "ability:hustle:attacker@acc54",
+  "ability:hustle:attacker@acc55",
+  "ability:hustle:attacker@bndacc43",
+  "ability:hustle:attacker@bndacc44",
+  "ability:insomnia:defender",
+  "ability:insomnia:defender+miss",
+  "ability:insomnia:defender+protect",
+  "ability:insomnia:defender+substitute",
+  "ability:pressure:defender",
+  "ability:sandveil:defender@acc43",
+  "ability:sandveil:defender@acc44",
+  "ability:sandveil:defender@acc49",
+  "ability:sandveil:defender@acc54",
+  "ability:sandveil:defender@acc55",
+  "ability:sandveil:defender@bndacc43",
+  "ability:sandveil:defender@bndacc44",
+  "ability:soundproof:defender",
+  "ability:soundproof:defender+miss",
+  "ability:soundproof:defender+protect",
+  "ability:soundproof:defender+substitute",
+  "ability:vitalspirit:defender",
+  "ability:vitalspirit:defender+miss",
+  "ability:vitalspirit:defender+protect",
+  "ability:vitalspirit:defender+substitute",
+  "accuracy<55",
+  "accuracy>=55",
+  "fuzz_holders",
+  "fuzz_mirror_substitute",
+  "item:lumberry:defender",
+  "matchup:x0 Misdreavus",
+  "matchup:x0.25 Aggron",
+  "matchup:x0.5 Regirock",
+  "matchup:x1 Blissey",
+  "matchup:x1 Mew",
+  "matchup:x1 Rayquaza",
+  "state:has-status:slp",
+  "volatile:protect",
+  "volatile:substitute"
+ ],
+ "policy": {
+  "exemptions": [],
+  "handler_gaps": [],
+  "handled": []
  }
 }

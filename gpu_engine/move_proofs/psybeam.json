@@ -4,12 +4,15 @@
  "move": "psybeam",
  "name": "Psybeam",
  "verdict": {
-  "state": "PROVEN",
+  "state": "THIN",
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
  "reasons": {
-  "state": [],
+  "state": [
+   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: SURVIVED: every scenario still exact",
+   "self-test ability:owntempo:defender .entry.own_tempo[42]: SURVIVED: SURVIVED: every scenario still exact"
+  ],
   "public": "device leg not run"
  },
  "backend": {
@@ -90,11 +93,11 @@
    "why": [
     "onDamagingHit"
    ],
-   "encountered": 48,
+   "encountered": 17,
    "outcomes": {
-    "applied:volatile:confusion": 13,
-    "hit": 48,
-    "revealed:Color Change": 19
+    "applied:volatile:confusion": 6,
+    "hit": 17,
+    "revealed:Color Change": 17
    }
   },
   {
@@ -105,12 +108,12 @@
    "why": [
     "onModifyAccuracy"
    ],
-   "encountered": 102,
+   "encountered": 138,
    "outcomes": {
-    "applied:volatile:confusion": 8,
-    "hit": 18,
-    "immune": 23,
-    "missed": 61
+    "applied:volatile:confusion": 16,
+    "hit": 35,
+    "immune": 22,
+    "missed": 81
    }
   },
   {
@@ -121,11 +124,11 @@
    "why": [
     "onModifyMove"
    ],
-   "encountered": 145,
+   "encountered": 204,
    "outcomes": {
-    "applied:volatile:confusion": 36,
-    "hit": 101,
-    "substitute": 44
+    "applied:volatile:confusion": 45,
+    "hit": 125,
+    "substitute": 79
    }
   },
   {
@@ -167,10 +170,10 @@
    "why": [
     "onCriticalHit"
    ],
-   "encountered": 93,
+   "encountered": 14,
    "outcomes": {
-    "applied:volatile:confusion": 25,
-    "hit": 93
+    "applied:volatile:confusion": 4,
+    "hit": 14
    }
   },
   {
@@ -181,10 +184,10 @@
    "why": [
     "onCriticalHit"
    ],
-   "encountered": 102,
+   "encountered": 19,
    "outcomes": {
-    "applied:volatile:confusion": 24,
-    "hit": 102
+    "applied:volatile:confusion": 5,
+    "hit": 19
    }
   },
   {
@@ -299,9 +302,9 @@
    "why": [
     "type chart: Dark is immune to Psychic"
    ],
-   "encountered": 272,
+   "encountered": 271,
    "outcomes": {
-    "immune": 272
+    "immune": 271
    }
   },
   {
@@ -312,9 +315,9 @@
    "why": [
     "a Substitute stands between the move and its target"
    ],
-   "encountered": 140,
+   "encountered": 175,
    "outcomes": {
-    "substitute": 140
+    "substitute": 175
    }
   },
   {
@@ -338,13 +341,13 @@
    "why": [
     "addVolatile fails on an existing confusion"
    ],
-   "encountered": 652,
+   "encountered": 671,
    "outcomes": {
-    "applied:volatile:confusion": 12,
-    "hit": 592,
+    "applied:volatile:confusion": 14,
+    "hit": 604,
     "missed": 2,
     "protected": 15,
-    "substitute": 43
+    "substitute": 50
    }
   },
   {
@@ -366,9 +369,9 @@
   {
    "id": "ability:sandveil:defender+miss",
    "kind": "negative-control",
-   "encountered": 61,
+   "encountered": 81,
    "outcomes": {
-    "missed": 61
+    "missed": 81
    }
   },
   {
@@ -384,7 +387,7 @@
   {
    "name": "uses",
    "met": true,
-   "detail": "2748 uses"
+   "detail": "2837 uses"
   },
   {
    "name": "executed in matchups",
@@ -422,19 +425,29 @@
    "detail": "388 uses"
   },
   {
+   "name": "executed in boundary_1",
+   "met": true,
+   "detail": "42 uses"
+  },
+  {
+   "name": "executed in boundary_2",
+   "met": true,
+   "detail": "59 uses"
+  },
+  {
    "name": "hits",
    "met": true,
-   "detail": "2040 successful hits"
+   "detail": "2075 successful hits"
   },
   {
    "name": "applied volatile:confusion",
    "met": true,
-   "detail": "405 applications"
+   "detail": "421 applications"
   },
   {
    "name": "eligible non-application volatile:confusion",
    "met": true,
-   "detail": "807 eligible uses without it"
+   "detail": "814 eligible uses without it"
   },
   {
    "name": "threshold volatile:confusion<10 (applied)",
@@ -469,107 +482,107 @@
   {
    "name": "contract ability:minus:attacker",
    "met": true,
-   "detail": "encountered 28 times"
+   "detail": "encountered 28 times with its precondition holding"
   },
   {
    "name": "contract ability:plus:attacker",
    "met": true,
-   "detail": "encountered 26 times"
+   "detail": "encountered 26 times with its precondition holding"
   },
   {
    "name": "contract ability:pressure:defender",
    "met": true,
-   "detail": "encountered 106 times"
+   "detail": "encountered 106 times with its precondition holding"
   },
   {
    "name": "contract ability:colorchange:defender",
    "met": true,
-   "detail": "encountered 48 times"
+   "detail": "encountered 17 times with its precondition holding (23 more without it)"
   },
   {
    "name": "contract ability:sandveil:defender",
    "met": true,
-   "detail": "encountered 102 times"
+   "detail": "encountered 138 times with its precondition holding"
   },
   {
    "name": "contract ability:serenegrace:attacker",
    "met": true,
-   "detail": "encountered 145 times"
+   "detail": "encountered 204 times with its precondition holding"
   },
   {
    "name": "contract ability:wonderguard:defender",
    "met": true,
-   "detail": "encountered 97 times"
+   "detail": "encountered 97 times with its precondition holding"
   },
   {
    "name": "contract ability:owntempo:defender",
    "met": true,
-   "detail": "encountered 106 times"
+   "detail": "encountered 106 times with its precondition holding"
   },
   {
    "name": "contract ability:battlearmor:defender",
    "met": true,
-   "detail": "encountered 93 times"
+   "detail": "encountered 14 times with its precondition holding (76 more without it)"
   },
   {
    "name": "contract ability:shellarmor:defender",
    "met": true,
-   "detail": "encountered 102 times"
+   "detail": "encountered 19 times with its precondition holding (83 more without it)"
   },
   {
    "name": "contract ability:shielddust:defender",
    "met": true,
-   "detail": "encountered 18 times"
+   "detail": "encountered 18 times with its precondition holding"
   },
   {
    "name": "contract item:lightball:attacker",
    "met": true,
-   "detail": "encountered 24 times"
+   "detail": "encountered 24 times with its precondition holding"
   },
   {
    "name": "contract item:twistedspoon:attacker",
    "met": true,
-   "detail": "encountered 25 times"
+   "detail": "encountered 25 times with its precondition holding"
   },
   {
    "name": "contract item:stick:attacker",
    "met": true,
-   "detail": "encountered 131 times"
+   "detail": "encountered 131 times with its precondition holding"
   },
   {
    "name": "contract item:lumberry:defender",
    "met": true,
-   "detail": "encountered 127 times"
+   "detail": "encountered 127 times with its precondition holding"
   },
   {
    "name": "contract item:souldew:defender",
    "met": true,
-   "detail": "encountered 28 times"
+   "detail": "encountered 28 times with its precondition holding"
   },
   {
    "name": "contract item:souldew:attacker",
    "met": true,
-   "detail": "encountered 27 times"
+   "detail": "encountered 27 times with its precondition holding"
   },
   {
    "name": "contract type:dark:immune",
    "met": true,
-   "detail": "encountered 272 times"
+   "detail": "encountered 271 times with its precondition holding"
   },
   {
    "name": "contract volatile:substitute",
    "met": true,
-   "detail": "encountered 140 times"
+   "detail": "encountered 175 times with its precondition holding"
   },
   {
    "name": "contract volatile:protect",
    "met": true,
-   "detail": "encountered 154 times"
+   "detail": "encountered 154 times with its precondition holding"
   },
   {
    "name": "contract state:has-volatile:confusion",
    "met": true,
-   "detail": "encountered 652 times"
+   "detail": "encountered 671 times with its precondition holding"
   },
   {
    "name": "negative control ability:owntempo:defender+protect",
@@ -587,325 +600,154 @@
    "detail": "encountered 16 times"
   },
   {
-   "name": "self-test ability:minus:attacker",
+   "name": "self-test ability:minus:attacker .combat.minus[36]",
    "met": true,
-   "detail": {
-    "scenario": "contract_1",
-    "case": "ability:minus:attacker",
-    "step": 0,
-    "fields": [
-     "1:0:hp"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:minus:attacker', 'step': 0, 'fields': ['1:0:hp']}"
   },
   {
-   "name": "self-test ability:plus:attacker",
+   "name": "self-test ability:plus:attacker .combat.plus[45]",
    "met": true,
-   "detail": {
-    "scenario": "contract_1",
-    "case": "ability:minus:attacker",
-    "step": 0,
-    "fields": [
-     "1:0:hp"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:plus:attacker', 'step': 0, 'fields': ['0:0:hp', '1:0:hp']}"
   },
   {
-   "name": "self-test ability:pressure:defender",
-   "met": true,
-   "detail": {
-    "scenario": "contract_1",
-    "case": "ability:pressure:defender",
-    "step": 0,
-    "fields": [
-     "0:0:base_pp",
-     "0:0:pp"
-    ]
-   }
+   "name": "self-test ability:pressure:defender .entry.pressure[47]",
+   "met": false,
+   "detail": "SURVIVED: SURVIVED: every scenario still exact"
   },
   {
-   "name": "self-test ability:colorchange:defender",
+   "name": "self-test ability:pressure:defender .pressure.pressure[47]",
    "met": true,
-   "detail": {
-    "scenario": "contract_1",
-    "case": "ability:colorchange:defender",
-    "step": 0,
-    "fields": [
-     "1:0:types"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:pressure:defender', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
   },
   {
-   "name": "self-test ability:sandveil:defender",
+   "name": "self-test ability:colorchange:defender .secondary.color_change[8]",
    "met": true,
-   "detail": {
-    "scenario": "contract_1",
-    "case": "ability:sandveil:defender@acc80",
-    "step": 0,
-    "fields": [
-     "1:0:hp",
-     "1:0:confusion_counter",
-     "1:0:volatile_set"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:colorchange:defender', 'step': 0, 'fields': ['1:0:types']}"
   },
   {
-   "name": "self-test ability:serenegrace:attacker",
+   "name": "self-test ability:sandveil:defender .weather.sand_veil[55]",
    "met": true,
-   "detail": {
-    "scenario": "thresholds",
-    "case": "volatile:confusion<20 (Serene Grace)",
-    "step": 0,
-    "fields": [
-     "1:0:confusion_counter",
-     "1:0:volatile_set"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:sandveil:defender@acc80', 'step': 0, 'fields': ['1:0:hp', '1:0:confusion_counter', '1:0:volatile_set']}"
   },
   {
-   "name": "self-test ability:wonderguard:defender",
+   "name": "self-test ability:serenegrace:attacker .secondary.grace[56]",
    "met": true,
-   "detail": {
-    "scenario": "contract_1",
-    "case": "ability:wonderguard:defender",
-    "step": 0,
-    "fields": [
-     "1:0:base_pp",
-     "0:0:hp",
-     "0:0:status",
-     "0:0:status_counter"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'thresholds', 'case': 'volatile:confusion<20 (Serene Grace)', 'step': 0, 'fields': ['1:0:confusion_counter', '1:0:volatile_set']}"
   },
   {
-   "name": "self-test ability:owntempo:defender",
+   "name": "self-test ability:wonderguard:defender .combat.wonder_guard[80]",
    "met": true,
-   "detail": {
-    "scenario": "contract_1",
-    "case": "ability:owntempo:defender",
-    "step": 0,
-    "fields": [
-     "1:0:base_pp",
-     "0:0:hp",
-     "1:0:hp",
-     "1:0:pp"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:wonderguard:defender', 'step': 0, 'fields': ['1:0:base_pp', '0:0:hp', '0:0:status', '0:0:status_counter']}"
   },
   {
-   "name": "self-test ability:battlearmor:defender",
-   "met": true,
-   "detail": {
-    "scenario": "contract_1",
-    "case": "ability:battlearmor:defender@crit0",
-    "step": 0,
-    "fields": [
-     "1:0:hp"
-    ]
-   }
+   "name": "self-test ability:owntempo:defender .entry.own_tempo[42]",
+   "met": false,
+   "detail": "SURVIVED: SURVIVED: every scenario still exact"
   },
   {
-   "name": "self-test ability:shellarmor:defender",
+   "name": "self-test ability:owntempo:defender .secondary.own_tempo[42]",
    "met": true,
-   "detail": {
-    "scenario": "contract_2",
-    "case": "ability:shellarmor:defender@crit0",
-    "step": 0,
-    "fields": [
-     "1:0:hp"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:owntempo:defender', 'step': 0, 'fields': ['1:0:base_pp', '0:0:hp', '1:0:hp', '1:0:pp']}"
   },
   {
-   "name": "self-test ability:shielddust:defender",
+   "name": "self-test ability:battlearmor:defender .critical.armor[3]",
    "met": true,
-   "detail": {
-    "scenario": "contract_2",
-    "case": "ability:shielddust:defender",
-    "step": 0,
-    "fields": [
-     "1:0:confusion_counter",
-     "1:0:volatile_set"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:battlearmor:defender@crit0', 'step': 0, 'fields': ['1:0:hp']}"
   },
   {
-   "name": "self-test item:lightball:attacker",
+   "name": "self-test ability:shellarmor:defender .critical.armor[59]",
    "met": true,
-   "detail": {
-    "scenario": "contract_2",
-    "case": "item:lightball:attacker",
-    "step": 0,
-    "fields": [
-     "1:0:hp"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_2', 'case': 'ability:shellarmor:defender@crit0', 'step': 0, 'fields': ['1:0:hp']}"
   },
   {
-   "name": "self-test item:twistedspoon:attacker",
+   "name": "self-test ability:shielddust:defender .secondary.dust[60]",
    "met": true,
-   "detail": {
-    "scenario": "contract_2",
-    "case": "item:twistedspoon:attacker",
-    "step": 0,
-    "fields": [
-     "1:0:hp"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_2', 'case': 'ability:shielddust:defender', 'step': 0, 'fields': ['1:0:confusion_counter', '1:0:volatile_set']}"
   },
   {
-   "name": "self-test item:stick:attacker",
+   "name": "self-test item:lightball:attacker .items.light_ball[52]",
    "met": true,
-   "detail": {
-    "scenario": "contract_2",
-    "case": "item:stick:attacker@crit1",
-    "step": 0,
-    "fields": [
-     "1:0:hp"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_2', 'case': 'item:lightball:attacker', 'step': 0, 'fields': ['1:0:hp']}"
   },
   {
-   "name": "self-test item:lumberry:defender",
+   "name": "self-test item:twistedspoon:attacker .items.type_boost[122]",
    "met": true,
-   "detail": {
-    "scenario": "contract_2",
-    "case": "item:lumberry:defender",
-    "step": 0,
-    "fields": [
-     "1:0:base_pp",
-     "0:0:hp",
-     "0:0:fainted",
-     "0:0:status"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_2', 'case': 'item:twistedspoon:attacker', 'step': 0, 'fields': ['1:0:hp']}"
   },
   {
-   "name": "self-test item:souldew:defender",
+   "name": "self-test item:stick:attacker .critical.stick[116]",
    "met": true,
-   "detail": {
-    "scenario": "contract_3",
-    "case": "item:souldew:defender",
-    "step": 0,
-    "fields": [
-     "1:0:hp"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_2', 'case': 'item:stick:attacker@crit1', 'step': 0, 'fields': ['1:0:hp']}"
   },
   {
-   "name": "self-test item:souldew:attacker",
+   "name": "self-test item:lumberry:defender .items.lum[55]",
    "met": true,
-   "detail": {
-    "scenario": "contract_3",
-    "case": "item:souldew:defender",
-    "step": 0,
-    "fields": [
-     "1:0:hp"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_2', 'case': 'item:lumberry:defender', 'step': 0, 'fields': ['1:0:base_pp', '0:0:hp', '0:0:fainted', '0:0:status']}"
   },
   {
-   "name": "self-test type:dark:immune",
+   "name": "self-test item:souldew:defender .items.soul_dew[111]",
    "met": true,
-   "detail": {
-    "scenario": "matchups",
-    "case": "matchup:x0 Tyranitar",
-    "step": 0,
-    "fields": [
-     "1:0:hp"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_3', 'case': 'item:souldew:defender', 'step': 0, 'fields': ['1:0:hp']}"
   },
   {
-   "name": "self-test row .power",
+   "name": "self-test item:souldew:attacker .items.soul_dew[111]",
    "met": true,
-   "detail": {
-    "scenario": "matchups",
-    "case": "matchup:x0.25 Metagross",
-    "step": 0,
-    "fields": [
-     "1:0:hp"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_3', 'case': 'item:souldew:attacker', 'step': 0, 'fields': ['1:0:hp']}"
   },
   {
-   "name": "self-test row .type",
+   "name": "self-test type:dark:immune .type_num[(14, 17)]",
    "met": true,
-   "detail": {
-    "scenario": "matchups",
-    "case": "matchup:x0 Tyranitar",
-    "step": 0,
-    "fields": [
-     "1:0:hp"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x0 Tyranitar', 'step': 0, 'fields': ['1:0:hp']}"
   },
   {
-   "name": "self-test row .accuracy",
+   "name": "self-test row .power .power[233]",
    "met": true,
-   "detail": {
-    "scenario": "matchups",
-    "case": "matchup:x1 Golem",
-    "step": 0,
-    "fields": [
-     "1:0:hp"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x0.25 Metagross', 'step': 0, 'fields': ['1:0:hp']}"
   },
   {
-   "name": "self-test row .effects.protectable",
+   "name": "self-test row .type .type[233]",
    "met": true,
-   "detail": {
-    "scenario": "matchups",
-    "case": "matchup:x1 Blissey",
-    "step": 0,
-    "fields": [
-     "1:0:hp"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x0 Tyranitar', 'step': 0, 'fields': ['1:0:hp']}"
   },
   {
-   "name": "self-test row .pressure.targets_foe",
+   "name": "self-test row .accuracy .accuracy[233]",
    "met": true,
-   "detail": {
-    "scenario": "contract_1",
-    "case": "ability:pressure:defender",
-    "step": 0,
-    "fields": [
-     "0:0:base_pp",
-     "0:0:pp"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x1 Golem', 'step': 0, 'fields': ['1:0:hp']}"
   },
   {
-   "name": "self-test row .secondary.chance",
+   "name": "self-test row .effects.protectable .effects.protectable[233]",
    "met": true,
-   "detail": {
-    "scenario": "matchups",
-    "case": "matchup:x0.25 Metagross",
-    "step": 0,
-    "fields": [
-     "1:0:base_pp",
-     "0:0:hp",
-     "1:0:hp",
-     "1:0:pp"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x1 Blissey', 'step': 0, 'fields': ['1:0:hp']}"
   },
   {
-   "name": "self-test row .secondary.confusion",
+   "name": "self-test row .pressure.targets_foe .pressure.targets_foe[233]",
    "met": true,
-   "detail": {
-    "scenario": "matchups",
-    "case": "matchup:x0.5 Steelix",
-    "step": 0,
-    "fields": [
-     "1:0:base_pp",
-     "0:0:hp",
-     "1:0:hp",
-     "1:0:pp"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:pressure:defender', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
+  },
+  {
+   "name": "self-test row .damage_moves.hits .damage_moves.hits[233]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x0.25 Metagross', 'step': 0, 'fields': ['1:0:hp']}"
+  },
+  {
+   "name": "self-test row .secondary.chance .secondary.chance[233]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x0.25 Metagross', 'step': 0, 'fields': ['1:0:base_pp', '0:0:hp', '1:0:hp', '1:0:pp']}"
+  },
+  {
+   "name": "self-test row .secondary.confusion .secondary.confusion[233]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x0.5 Steelix', 'step': 0, 'fields': ['1:0:base_pp', '0:0:hp', '1:0:hp', '1:0:pp']}"
+  },
+  {
+   "name": "boundary ability:sandveil:defender accuracy",
+   "met": true,
+   "detail": "threshold 80 (simulator): draw 79 hit x2, draw 80 miss x2"
+  },
+  {
+   "name": "boundary ability:serenegrace:attacker secondary",
+   "met": true,
+   "detail": "threshold 20 (simulator): draw 19 applied x2, draw 20 not_applied x1"
   }
  ],
  "minimums": {
@@ -985,11 +827,15 @@
  "self_test": [
   {
    "entry": "ability:minus:attacker",
+   "leaf": ".combat.minus[36]",
    "leaves": [
     ".combat.minus[36]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_1",
     "case": "ability:minus:attacker",
@@ -1001,28 +847,49 @@
   },
   {
    "entry": "ability:plus:attacker",
+   "leaf": ".combat.plus[45]",
    "leaves": [
     ".combat.plus[45]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_1",
-    "case": "ability:minus:attacker",
+    "case": "ability:plus:attacker",
     "step": 0,
     "fields": [
+     "0:0:hp",
      "1:0:hp"
     ]
    }
   },
   {
    "entry": "ability:pressure:defender",
+   "leaf": ".entry.pressure[47]",
    "leaves": [
-    ".entry.pressure[47]",
+    ".entry.pressure[47]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": true,
+   "exempt": null,
+   "detail": "SURVIVED: every scenario still exact"
+  },
+  {
+   "entry": "ability:pressure:defender",
+   "leaf": ".pressure.pressure[47]",
+   "leaves": [
     ".pressure.pressure[47]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_1",
     "case": "ability:pressure:defender",
@@ -1035,11 +902,15 @@
   },
   {
    "entry": "ability:colorchange:defender",
+   "leaf": ".secondary.color_change[8]",
    "leaves": [
     ".secondary.color_change[8]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_1",
     "case": "ability:colorchange:defender",
@@ -1051,11 +922,15 @@
   },
   {
    "entry": "ability:sandveil:defender",
+   "leaf": ".weather.sand_veil[55]",
    "leaves": [
     ".weather.sand_veil[55]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_1",
     "case": "ability:sandveil:defender@acc80",
@@ -1069,11 +944,15 @@
   },
   {
    "entry": "ability:serenegrace:attacker",
+   "leaf": ".secondary.grace[56]",
    "leaves": [
     ".secondary.grace[56]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "thresholds",
     "case": "volatile:confusion<20 (Serene Grace)",
@@ -1086,11 +965,15 @@
   },
   {
    "entry": "ability:wonderguard:defender",
+   "leaf": ".combat.wonder_guard[80]",
    "leaves": [
     ".combat.wonder_guard[80]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_1",
     "case": "ability:wonderguard:defender",
@@ -1105,12 +988,28 @@
   },
   {
    "entry": "ability:owntempo:defender",
+   "leaf": ".entry.own_tempo[42]",
    "leaves": [
-    ".entry.own_tempo[42]",
+    ".entry.own_tempo[42]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": true,
+   "exempt": null,
+   "detail": "SURVIVED: every scenario still exact"
+  },
+  {
+   "entry": "ability:owntempo:defender",
+   "leaf": ".secondary.own_tempo[42]",
+   "leaves": [
     ".secondary.own_tempo[42]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_1",
     "case": "ability:owntempo:defender",
@@ -1125,11 +1024,15 @@
   },
   {
    "entry": "ability:battlearmor:defender",
+   "leaf": ".critical.armor[3]",
    "leaves": [
     ".critical.armor[3]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_1",
     "case": "ability:battlearmor:defender@crit0",
@@ -1141,11 +1044,15 @@
   },
   {
    "entry": "ability:shellarmor:defender",
+   "leaf": ".critical.armor[59]",
    "leaves": [
     ".critical.armor[59]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_2",
     "case": "ability:shellarmor:defender@crit0",
@@ -1157,11 +1064,15 @@
   },
   {
    "entry": "ability:shielddust:defender",
+   "leaf": ".secondary.dust[60]",
    "leaves": [
     ".secondary.dust[60]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_2",
     "case": "ability:shielddust:defender",
@@ -1174,11 +1085,15 @@
   },
   {
    "entry": "item:lightball:attacker",
+   "leaf": ".items.light_ball[52]",
    "leaves": [
     ".items.light_ball[52]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_2",
     "case": "item:lightball:attacker",
@@ -1190,11 +1105,15 @@
   },
   {
    "entry": "item:twistedspoon:attacker",
+   "leaf": ".items.type_boost[122]",
    "leaves": [
     ".items.type_boost[122]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_2",
     "case": "item:twistedspoon:attacker",
@@ -1206,11 +1125,15 @@
   },
   {
    "entry": "item:stick:attacker",
+   "leaf": ".critical.stick[116]",
    "leaves": [
     ".critical.stick[116]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_2",
     "case": "item:stick:attacker@crit1",
@@ -1222,11 +1145,15 @@
   },
   {
    "entry": "item:lumberry:defender",
+   "leaf": ".items.lum[55]",
    "leaves": [
     ".items.lum[55]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_2",
     "case": "item:lumberry:defender",
@@ -1241,11 +1168,15 @@
   },
   {
    "entry": "item:souldew:defender",
+   "leaf": ".items.soul_dew[111]",
    "leaves": [
     ".items.soul_dew[111]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_3",
     "case": "item:souldew:defender",
@@ -1257,14 +1188,18 @@
   },
   {
    "entry": "item:souldew:attacker",
+   "leaf": ".items.soul_dew[111]",
    "leaves": [
     ".items.soul_dew[111]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_3",
-    "case": "item:souldew:defender",
+    "case": "item:souldew:attacker",
     "step": 0,
     "fields": [
      "1:0:hp"
@@ -1273,13 +1208,15 @@
   },
   {
    "entry": "type:dark:immune",
+   "leaf": ".type_num[(14, 17)]",
    "leaves": [
-    ".type_num[(14, 17)]",
-    ".type_num[(17, 14)]",
-    ".variable_moves.special_type[17]"
+    ".type_num[(14, 17)]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "matchups",
     "case": "matchup:x0 Tyranitar",
@@ -1291,11 +1228,15 @@
   },
   {
    "entry": "row .power",
+   "leaf": ".power[233]",
    "leaves": [
     ".power[233]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "matchups",
     "case": "matchup:x0.25 Metagross",
@@ -1307,11 +1248,15 @@
   },
   {
    "entry": "row .type",
+   "leaf": ".type[233]",
    "leaves": [
     ".type[233]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "matchups",
     "case": "matchup:x0 Tyranitar",
@@ -1323,11 +1268,15 @@
   },
   {
    "entry": "row .accuracy",
+   "leaf": ".accuracy[233]",
    "leaves": [
     ".accuracy[233]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "matchups",
     "case": "matchup:x1 Golem",
@@ -1339,11 +1288,15 @@
   },
   {
    "entry": "row .effects.protectable",
+   "leaf": ".effects.protectable[233]",
    "leaves": [
     ".effects.protectable[233]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "matchups",
     "case": "matchup:x1 Blissey",
@@ -1355,11 +1308,15 @@
   },
   {
    "entry": "row .pressure.targets_foe",
+   "leaf": ".pressure.targets_foe[233]",
    "leaves": [
     ".pressure.targets_foe[233]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_1",
     "case": "ability:pressure:defender",
@@ -1372,20 +1329,35 @@
   },
   {
    "entry": "row .damage_moves.hits",
+   "leaf": ".damage_moves.hits[233]",
    "leaves": [
     ".damage_moves.hits[233]"
    ],
-   "detected": false,
-   "blocking": false,
-   "detail": "SURVIVED: every scenario still exact"
+   "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "scenario": "matchups",
+    "case": "matchup:x0.25 Metagross",
+    "step": 0,
+    "fields": [
+     "1:0:hp"
+    ]
+   }
   },
   {
    "entry": "row .secondary.chance",
+   "leaf": ".secondary.chance[233]",
    "leaves": [
     ".secondary.chance[233]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "matchups",
     "case": "matchup:x0.25 Metagross",
@@ -1400,11 +1372,15 @@
   },
   {
    "entry": "row .secondary.confusion",
+   "leaf": ".secondary.confusion[233]",
    "leaves": [
     ".secondary.confusion[233]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "matchups",
     "case": "matchup:x0.5 Steelix",
@@ -1419,54 +1395,76 @@
   },
   {
    "entry": "row .sleep_talk.callable",
+   "leaf": ".sleep_talk.callable[233]",
    "leaves": [
     ".sleep_talk.callable[233]"
    ],
    "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
    "blocking": false,
+   "exempt": "always: Read only when Sleep Talk picks a move (gpu_engine/sleep_talk.py); Sleep Talk is not a filler move (move_proof.FILLER_EXCLUDED), so no proof of this move can read it: it belongs to Sleep Talk's proof.",
    "detail": "SURVIVED: every scenario still exact"
   },
   {
    "entry": "row .encore.allowed_last",
+   "leaf": ".encore.allowed_last[233]",
    "leaves": [
     ".encore.allowed_last[233]"
    ],
    "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
    "blocking": false,
+   "exempt": "always: Read only when Encore is used (gpu_engine/encore.py); Encore is not a filler move (FILLER_EXCLUDED): it belongs to Encore's proof.",
    "detail": "SURVIVED: every scenario still exact"
   },
   {
    "entry": "row .focus_punch.damaging",
+   "leaf": ".focus_punch.damaging[233]",
    "leaves": [
     ".focus_punch.damaging[233]"
    ],
    "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
    "blocking": false,
+   "exempt": "always: Read only to decide whether a hit interrupts a Focus Punch charge; Focus Punch is not a filler move (FILLER_EXCLUDED): it belongs to Focus Punch's proof.",
    "detail": "SURVIVED: every scenario still exact"
   },
   {
    "entry": "row .transform.copied_pp",
+   "leaf": ".transform.copied_pp[233]",
    "leaves": [
     ".transform.copied_pp[233]"
    ],
    "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
    "blocking": false,
+   "exempt": "always: Read only when Transform copies the move's PP (gpu_engine/transform.py); Transform is not a filler move (FILLER_EXCLUDED): it belongs to Transform's proof.",
    "detail": "SURVIVED: every scenario still exact"
   }
  ],
  "coverage": {
-  "uses": 2748,
-  "hits": 2040,
-  "misses": 61,
+  "basis": "lanes compared exactly to their end only (documented-class, unresolved and failed lanes contribute nothing)",
+  "uses": 2837,
+  "hits": 2075,
+  "misses": 81,
   "crits": 245,
   "applied": {
-   "volatile:confusion": 405
+   "volatile:confusion": 421
   },
   "eligible_applied": {
-   "volatile:confusion": 373
+   "volatile:confusion": 387
   },
   "eligible_not_applied": {
-   "volatile:confusion": 807
+   "volatile:confusion": 814
+  },
+  "unmet_precondition": {
+   "ability:colorchange:defender": 23,
+   "ability:battlearmor:defender": 76,
+   "ability:shellarmor:defender": 83
   }
  },
  "compared": {
@@ -1614,10 +1612,40 @@
     },
     "device": null,
     "cases": []
+   },
+   {
+    "name": "boundary_1",
+    "lanes": 8,
+    "max_steps": 8,
+    "requests_compared": 64,
+    "uses": 42,
+    "status_counts": {
+     "EXACT": 8
+    },
+    "device": null,
+    "cases": [
+     "ability:sandveil:defender@bndacc79",
+     "ability:sandveil:defender@bndacc80"
+    ]
+   },
+   {
+    "name": "boundary_2",
+    "lanes": 8,
+    "max_steps": 8,
+    "requests_compared": 64,
+    "uses": 59,
+    "status_counts": {
+     "EXACT": 8
+    },
+    "device": null,
+    "cases": [
+     "ability:serenegrace:attacker@bndsec19",
+     "ability:serenegrace:attacker@bndsec20"
+    ]
    }
   ],
-  "battles": 352,
-  "requests_compared": 3568
+  "battles": 368,
+  "requests_compared": 3696
  },
  "comparison": {
   "compared": [
@@ -1663,7 +1691,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "f949b65acc90bc6de67f298a0a092b8d2f3f39f4",
+  "engine_source": "c9dbc3b8d85685362064c9ec9a9997a041b63798",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1688,7 +1716,74 @@
   }
  },
  "seconds": {
-  "proof": 26.1,
-  "self_test": 41.6
+  "proof": 26.5,
+  "self_test": 48.9
+ },
+ "contract_digest": "569a50651b3180d64ddc34aa7578f036a9ec7a3b96dea28be24f24d1243caa71",
+ "scenario_inventory": [
+  "ability:battlearmor:defender@crit0",
+  "ability:battlearmor:defender@crit1",
+  "ability:battlearmor:defender@crit2",
+  "ability:battlearmor:defender@crit3",
+  "ability:battlearmor:defender@crit7",
+  "ability:colorchange:defender",
+  "ability:minus:attacker",
+  "ability:owntempo:defender",
+  "ability:owntempo:defender+protect",
+  "ability:owntempo:defender+substitute",
+  "ability:plus:attacker",
+  "ability:pressure:defender",
+  "ability:sandveil:defender@acc79",
+  "ability:sandveil:defender@acc80",
+  "ability:sandveil:defender@acc90",
+  "ability:sandveil:defender@acc99",
+  "ability:sandveil:defender@bndacc79",
+  "ability:sandveil:defender@bndacc80",
+  "ability:serenegrace:attacker@bndsec19",
+  "ability:serenegrace:attacker@bndsec20",
+  "ability:serenegrace:attacker@sec10",
+  "ability:serenegrace:attacker@sec19",
+  "ability:serenegrace:attacker@sec9",
+  "ability:shellarmor:defender@crit0",
+  "ability:shellarmor:defender@crit1",
+  "ability:shellarmor:defender@crit2",
+  "ability:shellarmor:defender@crit3",
+  "ability:shellarmor:defender@crit7",
+  "ability:shielddust:defender",
+  "ability:wonderguard:defender",
+  "ability:wonderguard:defender+protect",
+  "crit<1",
+  "crit>=1",
+  "fuzz_holders",
+  "fuzz_mirror_substitute",
+  "item:lightball:attacker",
+  "item:lumberry:defender",
+  "item:souldew:attacker",
+  "item:souldew:defender",
+  "item:stick:attacker@crit0",
+  "item:stick:attacker@crit1",
+  "item:stick:attacker@crit2",
+  "item:stick:attacker@crit3",
+  "item:stick:attacker@crit7",
+  "item:twistedspoon:attacker",
+  "matchup:x0 Tyranitar",
+  "matchup:x0.25 Metagross",
+  "matchup:x0.5 Steelix",
+  "matchup:x1 Blissey",
+  "matchup:x1 Golem",
+  "matchup:x2 Muk",
+  "state:has-volatile:confusion",
+  "type:dark:immune",
+  "volatile:confusion<10",
+  "volatile:confusion<20 (Serene Grace)",
+  "volatile:confusion>=10",
+  "volatile:confusion>=20 (Serene Grace)",
+  "volatile:protect",
+  "volatile:substitute"
+ ],
+ "policy": {
+  "exemptions": [],
+  "handler_gaps": [],
+  "handled": []
  }
 }

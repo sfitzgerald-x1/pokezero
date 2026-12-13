@@ -4,20 +4,22 @@
  "move": "swagger",
  "name": "Swagger",
  "verdict": {
-  "state": "PROVEN",
-  "public": "FAILED"
+  "state": "THIN",
+  "public": "NOT_RUN"
  },
  "registry_eligible": false,
  "reasons": {
-  "state": [],
-  "public": {
-   "EXACT": 165,
-   "MISMATCH": 3
-  }
+  "state": [
+   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: SURVIVED: every scenario still exact",
+   "self-test ability:owntempo:defender .entry.own_tempo[42]: SURVIVED: SURVIVED: every scenario still exact",
+   "self-test row .damage_moves.hits .damage_moves.hits[324]: SURVIVED: SURVIVED: every scenario still exact",
+   "boundary ability:compoundeyes:attacker accuracy: threshold 117 (simulator): draw 116 hit x0, draw 117 miss x0"
+  ],
+  "public": "device leg not run"
  },
  "backend": {
   "state": "cpu (transition.step_with_chance)",
-  "public": "transition.step_with_public on gpu"
+  "public": "not run"
  },
  "move_data": {
   "type": "Normal",
@@ -41,13 +43,13 @@
    "why": [
     "onSourceModifyAccuracy"
    ],
-   "encountered": 124,
+   "encountered": 149,
    "outcomes": {
-    "applied:boost:atk+2": 19,
-    "applied:volatile:confusion": 12,
-    "failed": 4,
-    "hit": 19,
-    "missed": 101
+    "applied:boost:atk+2": 15,
+    "applied:volatile:confusion": 10,
+    "failed": 7,
+    "hit": 15,
+    "missed": 127
    }
   },
   {
@@ -75,12 +77,12 @@
    "why": [
     "onSourceModifyAccuracy"
    ],
-   "encountered": 135,
+   "encountered": 115,
    "outcomes": {
-    "applied:boost:atk+2": 85,
-    "applied:volatile:confusion": 53,
-    "failed": 50,
-    "hit": 85
+    "applied:boost:atk+2": 73,
+    "applied:volatile:confusion": 47,
+    "failed": 42,
+    "hit": 73
    }
   },
   {
@@ -91,13 +93,13 @@
    "why": [
     "onModifyAccuracy"
    ],
-   "encountered": 126,
+   "encountered": 165,
    "outcomes": {
-    "applied:boost:atk+2": 42,
-    "applied:volatile:confusion": 24,
-    "failed": 8,
-    "hit": 42,
-    "missed": 76
+    "applied:boost:atk+2": 57,
+    "applied:volatile:confusion": 33,
+    "failed": 14,
+    "hit": 57,
+    "missed": 94
    }
   },
   {
@@ -173,10 +175,10 @@
    ],
    "encountered": 947,
    "outcomes": {
-    "applied:boost:atk+2": 444,
-    "applied:volatile:confusion": 44,
-    "failed": 415,
-    "hit": 444,
+    "applied:boost:atk+2": 443,
+    "applied:volatile:confusion": 45,
+    "failed": 416,
+    "hit": 443,
     "missed": 64,
     "protected": 24
    }
@@ -189,12 +191,12 @@
    "why": [
     "a stage at its limit does not move"
    ],
-   "encountered": 668,
+   "encountered": 670,
    "outcomes": {
-    "applied:boost:atk+2": 211,
-    "applied:volatile:confusion": 182,
-    "failed": 401,
-    "hit": 211,
+    "applied:boost:atk+2": 212,
+    "applied:volatile:confusion": 183,
+    "failed": 402,
+    "hit": 212,
     "missed": 32,
     "protected": 24,
     "revealed:Own Tempo": 29
@@ -241,9 +243,9 @@
   {
    "id": "ability:sandveil:defender+miss",
    "kind": "negative-control",
-   "encountered": 76,
+   "encountered": 94,
    "outcomes": {
-    "missed": 76
+    "missed": 94
    }
   }
  ],
@@ -251,7 +253,7 @@
   {
    "name": "uses",
    "met": true,
-   "detail": "2445 uses"
+   "detail": "2489 uses"
   },
   {
    "name": "executed in matchups",
@@ -284,19 +286,29 @@
    "detail": "352 uses"
   },
   {
+   "name": "executed in boundary_1",
+   "met": true,
+   "detail": "52 uses"
+  },
+  {
+   "name": "executed in boundary_2",
+   "met": true,
+   "detail": "39 uses"
+  },
+  {
    "name": "hits",
    "met": true,
-   "detail": "1180 successful hits"
+   "detail": "1179 successful hits"
   },
   {
    "name": "applied volatile:confusion",
    "met": true,
-   "detail": "675 applications"
+   "detail": "676 applications"
   },
   {
    "name": "applied boost:atk+2",
    "met": true,
-   "detail": "1180 applications"
+   "detail": "1179 applications"
   },
   {
    "name": "threshold accuracy<90 (hit)",
@@ -311,52 +323,52 @@
   {
    "name": "contract ability:hustle:attacker",
    "met": true,
-   "detail": "encountered 124 times"
+   "detail": "encountered 149 times with its precondition holding"
   },
   {
    "name": "contract ability:pressure:defender",
    "met": true,
-   "detail": "encountered 86 times"
+   "detail": "encountered 86 times with its precondition holding"
   },
   {
    "name": "contract ability:compoundeyes:attacker",
    "met": true,
-   "detail": "encountered 135 times"
+   "detail": "encountered 115 times with its precondition holding"
   },
   {
    "name": "contract ability:sandveil:defender",
    "met": true,
-   "detail": "encountered 126 times"
+   "detail": "encountered 165 times with its precondition holding"
   },
   {
    "name": "contract ability:owntempo:defender",
    "met": true,
-   "detail": "encountered 181 times"
+   "detail": "encountered 181 times with its precondition holding"
   },
   {
    "name": "contract item:lumberry:defender",
    "met": true,
-   "detail": "encountered 31 times"
+   "detail": "encountered 31 times with its precondition holding"
   },
   {
    "name": "contract volatile:substitute",
    "met": true,
-   "detail": "encountered 149 times"
+   "detail": "encountered 149 times with its precondition holding"
   },
   {
    "name": "contract volatile:protect",
    "met": true,
-   "detail": "encountered 66 times"
+   "detail": "encountered 66 times with its precondition holding"
   },
   {
    "name": "contract state:has-volatile:confusion",
    "met": true,
-   "detail": "encountered 947 times"
+   "detail": "encountered 947 times with its precondition holding"
   },
   {
    "name": "contract state:stage-limit:atk",
    "met": true,
-   "detail": "encountered 668 times"
+   "detail": "encountered 670 times with its precondition holding"
   },
   {
    "name": "negative control ability:owntempo:defender+miss",
@@ -379,172 +391,94 @@
    "detail": "encountered 28 times"
   },
   {
-   "name": "self-test ability:hustle:attacker",
+   "name": "self-test ability:hustle:attacker .combat.hustle[21]",
    "met": true,
-   "detail": {
-    "scenario": "contract_1",
-    "case": "ability:hustle:attacker@acc72",
-    "step": 0,
-    "fields": [
-     "1:0:boosts",
-     "1:0:confusion_counter",
-     "1:0:volatile_set"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:hustle:attacker@acc72', 'step': 0, 'fields': ['1:0:boosts', '1:0:confusion_counter', '1:0:volatile_set']}"
   },
   {
-   "name": "self-test ability:pressure:defender",
-   "met": true,
-   "detail": {
-    "scenario": "contract_1",
-    "case": "ability:pressure:defender",
-    "step": 0,
-    "fields": [
-     "0:0:base_pp",
-     "0:0:pp"
-    ]
-   }
+   "name": "self-test ability:pressure:defender .entry.pressure[47]",
+   "met": false,
+   "detail": "SURVIVED: SURVIVED: every scenario still exact"
   },
   {
-   "name": "self-test ability:compoundeyes:attacker",
+   "name": "self-test ability:pressure:defender .pressure.pressure[47]",
    "met": true,
-   "detail": {
-    "scenario": "contract_1",
-    "case": "ability:compoundeyes:attacker@acc90",
-    "step": 0,
-    "fields": [
-     "1:0:base_pp",
-     "0:0:status",
-     "1:0:hp",
-     "1:0:pp"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:pressure:defender', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
   },
   {
-   "name": "self-test ability:sandveil:defender",
+   "name": "self-test ability:compoundeyes:attacker .combat.compound_eyes[9]",
    "met": true,
-   "detail": {
-    "scenario": "contract_1",
-    "case": "ability:sandveil:defender@acc72",
-    "step": 0,
-    "fields": [
-     "1:0:boosts",
-     "1:0:confusion_counter",
-     "1:0:volatile_set"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:compoundeyes:attacker@acc90', 'step': 0, 'fields': ['1:0:base_pp', '0:0:status', '1:0:hp', '1:0:pp']}"
   },
   {
-   "name": "self-test ability:owntempo:defender",
+   "name": "self-test ability:sandveil:defender .weather.sand_veil[55]",
    "met": true,
-   "detail": {
-    "scenario": "contract_2",
-    "case": "ability:owntempo:defender",
-    "step": 0,
-    "fields": [
-     "1:0:base_pp",
-     "1:0:hp",
-     "1:0:pp",
-     "1:0:boosts"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:sandveil:defender@acc72', 'step': 0, 'fields': ['1:0:boosts', '1:0:confusion_counter', '1:0:volatile_set']}"
   },
   {
-   "name": "self-test item:lumberry:defender",
-   "met": true,
-   "detail": {
-    "scenario": "contract_2",
-    "case": "item:lumberry:defender",
-    "step": 0,
-    "fields": [
-     "1:0:item",
-     "1:0:confusion_counter",
-     "1:0:volatile_set"
-    ]
-   }
+   "name": "self-test ability:owntempo:defender .entry.own_tempo[42]",
+   "met": false,
+   "detail": "SURVIVED: SURVIVED: every scenario still exact"
   },
   {
-   "name": "self-test row .type",
+   "name": "self-test ability:owntempo:defender .secondary.own_tempo[42]",
    "met": true,
-   "detail": {
-    "scenario": "contract_1",
-    "case": "ability:hustle:attacker@acc72",
-    "step": 0,
-    "fields": [
-     "1:0:boosts",
-     "1:0:confusion_counter",
-     "1:0:volatile_set"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_2', 'case': 'ability:owntempo:defender', 'step': 0, 'fields': ['1:0:base_pp', '1:0:hp', '1:0:pp', '1:0:boosts']}"
   },
   {
-   "name": "self-test row .accuracy",
+   "name": "self-test item:lumberry:defender .items.lum[55]",
    "met": true,
-   "detail": {
-    "scenario": "matchups",
-    "case": "matchup:x0.25 Aggron",
-    "step": 0,
-    "fields": [
-     "1:0:boosts",
-     "1:0:confusion_counter",
-     "1:0:volatile_set"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_2', 'case': 'item:lumberry:defender', 'step': 0, 'fields': ['1:0:item', '1:0:confusion_counter', '1:0:volatile_set']}"
   },
   {
-   "name": "self-test row .effects.protectable",
+   "name": "self-test row .type .type[324]",
    "met": true,
-   "detail": {
-    "scenario": "matchups",
-    "case": "matchup:x1 Blissey",
-    "step": 0,
-    "fields": [
-     "1:0:boosts",
-     "1:0:confusion_counter",
-     "1:0:volatile_set"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:hustle:attacker@acc72', 'step': 0, 'fields': ['1:0:boosts', '1:0:confusion_counter', '1:0:volatile_set']}"
   },
   {
-   "name": "self-test row .effects.target_boosts",
+   "name": "self-test row .accuracy .accuracy[324]",
    "met": true,
-   "detail": {
-    "scenario": "matchups",
-    "case": "matchup:x0 Misdreavus",
-    "step": 0,
-    "fields": [
-     "1:0:hp",
-     "1:0:boosts"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x0.25 Aggron', 'step': 0, 'fields': ['1:0:boosts', '1:0:confusion_counter', '1:0:volatile_set']}"
   },
   {
-   "name": "self-test row .effects.confuse",
+   "name": "self-test row .effects.protectable .effects.protectable[324]",
    "met": true,
-   "detail": {
-    "scenario": "matchups",
-    "case": "matchup:x0 Misdreavus",
-    "step": 0,
-    "fields": [
-     "1:0:base_pp",
-     "1:0:hp",
-     "1:0:pp",
-     "1:0:confusion_counter"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x1 Blissey', 'step': 0, 'fields': ['1:0:boosts', '1:0:confusion_counter', '1:0:volatile_set']}"
   },
   {
-   "name": "self-test row .pressure.targets_foe",
+   "name": "self-test row .effects.target_boosts .effects.target_boosts[324]",
    "met": true,
-   "detail": {
-    "scenario": "contract_1",
-    "case": "ability:pressure:defender",
-    "step": 0,
-    "fields": [
-     "0:0:base_pp",
-     "0:0:pp"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x0 Misdreavus', 'step': 0, 'fields': ['1:0:hp', '1:0:boosts']}"
+  },
+  {
+   "name": "self-test row .effects.confuse .effects.confuse[324]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x0 Misdreavus', 'step': 0, 'fields': ['1:0:base_pp', '1:0:hp', '1:0:pp', '1:0:confusion_counter']}"
+  },
+  {
+   "name": "self-test row .pressure.targets_foe .pressure.targets_foe[324]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:pressure:defender', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
+  },
+  {
+   "name": "self-test row .damage_moves.hits .damage_moves.hits[324]",
+   "met": false,
+   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+  },
+  {
+   "name": "boundary ability:hustle:attacker accuracy",
+   "met": true,
+   "detail": "threshold 72 (simulator): draw 71 hit x2, draw 72 miss x2"
+  },
+  {
+   "name": "boundary ability:compoundeyes:attacker accuracy",
+   "met": false,
+   "detail": "threshold 117 (simulator): draw 116 hit x0, draw 117 miss x0"
+  },
+  {
+   "name": "boundary ability:sandveil:defender accuracy",
+   "met": true,
+   "detail": "threshold 72 (simulator): draw 71 hit x2, draw 72 miss x2"
   }
  ],
  "minimums": {
@@ -600,11 +534,15 @@
  "self_test": [
   {
    "entry": "ability:hustle:attacker",
+   "leaf": ".combat.hustle[21]",
    "leaves": [
     ".combat.hustle[21]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_1",
     "case": "ability:hustle:attacker@acc72",
@@ -618,12 +556,28 @@
   },
   {
    "entry": "ability:pressure:defender",
+   "leaf": ".entry.pressure[47]",
    "leaves": [
-    ".entry.pressure[47]",
+    ".entry.pressure[47]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": true,
+   "exempt": null,
+   "detail": "SURVIVED: every scenario still exact"
+  },
+  {
+   "entry": "ability:pressure:defender",
+   "leaf": ".pressure.pressure[47]",
+   "leaves": [
     ".pressure.pressure[47]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_1",
     "case": "ability:pressure:defender",
@@ -636,11 +590,15 @@
   },
   {
    "entry": "ability:compoundeyes:attacker",
+   "leaf": ".combat.compound_eyes[9]",
    "leaves": [
     ".combat.compound_eyes[9]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_1",
     "case": "ability:compoundeyes:attacker@acc90",
@@ -655,11 +613,15 @@
   },
   {
    "entry": "ability:sandveil:defender",
+   "leaf": ".weather.sand_veil[55]",
    "leaves": [
     ".weather.sand_veil[55]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_1",
     "case": "ability:sandveil:defender@acc72",
@@ -673,12 +635,28 @@
   },
   {
    "entry": "ability:owntempo:defender",
+   "leaf": ".entry.own_tempo[42]",
    "leaves": [
-    ".entry.own_tempo[42]",
+    ".entry.own_tempo[42]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": true,
+   "exempt": null,
+   "detail": "SURVIVED: every scenario still exact"
+  },
+  {
+   "entry": "ability:owntempo:defender",
+   "leaf": ".secondary.own_tempo[42]",
+   "leaves": [
     ".secondary.own_tempo[42]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_2",
     "case": "ability:owntempo:defender",
@@ -693,11 +671,15 @@
   },
   {
    "entry": "item:lumberry:defender",
+   "leaf": ".items.lum[55]",
    "leaves": [
     ".items.lum[55]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_2",
     "case": "item:lumberry:defender",
@@ -711,11 +693,15 @@
   },
   {
    "entry": "row .type",
+   "leaf": ".type[324]",
    "leaves": [
     ".type[324]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_1",
     "case": "ability:hustle:attacker@acc72",
@@ -729,11 +715,15 @@
   },
   {
    "entry": "row .accuracy",
+   "leaf": ".accuracy[324]",
    "leaves": [
     ".accuracy[324]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "matchups",
     "case": "matchup:x0.25 Aggron",
@@ -747,11 +737,15 @@
   },
   {
    "entry": "row .effects.protectable",
+   "leaf": ".effects.protectable[324]",
    "leaves": [
     ".effects.protectable[324]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "matchups",
     "case": "matchup:x1 Blissey",
@@ -765,11 +759,15 @@
   },
   {
    "entry": "row .effects.target_boosts",
+   "leaf": ".effects.target_boosts[324]",
    "leaves": [
     ".effects.target_boosts[324]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "matchups",
     "case": "matchup:x0 Misdreavus",
@@ -782,11 +780,15 @@
   },
   {
    "entry": "row .effects.confuse",
+   "leaf": ".effects.confuse[324]",
    "leaves": [
     ".effects.confuse[324]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "matchups",
     "case": "matchup:x0 Misdreavus",
@@ -801,20 +803,28 @@
   },
   {
    "entry": "row .combat.status_move",
+   "leaf": ".combat.status_move[324]",
    "leaves": [
     ".combat.status_move[324]"
    ],
    "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
    "blocking": false,
+   "exempt": "no_wonder_guard_entry: Read only to exempt a Status move from Wonder Guard (gpu_engine/combat.py:141; data/abilities.ts wonderguard.onTryHit returns for move.category === 'Status'). Where Wonder Guard is not on the move's contract no scenario can read it.",
    "detail": "SURVIVED: every scenario still exact"
   },
   {
    "entry": "row .pressure.targets_foe",
+   "leaf": ".pressure.targets_foe[324]",
    "leaves": [
     ".pressure.targets_foe[324]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "contract_1",
     "case": "ability:pressure:defender",
@@ -827,55 +837,73 @@
   },
   {
    "entry": "row .damage_moves.hits",
+   "leaf": ".damage_moves.hits[324]",
    "leaves": [
     ".damage_moves.hits[324]"
    ],
    "detected": false,
-   "blocking": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": true,
+   "exempt": null,
    "detail": "SURVIVED: every scenario still exact"
   },
   {
    "entry": "row .sleep_talk.callable",
+   "leaf": ".sleep_talk.callable[324]",
    "leaves": [
     ".sleep_talk.callable[324]"
    ],
    "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
    "blocking": false,
+   "exempt": "always: Read only when Sleep Talk picks a move (gpu_engine/sleep_talk.py); Sleep Talk is not a filler move (move_proof.FILLER_EXCLUDED), so no proof of this move can read it: it belongs to Sleep Talk's proof.",
    "detail": "SURVIVED: every scenario still exact"
   },
   {
    "entry": "row .encore.allowed_last",
+   "leaf": ".encore.allowed_last[324]",
    "leaves": [
     ".encore.allowed_last[324]"
    ],
    "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
    "blocking": false,
+   "exempt": "always: Read only when Encore is used (gpu_engine/encore.py); Encore is not a filler move (FILLER_EXCLUDED): it belongs to Encore's proof.",
    "detail": "SURVIVED: every scenario still exact"
   },
   {
    "entry": "row .transform.copied_pp",
+   "leaf": ".transform.copied_pp[324]",
    "leaves": [
     ".transform.copied_pp[324]"
    ],
    "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
    "blocking": false,
+   "exempt": "always: Read only when Transform copies the move's PP (gpu_engine/transform.py); Transform is not a filler move (FILLER_EXCLUDED): it belongs to Transform's proof.",
    "detail": "SURVIVED: every scenario still exact"
   }
  ],
  "coverage": {
-  "uses": 2445,
-  "hits": 1180,
-  "misses": 663,
+  "basis": "lanes compared exactly to their end only (documented-class, unresolved and failed lanes contribute nothing)",
+  "uses": 2489,
+  "hits": 1179,
+  "misses": 707,
   "crits": 0,
   "applied": {
-   "volatile:confusion": 675,
-   "boost:atk+2": 1180
+   "volatile:confusion": 676,
+   "boost:atk+2": 1179
   },
   "eligible_applied": {
-   "volatile:confusion": 610,
-   "boost:atk+2": 956
+   "volatile:confusion": 611,
+   "boost:atk+2": 954
   },
-  "eligible_not_applied": {}
+  "eligible_not_applied": {},
+  "unmet_precondition": {}
  },
  "compared": {
   "scenarios": [
@@ -989,10 +1017,41 @@
     },
     "device": null,
     "cases": []
+   },
+   {
+    "name": "boundary_1",
+    "lanes": 8,
+    "max_steps": 8,
+    "requests_compared": 64,
+    "uses": 52,
+    "status_counts": {
+     "DEFERRED:TRACE-FAINT": 2,
+     "EXACT": 6
+    },
+    "device": null,
+    "cases": [
+     "ability:hustle:attacker@bndacc71",
+     "ability:hustle:attacker@bndacc72"
+    ]
+   },
+   {
+    "name": "boundary_2",
+    "lanes": 8,
+    "max_steps": 8,
+    "requests_compared": 64,
+    "uses": 39,
+    "status_counts": {
+     "EXACT": 8
+    },
+    "device": null,
+    "cases": [
+     "ability:sandveil:defender@bndacc71",
+     "ability:sandveil:defender@bndacc72"
+    ]
    }
   ],
-  "battles": 296,
-  "requests_compared": 3136
+  "battles": 312,
+  "requests_compared": 3264
  },
  "comparison": {
   "compared": [
@@ -1032,7 +1091,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "f949b65acc90bc6de67f298a0a092b8d2f3f39f4",
+  "engine_source": "c9dbc3b8d85685362064c9ec9a9997a041b63798",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1048,85 +1107,64 @@
   "backend": "cpu",
   "device_leg": "not run",
   "lanes": 64,
-  "patched": [],
-  "public_engine_source": "889c2e849cc942be38a3a81f80f56c5bf9dce25b"
+  "patched": []
  },
  "deferred_classes": {
   "TRACE-FAINT": {
-   "lanes": 6,
+   "lanes": 8,
    "description": "a fainted Trace holder keeps its copied ability in the engine state; the simulator restores Trace at the faint (clearVolatile), with no protocol line. Nothing in the transition reads a fainted mon's ability (read from code, unmeasured); what the observations show for it is the Trace tracking work's measurement"
   }
  },
  "seconds": {
-  "proof": 15.5,
-  "self_test": 24.8
+  "proof": 16.6,
+  "self_test": 32.9
  },
- "public_compared": {
-  "battles": 168,
-  "lanes_per_scenario": 16,
-  "requests_compared": 1600,
-  "mixed_order_steps": 83
- },
- "public_discrepancies": [
-  {
-   "scenario": "contract_1",
-   "case": "ability:hustle:attacker@acc71",
-   "status": "MISMATCH",
-   "first": {
-    "step": 5,
-    "fields": [
-     {
-      "field": "1:0:borrowed_ability",
-      "b2": "hustle",
-      "device": ""
-     },
-     {
-      "field": "1:0:shown_ability",
-      "b2": "hustle",
-      "device": ""
-     }
-    ]
-   }
-  },
-  {
-   "scenario": "contract_3",
-   "case": "ability:compoundeyes:attacker@acc89",
-   "status": "MISMATCH",
-   "first": {
-    "step": 6,
-    "fields": [
-     {
-      "field": "1:0:borrowed_ability",
-      "b2": "compoundeyes",
-      "device": ""
-     },
-     {
-      "field": "1:0:shown_ability",
-      "b2": "compoundeyes",
-      "device": ""
-     }
-    ]
-   }
-  },
-  {
-   "scenario": "contract_3",
-   "case": "ability:compoundeyes:attacker@acc90",
-   "status": "MISMATCH",
-   "first": {
-    "step": 4,
-    "fields": [
-     {
-      "field": "1:0:borrowed_ability",
-      "b2": "compoundeyes",
-      "device": ""
-     },
-     {
-      "field": "1:0:shown_ability",
-      "b2": "compoundeyes",
-      "device": ""
-     }
-    ]
-   }
-  }
- ]
+ "contract_digest": "544b83dd84aa24c6fa8ebf514db9391bf7d7b6ff551b0aeac59cfa0d3740f86c",
+ "scenario_inventory": [
+  "ability:compoundeyes:attacker@acc71",
+  "ability:compoundeyes:attacker@acc72",
+  "ability:compoundeyes:attacker@acc81",
+  "ability:compoundeyes:attacker@acc89",
+  "ability:compoundeyes:attacker@acc90",
+  "ability:hustle:attacker@acc71",
+  "ability:hustle:attacker@acc72",
+  "ability:hustle:attacker@acc81",
+  "ability:hustle:attacker@acc89",
+  "ability:hustle:attacker@acc90",
+  "ability:hustle:attacker@bndacc71",
+  "ability:hustle:attacker@bndacc72",
+  "ability:owntempo:defender",
+  "ability:owntempo:defender+miss",
+  "ability:owntempo:defender+protect",
+  "ability:owntempo:defender+secondary-control",
+  "ability:owntempo:defender+substitute",
+  "ability:pressure:defender",
+  "ability:sandveil:defender@acc71",
+  "ability:sandveil:defender@acc72",
+  "ability:sandveil:defender@acc81",
+  "ability:sandveil:defender@acc89",
+  "ability:sandveil:defender@acc90",
+  "ability:sandveil:defender@bndacc71",
+  "ability:sandveil:defender@bndacc72",
+  "accuracy<90",
+  "accuracy>=90",
+  "fuzz_holders",
+  "fuzz_mirror_substitute",
+  "item:lumberry:defender",
+  "matchup:x0 Misdreavus",
+  "matchup:x0.25 Aggron",
+  "matchup:x0.5 Regirock",
+  "matchup:x1 Blissey",
+  "matchup:x1 Hypno",
+  "matchup:x1 Muk",
+  "state:has-volatile:confusion",
+  "state:stage-limit:atk",
+  "volatile:protect",
+  "volatile:substitute"
+ ],
+ "policy": {
+  "exemptions": [],
+  "handler_gaps": [],
+  "handled": []
+ }
 }

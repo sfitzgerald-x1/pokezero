@@ -39,11 +39,11 @@
     "onSourceModifyAccuracy",
     "onModifyAtk"
    ],
-   "encountered": 149,
+   "encountered": 210,
    "outcomes": {
-    "hit": 26,
-    "missed": 117,
-    "protected": 6
+    "hit": 49,
+    "missed": 148,
+    "protected": 13
    }
   },
   {
@@ -54,9 +54,9 @@
    "why": [
     "onDeductPP"
    ],
-   "encountered": 96,
+   "encountered": 90,
    "outcomes": {
-    "hit": 94,
+    "hit": 88,
     "missed": 2
    }
   },
@@ -68,11 +68,10 @@
    "why": [
     "onDamagingHit"
    ],
-   "encountered": 59,
+   "encountered": 19,
    "outcomes": {
-    "hit": 58,
-    "missed": 1,
-    "revealed:Color Change": 24
+    "hit": 19,
+    "revealed:Color Change": 19
    }
   },
   {
@@ -97,10 +96,10 @@
    "why": [
     "onModifyAccuracy"
    ],
-   "encountered": 133,
+   "encountered": 174,
    "outcomes": {
-    "hit": 56,
-    "missed": 77
+    "hit": 78,
+    "missed": 96
    }
   },
   {
@@ -126,10 +125,9 @@
    "why": [
     "onCriticalHit"
    ],
-   "encountered": 134,
+   "encountered": 47,
    "outcomes": {
-    "hit": 131,
-    "missed": 3
+    "hit": 47
    }
   },
   {
@@ -154,10 +152,9 @@
    "why": [
     "onModifyDef"
    ],
-   "encountered": 73,
+   "encountered": 2,
    "outcomes": {
-    "hit": 69,
-    "missed": 4
+    "hit": 2
    }
   },
   {
@@ -182,9 +179,9 @@
    "why": [
     "onCriticalHit"
    ],
-   "encountered": 141,
+   "encountered": 53,
    "outcomes": {
-    "hit": 141
+    "hit": 53
    }
   },
   {
@@ -209,10 +206,8 @@
    "why": [
     "onModifyCritRatio"
    ],
-   "encountered": 5,
-   "outcomes": {
-    "protected": 5
-   }
+   "encountered": 0,
+   "outcomes": {}
   },
   {
    "id": "item:thickclub:attacker",
@@ -250,9 +245,9 @@
    "why": [
     "flags.protect: Protect blocks it"
    ],
-   "encountered": 111,
+   "encountered": 113,
    "outcomes": {
-    "protected": 111
+    "protected": 113
    }
   },
   {
@@ -274,9 +269,9 @@
   {
    "id": "ability:marvelscale:defender+miss",
    "kind": "negative-control",
-   "encountered": 4,
+   "encountered": 3,
    "outcomes": {
-    "missed": 4
+    "missed": 3
    }
   },
   {
@@ -290,9 +285,9 @@
   {
    "id": "ability:sandveil:defender+miss",
    "kind": "negative-control",
-   "encountered": 77,
+   "encountered": 96,
    "outcomes": {
-    "missed": 77
+    "missed": 96
    }
   },
   {
@@ -316,7 +311,7 @@
   {
    "name": "uses",
    "met": true,
-   "detail": "2767 uses"
+   "detail": "2828 uses"
   },
   {
    "name": "executed in matchups",
@@ -354,9 +349,19 @@
    "detail": "431 uses"
   },
   {
+   "name": "executed in boundary_1",
+   "met": true,
+   "detail": "62 uses"
+  },
+  {
+   "name": "executed in boundary_2",
+   "met": true,
+   "detail": "41 uses"
+  },
+  {
    "name": "hits",
    "met": true,
-   "detail": "2061 successful hits"
+   "detail": "2071 successful hits"
   },
   {
    "name": "threshold accuracy<95 (hit)",
@@ -381,82 +386,82 @@
   {
    "name": "contract ability:hustle:attacker",
    "met": true,
-   "detail": "encountered 149 times"
+   "detail": "encountered 210 times with its precondition holding"
   },
   {
    "name": "contract ability:pressure:defender",
    "met": true,
-   "detail": "encountered 96 times"
+   "detail": "encountered 90 times with its precondition holding"
   },
   {
    "name": "contract ability:colorchange:defender",
    "met": true,
-   "detail": "encountered 59 times"
+   "detail": "encountered 19 times with its precondition holding (16 more without it)"
   },
   {
    "name": "contract ability:compoundeyes:attacker",
    "met": true,
-   "detail": "encountered 148 times"
+   "detail": "encountered 148 times with its precondition holding"
   },
   {
    "name": "contract ability:sandveil:defender",
    "met": true,
-   "detail": "encountered 133 times"
+   "detail": "encountered 174 times with its precondition holding"
   },
   {
    "name": "contract ability:wonderguard:defender",
    "met": true,
-   "detail": "encountered 50 times"
+   "detail": "encountered 50 times with its precondition holding"
   },
   {
    "name": "contract ability:battlearmor:defender",
    "met": true,
-   "detail": "encountered 134 times"
+   "detail": "encountered 47 times with its precondition holding (87 more without it)"
   },
   {
    "name": "contract ability:hugepower:attacker",
    "met": true,
-   "detail": "encountered 32 times"
+   "detail": "encountered 32 times with its precondition holding"
   },
   {
    "name": "contract ability:marvelscale:defender",
    "met": true,
-   "detail": "encountered 73 times"
+   "detail": "encountered 2 times with its precondition holding (67 more without it)"
   },
   {
    "name": "contract ability:purepower:attacker",
    "met": true,
-   "detail": "encountered 28 times"
+   "detail": "encountered 28 times with its precondition holding"
   },
   {
    "name": "contract ability:shellarmor:defender",
    "met": true,
-   "detail": "encountered 141 times"
+   "detail": "encountered 53 times with its precondition holding (88 more without it)"
   },
   {
    "name": "contract item:choiceband:attacker",
    "met": true,
-   "detail": "encountered 29 times"
+   "detail": "encountered 29 times with its precondition holding"
   },
   {
    "name": "contract item:stick:attacker",
-   "met": true,
-   "detail": "encountered 5 times"
+   "met": false,
+   "detail": "encountered 0 times with its precondition holding"
   },
   {
    "name": "contract item:thickclub:attacker",
    "met": true,
-   "detail": "encountered 28 times"
+   "detail": "encountered 28 times with its precondition holding"
   },
   {
    "name": "contract volatile:substitute",
    "met": true,
-   "detail": "encountered 163 times"
+   "detail": "encountered 163 times with its precondition holding"
   },
   {
    "name": "contract volatile:protect",
    "met": true,
-   "detail": "encountered 111 times"
+   "detail": "encountered 113 times with its precondition holding"
   },
   {
    "name": "negative control ability:wonderguard:defender+miss",
@@ -467,6 +472,21 @@
    "name": "negative control ability:wonderguard:defender+protect",
    "met": true,
    "detail": "encountered 4 times"
+  },
+  {
+   "name": "boundary ability:hustle:attacker accuracy",
+   "met": true,
+   "detail": "threshold 76 (simulator): draw 75 hit x2, draw 76 miss x2"
+  },
+  {
+   "name": "boundary ability:compoundeyes:attacker accuracy",
+   "met": false,
+   "detail": "threshold 123 (simulator): draw 122 hit x0, draw 123 miss x0"
+  },
+  {
+   "name": "boundary ability:sandveil:defender accuracy",
+   "met": true,
+   "detail": "threshold 76 (simulator): draw 75 hit x2, draw 76 miss x2"
   }
  ],
  "minimums": {
@@ -527,13 +547,20 @@
  ],
  "self_test": [],
  "coverage": {
-  "uses": 2767,
-  "hits": 2061,
-  "misses": 439,
-  "crits": 276,
+  "basis": "lanes compared exactly to their end only (documented-class, unresolved and failed lanes contribute nothing)",
+  "uses": 2828,
+  "hits": 2071,
+  "misses": 488,
+  "crits": 271,
   "applied": {},
   "eligible_applied": {},
-  "eligible_not_applied": {}
+  "eligible_not_applied": {},
+  "unmet_precondition": {
+   "ability:colorchange:defender": 16,
+   "ability:battlearmor:defender": 87,
+   "ability:marvelscale:defender": 67,
+   "ability:shellarmor:defender": 88
+  }
  },
  "compared": {
   "scenarios": [
@@ -680,10 +707,40 @@
     },
     "device": null,
     "cases": []
+   },
+   {
+    "name": "boundary_1",
+    "lanes": 8,
+    "max_steps": 8,
+    "requests_compared": 64,
+    "uses": 62,
+    "status_counts": {
+     "EXACT": 8
+    },
+    "device": null,
+    "cases": [
+     "ability:hustle:attacker@bndacc75",
+     "ability:hustle:attacker@bndacc76"
+    ]
+   },
+   {
+    "name": "boundary_2",
+    "lanes": 8,
+    "max_steps": 8,
+    "requests_compared": 64,
+    "uses": 41,
+    "status_counts": {
+     "EXACT": 8
+    },
+    "device": null,
+    "cases": [
+     "ability:sandveil:defender@bndacc75",
+     "ability:sandveil:defender@bndacc76"
+    ]
    }
   ],
-  "battles": 360,
-  "requests_compared": 3493
+  "battles": 376,
+  "requests_compared": 3621
  },
  "comparison": {
   "compared": [
@@ -723,7 +780,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "f949b65acc90bc6de67f298a0a092b8d2f3f39f4",
+  "engine_source": "c9dbc3b8d85685362064c9ec9a9997a041b63798",
   "simulator": {
    "certified": true,
    "checks": {
@@ -748,7 +805,73 @@
   }
  },
  "seconds": {
-  "proof": 21.4,
+  "proof": 20.9,
   "self_test": 0.0
+ },
+ "contract_digest": "1eaa30ef2a45c27b7418e809a91e3dc6f7984ec6d6bab2426ad437e307f60857",
+ "scenario_inventory": [
+  "ability:battlearmor:defender@crit0",
+  "ability:battlearmor:defender@crit1",
+  "ability:battlearmor:defender@crit2",
+  "ability:battlearmor:defender@crit3",
+  "ability:battlearmor:defender@crit7",
+  "ability:colorchange:defender",
+  "ability:compoundeyes:attacker@acc75",
+  "ability:compoundeyes:attacker@acc76",
+  "ability:compoundeyes:attacker@acc85",
+  "ability:compoundeyes:attacker@acc94",
+  "ability:compoundeyes:attacker@acc95",
+  "ability:hugepower:attacker",
+  "ability:hustle:attacker@acc75",
+  "ability:hustle:attacker@acc76",
+  "ability:hustle:attacker@acc85",
+  "ability:hustle:attacker@acc94",
+  "ability:hustle:attacker@acc95",
+  "ability:hustle:attacker@bndacc75",
+  "ability:hustle:attacker@bndacc76",
+  "ability:marvelscale:defender",
+  "ability:pressure:defender",
+  "ability:purepower:attacker",
+  "ability:sandveil:defender@acc75",
+  "ability:sandveil:defender@acc76",
+  "ability:sandveil:defender@acc85",
+  "ability:sandveil:defender@acc94",
+  "ability:sandveil:defender@acc95",
+  "ability:sandveil:defender@bndacc75",
+  "ability:sandveil:defender@bndacc76",
+  "ability:shellarmor:defender@crit0",
+  "ability:shellarmor:defender@crit1",
+  "ability:shellarmor:defender@crit2",
+  "ability:shellarmor:defender@crit3",
+  "ability:shellarmor:defender@crit7",
+  "ability:wonderguard:defender",
+  "ability:wonderguard:defender+miss",
+  "ability:wonderguard:defender+protect",
+  "accuracy<95",
+  "accuracy>=95",
+  "crit<2",
+  "crit>=2",
+  "fuzz_holders",
+  "fuzz_mirror_substitute",
+  "item:choiceband:attacker",
+  "item:stick:attacker@crit0",
+  "item:stick:attacker@crit1",
+  "item:stick:attacker@crit2",
+  "item:stick:attacker@crit3",
+  "item:stick:attacker@crit7",
+  "item:thickclub:attacker",
+  "matchup:x0.25 Aggron",
+  "matchup:x0.5 Regirock",
+  "matchup:x1 Blissey",
+  "matchup:x1 Claydol",
+  "matchup:x2 Celebi",
+  "matchup:x4 Heracross",
+  "volatile:protect",
+  "volatile:substitute"
+ ],
+ "policy": {
+  "exemptions": [],
+  "handler_gaps": [],
+  "handled": []
  }
 }

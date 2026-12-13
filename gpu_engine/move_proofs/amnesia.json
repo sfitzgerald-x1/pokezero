@@ -4,12 +4,14 @@
  "move": "amnesia",
  "name": "Amnesia",
  "verdict": {
-  "state": "PROVEN",
+  "state": "THIN",
   "public": "NOT_RUN"
  },
  "registry_eligible": false,
  "reasons": {
-  "state": [],
+  "state": [
+   "self-test row .damage_moves.hits .damage_moves.hits[8]: SURVIVED: SURVIVED: every scenario still exact"
+  ],
   "public": "device leg not run"
  },
  "backend": {
@@ -57,16 +59,14 @@
    "detail": "1292 applications"
   },
   {
-   "name": "self-test row .effects.self_boosts",
+   "name": "self-test row .effects.self_boosts .effects.self_boosts[8]",
    "met": true,
-   "detail": {
-    "scenario": "matchups",
-    "case": "matchup:x0.25 Jirachi",
-    "step": 0,
-    "fields": [
-     "0:0:boosts"
-    ]
-   }
+   "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x0.25 Jirachi', 'step': 0, 'fields': ['0:0:boosts']}"
+  },
+  {
+   "name": "self-test row .damage_moves.hits .damage_moves.hits[8]",
+   "met": false,
+   "detail": "SURVIVED: SURVIVED: every scenario still exact"
   }
  ],
  "minimums": {
@@ -104,38 +104,54 @@
  "self_test": [
   {
    "entry": "row .type",
+   "leaf": ".type[8]",
    "leaves": [
     ".type[8]"
    ],
    "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
    "blocking": false,
+   "exempt": "not_foe_targeting: A self or field move's type is never read in Gen 3 singles: the simulator checks type immunity and effectiveness only against a target (sim/battle-actions.ts tryMoveHit), and no Gen 3 ability reads the type of a move that targets no foe.",
    "detail": "SURVIVED: every scenario still exact"
   },
   {
    "entry": "row .accuracy",
+   "leaf": ".accuracy[8]",
    "leaves": [
     ".accuracy[8]"
    ],
    "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
    "blocking": false,
+   "exempt": "not_foe_targeting: The simulator rolls accuracy only against a target other than the user (sim/battle-actions.ts hitStepAccuracy); a self or field move never rolls it.",
    "detail": "SURVIVED: every scenario still exact"
   },
   {
    "entry": "row .always_hit",
+   "leaf": ".always_hit[8]",
    "leaves": [
     ".always_hit[8]"
    ],
    "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
    "blocking": false,
+   "exempt": "not_foe_targeting: As accuracy: a self or field move never rolls accuracy, so whether it bypasses the roll is never read.",
    "detail": "SURVIVED: every scenario still exact"
   },
   {
    "entry": "row .effects.self_boosts",
+   "leaf": ".effects.self_boosts[8]",
    "leaves": [
     ".effects.self_boosts[8]"
    ],
    "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
    "blocking": true,
+   "exempt": null,
    "detail": {
     "scenario": "matchups",
     "case": "matchup:x0.25 Jirachi",
@@ -147,51 +163,72 @@
   },
   {
    "entry": "row .combat.status_move",
+   "leaf": ".combat.status_move[8]",
    "leaves": [
     ".combat.status_move[8]"
    ],
    "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
    "blocking": false,
+   "exempt": "no_wonder_guard_entry: Read only to exempt a Status move from Wonder Guard (gpu_engine/combat.py:141; data/abilities.ts wonderguard.onTryHit returns for move.category === 'Status'). Where Wonder Guard is not on the move's contract no scenario can read it.",
    "detail": "SURVIVED: every scenario still exact"
   },
   {
    "entry": "row .damage_moves.hits",
+   "leaf": ".damage_moves.hits[8]",
    "leaves": [
     ".damage_moves.hits[8]"
    ],
    "detected": false,
-   "blocking": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": true,
+   "exempt": null,
    "detail": "SURVIVED: every scenario still exact"
   },
   {
    "entry": "row .sleep_talk.callable",
+   "leaf": ".sleep_talk.callable[8]",
    "leaves": [
     ".sleep_talk.callable[8]"
    ],
    "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
    "blocking": false,
+   "exempt": "always: Read only when Sleep Talk picks a move (gpu_engine/sleep_talk.py); Sleep Talk is not a filler move (move_proof.FILLER_EXCLUDED), so no proof of this move can read it: it belongs to Sleep Talk's proof.",
    "detail": "SURVIVED: every scenario still exact"
   },
   {
    "entry": "row .encore.allowed_last",
+   "leaf": ".encore.allowed_last[8]",
    "leaves": [
     ".encore.allowed_last[8]"
    ],
    "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
    "blocking": false,
+   "exempt": "always: Read only when Encore is used (gpu_engine/encore.py); Encore is not a filler move (FILLER_EXCLUDED): it belongs to Encore's proof.",
    "detail": "SURVIVED: every scenario still exact"
   },
   {
    "entry": "row .transform.copied_pp",
+   "leaf": ".transform.copied_pp[8]",
    "leaves": [
     ".transform.copied_pp[8]"
    ],
    "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
    "blocking": false,
+   "exempt": "always: Read only when Transform copies the move's PP (gpu_engine/transform.py); Transform is not a filler move (FILLER_EXCLUDED): it belongs to Transform's proof.",
    "detail": "SURVIVED: every scenario still exact"
   }
  ],
  "coverage": {
+  "basis": "lanes compared exactly to their end only (documented-class, unresolved and failed lanes contribute nothing)",
   "uses": 1292,
   "hits": 1292,
   "misses": 0,
@@ -202,7 +239,8 @@
   "eligible_applied": {
    "selfboost:spd+2": 733
   },
-  "eligible_not_applied": {}
+  "eligible_not_applied": {},
+  "unmet_precondition": {}
  },
  "compared": {
   "scenarios": [
@@ -281,7 +319,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "f949b65acc90bc6de67f298a0a092b8d2f3f39f4",
+  "engine_source": "c9dbc3b8d85685362064c9ec9a9997a041b63798",
   "simulator": {
    "certified": true,
    "checks": {
@@ -301,7 +339,23 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 6.2,
-  "self_test": 10.2
+  "proof": 6.3,
+  "self_test": 10.1
+ },
+ "contract_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+ "scenario_inventory": [
+  "fuzz_holders",
+  "fuzz_mirror_substitute",
+  "matchup:x0 Tyranitar",
+  "matchup:x0.25 Jirachi",
+  "matchup:x0.5 Lugia",
+  "matchup:x1 Blissey",
+  "matchup:x1 Rhydon",
+  "matchup:x2 Muk"
+ ],
+ "policy": {
+  "exemptions": [],
+  "handler_gaps": [],
+  "handled": []
  }
 }
