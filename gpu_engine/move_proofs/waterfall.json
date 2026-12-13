@@ -10,7 +10,7 @@
  "registry_eligible": false,
  "reasons": {
   "state": [
-   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: SURVIVED: every scenario still exact"
+   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact"
   ],
   "public": "device leg not run"
  },
@@ -610,7 +610,7 @@
   {
    "name": "self-test ability:pressure:defender .entry.pressure[47]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:pressure:defender .pressure.pressure[47]",
@@ -896,7 +896,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:pressure:defender",
@@ -1323,7 +1323,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Sleep Talk picks a move (gpu_engine/sleep_talk.py); Sleep Talk is not a filler move (move_proof.FILLER_EXCLUDED), so no proof of this move can read it: it belongs to Sleep Talk's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .encore.allowed_last",
@@ -1336,7 +1336,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Encore is used (gpu_engine/encore.py); Encore is not a filler move (FILLER_EXCLUDED): it belongs to Encore's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .focus_punch.damaging",
@@ -1349,7 +1349,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only to decide whether a hit interrupts a Focus Punch charge; Focus Punch is not a filler move (FILLER_EXCLUDED): it belongs to Focus Punch's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .transform.copied_pp",
@@ -1362,7 +1362,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Transform copies the move's PP (gpu_engine/transform.py); Transform is not a filler move (FILLER_EXCLUDED): it belongs to Transform's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   }
  ],
  "coverage": {
@@ -1579,7 +1579,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c9dbc3b8d85685362064c9ec9a9997a041b63798",
+  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1604,8 +1604,8 @@
   }
  },
  "seconds": {
-  "proof": 25.4,
-  "self_test": 47.5
+  "proof": 24.3,
+  "self_test": 44.1
  },
  "contract_digest": "8991543156153d5c5c6c7ba1a6fdd8e4b81bb67c659aa1685a8cdae4eb52a911",
  "scenario_inventory": [

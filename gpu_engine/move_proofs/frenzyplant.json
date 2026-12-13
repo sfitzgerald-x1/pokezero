@@ -10,11 +10,11 @@
  "registry_eligible": false,
  "reasons": {
   "state": [
-   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test item:lightball:attacker .items.light_ball[52]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test item:stick:attacker .critical.stick[116]: SURVIVED: SURVIVED: every scenario still exact",
+   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
+   "self-test item:lightball:attacker .items.light_ball[52]: SURVIVED: every scenario still exact",
+   "self-test item:stick:attacker .critical.stick[116]: SURVIVED: every scenario still exact",
    "self-test item:souldew:attacker .items.soul_dew[111]: UNATTRIBUTED: {'first_unattributed': {'scenario': 'contract_2', 'case': 'item:souldew:defender', 'step': 0, 'fields': ['0:0:hp', '1:0:hp']}, 'unattributed_lanes': 3}",
-   "boundary ability:compoundeyes:attacker accuracy: threshold 117 (simulator): draw 116 hit x0, draw 117 miss x0"
+   "boundary ability:compoundeyes:attacker accuracy: threshold 117 (simulator) is 100 or more: no draw can miss, so the modifier has no observable boundary (unmet; never credited)"
   ],
   "public": "device leg not run"
  },
@@ -478,7 +478,7 @@
   {
    "name": "self-test ability:pressure:defender .entry.pressure[47]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:pressure:defender .pressure.pressure[47]",
@@ -518,12 +518,12 @@
   {
    "name": "self-test item:lightball:attacker .items.light_ball[52]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test item:stick:attacker .critical.stick[116]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test item:souldew:defender .items.soul_dew[111]",
@@ -573,7 +573,7 @@
   {
    "name": "boundary ability:compoundeyes:attacker accuracy",
    "met": false,
-   "detail": "threshold 117 (simulator): draw 116 hit x0, draw 117 miss x0"
+   "detail": "threshold 117 (simulator) is 100 or more: no draw can miss, so the modifier has no observable boundary (unmet; never credited)"
   },
   {
    "name": "boundary ability:sandveil:defender accuracy",
@@ -694,7 +694,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:pressure:defender",
@@ -863,7 +863,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "item:stick:attacker",
@@ -876,7 +876,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "item:souldew:defender",
@@ -1083,7 +1083,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Sleep Talk picks a move (gpu_engine/sleep_talk.py); Sleep Talk is not a filler move (move_proof.FILLER_EXCLUDED), so no proof of this move can read it: it belongs to Sleep Talk's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .encore.allowed_last",
@@ -1096,7 +1096,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Encore is used (gpu_engine/encore.py); Encore is not a filler move (FILLER_EXCLUDED): it belongs to Encore's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .focus_punch.damaging",
@@ -1109,7 +1109,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only to decide whether a hit interrupts a Focus Punch charge; Focus Punch is not a filler move (FILLER_EXCLUDED): it belongs to Focus Punch's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .transform.copied_pp",
@@ -1122,7 +1122,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Transform copies the move's PP (gpu_engine/transform.py); Transform is not a filler move (FILLER_EXCLUDED): it belongs to Transform's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   }
  ],
  "coverage": {
@@ -1347,7 +1347,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c9dbc3b8d85685362064c9ec9a9997a041b63798",
+  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1372,8 +1372,8 @@
   }
  },
  "seconds": {
-  "proof": 20.5,
-  "self_test": 39.9
+  "proof": 19.8,
+  "self_test": 38.0
  },
  "contract_digest": "9d0c33709d8ab9dcde51d3335a31e52f1436f910677f6691172aee0ef66af493",
  "scenario_inventory": [

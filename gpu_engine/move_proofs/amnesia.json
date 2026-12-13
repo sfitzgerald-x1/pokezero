@@ -10,7 +10,7 @@
  "registry_eligible": false,
  "reasons": {
   "state": [
-   "self-test row .damage_moves.hits .damage_moves.hits[8]: SURVIVED: SURVIVED: every scenario still exact"
+   "self-test row .damage_moves.hits .damage_moves.hits[8]: SURVIVED: every scenario still exact"
   ],
   "public": "device leg not run"
  },
@@ -66,7 +66,7 @@
   {
    "name": "self-test row .damage_moves.hits .damage_moves.hits[8]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   }
  ],
  "minimums": {
@@ -113,7 +113,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "not_foe_targeting: A self or field move's type is never read in Gen 3 singles: the simulator checks type immunity and effectiveness only against a target (sim/battle-actions.ts tryMoveHit), and no Gen 3 ability reads the type of a move that targets no foe.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .accuracy",
@@ -126,7 +126,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "not_foe_targeting: The simulator rolls accuracy only against a target other than the user (sim/battle-actions.ts hitStepAccuracy); a self or field move never rolls it.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .always_hit",
@@ -139,7 +139,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "not_foe_targeting: As accuracy: a self or field move never rolls accuracy, so whether it bypasses the roll is never read.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .effects.self_boosts",
@@ -172,7 +172,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "no_wonder_guard_entry: Read only to exempt a Status move from Wonder Guard (gpu_engine/combat.py:141; data/abilities.ts wonderguard.onTryHit returns for move.category === 'Status'). Where Wonder Guard is not on the move's contract no scenario can read it.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .damage_moves.hits",
@@ -185,7 +185,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .sleep_talk.callable",
@@ -198,7 +198,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Sleep Talk picks a move (gpu_engine/sleep_talk.py); Sleep Talk is not a filler move (move_proof.FILLER_EXCLUDED), so no proof of this move can read it: it belongs to Sleep Talk's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .encore.allowed_last",
@@ -211,7 +211,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Encore is used (gpu_engine/encore.py); Encore is not a filler move (FILLER_EXCLUDED): it belongs to Encore's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .transform.copied_pp",
@@ -224,7 +224,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Transform copies the move's PP (gpu_engine/transform.py); Transform is not a filler move (FILLER_EXCLUDED): it belongs to Transform's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   }
  ],
  "coverage": {
@@ -319,7 +319,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c9dbc3b8d85685362064c9ec9a9997a041b63798",
+  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
   "simulator": {
    "certified": true,
    "checks": {
@@ -339,8 +339,8 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 6.3,
-  "self_test": 10.1
+  "proof": 6.2,
+  "self_test": 9.6
  },
  "contract_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
  "scenario_inventory": [

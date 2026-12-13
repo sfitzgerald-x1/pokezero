@@ -120,7 +120,7 @@
   {
    "name": "self-test ability:pressure:defender .entry.pressure[47]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:pressure:defender .pressure.pressure[47]",
@@ -130,12 +130,12 @@
   {
    "name": "self-test row .type .type[27]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test row .always_hit .always_hit[27]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test row .effects.protectable .effects.protectable[27]",
@@ -150,7 +150,7 @@
   {
    "name": "self-test row .damage_moves.hits .damage_moves.hits[27]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test row .linked_traps.move .linked_traps.move[27]",
@@ -197,7 +197,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:pressure:defender",
@@ -231,7 +231,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .accuracy",
@@ -244,7 +244,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always_hits: accuracy: true in the simulator's data: the roll is skipped (hitStepAccuracy returns early), so the stored accuracy value is never read; the always_hit row itself stays blocking.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .always_hit",
@@ -257,7 +257,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .effects.protectable",
@@ -292,7 +292,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "no_wonder_guard_entry: Read only to exempt a Status move from Wonder Guard (gpu_engine/combat.py:141; data/abilities.ts wonderguard.onTryHit returns for move.category === 'Status'). Where Wonder Guard is not on the move's contract no scenario can read it.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .pressure.targets_foe",
@@ -326,7 +326,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .linked_traps.move",
@@ -361,7 +361,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Sleep Talk picks a move (gpu_engine/sleep_talk.py); Sleep Talk is not a filler move (move_proof.FILLER_EXCLUDED), so no proof of this move can read it: it belongs to Sleep Talk's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .encore.allowed_last",
@@ -374,7 +374,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Encore is used (gpu_engine/encore.py); Encore is not a filler move (FILLER_EXCLUDED): it belongs to Encore's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .transform.copied_pp",
@@ -387,7 +387,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Transform copies the move's PP (gpu_engine/transform.py); Transform is not a filler move (FILLER_EXCLUDED): it belongs to Transform's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   }
  ],
  "coverage": {
@@ -499,7 +499,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c9dbc3b8d85685362064c9ec9a9997a041b63798",
+  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
   "simulator": {
    "certified": true,
    "checks": {
@@ -519,8 +519,8 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 8.3,
-  "self_test": 14.4
+  "proof": 8.2,
+  "self_test": 14.1
  },
  "contract_digest": "0e44e76cf127462a3fa6c7b44a1d275b393414edb667387ff94a1c9399d54a1a",
  "scenario_inventory": [

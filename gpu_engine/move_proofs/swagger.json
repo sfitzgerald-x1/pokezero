@@ -10,10 +10,10 @@
  "registry_eligible": false,
  "reasons": {
   "state": [
-   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test ability:owntempo:defender .entry.own_tempo[42]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test row .damage_moves.hits .damage_moves.hits[324]: SURVIVED: SURVIVED: every scenario still exact",
-   "boundary ability:compoundeyes:attacker accuracy: threshold 117 (simulator): draw 116 hit x0, draw 117 miss x0"
+   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
+   "self-test ability:owntempo:defender .entry.own_tempo[42]: SURVIVED: every scenario still exact",
+   "self-test row .damage_moves.hits .damage_moves.hits[324]: SURVIVED: every scenario still exact",
+   "boundary ability:compoundeyes:attacker accuracy: threshold 117 (simulator) is 100 or more: no draw can miss, so the modifier has no observable boundary (unmet; never credited)"
   ],
   "public": "device leg not run"
  },
@@ -398,7 +398,7 @@
   {
    "name": "self-test ability:pressure:defender .entry.pressure[47]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:pressure:defender .pressure.pressure[47]",
@@ -418,7 +418,7 @@
   {
    "name": "self-test ability:owntempo:defender .entry.own_tempo[42]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:owntempo:defender .secondary.own_tempo[42]",
@@ -463,7 +463,7 @@
   {
    "name": "self-test row .damage_moves.hits .damage_moves.hits[324]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "boundary ability:hustle:attacker accuracy",
@@ -473,7 +473,7 @@
   {
    "name": "boundary ability:compoundeyes:attacker accuracy",
    "met": false,
-   "detail": "threshold 117 (simulator): draw 116 hit x0, draw 117 miss x0"
+   "detail": "threshold 117 (simulator) is 100 or more: no draw can miss, so the modifier has no observable boundary (unmet; never credited)"
   },
   {
    "name": "boundary ability:sandveil:defender accuracy",
@@ -565,7 +565,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:pressure:defender",
@@ -644,7 +644,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:owntempo:defender",
@@ -812,7 +812,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "no_wonder_guard_entry: Read only to exempt a Status move from Wonder Guard (gpu_engine/combat.py:141; data/abilities.ts wonderguard.onTryHit returns for move.category === 'Status'). Where Wonder Guard is not on the move's contract no scenario can read it.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .pressure.targets_foe",
@@ -846,7 +846,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .sleep_talk.callable",
@@ -859,7 +859,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Sleep Talk picks a move (gpu_engine/sleep_talk.py); Sleep Talk is not a filler move (move_proof.FILLER_EXCLUDED), so no proof of this move can read it: it belongs to Sleep Talk's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .encore.allowed_last",
@@ -872,7 +872,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Encore is used (gpu_engine/encore.py); Encore is not a filler move (FILLER_EXCLUDED): it belongs to Encore's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .transform.copied_pp",
@@ -885,7 +885,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Transform copies the move's PP (gpu_engine/transform.py); Transform is not a filler move (FILLER_EXCLUDED): it belongs to Transform's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   }
  ],
  "coverage": {
@@ -1091,7 +1091,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c9dbc3b8d85685362064c9ec9a9997a041b63798",
+  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1116,8 +1116,8 @@
   }
  },
  "seconds": {
-  "proof": 16.6,
-  "self_test": 32.9
+  "proof": 16.0,
+  "self_test": 30.7
  },
  "contract_digest": "544b83dd84aa24c6fa8ebf514db9391bf7d7b6ff551b0aeac59cfa0d3740f86c",
  "scenario_inventory": [

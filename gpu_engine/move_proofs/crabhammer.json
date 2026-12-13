@@ -693,7 +693,7 @@
   {
    "name": "boundary ability:compoundeyes:attacker accuracy",
    "met": false,
-   "detail": "threshold 110 (simulator): draw 109 hit x0, draw 110 miss x0"
+   "detail": "threshold 110 (simulator) is 100 or more: no draw can miss, so the modifier has no observable boundary (unmet; never credited)"
   },
   {
    "name": "boundary ability:sandveil:defender accuracy",
@@ -981,7 +981,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c9dbc3b8d85685362064c9ec9a9997a041b63798",
+  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1001,7 +1001,7 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 27.1,
+  "proof": 27.0,
   "self_test": 0.0
  },
  "contract_digest": "bd3b3a7d15fb01648b35627acda8a2388f5c93088296361f861d01b98769f7f5",

@@ -10,8 +10,8 @@
  "registry_eligible": false,
  "reasons": {
   "state": [
-   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test row .always_hit .always_hit[278]: SURVIVED: SURVIVED: every scenario still exact"
+   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
+   "self-test row .always_hit .always_hit[278]: SURVIVED: every scenario still exact"
   ],
   "public": "device leg not run"
  },
@@ -423,7 +423,7 @@
   {
    "name": "self-test ability:pressure:defender .entry.pressure[47]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:pressure:defender .pressure.pressure[47]",
@@ -493,7 +493,7 @@
   {
    "name": "self-test row .always_hit .always_hit[278]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test row .effects.protectable .effects.protectable[278]",
@@ -605,7 +605,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:pressure:defender",
@@ -882,7 +882,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always_hits: accuracy: true in the simulator's data: the roll is skipped (hitStepAccuracy returns early), so the stored accuracy value is never read; the always_hit row itself stays blocking.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .always_hit",
@@ -895,7 +895,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .effects.protectable",
@@ -969,7 +969,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Sleep Talk picks a move (gpu_engine/sleep_talk.py); Sleep Talk is not a filler move (move_proof.FILLER_EXCLUDED), so no proof of this move can read it: it belongs to Sleep Talk's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .encore.allowed_last",
@@ -982,7 +982,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Encore is used (gpu_engine/encore.py); Encore is not a filler move (FILLER_EXCLUDED): it belongs to Encore's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .focus_punch.damaging",
@@ -995,7 +995,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only to decide whether a hit interrupts a Focus Punch charge; Focus Punch is not a filler move (FILLER_EXCLUDED): it belongs to Focus Punch's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .transform.copied_pp",
@@ -1008,7 +1008,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Transform copies the move's PP (gpu_engine/transform.py); Transform is not a filler move (FILLER_EXCLUDED): it belongs to Transform's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   }
  ],
  "coverage": {
@@ -1184,7 +1184,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c9dbc3b8d85685362064c9ec9a9997a041b63798",
+  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1209,8 +1209,8 @@
   }
  },
  "seconds": {
-  "proof": 20.1,
-  "self_test": 37.1
+  "proof": 19.5,
+  "self_test": 34.8
  },
  "contract_digest": "0ae62ce0d7a02991d9483e7100bdb2da602c6b1b7863dac9956137fd42c90be9",
  "scenario_inventory": [

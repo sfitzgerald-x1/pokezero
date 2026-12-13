@@ -11,9 +11,9 @@
  "reasons": {
   "state": [
    "contract ability:marvelscale:defender: encountered 0 times with its precondition holding (28 more without it)",
-   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test ability:wonderguard:defender .combat.wonder_guard[80]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test ability:marvelscale:defender .combat.marvel_scale[35]: SURVIVED: SURVIVED: every scenario still exact"
+   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
+   "self-test ability:wonderguard:defender .combat.wonder_guard[80]: SURVIVED: every scenario still exact",
+   "self-test ability:marvelscale:defender .combat.marvel_scale[35]: SURVIVED: every scenario still exact"
   ],
   "public": "device leg not run"
  },
@@ -542,7 +542,7 @@
   {
    "name": "self-test ability:pressure:defender .entry.pressure[47]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:pressure:defender .pressure.pressure[47]",
@@ -562,7 +562,7 @@
   {
    "name": "self-test ability:wonderguard:defender .combat.wonder_guard[80]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:battlearmor:defender .critical.armor[3]",
@@ -577,7 +577,7 @@
   {
    "name": "self-test ability:marvelscale:defender .combat.marvel_scale[35]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:purepower:attacker .combat.doubled_attack[48]",
@@ -813,7 +813,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:pressure:defender",
@@ -887,7 +887,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "Every format holder of Color Change (Kecleon, Normal) is immune to this Ghost move by the Gen 3 type chart, and Color Change acts only after the holder takes damage (data/abilities.ts colorchange.onAfterMoveSecondary), which an immune target never does.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:wonderguard:defender",
@@ -900,7 +900,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:battlearmor:defender",
@@ -953,7 +953,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:purepower:attacker",
@@ -1148,7 +1148,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always_hits: accuracy: true in the simulator's data: the roll is skipped (hitStepAccuracy returns early), so the stored accuracy value is never read; the always_hit row itself stays blocking.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .always_hit",
@@ -1262,7 +1262,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Sleep Talk picks a move (gpu_engine/sleep_talk.py); Sleep Talk is not a filler move (move_proof.FILLER_EXCLUDED), so no proof of this move can read it: it belongs to Sleep Talk's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .encore.allowed_last",
@@ -1275,7 +1275,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Encore is used (gpu_engine/encore.py); Encore is not a filler move (FILLER_EXCLUDED): it belongs to Encore's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .focus_punch.damaging",
@@ -1288,7 +1288,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only to decide whether a hit interrupts a Focus Punch charge; Focus Punch is not a filler move (FILLER_EXCLUDED): it belongs to Focus Punch's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .transform.copied_pp",
@@ -1301,7 +1301,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Transform copies the move's PP (gpu_engine/transform.py); Transform is not a filler move (FILLER_EXCLUDED): it belongs to Transform's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   }
  ],
  "coverage": {
@@ -1493,7 +1493,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c9dbc3b8d85685362064c9ec9a9997a041b63798",
+  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1513,8 +1513,8 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 23.2,
-  "self_test": 54.8
+  "proof": 21.7,
+  "self_test": 50.8
  },
  "contract_digest": "aac86d5ede8b0cd96137ffd439d75a5002be6ac1fe8b99a718b31065636674ef",
  "scenario_inventory": [

@@ -11,17 +11,17 @@
  "reasons": {
   "state": [
    "contract ability:marvelscale:defender: encountered 0 times with its precondition holding (29 more without it)",
-   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test ability:serenegrace:attacker .secondary.grace[56]: SURVIVED: SURVIVED: every scenario still exact",
+   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
+   "self-test ability:serenegrace:attacker .secondary.grace[56]: SURVIVED: every scenario still exact",
    "self-test ability:wonderguard:defender .combat.wonder_guard[80]: UNATTRIBUTED: {'first_unattributed': {'scenario': 'fuzz_holders', 'case': None, 'step': 8, 'fields': ['1:3:hp', '1:3:fainted', '0:mask', '1:mask']}, 'unattributed_lanes': 1}",
-   "self-test ability:clearbody:defender .effects.drop_block[6]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test ability:clearbody:defender .entry.attack_drop_immune[6]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test ability:clearbody:defender .secondary.drop_block[6]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test ability:marvelscale:defender .combat.marvel_scale[35]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test ability:whitesmoke:defender .effects.drop_block[79]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test ability:whitesmoke:defender .entry.attack_drop_immune[79]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test ability:whitesmoke:defender .secondary.drop_block[79]: SURVIVED: SURVIVED: every scenario still exact",
-   "boundary ability:compoundeyes:attacker accuracy: threshold 104 (simulator): draw 103 hit x0, draw 104 miss x0"
+   "self-test ability:clearbody:defender .effects.drop_block[6]: SURVIVED: every scenario still exact",
+   "self-test ability:clearbody:defender .entry.attack_drop_immune[6]: SURVIVED: every scenario still exact",
+   "self-test ability:clearbody:defender .secondary.drop_block[6]: SURVIVED: every scenario still exact",
+   "self-test ability:marvelscale:defender .combat.marvel_scale[35]: SURVIVED: every scenario still exact",
+   "self-test ability:whitesmoke:defender .effects.drop_block[79]: SURVIVED: every scenario still exact",
+   "self-test ability:whitesmoke:defender .entry.attack_drop_immune[79]: SURVIVED: every scenario still exact",
+   "self-test ability:whitesmoke:defender .secondary.drop_block[79]: SURVIVED: every scenario still exact",
+   "boundary ability:compoundeyes:attacker accuracy: threshold 104 (simulator) is 100 or more: no draw can miss, so the modifier has no observable boundary (unmet; never credited)"
   ],
   "public": "device leg not run"
  },
@@ -697,7 +697,7 @@
   {
    "name": "self-test ability:pressure:defender .entry.pressure[47]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:pressure:defender .pressure.pressure[47]",
@@ -722,7 +722,7 @@
   {
    "name": "self-test ability:serenegrace:attacker .secondary.grace[56]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:wonderguard:defender .combat.wonder_guard[80]",
@@ -737,12 +737,12 @@
   {
    "name": "self-test ability:clearbody:defender .effects.drop_block[6]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:clearbody:defender .entry.attack_drop_immune[6]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:clearbody:defender .secondary.clear_body[6]",
@@ -752,7 +752,7 @@
   {
    "name": "self-test ability:clearbody:defender .secondary.drop_block[6]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:hugepower:attacker .combat.doubled_attack[20]",
@@ -762,7 +762,7 @@
   {
    "name": "self-test ability:marvelscale:defender .combat.marvel_scale[35]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:purepower:attacker .combat.doubled_attack[48]",
@@ -782,12 +782,12 @@
   {
    "name": "self-test ability:whitesmoke:defender .effects.drop_block[79]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:whitesmoke:defender .entry.attack_drop_immune[79]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:whitesmoke:defender .secondary.clear_body[79]",
@@ -797,7 +797,7 @@
   {
    "name": "self-test ability:whitesmoke:defender .secondary.drop_block[79]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test item:choiceband:attacker .items.choice_band[17]",
@@ -867,7 +867,7 @@
   {
    "name": "boundary ability:compoundeyes:attacker accuracy",
    "met": false,
-   "detail": "threshold 104 (simulator): draw 103 hit x0, draw 104 miss x0"
+   "detail": "threshold 104 (simulator) is 100 or more: no draw can miss, so the modifier has no observable boundary (unmet; never credited)"
   },
   {
    "name": "boundary ability:sandveil:defender accuracy",
@@ -967,7 +967,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:pressure:defender",
@@ -1063,7 +1063,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:wonderguard:defender",
@@ -1122,7 +1122,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:clearbody:defender",
@@ -1135,7 +1135,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:clearbody:defender",
@@ -1168,7 +1168,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:hugepower:attacker",
@@ -1201,7 +1201,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:purepower:attacker",
@@ -1274,7 +1274,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:whitesmoke:defender",
@@ -1287,7 +1287,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:whitesmoke:defender",
@@ -1320,7 +1320,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "item:choiceband:attacker",
@@ -1579,7 +1579,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Sleep Talk picks a move (gpu_engine/sleep_talk.py); Sleep Talk is not a filler move (move_proof.FILLER_EXCLUDED), so no proof of this move can read it: it belongs to Sleep Talk's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .encore.allowed_last",
@@ -1592,7 +1592,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Encore is used (gpu_engine/encore.py); Encore is not a filler move (FILLER_EXCLUDED): it belongs to Encore's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .focus_punch.damaging",
@@ -1605,7 +1605,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only to decide whether a hit interrupts a Focus Punch charge; Focus Punch is not a filler move (FILLER_EXCLUDED): it belongs to Focus Punch's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .transform.copied_pp",
@@ -1618,7 +1618,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Transform copies the move's PP (gpu_engine/transform.py); Transform is not a filler move (FILLER_EXCLUDED): it belongs to Transform's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   }
  ],
  "coverage": {
@@ -1882,7 +1882,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c9dbc3b8d85685362064c9ec9a9997a041b63798",
+  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1907,8 +1907,8 @@
   }
  },
  "seconds": {
-  "proof": 29.9,
-  "self_test": 83.0
+  "proof": 28.7,
+  "self_test": 75.8
  },
  "contract_digest": "fbc0f6bc0f373a0b30bd8730ca27560ab520e5fa6b6f2295a4c723f62242c7f8",
  "scenario_inventory": [

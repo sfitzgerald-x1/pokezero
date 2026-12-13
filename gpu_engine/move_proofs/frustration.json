@@ -13,13 +13,13 @@
    "contract ability:colorchange:defender: encountered 0 times with its precondition holding (21 more without it)",
    "contract ability:marvelscale:defender: encountered 0 times with its precondition holding (21 more without it)",
    "contract state:happiness-sweep: no generated case varies happiness yet",
-   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test ability:colorchange:defender .secondary.color_change[8]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test ability:hugepower:attacker .combat.doubled_attack[20]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test ability:marvelscale:defender .combat.marvel_scale[35]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test ability:purepower:attacker .combat.doubled_attack[48]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test item:silkscarf:attacker .items.type_boost[107]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test item:thickclub:attacker .items.thick_club[119]: SURVIVED: SURVIVED: every scenario still exact",
+   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
+   "self-test ability:colorchange:defender .secondary.color_change[8]: SURVIVED: every scenario still exact",
+   "self-test ability:hugepower:attacker .combat.doubled_attack[20]: SURVIVED: every scenario still exact",
+   "self-test ability:marvelscale:defender .combat.marvel_scale[35]: SURVIVED: every scenario still exact",
+   "self-test ability:purepower:attacker .combat.doubled_attack[48]: SURVIVED: every scenario still exact",
+   "self-test item:silkscarf:attacker .items.type_boost[107]: SURVIVED: every scenario still exact",
+   "self-test item:thickclub:attacker .items.thick_club[119]: SURVIVED: every scenario still exact",
    "handler move.basePowerCallback (contract:state:happiness-sweep): contract entry state:happiness-sweep"
   ],
   "public": "device leg not run"
@@ -631,7 +631,7 @@
   {
    "name": "self-test ability:pressure:defender .entry.pressure[47]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:pressure:defender .pressure.pressure[47]",
@@ -651,7 +651,7 @@
   {
    "name": "self-test ability:colorchange:defender .secondary.color_change[8]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:sandveil:defender .weather.sand_veil[55]",
@@ -666,17 +666,17 @@
   {
    "name": "self-test ability:hugepower:attacker .combat.doubled_attack[20]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:marvelscale:defender .combat.marvel_scale[35]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:purepower:attacker .combat.doubled_attack[48]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:shellarmor:defender .critical.armor[59]",
@@ -686,7 +686,7 @@
   {
    "name": "self-test item:silkscarf:attacker .items.type_boost[107]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test item:choiceband:attacker .items.choice_band[17]",
@@ -701,7 +701,7 @@
   {
    "name": "self-test item:thickclub:attacker .items.thick_club[119]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test type:ghost:immune .type_num[(1, 8)]",
@@ -922,7 +922,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:pressure:defender",
@@ -996,7 +996,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:sandveil:defender",
@@ -1029,7 +1029,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "Every format holder of Wonder Guard (Shedinja, Bug/Ghost) is immune to this move's type by the Gen 3 type chart (Ghost takes no Normal or Fighting damage), and Wonder Guard can only stop the move (data/abilities.ts wonderguard.onTryHit), which the type immunity already stops (sim/battle-actions.ts hitStepTypeImmunity): no battle state can differ whichever check runs first; only the protocol text can, which the device leg compares.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:battlearmor:defender",
@@ -1062,7 +1062,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:marvelscale:defender",
@@ -1075,7 +1075,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:purepower:attacker",
@@ -1088,7 +1088,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:shellarmor:defender",
@@ -1121,7 +1121,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "item:choiceband:attacker",
@@ -1176,7 +1176,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "type:ghost:immune",
@@ -1371,7 +1371,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Sleep Talk picks a move (gpu_engine/sleep_talk.py); Sleep Talk is not a filler move (move_proof.FILLER_EXCLUDED), so no proof of this move can read it: it belongs to Sleep Talk's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .encore.allowed_last",
@@ -1384,7 +1384,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Encore is used (gpu_engine/encore.py); Encore is not a filler move (FILLER_EXCLUDED): it belongs to Encore's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .focus_punch.damaging",
@@ -1397,7 +1397,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only to decide whether a hit interrupts a Focus Punch charge; Focus Punch is not a filler move (FILLER_EXCLUDED): it belongs to Focus Punch's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .transform.copied_pp",
@@ -1410,7 +1410,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Transform copies the move's PP (gpu_engine/transform.py); Transform is not a filler move (FILLER_EXCLUDED): it belongs to Transform's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   }
  ],
  "coverage": {
@@ -1641,7 +1641,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c9dbc3b8d85685362064c9ec9a9997a041b63798",
+  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1661,8 +1661,8 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 25.5,
-  "self_test": 63.8
+  "proof": 24.3,
+  "self_test": 60.3
  },
  "contract_digest": "0816b5deb81169a3dc0f0f0f455b2da954e535231e7965fa9707c621ada5dd01",
  "scenario_inventory": [

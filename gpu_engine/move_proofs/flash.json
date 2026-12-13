@@ -10,15 +10,15 @@
  "registry_eligible": false,
  "reasons": {
   "state": [
-   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test ability:keeneye:defender .secondary.drop_block[28]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test ability:clearbody:defender .entry.attack_drop_immune[6]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test ability:clearbody:defender .secondary.clear_body[6]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test ability:clearbody:defender .secondary.drop_block[6]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test ability:whitesmoke:defender .entry.attack_drop_immune[79]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test ability:whitesmoke:defender .secondary.clear_body[79]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test ability:whitesmoke:defender .secondary.drop_block[79]: SURVIVED: SURVIVED: every scenario still exact",
-   "self-test row .damage_moves.hits .damage_moves.hits[101]: SURVIVED: SURVIVED: every scenario still exact"
+   "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
+   "self-test ability:keeneye:defender .secondary.drop_block[28]: SURVIVED: every scenario still exact",
+   "self-test ability:clearbody:defender .entry.attack_drop_immune[6]: SURVIVED: every scenario still exact",
+   "self-test ability:clearbody:defender .secondary.clear_body[6]: SURVIVED: every scenario still exact",
+   "self-test ability:clearbody:defender .secondary.drop_block[6]: SURVIVED: every scenario still exact",
+   "self-test ability:whitesmoke:defender .entry.attack_drop_immune[79]: SURVIVED: every scenario still exact",
+   "self-test ability:whitesmoke:defender .secondary.clear_body[79]: SURVIVED: every scenario still exact",
+   "self-test ability:whitesmoke:defender .secondary.drop_block[79]: SURVIVED: every scenario still exact",
+   "self-test row .damage_moves.hits .damage_moves.hits[101]: SURVIVED: every scenario still exact"
   ],
   "public": "device leg not run"
  },
@@ -460,7 +460,7 @@
   {
    "name": "self-test ability:pressure:defender .entry.pressure[47]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:pressure:defender .pressure.pressure[47]",
@@ -485,7 +485,7 @@
   {
    "name": "self-test ability:keeneye:defender .secondary.drop_block[28]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:clearbody:defender .effects.drop_block[6]",
@@ -495,17 +495,17 @@
   {
    "name": "self-test ability:clearbody:defender .entry.attack_drop_immune[6]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:clearbody:defender .secondary.clear_body[6]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:clearbody:defender .secondary.drop_block[6]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:whitesmoke:defender .effects.drop_block[79]",
@@ -515,17 +515,17 @@
   {
    "name": "self-test ability:whitesmoke:defender .entry.attack_drop_immune[79]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:whitesmoke:defender .secondary.clear_body[79]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test ability:whitesmoke:defender .secondary.drop_block[79]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "self-test row .type .type[101]",
@@ -555,7 +555,7 @@
   {
    "name": "self-test row .damage_moves.hits .damage_moves.hits[101]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   },
   {
    "name": "boundary ability:hustle:attacker accuracy",
@@ -651,7 +651,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:pressure:defender",
@@ -748,7 +748,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:clearbody:defender",
@@ -781,7 +781,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:clearbody:defender",
@@ -794,7 +794,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:clearbody:defender",
@@ -807,7 +807,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:whitesmoke:defender",
@@ -843,7 +843,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:whitesmoke:defender",
@@ -856,7 +856,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "ability:whitesmoke:defender",
@@ -869,7 +869,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .type",
@@ -962,7 +962,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "no_wonder_guard_entry: Read only to exempt a Status move from Wonder Guard (gpu_engine/combat.py:141; data/abilities.ts wonderguard.onTryHit returns for move.category === 'Status'). Where Wonder Guard is not on the move's contract no scenario can read it.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .pressure.targets_foe",
@@ -996,7 +996,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .sleep_talk.callable",
@@ -1009,7 +1009,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Sleep Talk picks a move (gpu_engine/sleep_talk.py); Sleep Talk is not a filler move (move_proof.FILLER_EXCLUDED), so no proof of this move can read it: it belongs to Sleep Talk's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .encore.allowed_last",
@@ -1022,7 +1022,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Encore is used (gpu_engine/encore.py); Encore is not a filler move (FILLER_EXCLUDED): it belongs to Encore's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .transform.copied_pp",
@@ -1035,7 +1035,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Transform copies the move's PP (gpu_engine/transform.py); Transform is not a filler move (FILLER_EXCLUDED): it belongs to Transform's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   }
  ],
  "coverage": {
@@ -1251,7 +1251,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c9dbc3b8d85685362064c9ec9a9997a041b63798",
+  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1271,8 +1271,8 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 19.8,
-  "self_test": 55.6
+  "proof": 18.8,
+  "self_test": 53.0
  },
  "contract_digest": "aed7307d36353bed8f592e47a92cb31170dfd79de575631e196383baf44d4a85",
  "scenario_inventory": [

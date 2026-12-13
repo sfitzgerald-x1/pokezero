@@ -12,7 +12,7 @@
   "state": [
    "self-test ability:sandveil:defender .weather.sand_veil[55]: UNATTRIBUTED: {'first_unattributed': {'scenario': 'fuzz_holders', 'case': None, 'step': 0, 'fields': ['1:0:hp']}, 'unattributed_lanes': 11}",
    "self-test type:ground:sandstorm .weather.sand_immune_type[5]: UNATTRIBUTED: {'first_unattributed': {'scenario': 'matchups', 'case': 'matchup:x0.5 Groudon', 'step': 0, 'fields': ['1:0:hp']}, 'unattributed_lanes': 15}",
-   "self-test row .damage_moves.hits .damage_moves.hits[265]: SURVIVED: SURVIVED: every scenario still exact"
+   "self-test row .damage_moves.hits .damage_moves.hits[265]: SURVIVED: every scenario still exact"
   ],
   "public": "device leg not run"
  },
@@ -178,7 +178,7 @@
   {
    "name": "self-test row .damage_moves.hits .damage_moves.hits[265]",
    "met": false,
-   "detail": "SURVIVED: SURVIVED: every scenario still exact"
+   "detail": "SURVIVED: every scenario still exact"
   }
  ],
  "minimums": {
@@ -306,7 +306,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "not_foe_targeting: A self or field move's type is never read in Gen 3 singles: the simulator checks type immunity and effectiveness only against a target (sim/battle-actions.ts tryMoveHit), and no Gen 3 ability reads the type of a move that targets no foe.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .accuracy",
@@ -319,7 +319,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "not_foe_targeting: The simulator rolls accuracy only against a target other than the user (sim/battle-actions.ts hitStepAccuracy); a self or field move never rolls it.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .always_hit",
@@ -332,7 +332,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "not_foe_targeting: As accuracy: a self or field move never rolls accuracy, so whether it bypasses the roll is never read.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .weather.move_weather",
@@ -365,7 +365,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "no_wonder_guard_entry: Read only to exempt a Status move from Wonder Guard (gpu_engine/combat.py:141; data/abilities.ts wonderguard.onTryHit returns for move.category === 'Status'). Where Wonder Guard is not on the move's contract no scenario can read it.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .pressure.targets_foe",
@@ -399,7 +399,7 @@
    "result": "SURVIVED",
    "blocking": true,
    "exempt": null,
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .sleep_talk.callable",
@@ -412,7 +412,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Sleep Talk picks a move (gpu_engine/sleep_talk.py); Sleep Talk is not a filler move (move_proof.FILLER_EXCLUDED), so no proof of this move can read it: it belongs to Sleep Talk's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .encore.allowed_last",
@@ -425,7 +425,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Encore is used (gpu_engine/encore.py); Encore is not a filler move (FILLER_EXCLUDED): it belongs to Encore's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   },
   {
    "entry": "row .transform.copied_pp",
@@ -438,7 +438,7 @@
    "result": "SURVIVED",
    "blocking": false,
    "exempt": "always: Read only when Transform copies the move's PP (gpu_engine/transform.py); Transform is not a filler move (FILLER_EXCLUDED): it belongs to Transform's proof.",
-   "detail": "SURVIVED: every scenario still exact"
+   "detail": "every scenario still exact"
   }
  ],
  "coverage": {
@@ -555,7 +555,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c9dbc3b8d85685362064c9ec9a9997a041b63798",
+  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
   "simulator": {
    "certified": true,
    "checks": {
@@ -575,8 +575,8 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 9.0,
-  "self_test": 15.4
+  "proof": 8.5,
+  "self_test": 14.3
  },
  "contract_digest": "8ab8b3f031d642deaf0584e3e6aebc7f2f26a3265913991a7842eedd92f6a545",
  "scenario_inventory": [
