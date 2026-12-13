@@ -102,6 +102,36 @@ class DeclarationTests(unittest.TestCase):
         self.assertNotIn('pinned', set_source.LINEAGES)
 
 
+class FreshLoadTests(unittest.TestCase):
+    """The shared on-disk source cache trusts any file whose embedded hash matches, so a declared source is never read
+    through it: each load gets its own empty cache folder, removed afterwards."""
+    def _captured(self, patch_target, call):
+        from pokezero import search_tables
+        seen = {}
+        class Stop(Exception):
+            pass
+        def capture(name, root, *, cache_dir=None):
+            seen['cache_dir'] = cache_dir
+            seen['listing'] = None if cache_dir is None else os.listdir(cache_dir)
+            raise Stop
+        with mock.patch.object(search_tables, patch_target, side_effect=capture), self.assertRaises(Stop):
+            call()
+        return seen
+
+    def test_measure_loads_through_a_fresh_empty_cache(self):
+        seen = self._captured('world_tables', lambda: set_source.measure(DEC, set_source_root='/dec', mechanics_root='/pin'))
+        self.assertIsNotNone(seen['cache_dir'])
+        self.assertEqual(seen['listing'], [])
+        self.assertFalse(Path(seen['cache_dir']).exists())
+        self.assertNotIn(str(Path.home() / '.cache'), str(seen['cache_dir']))
+
+    def test_load_source_loads_through_a_fresh_empty_cache(self):
+        seen = self._captured('load_source', lambda: set_source.load_source(DEC, '/dec'))
+        self.assertIsNotNone(seen['cache_dir'])
+        self.assertEqual(seen['listing'], [])
+        self.assertFalse(Path(seen['cache_dir']).exists())
+
+
 class BankGeneratorTests(unittest.TestCase):
     def test_the_object_is_derived_from_the_registered_pin_and_lineage(self):
         from pokezero import search_tables
