@@ -642,6 +642,9 @@ TURN_LOCAL = {
     'stall-expiring': "Protect's stall counter at a request inside a turn, before the residual that expires it (duration "
                       "1), on a mon with no move still queued that turn: nothing reads it before it expires; compared as absent",
     'substitutebroken': 'a marker with no handlers in Gen 3 (data/mods/gen4/conditions.ts; read only by U-turn)',
+    'twoturnmove-expiring': "a two-turn move's twoturnmove at a request inside its attack turn, before the residual that "
+                            "expires it (duration 1): its holder chooses again only after that residual, so nothing "
+                            "reads it; compared as absent",
 }
 COMPARED_SIDE = {'spikes': 'spikes'}
 COMPARED_SLOT = {'wish': 'wish'}

@@ -896,8 +896,14 @@ def compare_full(ep, engine, view, snap, vocab, mask, unmapped):
                 # drops it at the turn's start. Compared as absent (move_proof_contract.TURN_LOCAL['stall-expiring']).
                 stall = 0;names.discard('stall')
             check(p + 'stall_counter', stall, _stall(view, side, slot))
+            two = v.get('twoturnmove') or {}
+            if two and snap.get('residual_pending') and two.get('duration') == 1:
+                # A request inside the attack turn (a replacement after a faint), before that turn's residual: the
+                # spent twoturnmove expires at this residual and nothing reads it first (the holder chooses again only
+                # after it); the engine clears the charge at the attack. Compared as absent
+                # (move_proof_contract.TURN_LOCAL['twoturnmove-expiring']).
+                two = {};names.discard('twoturnmove')
             if 'charge_counter' in view:
-                two = v.get('twoturnmove') or {}
                 check(p + 'charge_move', two.get('move') or '', ep._name(vocab, 'moves', view['charge_move'][side, slot])
                       if int(view['charge_counter'][side, slot]) > 0 else '')
                 check(p + 'charge_counter', two.get('duration') or 0, int(view['charge_counter'][side, slot]))
