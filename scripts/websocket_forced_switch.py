@@ -49,7 +49,9 @@ MATCHUPS = dict(
 
 
 def team_b(ability: str) -> str:
-    return f'Dugtrio|dugtrio||{ability}|earthquake,slash|Jolly|,252,4,,,252|||||'
+    # Two Pokemon: the actor's protocol parser requires a team of at least two.
+    return (f'Dugtrio|dugtrio||{ability}|earthquake,slash|Jolly|,252,4,,,252|||||]'
+            'Raticate|raticate||guts|return,quickattack|Jolly|,252,4,,,252|||||')
 
 
 class ProtocolBackend(OwnedProvider):
