@@ -23,12 +23,16 @@ HAS_JAX = bool(importlib.util.find_spec('jax'))
 DRAIN_BATCH = ('absorb', 'leechlife', 'megadrain', 'dreameater')
 OHKO_BATCH = ('fissure', 'horndrill', 'sheercold', 'guillotine')
 HP_RATIO_BATCH = ('eruption', 'waterspout')
+TWOTURN_BATCH = ('dig', 'dive', 'fly', 'skyattack', 'razorwind', 'skullbash', 'bounce')
 FORMULA_BATCH = ('revenge', 'smellingsalts', 'lowkick', 'dreameater', 'endeavor', 'superfang') + OHKO_BATCH + HP_RATIO_BATCH
-BATCH = tuple(dict.fromkeys(DRAIN_BATCH + FORMULA_BATCH))
-OTHER_MOVES = ('splash', 'tackle', 'gigadrain', 'seismictoss', 'protect', 'endure', 'struggle')
+BATCH = tuple(dict.fromkeys(DRAIN_BATCH + FORMULA_BATCH + TWOTURN_BATCH))
+OTHER_MOVES = ('splash', 'tackle', 'gigadrain', 'seismictoss', 'protect', 'endure', 'struggle',
+               'solarbeam', 'earthquake', 'surf', 'gust', 'thunder', 'skyuppercut', 'spikes')
 TYPES = ['_none', 'normal', 'fire', 'water', 'electric', 'grass', 'ice', 'fighting', 'poison', 'ground', 'flying',
          'psychic', 'bug', 'rock', 'ghost', 'dragon', 'dark', 'steel']
-ABILITIES = ['_none', 'sturdy', 'liquidooze', 'levitate', 'wonderguard', 'hustle', 'compoundeyes', 'sandveil']
+ABILITIES = ['_none', 'sturdy', 'liquidooze', 'levitate', 'wonderguard', 'hustle', 'compoundeyes', 'sandveil',
+             'serenegrace', 'shielddust', 'innerfocus', 'limber', 'synchronize']
+ITEMS = ['_none', 'lumberry']
 SPECIES = ['_none', 'bulbasaur', 'abra', 'absol', 'aerodactyl', 'arcanine', 'aggron']
 
 
@@ -49,6 +53,20 @@ def metadata(moves):
         'eruption': dict(base_power=150, type=2, source_type='Fire', category='Special', pp=5, accuracy=100, priority=0, flags={'protect': 1}),
         'waterspout': dict(base_power=150, type=3, source_type='Water', category='Special', pp=5, accuracy=100, priority=0, flags={'protect': 1}),
         'superfang': dict(base_power=0, type=1, source_type='Normal', category='Physical', pp=10, accuracy=90, priority=0, flags={'protect': 1, 'contact': 1}),
+        'dig': dict(base_power=60, type=9, source_type='Ground', category='Physical', pp=10, accuracy=100, priority=0, flags={'protect': 1, 'contact': 1, 'charge': 1, 'nosleeptalk': 1}),
+        'dive': dict(base_power=60, type=3, source_type='Water', category='Special', pp=10, accuracy=100, priority=0, flags={'protect': 1, 'contact': 1, 'charge': 1, 'nosleeptalk': 1}),
+        'fly': dict(base_power=70, type=10, source_type='Flying', category='Physical', pp=15, accuracy=95, priority=0, flags={'protect': 1, 'contact': 1, 'charge': 1, 'nosleeptalk': 1}),
+        'bounce': dict(base_power=85, type=10, source_type='Flying', category='Physical', pp=5, accuracy=85, priority=0, flags={'protect': 1, 'contact': 1, 'charge': 1, 'nosleeptalk': 1}),
+        'skyattack': dict(base_power=140, type=10, source_type='Flying', category='Physical', pp=5, accuracy=90, priority=0, flags={'protect': 1, 'charge': 1, 'nosleeptalk': 1}),
+        'razorwind': dict(base_power=80, type=1, source_type='Normal', category='Physical', pp=10, accuracy=100, priority=0, flags={'protect': 1, 'charge': 1, 'nosleeptalk': 1}),
+        'skullbash': dict(base_power=100, type=1, source_type='Normal', category='Physical', pp=15, accuracy=100, priority=0, flags={'protect': 1, 'contact': 1, 'charge': 1, 'nosleeptalk': 1}),
+        'solarbeam': dict(base_power=120, type=5, source_type='Grass', category='Special', pp=10, accuracy=100, priority=0, flags={'protect': 1, 'charge': 1, 'nosleeptalk': 1}),
+        'earthquake': dict(base_power=100, type=9, source_type='Ground', category='Physical', pp=10, accuracy=100, priority=0, flags={'protect': 1}),
+        'surf': dict(base_power=95, type=3, source_type='Water', category='Special', pp=15, accuracy=100, priority=0, flags={'protect': 1}),
+        'gust': dict(base_power=40, type=10, source_type='Flying', category='Special', pp=35, accuracy=100, priority=0, flags={'protect': 1}),
+        'thunder': dict(base_power=120, type=4, source_type='Electric', category='Special', pp=10, accuracy=70, priority=0, flags={'protect': 1}),
+        'skyuppercut': dict(base_power=85, type=7, source_type='Fighting', category='Physical', pp=15, accuracy=90, priority=0, flags={'protect': 1, 'contact': 1}),
+        'spikes': dict(base_power=0, type=9, source_type='Ground', category='Status', pp=20, accuracy=True, priority=0, flags={}),
         'tackle': dict(base_power=35, type=1, source_type='Normal', category='Physical', pp=35, accuracy=95, priority=0, flags={'protect': 1, 'contact': 1}),
         'gigadrain': dict(base_power=60, type=5, source_type='Grass', category='Special', pp=5, accuracy=100, priority=0, flags={'protect': 1}),
         'seismictoss': dict(base_power=0, type=7, source_type='Fighting', category='Physical', pp=20, accuracy=100, priority=0, flags={'protect': 1, 'contact': 1}),
@@ -65,7 +83,7 @@ def metadata(moves):
     chart[8, 9] = 0.0
     chart[10, 15] = 0.0
     return {
-        'vocabulary': dict(moves=list(moves), abilities=ABILITIES, items=['_none'], species=SPECIES, types=TYPES),
+        'vocabulary': dict(moves=list(moves), abilities=ABILITIES, items=ITEMS, species=SPECIES, types=TYPES),
         'moves': rows,
         'type_chart': chart.tolist(),
     }
@@ -134,7 +152,7 @@ class FormulaBehaviorTests(unittest.TestCase):
             done=j.zeros_like(s.done),
         )
 
-    def chance(self, batch=1, *, acc=0, crit=15, dmg=15):
+    def chance(self, batch=1, *, acc=0, crit=15, dmg=15, sec=99):
         j = self.j
         draws = (j.zeros((batch, 2, 12), j.int32)
                  .at[:, :, 2].set(99)
@@ -144,7 +162,7 @@ class FormulaBehaviorTests(unittest.TestCase):
         return self.tr.ChanceInputs(
             draws=draws,
             phazing=j.full((batch, 2), 59, j.int32),
-            secondary=j.full((batch, 2), 99, j.int32),
+            secondary=j.full((batch, 2), sec, j.int32),
             sleep_talk=j.zeros((batch, 2), j.int32),
             entry_ties=j.zeros((batch, 2), j.int32),
             initial_tie=j.zeros((batch,), j.int32),
@@ -326,6 +344,98 @@ class FormulaBehaviorTests(unittest.TestCase):
         self.assertEqual(len(set(dmg[:6])), 6)
         self.assertEqual(dmg[6], dmg[5])
 
+    def test_semi_invulnerable_misses_hit_through_doubling_and_weather_immunity(self):
+        # Side 0 is faster (spe 300) and charges Dig / Dive / Fly / Bounce on turn 1.
+        # Lane 0: Dig vs Tackle (misses) + Sandstorm (immune to chip).
+        # Lane 1: Dig vs Earthquake (hits at 2x ModifyDamage).
+        # Lane 2: Dive vs Tackle (misses) + Hail (immune to chip).
+        # Lane 3: Dive vs Surf (hits at 2x ModifyDamage).
+        # Lane 4: Fly vs Tackle (misses) + Sandstorm (NOT immune to chip).
+        # Lane 5: Fly vs Gust (hits at 2x ModifyDamage) & Lane 6: Fly vs Thunder (hits at 1x).
+        # Lane 7: Bounce vs Gust (hits at 2x BasePower) & Lane 8: Dig vs Spikes (foeSide not blocked).
+        j = self.j
+        from gpu_engine import weather as w
+        s = self.live(9)
+        s = s._replace(
+            moves=s.moves.at[0, 0, 0, 0].set(self.idx['dig']).at[0, 1, 0, 0].set(self.idx['tackle'])
+                         .at[1, 0, 0, 0].set(self.idx['dig']).at[1, 1, 0, 0].set(self.idx['earthquake'])
+                         .at[2, 0, 0, 0].set(self.idx['dive']).at[2, 1, 0, 0].set(self.idx['tackle'])
+                         .at[3, 0, 0, 0].set(self.idx['dive']).at[3, 1, 0, 0].set(self.idx['surf'])
+                         .at[4, 0, 0, 0].set(self.idx['fly']).at[4, 1, 0, 0].set(self.idx['tackle'])
+                         .at[5, 0, 0, 0].set(self.idx['fly']).at[5, 1, 0, 0].set(self.idx['gust'])
+                         .at[6, 0, 0, 0].set(self.idx['fly']).at[6, 1, 0, 0].set(self.idx['thunder'])
+                         .at[7, 0, 0, 0].set(self.idx['bounce']).at[7, 1, 0, 0].set(self.idx['gust'])
+                         .at[8, 0, 0, 0].set(self.idx['dig']).at[8, 1, 0, 0].set(self.idx['spikes']),
+            weather=j.array([w.SAND, 0, w.HAIL, 0, w.SAND, 0, 0, 0, 0], j.int32),
+            weather_counter=j.full((9,), 5, j.int32),
+        )
+        t1 = self.step(s)
+        # Turn 1: Dig/Dive immune to Tackle + Sandstorm/Hail; Fly misses Tackle but takes Sandstorm chip.
+        self.assertEqual(int(t1.hp[0, 0, 0]), 400)
+        self.assertEqual(int(t1.hp[2, 0, 0]), 400)
+        self.assertEqual(int(t1.hp[4, 0, 0]), 400 - 25)
+        self.assertEqual(int(t1.spikes[8, 0]), 1)
+        # Hit-through moves deal damage; charge_counter ticked 2 -> 1.
+        for lane in (1, 3, 5, 6, 7):
+            self.assertLess(int(t1.hp[lane, 0, 0]), 400, lane)
+            self.assertEqual(int(t1.charge_counter[lane, 0, 0]), 1, lane)
+        # Compare EQ into Dig vs EQ into non-charging mon (2x ModifyDamage).
+        plain_eq = self.live(1)._replace(moves=self.live(1).moves.at[0, 1, 0, 0].set(self.idx['earthquake']))
+        plain_eq_dmg = 400 - int(self.step(plain_eq).hp[0, 0, 0])
+        dig_eq_dmg = 400 - int(t1.hp[1, 0, 0])
+        self.assertGreater(dig_eq_dmg, plain_eq_dmg * 1.9)
+        # Turn 2: release deals damage and clears charge_move/charge_counter without second PP cost.
+        t2 = self.step(t1)
+        for lane in (0, 2, 4, 8):
+            self.assertLess(int(t2.hp[lane, 1, 0]), 400, lane)
+            self.assertEqual((int(t2.charge_move[lane, 0, 0]), int(t2.charge_counter[lane, 0, 0])), (0, 0), lane)
+            self.assertEqual(int(t2.pp[lane, 0, 0, 0]), 9, lane)
+
+    def test_skull_bash_boosts_defense_on_charge_turn_only(self):
+        s = self.live(1)._replace(moves=self.live(1).moves.at[0, 0, 0, 0].set(self.idx['skullbash']))
+        t1 = self.step(s)
+        self.assertEqual((int(t1.boosts[0, 0, 0, 1]), int(t1.hp[0, 1, 0]), int(t1.charge_counter[0, 0, 0])), (1, 400, 1))
+        t2 = self.step(t1)
+        self.assertEqual((int(t2.boosts[0, 0, 0, 1]), int(t2.charge_counter[0, 0, 0])), (1, 0))
+        self.assertLess(int(t2.hp[0, 1, 0]), 400)
+
+    def test_sky_attack_flinch_and_bounce_paralysis_secondaries(self):
+        # Lanes 0-2: Sky Attack release (roll=29 -> flinch; Shield Dust blocks; Inner Focus blocks).
+        # Lanes 3-6: Bounce release (roll=29 -> par; roll=30 -> no par; Limber blocks; Synchronize reflects + Lum cures).
+        # Lane 7: Razor Wind charge -> release.
+        j = self.j
+        s = self.live(8)
+        s = s._replace(
+            moves=s.moves.at[0:3, 0, 0, 0].set(self.idx['skyattack'])
+                         .at[3:7, 0, 0, 0].set(self.idx['bounce'])
+                         .at[7, 0, 0, 0].set(self.idx['razorwind'])
+                         .at[0:3, 1, 0, 0].set(self.idx['tackle']),
+            ability=s.ability.at[1, 1, 0].set(ABILITIES.index('shielddust'))
+                             .at[2, 1, 0].set(ABILITIES.index('innerfocus'))
+                             .at[5, 1, 0].set(ABILITIES.index('limber'))
+                             .at[6, 1, 0].set(ABILITIES.index('synchronize')),
+            item=s.item.at[6, 1, 0].set(ITEMS.index('lumberry')),
+        )
+        t1 = self.step(s)
+        ch = self.chance(8)
+        ch = ch._replace(secondary=ch.secondary.at[:, 0].set(j.array([29, 29, 29, 29, 30, 29, 29, 99], j.int32)))
+        t2 = self.step(t1, ch)
+        # Lane 0 flinched -> defender did not Tackle (actor still 400 HP). Lanes 1-2 did Tackle.
+        self.assertEqual(int(t2.hp[0, 0, 0]), 400)
+        self.assertLess(int(t2.hp[1, 0, 0]), 400)
+        self.assertLess(int(t2.hp[2, 0, 0]), 400)
+        # Lane 3 paralyzed, Lane 4 not paralyzed, Lane 5 Limber immune.
+        self.assertEqual(int(t2.status[3, 1, 0]), self.m.PAR)
+        self.assertEqual(int(t2.status[4, 1, 0]), self.m.NONE)
+        self.assertEqual(int(t2.status[5, 1, 0]), self.m.NONE)
+        # Lane 6: Synchronize reflected par to attacker, and defender's Lum Berry cured defender's par.
+        self.assertEqual(int(t2.status[6, 0, 0]), self.m.PAR)
+        self.assertEqual(int(t2.status[6, 1, 0]), self.m.NONE)
+        self.assertEqual(int(t2.item[6, 1, 0]), 0)
+        # Lane 7: Razor Wind dealt damage and cleared charge.
+        self.assertLess(int(t2.hp[7, 1, 0]), 400)
+        self.assertEqual(int(t2.charge_move[7, 0, 0]), 0)
+
 
 @unittest.skipUnless(HAS_JAX and shutil.which('node') and showdown_root(), 'requires JAX, node and built Showdown')
 class SimulatorOracleTests(unittest.TestCase):
@@ -369,6 +479,12 @@ class SimulatorOracleTests(unittest.TestCase):
             i = MOVES.index(name)
             self.assertEqual(facts[name]['basePower'], 150, name)
             self.assertTrue(bool(np.asarray(fm.hp_ratio_power)[i]), name)
+        from gpu_engine import solar_beam
+        sb = solar_beam.from_metadata(meta)
+        for name in TWOTURN_BATCH:
+            i = MOVES.index(name)
+            self.assertTrue(facts[name]['flags'].get('charge'), name)
+            self.assertTrue(bool(np.asarray(sb.charge)[i]), name)
 
 
 if __name__ == '__main__':

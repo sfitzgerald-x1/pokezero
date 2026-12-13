@@ -1180,7 +1180,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             effective_weather=climate.effective(table.weather,work.weather,
                 work.ability[rows[:,None],sides,work.active],work.hp[rows[:,None],sides,work.active])
         if table.solar_beam is not None:
-            work,starts=charging.try_move(work,side,move,table.solar_beam,effective_weather,eligible=acts)
+            work,starts=charging.try_move(work,side,move,table.solar_beam,effective_weather,eligible=acts,
+                _device_public=_device_public)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,starts & ~table.solar_beam.move[move])
             acts &= ~starts
         if table.self_destruct is not None:
             blocked=exploding.blocked(table.self_destruct,move,
@@ -1226,7 +1228,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         physical = table.physical[move]
         power,typ = table.power[move],table.type[move]
         if table.solar_beam is not None:
-            power=charging.base_power(table.solar_beam,move,power,effective_weather)
+            power=charging.base_power(table.solar_beam,move,power,effective_weather,
+                foe_charge_move=_active(work.charge_move,work,foe),
+                foe_charge_counter=_active(work.charge_counter,work,foe))
         if table.variable_moves is not None:
             power,typ,physical = variable.resolve(table.variable_moves,move,power,typ,physical,
                 _active(work.hidden_power_type,work,side),_active(work.hidden_power_power,work,side),
@@ -1317,6 +1321,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # Stick: the attacker's ModifyCritRatio +2 when a Farfetch'd holds it (critical.ratio; 1/4 is roll < 4).
             critical = crits.is_critical(table.critical,move,_active(work.ability,work,foe),chance[:,4],
                 item=_active(work.item,work,side),species=_active(work.species,work,side))
+        _semi_double=(charging.modify_damage_double(table.solar_beam,move,
+            _active(work.charge_move,work,foe),_active(work.charge_counter,work,foe))
+            if table.solar_beam is not None else jnp.zeros_like(acts))
         damage = m.gen3_damage(level=_active(work.level, work, side), power=power,
             attack=jnp.where(physical, attack_stats[:, 1], attack_stats[:, 3]),
             defense=jnp.where(physical, defense_stats[:, 2], defense_stats[:, 4]),
@@ -1331,7 +1338,8 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             typeless=typ == 0,
             burned=_active(work.status, work, side) == m.BRN,
             guts=guts,
-            effectiveness_num=num, effectiveness_den=den, immune=immune, roll=85 + chance[:, 5])
+            effectiveness_num=num, effectiveness_den=den, immune=immune,
+            roll=jnp.where(_semi_double, 2 * (85 + chance[:, 5]), 85 + chance[:, 5]))
         if table.damage_moves is not None:
             damage=special_hits.resolve_fixed(table.damage_moves,move,_active(work.level,work,side),
                 damage,immune=immune)
@@ -1401,6 +1409,16 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _ohko_hit=always_hit | (chance[:,6] < formula_hits.ohko_accuracy(table.formula_moves,move,accuracy,
                 _active(work.level,work,side),_active(work.level,work,foe)))
             hit=jnp.where(table.formula_moves.ohko[move],_ohko_hit,hit)
+        if table.solar_beam is not None:
+            # Gen 3 semi-invulnerability (Dig, Dive, Fly, Bounce): Invulnerability runs before accuracy/TryHit;
+            # misses foe-targeting moves except hit-through exceptions, while Self-Destruct still self-KOs above.
+            _targets_foe_mon=(table.pressure.targets_foe[move] & (~table.pressure.curse[move]
+                | jnp.any(own_types==table.pressure.ghost_type,axis=-1))
+                if table.pressure is not None else jnp.ones_like(acts))
+            _semi_invuln=charging.invulnerable(table.solar_beam,move,
+                _active(work.charge_move,work,foe),_active(work.charge_counter,work,foe),
+                targets_foe_mon=_targets_foe_mon)
+            hit &= ~_semi_invuln
         if _direct_hit_context is not None and _direct_hit_registered:
             _direct_accuracy_hit=hit
         if _thunder_wave_context is not None:
@@ -2303,6 +2321,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             work,_chance_secondary=secondaries.apply_chance_effects(work,side,move,secondary_draws[rows,side],chance[:,7],
                 table.secondary,eligible=acts & hit & ~immune,substitute_hit=hits_sub,_device_public=_device_public)
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_chance_secondary)
+        if table.solar_beam is not None and table.secondary is not None:
+            work=charging.apply_secondaries(work,side,move,secondary_draws[rows,side],table.solar_beam,table.secondary,
+                eligible=acts & hit & ~immune,substitute_hit=hits_sub,item_table=table.items,_device_public=_device_public)
         if table.items is not None:
             # Knock Off (gen4 moves.ts onAfterHit, inherited by Gen 3): AfterHit runs after the
             # secondaries and, in Gen 3, before DamagingHit; only for a damaged non-Substitute target,
@@ -2608,9 +2629,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         for side in range(2):
             if _lifecycle_trace:_weather_old_hp=_active(work.hp,work,side)
             if _device_public is not None:_device_weather_old_hp=_active(work.hp,work,side)
+            _charge_weather_immune=(charging.weather_immune(table.solar_beam,
+                _active(work.charge_move,work,side),_active(work.charge_counter,work,side))
+                if table.solar_beam is not None else jnp.zeros_like(ordinary))
             hp = climate.chip(table.weather,effective_weather,_active(work.types,work,side),
                 _active(work.ability,work,side),_active(work.hp,work,side),
-                _active(work.max_hp,work,side),eligible=ordinary)
+                _active(work.max_hp,work,side),eligible=ordinary & ~_charge_weather_immune)
             work = work._replace(hp=_set_active(work.hp,work,side,hp))
             if _device_public is not None:
                 device_public.hp_line(_device_public,work,side,ordinary & (hp<_device_weather_old_hp),
