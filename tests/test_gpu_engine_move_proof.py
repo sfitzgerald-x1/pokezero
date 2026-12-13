@@ -314,6 +314,7 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(mc.public_verdict({'EXACT': 4}), 'DEVICE_CONFIRMED')
         self.assertEqual(mc.public_verdict({'EXACT': 3, 'MISMATCH': 1}), 'FAILED')
         self.assertEqual(mc.public_verdict({'EXACT': 3, 'B2_LIMIT': 1}), 'OPEN')
+        self.assertEqual(mc.public_verdict({'EXACT': 4}, mixed_order_steps=0), 'OPEN')   # one actor order only
 
     def test_a_hundred_percent_effect_has_no_not_applied_side(self):
         cases = mc.threshold_cases(facts()['moves']['mudslap'], 1)

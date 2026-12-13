@@ -444,7 +444,7 @@ COMPARED = (
     'every living mon on and off the field: stat stages, confusion, choice lock, Encore, Substitute HP, '
     'perish/yawn/partial-trap/recharge counters, Destiny Bond, Attract, Protect\'s stall counter, the mapped '
     'volatile set (a bench mon must hold none)',
-    'each side: active slot, Spikes layers, Wish (turns and stored HP), the linked Mean Look / Block trap '
+    'each side: active slot, Spikes layers, Wish (turns; Gen 3 stores no HP), the linked Mean Look / Block trap '
     '(trapped and trapper), both legal-action masks',
     'field: weather and its remaining turns; winner',
 )
@@ -467,7 +467,7 @@ TURN_LOCAL = {
     'endure': 'as Protect: duration 1, nothing left to endure at a request inside the turn',
     'pursuit': "Pursuit's beforeTurnCallback marker, removed when the turn's actions end",
     'stall-expiring': "Protect's stall counter at a request inside a turn, before the residual that expires it (duration "
-                      "1): no Protect can be chosen before that residual; compared as absent",
+                      "1), on a mon with no move still queued that turn: nothing reads it before it expires; compared as absent",
     'substitutebroken': 'a marker with no handlers in Gen 3 (data/mods/gen4/conditions.ts; read only by U-turn)',
 }
 COMPARED_SIDE = {'spikes': 'spikes'}
@@ -508,9 +508,11 @@ def state_verdict(lane_counts, reqs, unmapped, defining):
     return 'PROVEN', []
 
 
-def public_verdict(device_counts):
-    """DEVICE_CONFIRMED | FAILED | OPEN | NOT_RUN (pure)."""
+def public_verdict(device_counts, mixed_order_steps=1):
+    """DEVICE_CONFIRMED | FAILED | OPEN | NOT_RUN (pure). Confirmation also needs at least one compared step whose lanes
+    differ in which side moved first: a per-lane quantity indexed as if it were batch-wide passes every lane that
+    shares one actor order (the screens pilot's measured case)."""
     if not device_counts:return 'NOT_RUN'
-    if set(device_counts) == {'EXACT'}:return 'DEVICE_CONFIRMED'
+    if set(device_counts) == {'EXACT'}:return 'DEVICE_CONFIRMED' if mixed_order_steps > 0 else 'OPEN'
     if device_counts.get('MISMATCH') or device_counts.get('STATE_DIVERGED'):return 'FAILED'
     return 'OPEN'

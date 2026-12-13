@@ -140,6 +140,7 @@ function snapshot(battle) {
     const wish = side.slotConditions && side.slotConditions[0] && side.slotConditions[0].wish;
     return {active:originalIndex(side.active[0]), mons, mask:requestMask(battle, side.n),
       spikes:side.sideConditions.spikes ? side.sideConditions.spikes.layers : 0,
+      action_pending:battle.queue.list.some(a => a.pokemon === side.active[0] && a.choice === 'move'),
       wish:wish ? {duration:wish.duration ?? null, hp:wish.hp ?? null} : null};
   });
   const winner = !battle.ended ? null : battle.winner === 'p1' ? 0 : battle.winner === 'p2' ? 1 : 2;

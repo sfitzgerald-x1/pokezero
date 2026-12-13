@@ -517,7 +517,26 @@ def contract_cases(b, contract, facts):
             lead = dict(attackers[0], moves=list(dict.fromkeys([mid, control] + attackers[0]['moves'][1:3])))
             case(f'{e["id"]}+secondary-control', [f'{e["id"]}+secondary-control'],
                  [[lead] + attackers[1:], _with_lead(holder, defenders)], script={k: ['move:' + control, ''] for k in (1, 3, 5)})
+    if 'attract' in mc.volatiles(move):
+        side_of = {e['id']: e['side'] for e in contract}
+        cases = [_opposite_leads(c, 1 if any(side_of.get(x.split('+')[0]) == 'attacker' for x in c['entries']) else 0)
+                 for c in cases]
     return cases
+
+
+def _opposite_leads(case, k):
+    """Attract needs opposite genders: lead side k (the side not holding the case's entry) with a member of the
+    gender opposite the other side's lead (on side 0, one carrying the move)."""
+    t0, t1 = case['teams']
+    want = {'M': 'F', 'F': 'M'}
+    if want.get(t1[0]['gender']) == t0[0]['gender']:return case
+    team, other = (t0, t1) if k == 0 else (t1, t0)  # reorder the side that does not hold the case's entry
+    if True:
+        pick = [m for m in team if want.get(other[0]['gender']) == m['gender'] and (k == 1 or m['moves'][0] == team[0]['moves'][0])]
+        if pick:
+            teams = list(case['teams']);teams[k] = [pick[0]] + [m for m in team if m is not pick[0]]
+            return dict(case, teams=teams)
+    return case
 
 
 def roll_variants(move, e, base_force):
@@ -638,7 +657,7 @@ def build_scenarios(move_id, facts, contract, *, lanes=DEFAULT_LANES, steps=DEFA
             lc.append(dict(label=c['label'], entries=[], teams=[attackers, defenders], force=force, script={}, threshold=c))
             if c['field'] == 'secondary.0' and grace and 'ability:serenegrace:attacker' in {e['id'] for e in contract}:
                 chance = int(c['label'].split('<')[-1].split('>=')[-1])
-                if 2 * chance <= 100:
+                if 2 * chance < 100 or (2 * chance == 100 and c['expect'] == 'applied'):
                     sid = sorted(grace)[0]
                     lead = member(facts, sid, b.with_move(sid), 'Serene Grace')
                     v = 2 * chance - 1 if c['expect'] == 'applied' else min(99, 2 * chance)
@@ -790,9 +809,9 @@ def compare_full(ep, engine, view, snap, vocab, mask, unmapped):
     for side in range(2):
         sd = snap['sides'][side];active = int(view['active'][side])
         check(f'{side}:spikes', sd.get('spikes', 0), int(view['spikes'][side]))
+        # Gen 3 Wish (data/mods/gen4/moves.ts) stores no HP: it heals the receiver's half; only its turns are state.
         wish = sd.get('wish')
         check(f'{side}:wish_turns', (wish or {}).get('duration') or 0, int(view['wish_counter'][side]))
-        if wish:check(f'{side}:wish_hp', wish.get('hp'), int(view['wish_amount'][side]))
         for slot, m in enumerate(sd['mons']):
             p = f'{side}:{slot}:'
             if m['maxhp'] != int(view['max_hp'][side, slot]):
@@ -802,7 +821,8 @@ def compare_full(ep, engine, view, snap, vocab, mask, unmapped):
             v = m['volatiles']
             names = set(v['names'])
             stall = v.get('stall') or 0
-            if stall and snap.get('residual_pending') and v.get('stall_duration') == 1:
+            if (stall and snap.get('residual_pending') and v.get('stall_duration') == 1
+                    and not (slot == int(sd['active'] if sd['active'] is not None else -1) and sd.get('action_pending'))):
                 # A request inside a turn (a replacement after a faint) before that turn's residual: a stall counter
                 # that this residual expires can no longer be read (no Protect is chosen before it); the engine
                 # drops it at the turn's start. Compared as absent (move_proof_contract.TURN_LOCAL['stall-expiring']).
@@ -959,6 +979,7 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move, contract, block
             if rec['live']:device.compare(scenario, rec, 'initial', host_trackers, host_b2, i, vocab, channels0[i], state=host_state)
         recs.append(rec)
     truncated = 0
+    mixed_order_steps = 0     # device leg: compared steps whose lanes differ in which side moved first
     for step in range(scenario['steps']):
         if not any(r['live'] for r in recs):break
         if stop_on_mismatch and any(r['status'] in ('MISMATCH', 'INITIAL_MISMATCH') for r in recs):break
@@ -1015,6 +1036,7 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move, contract, block
             if sd['error']:rec.update(status='SHOWDOWN_ERROR', live=False, detail=dict(step=step, error=sd['error'][:400], choices=choices[i]));continue
             if invalid[i]:rec.update(status='ENGINE_INVALID_ACTION', live=False, detail=dict(step=step, choices=choices[i]));continue
             fresh, cut = new_lines(rec['tail'], sd['snapshot']['log_tail']);truncated += cut
+            sd['_fresh'] = fresh
             rec['tail'] = sd['snapshot']['log_tail']
             pre = snaps[i]
             case = lane_case(scenario, i)
@@ -1047,6 +1069,11 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move, contract, block
                            engine_actions=actions[i], tape=tapes[i], diffs=d, showdown_lines=fresh));continue
             if sd['snapshot']['ended'] or bool(arrays['done'][i]):rec['live'] = False
         if device is not None:
+            first = set()
+            for i in compared:
+                movers = [mc._ident_side(x.split('|')[2]) for x in results[i].get('_fresh', []) if x.startswith('|move|')]
+                if movers:first.add(movers[0])
+            mixed_order_steps += len(first) == 2
             for i, rec in enumerate(recs):
                 if not live[i]:continue
                 rec['device']['state_equal'] &= step_equal
@@ -1074,7 +1101,7 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move, contract, block
                                    for t in c['teams']]) for c in scenario.get('lane_cases', [])],
                 status_counts=dict(counts), requests_compared=sum(r['steps'] for r in recs),
                 uses=sum(r['uses'] for r in recs), outcome_kinds=dict(outcome_kinds), coverage=cov,
-                coupled_roles=dict(roles), device=device_counts,
+                coupled_roles=dict(roles), device=device_counts, device_mixed_order_steps=mixed_order_steps,
                 device_not_exact=[dict(lane=r['lane'], case=r['case'], **{k: r['device'][k] for k in
                                        ('status', 'state_equal', 'refusal', 'discrepancies')})
                                   for r in recs if device is not None and r['device']['status'] != 'EXACT'],
@@ -1089,7 +1116,7 @@ def _stack_rows(lane_rows, total):
 
 # ---------------------------------------------------------------------------------------------------- self-mutation
 
-def mutation_targets(table, metadata, move_id, contract, foe_move=True):
+def mutation_targets(table, metadata, move_id, contract, foe_move=True, always_hits=False, fixed_damage=False):
     """[dict(entry, leaves: [(path, index, new value)])] for every table-driven contract entry and every populated
     row leaf of the move (numpy only). An entry with no differing leaf is not table-driven: listed with leaves []."""
     import jax
@@ -1124,6 +1151,13 @@ def mutation_targets(table, metadata, move_id, contract, foe_move=True):
             else:
                 for p, x in leaves:
                     if x.ndim == 0 and np.issubdtype(x.dtype, np.integer) and int(x) == t:ls.append((p, (), np.asarray(0, x.dtype)))
+            # per-type tables (weather.sand_immune_type): the type's cell to the empty type's
+            ls += [(p, t, x[0].copy()) for p, x in axis0('types') if not np.array_equal(x[t], x[0])
+                   and not (x.ndim == 2 and x.shape[1] == unique['types'])]   # the chart's cells are handled above
+            # status x type tables (secondary.type_immunity [7, T]): the type's column to the empty type's
+            ls += [(p, (slice(None), t), x[:, 0].copy()) for p, x in leaves
+                   if x.ndim == 2 and x.shape[1] == unique['types'] and x.shape[0] != unique['types']
+                   and not np.array_equal(x[:, t], x[:, 0])]
             out.append(dict(entry=e['id'], leaves=ls))
     if 'moves' in unique:
         m = vocab['moves'].index(move_id)
@@ -1140,10 +1174,15 @@ def mutation_targets(table, metadata, move_id, contract, foe_move=True):
             elif name == 'status':new = (row % 6) + 1          # another non-volatile status (1..6)
             elif name == 'priority':new = np.where(row != 0, 0, 1).astype(x.dtype)
             elif name == 'chance':new = np.where(row >= 100, 50, np.minimum(100, row * 2 + 1)).astype(x.dtype)
-            elif np.issubdtype(x.dtype, np.integer):new = row * 2 + 1
+            elif np.issubdtype(x.dtype, np.integer):
+                # removal (0) when set; else another value the leaf already holds: always inside the leaf's domain
+                others = [v for v in np.unique(x) if v != 0]
+                new = np.zeros_like(row) if np.any(row) else np.asarray(others[0] if others else 1, x.dtype) + 0 * row
             else:new = row * 1.5 + 1
             blocking = name in ROW_BLOCKING or p.startswith('.secondary.')
             if name in ('type', 'accuracy') and not foe_move:blocking = False    # a self or field move: neither is read
+            if name in ('accuracy', 'always_hit') and always_hits:blocking = False   # accuracy true: never rolled
+            if name in ('physical', 'category', 'power', 'base_power') and fixed_damage:blocking = False
             out.append(dict(entry=f'row {p}', leaves=[(p, m, new)], blocking=blocking))
     return out
 
@@ -1291,7 +1330,11 @@ class Engine:
         return inner.jax.block_until_ready((init.state, init.trackers))
 
     def advance(self, *a):return self.inner.advance(*a)
-    def advance_public(self, *a):return self.inner.advance_public(*a)
+    def advance_public(self, *a):
+        if getattr(self, 'first_public_seconds', None) is None:
+            t0 = time.time();out = self.inner.advance_public(*a);self.first_public_seconds = round(time.time() - t0, 1)
+            return out                       # the first call carries the device step's compile (or cache load)
+        return self.inner.advance_public(*a)
     def views(self, state):return self.inner.views(state)
 
 
@@ -1423,6 +1466,8 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
             e['reachable'] = False      # every holder is immune to the move's type (Wonder Guard's Shedinja vs Normal)
     blockers = mc.blockers_from_contract(contract, facts)
     scenarios = build_scenarios(move_id, facts, contract, lanes=args.lanes, steps=args.steps)
+    if args.scenarios:
+        scenarios = [sc for sc in scenarios if any(sc['name'].startswith(x) for x in args.scenarios.split(','))]
     control_id = secondary_control(move, facts)
     control = facts['moves'][control_id] if control_id else None
     replay = Replay()
@@ -1448,7 +1493,9 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
     if set(lane_counts) == {'EXACT'} and not args.no_self_test:
         inert = counterfactual_inert(showdown, facts, scenarios, contract, args.node, args.showdown_root)
         for target in mutation_targets(engine.base_table, metadata, move_id, contract, foe_move=move['target'] != 'self'
-                                       and move['target'] not in ('allySide', 'all', 'foeSide')):
+                                       and move['target'] not in ('allySide', 'all', 'foeSide'),
+                                       always_hits=move['accuracy'] is True,
+                                       fixed_damage=move['damage'] is not None or bool(move['ohko'])):
             met = cov['entries'].get(target['entry'], Counter())
             entry = next((e for e in contract if e['id'] == target['entry']), {})
             if entry.get('reachable') is False:target['blocking'] = False
@@ -1489,7 +1536,8 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
                            mutations=mutations, controls=controls)
     state, reasons = mc.state_verdict(lane_counts, reqs, unmapped, defining)
     if state == 'PROVEN' and args.no_self_test:state, reasons = 'THIN', ['self-test not run']
-    public = mc.public_verdict(dict(sum((Counter(r.get('device') or {}) for r in results), Counter())))
+    public = mc.public_verdict(dict(sum((Counter(r.get('device') or {}) for r in results), Counter())),
+                               mixed_order_steps=sum(r.get('device_mixed_order_steps') or 0 for r in results))
     rec = record(move_id, facts, contract, results, cov, reqs, state, reasons, public, mutations, provenance, cases)
     rec['seconds'] = dict(proof=round(t_proof, 1), self_test=round(t_self, 1))
     rec['comparison']['out_of_format'] = mc.out_of_format(move, facts,
@@ -1553,6 +1601,9 @@ def main(argv=None):
     parser.add_argument('--device', action='store_true', help='also run the device public step (step_with_public) on every '
                         'lane: state equal to the plain step, public carry equal to the B2 fold (effect_probe_device)')
     parser.add_argument('--device-low-optimization', action='store_true', help='compile step_with_public with LOW_OPTIMIZATION')
+    parser.add_argument('--device-eager', action='store_true', help='run step_with_public op by op (no compile): a CPU check '
+                        'of a device job before it is allocated')
+    parser.add_argument('--scenarios', default=None, help='comma-separated scenario name prefixes to run (a check run)')
     args = parser.parse_args(argv)
     if args.merge_public:
         if not args.records:parser.error('--merge-public needs --records')
@@ -1578,7 +1629,8 @@ def main(argv=None):
             plans += build_scenarios(move, facts, contract, lanes=args.lanes, steps=args.steps)
         teams = {json.dumps(lane_teams(sc, l), sort_keys=True): lane_teams(sc, l) for sc in plans for l in range(sc['lanes'])}
         device = ep.Device.for_scenarios([dict(teams=t) for t in teams.values()], showdown, args.showdown_root, metadata, args.lanes)
-        engine.enable_device(device.belief_tables, ep.LOW_OPTIMIZATION if args.device_low_optimization else None)
+        if args.device_eager:engine.inner.enable_device(device.belief_tables, None, eager=True)
+        else:engine.enable_device(device.belief_tables, ep.LOW_OPTIMIZATION if args.device_low_optimization else None)
     import jax
     provenance = dict(engine_source=args.source_commit or _git_head() or None, simulator=identity, format=FORMAT,
                       seed=SEED, backend=jax.default_backend(),
@@ -1586,7 +1638,7 @@ def main(argv=None):
                                   + (' (low-optimisation compile)' if args.device_low_optimization else '')
                                   if args.device else 'not run'),
                       lanes=args.lanes, patched=patched)
-    certified = identity['certified'] and not patched
+    certified = identity['certified'] and not patched and not args.scenarios and not args.device_eager
     summary = dict(provenance=provenance, certified=certified, moves={})
     try:
         for move in args.moves:
@@ -1599,6 +1651,7 @@ def main(argv=None):
                 reasons=rec['reasons']['state'][:6], seconds=rec['seconds'], battles=rec['compared']['battles'],
                 requests=rec['compared']['requests_compared'], uses=rec['coverage']['uses'],
                 self_test=dict(Counter(str(x['detected']) for x in rec['self_test'])))
+            summary['device_first_step_seconds'] = getattr(engine, 'first_public_seconds', None)
             print(json.dumps(dict(move=move, **summary['moves'][move]), default=str), flush=True)
             (out / 'summary.json').write_text(json.dumps(summary, indent=1, default=str) + '\n')
     finally:
