@@ -778,9 +778,11 @@ def fold_chunk(cursor: StreamCursor, beliefs: public_belief.BeliefState,
         # The screen extension (public_field.REFLECT..SCREEN_UPKEEP) is admitted only by a screen-enabled field context;
         # without it these expressions are the original ones.
         field_screens=context is not None and getattr(context.field,'screen_turns',None) is not None
-        field_global=(row[:,8]==public_field.WEATHER)|(row[:,8]==public_field.SCREEN_UPKEEP) if field_screens else row[:,8]==public_field.WEATHER
+        # (the side test stays inside the jnp.where, after the slot tests, so the switched-off fold traces in the
+        # original order and lowers to the original program)
         field_identity=jnp.all(row[:,4:6]==-1,axis=1)&(row[:,7]==-1)&jnp.where(
-            field_global,row[:,6]==-1,(row[:,6]>=0)&(row[:,6]<=1))
+            ((row[:,8]==public_field.WEATHER)|(row[:,8]==public_field.SCREEN_UPKEEP)) if field_screens
+            else row[:,8]==public_field.WEATHER,row[:,6]==-1,(row[:,6]>=0)&(row[:,6]<=1))
         damage_identity=jnp.all(row[:,4:6]==-1,axis=1)&(row[:,7]==-1)&jnp.where(
             row[:,8]==public_damage.CLOSE,row[:,6]==-1,(row[:,6]>=0)&(row[:,6]<=1))
         tendency_identity=jnp.all(row[:,4:6]==-1,axis=1)&(row[:,7]==-1)&(row[:,6]>=-1)&(row[:,6]<=1)
