@@ -676,16 +676,13 @@ class StoreTests(contract.RefusalAssertions, unittest.TestCase):
     def test_reader_refuses_a_store_that_is_not_its_batchs_canonical_form(self):
         with tempfile.TemporaryDirectory() as root:
             path, _ = self.store(root)
-            real, reading = v6_data._snapshot_batch, [False]
+            real = v6_data._canonical_form
 
-            def drifted(batch):
-                snapshot = real(batch)
-                if reading[0]:   # the batch built from the store re-serialises differently from what was read
-                    snapshot = snapshot._replace(base_json=tuple((n, d + b' ') for n, d in snapshot.base_json))
-                return snapshot
-            with mock.patch.object(v6_data, '_snapshot_batch', drifted):
-                reading[0] = True
+            def drifted(batch, rows):   # the batch built from the store re-serialises differently from what was read
+                return [(name, record + b' ' if type(record) is bytes else record) for name, record in real(batch, rows)]
+            with mock.patch.object(v6_data, '_canonical_form', drifted):
                 self.assertRefuses(ValueError, v6_data.NOT_CANONICAL, read, path)
+            self.assertIs(type(read(path)), v6_data.V6Batch)   # control
 
     def test_reader_refuses_a_file_listed_under_another_partition(self):
         """An undeclared file listed in a partition (the reviewer's nested-manifest case) is refused as a field."""
@@ -794,10 +791,11 @@ class StoreTests(contract.RefusalAssertions, unittest.TestCase):
         """The writer runs every snapshot record through the one validator before writing: a record changed by
         surgery (a legal mask declared int8) is refused and nothing is left at the path."""
         batch = v6_batch()
-        snapshot = batch._base
+        snapshot = batch._base.snapshot
         records = tuple((name, ('|i1', record[1], record[2]) if name == 'legal_action_mask' else record)
                         for name, record in snapshot.base_arrays)
-        object.__setattr__(batch, '_base', snapshot._replace(base_arrays=records))
+        object.__setattr__(batch, '_base', v6_data._ValidatedSnapshot(v6_data._VALIDATED,
+                                                                      snapshot._replace(base_arrays=records)))
         with tempfile.TemporaryDirectory() as root:
             self.assertRefuses(TypeError, 'legal_action_mask is |i1', v6_data.write_v6_cache, Path(root) / 'store',
                                batch)
@@ -921,6 +919,14 @@ def array_cases(field, rows=2):
     return cases
 
 
+# Exact counts of the generated cases, written out here (from the table as committed): 42 array fields crossed with every
+# inadmissible candidate dtype and a wrong rank; 24 foreign scalars crossed with every tuple-backed field kind. A row
+# added to or removed from the schema changes these, visibly.
+GENERATED_ARRAY_CASES = 580
+GENERATED_ARRAY_CASES_AT_READ = 580
+GENERATED_FOREIGN_SCALAR_CASES = 1279
+
+
 JSON_BAD = {'str': (5, None, ['x']), 'record': ('x', [1], 3), 'str_rows': ('xx', ['a'], [1, 2], ['a', None]),
             'opt_str_rows': ('xx', ['a'], [1, None]), 'records': ('xx', [{}], [1, 2], [{}, 'x']),
             'opt_records': ('xx', [None], [1, None])}
@@ -969,7 +975,7 @@ class SchemaTests(contract.RefusalAssertions, unittest.TestCase):
                     self.assertRefuses((TypeError, ValueError), field.name, v6_data.V6Batch,
                                        with_field(base, field, np.zeros(shape, np.dtype(dtype))), catalogue(), blocks())
                     count += 1
-        self.assertGreater(count, 500)
+        self.assertEqual(count, GENERATED_ARRAY_CASES)
 
     def test_every_inadmissible_json_value_is_refused_at_construction(self):
         base = v5_batch()
@@ -1122,6 +1128,129 @@ def tuple_value(field, first, rows=2):
     return frozen(nested)
 
 
+class FastPathTests(contract.RefusalAssertions, unittest.TestCase):
+    """The owned snapshot is validated ONCE (at construction, or once when a store is read); every later access builds
+    fresh read-only headers over the owned bytes without re-validating, through a path private to a validated
+    snapshot."""
+
+    def counting_constructor(self):
+        calls = []
+        real = TrainingBatch.__post_init__
+
+        def counted(batch):
+            calls.append(1)
+            return real(batch)
+        return calls, mock.patch.object(TrainingBatch, '__post_init__', counted)
+
+    def test_construction_validates_once_and_access_never_again(self):
+        base = v5_batch()
+        calls, patch = self.counting_constructor()
+        with patch:
+            batch = v6_data.V6Batch(base, catalogue(), blocks(nonzero=True))
+            self.assertEqual(len(calls), 1)
+            for _ in range(3):
+                batch.v6_base
+            v6_data.v6_batch_project_v5(v6_data.V6Batch(base, catalogue(), blocks()))
+            self.assertEqual(len(calls), 2)   # one more construction; the access and the projection add none
+
+    def test_the_fast_rebuild_equals_the_full_constructor(self):
+        batch = v6_batch(nonzero=True)
+        fast = batch.v6_base
+        full = v6_data._batch_from_snapshot(batch._base.snapshot)
+        self.assertIs(type(fast), TrainingBatch)
+        missing = object()
+        for field in dataclasses.fields(TrainingBatch):
+            a, b = getattr(fast, field.name, missing), getattr(full, field.name, missing)
+            with self.subTest(field=field.name):
+                self.assertIsNot(a, missing, 'the fast rebuild lost a field')
+                self.assertIsNot(b, missing)
+                if field.name == 'v5_columns':
+                    self.assertEqual(set(a), set(b))
+                    for key in a:
+                        self.assertEqual(v5_data._sha(a[key]) if not hasattr(a[key], 'dtype') else a[key].tobytes(),
+                                         v5_data._sha(b[key]) if not hasattr(b[key], 'dtype') else b[key].tobytes())
+                elif a is None or b is None:
+                    self.assertIs(a, b)
+                elif hasattr(a, 'dtype'):
+                    self.assertEqual((a.dtype, a.shape, a.tobytes()), (b.dtype, b.shape, b.tobytes()))
+                else:
+                    self.assertEqual(a, b)
+
+    def test_every_access_is_fresh_and_read_only(self):
+        batch = v6_batch(nonzero=True)
+        first, second = batch.v6_base, batch.v6_base
+        self.assertIsNot(first, second)
+        self.assertIsNot(first.v5_columns, second.v5_columns)
+        self.assertIsNot(first.step_metadata, second.step_metadata)
+        self.assertIsNot(first.v5_columns['addresses'], second.v5_columns['addresses'])
+        array = np.asarray(first.numeric_features)
+        self.assertFalse(array.flags.writeable)
+        with self.assertRaises(ValueError):
+            array.setflags(write=True)
+        first.v5_columns['addresses'][0]['frame'] = 4242   # decoded JSON is fresh: the next access is untouched
+        self.assertEqual(batch.v6_base.v5_columns['addresses'][0]['frame'], 9)
+
+    def test_the_fast_path_is_private_to_a_validated_snapshot(self):
+        batch = v6_batch()
+        raw = batch._base.snapshot
+        self.assertRefuses(TypeError, 'the fast rebuild reads only a validated snapshot', v6_data._trusted_batch, raw)
+        self.assertRefuses(TypeError, 'the fast rebuild reads only a validated snapshot', v6_data._trusted_batch, None)
+        self.assertRefuses(TypeError, 'a validated snapshot is made only by validating it', v6_data._ValidatedSnapshot,
+                           object(), raw)
+        self.assertRefuses(TypeError, 'a validated snapshot is made only by validating it', v6_data._ValidatedSnapshot,
+                           v6_data._VALIDATED, ('not', 'a', 'snapshot'))
+        with self.assertRaises(AttributeError):
+            batch._base.snapshot = raw
+        self.assertEqual(sorted(n for n in dir(v6_data.V6Batch) if not n.startswith('_')),
+                         sorted(n for n in dir(v6_data.V6Batch) if n.startswith('v6_')))   # no public fast-path flag
+        import inspect
+        self.assertEqual(list(inspect.signature(v6_data.V6Batch).parameters),
+                         ['base', 'declaration', 'blocks', 'schema_version'])
+
+    def test_a_snapshot_that_would_fail_validation_never_becomes_validated(self):
+        """The reviewer's reshaped rewards header: refused at construction, so no validated snapshot exists for it."""
+        plain = v5_batch()
+        rewards = np.array(plain.rewards, np.float32)
+        base = dataclasses.replace(plain, rewards=rewards)
+        rewards.shape = (1, 2)
+        made = []
+        real = v6_data._ValidatedSnapshot.__init__
+
+        def recording(self, token, snapshot):
+            made.append(1)
+            return real(self, token, snapshot)
+        with mock.patch.object(v6_data._ValidatedSnapshot, '__init__', recording):
+            self.assertRefuses(ValueError, 'rewards has shape (1, 2), not (2,)', v6_data.V6Batch, base, catalogue(),
+                               blocks())
+            swapped = dataclasses.replace(v5_batch())
+            object.__setattr__(swapped, 'player_ids', ('p2', 'p1'))
+            self.assertRefuses(ValueError, 'v5 address owner differs', v6_data.V6Batch, swapped, catalogue(), blocks())
+        self.assertEqual(made, [])
+
+    def test_the_reader_holds_the_checked_bytes_and_validates_once(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / 'store'
+            v6_data.write_v6_cache(path, v6_batch(nonzero=True))
+            returned = {}
+            real = v6_data._checked_bytes
+
+            def recording(file, sha256, size):
+                data = real(file, sha256, size)
+                returned[Path(file).name] = data
+                return data
+            calls, patch = self.counting_constructor()
+            with patch, mock.patch.object(v6_data, '_checked_bytes', recording):
+                batch = read(path)
+                self.assertEqual(len(calls), 1)   # the one validation of the read snapshot
+                batch.v6_base
+                self.assertEqual(len(calls), 1)
+            snapshot = batch._base.snapshot
+            for partition, prefix in ((snapshot.base_arrays, 'base__'), (snapshot.v5_arrays, 'v5__')):
+                for name, (_, _, data) in partition:
+                    with self.subTest(name=name):
+                        self.assertIs(data, returned[f'{prefix}{name}.bin'])   # the read bytes are the snapshot
+
+
 class ScalarAdmissionTests(contract.RefusalAssertions, unittest.TestCase):
     """Every scalar inside a tuple-backed field is admitted by exact type, from an allow-list, before any conversion."""
 
@@ -1157,7 +1286,7 @@ class ScalarAdmissionTests(contract.RefusalAssertions, unittest.TestCase):
                     self.assertRefuses(TypeError, f'{field.name} is a {type(scalar).__name__}, not a str',
                                        v6_data.V6Batch, with_field(base, field, scalar), catalogue(), blocks())
                     count += 1
-        self.assertGreater(count, 800)
+        self.assertEqual(count, GENERATED_FOREIGN_SCALAR_CASES)
 
     def test_the_reviewers_conversion_cases_are_refused(self):
         """Each was accepted and silently changed before: longdouble precision, 1e-400 and 1e400 in a real field;
@@ -1270,7 +1399,7 @@ class SchemaReadTests(contract.RefusalAssertions, unittest.TestCase):
                     self.assertRefuses(ValueError, v6_data.FIELD_REFUSAL, read, path)
                     self.assertRefuses(ValueError, field.name, read, path)
                     count += 1
-        self.assertGreater(count, 500)
+        self.assertEqual(count, GENERATED_ARRAY_CASES_AT_READ)
 
     def test_every_inadmissible_json_value_is_refused_at_read(self):
         for field in JSON_FIELDS:
