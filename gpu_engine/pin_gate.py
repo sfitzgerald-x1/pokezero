@@ -618,19 +618,42 @@ class GameStepObserver:
 # ---------------------------------------------------------------------------
 # Grudge census (December generator sets: all species, all roles).
 
+def _resolve_source_commit() -> str:
+    try:
+        out = subprocess.check_output(
+            ['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True, stderr=subprocess.DEVNULL
+        ).strip()
+        if out:
+            return out
+    except Exception:
+        pass
+    return os.environ.get('V2_SOURCE_COMMIT') or 'unknown'
+
+
+def _resolve_showdown_commit(showdown_root: Path, explicit: str | None = None) -> str:
+    if explicit:
+        return explicit
+    head_path = Path(showdown_root) / '.git/HEAD'
+    if head_path.exists():
+        text = head_path.read_text(encoding='utf-8').strip()
+        if text:
+            return text
+    return 'unknown'
+
+
 def run_grudge_census(
     showdown_root: Path,
     *,
     out_census: Path | None = None,
     out_receipt: Path | None = None,
     job_name: str | None = None,
+    showdown_commit: str | None = None,
 ) -> dict:
     """Exhaustive census of December (24c80eef) generator sets proving 0 sets carry Grudge."""
     showdown_root = Path(showdown_root)
     sets_path = showdown_root / 'data/random-battles/gen3/sets.json'
     teams_ts_path = showdown_root / 'data/random-battles/gen3/teams.ts'
     teams_js_path = showdown_root / 'dist/data/random-battles/gen3/teams.js'
-    head_path = showdown_root / '.git/HEAD'
 
     sets_data = json.loads(sets_path.read_text(encoding='utf-8'))
     sets_sha = sha256_file(sets_path)
@@ -638,7 +661,7 @@ def run_grudge_census(
     teams_ts_sha = sha256_file(teams_ts_path)
     teams_js_text = teams_js_path.read_text(encoding='utf-8')
     teams_js_sha = sha256_file(teams_js_path)
-    showdown_commit = head_path.read_text(encoding='utf-8').strip() if head_path.exists() else 'unknown'
+    showdown_commit = _resolve_showdown_commit(showdown_root, showdown_commit)
 
     species_count = 0
     roles_count = 0
@@ -676,21 +699,18 @@ def run_grudge_census(
         from pokezero import search_tables
         src = search_tables.load_source('sets-24c80eef', showdown_root)
         total_variants = 0
-        generated_variants = 0
         grudge_variants: list[dict] = []
-        for sp, variants in src.variants_by_species.items():
-            for v in variants:
+        for sp, universe in src.universes.items():
+            for v in universe.variants:
                 total_variants += 1
-                if getattr(v, 'generated', True):
-                    generated_variants += 1
                 if any(toid(m) == 'grudge' for m in v.moves):
                     grudge_variants.append(dict(species=sp, variant_id=v.variant_id, moves=list(v.moves)))
         variant_check = dict(
             checked=True,
             pin='sets-24c80eef',
-            source_hash=src.source_hash,
+            source_hash=src.metadata.source_hash,
+            species_count=len(src.universes),
             total_variants=total_variants,
-            generated_variants=generated_variants,
             grudge_variants=len(grudge_variants),
             grudge_variant_hits=grudge_variants,
         )
@@ -728,12 +748,7 @@ def run_grudge_census(
         census_sha = sha256_file(out_census)
         if out_receipt is not None:
             out_receipt = Path(out_receipt)
-            try:
-                source_commit = subprocess.check_output(
-                    ['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True
-                ).strip()
-            except Exception:
-                source_commit = 'unknown'
+            source_commit = _resolve_source_commit()
             receipt = dict(
                 schema=CENSUS_RECEIPT_SCHEMA,
                 generated_at=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
@@ -1379,6 +1394,7 @@ def main(argv=None):
     parser.add_argument('--skip-random', action='store_true')
     parser.add_argument('--skip-directed', action='store_true')
     parser.add_argument('--census-only', action='store_true')
+    parser.add_argument('--showdown-commit', default=None)
     parser.add_argument('--job-name', default=None)
     args = parser.parse_args(argv)
 
@@ -1386,7 +1402,10 @@ def main(argv=None):
     if args.census_only:
         census_out = args.out / 'grudge_census_24c80eef.json'
         receipt_out = args.out / 'grudge_census_24c80eef.receipt.json'
-        census = run_grudge_census(args.showdown_root, out_census=census_out, out_receipt=receipt_out, job_name=args.job_name)
+        census = run_grudge_census(
+            args.showdown_root, out_census=census_out, out_receipt=receipt_out,
+            job_name=args.job_name, showdown_commit=args.showdown_commit,
+        )
         print(json.dumps(dict(
             species_count=census['species_count'],
             roles_count=census['roles_count'],
@@ -1398,12 +1417,8 @@ def main(argv=None):
     if args.team_pool is None:
         parser.error('--team-pool is required unless --census-only is given')
 
-    try:
-        source_commit = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip()
-    except Exception:
-        source_commit = 'unknown'
-    head_file = args.showdown_root / '.git/HEAD'
-    showdown_commit = head_file.read_text(encoding='utf-8').strip() if head_file.exists() else 'unknown'
+    source_commit = _resolve_source_commit()
+    showdown_commit = _resolve_showdown_commit(args.showdown_root, args.showdown_commit)
     pool_sha = sha256_file(args.team_pool)
 
     # 1. Grudge census
@@ -1414,7 +1429,10 @@ def main(argv=None):
     else:
         census_file = args.out / 'grudge_census_24c80eef.json'
         census_receipt = args.out / 'grudge_census_24c80eef.receipt.json'
-        census = run_grudge_census(args.showdown_root, out_census=census_file, out_receipt=census_receipt, job_name=args.job_name)
+        census = run_grudge_census(
+            args.showdown_root, out_census=census_file, out_receipt=census_receipt,
+            job_name=args.job_name, showdown_commit=showdown_commit,
+        )
         census_path = str(census_file)
         census_sha = sha256_file(census_file)
 
