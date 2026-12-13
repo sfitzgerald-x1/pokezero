@@ -70,7 +70,7 @@ class V5ClientTests(unittest.TestCase):
         self.fixture.feed(actor, request=owner_packet)
         snapshot = actor.snapshot_boundary()
         # X's lambda; D with a captured distribution (the bridge builds none yet: capture refuses D; here the transport alone)
-        options = dict(lam=.5) if mode == "X" else dict(distribution=[("move hiddenpowerice70", 1.)]) if mode == "D" else {}
+        options = dict(lam=.5) if mode == "X" else dict(distribution=[("move hiddenpowerice70", 1.)]) if mode in ("D", "P") else {}
         fields = {"oracle": oracle.payload(mode, packet("p2"), "move hiddenpowerice70", **options)} if mode and not forced else {}
         def project(**_):
             self.assertFalse(forced, "a forced decision projected an oracle")

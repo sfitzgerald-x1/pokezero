@@ -54,7 +54,7 @@ class TableTests(unittest.TestCase):
                          [m.PSN if i == POISONPOINT else m.BRN if i == FLAMEBODY else 0 for i in range(len(ABILITIES))])
         self.assertEqual(np.flatnonzero(np.asarray(s.effect_spore)).tolist(), [EFFECTSPORE])
         self.assertEqual(np.flatnonzero(np.asarray(s.static)).tolist(), [STATIC])
-        self.assertEqual(secondary.SecondaryTable._fields[-2:], ('contact_status', 'effect_spore'))
+        self.assertEqual(secondary.SecondaryTable._fields[21:23], ('contact_status', 'effect_spore'))
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')

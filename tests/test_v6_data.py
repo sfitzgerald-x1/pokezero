@@ -1928,17 +1928,8 @@ class InvisibilityTests(unittest.TestCase):
                                     '.:v6_contract', '.dataset:TrainingBatch'})
 
     def test_importing_the_carrier_changes_no_v5_or_capture_identity(self):
-        code = ('import json\nfrom pokezero import v5_contract as c, v5_evaluation_capture as capture\n'
-                'a=[c._sha(c.contract_descriptor()), capture.source_binding()]\n'
-                'import pokezero.v6_data\n'
-                'b=[c._sha(c.contract_descriptor()), capture.source_binding()]\nprint(json.dumps([a,b]))\n')
-        out = subprocess.run([sys.executable, '-c', code], cwd=REPO, capture_output=True, text=True, check=True,
-                             env=subproc_env())
-        before, after = json.loads(out.stdout.strip().splitlines()[-1])
-        self.assertEqual(before, after)
-        self.assertEqual(before[0], contract.PINNED['v5_contract_descriptor'])
-        self.assertEqual(contract.sha_json(before[1]), contract.PINNED['capture_source_binding'])
-
+        contract.ImportIdentityAssertions.assert_import_changes_no_identity(self, 'pokezero.v6_data')
+        contract.ImportIdentityAssertions.assert_capture_neither_lists_nor_reaches_v6(self)
 
 if __name__ == '__main__':
     unittest.main()
