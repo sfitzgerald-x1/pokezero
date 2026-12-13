@@ -17,10 +17,12 @@ Rules for every source:
   than reading it as zero;
 - the facts of all sources are distinct, and each is a fact name of the reference projector's ``FACTS`` table.
 
-Sources are read only through ``gpu_engine.v6_observation.V6Assembler.assemble``, the one public operation, which
-checks the producers, the observers and the decision addresses of every row on the host before reading any source. The
-reader here, ``_unbound_source_facts``, is private and UNBOUND: it knows no decision addresses, and is called only by
-that operation (and by tests of the source arithmetic). Everything here runs in NumPy on the host.
+Sources are read through ``gpu_engine.v6_observation.V6Assembler.assemble``, the one public operation, which checks the
+counts, the observers and the decision addresses on the host before reading any source and attaches rows in the order
+given. Nothing here knows decision addresses: the reader ``_unbound_source_facts`` and the conversions
+``_observer_relative`` and ``_screen_facts`` are private and UNBOUND. ``SOURCES`` itself is a public, read-only table
+that names each group's producer array, layout and facts; its ``read`` field references that private arithmetic.
+Everything here runs in NumPy on the host.
 """
 from __future__ import annotations
 
@@ -40,7 +42,7 @@ class FactSource(NamedTuple):
     read: Callable      # (array, observer_sides) -> {fact: int32 [B]}
 
 
-def observer_relative(turns, observer_sides, names):
+def _observer_relative(turns, observer_sides, names):
     """``turns`` int32 [B, 2, len(names)] per absolute side -> ``{self_<name>: [B], opp_<name>: [B]}``, host arrays. A
     row with an observer side other than 0 or 1 gets -1 in every fact (the public operation refuses such a row first)."""
     if type(turns) is not np.ndarray or turns.dtype != np.int32:
@@ -63,8 +65,8 @@ def observer_relative(turns, observer_sides, names):
     return facts
 
 
-def screen_facts(turns, observer_sides):
-    return observer_relative(turns, observer_sides, ('reflect_turns', 'light_screen_turns'))
+def _screen_facts(turns, observer_sides):
+    return _observer_relative(turns, observer_sides, ('reflect_turns', 'light_screen_turns'))
 
 
 SOURCES = MappingProxyType({
@@ -73,7 +75,7 @@ SOURCES = MappingProxyType({
         'gpu_engine.engine_device_trackers.Trackers.side_screens; gpu_engine.public_field.ScreenFieldState.screen_turns',
         'int32 [B, 2, 2]: absolute side, (Reflect, Light Screen); turns remaining',
         ('self_reflect_turns', 'opp_reflect_turns', 'self_light_screen_turns', 'opp_light_screen_turns'),
-        screen_facts),
+        _screen_facts),
 })
 
 

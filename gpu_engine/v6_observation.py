@@ -5,11 +5,17 @@ DECLARED_ONLY.
 assembler is built and at every call, and a call that names any other declaration (itself revalidated first) is
 refused with both digests.
 
-**One public operation.** ``assemble(producers, observers, addresses, active=None, *, batch)`` takes the producers'
-outputs (``{source name: int32 array}``, see ``gpu_engine.v6_fact_sources``), the observer side of every row and the
-decision address of every row, and returns an ``Assembled``. There is no public way to hand the assembler facts whose
-rows it did not itself check: the fact-level path, ``_assemble_unbound``, is private and named as unbound (it exists for
-synthetic projector tests). In order:
+**One public operation, a POSITIONAL assembler of already-aligned arrays.** ``assemble(producers, observers,
+addresses, active=None, *, batch)`` takes the producers' outputs (``{source name: int32 array}``, see
+``gpu_engine.v6_fact_sources``), the observer side of every row and the decision address of every row, and returns an
+``Assembled``. It attaches what it is given IN THE ORDER GIVEN: row i of the result carries row i of every producer,
+observer i and address i. It checks the counts, the address domain and uniqueness, and that each observer equals its
+address owner. It does NOT, and cannot, establish that producer row i belongs to address i: the producers are
+unlabelled arrays, so two decisions of the same owner whose addresses are exchanged are not detected here. That
+binding is made where rows are selected from the rollout, and is a mandatory admission gate of the collection
+switch-on (W5): producer rows, observers and addresses taken by ONE selection, tested on a batch of several decisions of
+the same owner (``docs/v6_assembly.md``). The fact-level paths of the assembler (``_assemble_unbound``,
+``_prepare_unbound_facts``) are private and named as unbound, for synthetic projector tests.
 
 0. **Admission, on the host only.** Every input must be a concrete host or device array; a traced producer, observer,
    address or mask is refused before any device operation. ``addresses`` is checked by ``checked_addresses``, the one
@@ -25,14 +31,15 @@ synthetic projector tests). In order:
    outside it (for example 4294967297, which ``jax.jit`` with x64 off would silently wrap to 1) is refused, as is any
    float, complex, object or string input, and any traced value (a fact that is already inside a jit cannot be checked
    here). Keys that are not facts of the declaration's projectable blocks are dropped, as the projector would ignore
-   them; a fact of an open block is refused. A given active mask must be a concrete bool array ``[batch, 12]``, checked
-   whether or not a Pokemon fact reads it. Every prepared array is a fresh copy: nothing the caller holds is used after
+   them; a fact of an open block is refused. A given active mask is admitted by exact type before any conversion: an
+   exact ``numpy.ndarray`` or a concrete device array of dtype bool and shape ``[batch, 12]`` with canonical 0/1 bytes,
+   checked whether or not a Pokemon fact reads it. Every prepared array is a fresh copy: nothing the caller holds is used after
    the call.
 2. **On the device,** the prepared facts go to ``gpu_engine.v6_state_projector.project_declaration`` under ``jax.jit``.
    The compiled function is built once per (batch size, fact keys, active given) and reused; the projector's own checks
    run at that trace.
 
-The output is an ``Assembled``, frozen: ``blocks`` is a read-only mapping of the projector's immutable JAX arrays
+The output is an ``Assembled``, frozen and built only here (a public construction refuses): ``blocks`` is a read-only mapping of the projector's immutable JAX arrays
 ``{block key: float32 (B, 29, width)}`` for each projectable STATE block, ``bad`` the immutable bool ``[B]``, and
 ``addresses`` a fresh read-only int64 ``[B, 3]`` header over immutable bytes on every access (so changing one returned
 header's flags, shape or strides changes nothing held). Blocks and bad are bitwise equal to the reference projector on
@@ -96,14 +103,27 @@ def _exact_int32(value, what, shape):
     return np.array(value, dtype=np.int32, copy=True)
 
 
+_BUILT_BY_ASSEMBLER = object()
+RESULT_REFUSAL = 'an Assembled result is built only by V6Assembler.assemble'
+
+
 class Assembled:
-    """The frozen result of one assembly: read-only blocks, the bad mask and the decision addresses of every row."""
+    """The frozen result of one assembly: read-only blocks, the bad mask and the decision addresses of every row, in the
+    order given. Built only by ``V6Assembler.assemble``; a public construction refuses."""
     __slots__ = ('_blocks', '_bad', '_addresses', '_batch')
 
-    def __init__(self, blocks, bad, addresses, batch):
+    def __init__(self, *args, **kwargs):
+        raise TypeError(RESULT_REFUSAL)
+
+    @classmethod
+    def _built(cls, token, blocks, bad, addresses, batch):
+        if token is not _BUILT_BY_ASSEMBLER or type(addresses) is not bytes or type(batch) is not int:
+            raise TypeError(RESULT_REFUSAL)
+        result = object.__new__(cls)
         for name, value in (('_blocks', MappingProxyType(dict(blocks))), ('_bad', bad), ('_addresses', addresses),
                             ('_batch', batch)):
-            object.__setattr__(self, name, value)
+            object.__setattr__(result, name, value)
+        return result
 
     def __setattr__(self, name, value):
         raise AttributeError('an assembled result is immutable')
@@ -133,6 +153,21 @@ def _concrete(value, what):
     if isinstance(value, jax.core.Tracer):
         raise TypeError(f'{HOST_REFUSAL}: {what} is a traced value')
     return value
+
+
+def _admitted_mask(active, batch):
+    """A host copy of the active mask, admitted by exact type BEFORE any conversion: an exact numpy.ndarray or a
+    concrete device array, dtype bool, shape (batch, 12), every byte 0 or 1. Nested lists, masked arrays, objects with
+    __array__ and traced values are refused."""
+    _concrete(active, 'active')
+    if type(active) is not np.ndarray and not isinstance(active, jax.Array):
+        raise TypeError(f'{MASK_REFUSAL}, not a {type(active).__name__}')
+    if np.dtype(active.dtype) != np.dtype(np.bool_) or tuple(active.shape) != (batch, 12):
+        raise TypeError(f'{MASK_REFUSAL}, not {active.dtype} {tuple(active.shape)}')
+    copy = np.array(active, dtype=np.bool_, copy=True)
+    if copy.size and int(copy.view(np.uint8).max()) > 1:
+        raise TypeError(f'{MASK_REFUSAL}: a mask byte is neither 0 nor 1')
+    return copy
 
 
 def _int32(value, fact):
@@ -188,10 +223,7 @@ class V6Assembler:
             raise ValueError(ref.OPEN_REFUSAL + ': ' + ', '.join(given_open))
         prepared = {name: _int32(value, name) for name, value in facts.items() if name in self._facts}
         if active is not None:
-            mask = np.asarray(_concrete(active, 'active'))
-            if mask.dtype != np.bool_ or mask.shape != (batch, 12):
-                raise TypeError(f'{MASK_REFUSAL}, not {mask.dtype} {mask.shape}')
-            active = np.array(mask, dtype=np.bool_, copy=True)
+            active = _admitted_mask(active, batch)
         return prepared, active
 
     def _function(self, batch, keys, with_active):
@@ -218,8 +250,9 @@ class V6Assembler:
         return MappingProxyType(dict(blocks)), bad
 
     def assemble(self, producers, observers, addresses, active=None, *, batch, declaration=None):
-        """The one public operation: ``Assembled`` for the producers' outputs, bound to the checked decision address
-        and observer of every row."""
+        """The one public operation: ``Assembled`` for already-aligned producers, observers and addresses, attached in
+        the order given (row i of each). Checked: counts, address domain and uniqueness, observer == address owner.
+        NOT checked (cannot be, from unlabelled arrays): that producer row i belongs to address i; see W5's gate."""
         self._check(declaration)
         address_bytes = checked_addresses(addresses, batch)
         owners = np.frombuffer(address_bytes, dtype=np.int64).reshape(batch, 3)[:, 2]
@@ -231,4 +264,4 @@ class V6Assembler:
         held = {name: _exact_int32(value, name, (batch,)) for name, value in producers.items()}
         facts = sources._unbound_source_facts(held, sides)
         blocks, bad = self._assemble_unbound(facts, active, batch=batch)
-        return Assembled(blocks, bad, address_bytes, batch)
+        return Assembled._built(_BUILT_BY_ASSEMBLER, blocks, bad, address_bytes, batch)

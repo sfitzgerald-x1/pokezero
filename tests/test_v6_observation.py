@@ -420,6 +420,66 @@ class FactSourceTests(projector_tests.RefusalAssertions, unittest.TestCase):
         self.assertEqual(out.addresses[:, 2].tolist(), [1, 0, 1])
         self.assertEqual(out.addresses.dtype, np.int64)
 
+    def test_the_result_is_built_only_by_the_assembler(self):
+        """The reviewer's cases: a result built publicly over a bytearray (which could then be changed), and a result
+        built publicly with substituted addresses, are both refused."""
+        out = self.assembled()
+        buffer = bytearray(addresses((0, 1)).tobytes())
+        self.assertRefuses(TypeError, assembly().RESULT_REFUSAL, assembly().Assembled, dict(out.blocks), out.bad,
+                           buffer, 2)
+        substituted = addresses((1, 0)).tobytes()
+        self.assertRefuses(TypeError, assembly().RESULT_REFUSAL, assembly().Assembled, dict(out.blocks), out.bad,
+                           substituted, 2)
+        self.assertRefuses(TypeError, assembly().RESULT_REFUSAL, assembly().Assembled)
+        self.assertIs(type(out), assembly().Assembled)   # control: the assembler builds one
+
+    def test_the_active_mask_is_admitted_by_exact_type(self):
+        import jax.numpy as jnp
+
+        class ArrayLike:
+            def __array__(self, dtype=None, copy=None):
+                return np.ones((2, 12), bool)
+        assembler = assembly().V6Assembler(catalogue())
+        turns = {'screens': self.turns()}
+        good = np.ones((2, 12), bool)
+        other_bytes = np.frombuffer(bytes([2] * 24), bool).reshape(2, 12)
+        for label, mask in (('nested list', good.tolist()), ('masked array', np.ma.masked_array(good)),
+                            ('__array__ object', ArrayLike()), ('bool bytes 2', other_bytes),
+                            ('int32', good.astype(np.int32)), ('shape (2, 11)', np.ones((2, 11), bool))):
+            with self.subTest(mask=label):
+                self.assertRefuses(TypeError, assembly().MASK_REFUSAL, assembler.assemble, turns, OBSERVERS, MIXED,
+                                   mask, batch=2)
+        for label, mask in (('numpy bool', good), ('device bool', jnp.asarray(good))):
+            with self.subTest(mask=label):
+                self.built(assembler.assemble, turns, OBSERVERS, MIXED, mask, batch=2)
+
+    def test_negative_identifiers_are_refused_on_every_row(self):
+        assembler = assembly().V6Assembler(catalogue())
+        for label, row in (('negative stream', [-1, BIG, 1]), ('negative frame', [BIG, -1, 1])):
+            rows = np.array([[BIG + 5, BIG + 6, 0], row], np.int64)
+            with self.subTest(case=label):
+                self.assertRefuses(ValueError, assembly().ADDRESS_REFUSAL, assembler.assemble, {'screens': self.turns()},
+                                   OBSERVERS, rows, batch=2)
+                self.assertRefuses(ValueError, assembly().ADDRESS_REFUSAL, assembly().checked_addresses, rows, 2)
+
+    def test_same_owner_rows_keep_their_order_and_values(self):
+        """Three decisions of the same owner with distinct streams, frames and screen values: row i of the result
+        carries address i and producer row i (positional; W5 must supply aligned rows)."""
+        rows = np.array([[BIG + 11, BIG + 21, 0], [BIG + 12, BIG + 22, 0], [5, 2 ** 35, 0]], np.int64)
+        turns = np.array([[[1, 0], [0, 0]], [[2, 0], [0, 0]], [[3, 0], [0, 0]]], np.int32)   # own Reflect 1, 2, 3
+        out = self.built(assembly().V6Assembler(catalogue()).assemble, {'screens': turns}, np.zeros(3, np.int32), rows,
+                         batch=3)
+        timers = np.asarray(out.blocks['state.side_timers.v1'])
+        column = v6.v0_catalogue_block('state.side_timers.v1').v6_columns.index('own_reflect_turns')
+        q = ref.quotient_table()
+        for i in range(3):
+            self.assertEqual(out.addresses[i].tolist(), rows[i].tolist())
+            self.assertEqual(timers[i, 0, column], q[5, i + 1])
+        swapped = rows[[1, 0, 2]].copy()   # the documented limit: exchanged addresses of the same owner pass here
+        again = self.built(assembly().V6Assembler(catalogue()).assemble, {'screens': turns}, np.zeros(3, np.int32),
+                           swapped, batch=3)
+        self.assertEqual(again.addresses.tolist(), swapped.tolist())
+
     def test_two_sources_emitting_one_fact_are_refused(self):
         from unittest import mock
         twin = sources().SOURCES['screens']._replace(name='twin')
@@ -435,10 +495,18 @@ class FactSourceTests(projector_tests.RefusalAssertions, unittest.TestCase):
                                {'screens': self.turns()}, OBSERVERS, MIXED, batch=2)
 
     def test_the_fact_level_paths_are_private_and_unbound(self):
-        """No public way to hand the assembler facts whose rows it did not itself check."""
-        public_sources = {n for n in dir(sources()) if not n.startswith('_')}
-        self.assertNotIn('facts_from', public_sources)
-        self.assertIn('_unbound_source_facts', dir(sources()))
+        """The public surface: the assembler's assemble, digest and projectable; the result's four read-only
+        properties; in the sources, the descriptive table and its record type. Every fact-level path is private."""
+        module = sources()
+        defined = {n for n, v in vars(module).items()
+                   if not n.startswith('_') and callable(v) and getattr(v, '__module__', None) == module.__name__}
+        self.assertEqual(defined, {'FactSource', 'sourced_facts'})
+        for name in ('facts_from', 'observer_relative', 'screen_facts'):
+            self.assertNotIn(name, dir(sources()))
+        for name in ('_unbound_source_facts', '_observer_relative', '_screen_facts'):
+            self.assertIn(name, dir(sources()))
+        self.assertEqual({n for n in dir(assembly().Assembled) if not n.startswith('_')},
+                         {'addresses', 'bad', 'batch', 'blocks'})
         public = {n for n in dir(assembly().V6Assembler) if not n.startswith('_')}
         self.assertEqual(public, {'assemble', 'digest', 'projectable'})
         private_fact_paths = {n for n in dir(assembly().V6Assembler) if n.startswith('_') and not n.startswith('__')
