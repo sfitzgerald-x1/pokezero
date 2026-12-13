@@ -457,7 +457,7 @@ PRECONDITIONS = {
     'shielddust': ('the move has a secondary and its draw would have applied it',
                    lambda c: bool(c['secondary_would_apply'])),
     'colorchange': ('a damaging hit of a type the holder does not have, the holder surviving '
-                    '(data/abilities.ts colorchange.onAfterMoveSecondary)',
+                    '(Gen 3 inherits data/mods/gen4/abilities.ts colorchange.onDamagingHit)',
                     lambda c: c['hit'] and c['damaged'] and c['move_type'] not in c['holder_types'] and not c['fainted']),
     'rockhead': ('the holder used a recoil move that hit (data/abilities.ts rockhead.onDamage, effect recoil)',
                  lambda c: c['hit'] and c['damaged']),

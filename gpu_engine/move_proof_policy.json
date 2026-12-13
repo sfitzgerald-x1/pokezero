@@ -1,6 +1,6 @@
 {
  "schema": "pokezero.move_proof.policy.v1",
- "note": "The move proof is fail-closed (gpu_engine/move_proof.py). Nothing here is inferred at run time: every exemption, row exclusion and handled handler is a committed line with a reason that cites the pinned simulator, reviewed with the change that adds it. A surviving self-mutation, an unhandled handler or an unmet requirement not covered here makes the move THIN or HARNESS_GAP. Each exemption states its scope: the natural holder and type configuration under test; nothing outside that scope is exempted. Four reviewer rulings of 13 Dec are committed here: the .damage_moves.hits row exclusion for ordinary non-damaging Status moves, Pressure's switch-in leaf exclusion (covered separately, PP table blocking), and Color Change only for the same-current-type case. The fourth, Compound Eyes, is a rule in move_proof.boundary_requirements, not an exemption: at a modified threshold of 100 or more the modifier must be shown at a discriminating draw.",
+ "note": "The move proof is fail-closed (gpu_engine/move_proof.py). Nothing here is inferred at run time: every exemption, row exclusion and handled handler is a committed line with a reason that cites the pinned simulator, reviewed with the change that adds it. A surviving self-mutation, an unhandled handler or an unmet requirement not covered here makes the move THIN or HARNESS_GAP. Each exemption states its scope: the natural holder and type configuration under test; nothing outside that scope is exempted. Four reviewer rulings of 13 Dec are committed here: the .damage_moves.hits row exclusion for ordinary non-damaging Status moves, Pressure's switch-in leaf exclusion (covered separately, PP table blocking), and Color Change only for the same-current-type case. The fourth, Compound Eyes, is a rule in move_proof.boundary_requirements, not an exemption: at a modified threshold of 100 or more the modifier must be shown at a discriminating draw (Compound Eyes multiplies accuracy by 1.3: data/mods/gen4/abilities.ts:66-71 at 24c80eef, :56 at f76228a1).",
  "exemptions": [
   {
    "move": "cut",
@@ -237,7 +237,7 @@
   {
    "row": ".damage_moves.hits",
    "when": "status_no_damage",
-   "reason": "Reviewer ruling (13 Dec, #2087 third review): an ordinary non-damaging Status move never deals a second hit. Simulator: getDamage deals nothing for a move with no base power and no damage or damageCallback (sim/battle-actions.ts getDamage), and no Gen 3 Status move has multihit. Engine dataflow: the second hit is gated on table.damage_moves.hits[move] > 1 (gpu_engine/transition.py, _second); with power 0, mechanics.damage returns 0, so _dealt2 is 0, HP, substitute HP and the taken-damage record are unchanged, hits_sub is recomputed from the same substitute and bypass inputs, and the hit-2 consumers (Color Change, Focus Punch) require dealt > 0. The condition excludes any Status move with power, fixed or OHKO damage, or a damageCallback, basePowerCallback or onModifyMove handler."
+   "reason": "Reviewer ruling (13 Dec, #2087 third review): an ordinary non-damaging Status move never deals a second hit. Simulator: getDamage returns no damage for a move with no damageCallback, no damage value and base power 0 (sim/battle-actions.ts:1678 at the mechanics target 24c80eef; :1624 at the pinned f76228a1: 'if (!basePower) return basePower === 0 ? undefined : basePower'), and no Gen 3 Status move has multihit. Engine dataflow: the second hit is gated on table.damage_moves.hits[move] > 1 (gpu_engine/transition.py, _second); with power 0, mechanics.damage returns 0, so _dealt2 is 0, HP, substitute HP and the taken-damage record are unchanged, hits_sub is recomputed from the same substitute and bypass inputs, and the hit-2 consumers (Color Change, Focus Punch) require dealt > 0. The condition excludes any Status move with power, fixed or OHKO damage, or a damageCallback, basePowerCallback or onModifyMove handler."
   }
  ],
  "handled": [
@@ -303,14 +303,14 @@
    "leaf": ".entry.pressure",
    "requires_blocking_leaf": ".pressure.pressure",
    "covered_by": "tests/test_gpu_engine_pressure_entry_owning.py",
-   "reason": "Reviewer ruling (13 Dec, #2087 third review): Pressure's switch-in leaf is read only by the holder's entry: the pinned Gen 3 Pressure onStart is an owner-only [silent] -ability line (data/mods/gen3/abilities.ts pressure), routed by gpu_engine/entry.py and engine_pressure_callbacks.py; no move under proof reads it. Its entry event is covered separately by the covering test; the PP-cost table (.pressure.pressure) stays blocking, and this exclusion is void for any record without a blocking mutation on it."
+   "reason": "Reviewer ruling (13 Dec, #2087 third review): Pressure's switch-in leaf is read only by the holder's entry: the Gen 3 Pressure onStart is an owner-only addSplit of a [silent] -ability line and nothing else (data/mods/gen3/abilities.ts:183-187 at the mechanics target 24c80eef; :145 at the pinned f76228a1), routed by gpu_engine/entry.py and engine_pressure_callbacks.py; no move under proof reads it. Its entry event is covered separately by the covering test; the PP-cost table (.pressure.pressure) stays blocking, and this exclusion is void for any record without a blocking mutation on it."
   }
  ],
  "conditional_exemptions": [
   {
    "entry_prefix": "ability:colorchange:",
    "rule": "same_current_type",
-   "reason": "Reviewer ruling (13 Dec, #2087 third review): Color Change acts only when a damaging hit is of a type the holder does not have (data/abilities.ts colorchange.onAfterMoveSecondary: !target.hasType(type)). The exemption holds only when EVERY exact-lane encounter was a damaging hit of the holder's CURRENT type, the holder surviving; a single hit of another type (for example after an earlier hit retyped Kecleon) makes the entry need its own evidence."
+   "reason": "Reviewer ruling (13 Dec, #2087 third review): Color Change acts only when a damaging hit is of a type the holder does not have (Gen 3 inherits the Gen 4 rule: data/mods/gen4/abilities.ts:56-59 at the mechanics target 24c80eef, :46-49 at the pinned f76228a1, onDamagingHit: 'if (!damage || !target.hp) return' and 'move.category !== \\'Status\\' && type !== \\'???\\' && !target.hasType(type)'). The exemption holds only when EVERY exact-lane encounter was a damaging hit of the holder's CURRENT type, the holder surviving; a single hit of another type (for example after an earlier hit retyped Kecleon) makes the entry need its own evidence."
   }
  ]
 }
