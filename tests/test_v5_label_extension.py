@@ -8,6 +8,7 @@ plain class read back through the existing semantic encoder (``OpponentAction.in
 label vocabulary or model configuration and asserts it fails before doing work; each has a plain control that gets
 past the same point. ``SourceScanTests`` shows that no existing source reads any attribute name the record exposes.
 """
+import ast
 import dataclasses
 import hashlib
 import importlib.util
@@ -363,7 +364,23 @@ class SourceScanTests(unittest.TestCase):
         self.assertEqual(hits, [])
 
     def test_no_existing_source_imports_the_module(self):
-        hits = [str(p.relative_to(REPO)) for p in self.sources() if 'v5_label_extension' in p.read_text(errors='replace')]
+        """An import of the module, in any form and at any depth (function-level imports included). A mention in a
+        string or comment is not an import: the v6 contract names this module in a block's rule text."""
+        def imports_it(path):
+            for node in ast.walk(ast.parse(path.read_text(errors='replace'))):
+                if isinstance(node, ast.Import) and any(a.name.split('.')[-1] == 'v5_label_extension' for a in node.names):
+                    return True
+                if isinstance(node, ast.ImportFrom) and (
+                        (node.module or '').split('.')[-1] == 'v5_label_extension'
+                        or any(a.name == 'v5_label_extension' for a in node.names)):
+                    return True
+                if isinstance(node, ast.Call) and getattr(node.func, 'attr', getattr(node.func, 'id', None)) in (
+                        'import_module', '__import__') and any(
+                        isinstance(a, ast.Constant) and isinstance(a.value, str) and a.value.split('.')[-1] == 'v5_label_extension'
+                        for a in node.args):
+                    return True
+            return False
+        hits = [str(p.relative_to(REPO)) for p in self.sources() if imports_it(p)]
         self.assertEqual(hits, [])
 
 
