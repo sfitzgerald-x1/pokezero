@@ -1151,7 +1151,7 @@
             [
               {
                 "species": "Ninjask",
-                "level": 15,
+                "level": 20,
                 "gender": "M",
                 "ability": "Speed Boost",
                 "item": "",
@@ -1932,10 +1932,10 @@
           "teams": [
             [
               {
-                "species": "Snorlax",
-                "level": 71,
-                "gender": "M",
-                "ability": "Thick Fat",
+                "species": "Registeel",
+                "level": 78,
+                "gender": "N",
+                "ability": "Clear Body",
                 "item": "",
                 "moves": [
                   "minimize",
@@ -1984,19 +1984,6 @@
                 ]
               },
               {
-                "species": "Registeel",
-                "level": 78,
-                "gender": "N",
-                "ability": "Clear Body",
-                "item": "",
-                "moves": [
-                  "splash",
-                  "seismictoss",
-                  "tackle",
-                  "protect"
-                ]
-              },
-              {
                 "species": "Weezing",
                 "level": 81,
                 "gender": "M",
@@ -2005,6 +1992,19 @@
                 "moves": [
                   "splash",
                   "sludgebomb",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
+                "species": "Lapras",
+                "level": 78,
+                "gender": "F",
+                "ability": "Water Absorb",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "surf",
                   "tackle",
                   "protect"
                 ]
@@ -2901,7 +2901,7 @@
             [
               {
                 "species": "Ninjask",
-                "level": 15,
+                "level": 20,
                 "gender": "M",
                 "ability": "Speed Boost",
                 "item": "",
@@ -5623,7 +5623,7 @@
             [
               {
                 "species": "Ninjask",
-                "level": 15,
+                "level": 20,
                 "gender": "M",
                 "ability": "Speed Boost",
                 "item": "",
@@ -6809,7 +6809,7 @@
             [
               {
                 "species": "Ninjask",
-                "level": 15,
+                "level": 20,
                 "gender": "M",
                 "ability": "Speed Boost",
                 "item": "",
@@ -7611,7 +7611,7 @@
                 "item": "",
                 "moves": [
                   "foresight",
-                  "tackle",
+                  "return",
                   "splash",
                   "recover"
                 ]
@@ -7778,7 +7778,7 @@
               "move:doubleteam"
             ],
             "2": [
-              "move:tackle",
+              "move:return",
               "move:splash"
             ]
           }
@@ -8978,7 +8978,7 @@
             [
               {
                 "species": "Snorlax",
-                "level": 15,
+                "level": 12,
                 "gender": "M",
                 "ability": "Thick Fat",
                 "item": "",
@@ -9495,7 +9495,7 @@
                 "item": "",
                 "moves": [
                   "odorsleuth",
-                  "tackle",
+                  "return",
                   "splash",
                   "recover"
                 ]
@@ -9662,7 +9662,7 @@
               "move:doubleteam"
             ],
             "2": [
-              "move:tackle",
+              "move:return",
               "move:splash"
             ]
           }
@@ -10856,7 +10856,7 @@
             [
               {
                 "species": "Snorlax",
-                "level": 15,
+                "level": 12,
                 "gender": "M",
                 "ability": "Thick Fat",
                 "item": "",
@@ -11814,6 +11814,19 @@
                 ]
               },
               {
+                "species": "Blissey",
+                "level": 76,
+                "gender": "F",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "softboiled",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
                 "species": "Swampert",
                 "level": 78,
                 "gender": "M",
@@ -11864,19 +11877,6 @@
                   "tackle",
                   "protect"
                 ]
-              },
-              {
-                "species": "Weezing",
-                "level": 81,
-                "gender": "M",
-                "ability": "Levitate",
-                "item": "",
-                "moves": [
-                  "splash",
-                  "sludgebomb",
-                  "tackle",
-                  "protect"
-                ]
               }
             ]
           ],
@@ -11894,7 +11894,7 @@
             ],
             "2": [
               "",
-              "switch:Swampert"
+              "switch:Blissey"
             ]
           }
         },
@@ -13856,6 +13856,19 @@
                 ]
               },
               {
+                "species": "Blissey",
+                "level": 76,
+                "gender": "F",
+                "ability": "Natural Cure",
+                "item": "",
+                "moves": [
+                  "splash",
+                  "softboiled",
+                  "tackle",
+                  "protect"
+                ]
+              },
+              {
                 "species": "Swampert",
                 "level": 78,
                 "gender": "M",
@@ -13906,19 +13919,6 @@
                   "tackle",
                   "protect"
                 ]
-              },
-              {
-                "species": "Weezing",
-                "level": 81,
-                "gender": "M",
-                "ability": "Levitate",
-                "item": "",
-                "moves": [
-                  "splash",
-                  "sludgebomb",
-                  "tackle",
-                  "protect"
-                ]
               }
             ]
           ],
@@ -13936,7 +13936,7 @@
             ],
             "2": [
               "",
-              "switch:Swampert"
+              "switch:Blissey"
             ]
           }
         },

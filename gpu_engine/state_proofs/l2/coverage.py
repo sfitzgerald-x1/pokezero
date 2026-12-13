@@ -589,10 +589,14 @@ class CoverageTracker:
                     c['boost_evasion_1'] += 1
                     if has_pre:
                         c['reuse_raises_again'] += 1
-                elif pre0 and pre0['boosts'][6] == 6 and (any(l.startswith('|-fail|') for l in bl) or not any(l.startswith('|-boost|') for l in bl)):
+                elif pre0 and pre0['boosts'][6] == 6 and (
+                    any(l.startswith('|-fail|') for l in bl)
+                    or any(l.startswith('|-boost|p1a:') and '|evasion|0' in l for l in bl)
+                    or not any(l.startswith('|-boost|') for l in bl)
+                ):
                     c['fail_at_plus6'] += 1
             if u == 1 and m in ('stomp', 'astonish', 'extrasensory', 'needlearm', 'tackle'):
-                if m == 'stomp' and has_pre and any(l.startswith('|-miss|') for l in bl):
+                if m == 'stomp' and (has_pre or has_post) and any(l.startswith('|-miss|') for l in bl):
                     c['stomp_can_miss_gen3'] += 1
                 if pre0 and post0 and any(l.startswith('|-damage|p1a:') for l in bl) and not any(l.startswith('|-crit|') for l in bl):
                     dmg = pre0['hp'] - post0['hp']
@@ -762,7 +766,7 @@ class CoverageTracker:
                 p0, p1 = _pp_of(pre0, move_id), _pp_of(post0, move_id)
                 if p0 is not None and p1 is not None and p0 - p1 == 2 and pre1 and pre1['transform']['ability'] == 'pressure':
                     c['pressure_2pp'] += 1
-            if u == 0 and m in ('tackle', 'brickbreak', 'seismictoss'):
+            if u == 0 and m in ('tackle', 'return', 'brickbreak', 'seismictoss'):
                 if not has_pre and any(l.startswith('|-immune|p2a:') for l in bl):
                     c['ghost_immune_before'] += 1
                     st['ghost_immune_seen'] = True
@@ -771,7 +775,7 @@ class CoverageTracker:
                         c['ghost_hit_by_normal'] += 1
                     elif m in ('brickbreak', 'seismictoss') and 'ghost' in label:
                         c['ghost_hit_by_fighting'] += 1
-                    elif m == 'tackle' and 'pos_evasion' in label and pre1 and pre1['boosts'][6] > 0:
+                    elif m in ('tackle', 'return') and 'pos_evasion' in label and pre1 and pre1['boosts'][6] > 0:
                         c['positive_evasion_ignored'] += 1
             if u == 0 and m == 'irontail' and has_pre and 'neg_evasion' in label and pre1 and pre1['boosts'][6] < 0:
                 if any(l.startswith('|-damage|p2a:') for l in bl):
@@ -965,9 +969,9 @@ class CoverageTracker:
                 continue
             if b['move'] == 'followme' and b['user'] == 0:
                 c['used_followme'] += 1
-                if any(l.startswith('|-fail|') for l in b['lines']):
+                # Gen 3 tryMoveHit returns false silently when onTry returns false (no -fail and no -singleturn)
+                if not any('|-singleturn|' in l for l in b['lines']) and not st['followme_violated']:
                     c['fail_in_singles'] += 1
-                if not st['followme_violated']:
                     c['zero_singleturn_created'] += 1
                 p0, p1 = _pp_of(pre0, 'followme'), _pp_of(post0, 'followme')
                 if p0 is not None and p1 is not None and p0 - p1 >= 1:
@@ -978,26 +982,28 @@ class CoverageTracker:
         pre0, post0 = _active_mon(pre, 0), _active_mon(post, 0)
         pre1, post1 = _active_mon(pre, 1), _active_mon(post, 1)
 
-        # Use-time block
+        # Use-time block (in Gen 3 tryMoveHit, onTry returning false fails silently with no -start and no -fail)
         for b in blocks:
             if b['kind'] != 'move':
                 continue
             m, u, bl = b['move'], b['user'], b['lines']
             if m == move_id and u == 0:
-                if any(l.startswith('|-start|p1a:') and move_title in l for l in bl):
+                started = any(l.startswith('|-start|p1a:') and move_title in l for l in bl)
+                if started:
                     c[f'start_{move_id}'] += 1
                     st['future_start_turn'][1] = pre['turn']
                     p0, p1 = _pp_of(pre0, move_id), _pp_of(post0, move_id)
                     if p0 is not None and p1 is not None and p0 - p1 == 2 and pre1 and pre1['transform']['ability'] == 'pressure':
                         c['pressure_2pp'] += 1
-                if any(l.startswith('|-fail|') for l in bl):
-                    if 'cross_reuse' in label:
-                        c[f'cross_reuse_with_{other_id}_fail'] += 1
-                    else:
-                        c['reuse_fail'] += 1
+                elif st['future_start_turn'].get(1) is not None or any(l.startswith('|-fail|') for l in bl):
+                    c['reuse_fail'] += 1
+            elif m == other_id and u == 0 and 'cross_reuse' in label:
+                other_title = 'Doom Desire' if other_id == 'doomdesire' else 'Future Sight'
+                if st['future_start_turn'].get(1) is not None and not any(l.startswith('|-start|p1a:') and other_title in l for l in bl):
+                    c[f'cross_reuse_with_{other_id}_fail'] += 1
 
         # Landing-time check (runs during residual)
-        if any(f'|hint|{move_title} did not hit because the target is fainted' in l for l in lines):
+        if any(f'|-hint|{move_title} did not hit because the target is fainted' in l for l in lines):
             c['no_hit_on_fainted_target'] += 1
 
         end_idx = next((i for i, l in enumerate(lines) if l.startswith('|-end|p2a:') and f'move: {move_title}' in l), None)

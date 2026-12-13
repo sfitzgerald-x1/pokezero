@@ -209,7 +209,7 @@
           "switch-out (including Baton Pass: noCopy=true)",
           "faint"
         ],
-        "reuse": "onRestart returns null -> raises evasion +1 again until +6, then fails at +6",
+        "reuse": "onRestart returns null -> raises evasion +1 again until +6, then emits -boost|...|evasion|0 (no -fail line)",
         "reads_by": [
           "onSourceModifyDamage (2x for flags.minimize: Stomp, Astonish, Extrasensory, Needle Arm in Gen 3)"
         ]
@@ -270,7 +270,7 @@
         "volatiles": [
           "protect (blocks Electric hit, still consumes Charge)",
           "charge (onRestart refreshes)",
-          "batonpass (move.id !== charge -> probe whether cleared or copied!)"
+          "batonpass (measured: move.id !== charge clears Charge via onAfterMove before the switch, so NOT passed)"
         ],
         "side_or_field": [
           "snatch (flags.snatch: 1 steals Charge)",
@@ -305,7 +305,7 @@
         ],
         "reuse": "fails (-fail)",
         "reads_by": [
-          "onAnyBasePowerPriority 3: 0.5x basePower for Electric moves from EITHER side"
+          "onAnyBasePowerPriority 3: 0.5x basePower for Electric moves from EITHER side (measured: stacks to 0.25x when both active mons hold mudsport)"
         ]
       },
       "interactions": {
@@ -351,7 +351,7 @@
         ],
         "reuse": "fails (-fail)",
         "reads_by": [
-          "onAnyBasePowerPriority 3: 0.5x basePower for Fire moves from EITHER side"
+          "onAnyBasePowerPriority 3: 0.5x basePower for Fire moves from EITHER side (measured: stacks to 0.25x when both active mons hold watersport)"
         ]
       },
       "interactions": {
@@ -749,7 +749,7 @@
         "items": [],
         "types": [],
         "volatiles": [
-          "none (onTry returns activePerHalf > 1 = false -> -fail before slotCondition added)"
+          "none (onTry returns activePerHalf > 1 = false -> silent failure in Gen 3 tryMoveHit: no -fail and no -singleturn, deducts 1 PP)"
         ],
         "side_or_field": [
           "singles activePerHalf === 1 -> onTry returns false -> -fail"
@@ -795,7 +795,7 @@
           "source switch",
           "source faint"
         ],
-        "reuse": "fails (-fail) if futuremove already pending on target slot (including Doom Desire)",
+        "reuse": "fails silently (no -start, no -fail in Gen 3 tryMoveHit) if futuremove already pending on target slot (including Doom Desire)",
         "reads_by": [
           "futuremove.onResidual / onEnd -> trySpreadMoveHit (hitStepAccuracy 90%, fixed precomputed damage, type ???)"
         ]
@@ -875,7 +875,7 @@
           "source switch",
           "source faint"
         ],
-        "reuse": "fails (-fail) if futuremove already pending on target slot (including Future Sight)",
+        "reuse": "fails silently (no -start, no -fail in Gen 3 tryMoveHit) if futuremove already pending on target slot (including Future Sight)",
         "reads_by": [
           "futuremove.onResidual / onEnd -> trySpreadMoveHit (hitStepAccuracy 85%, fixed precomputed damage, type ???)"
         ]

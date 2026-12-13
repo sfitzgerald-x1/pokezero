@@ -1367,7 +1367,7 @@
             [
               {
                 "species": "Ninjask",
-                "level": 15,
+                "level": 20,
                 "gender": "M",
                 "ability": "Speed Boost",
                 "item": "",
@@ -1913,6 +1913,22 @@
             ],
             "1": [
               "move:toxic",
+              "move:splash"
+            ],
+            "2": [
+              "move:splash",
+              "move:splash"
+            ],
+            "3": [
+              "move:splash",
+              "move:splash"
+            ],
+            "4": [
+              "move:splash",
+              "move:splash"
+            ],
+            "5": [
+              "move:splash",
               "move:splash"
             ]
           }
@@ -2922,7 +2938,7 @@
             [
               {
                 "species": "Ninjask",
-                "level": 15,
+                "level": 20,
                 "gender": "M",
                 "ability": "Speed Boost",
                 "item": "",
@@ -3468,6 +3484,22 @@
             ],
             "1": [
               "move:leer",
+              "move:splash"
+            ],
+            "2": [
+              "move:splash",
+              "move:splash"
+            ],
+            "3": [
+              "move:splash",
+              "move:splash"
+            ],
+            "4": [
+              "move:splash",
+              "move:splash"
+            ],
+            "5": [
+              "move:splash",
               "move:splash"
             ]
           }
