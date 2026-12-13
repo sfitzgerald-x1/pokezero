@@ -4,8 +4,9 @@ When a Pokemon running a copied ability (a Trace copy) leaves the field, Showdow
 reverts it to its own ability. The public fold keeps the copy in public_abilities' running ledger for that slot until
 the same Pokemon returns; the device public carry clears it at departure. That difference is tracker-only because the
 encoder never reads a copied ability for an off-field slot. This pins it: with a tracer benched or fainted and replaced,
-every output of the v4 encode, for both owners, is byte-identical whether the off-field slot holds the copy or nothing.
-If the encoder ever starts reading that ledger off the field, the two observations differ and this fails.
+every output of the v4 encode, for both owners, is byte-identical whether the off-field slot holds the copy, a trapping
+ability, or nothing. If the encoder ever starts reading that ledger off the field, the observations differ and this
+fails.
 """
 import importlib.util
 import unittest
@@ -46,6 +47,8 @@ class OffFieldCopiedAbilityTests(unittest.TestCase):
                                      '|switch|p2a: Absol|Absol, L80|100/100', '|turn|3'],
         }
         copy = f.catalog.abilities.ability_id('Immunity')
+        # Also hold a trapping ability: the exact-state features key a benched foe's trap flag on its known ability.
+        trapper = f.catalog.abilities.ability_id('Arena Trap')
         encode = f.shared()[1]
         for name, lines in cases.items():
             with self.subTest(case=name):
@@ -64,15 +67,19 @@ class OffFieldCopiedAbilityTests(unittest.TestCase):
                 for owner in (0, 1):
                     own = f.e.parse_own_requests(f.catalog, [f.request(owner)], owner_sides=[owner])
                     side = f.j.array([owner], f.j.int32)
-                    kept, cleared = (encode(holding(v), own, side) for v in (copy, 0))
-                    self.assertEqual(np.asarray(kept.observation.admitted).tolist(), [True])
+                    cleared = encode(holding(0), own, side)
                     self.assertEqual(np.asarray(cleared.observation.admitted).tolist(), [True])
-                    left, right = jax.tree_util.tree_leaves(kept), jax.tree_util.tree_leaves(cleared)
-                    self.assertEqual(len(left), len(right))
-                    for index, (x, y) in enumerate(zip(left, right)):
-                        x, y = np.asarray(x), np.asarray(y)
-                        self.assertEqual((x.dtype, x.shape), (y.dtype, y.shape), f'owner {owner} leaf {index}')
-                        self.assertEqual(x.tobytes(), y.tobytes(), f'owner {owner} leaf {index} differs')
+                    right = jax.tree_util.tree_leaves(cleared)
+                    for held in (copy, trapper):
+                        kept = encode(holding(held), own, side)
+                        self.assertEqual(np.asarray(kept.observation.admitted).tolist(), [True])
+                        left = jax.tree_util.tree_leaves(kept)
+                        self.assertEqual(len(left), len(right))
+                        for index, (x, y) in enumerate(zip(left, right)):
+                            x, y = np.asarray(x), np.asarray(y)
+                            where = f'owner {owner} held {held} leaf {index}'
+                            self.assertEqual((x.dtype, x.shape), (y.dtype, y.shape), where)
+                            self.assertEqual(x.tobytes(), y.tobytes(), where + ' differs')
 
 
 if __name__ == '__main__':
