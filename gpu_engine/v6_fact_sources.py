@@ -86,7 +86,7 @@ def sourced_facts():
 
 def _unbound_source_facts(producers, observer_sides):
     """UNBOUND (no decision addresses): the merged facts of ``{source name: int32 host producer array}``. Private; the
-    public operation is ``V6Assembler.assemble``, which binds and checks every row first."""
+    public operation is ``V6Assembler.assemble``, which checks counts, addresses and observer sides first."""
     unknown = sorted(set(producers) - set(SOURCES))
     if unknown:
         raise ValueError(f'no fact source named {unknown}')
