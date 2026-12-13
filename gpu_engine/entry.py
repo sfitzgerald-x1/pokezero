@@ -278,21 +278,29 @@ def run_switch_trace(state,side,table,*,eligible,_weather_trace=None):
     return state
 
 
+def run_switch_truant(state,side,table,*,eligible,startup=False):
+    """Gen 3 SwitchIn Truant clock (data/mods/gen3/abilities.ts:247-255), reading pre-Trace ability
+    (fieldEvent('SwitchIn') collects handlers before Trace runs, so copying Truant never triggers onSwitchIn)."""
+    if table.truant is None:
+        return state
+    rows = jnp.arange(state.hp.shape[0])
+    active = state.active[rows,side]
+    ability = state.ability[rows,side,active]
+    starts = eligible & (state.hp[rows,side,active] > 0)
+    old_clock = state.truant_loaf[rows,side,active]
+    # Gen3 onSwitchIn: turn0 starts ACT; every later entry starts LOAF.
+    # Only a Truant holder's onSwitchIn writes the clock; a non-holder keeps its own.
+    clock = table.truant[ability] & ~jnp.asarray(startup)
+    return state._replace(truant_loaf=state.truant_loaf.at[rows,side,active].set(
+        jnp.where(eligible & table.truant[ability],starts & clock,old_clock)))
+
+
 def run_switch_post(state,side,table,*,eligible,startup=False):
-    """Gen 3 SwitchIn priority 0: Truant clock (data/mods/gen3/abilities.ts:247-255) and status SwitchIn (tox)."""
+    """Gen 3 SwitchIn priority 0 status SwitchIn (tox stage reset)."""
     rows = jnp.arange(state.hp.shape[0])
     active = state.active[rows,side]
     starts = eligible & (state.hp[rows,side,active] > 0)
-    state = switch_in_status(state,side,eligible=starts)
-    if table.truant is not None:
-        ability = state.ability[rows,side,active]
-        old_clock = state.truant_loaf[rows,side,active]
-        # Gen3 onSwitchIn: turn0 starts ACT; every later entry starts LOAF.
-        # Only a Truant holder's onSwitchIn writes the clock; a non-holder keeps its own.
-        clock = table.truant[ability] & ~jnp.asarray(startup)
-        state = state._replace(truant_loaf=state.truant_loaf.at[rows,side,active].set(
-            jnp.where(starts & table.truant[ability],clock,old_clock)))
-    return state
+    return switch_in_status(state,side,eligible=starts)
 
 
 def run_switch_cures(state,side,table,*,eligible,_weather_trace=None):
@@ -330,6 +338,7 @@ def enter(state,side,table,*,eligible,hazards=True,startup=False,_weather_trace=
         starts = eligible & ~knocked_out
         state,_weather_trace = after_entry_hazard(state,side,table,eligible=starts,_weather_trace=_weather_trace)
         state,_weather_trace = run_switch_pressure(state,side,table,eligible=starts,_weather_trace=_weather_trace)
+        state = run_switch_truant(state,side,table,eligible=eligible,startup=startup)
         state,_weather_trace = run_switch_intimidate(state,side,table,eligible=starts,_weather_trace=_weather_trace)
         state,_weather_trace = run_switch_trace(state,side,table,eligible=starts,_weather_trace=_weather_trace)
         state = run_switch_post(state,side,table,eligible=starts,startup=startup)
@@ -338,6 +347,7 @@ def enter(state,side,table,*,eligible,hazards=True,startup=False,_weather_trace=
     state,knocked_out = entry_hazards(state,side,table,eligible=eligible,hazards=hazards)
     starts = eligible & ~knocked_out
     state = after_entry_hazard(state,side,table,eligible=starts)
+    state = run_switch_truant(state,side,table,eligible=eligible,startup=startup)
     state = run_switch_intimidate(state,side,table,eligible=starts)
     state = run_switch_trace(state,side,table,eligible=starts)
     state = run_switch_post(state,side,table,eligible=starts,startup=startup)
