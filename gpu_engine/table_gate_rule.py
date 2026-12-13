@@ -319,7 +319,10 @@ def triggers(base, head, *, report=None, repo=ROOT, exempt=None, manifest=None, 
     if report is not None:
         if manifest is None:
             from gpu_engine import table_gate_tables
-            manifest = table_gate_tables.manifest_of_revision(repo, trees['head'])
+            try:
+                manifest = table_gate_tables.manifest_of_revision(repo, trees['head'])
+            except table_gate_tables.Refused as refusal:
+                raise Refused(str(refusal)) from refusal
         check_report(report, manifest)
         if report.get('trees') != trees:
             raise Refused(f'the tables report compared other trees ({report.get("trees")}) than the revisions name ({trees})')
@@ -332,7 +335,10 @@ def triggers(base, head, *, report=None, repo=ROOT, exempt=None, manifest=None, 
                changed={s: sum(1 for t, _ in changed if t == s) for s in sorted({t for t, _ in changed})},
                path_rule=paths, value_rule=values, full_gate_required=required if (required or values is not None) else None)
     if advise:
-        closures = [static_closure(tree=_Tree(repo, ref=trees[side])) for side in ('base', 'head')]
+        closures = []
+        for side in ('base', 'head'):
+            tree = _Tree(repo, ref=trees[side])
+            closures.append(static_closure([e for e in CLOSURE_ENTRIES if tree.exists(e)], tree=tree))
         out['advisory_closure'] = {p: next((chain(c, p) for c in closures if p in c), None) for p in paths}
     return out
 
