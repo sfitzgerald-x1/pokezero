@@ -762,8 +762,8 @@ class MoveRegistryTests(unittest.TestCase):
     def test_extension_move_rows_carry_the_oracle_values(self):
         """The v1 and v5 tables of the extended vocabulary at every extension move row: the oracle's record with KO
         within n uses off (v1: a move with recoil is not computed; v5: computed, with its recoil), or the defaults when
-        not computed. v5's own fixed-damage rule (v5_calc.FIXED_LEVEL, by name on every row: Seismic Toss and Night
-        Shade) computes those two in v5 tables only."""
+        not computed; v5's by-name rules (fixed damage: Seismic Toss and Night Shade; the pool's recoil) do not survive
+        on extension rows."""
         ext_vocab = vocabulary(universe=True)
         moves = gen3_moves()
         seen, computed = 0, 0
@@ -780,10 +780,9 @@ class MoveRegistryTests(unittest.TestCase):
                     self.assertFalse(T['mv_computed'][r], (layer, key))
                     continue
                 on, record = oracle(moves[key])
-                if layer == 'v5' and key in v5.FIXED_LEVEL:
-                    self.assertTrue(T['mv_computed'][r] and T['mv_fixed_level'][r], key)
-                    continue
                 self.assertFalse(T['mv_ko_n'][r], (layer, key))
+                if layer == 'v5':
+                    self.assertFalse(T['mv_fixed_level'][r], key)
                 on = on and (layer == 'v5' or not record['recoil_num'])
                 self.assertEqual(bool(T['mv_computed'][r]), on, (layer, key))
                 want = v1_fields(record) if on else dict(ext._RECORD_DEFAULTS)
@@ -912,6 +911,7 @@ class SimulatorConfirmationTests(unittest.TestCase):
             self.assertEqual(got['att_lost'], max(dealt // 4, 1), m)   # floor(damage x 1 / 4), at least 1
             r = self.row[f'belief:possible_move:{m}']
             num, den = int(self.X['mv_recoil_num'][r]), int(self.X['mv_recoil_den'][r])
+            self.assertEqual((num, den), (1, 4), m)
             self.assertEqual(max(dealt * num // den, 1), got['att_lost'], m)
             self.assertTrue(self.X['mv_computed'][r] and not self.T['mv_computed'][r], m)
 

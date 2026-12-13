@@ -469,18 +469,21 @@ def _move_key(t):
 
 def build_v5_tables(tokens, dex, *, rows=None, extension=(), oov_buckets=16):
     """(tables, meta): build_tables plus v5's tables (``v5_calc.extend_tables``, unchanged, over the same rows), then on
-    extension rows only the v5 entry of a move with recoil (computed, with the registry's recoil; build_tables leaves
-    such a row uncomputed, see move_record)."""
+    every extension move row the registry's v5 entry, written over whatever v5's by-name rules set there: computed with
+    the registry's record and recoil, or not computed (no fixed damage, no recoil, the defaults). KO within n uses is
+    off on every extension row."""
     from . import v5_calc as v5
     tables, meta = build_tables(tokens, dex, rows=rows, extension=extension, oov_buckets=oov_buckets)
     tables = v5.extend_tables(tables, meta['text'], dex)
     for row in range(meta.get('first_extension_row', len(meta['text'])), len(meta['text'])):
         key = _move_key(meta['text'][row])
-        record = None if key is None else move_record(key, dex, v5=True)
-        if record is not None and record['recoil_num']:
-            tables['mv_computed'][row] = True
-            for field, value in record.items():
-                tables['mv_' + field][row] = value
+        if key is None:
+            continue
+        record = move_record(key, dex, v5=True)
+        tables['mv_computed'][row] = record is not None
+        tables['mv_fixed_level'][row] = False
+        for field, value in (record or dict(_RECORD_DEFAULTS, recoil_num=0, recoil_den=0)).items():
+            tables['mv_' + field][row] = value
     return tables, meta
 
 
