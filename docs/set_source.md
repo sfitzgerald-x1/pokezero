@@ -11,20 +11,43 @@ Code: `src/pokezero/set_source.py`; the writer `scripts/set_source_tables.py`.
 
 | Table | Built from |
 |---|---|
-| Randbat source (belief lanes, device belief and damage-evidence tables) | the pin's checkout, verified four ways by `search_tables.load_source`, loaded fresh (never from the shared on-disk cache) |
+| Randbat source (belief lanes, device belief and damage-evidence tables) | the pin's checkout, content-verified by `search_tables.load_source` (below), loaded fresh (never from the shared on-disk cache) |
 | K1 prior | the pin's own generator weights and team-context counts (`search_tables.world_tables`) |
 | K1 class tables (the v5 calculator's) | the pin's source, prior and weights, with the mechanics dex |
-| Category vocabulary | the pin's `sets.json` for the species, moves and abilities; the mechanics dex for every dex fact (`randbat_vocab.gen3_category_vocabulary(..., sets_root=...)`); the champion's recipe (base rows, the v4 feature pack, 16 spare rows) |
+| Category vocabulary | the pin's `sets.json` for the species, moves and abilities; the mechanics dex for every dex fact (`randbat_vocab.gen3_randbat_category_strings` and `gen3_category_string_aliases` with `sets_root`); the champion's recipe (base rows, the v4 feature pack, 16 spare rows). Built fresh on every call, never through the cached default builder (`gen3_category_vocabulary`, unchanged), and returned only after its complete lookup has been rebuilt from its rows and aliases and found equal |
 | Label vocabulary | the pin's source: every move of its variants (Hidden Power collapsed) plus Struggle, and its full variant axis |
+
+## What "verified" means
+
+Content verification, not commit verification. `search_tables.load_source` checks the pin's `sets.json`, `teams.ts`
+and built `teams.js` byte for byte, the executed generator build (every file the Gen 3 generator loads), and the
+resulting source hash. It compares the git commit only when the checkout has git metadata; a copied tree without it
+passes on content alone.
+
+`set_source.load` is the one verified entry point. `measure` builds without comparing (it is what authoring a lineage
+reads); nothing else in the repository passes a set-list root to the vocabulary helpers (a test scans for it).
 
 ## The lineage record
 
 Each declarable pin has one frozen `SetSourceLineage` in `set_source.LINEAGES`, recorded before any checkpoint trains
-on it. It holds the identity of everything above: the pin's digest, source hash, variant-row digest, payload digest,
-K1 prior and class-table digests, the category vocabulary's tokens digest, binding and size, and the label vocabulary's
-digest. `set_source.load` rebuilds every table and refuses, naming the pin and the table, unless each equals the
-record. A lineage is frozen: a later change of the pin's files or of a builder is refused, never absorbed. Changing a
-lineage means a new lineage name.
+on it. It is an immutable named tuple of strings and one int (no attribute can be assigned, re-initialising it changes
+nothing), read through `set_source.lineage`, which refuses an entry that is not an intact record of its pin. It holds
+the identity of everything above: the pin's digest, source hash, variant-row digest, payload digest, K1 prior and
+class-table digests, the category vocabulary's tokens digest, binding and size, and the label vocabulary's digest.
+`set_source.load` rebuilds every table and refuses, naming the pin and the table, unless the build returns exactly the
+record's keys (less its name; the K1 class tables only when asked), each of the record's exact type and equal to it. A
+lineage is frozen: a later change of the pin's files or of a builder is refused, never absorbed. Changing a lineage
+means a new lineage name.
+
+## Every variant has its own rows
+
+Building a declared vocabulary also requires (`set_source.require_coverage`) that every species, move, ability and item
+of every variant of the pin's source resolves to an ENUMERATED row (never padding or a spare row: `encode` gives a
+nonzero spare-row id for an unknown string, which does not count) whose token is of the right family
+(`species:`, `move:`, `belief:possible_move:`, `belief:possible_ability:`, `belief:possible_item:`), and that distinct
+values of one family resolve to distinct rows. For `sets-24c80eef` all 1,586 variants pass. Under a declared pin an
+unknown id can then arise only from a team member that matches no variant of the source, which the constructor's
+membership check refuses.
 
 `pinned` has no lineage and is never declared: an absent `set_source` means it.
 
@@ -36,7 +59,8 @@ lineage means a new lineage name.
 
 Every document that records it writes `set_source` (the pin name) and `set_source_sha256` (the lineage record's
 digest) only when a pin is declared (`write_declaration`, `read_declaration`), so an undeclared run's documents,
-hashes and compiled programs are those of today. `require_equal` refuses a consumer built on another set source and
+hashes and compiled programs are those of today. Writing the default removes an existing declaration; a document
+that already declares another pin, or carries a malformed declaration, is refused rather than overwritten. `require_equal` refuses a consumer built on another set source and
 names both.
 
 ## Team banks
@@ -64,3 +88,10 @@ PYTHONPATH=src:. python scripts/set_source_tables.py write sets-24c80eef \
 It writes `k1-tables.json` (the calculator's `--v5-calc-k1`) and `category-vocabulary.json` (the runtime document
 of the lineage's vocabulary), each after `load` has compared every table with the record. `identities` prints the
 values a new lineage records, from a clean, built checkout of the pin's commit.
+
+## Tests and CI
+
+`tests/test_set_source.py` is in the nightly learner-and-adapters lane. Its December tests (`DecemberLineageTests`) and
+the default-pin tests need built checkouts (`POKEZERO_SHOWDOWN_ROOT`, `POKEZERO_SEARCH_TABLES_ROOT_24C80EEF`, the
+variable `tests/test_search_tables_worlds.py` reads); until the nightly provisions the December checkout they skip
+there and run in each pull request's evidence job.

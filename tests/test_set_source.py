@@ -10,8 +10,8 @@ Oracles independent of the module under test:
 - Names a December vocabulary must hold are written out in this file (Psybeam and Hidden Power Water, from the census
   of the December generator), not read from the module.
 """
-import dataclasses
 import hashlib
+import inspect
 import json
 import os
 import tempfile
@@ -47,9 +47,10 @@ class DeclarationTests(unittest.TestCase):
 
     def test_an_unknown_or_malformed_name_is_refused(self):
         for value in ('sets-00000000', '', 3, ['sets-24c80eef'], b'sets-24c80eef'):
-            with self.subTest(value=value), self.assertRaises(SetSourceError) as caught:
-                set_source.check(value, context='plan')
-            self.assertIn('plan: set source: no declarable lineage', str(caught.exception))
+            with self.subTest(value=value):
+                with self.assertRaises(SetSourceError) as caught:
+                    set_source.check(value, context='plan')
+                self.assertIn('plan: set source: no declarable lineage', str(caught.exception))
 
     def test_a_declared_pin_writes_its_name_and_lineage_digest(self):
         document = set_source.write_declaration({}, DEC)
@@ -76,22 +77,54 @@ class DeclarationTests(unittest.TestCase):
         set_source.require_equal(None, None, context='archive')
         set_source.require_equal(DEC, DEC, context='archive')
         for recorded, expected in ((DEC, None), (None, DEC)):
-            with self.subTest(recorded=recorded), self.assertRaises(SetSourceError) as caught:
-                set_source.require_equal(recorded, expected, context='archive')
-            message = str(caught.exception)
-            self.assertIn(f"built on set source '{recorded or 'pinned'}'", message)
-            self.assertIn(f"this consumer is built on '{expected or 'pinned'}'", message)
+            with self.subTest(recorded=recorded):
+                with self.assertRaises(SetSourceError) as caught:
+                    set_source.require_equal(recorded, expected, context='archive')
+                message = str(caught.exception)
+                self.assertIn(f"built on set source '{recorded or 'pinned'}'", message)
+                self.assertIn(f"this consumer is built on '{expected or 'pinned'}'", message)
+
+    def test_writing_the_default_removes_a_declaration(self):
+        document = set_source.write_declaration({'a': 1}, DEC)
+        self.assertIs(set_source.write_declaration(document, None), document)
+        self.assertEqual(document, {'a': 1})
+
+    def test_rewriting_the_same_pin_is_idempotent(self):
+        document = set_source.write_declaration({}, DEC)
+        self.assertEqual(set_source.write_declaration(dict(document), DEC), document)
+
+    def test_an_existing_declaration_of_another_pin_or_a_malformed_one_is_not_overwritten(self):
+        other = set_source.LINEAGES[DEC]._replace(pin='sets-00000000')
+        registry = {DEC: set_source.LINEAGES[DEC], 'sets-00000000': other}
+        with mock.patch.object(set_source, 'LINEAGES', registry):
+            document = set_source.write_declaration({}, 'sets-00000000')
+            with self.assertRaises(SetSourceError) as caught:
+                set_source.write_declaration(document, DEC)
+            self.assertIn("already declares 'sets-00000000'; it cannot be rewritten as 'sets-24c80eef'", str(caught.exception))
+            self.assertEqual(document['set_source'], 'sets-00000000')
+        for malformed in ({'set_source': DEC}, {'set_source_sha256': '0' * 64}, {'set_source': DEC, 'set_source_sha256': '0' * 64}):
+            for name in (None, DEC):
+                with self.subTest(malformed=sorted(malformed), name=name):
+                    with self.assertRaises(SetSourceError):
+                        set_source.write_declaration(dict(malformed), name)
 
     def test_the_lineage_digest_covers_every_field_and_the_vocabulary_recipe(self):
         record = set_source.LINEAGES[DEC]
         base = record.sha256
-        for field in dataclasses.fields(record):
-            value = getattr(record, field.name)
+        for field in record._fields:
+            value = getattr(record, field)
             changed = value + 1 if type(value) is int else value + 'x'
-            with self.subTest(field=field.name):
-                self.assertNotEqual(dataclasses.replace(record, **{field.name: changed}).sha256, base)
-        with mock.patch.object(set_source, 'VOCABULARY_RECIPE', dict(oov_buckets=15, include_feature_pack_v4=True)):
+            with self.subTest(field=field):
+                self.assertNotEqual(record._replace(**{field: changed}).sha256, base)
+        with mock.patch.object(set_source, 'VOCABULARY_RECIPE', (('oov_buckets', 15), ('include_feature_pack_v4', True))):
             self.assertNotEqual(record.sha256, base)
+
+    def test_the_registered_digest_is_unchanged_by_the_record_type(self):
+        # The digest the December record had as a frozen dataclass (first pushed head 76c21907), written out here.
+        self.assertEqual(set_source.LINEAGES[DEC].identity(), dict(
+            set_source.LINEAGES[DEC]._asdict(), vocabulary_recipe={'oov_buckets': 16, 'include_feature_pack_v4': True}))
+        self.assertEqual(set_source.LINEAGES[DEC].sha256, hashlib.sha256(json.dumps(
+            set_source.LINEAGES[DEC].identity(), sort_keys=True, separators=(',', ':')).encode()).hexdigest())
 
     def test_the_december_lineage_names_its_pin_and_is_a_separate_lineage(self):
         from pokezero import search_tables
@@ -101,6 +134,73 @@ class DeclarationTests(unittest.TestCase):
                          (DEC, pin.sha256, pin.source_hash, pin.k1_prior_sha256))
         self.assertEqual(record.lineage, 'randbat-24c80eef-1')
         self.assertNotIn('pinned', set_source.LINEAGES)
+
+
+class ImmutableRecordTests(unittest.TestCase):
+    """The registered record cannot be changed through a shared reference, by re-initialising it, or by assigning an
+    attribute; a registry entry that is not an intact record of primitives naming its pin is refused when read."""
+    def setUp(self):
+        self.record = set_source.LINEAGES[DEC]
+        self.values = tuple(self.record)
+        self.digest = self.record.sha256
+
+    def tearDown(self):
+        self.assertEqual(tuple(set_source.LINEAGES[DEC]), self.values)
+        self.assertEqual(set_source.LINEAGES[DEC].sha256, self.digest)
+
+    def test_no_shared_reference_can_change_it(self):
+        with self.assertRaises(TypeError):
+            vars(self.record).update(source_hash='0' * 16)
+        with self.assertRaises(AttributeError):
+            self.record.source_hash = '0' * 16
+        with self.assertRaises(AttributeError):
+            object.__setattr__(self.record, 'source_hash', '0' * 16)
+        with self.assertRaises(TypeError):
+            set_source.LINEAGES[DEC] = self.record._replace(source_hash='0' * 16)
+
+    def test_reinitialising_it_changes_nothing(self):
+        try:
+            self.record.__init__(*(['0' * 64] * len(self.values)))
+        except TypeError:
+            pass
+        self.assertEqual(tuple(self.record), self.values)
+
+    def test_every_field_is_a_primitive_of_its_exact_type(self):
+        for field in self.record._fields:
+            with self.subTest(field=field):
+                self.assertIs(type(getattr(self.record, field)), set_source.FIELD_TYPES[field])
+
+    def test_a_tampered_registry_entry_is_refused_when_read(self):
+        @dataclasses_free_record
+        class Mutable:
+            pass
+        cases = {
+            'another type': Mutable(**self.record._asdict()),
+            'a bool size': self.record._replace(category_vocab_size=True),
+            'a str size': self.record._replace(category_vocab_size='917'),
+            'another pin': self.record._replace(pin='sets-00000000'),
+        }
+        for label, entry in cases.items():
+            with self.subTest(label=label), mock.patch.object(set_source, 'LINEAGES', {DEC: entry}):
+                with self.assertRaises(SetSourceError) as caught:
+                    set_source.lineage(DEC)
+                self.assertIn('is not an intact record of its pin', str(caught.exception))
+
+    def test_the_bank_generator_is_derived_only_from_a_pin_matching_the_record(self):
+        for field in ('pin_sha256', 'source_hash'):
+            changed = self.record._replace(**{field: '0' * len(getattr(self.record, field))})
+            with self.subTest(field=field), mock.patch.object(set_source, 'LINEAGES', {DEC: changed}):
+                with self.assertRaises(SetSourceError) as caught:
+                    set_source.set_generator(DEC)
+                self.assertIn('the search-table pin is not the one its lineage records', str(caught.exception))
+
+
+def dataclasses_free_record(cls):
+    """A plain mutable class with the record's fields (a stand-in for a record of another type)."""
+    def __init__(self, **values):
+        self.__dict__.update(values)
+    cls.__init__ = __init__
+    return cls
 
 
 class FreshLoadTests(unittest.TestCase):
@@ -166,28 +266,82 @@ class BankGeneratorTests(unittest.TestCase):
               set_source.BANK_SHA_KEY: set_source.set_generator_sha256(dict(obj, extra='x'))}, repr(DEC)),
         )
         for manifest, found in cases:
-            with self.subTest(manifest=sorted(manifest)), self.assertRaises(SetSourceError) as caught:
-                set_source.check_bank_generator(manifest, DEC)
-            self.assertIn(f'drawn by generator {found}', str(caught.exception))
-            self.assertIn(f"declared set source '{DEC}'", str(caught.exception))
+            with self.subTest(manifest=sorted(manifest)):
+                with self.assertRaises(SetSourceError) as caught:
+                    set_source.check_bank_generator(manifest, DEC)
+                self.assertIn(f'drawn by generator {found}', str(caught.exception))
+                self.assertIn(f"declared set source '{DEC}'", str(caught.exception))
+
+
+def _fake_entities(root):
+    return {'species': ('pikachu', 'raichu'), 'moves': ('psybeam', 'thunderbolt'), 'abilities': ('Static',),
+            'items': ('Leftovers',), 'statuses': ()}
+
+
+def _fake_dex(root):
+    return mock.Mock(species_info=lambda s: None, move_info=lambda m: None)
 
 
 class VocabularyBuilderTests(unittest.TestCase):
-    def test_the_default_call_keeps_its_cache_key(self):
+    def test_the_cached_builder_is_mains_and_takes_no_set_source(self):
         calls = []
         with mock.patch.object(randbat_vocab, '_cached_category_vocabulary', side_effect=lambda *a: calls.append(a)):
             randbat_vocab.gen3_category_vocabulary('/x', include_feature_pack_v4=True)
             randbat_vocab.gen3_category_vocabulary('/x', include_feature_pack_v4=True, include_gen3_universe=True)
-            randbat_vocab.gen3_category_vocabulary('/x', include_feature_pack_v4=True, sets_root='/y')
         resolved = str(Path('/x').resolve())
-        self.assertEqual(calls[0], (resolved, 16, False, (), True))
-        self.assertEqual(calls[1], (resolved, 16, False, (), True, True))
-        self.assertEqual(calls[2], (resolved, 16, False, (), True, False, 1, str(Path('/y').resolve())))
+        self.assertEqual(calls, [(resolved, 16, False, (), True), (resolved, 16, False, (), True, True)])
+        self.assertNotIn('sets_root', inspect.signature(randbat_vocab.gen3_category_vocabulary).parameters)
+        self.assertNotIn('sets_root_key', inspect.signature(randbat_vocab._cached_category_vocabulary.__wrapped__).parameters)
 
-    def test_a_declared_set_list_builds_a_base_vocabulary_only(self):
-        with self.assertRaises(ValueError) as caught:
-            randbat_vocab.gen3_category_vocabulary('/x', include_gen3_universe=True, sets_root='/y')
-        self.assertIn('sets_root builds a base vocabulary', str(caught.exception))
+    def test_a_declared_vocabulary_is_built_fresh_never_through_the_cache(self):
+        with mock.patch.object(randbat_vocab, '_cached_category_vocabulary', side_effect=AssertionError('cache used')), \
+                mock.patch.object(randbat_vocab, 'gen3_randbat_entities', side_effect=_fake_entities), \
+                mock.patch.object(randbat_vocab, 'load_showdown_dex_cached', side_effect=_fake_dex):
+            first = set_source.category_vocabulary('/sets', '/mechanics')
+            second = set_source.category_vocabulary('/sets', '/mechanics')
+        self.assertIsNot(first, second)
+        self.assertIsNot(first._index, second._index)
+        self.assertEqual((first.tokens, first.oov_buckets), (second.tokens, 16))
+        self.assertTrue(first.is_enumerated('belief:possible_move:psybeam'))
+
+    def test_a_drifted_lookup_is_refused(self):
+        with mock.patch.object(randbat_vocab, 'gen3_randbat_entities', side_effect=_fake_entities), \
+                mock.patch.object(randbat_vocab, 'load_showdown_dex_cached', side_effect=_fake_dex):
+            vocabulary = set_source.category_vocabulary('/sets', '/mechanics')
+        set_source.checked_lookup(vocabulary)
+        from pokezero.category_vocab import CategoryVocabulary, copy_category_vocabulary
+        row = vocabulary._index['belief:possible_move:psybeam']
+        drifts = {
+            'a row moved': lambda v: v._index.__setitem__('belief:possible_move:psybeam', row + 1),
+            'a string added': lambda v: v._index.__setitem__('belief:possible_move:surf', row),
+            'a string removed': lambda v: v._index.pop('belief:possible_move:psybeam'),
+            'the index replaced': lambda v: object.__setattr__(v, '_index', dict(v._index)) or
+                                            object.__setattr__(v, '_index', {**v._index, 'x': 1}),
+            'the spare rows moved': lambda v: object.__setattr__(v, '_oov_offset', v._oov_offset + 1),
+            'a drift record': lambda v: v._observed_oov.add('belief:possible_move:surf'),
+        }
+        for label, drift in drifts.items():
+            fresh = copy_category_vocabulary(vocabulary)
+            drift(fresh)
+            with self.subTest(label=label):
+                with self.assertRaises(SetSourceError) as caught:
+                    set_source.checked_lookup(fresh)
+                self.assertIn('lookup is not the one its rows and aliases define', str(caught.exception))
+        from pokezero.category_vocab import ExtendedCategoryVocabulary
+        extended = ExtendedCategoryVocabulary(vocabulary.tokens, vocabulary.oov_buckets, vocabulary.aliases, ('species:mew',))
+        with self.assertRaises(SetSourceError) as caught:
+            set_source.checked_lookup(extended)
+        self.assertIn('must be a plain base CategoryVocabulary', str(caught.exception))
+        self.assertIs(type(vocabulary), CategoryVocabulary)
+
+    def test_nothing_else_passes_a_set_list_root_to_the_vocabulary_helpers(self):
+        repo = Path(__file__).resolve().parents[1]
+        allowed = {'src/pokezero/randbat_vocab.py', 'src/pokezero/set_source.py'}
+        found = sorted(str(path.relative_to(repo)) for folder in ('src', 'gpu_engine', 'scripts')
+                       for path in (repo / folder).rglob('*.py')
+                       if 'sets_root' in path.read_text(encoding='utf-8', errors='replace'))
+        self.assertEqual(sorted(set(found) - allowed), [])
+        self.assertEqual(sorted(set(found) & allowed), sorted(allowed))
 
     def test_the_set_list_and_the_dex_come_from_their_own_roots(self):
         seen = {}
@@ -204,6 +358,131 @@ class VocabularyBuilderTests(unittest.TestCase):
         self.assertIn('belief:possible_move:psybeam', groups['belief_move'])
 
 
+class LoadBoundaryTests(unittest.TestCase):
+    """``load`` takes from a build exactly the record's keys, of the record's types, and returns only a vocabulary whose
+    lookup it has rebuilt (here with a stand-in build whose identities are the record's, so no checkout is needed)."""
+    def setUp(self):
+        record = set_source.LINEAGES[DEC]._asdict()
+        record.pop('lineage')
+        self.identities = record
+        with mock.patch.object(randbat_vocab, 'gen3_randbat_entities', side_effect=_fake_entities), \
+                mock.patch.object(randbat_vocab, 'load_showdown_dex_cached', side_effect=_fake_dex):
+            vocabulary = set_source.category_vocabulary('/sets', '/mechanics')
+        self.parts = dict(world=mock.Mock(), generator_weights=mock.Mock(), category_vocabulary=vocabulary,
+                          label_vocabulary=mock.Mock(), k1_tables=None, coverage={})
+
+    def load(self, identities, parts=None, k1_tables=True):
+        with mock.patch.object(set_source, 'measure', return_value=(identities, parts or self.parts)):
+            return set_source.load(DEC, set_source_root='/dec', mechanics_root='/pin', k1_tables=k1_tables)
+
+    def test_the_records_own_keys_and_values_pass(self):
+        tables = self.load(self.identities)
+        self.assertIs(tables.lineage, set_source.LINEAGES[DEC])
+        self.load({k: v for k, v in self.identities.items() if k != 'k1_tables_sha256'}, k1_tables=False)
+
+    def test_a_builder_result_missing_a_key_or_with_another_is_refused(self):
+        cases = {'source_payload_sha256 missing': {k: v for k, v in self.identities.items() if k != 'source_payload_sha256'},
+                 'pin missing': {k: v for k, v in self.identities.items() if k != 'pin'},
+                 'k1 tables missing': {k: v for k, v in self.identities.items() if k != 'k1_tables_sha256'},
+                 'an extra key': dict(self.identities, lineage='randbat-24c80eef-1'),
+                 'empty': {}}
+        for label, changed in cases.items():
+            with self.subTest(label=label):
+                with self.assertRaises(SetSourceError) as caught:
+                    self.load(changed)
+                self.assertIn("the rebuilt identities are not the record's keys", str(caught.exception))
+        with self.assertRaises(SetSourceError) as caught:
+            self.load(self.identities, k1_tables=False)
+        self.assertIn("extra ['k1_tables_sha256']", str(caught.exception))
+
+    def test_a_value_of_another_type_is_refused(self):
+        for label, value in (('a bool size', True), ('a str size', '917'), ('a float size', 917.0)):
+            with self.subTest(label=label):
+                with self.assertRaises(SetSourceError) as caught:
+                    self.load(dict(self.identities, category_vocab_size=value))
+                self.assertIn('the rebuilt category_vocab_size is a', str(caught.exception))
+        with self.assertRaises(SetSourceError) as caught:
+            self.load(dict(self.identities, source_payload_sha256=b'1e84'))
+        self.assertIn('the rebuilt source_payload_sha256 is a bytes', str(caught.exception))
+
+    def test_an_empty_value_is_refused(self):
+        with self.assertRaises(SetSourceError) as caught:
+            self.load(dict(self.identities, source_payload_sha256=''))
+        self.assertIn("the rebuilt source_payload_sha256 is not the registered lineage's", str(caught.exception))
+
+    def test_a_built_vocabulary_whose_lookup_drifted_is_refused(self):
+        from pokezero.category_vocab import copy_category_vocabulary
+        drifted = copy_category_vocabulary(self.parts['category_vocabulary'])
+        drifted._index['belief:possible_move:surf'] = drifted._index['belief:possible_move:psybeam']
+        with self.assertRaises(SetSourceError) as caught:
+            self.load(self.identities, dict(self.parts, category_vocabulary=drifted))
+        self.assertIn('lookup is not the one its rows and aliases define', str(caught.exception))
+
+
+class CoverageTests(unittest.TestCase):
+    """Every species, move, ability and item of every variant needs an ENUMERATED row of its own family, distinct per
+    value: a spare-bucket id (nonzero, but shared and hashed) does not count."""
+    TOKENS = ('species:Pikachu', 'species:Raichu', 'move:thunderbolt', 'move:surf', 'belief:possible_move:thunderbolt',
+              'belief:possible_move:surf', 'belief:possible_ability:static', 'belief:possible_item:leftovers',
+              'belief:possible_item:choiceband')
+
+    @staticmethod
+    def source(*variants):
+        universes = {}
+        for species, moves, ability, item in variants:
+            variant = mock.Mock(species=species, moves=moves, ability=ability, item=item)
+            universes.setdefault(species, mock.Mock(variants=[])).variants.append(variant)
+        return mock.Mock(universes=universes)
+
+    @staticmethod
+    def dex():
+        names = {'pikachu': 'Pikachu', 'raichu': 'Raichu'}
+        return mock.Mock(species_info=lambda s: _named(names[s]))
+
+    def coverage(self, tokens=TOKENS, aliases=None, variants=None):
+        from pokezero.category_vocab import CategoryVocabulary
+        variants = variants or [('pikachu', ('thunderbolt', 'surf'), 'Static', 'Leftovers'),
+                                ('raichu', ('thunderbolt',), 'Static', 'Choice Band')]
+        return set_source.variant_coverage(self.source(*variants), CategoryVocabulary(tokens, 16, aliases or {}), self.dex())
+
+    def test_a_complete_vocabulary_passes(self):
+        report = self.coverage()
+        self.assertEqual(report['problems'], [])
+        self.assertEqual(report['variants'], 2)
+        self.assertEqual(report['values'], {'species:': 2, 'move:': 2, 'belief:possible_move:': 2,
+                                            'belief:possible_ability:': 1, 'belief:possible_item:': 2})
+
+    def test_a_missing_value_is_a_problem_even_though_encode_gives_a_spare_row(self):
+        from pokezero.category_vocab import CategoryVocabulary
+        tokens = tuple(t for t in self.TOKENS if t != 'belief:possible_item:choiceband')
+        self.assertGreater(CategoryVocabulary(tokens, 16).encode('belief:possible_item:choiceband'), 0)
+        self.assertEqual(self.coverage(tokens)['problems'], ['belief:possible_item:choiceband: no enumerated row'])
+
+    def test_a_value_aliased_onto_another_family_or_another_value_is_a_problem(self):
+        tokens = tuple(t for t in self.TOKENS if t != 'belief:possible_item:choiceband')
+        wrong_family = self.coverage(tokens, aliases={'belief:possible_item:choiceband': 'move:surf'})['problems']
+        self.assertEqual(len(wrong_family), 1)
+        self.assertIn("not of family 'belief:possible_item:'", wrong_family[0])
+        shared = self.coverage(tokens, aliases={'belief:possible_item:choiceband': 'belief:possible_item:leftovers'})
+        self.assertEqual(len(shared['problems']), 1)
+        self.assertIn('is shared with', shared['problems'][0])
+
+    def test_require_coverage_refuses_by_name(self):
+        from pokezero.category_vocab import CategoryVocabulary
+        tokens = tuple(t for t in self.TOKENS if t != 'move:surf')
+        source = self.source(('pikachu', ('surf',), 'Static', 'Leftovers'))
+        with self.assertRaises(SetSourceError) as caught:
+            set_source.require_coverage(source, CategoryVocabulary(tokens, 16), self.dex(), pin=DEC)
+        self.assertIn(f"set source '{DEC}': 1 variant values lack their own enumerated row", str(caught.exception))
+        self.assertIn('move:surf: no enumerated row', str(caught.exception))
+
+
+def _named(name):
+    info = mock.Mock()
+    info.name = name
+    return info
+
+
 @unittest.skipUnless(ROOT, 'needs a built Showdown checkout at the default pin (POKEZERO_SHOWDOWN_ROOT)')
 class DefaultSourceTests(unittest.TestCase):
     def test_the_copied_payload_digest_is_2085s_for_a_fresh_april_load(self):
@@ -213,10 +492,14 @@ class DefaultSourceTests(unittest.TestCase):
 
     def test_the_same_root_as_set_list_builds_the_champions_rows(self):
         from pokezero.recorded_mirror_roots import CHAMPION_CONTRACT
-        vocabulary = randbat_vocab.gen3_category_vocabulary(ROOT, sets_root=ROOT, **set_source.VOCABULARY_RECIPE)
+        vocabulary = set_source.category_vocabulary(ROOT, ROOT)
         tokens_sha, _, size = set_source.vocabulary_identities(vocabulary)
         self.assertEqual((tokens_sha, size), (CHAMPION_CONTRACT['category_vocab_sha256'],
                                               CHAMPION_CONTRACT['categorical_vocab_size']))
+        cached = randbat_vocab.gen3_category_vocabulary(ROOT, **dict(set_source.VOCABULARY_RECIPE))
+        self.assertIsNot(vocabulary, cached)
+        self.assertEqual((vocabulary.tokens, vocabulary.oov_buckets, dict(vocabulary.aliases), vocabulary._index),
+                         (cached.tokens, cached.oov_buckets, dict(cached.aliases), cached._index))
 
     def test_the_default_pin_cannot_be_measured_as_a_declared_source(self):
         with self.assertRaises(SetSourceError) as caught:
@@ -234,9 +517,24 @@ class DecemberLineageTests(unittest.TestCase):
         cls.identities, cls.parts = cls.built
 
     def test_every_rebuilt_table_is_the_registered_lineages(self):
-        record = dataclasses.asdict(set_source.LINEAGES[DEC])
+        record = set_source.LINEAGES[DEC]._asdict()
         record.pop('lineage')
         self.assertEqual(self.identities, record)
+
+    def test_every_value_of_every_variant_has_its_own_enumerated_row(self):
+        coverage = self.parts['coverage']
+        self.assertEqual(coverage['problems'], [])
+        self.assertEqual(coverage['variants'], 1586)
+        self.assertEqual(coverage['variants'], sum(len(u.variants) for u in self.parts['world'].source.universes.values()))
+        self.assertEqual(coverage['values']['species:'], len(self.parts['world'].source.universes))
+        # Recomputed here from the vocabulary's own encode: never padding, never a spare row.
+        vocabulary = self.parts['category_vocabulary']
+        for universe in self.parts['world'].source.universes.values():
+            for variant in universe.variants:
+                for token in ([f'belief:possible_move:{m}' for m in variant.moves]
+                              + [f'belief:possible_ability:{variant.ability}', f'belief:possible_item:{variant.item}']):
+                    self.assertTrue(1 <= vocabulary.encode(token) <= len(vocabulary.tokens), token)
+        self.assertEqual(vocabulary.observed_oov_tokens, frozenset())
 
     def test_load_accepts_the_registered_lineage(self):
         with mock.patch.object(set_source, 'measure', return_value=self.built):
@@ -266,11 +564,13 @@ class DecemberLineageTests(unittest.TestCase):
         built = self.built
         for field in ('source_rows_sha256', 'source_payload_sha256', 'category_vocabulary_sha256',
                       'category_vocabulary_binding', 'label_vocabulary_sha256', 'k1_tables_sha256'):
-            changed = dataclasses.replace(record, **{field: '0' * 64})
+            changed = record._replace(**{field: '0' * 64})
             with self.subTest(field=field), mock.patch.object(set_source, 'LINEAGES', {DEC: changed}), \
-                    mock.patch.object(set_source, 'measure', return_value=built), self.assertRaises(SetSourceError) as caught:
-                set_source.load(DEC, set_source_root=DEC_ROOT, mechanics_root=ROOT, k1_tables=True)
-            self.assertIn(f"set source '{DEC}': the rebuilt {field} is not the registered lineage's", str(caught.exception))
+                    mock.patch.object(set_source, 'measure', return_value=built):
+                with self.assertRaises(SetSourceError) as caught:
+                    set_source.load(DEC, set_source_root=DEC_ROOT, mechanics_root=ROOT, k1_tables=True)
+                self.assertIn(f"set source '{DEC}': the rebuilt {field} is not the registered lineage's",
+                              str(caught.exception))
 
     def test_the_mechanics_checkout_cannot_stand_in_for_the_set_source(self):
         from pokezero.search_tables import SearchTableError

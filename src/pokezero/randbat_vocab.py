@@ -243,7 +243,8 @@ def gen3_randbat_category_strings(
     ``sets_root`` (a declared set source, pokezero.set_source): the closed universe of species, moves and abilities is
     read from that checkout's ``sets.json`` while every dex fact (display names, effect labels, priorities) stays the
     mechanics checkout's, ``showdown_root``, which is what the encoder reads at play time. Omitted, both are
-    ``showdown_root``, exactly as before.
+    ``showdown_root``, exactly as before. Only ``pokezero.set_source`` passes it: it builds a declared vocabulary
+    fresh (never through the cached builder below) and validates it against the lineage record.
     """
     entities = gen3_randbat_entities(showdown_root if sets_root is None else sets_root)
     dex = load_showdown_dex_cached(showdown_root)
@@ -494,7 +495,6 @@ def _cached_category_vocabulary(
     include_feature_pack_v4: bool = False,
     include_gen3_universe: bool = False,
     extension_groups: int = 1,
-    sets_root_key: str | None = None,
 ) -> CategoryVocabulary:
     strings = [
         s
@@ -503,7 +503,6 @@ def _cached_category_vocabulary(
             include_turn_merged=include_turn_merged,
             include_feature_pack_v4=include_feature_pack_v4,
             extra_moves=extra_moves,
-            sets_root=sets_root_key,
         ).values()
         for s in group
     ]
@@ -512,7 +511,6 @@ def _cached_category_vocabulary(
         include_turn_merged=include_turn_merged,
         include_feature_pack_v4=include_feature_pack_v4,
         extra_moves=extra_moves,
-        sets_root=sets_root_key,
     )
     base = build_category_vocabulary(strings, oov_buckets=oov_buckets, aliases=aliases)
     if not include_gen3_universe:
@@ -536,7 +534,6 @@ def gen3_category_vocabulary(
     extra_moves: Iterable[str] = (),
     include_gen3_universe: bool = False,
     extension_groups: int = 1,
-    sets_root: str | Path | None = None,
 ) -> CategoryVocabulary:
     """Build (cached) the string->row CategoryVocabulary for the closed Gen 3 randbat universe.
 
@@ -549,8 +546,6 @@ def gen3_category_vocabulary(
     sentinel and the traced-ability family); only a v4-schema config may set it.
     ``include_gen3_universe`` appends the whole-Gen-3 extension rows; ``extension_groups`` selects how many of its
     declared, frozen groups (vocab_extension_groups) to append, 1 by default (exactly the pre-group latch).
-    ``sets_root`` reads the set list from a declared set source's checkout and the dex from ``showdown_root`` (see
-    :func:`gen3_randbat_category_strings`); a base vocabulary only (the whole-Gen-3 extension is refused with it).
     """
     normalized_extra_moves = tuple(
         sorted({_normalize_identifier(move) for move in extra_moves if _normalize_identifier(move)})
@@ -569,12 +564,6 @@ def gen3_category_vocabulary(
         raise ValueError("extension_groups is an int")
     if extension_groups != 1 and not include_gen3_universe:
         raise ValueError("extension_groups applies only with include_gen3_universe")
-    if sets_root is not None:
-        # A declared set source joins the key, so it never shares a cached vocabulary with the default call (whose key
-        # is unchanged). Its lineage is a base vocabulary: no extension groups.
-        if include_gen3_universe:
-            raise ValueError("sets_root builds a base vocabulary; the whole-Gen-3 extension is not declared with it")
-        return _cached_category_vocabulary(*arguments, False, 1, str(Path(sets_root).expanduser().resolve()))
     if include_gen3_universe and extension_groups != 1:
         return _cached_category_vocabulary(*arguments, True, extension_groups)
     if include_gen3_universe:
