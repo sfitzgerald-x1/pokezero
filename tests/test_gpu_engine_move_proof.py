@@ -634,6 +634,62 @@ class FailClosedTests(unittest.TestCase):
                               flash, mon(), mon(), {})
         self.assertFalse(got['applied']['boost:accuracy-1'])
 
+    def test_a_secondary_witness_needs_the_simulators_successful_draw(self):
+        """P1: a probabilistic secondary witnesses a state refusal only on its own successful draw, with a surviving
+        target and no silent prevention; unknown (no rolls, no side conditions) is never a witness."""
+        f = facts()
+        base = dict(missed=False, protected=False, substitute=False, immune=False, failed=False, hit=True, crit=False,
+                    fainted=False, applied={'volatile:confusion': False, 'status:frz': False, 'boost:def-1': False}, eligible={})
+        use = lambda: dict(user='p1a: A', target='p2a: B', lines=[], after=[], before=[])
+        conf = [dict(id='state:has-volatile:confusion', kind='state', ref='confusion', side='defender')]
+        wp = f['moves']['waterpulse']
+        held = mon(volatiles={'confusion': 2})
+        ok, bad = {'secondary': (5, 20)}, {'secondary': (84, 20)}
+        W = lambda c, out, tgt, move, rolls=ok, sc=(), weather='': mp.witnessed(c, use(), out, tgt, mon(), move, rolls=rolls,
+                                                                                side_conditions=list(sc) if sc is not None else None,
+                                                                                weather=weather)
+        self.assertEqual(W(conf, base, held, wp), ['state:has-volatile:confusion'])
+        self.assertEqual(W(conf, base, held, wp, rolls=bad), [])                     # the roll failed: never attempted
+        self.assertEqual(W(conf, base, held, wp, rolls={}), [])                      # no audited draw
+        self.assertEqual(W(conf, base, held, wp, sc=None), [])                       # side conditions unknown
+        self.assertEqual(W(conf, base, held, wp, sc=['safeguard']), [])
+        self.assertEqual(W(conf, base, dict(held, transform=dict(ability='owntempo', types=['normal'])), wp), [])
+        self.assertEqual(W(conf, base, dict(held, transform=dict(ability='shielddust', types=['bug'])), wp), [])
+        self.assertEqual(W(conf, dict(base, fainted=True), held, wp), [])
+        self.assertEqual(W(conf, dict(base, applied={'volatile:confusion': True}), held, wp), [])   # it applied
+        frz = [dict(id='state:has-status:frz', kind='state', ref='frz', side='defender')]
+        bz = f['moves']['blizzard']
+        self.assertEqual(W(frz, base, mon(status='slp'), bz, rolls={'secondary': (3, 10)}), ['state:has-status:frz'])
+        self.assertEqual(W(frz, base, mon(status='slp', types=('ice',)), bz, rolls={'secondary': (3, 10)}), [])
+        self.assertEqual(W(frz, base, mon(status='slp'), bz, rolls={'secondary': (3, 10)}, weather='sunnyday'), [])
+        rs = dict(f['moves']['mudslap'], id='rocksmash', secondaries=[dict(chance=50, status=None, volatileStatus=None,
+                                                                           boosts={'def': -1}, self=None)])
+        dlim = [dict(id='state:stage-limit:def', kind='state', ref='def', side='defender')]
+        low = mon(boosts=[0, -6, 0, 0, 0, 0, 0])
+        self.assertEqual(W(dlim, base, low, rs, rolls={'secondary': (12, 50)}), ['state:stage-limit:def'])
+        self.assertEqual(W(dlim, base, low, rs, rolls={'secondary': (99, 50)}), [])
+        self.assertEqual(W(dlim, base, low, rs, rolls={'secondary': (12, 50)}, sc=['mist']), [])
+        self.assertEqual(W(dlim, base, dict(low, transform=dict(ability='clearbody', types=['steel'])), rs,
+                           rolls={'secondary': (12, 50)}), [])
+
+    def test_an_exemption_covers_only_the_natural_holder(self):
+        c = [dict(id='ability:wonderguard:defender', kind='ability', name='Wonder Guard', ref='wonderguard', side='defender')]
+        nat = lambda ability, types, now_ability=None, now_types=None: dict(
+            natural=dict(ability=ability, types=list(types)),
+            transform=dict(ability=now_ability or ability, types=list(now_types or types)))
+        eid = 'ability:wonderguard:defender'
+        self.assertTrue(mp.natural_holder(eid, c, nat('wonderguard', ['bug', 'ghost']), None))
+        self.assertFalse(mp.natural_holder(eid, c, nat('trace', ['normal'], 'wonderguard'), None))      # Trace copy
+        self.assertFalse(mp.natural_holder(eid, c, nat('wonderguard', ['bug', 'ghost'], None, ['fire']), None))
+        self.assertFalse(mp.natural_holder(eid, c, dict(transform=dict(ability='wonderguard', types=['bug'])), None))
+        m = facts()['moves']['tackle']
+        ex = [dict(move='tackle', entry=eid, reason='a committed reason')]
+        cov = self.coverage();cov['entries'][eid] = Counter(encountered=20)
+        met = lambda: {n: ok for n, ok, _ in mc.requirements(m, c, cov, {'matchups': 10}, cases=[], mutations=[], exemptions=ex)}
+        self.assertTrue(met()[f'contract {eid}'])
+        cov['entries'][eid]['unnatural'] = 1
+        self.assertFalse(met()[f'contract {eid}'])
+
     def test_exact_lanes_only_for_execution_and_detection(self):
         results = [dict(name='a', lanes=4, status_counts={'EXACT': 3, 'DEFERRED:CC-FAINT': 1}, uses=40,
                         coverage=dict(mc.new_coverage(), uses=30), not_exact=[dict(lane=2, status='DEFERRED:CC-FAINT')]),

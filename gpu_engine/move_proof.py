@@ -1010,7 +1010,55 @@ _STAGE_KINDS = ('-boost', '-unboost', '-setboost', '-clearallboost', '-clearboos
                 '-clearpositiveboost', '-invertboost', '-copyboost', '-swapboost', '-restoreboost')
 
 
-def witnessed(contract, use, outcome, pre_target, pre_user, move):
+# Gen 3 silent preventions of a secondary effect on its target (data/mods/gen3 + data/abilities.ts): a secondary they
+# stop prints nothing, so its absence cannot be told apart from the refusal under test. Any of them on a use makes the
+# probabilistic witness unavailable (the entry then needs a detection).
+SECONDARY_BLOCKERS = dict(
+    ability=dict(any=('shielddust',), status=dict(par=('limber',), slp=('insomnia', 'vitalspirit'), psn=('immunity',),
+                                                    tox=('immunity',), brn=('waterveil',), frz=('magmaarmor',)),
+                 volatile=dict(confusion=('owntempo',)),
+                 boost=dict(any=('clearbody', 'whitesmoke'), atk=('hypercutter',), accuracy=('keeneye',))),
+    types=dict(brn=('fire',), frz=('ice',), psn=('poison', 'steel'), tox=('poison', 'steel')),
+    side=dict(status=('safeguard',), confusion=('safeguard',), boost=('mist',)),
+    weather=dict(frz=('sunnyday', 'desolateland')))
+
+
+def secondary_blocked(eff, target, side_conditions, weather):
+    """Whether something other than the state under test could silently stop this secondary effect on this target
+    (pure). Unknown is blocked: a missing snapshot field never lets a witness through."""
+    if target is None or side_conditions is None:return True
+    ability = (target.get('transform') or {}).get('ability', '')
+    types = set((target.get('transform') or {}).get('types', []))
+    B = SECONDARY_BLOCKERS
+    if ability in B['ability']['any']:return True
+    kind, value = eff['kind'], eff['value']
+    if kind == 'status':
+        if ability in B['ability']['status'].get(value, ()) or types & set(B['types'].get(value, ())):return True
+        if set(side_conditions) & set(B['side']['status']):return True
+        if weather in B['weather'].get(value, ()):return True
+    elif kind == 'volatile':
+        if ability in B['ability']['volatile'].get(value, ()):return True
+        if value == 'confusion' and set(side_conditions) & set(B['side']['confusion']):return True
+    elif kind == 'boost':
+        stat = value.rstrip('+-0123456789')
+        if ability in B['ability']['boost']['any'] or ability in B['ability']['boost'].get(stat, ()):return True
+        if value[len(stat):].startswith('-') and set(side_conditions) & set(B['side']['boost']):return True
+    return False
+
+
+def natural_holder(eid, contract, pre_target, pre_user):
+    """Whether this encounter's holder is the natural one an exemption is scoped to (pure): its current ability is its
+    own (not copied by Trace or swapped) and its current types are its species' own (no Color Change, Conversion or
+    Transform). A mon whose snapshot carries no natural fields is not natural (fail closed)."""
+    e = next((x for x in contract if x['id'] == eid), None)
+    if e is None or e['kind'] not in ('ability', 'item', 'type'):return True
+    holder = pre_target if e.get('side', 'defender') == 'defender' else pre_user
+    nat, now = (holder or {}).get('natural'), (holder or {}).get('transform') or {}
+    if not nat:return False
+    return nat.get('ability') == now.get('ability') and sorted(nat.get('types', [])) == sorted(now.get('types', []))
+
+
+def witnessed(contract, use, outcome, pre_target, pre_user, move, rolls=None, side_conditions=None, weather=''):
     """Contract entries this use WITNESSES (move_proof_contract.WITNESSES): the simulator showed the interaction's own
     effect or refusal at the instant of the move, on a use that was not a miss and not stopped by something else (pure).
     Request-start state counts only when nothing in the step's earlier lines (use['before']) changed it."""
@@ -1028,6 +1076,15 @@ def witnessed(contract, use, outcome, pre_target, pre_user, move):
     # where the target did not faint on that use: a probabilistic secondary whose roll failed was never attempted, so
     # its absence says nothing about the state. Such an entry is met by an attributable mutation detection only.
     def primary(eff):return eff is not None and not eff['secondary'] and eff['on'] == 'target' and not outcome['fainted']
+    # P1: a SECONDARY effect witnesses only on the simulator's own successful secondary draw on this use (the audited
+    # raw draw below its threshold), with the target surviving to the point where the secondary executes, and no
+    # silent prevention other than the state under test (secondary_blocked). Otherwise the entry needs a detection.
+    raw, thr = (rolls or {}).get('secondary', (None, None))
+    drew = raw is not None and thr is not None and raw < thr
+    def attempted(eff):
+        return (eff is not None and eff['secondary'] and eff['on'] == 'target' and drew and not outcome['fainted']
+                and not secondary_blocked(eff, pre_target, side_conditions, weather))
+    def eligible(eff):return primary(eff) or attempted(eff)
     for e in contract:
         kind = mc.witness_kind(e)
         if kind is None:continue
@@ -1054,20 +1111,20 @@ def witnessed(contract, use, outcome, pre_target, pre_user, move):
             st = e['ref']
             changed = on(before, ('-curestatus', '-status', '-cureteam'), T)
             eff = effects.get(f'status:{st}')
-            if not primary(eff):continue
+            if not eligible(eff):continue
             refused = outcome['failed'] or (outcome['hit'] and not outcome['applied'].get(eff['id']))
             if pre_target and pre_target['status'] and not changed and not replaced and reached and refused:out.append(eid)
         elif kind == 'state:has-volatile':
             v = e['ref']
             changed = on(before, ('-end', '-start'), T)
             eff = effects.get(f'volatile:{v}')
-            if not primary(eff):continue
+            if not eligible(eff):continue
             refused = outcome['failed'] or (outcome['hit'] and not outcome['applied'].get(eff['id']))
             held = bool(((pre_target or {}).get('volatiles') or {}).get(v))
             if held and not changed and not replaced and reached and refused:out.append(eid)
         elif kind == 'state:stage-limit':
             stat = e['ref'];n = mc.target_boosts(move).get(stat, 0)
-            if not primary(effects.get(f'boost:{stat}{n:+d}')):continue
+            if not eligible(effects.get(f'boost:{stat}{n:+d}')):continue
             limit = -6 if n < 0 else 6
             stage = (pre_target or {}).get('boosts', [0] * 7)[mc.STATS.index(stat)] if pre_target else None
             changed = on(before, _STAGE_KINDS, T) or any(len(p) > 1 and p[1] == '-clearallboost' for p in before)
@@ -1258,8 +1315,11 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move, contract, block
                             result = (('miss' if out['missed'] else 'hit') if kind == 'accuracy'
                                       else 'applied' if any(out['applied'].values()) else 'not_applied')
                             obs.append(f'{case["label"]}|{kind}|{raw}|{thr}|{result}')
-                    mc.add_use(lane_cov[i], out, label, met, unmet, rolls=obs,
-                               witnessed=witnessed(contract, use, out, pre_target, pre_user, move))
+                    unnatural = [eid for eid in met if not natural_holder(eid, contract, pre_target, pre_user)]
+                    mc.add_use(lane_cov[i], out, label, met, unmet, rolls=obs, unnatural=unnatural,
+                               witnessed=witnessed(contract, use, out, pre_target, pre_user, move, rolls=rolls,
+                                                   side_conditions=pre['sides'][ts].get('side_conditions') if ts is not None else None,
+                                                   weather=pre.get('weather', '')))
                     for k in ('missed', 'protected', 'immune', 'failed', 'substitute', 'hit', 'crit'):
                         outcome_kinds[k] += out[k]
             snaps[i] = sd['snapshot'];rec['steps'] += 1;compared.append(i)

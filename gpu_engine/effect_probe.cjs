@@ -146,12 +146,17 @@ function snapshot(battle) {
         transform:{transformed:!!p.transformed, species:p.species.id,
           stats:['atk', 'def', 'spa', 'spd', 'spe'].map(k => p.storedStats[k]), types:p.getTypes().map(t => t.toLowerCase()),
           ability:p.ability || '', hp_type:(p.hpType || '').toLowerCase(), hp_power:p.hpPower ?? null,
-          base_moves:p.baseMoveSlots.map(m => m.id), base_pp:p.baseMoveSlots.map(m => m.pp)}};
+          base_moves:p.baseMoveSlots.map(m => m.id), base_pp:p.baseMoveSlots.map(m => m.pp)},
+        // not compared: the holder's own ability and its species' typing, so move_proof can tell a natural holder from
+        // a copied ability (Trace) or a changed type (Color Change) when it scopes an exemption or reads a witness
+        natural:{ability:p.baseAbility || '', types:p.species.types.map(t => t.toLowerCase())}};
     });
     // move_proof's comparison contract: Spikes layers and the active slot's Wish (duration and stored HP).
     const wish = side.slotConditions && side.slotConditions[0] && side.slotConditions[0].wish;
     return {active:originalIndex(side.active[0]), mons, mask:requestMask(battle, side.n),
       spikes:side.sideConditions.spikes ? side.sideConditions.spikes.layers : 0,
+      // not compared: the side's conditions by name (Safeguard and Mist silently stop a secondary in Gen 3)
+      side_conditions:Object.keys(side.sideConditions).sort(),
       action_pending:battle.queue.list.some(a => a.pokemon === side.active[0] && a.choice === 'move'),
       wish:wish ? {duration:wish.duration ?? null, hp:wish.hp ?? null} : null};
   });

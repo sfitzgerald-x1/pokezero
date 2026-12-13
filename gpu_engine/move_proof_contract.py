@@ -363,11 +363,13 @@ def new_coverage():
                 rolls=Counter(), unmet_precondition=Counter())
 
 
-def add_use(cov, outcome, case_label=None, entries=(), unmet=(), rolls=(), witnessed=()):
+def add_use(cov, outcome, case_label=None, entries=(), unmet=(), rolls=(), witnessed=(), unnatural=()):
     """unmet: contract entries whose holder was in its role but whose precondition did not hold (visible, never
     credited); rolls: (case label, kind, raw, threshold, outcome) observations of the simulator's audited draws."""
     for eid in unmet:cov['unmet_precondition'][eid] += 1
     for eid in witnessed:cov['entries'].setdefault(eid, Counter())['witness'] += 1
+    # encounters whose holder is not the natural one (a copied ability, a changed type): an exemption never covers them
+    for eid in unnatural:cov['entries'].setdefault(eid, Counter())['unnatural'] += 1
     for r in rolls:cov['rolls'][r] += 1
     for k in ('missed', 'protected', 'immune', 'failed', 'substitute', 'hit', 'crit'):cov['outcomes'][k] += bool(outcome[k])
     cov['uses'] += 1;cov['hits'] += outcome['hit'];cov['misses'] += outcome['missed'];cov['crits'] += outcome['crit']
@@ -474,9 +476,9 @@ MUTATION_CLASSES = ('DETECTED', 'UNATTRIBUTED', 'SURVIVED', 'ERRORED', 'NOT_TABL
 
 # Positive behavioural WITNESSES (committed): a contract entry is met by an attributable mutation detection, or else by
 # a use on which the simulator showed the interaction's own effect or refusal at the instant of the move. Presence is not
-# a witness. The three state-refusal witnesses never apply to a secondary effect (even at 100%: Shield Dust,
-# Substitute and Safeguard stop a secondary silently), nor to a use on which the target fainted: a failed secondary roll
-# was never an attempt, so those entries need a detection. A kind with no definition here is met by a mutation detection only. Read by move_proof.witnessed.
+# a witness. The three state-refusal witnesses apply to a primary effect on a surviving target, or to a secondary only
+# on the simulator's own successful draw for that use with no silent prevention (move_proof.secondary_blocked); a
+# failed secondary roll was never an attempt, so it is never a witness.
 WITNESSES = {
     'ability': 'the simulator printed the ability acting for its holder in its role on that use '
                '([from] ability: <name> or -ability on the holder)',
@@ -485,13 +487,16 @@ WITNESSES = {
     'type:immune': 'the move was refused by the simulator as immune (-immune on the target) against a holder of that type',
     'volatile:substitute': 'the move struck the Substitute on that use (Substitute -activate or -end on the target)',
     'volatile:protect': 'the move was stopped by Protect or Detect on that use (-activate on the target)',
-    'state:has-status': 'ONLY for a deterministic primary status (never any secondary, even at 100%): '
+    'state:has-status': 'for a primary status, or for a secondary only on the simulator\'s own successful secondary draw '
+                        'with no silent prevention (move_proof.secondary_blocked) and a surviving target: '
                         'the target held a major status at the instant of the move (nothing in the step cured, '
                         'set or replaced it first), the move reached it, and the status was refused or not applied',
-    'state:has-volatile': 'ONLY for a deterministic primary volatile (never any secondary, even at 100%): '
+    'state:has-volatile': 'for a primary volatile, or for a secondary only on the simulator\'s own successful secondary '
+                          'draw with no silent prevention and a surviving target: '
                           'the target held the volatile at the instant of the move (nothing ended or started it '
                           'first in the step), the move reached it, and the volatile was refused or not applied',
-    'state:stage-limit': "ONLY for a deterministic primary stage change (never any secondary, even at 100%): "
+    'state:stage-limit': "for a primary stage change, or for a secondary only on the simulator's own successful "
+                         "secondary draw with no silent prevention and a surviving target: "
                          "the target's stage was at the limit in the move's own direction at the instant of the move "
                          '(no stage line on it first in the step), the move reached it, and no nonzero change of that '
                          'stage was printed',
@@ -564,7 +569,15 @@ def requirements(move, contract, cov, scenario_uses, *, cases, mutations, contro
         need(f'threshold {c["label"]} ({c["expect"]})', n >= MINIMUMS['threshold_side'][0], f'{n} qualifying uses')
     for e in contract:
         if e['id'] in exempt:
-            need(f'contract {e["id"]}', True, f'committed exemption: {exempt[e["id"]]}');continue
+            # the exemption's scope is a runtime predicate: it covers only encounters with the natural holder in its own
+            # typing (move_proof.natural_holder); one encounter outside that scope voids it for this record
+            off = cov['entries'].get(e['id'], Counter())['unnatural']
+            if off:
+                need(f'contract {e["id"]}', False, f'committed exemption out of scope: {off} encounters with a copied '
+                     'ability or a changed type (the exemption covers the natural holder in its own typing only)')
+            else:
+                need(f'contract {e["id"]}', True, f'committed exemption: {exempt[e["id"]]}')
+            continue
         if not e.get('placeable', True):
             need(f'contract {e["id"]}', False, e.get('unplaced', 'no usable holder to place'));continue
         got = cov['entries'].get(e['id'], Counter())
