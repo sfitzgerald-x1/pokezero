@@ -15,7 +15,7 @@ from gpu_engine.screens_proof import Coverage
 METADATA = dict(moves=[None] + [dict(id=i, category=c, base_power=p) for i, c, p in (
     ('earthquake', 'Physical', 100), ('surf', 'Special', 95), ('reflect', 'Status', 0), ('lightscreen', 'Status', 0),
     ('brickbreak', 'Physical', 75), ('seismictoss', 'Physical', 1), ('hiddenpower', 'Physical', 60),
-    ('bonemerang', 'Physical', 50), ('pursuit', 'Special', 40))])
+    ('bonemerang', 'Physical', 50), ('pursuit', 'Special', 40), ('return', 'Physical', 0))])
 WEAKEN_R, WEAKEN_L = '|debug|Reflect weaken', '|debug|Light Screen weaken'
 
 
@@ -144,6 +144,12 @@ class CoverageTests(unittest.TestCase):
         added = self.feed(['|move|p2a: Tauros|Earthquake|p1a: Blissey', WEAKEN_R, '|split|p1',
                            '|-damage|p1a: Blissey|600/672', '|-damage|p1a: Blissey|89/100'], snap(r0=3), snap(r0=3))
         self.assertEqual(added['halved_physical'], 1)
+
+    def test_a_variable_power_move_is_an_ordinary_hit_of_its_category(self):
+        self.lane['turns'][0] = [3, 0]
+        added = self.feed(['|move|p2a: Tauros|Return|p1a: Blissey', WEAKEN_R, '|split|p1', '|-damage|p1a: Blissey|622/672',
+                           '|-damage|p1a: Blissey|93/100'], snap(r0=3), snap(r0=3))
+        self.assertEqual((added['halved_physical'], added['weaken_disagreement']), (1, 0))
 
     def test_halving_needs_the_simulators_weaken_line_and_agrees_with_the_reader(self):
         self.lane['turns'][0] = [3, 0]

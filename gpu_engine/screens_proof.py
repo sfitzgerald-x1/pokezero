@@ -302,15 +302,16 @@ class Coverage:
             if weaken:added['weaken_disagreement'] += 1      # its own hit is never halved by the screens it removes
             if block['removed']:block['hit_after_removal'] = True
             return
-        if move in FIXED_DAMAGE or (not self.power.get(move) and move != 'hiddenpower'):
-            if weaken:added['weaken_disagreement'] += 1
-            return
         category = self.category.get(move)
         if move == 'hiddenpower':
             mons = after['sides'][block['user']]['mons'];active = after['sides'][block['user']]['active']
             hp_type = mons[active]['transform']['hp_type'] if active is not None else ''
             category = 'Special' if hp_type in SPECIAL_TYPES else 'Physical'
-        if category not in ('Physical', 'Special'):return
+        # Fixed and level damage skip the damage formula (no screen); a variable-power move (Return, Frustration, ...)
+        # has no static base power but is an ordinary hit of its category.
+        if move in FIXED_DAMAGE or category not in ('Physical', 'Special'):
+            if weaken:added['weaken_disagreement'] += 1
+            return
         lower = category.lower()
         column = 0 if category == 'Physical' else 1
         mine = fold[block['target']][column]
