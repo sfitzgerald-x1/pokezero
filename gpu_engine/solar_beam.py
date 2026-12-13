@@ -149,8 +149,8 @@ def apply_secondaries(state, side, move, roll, table, sec_table, *, eligible, su
     foe_status = state.status[rows, target, foe]
     actor_ability = state.ability[rows, side, own]
     active = (jnp.asarray(eligible) & ~jnp.asarray(substitute_hit) & (foe_hp > 0)
-              & ~sec_table.shield_dust[foe_ability])
-    chance = jnp.where(sec_table.serene_grace[actor_ability], 60, 30)
+              & ~sec_table.dust[foe_ability])
+    chance = jnp.where(sec_table.grace[actor_ability], 60, 30)
     rolled = jnp.asarray(roll) < chance
 
     # Sky Attack: 30% flinch (blocked by Inner Focus).
