@@ -141,17 +141,6 @@ class Report:
         return '\n'.join(lines)
 
 
-# ------------------------------------------------------------------------------------------------ the full-gate rule
-
-def full_gate_required(changed):
-    """The changed repository paths the PATH rule says require the full gate (``table_gate_rule``: every path under the
-    engine's source roots, and every Python file, less the exempt prefixes and the exact exempt list). It reads paths,
-    not values: the VALUE rule (``table_gate_rule.value_rule`` on leg 1's report) is the other half, and
-    ``table_gate_rule`` states what each can and cannot see."""
-    from . import table_gate_rule
-    return table_gate_rule.full_gate_required(changed)
-
-
 # ------------------------------------------------------------------------------------------------ compiled programs
 
 def _static_key(value):
@@ -243,12 +232,24 @@ def _programs(engine_tables, compiler_options=None):
     return _PROGRAMS[key]
 
 
+def _floating(dtype):
+    """Whether a dtype is a float (float16, bfloat16, float32, ...) or complex one."""
+    return bool(j.issubdtype(dtype, j.inexact))
+
+
 def _digest(tree):
+    """sha256 over a pytree's leaves in order: each leaf's shape and dtype, and the bytes of every integer, boolean and
+    categorical leaf. A float leaf contributes its shape and dtype only. No digest in the gate covers float bytes: XLA's
+    CPU float output differs between x86_64 and ARM64 by up to 1 ulp, so floats are compared in-process, both sides in
+    one job, and only integer, boolean and categorical leaves are pinned (on the reference architecture, x86_64, where a
+    pin remains). For a tree without float leaves (the engine state, the actions and decision masks) this covers every
+    byte."""
     h = hashlib.sha256()
     for leaf in jax.tree.leaves(jax.device_get(tree)):
         a = np.ascontiguousarray(np.asarray(leaf))
         h.update(str((a.shape, a.dtype.str)).encode())
-        h.update(a.tobytes())
+        if not _floating(a.dtype):
+            h.update(a.tobytes())
     return h.hexdigest()
 
 
@@ -487,7 +488,9 @@ def encode_snapshot(snap, engine_tables, bundle, *, params=None, config=None, co
 
 
 def params_digest(params, config, compute_dtype='bfloat16'):
-    """What an encoding's actor was: a digest of its parameters, configuration and precision ('' without an actor)."""
+    """What an encoding's actor was: a digest of its parameters' structure, shapes and dtypes (and the bytes of any
+    integer leaf; _digest covers no float bytes), its configuration and its precision ('' without an actor). Both
+    encodings of a comparison come from one job; their actors' float values are compared through the actor outputs."""
     if params is None:
         return ''
     return hashlib.sha256((_digest(params) + repr(config) + compute_dtype).encode()).hexdigest()
@@ -502,8 +505,15 @@ def recording_digest(recording):
 
 
 def snapshot_digest(snap):
-    """A digest of a stored fixture's states (steps, decision masks, engine states and tracker carries)."""
-    return _digest((snap.steps, snap.requested, snap.states, snap.publics))
+    """A digest of a stored fixture's states (steps, decision masks, engine states and tracker carries), every byte of
+    them: these are arrays READ from the fixture file, the same bytes on every machine, not output computed here (the
+    tracker carries hold float beliefs, which _digest would skip)."""
+    h = hashlib.sha256()
+    for leaf in jax.tree.leaves((snap.steps, snap.requested, snap.states, snap.publics)):
+        a = np.ascontiguousarray(np.asarray(leaf))
+        h.update(str((a.shape, a.dtype.str)).encode())
+        h.update(a.tobytes())
+    return h.hexdigest()
 
 
 def save_encoded(path, encoded):
@@ -540,8 +550,12 @@ def load_encoded(path):
                    groups.get('outputs'), text('census'), text('header'))
 
 
-def digest(encoded):
-    """sha256 over an encoding's states and every channel's bytes, in a fixed order (a pinned oracle for a fixture)."""
+def discrete_digest(encoded):
+    """sha256 over an encoding's states and, in a fixed order, every field's name, shape and dtype and the bytes of its
+    integer, boolean and categorical fields (categorical ids, token types, attention and legal masks, targets, error
+    bits, the calculator's index and mask fields). Float fields (numeric features, the calculator's float16 features, the
+    actor's outputs) contribute their name, shape and dtype only: their bytes are compared in-process, both sides in one
+    job, never through a digest carried across runs. The pinned value names its reference architecture (x86_64)."""
     h = hashlib.sha256()
     for name in ('game', 'step', 'seat'):
         h.update(np.ascontiguousarray(getattr(encoded, name)).tobytes())
@@ -549,7 +563,9 @@ def digest(encoded):
     for group in groups:
         for name in sorted(group):
             a = np.ascontiguousarray(group[name])
-            h.update(f'{name}{a.shape}{a.dtype.str}'.encode()); h.update(a.tobytes())
+            h.update(f'{name}{a.shape}{a.dtype.str}'.encode())
+            if not _floating(a.dtype):
+                h.update(a.tobytes())
     return h.hexdigest()
 
 

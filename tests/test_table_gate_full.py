@@ -323,7 +323,7 @@ class TableGateFullTests(World, unittest.TestCase):
         for name, value in stored.observation.items():
             self.assertEqual(np.ascontiguousarray(value).tobytes(), np.ascontiguousarray(replay.observation[name][at]).tobytes(), name)
         print('TABLE_GATE ' + json.dumps(dict(case='fixture', path=Path(path).name, bytes=Path(path).stat().st_size,
-                                              states=stored.states, steps=steps, observation_sha256=self.gate.digest(stored)),
+                                              states=stored.states, steps=steps, observation_discrete_sha256=self.gate.discrete_digest(stored)),
                                          sort_keys=True), file=sys.stderr, flush=True)
 
 
@@ -333,9 +333,8 @@ class TableGateRuleStepTests(World, unittest.TestCase):
     """The full-gate rule against the engine step itself (traced, not compiled; minutes and several GB, so not in the
     nightly subset, which measures the initialisation and the encoder): every field the step reads is fold-read and
     every fold-read field is read by it; every file where it reads or computes on belief-table data, and every
-    first-party module imported once the step is traced, is in the advisory static closure, and no exempt file is
-    imported; the engine state never depends on the belief tables. Advisory: a failure here fails the test, and never
-    turns the PATH rule off."""
+    first-party module imported once the step is traced, is in the advisory static closure; the engine state never
+    depends on the belief tables. Advisory: a failure here fails the test; the gate reads none of it."""
     _cache = {}
 
     @classmethod

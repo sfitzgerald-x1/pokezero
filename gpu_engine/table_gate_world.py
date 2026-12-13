@@ -9,7 +9,7 @@ Command line (the per-change check: run ``encode`` in the base tree and in the c
 
     python -m gpu_engine.table_gate_world encode OUT.npz [--fixture tests/fixtures/table_gate/states.npz]
     python -m gpu_engine.table_gate_world compare BASE.npz HEAD.npz [--json REPORT.json]
-    python -m gpu_engine.table_gate_world gate BASE_COMMIT HEAD_COMMIT [--json REPORT.json] [--advise]   (leg 1 and the trigger)
+    python -m gpu_engine.table_gate_world gate BASE_COMMIT HEAD_COMMIT --simulator-root PATH [--json REPORT.json] [--advise]
     python -m gpu_engine.table_gate_world coverage [--fixture ...]
     python -m gpu_engine.table_gate_world manifest OUT.json --version N --mapping TEXT   (a layout change's new manifest)
     python -m gpu_engine.table_gate_world record RECORDING.npz            (full gate; engine step, accelerator)
@@ -19,16 +19,13 @@ Command line (the per-change check: run ``encode`` in the base tree and in the c
 ``compare`` admits two encodings only under the 'complete' profile (table_gate.PROFILES: the whole observation schema,
 the calculator feature set and the three actor outputs, the same states and actor parameters), then reports states,
 bytes and differing bytes per channel; it exits 0 when identical, 1 on any difference and 2 when it refuses.
-``gate`` takes two commit ids and nothing else (table_gate_rule.gate). It writes each commit's tree into a fresh
-temporary folder from the git objects of the repository it runs from, verifies each file there against git ls-tree,
-builds and compares both trees' tables there (leg 1, gpu_engine/table_gate_tables.py), takes the changed paths from a
-diff of the two tree objects, checks the report it has just produced for internal consistency, and applies the two rules
-of table_gate_rule: the full gate is required when the PATH rule or the VALUE rule fires. It exits 0 when leg 1 is
-identical and the full gate is not required, 1 when leg 1 is identical and the full gate is required, 3 when leg 1
-found a difference (the output says whether the full gate is required too), and 2 when it refuses. ``--json`` writes the
-report, an output only: the decision is never read back from a file. ``--advise`` adds, for each path the PATH rule
-flags, its importer chain in the advisory static closure; it decides nothing. ``manifest`` writes this tree's leaf manifest. ``coverage`` states what
-the fixture's states contain. ``record`` plays the games once (in the base tree) and ``replay`` encodes that common
+``gate`` (table_gate_rule.main; dispatched by ``_entry`` before anything else is imported) takes two commit ids and the
+simulator checkout. It writes each commit's tree into a fresh temporary folder from the git objects of the repository it
+runs from, verifies each file there against git ls-tree, builds and compares both trees' tables there (leg 1,
+gpu_engine/table_gate_tables.py) and reports. It decides nothing about the full GPU gate. It exits 0 when the tables are
+identical, 3 when they differ, and 2 when it refuses or fails for any reason. ``--json`` creates the report (an existing
+file refuses). ``--advise`` adds the advisory import graph of the changed paths, consumed by nothing. ``manifest``
+writes this tree's leaf manifest. ``coverage`` states what the fixture's states contain. ``record`` plays the games once (in the base tree) and ``replay`` encodes that common
 recording in each tree: the full gate in base-versus-head form, which is PROVISIONAL until its first clean run and not
 an admission criterion.
 """
@@ -313,8 +310,9 @@ class World:
         """The fields of a stored fixture header that differ from these games: every identity field except the bank's
         metadata digest, which also covers the checkout's compiled-tree digest (a build detail); the constructed games'
         digest (initial_sha256) is what pins the teams, their sets and the engine's starting state. The header's
-        ``provenance`` is not compared: apart from the observation-table digest, which tests/test_table_gate.py checks
-        against bundle A, its values are recorded provenance, not enforced at run time."""
+        ``provenance`` is not compared: its values are recorded provenance, not enforced at run time (the tables the
+        fixture was written under are pinned in tests/test_table_gate.py by a digest of their integer and boolean leaves
+        only, and their float leaves are compared in-process)."""
         mine = cls.identity()
         stored = {k: v for k, v in header.items() if k != 'provenance'}
         return sorted(k for k in set(mine) | set(stored) if k != 'metadata_sha256' and mine.get(k) != stored.get(k))
@@ -325,6 +323,7 @@ class World:
         Showdown commits, table digests, the seeds, the backend, and how to regenerate it. The random keys the engine
         draws from are in the stored state arrays, not here."""
         import os
+        import platform
         import jax
         from gpu_engine import table_gate
         from pokezero.set_posterior_tables import K1_PRIOR_SHA256, K1_TABLES_SHA256
@@ -333,7 +332,8 @@ class World:
             ['git', '-C', str(Path(__file__).resolve().parents[1]), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
         return dict(source_commit=source, showdown_commit=SHOWDOWN_PIN,
                     tables=dict(preparation='v5_device_backend.prepare', masks='champion contract, self_moves, set_posterior_law 3',
-                                observation_tables_sha256=table_gate._digest(cls.bundle_a.observation),
+                                observation_tables_discrete_sha256=table_gate._digest(cls.bundle_a.observation),
+                                discrete_digest_architecture=platform.machine(),
                                 k1_prior_sha256=K1_PRIOR_SHA256, k1_tables_sha256=K1_TABLES_SHA256),
                     seeds=dict(team_seed_start=TEAM_SEED, candidate_teams=CANDIDATE_TEAMS, games=GAMES,
                                constructor_seed=CONSTRUCTOR_SEED, gender=[GENDER_SEED, GENDER_DOMAIN, GENDER_ROOT],
@@ -426,11 +426,6 @@ def main(argv=None):
     compare.add_argument('base')
     compare.add_argument('head')
     compare.add_argument('--json')
-    gate = sub.add_parser('gate', help='leg 1 and whether the full gate is required, from two commit ids')
-    gate.add_argument('base', help='the base commit id (full)')
-    gate.add_argument('head', help='the head commit id (full)')
-    gate.add_argument('--json', help='write the report here (an output only; it is never read back)')
-    gate.add_argument('--advise', action='store_true', help='also print the advisory closure chain of each flagged path')
     manifest = sub.add_parser('manifest', help="write this tree's leaf manifest (a layout change's new version)")
     manifest.add_argument('out')
     manifest.add_argument('--version', type=int, required=True)
@@ -444,18 +439,6 @@ def main(argv=None):
     replay.add_argument('out')
     sub.add_parser('build-files', help='internal: the files a fresh build runs, opens and starts (table_gate_rule)')
     args = parser.parse_args(argv)
-    if args.command == 'gate':
-        from gpu_engine import table_gate_tables
-        try:
-            out = table_gate_rule.gate(args.base, args.head, advise=args.advise)
-        except (table_gate_rule.Refused, table_gate_tables.Refused) as refusal:
-            raise table_gate.Refused(str(refusal)) from refusal
-        report = out.pop('report')
-        print(table_gate_tables.text(report))
-        print(json.dumps(out, indent=1, sort_keys=True))
-        if args.json:
-            Path(args.json).write_text(json.dumps(report, indent=1, sort_keys=True) + '\n')
-        return out['code']
     if args.command == 'build-files':
         with table_gate_rule.watch_build() as build:
             _Command.build()
@@ -471,7 +454,7 @@ def main(argv=None):
         from gpu_engine import table_gate_tables
         from pokezero.local_showdown import default_showdown_root
         with tempfile.TemporaryDirectory() as folder:
-            table_gate_tables.dump_tree(table_gate_rule.ROOT, Path(folder) / 'tables.npz', showdown_root=str(default_showdown_root()))
+            table_gate_tables.dump_tree(table_gate_rule.ROOT, Path(folder) / 'tables.npz', simulator_root=str(default_showdown_root()))
             tables, _ = table_gate_tables.load(Path(folder) / 'tables.npz')
         written = table_gate_tables.make_manifest(tables, version=args.version, contract=MANIFEST_CONTRACT, mapping=args.mapping)
         Path(args.out).write_text(json.dumps(written, indent=1, sort_keys=True) + '\n')
@@ -509,7 +492,7 @@ def main(argv=None):
                                         progress=_progress)
         table_gate.validate(encoded, 'complete', 'this encoding')
         table_gate.save_encoded(args.out, encoded)
-        print(json.dumps(dict(states=encoded.states, census=encoded.census, sha256=table_gate.digest(encoded),
+        print(json.dumps(dict(states=encoded.states, census=encoded.census, discrete_sha256=table_gate.discrete_digest(encoded),
                               header=encoded.header), sort_keys=True))
         return 0
     finally:
@@ -517,6 +500,12 @@ def main(argv=None):
 
 
 def _entry(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ['gate']:
+        # The gate command is dispatched before anything else is imported: the parent imports nothing from the engine
+        # (table_gate_rule and table_gate_tables import only the standard library and numpy here).
+        from gpu_engine import table_gate_rule
+        return table_gate_rule.main(argv[1:])
     from gpu_engine import table_gate
     try:
         return main(argv)

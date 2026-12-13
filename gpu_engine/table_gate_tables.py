@@ -14,9 +14,9 @@ one-element vector), dtype and bytes, the base tree's and the head tree's:
 - the v4 encoder catalog's binding.
 
 Before anything is compared, each side is checked against the committed leaf MANIFEST
-(gpu_engine/table_gate_manifest.json, versioned): exactly its leaf paths per family, each with its rank and dtype; every
-leaf nonempty (no zero-byte leaf, family or measurement); the leaves on the source species axis at the manifest's row
-count. A layout change that adds, removes or reshapes a leaf changes the manifest in its diff, with a mapping from the
+(gpu_engine/table_gate_manifest.json, versioned): exactly its leaf paths per family, each with its rank, dtype and whole
+shape; every leaf nonempty (no zero-byte leaf, family or measurement); the leaves on the source species axis at the
+manifest's row count. A layout change that adds, removes or reshapes a leaf changes the manifest in its diff, with a mapping from the
 previous version's leaves; this profile compares two trees under one manifest and refuses two that disagree.
 
 Each tree is built in its own interpreter, from its own source, with its own temporary home and caches: this file is
@@ -24,16 +24,19 @@ run by path with the tree first on the import path, and it imports production mo
 a base tree that predates the gate is built by its own code. The build is the table gate's: the champion contract's
 masks with self_moves and set-posterior law 3, over a team bank from the pinned generator (the vocabulary the tables
 are compiled for). CPU only; no engine step. The trees are the ones the gate materialised from two commits
-(table_gate_rule.gate; ``python -m gpu_engine.table_gate_world gate BASE_COMMIT HEAD_COMMIT``): never a caller's
-checkout. The build does not need submodule contents: in a materialised tree each gitlink is an empty folder.
+(table_gate_rule.gate; ``python -m gpu_engine.table_gate_world gate BASE_COMMIT HEAD_COMMIT --simulator-root PATH``):
+never a caller's checkout. The build does not need submodule contents: in a materialised tree each gitlink is an empty
+folder. After its imports, the build child asserts that every first-party module it loaded (``pokezero``, ``gpu_engine``
+and any other package or module the tree provides at its top or under ``src/``) came from inside the tree, and that no
+module came from the checkout the tool runs from (``check_origins``); otherwise it exits non-zero and the gate refuses.
+The simulator checkout is an explicit argument of the gate; the parent never resolves it through engine code.
 
 ``compare`` refuses (Refused) a side whose leaves are not the manifest's (a leaf missing, extra, or of another rank or
 dtype, even when both sides agree), an empty leaf or family or a zero-byte measurement, a species axis of another length
-than the manifest's, or K1 arrays whose row counts disagree. Its report names the two trees compared (``trees``), the
-bytes and shape of every leaf measured (``measured``, ``shapes``), each differing leaf with how it differs and both
-sides' shapes (``differing``), the first ``examples`` of them located (``differences``), and its ``value_rule`` lists
-the differing leaves that require the full gate (table_gate_rule.value_rule). The gate checks the report it has just
-produced for internal consistency (table_gate_rule.check_report) before it applies the rule.
+than the manifest's, or K1 arrays whose row counts disagree. Its report gives the bytes and shape of every leaf
+measured (``measured``, ``shapes``), each differing leaf with how it differs and both sides' shapes (``differing``) and
+the first ``examples`` of them located (``differences``); the gate adds the commits, trees and simulator commit and
+checks the whole report (table_gate_rule.check_report).
 """
 from __future__ import annotations
 
@@ -152,7 +155,7 @@ def load(path):
 
 def load_manifest(path=MANIFEST):
     """The committed leaf manifest: {schema, version, contract, mapping, species_axis, leaves: {family: {path: {rank,
-    dtype, class}}}}. Refuses a file that is not one."""
+    dtype, shape, class}}}}. Refuses a file that is not one."""
     path = Path(path)
     if not path.is_file():
         raise Refused(f'no leaf manifest at {path}')
@@ -163,14 +166,39 @@ def _manifest(manifest, path):
     if not isinstance(manifest, dict) or manifest.get('schema') != MANIFEST_SCHEMA or not isinstance(manifest.get('version'), int):
         raise Refused(f'{path}: not a versioned table-gate leaf manifest')
     leaves = manifest.get('leaves') or {}
-    if set(leaves) != set(FAMILIES) or not all(leaves[f] for f in FAMILIES):
+    if set(leaves) != set(FAMILIES) or not all(isinstance(leaves[f], dict) and leaves[f] for f in FAMILIES):
         raise Refused(f'{path}: the manifest must list leaves for each of the families ' + ', '.join(FAMILIES))
+    import numpy as np
+    axis = manifest.get('species_axis')
+    if not (isinstance(axis, dict) and isinstance(axis.get('rows'), int) and isinstance(axis.get('leaves'), list)):
+        raise Refused(f'{path}: the manifest has no species axis (rows, leaves)')
+    problems = []
+    for family in FAMILIES:
+        for name, entry in leaves[family].items():
+            ok = isinstance(entry, dict) and set(entry) == {'rank', 'dtype', 'class', 'shape'}
+            shape = entry.get('shape') if ok else None
+            ok = ok and isinstance(shape, list) and all(isinstance(n, int) and not isinstance(n, bool) and n > 0
+                                                        for n in shape) and entry['rank'] == len(shape)
+            try:
+                ok = ok and np.dtype(entry['dtype']).itemsize > 0
+            except TypeError:
+                ok = False
+            if not ok:
+                problems.append(f'{family}:{name}: {entry!r} is not a leaf entry (rank, dtype, class and a whole shape of '
+                                'positive dimensions at that rank)')
+    for key in axis['leaves']:
+        family, _, name = str(key).partition(':')
+        entry = leaves.get(family, {}).get(name)
+        if not (isinstance(entry, dict) and entry.get('shape') and entry['shape'][0] == axis['rows']):
+            problems.append(f'{key}: listed on the {axis["rows"]}-row species axis, but its manifest shape is not')
+    if problems:
+        raise Refused(f'{path}: ' + '; '.join(problems[:12]))
     return manifest
 
 
 def make_manifest(tables, *, version, contract, mapping, previous=None):
-    """A leaf manifest of ``tables`` (one tree's dump): every leaf's path, rank, dtype and class
-    (table_gate_rule.leaf_class), and the leaves whose axis 0 is the K1 source species axis. A layout change writes the
+    """A leaf manifest of ``tables`` (one tree's dump): every leaf's path, rank, dtype, whole shape and class
+    (table_gate_rule.leaf_class, an advisory annotation), and the leaves whose axis 0 is the K1 source species axis. A layout change writes the
     next version with this and states, in ``mapping``, what each leaf of the previous version became."""
     from gpu_engine import table_gate_rule as rule
     rows = _species_rows(tables, 'this tree')
@@ -181,7 +209,8 @@ def make_manifest(tables, *, version, contract, mapping, previous=None):
             kind = rule.leaf_class(family, name)
             if kind is None:
                 unclassified.append(f'{family}:{name}')
-            leaves[family][name] = dict(rank=int(value.ndim), dtype=str(value.dtype), **{'class': kind})
+            leaves[family][name] = dict(rank=int(value.ndim), dtype=str(value.dtype), shape=[int(n) for n in value.shape],
+                                        **{'class': kind})
     if unclassified:
         raise Refused('leaves the rule does not classify: ' + ', '.join(unclassified))
     axis = sorted(f'{family}:{name}' for family in FAMILIES for name, value in tables[family].items()
@@ -230,7 +259,8 @@ def _species_rows(tables, side):
 def _validate(tables, side, manifest):
     """One side's admission, before any comparison: the manifest's leaves (check_manifest), no empty (zero-byte)
     leaf, the species axis at the manifest's row count on every leaf the manifest puts on it (padding row 0
-    plus at least one species), and a calculator K1 class table on that axis. Returns the species row count."""
+    plus at least one species), a calculator K1 class table on that axis, and every leaf of the manifest's whole shape.
+    Returns the species row count."""
     check_manifest(tables, manifest, side)
     for family in FAMILIES:
         empty = sorted(name for name, value in tables[family].items() if value.nbytes == 0)
@@ -252,6 +282,11 @@ def _validate(tables, side, manifest):
                if name.startswith(K1_CALCULATOR_PREFIX) and value.ndim and value.shape[0] == count]
     if not classes:
         raise Refused(f'{side}: no calculator K1 class table on the {count}-row species axis')
+    reshaped = [f'{family}:{name} is {list(value.shape)}, the manifest says {manifest["leaves"][family][name]["shape"]}'
+                for family in FAMILIES for name, value in sorted(tables[family].items())
+                if list(value.shape) != manifest['leaves'][family][name]['shape']]
+    if reshaped:
+        raise Refused(f'{side}: leaves of other dimensions than the manifest\'s: ' + '; '.join(reshaped[:8]))
     return count
 
 
@@ -277,15 +312,13 @@ def compare_leaf(x, y):
     return kinds, differing, first, int(bx.size)
 
 
-def compare(base, head, *, manifest=None, examples=10, trees=None):
+def compare(base, head, *, manifest=None, examples=10):
     """The 'tables' profile's report on two dumps' tables ({family: {path: array}}): per family the leaves and bytes
-    compared and the leaves and bytes that differ, the K1 family on its own, every differing leaf (``differing``), the
-    first ``examples`` of them located (``differences``), and the leaves that require the full gate (``value_rule``).
-    Refuses unless each side, on its own, carries exactly the manifest's leaves with their ranks and dtypes, nonempty,
-    on the manifest's species axis (``_validate``), and the two sides measure a nonzero number of bytes. ``trees``
-    ({base, head}: the tree ids compared, as the gate resolved them from the two commits) is recorded in the report."""
+    compared and the leaves and bytes that differ, the K1 family on its own, every differing leaf (``differing``) and
+    the first ``examples`` of them located (``differences``). Refuses unless each side, on its own, carries exactly the
+    manifest's leaves with their ranks, dtypes and shapes, nonempty, on the manifest's species axis (``_validate``), and
+    the two sides measure a nonzero number of bytes. The gate adds the commits, trees and simulator to the report."""
     import numpy as np
-    from gpu_engine import table_gate_rule as rule
     manifest = manifest if manifest is not None else load_manifest()
     rows = (_validate(base, 'base', manifest), _validate(head, 'head', manifest))
     if rows[0] != rows[1]:
@@ -327,8 +360,7 @@ def compare(base, head, *, manifest=None, examples=10, trees=None):
     report = dict(profile='tables', manifest_version=manifest['version'], leaves=leaves, bytes=measured,
                   differing_leaves=len(differing_leaves), identical=leaves > 0 and not differing_leaves,
                   families=families, k1=k1, differing=differing_leaves, examples=examples, differences=differences,
-                  measured=measured_leaves, shapes=shapes, trees=dict(trees) if trees is not None else None)
-    report['value_rule'] = rule.value_rule(report, manifest)
+                  measured=measured_leaves, shapes=shapes)
     return report
 
 
@@ -343,29 +375,36 @@ def text(report):
                  f"{k['differing_leaves']} leaves differ")
     for d in report['differences']:
         lines.append(f'  difference: {d}')
-    if report['value_rule']:
-        lines.append('  VALUE rule: the full gate is required for ' + ', '.join(sorted(report['value_rule'])))
-    else:
-        lines.append('  VALUE rule: no fold-read or unclassified leaf differs')
     return '\n'.join(lines)
 
 
 # ------------------------------------------------------------------------------------------------ two trees
 
-def dump_tree(tree, out, *, showdown_root, python=None, timeout=3600):
+def dump_tree(tree, out, *, simulator_root, python=None, timeout=3600):
     """Build ``tree``'s tables in a fresh interpreter (this file run by path, ``tree`` first on the import path, a
-    temporary home and cache directory of its own) and save them to ``out``."""
+    temporary home and cache directory of its own, the simulator checkout given explicitly) and save them to ``out``.
+    Returns the child's account: its leaf counts and the first-party modules it loaded from the tree (check_origins).
+    Refuses (Refused) a child that fails, times out or prints no account."""
     tree = Path(tree).resolve()
     with tempfile.TemporaryDirectory() as home:
         env = {k: v for k, v in os.environ.items() if not k.startswith(('PYTHON', 'JAX_COMPILATION'))}
         env.update(PYTHONPATH=os.pathsep.join([str(tree / 'src'), str(tree)]), HOME=home, XDG_CACHE_HOME=home,
                    TMPDIR=home, JAX_ENABLE_COMPILATION_CACHE='false', JAX_PLATFORMS=env.get('JAX_PLATFORMS', 'cpu'),
-                   POKEZERO_SHOWDOWN_ROOT=str(showdown_root), PYTHONDONTWRITEBYTECODE='1')
-        p = subprocess.run([python or sys.executable, '-B', str(Path(__file__).resolve()), 'dump', str(out), '--tree', str(tree)],
-                           cwd=str(tree), env=env, capture_output=True, text=True, timeout=timeout)
+                   POKEZERO_SHOWDOWN_ROOT=str(simulator_root), PYTHONDONTWRITEBYTECODE='1')
+        try:
+            p = subprocess.run([python or sys.executable, '-B', str(Path(__file__).resolve()), 'dump', str(out), '--tree',
+                                str(tree)], cwd=str(tree), env=env, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            raise Refused(f'building the tables of {tree} timed out after {timeout} s') from error
     if p.returncode != 0:
-        raise RuntimeError(f'building the tables of {tree} failed:\n{p.stderr[-3000:]}')
-    return json.loads(p.stdout.strip().splitlines()[-1])
+        raise Refused(f'building the tables of {tree} failed (exit {p.returncode}):\n{p.stderr[-3000:]}')
+    try:
+        account = json.loads(p.stdout.strip().splitlines()[-1])
+        if not (isinstance(account, dict) and isinstance(account.get('origins'), dict) and account['origins']):
+            raise ValueError('no origins')
+    except (ValueError, IndexError) as error:
+        raise Refused(f'building the tables of {tree} printed no account of its imports ({error})') from error
+    return account
 
 
 def manifest_of_trees(base_tree, head_tree):
@@ -384,17 +423,96 @@ def manifest_of_trees(base_tree, head_tree):
     return manifest
 
 
-def build_trees(base_tree, head_tree, *, showdown_root=None):
-    """Leg 1's builds: (base tables, head tables), each tree's tables built in its own interpreter (dump_tree) from
-    the folders the gate materialised."""
-    if showdown_root is None:
-        from pokezero.local_showdown import default_showdown_root
-        showdown_root = str(default_showdown_root())
+def build_trees(base_tree, head_tree, *, simulator_root):
+    """Leg 1's builds: (base tables, head tables, {side: first-party modules loaded per package}), each tree's tables
+    built in its own interpreter (dump_tree) from the folders the gate materialised, against the simulator checkout the
+    gate was given."""
+    if not simulator_root:
+        raise Refused('no simulator root')
+    accounts = {}
     with tempfile.TemporaryDirectory(prefix='table-gate-dumps-') as scratch:
-        dump_tree(base_tree, Path(scratch) / 'base-tables.npz', showdown_root=showdown_root)
-        dump_tree(head_tree, Path(scratch) / 'head-tables.npz', showdown_root=showdown_root)
+        for side, tree in (('base', base_tree), ('head', head_tree)):
+            accounts[side] = dump_tree(tree, Path(scratch) / f'{side}-tables.npz', simulator_root=simulator_root)['origins']
         (base, _), (head, _) = load(Path(scratch) / 'base-tables.npz'), load(Path(scratch) / 'head-tables.npz')
-    return base, head
+    return base, head, accounts
+
+
+# ------------------------------------------------------------------------------------------------ the build child
+
+# Import names that are first-party whatever the tree holds; check_origins adds every package or module the tree itself
+# provides at its top or under src/.
+FIRST_PARTY = ('pokezero', 'gpu_engine', 'scripts')
+REQUIRED = ('pokezero', 'gpu_engine')     # the build imports both; a build that loaded neither measured nothing
+
+
+def first_party_names(tree):
+    """The top-level import names a tree provides: FIRST_PARTY, every folder directly under the tree or under its
+    src/ that holds a Python file, and every Python file there."""
+    tree = Path(tree)
+    names = set(FIRST_PARTY)
+    for top in (tree / 'src', tree):
+        if not top.is_dir():
+            continue
+        for entry in top.iterdir():
+            if entry.name.startswith('.') or entry.is_symlink():
+                continue
+            if entry.is_dir() and entry.name.isidentifier() and any(entry.glob('*.py')):
+                names.add(entry.name)
+            elif entry.is_file() and entry.suffix == '.py' and entry.stem.isidentifier():
+                names.add(entry.stem)
+    return names
+
+
+def _inside(path, folder):
+    try:
+        Path(path).resolve().relative_to(folder)
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def check_origins(tree, modules=None, *, tool=None, required=REQUIRED):
+    """After the build's imports: refuse unless every loaded module whose top-level name is first-party (first_party_names)
+    came from inside ``tree`` (its ``__file__`` and every ``__path__`` entry), none came from nowhere on disk, and no
+    module at all came from the checkout the tool runs from (``tool``, default this file's repository) unless that is
+    the tree itself. ``__main__`` and this file (the tool's own code, trusted at the commit it runs from) are not
+    counted. Returns {top-level name: modules
+    loaded from the tree}; ``required`` names must each have one."""
+    tree = Path(tree).resolve()
+    tool = Path(__file__).resolve().parents[1] if tool is None else Path(tool).resolve()
+    modules = sys.modules if modules is None else modules
+    names = first_party_names(tree)
+    counts, problems = {}, []
+    this = Path(__file__).resolve()
+    for name, module in sorted(modules.items()):
+        file = getattr(module, '__file__', None)
+        if module is None or name == '__main__' or (isinstance(file, str) and _inside(file, this.parent)
+                                                    and Path(file).resolve() == this):
+            continue
+        places = []
+        if isinstance(file, str):
+            places.append(file)
+        places.extend(str(p) for p in (getattr(module, '__path__', None) or ()))
+        top = name.partition('.')[0]
+        if top in names:
+            if not places:
+                problems.append(f'{name}: a first-party module loaded from nowhere on disk')
+                continue
+            outside = [p for p in places if not _inside(p, tree)]
+            if outside:
+                problems.append(f'{name}: a first-party module loaded from {outside[0]}, outside the materialised tree')
+                continue
+            counts[top] = counts.get(top, 0) + 1
+        elif tool != tree:
+            inside_tool = [p for p in places if _inside(p, tool) and not _inside(p, tree)]
+            if inside_tool:
+                problems.append(f'{name}: loaded from {inside_tool[0]}, in the checkout the tool runs from')
+    missing = [n for n in required if not counts.get(n)]
+    if missing:
+        problems.append('no first-party module loaded from the tree for ' + ', '.join(missing))
+    if problems:
+        raise Refused(f'{tree}: ' + '; '.join(problems[:12]))
+    return counts
 
 
 def _dump_main(argv):
@@ -409,13 +527,21 @@ def _dump_main(argv):
     root = os.environ['POKEZERO_SHOWDOWN_ROOT']
     with tempfile.TemporaryDirectory() as folder:
         tables = build(root, folder)
+    origins = check_origins(tree)
     save(args.out, tables)
-    print(json.dumps(dict(counts={f: len(g) for f, g in tables.items()}), sort_keys=True))
+    print(json.dumps(dict(counts={f: len(g) for f, g in tables.items()}, origins=origins), sort_keys=True))
     return 0
 
 
 if __name__ == '__main__':
     if len(sys.argv) > 1 and sys.argv[1] == 'dump':
-        sys.exit(_dump_main(sys.argv[2:]))
+        try:
+            code = _dump_main(sys.argv[2:])
+        except BaseException as error:     # noqa: BLE001 - any failure of the build child is a non-zero exit
+            import traceback
+            traceback.print_exc()
+            print(f'refused: {type(error).__name__}: {error}', file=sys.stderr)
+            code = 2
+        sys.exit(code)
     raise SystemExit('usage: python gpu_engine/table_gate_tables.py dump OUT --tree TREE '
-                     '(or python -m gpu_engine.table_gate_world gate BASE_COMMIT HEAD_COMMIT)')
+                     '(or python -m gpu_engine.table_gate_world gate BASE_COMMIT HEAD_COMMIT --simulator-root PATH)')

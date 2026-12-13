@@ -26,7 +26,8 @@ L = 'tests.test_table_gate.TableGateTests.'
 C = 'tests.test_table_gate.ComparatorTests.'
 K = 'tests.test_table_gate.CommandLineTests.'
 R = 'tests.test_table_gate.RuleTests.'
-TR = 'tests.test_table_gate.TriggerTests.'
+O = 'tests.test_table_gate.OriginTests.'
+GC = 'tests.test_table_gate.GateCommandTests.'
 FAILS = tuple(L + t for t in ('test_fail_one_k1_prior_lane', 'test_fail_one_species_pool_mask_bit',
                               'test_fail_one_calculator_class_table_entry',
                               'test_fail_one_category_vocabulary_row_and_the_actor_sees_it'))
@@ -34,6 +35,7 @@ SELF, ORACLE, FIXTURE = (L + 'test_self_gate_is_byte_identical_in_every_channel'
                          L + 'test_oracles_direct_encoder_calculator_actor_and_pinned_digest', L + 'test_fixture_is_the_pinned_games')
 DISJOINT, MEASURED = L + 'test_bundles_share_no_array', L + 'test_full_gate_rule_matches_the_measured_reads'
 FLIP, ZERO = C + 'test_every_field_one_flipped_byte_is_found_counted_and_located', C + 'test_negative_zero_is_a_difference'
+F_DIGEST = C + 'test_digests_never_cover_float_bytes'
 CLASSIFIED = R + 'test_every_belief_table_field_is_classified'
 STEP = 'tests.test_table_gate_full.TableGateRuleStepTests.test_full_gate_rule_matches_the_engine_step'
 TABLES = 'gpu_engine/table_gate_tables.py'
@@ -42,46 +44,53 @@ T_SELF, T_BYTE, T_REMOVED, T_DTYPE, T_PADDING, T_VACUOUS = (P + t for t in (
     'test_two_interpreters_build_identical_tables', 'test_one_byte_in_one_leaf_is_found', 'test_one_leaf_removed_is_refused',
     'test_a_dtype_changed_with_the_same_bytes_is_found', 'test_a_padding_row_changed_is_found',
     'test_vacuous_comparisons_are_refused'))
-T_SCALAR, T_RANKS, T_OMIT_FOLD, T_OMIT_CALC, T_SIX, T_ZERO, V_PRESSURE = (P + t for t in (
+T_SCALAR, T_RANKS, T_OMIT_FOLD, T_OMIT_CALC, T_SIX, T_ZERO, V_PRESSURE, T_ACCOUNT = (P + t for t in (
     'test_a_scalar_against_a_one_element_vector_differs', 'test_the_dump_keeps_the_production_shapes',
     'test_symmetric_omission_of_a_fold_read_field_is_refused', 'test_symmetric_omission_of_a_calculator_field_is_refused',
     'test_six_leaves_on_both_sides_are_refused', 'test_zero_byte_and_zero_length_species_axes_are_refused',
-    'test_the_pressure_constant_needs_the_full_gate_by_value'))
+    'test_the_pressure_constant_is_found_by_leg_1', 'test_the_build_child_accounts_for_its_first_party_imports'))
 OPENED = R + 'test_the_build_measurement_counts_only_files_opened'
-CLOSURE_SYNTH, P_PRESSURE, EXACT, CROSS, V_UNIT, MANIFEST_T = (R + t for t in (
-    'test_the_closure_follows_nested_relative_and_submodule_imports', 'test_the_pressure_constant_needs_the_full_gate_by_path',
-    'test_path_rule_is_the_roots_less_prefixes_and_exact_exemptions', 'test_the_cross_check_refuses_what_the_closure_misses',
-    'test_the_value_rule_requires_the_full_gate_for_fold_read_and_unclassified_leaves',
-    'test_the_manifest_is_versioned_and_classified_by_the_rule'))
-SHADOW, EXEMPT_SOUND, V_REPORT, K1_TOTAL = (R + t for t in (
-    'test_a_package_shadowing_a_module_is_in_the_closure', 'test_the_exempt_list_is_sound_and_a_stale_entry_refuses',
-    'test_the_value_rule_admits_only_a_valid_report', 'test_the_k1_total_is_checked'))
-T_NEW, T_REMOVED_FILE, T_RENAMED, T_OUTSIDE, T_TREES_DIFF, T_OTHER_TREES, T_VACUOUS_REPORT, T_STALE, T_TAMPER = (TR + t for t in (
-    'test_a_new_file_under_a_root_requires_the_full_gate', 'test_a_removed_file_requires_the_full_gate',
-    'test_a_renamed_file_counts_as_a_removal_and_an_addition', 'test_changes_outside_the_roots_and_exempt_files_do_not',
-    'test_the_diff_is_of_the_two_trees_not_the_merge_base', 'test_a_report_on_other_trees_refuses',
-    'test_a_vacuous_report_refuses', 'test_a_stale_exemption_refuses', 'test_a_materialised_tree_is_verified_file_by_file'))
-T_ASSUME, T_SKIP, T_GITLINK, T_GITMODULES, T_CROSS, T_BUILD_WRITES, T_BASE_ONLY, T_HEAD_ONLY, T_CLI = (TR + t for t in (
+CLOSURE_SYNTH, P_PRESSURE, CROSS, MANIFEST_T = (R + t for t in (
+    'test_the_closure_follows_nested_relative_and_submodule_imports', 'test_the_advisory_closure_holds_the_pressure_constant',
+    'test_the_cross_check_refuses_what_the_closure_misses', 'test_the_manifest_is_versioned_and_classified_by_the_rule'))
+SHADOW, V_REPORT, K1_TOTAL = (R + t for t in (
+    'test_a_package_shadowing_a_module_is_in_the_closure', 'test_the_report_check_admits_only_a_valid_report',
+    'test_the_k1_total_is_checked'))
+O_UNIT, O_REAL = (O + t for t in ('test_a_first_party_module_from_outside_the_tree_refuses',
+                                  'test_a_shadowing_import_path_is_caught_in_a_real_interpreter'))
+T_IDENT, T_CLI, T_FAILED, T_EXCL, T_SIM, T_CANON, T_LINKS, T_DISPATCH = (GC + t for t in (
+    'test_identical_tables_exit_0_and_a_difference_exits_3', 'test_the_command_line_exits_0_3_or_2',
+    'test_a_failed_build_exits_2', 'test_the_report_is_created_exclusively', 'test_the_simulator_commit_is_recorded',
+    'test_only_a_canonical_commit_id_is_admitted', 'test_a_symbolic_link_in_either_tree_refuses',
+    'test_the_dispatcher_imports_nothing_from_the_engine'))
+T_ASSUME, T_SKIP, T_SUBMODULES, T_TAMPER, T_BUILD_WRITES = (GC + t for t in (
     'test_an_assume_unchanged_edit_cannot_reach_leg_1', 'test_a_skip_worktree_edit_cannot_reach_leg_1',
-    'test_a_changed_gitlink_requires_the_full_gate_under_both_ignore_settings', 'test_a_gitmodules_change_requires_the_full_gate',
-    'test_the_diff_agrees_with_the_tree_listings', 'test_a_build_that_changes_its_tree_refuses',
+    'test_submodules_are_recorded_and_not_materialised', 'test_a_materialised_tree_is_verified_file_by_file',
+    'test_a_build_that_changes_its_tree_refuses'))
+T_BASE_ONLY, T_HEAD_ONLY, T_FOLDERS, T_STORED_SHAPES, T_OTHER_TREES, T_VACUOUS_REPORT = (GC + t for t in (
     'test_a_base_only_tree_mismatch_refuses', 'test_a_head_only_tree_mismatch_refuses',
-    'test_the_command_takes_two_commit_ids_and_nothing_else'))
+    'test_a_stored_report_carries_its_folder_trees', 'test_a_stored_report_is_checked_against_the_manifest_shapes',
+    'test_a_report_on_other_trees_refuses', 'test_a_vacuous_report_refuses'))
 ABSENT, CHANNEL, ROWS, COORDS, EMPTY, HEADER = (K + t for t in (
     'test_refuses_absent_arrays', 'test_refuses_a_missing_channel_or_field', 'test_refuses_a_row_count_other_than_the_state_count',
     'test_refuses_duplicate_or_malformed_coordinates', 'test_refuses_zero_states',
     'test_refuses_headers_that_do_not_name_the_same_states_and_actor'))
 ALL = (FIXTURE, MEASURED, L + 'test_mutation_table_sites_are_unique', ORACLE, DISJOINT, SELF) + FAILS + (
-    FLIP, ZERO, C + 'test_identical_needs_a_measurement', C + 'test_encoder_only_profile_takes_the_observation_alone',
+    FLIP, ZERO, F_DIGEST, C + 'test_identical_needs_a_measurement', C + 'test_encoder_only_profile_takes_the_observation_alone',
     C + 'test_profiles_cover_the_whole_encoder_output', K + 'test_compare_measures_valid_encodings',
     ABSENT, CHANNEL, ROWS, COORDS, EMPTY, HEADER, CLASSIFIED, R + 'test_a_new_field_fails_closed',
     R + 'test_a_removed_classification_fails_closed', R + 'test_a_contradicted_classification_is_refused',
-    CLOSURE_SYNTH, P_PRESSURE, EXACT, CROSS, V_UNIT, MANIFEST_T, OPENED, STEP,
+    CLOSURE_SYNTH, P_PRESSURE, CROSS, MANIFEST_T, OPENED, STEP, SHADOW, V_REPORT, K1_TOTAL, O_UNIT, O_REAL,
     T_SELF, T_BYTE, T_REMOVED, T_DTYPE, T_PADDING, T_VACUOUS, T_SCALAR, T_RANKS, T_OMIT_FOLD, T_OMIT_CALC, T_SIX, T_ZERO,
-    V_PRESSURE, SHADOW, EXEMPT_SOUND, V_REPORT, K1_TOTAL, T_NEW, T_REMOVED_FILE, T_RENAMED, T_OUTSIDE, T_TREES_DIFF,
-    T_OTHER_TREES, T_VACUOUS_REPORT, T_STALE, T_TAMPER, T_ASSUME, T_SKIP, T_GITLINK, T_GITMODULES, T_CROSS, T_BUILD_WRITES,
-    T_BASE_ONLY, T_HEAD_ONLY, T_CLI, TR + 'test_a_stored_report_carries_its_folder_trees')
+    V_PRESSURE, T_ACCOUNT, T_IDENT, T_CLI, T_FAILED, T_EXCL, T_SIM, T_CANON, T_LINKS, T_DISPATCH, T_ASSUME, T_SKIP,
+    T_SUBMODULES, T_TAMPER, T_BUILD_WRITES, T_BASE_ONLY, T_HEAD_ONLY, T_FOLDERS, T_STORED_SHAPES, T_OTHER_TREES,
+    T_VACUOUS_REPORT)
 CALC, ROW = FAILS[2], FAILS[3]
+
+# Rows deleted with the decision logic (the fifth review's ruling A: the tool decides nothing about the full GPU gate, so
+# the code these rows broke no longer exists): m25 (the VALUE rule), m28 and m35 (the exempt list), m32, m33, m34, m38,
+# m41 and m46 (the changed paths the PATH rule read: added, renamed and removed files, the merge base, the submodule
+# overrides of the diff and its cross-check against the listings) and m43 (.gitmodules as a root).
 
 MUTATIONS = (
     dict(id='m0-control', property='the tests pass unbroken', change='no mutation', tests=ALL, expect=()),
@@ -149,7 +158,7 @@ MUTATIONS = (
          tests=(HEADER,), expect=(HEADER,)),
     dict(id='m15-trace-outside-closure-admitted', property='every file a measured run executes or reads table data in is in the static closure (the trace cross-checks the closure)',
          change='the cross-check of traced files against the closure removed',
-         file=RULE, old='        elif path not in closure and path not in GATE_FILES:', new='        elif False:',
+         file=RULE, old='        if path not in closure and path not in GATE_FILES:', new='        if False:',
          tests=(CROSS,), expect=(CROSS,)),
     # Leg 1, the tables profile.
     dict(id='m16-tables-bytes-ignored', property='tables: a leaf changed by one byte is found', change='byte differences not counted',
@@ -193,11 +202,6 @@ MUTATIONS = (
          file=TABLES, old="        if empty:\n            raise Refused(f'{side}: empty required leaves",
          new="        if False:\n            raise Refused(f'{side}: empty required leaves",
          tests=(T_ZERO,), expect=(T_ZERO,)),
-    dict(id='m25-value-rule-removed', property='the VALUE rule: a differing fold-read or unclassified leaf requires the full gate',
-         change='the VALUE rule looks at no differing leaf', file=RULE,
-         old="    for d in report['differing']:\n        family, path = d['family'], d['path']",
-         new="    for d in ():\n        family, path = d['family'], d['path']",
-         tests=(V_UNIT, V_PRESSURE), expect=(V_UNIT, V_PRESSURE)),
     dict(id='m26-closure-nested-edge-dropped', property='the (now advisory) closure follows imports nested in functions',
          change='only top-level import statements are followed', file=RULE,
          old='    for node in ast.walk(ast.parse(tree.read(path), filename=path)):',
@@ -208,11 +212,6 @@ MUTATIONS = (
          old="            base = node.module or ''\n            if node.level:",
          new="            base = node.module or ''\n            if node.level:\n                continue\n            if node.level:",
          tests=(CLOSURE_SYNTH, P_PRESSURE), expect=(CLOSURE_SYNTH, P_PRESSURE)),
-    dict(id='m28-exempt-list-permissive', property='the PATH rule exempts exactly the listed files',
-         change='an exemption exempts every file in its folder', file=RULE,
-         old='    return path in exempt\n',
-         new="    return path.rpartition('/')[0] in {e.rpartition('/')[0] for e in exempt}\n",
-         tests=(P_PRESSURE, EXACT), expect=(P_PRESSURE, EXACT)),
     dict(id='m29-build-opens-non-files', property='the build measurement counts only regular files it opens as build data',
          change='every path the build tries to open is counted (missing files and folders included)', file=RULE,
          old="isinstance(args[0], (str, bytes, os.PathLike)) and os.path.isfile(args[0]):",
@@ -226,42 +225,18 @@ MUTATIONS = (
          tests=(SHADOW, CLOSURE_SYNTH), expect=(SHADOW,)),
     dict(id='m31-measured-import-outside-closure-admitted', property='the cross-check fails when a measured first-party import lies outside the closure',
          change='the check of measured imports against the closure removed', file=RULE,
-         old='        elif first_party(path) and path not in closure and path not in GATE_FILES:', new='        elif False:',
+         old='        if first_party(path) and path not in closure and path not in GATE_FILES:', new='        if False:',
          tests=(SHADOW, CROSS), expect=(SHADOW, CROSS)),
-    dict(id='m32-new-file-ignored', property='a new file or package under a root requires the full gate',
-         change='added paths dropped from the changed paths', file=RULE,
-         old="'--ignore-submodules=none', base_tree, head_tree)", new="'--ignore-submodules=none', '--diff-filter=a', base_tree, head_tree)",
-         tests=(T_NEW, T_OUTSIDE), expect=(T_NEW,)),
-    dict(id='m33-rename-collapsed', property='a renamed file is the removal of its old path and the addition of its new one',
-         change='rename detection on, and a rename read as its new path only',
-         edits=((RULE, "'diff-tree', '-r', '--no-renames', '-z',", "'diff-tree', '-r', '--find-renames', '-z',"),
-                (RULE, "        if status not in ('A', 'D', 'M', 'T'):\n            raise Refused(f'git diff-tree: unexpected status",
-                 "        if status[:1] == 'R':\n            found.append(('A', tokens[k + 2], old_mode, new_mode))\n            k += 3\n"
-                 "            continue\n        if status not in ('A', 'D', 'M', 'T'):\n            raise Refused(f'git diff-tree: unexpected status")),
-         tests=(T_RENAMED, T_NEW), expect=(T_RENAMED,)),
-    dict(id='m34-removed-file-ignored', property='a removed file under a root requires the full gate',
-         change='removed paths dropped from the changed paths', file=RULE,
-         old="'--ignore-submodules=none', base_tree, head_tree)", new="'--ignore-submodules=none', '--diff-filter=d', base_tree, head_tree)",
-         tests=(T_REMOVED_FILE, T_NEW), expect=(T_REMOVED_FILE,)),
-    dict(id='m35-stale-exemption-admitted', property='an exempt entry whose file no longer exists refuses',
-         change='the existence check of exempt entries removed', file=RULE,
-         old="        if not exists(path):\n            problems.append(f'{path}: exempt, but no such file",
-         new="        if False:\n            problems.append(f'{path}: exempt, but no such file",
-         tests=(EXEMPT_SOUND, T_STALE), expect=(EXEMPT_SOUND, T_STALE)),
     dict(id='m36-vacuous-report-admitted', property='the report is internally consistent (the assertion on the report the gate has just produced, and on a stored one)',
          change='the consistency check accepts anything', file=RULE,
          old='    from gpu_engine.table_gate_tables import FAMILIES, is_k1\n    if not isinstance(report, dict):',
          new='    from gpu_engine.table_gate_tables import FAMILIES, is_k1\n    return []\n    if not isinstance(report, dict):',
-         tests=(V_REPORT, K1_TOTAL, T_VACUOUS_REPORT, T_OUTSIDE), expect=(V_REPORT, K1_TOTAL, T_VACUOUS_REPORT)),
+         tests=(V_REPORT, K1_TOTAL, T_VACUOUS_REPORT, T_STORED_SHAPES, T_IDENT),
+         expect=(V_REPORT, K1_TOTAL, T_VACUOUS_REPORT, T_STORED_SHAPES)),
     dict(id='m37-report-trees-unchecked', property='a stored report on other trees than its commits\' refuses at its consumer',
          change='the consumer\'s comparison of the stored report\'s trees with the trees re-derived from its commits removed', file=RULE,
          old="    same_trees(report.get('trees'), derived, 'the stored report')", new='    pass',
-         tests=(T_OTHER_TREES, T_BASE_ONLY, T_HEAD_ONLY, T_OUTSIDE), expect=(T_OTHER_TREES, T_BASE_ONLY, T_HEAD_ONLY)),
-    dict(id='m38-merge-base-diff', property='the changed paths are those of the two trees leg 1 compares, not of the merge base',
-         change='the changed paths taken from the merge base to the head (the review\'s finding)', file=RULE,
-         old="    changed = changed_paths(repo, trees['base'], trees['head'])",
-         new="    changed = changed_paths(repo, _git(repo, 'merge-base', base, head).decode().strip(), trees['head'])",
-         tests=(T_TREES_DIFF, T_OUTSIDE), expect=(T_TREES_DIFF,)),
+         tests=(T_OTHER_TREES, T_BASE_ONLY, T_HEAD_ONLY, T_IDENT), expect=(T_OTHER_TREES, T_BASE_ONLY, T_HEAD_ONLY)),
     # The fourth review: the gate takes two commit ids and nothing else (trees from git objects, changed paths from the
     # tree objects, no report input), and the consistency of the report it produces.
     dict(id='m39-checkout-trusted-by-status', property='leg 1 builds from the commits\' trees as git objects hold them, so an assume-unchanged edit in the checkout cannot reach it',
@@ -274,29 +249,13 @@ MUTATIONS = (
          change='each tree copied from the caller\'s checkout, and the verification compares paths and modes but not blob contents',
          edits=((RULE, "    _unpack(_git(repo, 'archive', '--format=tar', identity['commit']), folder)",
                  "    shutil.copytree(repo, folder, ignore=shutil.ignore_patterns('.git'), dirs_exist_ok=True)"),
-                (RULE, '            if _blob_id(data) != oid:', '            if False:')),
+                (RULE, '            if _blob_id(data, oid) != oid:', '            if False:')),
          tests=(T_SKIP, T_ASSUME, T_TAMPER), expect=(T_SKIP, T_ASSUME, T_TAMPER)),
-    dict(id='m41-gitlink-ignore-honoured', property='a changed gitlink is a changed path whatever git\'s submodule-ignore settings say (ignore = all)',
-         change='the diff without the submodule overrides (command line and -c), and without the cross-check against the listings', edits=(
-             (RULE, "    out = _git(repo, '-c', 'diff.ignoreSubmodules=none', 'diff-tree', '-r', '--no-renames', '-z',\n"
-                    "               '--ignore-submodules=none', base_tree, head_tree)",
-              "    out = _git(repo, 'diff-tree', '-r', '--no-renames', '-z',\n               base_tree, head_tree)"),
-             (RULE, "    check_changed(found, tree_listing(repo, base_tree), tree_listing(repo, head_tree))\n    return found",
-              '    return found')),
-         tests=(T_GITLINK,), expect=(T_GITLINK,)),
-    dict(id='m42-gitlink-records-dropped', property='a changed gitlink is a changed path (ignore = none)',
-         change='gitlink entries dropped from the diff and from the tree listings', edits=(
-             (RULE, '        found.append((status, tokens[k + 1], old_mode, new_mode))\n        k += 2',
-              '        if GITLINK not in (old_mode, new_mode):\n            found.append((status, tokens[k + 1], old_mode, new_mode))\n        k += 2'),
-             (RULE, '            listing[path] = (mode, kind, oid)',
-              '            if mode != GITLINK:\n                listing[path] = (mode, kind, oid)')),
-         tests=(T_GITLINK,), expect=(T_GITLINK,)),
-    dict(id='m43-gitmodules-not-a-root', property='a change to .gitmodules requires the full gate',
-         change='.gitmodules removed from the engine roots', file=RULE,
-         old="    '.gitmodules': 'the submodule settings: where each submodule (third_party/foul-play) comes from, and whether git '\n"
-             "                   'ignores its changes',\n",
-         new='',
-         tests=(T_GITMODULES, EXACT), expect=(T_GITMODULES, EXACT)),
+    dict(id='m42-gitlink-records-dropped', property='(retargeted) the report records each side\'s submodule commits from the tree listing, and a consumer re-derives them',
+         change='gitlink entries dropped from the tree listings', file=RULE,
+         old='            listing[path] = (mode, kind, oid)',
+         new='            if mode != GITLINK:\n                listing[path] = (mode, kind, oid)',
+         tests=(T_SUBMODULES,), expect=(T_SUBMODULES,)),
     dict(id='m44-base-tree-unchecked', property='a stored report whose BASE tree is not its base commit\'s refuses (the review\'s surviving mutation checked the head only)',
          change='only the head tree compared', file=RULE,
          old='    for side in SIDES:\n        if not isinstance(claimed, dict) or claimed.get(side) != derived[side]:',
@@ -307,10 +266,6 @@ MUTATIONS = (
          old='    for side in SIDES:\n        if not isinstance(claimed, dict) or claimed.get(side) != derived[side]:',
          new="    for side in ('base',):\n        if not isinstance(claimed, dict) or claimed.get(side) != derived[side]:",
          tests=(T_BASE_ONLY, T_HEAD_ONLY), expect=(T_HEAD_ONLY,)),
-    dict(id='m46-diff-cross-check-removed', property='the diff of the two tree objects is cross-checked against their listings',
-         change='the cross-check removed', file=RULE,
-         old="    check_changed(found, tree_listing(repo, base_tree), tree_listing(repo, head_tree))\n", new='',
-         tests=(T_CROSS, T_NEW), expect=(T_CROSS,)),
     dict(id='m47-k1-total-unchecked', property='the K1 family\'s differing bytes equal the sum over the K1 leaves (the review\'s surviving mutation)',
          change='the K1 differing-byte total no longer checked', file=RULE,
          old="),\n                differing_bytes=sum(d['differing_bytes'] for d in differing if is_k1(d['family'], d['path'])))",
@@ -320,6 +275,64 @@ MUTATIONS = (
          change='the verification after the build removed', file=RULE,
          old='        for side in SIDES:\n            verify_tree(listings[side], folders[side])\n', new='',
          tests=(T_BUILD_WRITES,), expect=(T_BUILD_WRITES,)),
+    # The fifth review: a comparison, no decision (A); a stored report validated in full (B); canonical commit ids (C);
+    # admission: links, module origins, the dispatcher, the simulator root (D); an exclusive report (E); no float digest
+    # carried across runs (F).
+    dict(id='m49-build-failure-exits-3', property='(A) a failed build exits 2, never 0 or 3',
+         change='a failure other than a refusal (a build that raises, a timeout, any exception) exits 3', file=RULE,
+         old='        except BaseException:          # noqa: BLE001\n            pass\n        return 2',
+         new='        except BaseException:          # noqa: BLE001\n            pass\n        return 2 if isinstance(error, Refused) else 3',
+         tests=(T_FAILED, T_CLI), expect=(T_FAILED,)),
+    dict(id='m50-identical-exits-1', property='(A) identical tables exit 0: there is no exit 1 and no decision',
+         change='identical tables exit 1 (the removed "full gate required" code)', file=RULE,
+         old='                     sort_keys=True))\n    return code',
+         new='                     sort_keys=True))\n    return 1 if code == 0 else code',
+         tests=(T_CLI, T_EXCL), expect=(T_CLI, T_EXCL)),
+    dict(id='m51-stored-shapes-skipped', property='(B) check_stored validates every leaf\'s shape against the manifest\'s rank and dimensions',
+         change='the comparison of each recorded shape with the manifest\'s dimensions removed', file=RULE,
+         old="            elif shape != entry['shape']:", new='            elif False:',
+         tests=(T_STORED_SHAPES, V_REPORT), expect=(T_STORED_SHAPES, V_REPORT)),
+    dict(id='m52-unknown-field-admitted', property='(B) a report holds exactly the gate\'s fields: a forged decision field refuses',
+         change='the check of the report\'s field set removed', file=RULE,
+         old='    if set(report) != REPORT_KEYS:', new='    if False:',
+         tests=(V_REPORT, T_STORED_SHAPES), expect=(V_REPORT, T_STORED_SHAPES)),
+    dict(id='m53-simulator-commit-unchecked', property='(B, D) a consumer given the simulator checkout refuses a report naming another commit',
+         change='the comparison with the given simulator checkout removed', file=RULE,
+         old='    if simulator_root is not None:\n        stored = report.get(\'simulator\')',
+         new='    if False:\n        stored = report.get(\'simulator\')',
+         tests=(T_SIM,), expect=(T_SIM,)),
+    dict(id='m54-other-length-id-admitted', property='(C) a commit id is exactly the repository\'s object-format length and resolves to itself',
+         change='an id of either length admitted (a 64-digit id on a 40-digit repository), and the self-resolution check removed',
+         edits=((RULE, '    if not _is_id(commit, (length,)):', '    if not _is_id(commit):'),
+                (RULE, '    if resolved != commit:', '    if False:')),
+         tests=(T_CANON, T_CLI), expect=(T_CANON,)),
+    dict(id='m55-symlink-admitted', property='(D) a tree holding a symbolic link refuses',
+         change='the refusal of symbolic links in the tree listing removed', file=RULE,
+         old="    if links:\n        raise Refused(f'{side}: the tree holds", new="    if False:\n        raise Refused(f'{side}: the tree holds",
+         tests=(T_LINKS,), expect=(T_LINKS,)),
+    dict(id='m56-module-outside-tree-admitted', property='(D) the build child refuses a first-party module loaded from outside the materialised tree',
+         change='the origin check admits first-party modules from anywhere', file=TABLES,
+         old='            outside = [p for p in places if not _inside(p, tree)]', new='            outside = []',
+         tests=(O_UNIT, O_REAL), expect=(O_UNIT, O_REAL)),
+    dict(id='m57-dispatcher-imports-engine', property='(D) the parent dispatcher imports nothing from the engine before dispatch',
+         change='the dispatcher imports table_gate (and with it the engine) before dispatching gate', file=WORLD,
+         old="    argv = sys.argv[1:] if argv is None else list(argv)\n    if argv[:1] == ['gate']:",
+         new="    argv = sys.argv[1:] if argv is None else list(argv)\n    from gpu_engine import table_gate  # noqa: F401\n    if argv[:1] == ['gate']:",
+         tests=(T_DISPATCH, T_CLI), expect=(T_DISPATCH,)),
+    dict(id='m58-simulator-root-optional', property='(D) the simulator root is an explicit, required argument',
+         change='--simulator-root made optional', file=RULE,
+         old="parser.add_argument('--simulator-root', required=True,", new="parser.add_argument('--simulator-root', required=False,",
+         tests=(T_CLI,), expect=(T_CLI,)),
+    dict(id='m59-report-overwritten', property='(E) the report is created exclusively: an existing file refuses and is left as it was',
+         change='the existing-file check removed, and the report opened for truncation instead of exclusive creation',
+         edits=((RULE, '    if out is not None and (out.exists() or out.is_symlink()):', '    if False:'),
+                (RULE, 'os.O_WRONLY | os.O_CREAT | os.O_EXCL', 'os.O_WRONLY | os.O_CREAT | os.O_TRUNC')),
+         tests=(T_EXCL,), expect=(T_EXCL,)),
+    dict(id='m60-float-digest-pinned', property='(F) no digest carried across runs covers float bytes; the pins cover integer, boolean and categorical leaves only',
+         change='the digests cover float bytes too (the pinned digests then cover float output)',
+         edits=((GATE, '        if not _floating(a.dtype):\n            h.update(a.tobytes())', '        h.update(a.tobytes())'),
+                (GATE, '            if not _floating(a.dtype):\n                h.update(a.tobytes())', '            h.update(a.tobytes())')),
+         tests=(F_DIGEST, ORACLE, FIXTURE), expect=(F_DIGEST, ORACLE, FIXTURE)),
 )
 
 
