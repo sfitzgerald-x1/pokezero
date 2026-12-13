@@ -484,9 +484,9 @@ class FailClosedTests(unittest.TestCase):
         except ValueError:
             got, extra = None, None
         self.assertIsNotNone(got)
-        self.assertEqual([ok for _, ok, _ in got], [False])      # 100 or more: no miss side, never credited
-        self.assertIn('no draw can miss', got[0][2])
-        self.assertEqual(extra, [])
+        self.assertEqual([ok for _, ok, _ in got], [False])      # 100 or more: no miss side; draw 69 is not discriminating
+        self.assertIn('no miss side', got[0][2])
+        self.assertEqual(sorted(c['force']['draws.0.6'] for c in extra[0]['lane_cases']), [70, 99])
         try:   # a fractional threshold under 100 (93.33): the pair is 93 (hit) and 94 (miss)
             got = mp.boundary_requirements(flash, [], sc, rolls((93, '93.33333333333333', 'hit'), (94, '93.33333333333333', 'miss')))
             extra = mp.boundary_scenarios(flash, sc, rolls((69, '93.33333333333333', 'hit')), 64, 12)
@@ -495,6 +495,81 @@ class FailClosedTests(unittest.TestCase):
         self.assertIsNotNone(got)
         self.assertEqual([ok for _, ok, _ in got], [True])
         self.assertEqual(sorted(c['force']['draws.0.6'] for c in extra[0]['lane_cases']), [93, 94])
+
+    def test_compound_eyes_at_100_or_more_needs_a_discriminating_hit(self):
+        """Reviewer ruling: at a modified threshold of 100 or more there is no miss side; the modifier is shown only by a
+        draw at or above the plain threshold (a miss without it) that the simulator hits."""
+        flash = facts()['moves']['flash']          # plain accuracy 70
+        sc = [dict(name='contract_1', move='flash', lane_cases=[dict(label='ability:compoundeyes:attacker@acc69', force={})])]
+        rolls = lambda *xs: self.coverage(rolls=Counter({f'ability:compoundeyes:attacker@acc69|accuracy|{r}|{t}|{o}': 1
+                                                          for r, t, o in xs}))
+        self.assertEqual([ok for _, ok, _ in mp.boundary_requirements(flash, [], sc, rolls((69, 110, 'hit')))], [False])
+        self.assertEqual([ok for _, ok, _ in mp.boundary_requirements(flash, [], sc, rolls((70, 110, 'hit')))], [True])
+        self.assertEqual([ok for _, ok, _ in mp.boundary_requirements(flash, [], sc, rolls((99, 110, 'hit')))], [True])
+        self.assertEqual([ok for _, ok, _ in mp.boundary_requirements(flash, [], sc, rolls((70, 70, 'hit')))], [False])
+
+    def test_the_hits_row_exclusion_covers_ordinary_status_moves_only(self):
+        f = facts()
+        cond = mp.ROW_CONDITIONS['status_no_damage']
+        leer = f['moves']['leer']
+        self.assertTrue(cond(leer, []))
+        self.assertFalse(cond(f['moves']['tackle'], []))
+        self.assertFalse(cond(dict(leer, damage=40), []))
+        self.assertFalse(cond(dict(leer, ohko=True), []))
+        self.assertFalse(cond(dict(f['moves']['tackle'], basePower=0), []))   # not a Status move
+        self.assertFalse(cond(dict(leer, basePower=60), []))
+        self.assertFalse(cond(dict(leer, fns=dict(move=['damageCallback'])), []))
+        self.assertFalse(cond(dict(leer, fns=dict(move=['basePowerCallback'])), []))
+        rows = mp.row_exclusions(mp.load_policy(), leer, [])
+        self.assertIn('.damage_moves.hits', rows)
+        self.assertNotIn('.damage_moves.hits', mp.row_exclusions(mp.load_policy(), f['moves']['tackle'], []))
+
+    def test_pressures_entry_leaf_exclusion_needs_the_pp_table_blocking(self):
+        pol = mp.load_policy()
+        x = mp.leaf_exclusion_of(pol, 'ability:pressure:defender', '.entry.pressure')
+        self.assertIsNotNone(x)
+        self.assertIsNone(mp.leaf_exclusion_of(pol, 'ability:pressure:defender', '.pressure.pressure'))
+        self.assertIsNone(mp.leaf_exclusion_of(pol, 'ability:clearbody:defender', '.entry.pressure'))
+        why = mp.leaf_excluded(pol, 'ability:pressure:defender', '.entry.pressure')
+        t = lambda leaf, blocking, exempt=None: dict(entry='ability:pressure:defender', leaf=leaf, blocking=blocking, exempt=exempt)
+        ok = mp.void_unbacked_leaf_exclusions([t('.entry.pressure[47]', False, why), t('.pressure.pressure[47]', True)], pol)
+        self.assertFalse(ok[0]['blocking'])
+        void = mp.void_unbacked_leaf_exclusions([t('.entry.pressure[47]', False, why)], pol)
+        self.assertTrue(void[0]['blocking'])                    # no blocking PP-table mutation: the exclusion is void
+        void = mp.void_unbacked_leaf_exclusions([t('.entry.pressure[47]', False, why), t('.pressure.pressure[47]', False, 'x')], pol)
+        self.assertTrue(void[0]['blocking'])
+        import json, tempfile
+        bad = dict(pol, leaf_exclusions=[dict(pol['leaf_exclusions'][0], covered_by='tests/no_such_test.py')])
+        with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as fh:json.dump(bad, fh)
+        with self.assertRaises(ValueError):mp.load_policy(fh.name)
+
+    def test_color_change_is_exempt_only_when_every_hit_was_of_its_current_type(self):
+        f = facts();tackle = f['moves']['tackle']
+        c = [dict(id='ability:colorchange:defender', kind='ability', name='Color Change', ref='colorchange', side='defender',
+                  placeable=True)]
+        out = dict(protected=False, substitute=False, missed=False, hit=True, fainted=False, failed=False, immune=False)
+        use = dict(lines=['|-damage|p2a: B|50/100'], after=[])
+        met, unmet = mp.encounters(c, use, out, mon(ability='colorchange', types=('normal',)), mon(), move=tackle)
+        self.assertEqual((met, unmet), (['ability:colorchange:defender' + mc.SAME_TYPE], ['ability:colorchange:defender']))
+        met, unmet = mp.encounters(c, use, out, mon(ability='colorchange', types=('water',)), mon(), move=tackle)
+        self.assertEqual(met, ['ability:colorchange:defender'])       # a retyped Kecleon: Color Change can act
+        cond = mp.load_policy()['conditional_exemptions']
+        eid = 'ability:colorchange:defender'
+        cov = self.coverage();cov['entries'][eid + mc.SAME_TYPE] = Counter(encountered=20)
+        survived = [dict(entry=eid, leaf='.x[1]', detected=False, attributed=False, blocking=True)]
+        reqs = lambda: {n: ok for n, ok, _ in mc.requirements(tackle, c, cov, {'matchups': 10}, cases=[], mutations=survived,
+                                                              conditional=cond)}
+        r = reqs()
+        self.assertTrue(r[f'contract {eid}'])
+        self.assertNotIn(f'self-test {eid} .x[1]', r)                # its survival is the rule, not a gap
+        cov['entries'][eid] = Counter(encountered=1)                 # one hit of another type: evidence needed again
+        r = reqs()
+        self.assertFalse(r[f'contract {eid}'])
+        self.assertIs(r.get(f'self-test {eid} .x[1]'), False)        # and its surviving mutation blocks again
+        errored = [dict(survived[0], detected='errored')]
+        cov['entries'][eid] = Counter()
+        r = {n: ok for n, ok, _ in mc.requirements(tackle, c, cov, {'matchups': 10}, cases=[], mutations=errored, conditional=cond)}
+        self.assertFalse(r[f'self-test {eid} .x[1]'])                 # errored is never evidence
 
     def test_unhandled_simulator_handlers_make_a_harness_gap(self):
         m = dict(facts()['moves']['tackle'], fns=dict(move=['basePowerCallback'], condition=[], self=[]))

@@ -464,6 +464,16 @@ PRECONDITIONS = {
 }
 
 
+# Color Change cannot act when the holder already has the move's type (data/abilities.ts colorchange: !target.hasType
+# (type)); such a hit is recorded under the entry id + SAME_TYPE, the input of the committed conditional exemption.
+SAME_TYPE = '#same-current-type'
+
+
+def same_current_type(ref, c):
+    """A Color Change encounter whose damaging hit, the holder surviving, was of a type the holder already had (pure)."""
+    return ref == 'colorchange' and c['hit'] and c['damaged'] and not c['fainted'] and c['move_type'] in c['holder_types']
+
+
 def precondition_held(ref, ctx):
     """(held, rule) for an ability or item ref (pure); refs without a committed precondition hold on presence."""
     rule = PRECONDITIONS.get(ref)
@@ -535,7 +545,7 @@ def handler_gaps(move, handled):
     return gaps, requires
 
 
-def requirements(move, contract, cov, scenario_uses, *, cases, mutations, controls=(), exemptions=(), requires=(),
+def requirements(move, contract, cov, scenario_uses, *, cases, mutations, controls=(), exemptions=(), requires=(), conditional=(),
                  boundaries=()):
     """[(requirement, met, detail)] (pure). cases: threshold_cases; mutations: one per table leaf, dict(entry, leaf,
     detected, attributed, blocking, exempt); a None detected = not table-driven, so no self-test applies. exemptions:
@@ -562,9 +572,20 @@ def requirements(move, contract, cov, scenario_uses, *, cases, mutations, contro
         elif c['expect'] == 'crit':n = got['crits'] if got else 0
         else:n = got['hit_no_crit'] if got else 0
         need(f'threshold {c["label"]} ({c["expect"]})', n >= MINIMUMS['threshold_side'][0], f'{n} qualifying uses')
+    ruled = set()
     for e in contract:
         if e['id'] in exempt:
             need(f'contract {e["id"]}', True, f'committed exemption: {exempt[e["id"]]}');continue
+        x = next((x for x in conditional if e['id'].startswith(x['entry_prefix'])), None)
+        if x is not None and x['rule'] == 'same_current_type':
+            got = cov['entries'].get(e['id'], Counter())
+            same = cov['entries'].get(e['id'] + SAME_TYPE, Counter())['encountered']
+            if got['encountered'] == 0 and same >= MINIMUMS['entry'][0]:
+                # every encounter was a hit of a type the holder already had: the ability cannot act (committed rule);
+                # any hit of another type would have made the entry need its own evidence
+                need(f'contract {e["id"]}', True, f'committed conditional exemption ({x["rule"]}): {same} hits of a type the '
+                     f'holder already had, none of another type: {x["reason"]}')
+                ruled.add(e['id']);continue
         if not e.get('placeable', True):
             need(f'contract {e["id"]}', False, e.get('unplaced', 'no usable holder to place'));continue
         got = cov['entries'].get(e['id'], Counter())
@@ -590,6 +611,7 @@ def requirements(move, contract, cov, scenario_uses, *, cases, mutations, contro
             # an execution failure never establishes anything, blocking or not, exempt or excluded
             need(f'self-test {m["entry"]} {m.get("leaf", "")}'.rstrip(), False, f'ERRORED: {m.get("detail", "")}');continue
         if m['detected'] is None or not m.get('blocking', True):continue
+        if m['entry'] in ruled and cls == 'SURVIVED':continue        # the ability cannot act in any encounter (above)
         # the detection value itself goes to need(): only a literal True (attributed) is met; 'errored' is not
         need(f'self-test {m["entry"]} {m.get("leaf", "")}'.rstrip(), m['detected'] if cls != 'UNATTRIBUTED' else False,
              f'{cls}: {m.get("detail", "")}')

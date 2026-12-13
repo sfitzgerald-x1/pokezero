@@ -921,8 +921,10 @@ def encounters(contract, use, outcome, pre_target, pre_user, control=False, move
                     secondary_would_apply=bool((move or {}).get('secondaries')) and sec_draw is not None
                     and sec_draw < min(x['chance'] for x in move['secondaries']))
     def credit(eid, ref, holder):
-        held, _ = mc.precondition_held(ref, ctx(holder))
+        c = ctx(holder)
+        held, _ = mc.precondition_held(ref, c)
         (out if held else unmet).append(eid)
+        if not held and mc.same_current_type(ref, c):out.append(eid + mc.SAME_TYPE)
         return held
     for e in contract:
         eid = e['id']
@@ -1315,7 +1317,7 @@ def mutation_targets(table, metadata, move_id, contract, policy=None, move=None)
         if not ls:out.append(dict(entry=eid, leaf=None, leaves=[], note=note or 'no table leaf differs from the empty row: code-driven'));return
         for leaf in ls:
             name = f'{leaf[0]}[{leaf[1]}]'
-            why = exempt.get((eid, name)) or exempt.get((eid, '*'))
+            why = exempt.get((eid, name)) or exempt.get((eid, '*')) or leaf_excluded(policy, eid, leaf[0])
             out.append(dict(entry=eid, leaf=name, leaves=[leaf], blocking=why is None, exempt=why))
     for e in contract:
         idx_kind = {'ability': 'abilities', 'item': 'items'}.get(e['kind'])
@@ -1344,6 +1346,7 @@ def mutation_targets(table, metadata, move_id, contract, policy=None, move=None)
                 ls += [(p, (slice(None), t), x[:, 0].copy()) for p, x in leaves
                        if x.ndim == 2 and x.shape[1] == nt and x.shape[0] != nt and not np.array_equal(x[:, t], x[:, 0])]
             emit(e['id'], ls)
+    void_unbacked_leaf_exclusions(out, policy)
     if 'moves' in unique:
         m = vocab['moves'].index(move_id)
         excluded = row_exclusions(policy, move, contract) if move is not None else {}
@@ -1383,7 +1386,39 @@ POLICY_PATH = Path(__file__).with_name('move_proof_policy.json')
 def load_policy(path=POLICY_PATH):
     policy = json.loads(Path(path).read_text())
     if policy.get('schema') != 'pokezero.move_proof.policy.v1':raise ValueError('unknown move-proof policy schema')
+    for x in policy.get('leaf_exclusions', []):
+        # the separate coverage an exclusion relies on must exist, and the leaf it keeps blocking must not be excluded
+        if not (ROOT / x['covered_by'].split('::')[0]).is_file():
+            raise ValueError(f'leaf exclusion {x["leaf"]}: its covering test {x["covered_by"]} does not exist')
+        if any(y['leaf'] == x['requires_blocking_leaf'] for y in policy['leaf_exclusions']):
+            raise ValueError(f'leaf exclusion {x["leaf"]}: the leaf it requires blocking is itself excluded')
+    for x in policy['row_exclusions']:
+        if x['when'] not in ROW_CONDITIONS:raise ValueError(f'unknown row-exclusion condition {x["when"]}')
     return policy
+
+
+def leaf_exclusion_of(policy, eid, path):
+    """The committed leaf exclusion for this entry's table leaf, or None (pure)."""
+    for x in (policy or {}).get('leaf_exclusions', []):
+        if eid.startswith(x['entry_prefix']) and path == x['leaf']:return x
+    return None
+
+
+def void_unbacked_leaf_exclusions(targets, policy):
+    """A leaf exclusion holds only while its entry keeps a BLOCKING mutation on the leaf the exclusion names (Pressure's
+    PP-cost table); otherwise the excluded leaf blocks again (fail closed). In place; returns targets."""
+    for t in targets:
+        x = t.get('exempt') and t.get('leaf') and leaf_exclusion_of(policy, t['entry'], t['leaf'].split('[')[0])
+        if x and not any(u['entry'] == t['entry'] and u.get('blocking') and (u.get('leaf') or '').startswith(x['requires_blocking_leaf'] + '[')
+                         for u in targets):
+            t.update(blocking=True, exempt=None, note=f'leaf exclusion void: no blocking {x["requires_blocking_leaf"]} mutation')
+    return targets
+
+
+def leaf_excluded(policy, eid, path):
+    x = leaf_exclusion_of(policy, eid, path)
+    return None if x is None else f'leaf exclusion: {x["reason"]} (covered by {x["covered_by"]}; ' \
+                                  f'{x["requires_blocking_leaf"]} stays blocking)'
 
 
 ROW_CONDITIONS = {
@@ -1392,6 +1427,12 @@ ROW_CONDITIONS = {
     'always_hits': lambda move, contract: move['accuracy'] is True,
     'fixed_damage': lambda move, contract: move['damage'] is not None or bool(move['ohko']),
     'no_wonder_guard_entry': lambda move, contract: all(e['id'] != 'ability:wonderguard:defender' for e in contract),
+    # an ordinary non-damaging Status move: Status category, no base power, no fixed or OHKO damage, and no simulator
+    # handler that computes damage or power (a handler-driven damaging Status move is never covered)
+    'status_no_damage': lambda move, contract: (move['category'] == 'Status' and not move.get('basePower')
+                                                and move.get('damage') is None and not move.get('ohko')
+                                                and not any(n in ('damageCallback', 'basePowerCallback', 'onModifyMove')
+                                                            for ns in (move.get('fns') or {}).values() for n in ns)),
 }
 
 
@@ -1684,8 +1725,14 @@ def boundary_requirements(move, contract, scenarios, cov):
                 if not mod:out.append((name, False, f'the modifier did not act: every audited threshold is the plain {plain[kind]}'));continue
                 if len(mod) > 1:out.append((name, False, f'several modified thresholds {mod} in one entry\'s lanes'));continue
                 t = mod[0]
-                if t >= 100:out.append((name, False, f'threshold {t:g} (simulator) is 100 or more: no draw can miss, '
-                                                     'so the modifier has no observable boundary (unmet; never credited)'));continue
+                if t >= 100:
+                    # no draw can miss at this threshold: the modifier is shown only by a DISCRIMINATING roll, a draw at or
+                    # above the plain threshold (a miss without the modifier) that the simulator hits with it
+                    lo = math.ceil(plain[kind])
+                    disc = sum(1 for o in obs if lo <= int(o[2]) < 100 and float(o[3]) == t and o[4] == want[kind][0])
+                    out.append((name, disc >= 1, f'threshold {t:g} (simulator) is 100 or more: no miss side; discriminating '
+                                                 f'draws {lo}..99 {want[kind][0]} x{disc}'))
+                    continue
                 c = math.ceil(t)
                 below = sum(1 for o in obs if int(o[2]) == c - 1 and float(o[3]) == t and o[4] == want[kind][0])
                 at = sum(1 for o in obs if int(o[2]) == c and float(o[3]) == t and o[4] == want[kind][1])
@@ -1706,10 +1753,14 @@ def boundary_scenarios(move, scenarios, cov, lanes, steps):
                 obs = [k.split('|') for k in cov['rolls'] if k.split('|')[0] == case['label'] and k.split('|')[1] == kind]
                 plain = move['accuracy'] if kind == 'accuracy' else min((x['chance'] for x in move['secondaries']), default=None)
                 thr = sorted({float(o[3]) for o in obs} - {plain})
-                if len(thr) != 1 or not 0 < thr[0] < 100:continue
+                if len(thr) != 1 or not 0 < thr[0] or plain is None:continue
                 t = math.ceil(thr[0]);base = case['label'].split('@')[0]
                 if any(c['label'].startswith(base + '@bnd') for x in out for c in x['lane_cases']):continue
-                cases = [dict(case, label=f'{base}@bnd{kind[:3]}{r}', force=dict(case['force'], **{field: r})) for r in (t - 1, t)]
+                # below 100: the pair straddling the threshold; at 100 or more (no miss side): discriminating draws, the
+                # plain threshold and 99, each a miss without the modifier and a hit with it
+                draws = (t - 1, t) if t < 100 else ((math.ceil(plain), 99) if math.ceil(plain) < 100 else ())
+                if not draws:continue
+                cases = [dict(case, label=f'{base}@bnd{kind[:3]}{r}', force=dict(case['force'], **{field: r})) for r in draws]
                 out.append(dict(name=f'boundary_{len(out) + 1}', lane_cases=cases, steps=CONTRACT_STEPS,
                                 lanes=len(cases) * min(CONTRACT_REPEATS, lanes), move=sc['move'],
                                 policy=dict(prefer=[sc['move'], None], p_move=[1.0, 0.0], p_switch=[0.0, 0.0])))
@@ -1820,6 +1871,7 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
     controls = sorted({e for s in scenarios for c in s.get('lane_cases', []) for e in c['entries'] if '+' in e})
     reqs = mc.requirements(move, contract, cov, scenario_uses(results), cases=cases,
                            mutations=mutations, controls=controls, exemptions=exemptions, requires=requires,
+                           conditional=policy.get('conditional_exemptions', []),
                            boundaries=boundary_requirements(move, contract, scenarios, cov))
     state, reasons = mc.state_verdict(lane_counts, reqs, unmapped, defining, handler_gaps=gaps)
     if state == 'PROVEN' and args.no_self_test:state, reasons = 'THIN', ['self-test not run']
