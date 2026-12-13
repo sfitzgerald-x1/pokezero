@@ -612,6 +612,9 @@ class FailClosedTests(unittest.TestCase):
         self.assertEqual(mp.witnessed(frz, use(), hit, mon(status='slp'), mon(), f['moves']['blizzard']), [])
         for m in ('waterpulse', 'psybeam'):
             self.assertEqual(mp.witnessed(conf, use(), hit, held, mon(), f['moves'][m]), [], m)
+        # a 100% secondary is still a secondary (Shield Dust stops it silently): Mud-Slap at -6 accuracy is no witness
+        alim = [dict(id='state:stage-limit:accuracy', kind='state', ref='accuracy', side='defender')]
+        self.assertEqual(mp.witnessed(alim, use(), base, at(-6), mon(), f['moves']['mudslap']), [])
         # a deterministic primary effect still witnesses, but not on a use where the target fainted
         self.assertEqual(mp.witnessed(conf, use(), out, held, mon(), swagger), ['state:has-volatile:confusion'])
         self.assertEqual(mp.witnessed(conf, use(), dict(out, fainted=True), held, mon(), swagger), [])

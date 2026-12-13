@@ -980,10 +980,11 @@ def witnessed(contract, use, outcome, pre_target, pre_user, move):
     replaced = bool(on(before, ('switch', 'drag', 'replace', 'faint'), T)) if T else True
     reached = not (outcome['missed'] or outcome['protected'] or outcome['substitute'] or outcome['immune'])
     effects = {e['id']: e for e in mc.effects(move)}
-    # The three state-refusal witnesses hold only for a DETERMINISTIC PRIMARY effect on the target (chance 100), and only
+    # The three state-refusal witnesses hold only for a DETERMINISTIC PRIMARY effect on the target (never a secondary,
+    # even at 100%), and only
     # where the target did not faint on that use: a probabilistic secondary whose roll failed was never attempted, so
     # its absence says nothing about the state. Such an entry is met by an attributable mutation detection only.
-    def primary(eff):return eff is not None and eff['chance'] >= 100 and eff['on'] == 'target' and not outcome['fainted']
+    def primary(eff):return eff is not None and not eff['secondary'] and eff['on'] == 'target' and not outcome['fainted']
     for e in contract:
         kind = mc.witness_kind(e)
         if kind is None:continue

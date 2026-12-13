@@ -66,12 +66,15 @@ def self_boosts(move):
 
 
 def effects(move):
-    """The move's observable effects: [dict(id, kind, value, chance, on)] (pure). kind: status | volatile | boost |
-    selfboost | weather. A 100% effect has no non-application to observe; its chance is 100."""
+    """The move's observable effects: [dict(id, kind, value, chance, on, secondary)] (pure). kind: status | volatile |
+    boost | selfboost | weather. A 100% effect has no non-application to observe; its chance is 100. secondary: the
+    effect comes from the move's secondaries (a roll, and Shield Dust, Substitute or Safeguard can stop it silently),
+    even at chance 100."""
     out = []
-    def add(kind, value, chance, on):
+    def add(kind, value, chance, on, secondary=False):
         key = f'{kind}:{value}' + (':self' if on == 'self' and kind != 'selfboost' else '')
-        if all(e['id'] != key for e in out):out.append(dict(id=key, kind=kind, value=value, chance=chance, on=on))
+        if all(e['id'] != key for e in out):
+            out.append(dict(id=key, kind=kind, value=value, chance=chance, on=on, secondary=secondary))
     if move.get('status'):add('status', move['status'], 100, 'target')
     if move.get('volatileStatus'):add('volatile', move['volatileStatus'], 100, 'target' if move['target'] != 'self' else 'self')
     if move.get('boosts'):
@@ -82,12 +85,12 @@ def effects(move):
     if (move.get('self') or {}).get('volatileStatus'):add('volatile', move['self']['volatileStatus'], 100, 'self')
     for s in move['secondaries']:
         c = s['chance']
-        if s.get('status'):add('status', s['status'], c, 'target')
-        if s.get('volatileStatus'):add('volatile', s['volatileStatus'], c, 'target')
+        if s.get('status'):add('status', s['status'], c, 'target', True)
+        if s.get('volatileStatus'):add('volatile', s['volatileStatus'], c, 'target', True)
         if s.get('boosts'):
-            for stat, n in s['boosts'].items():add('boost', f'{stat}{n:+d}', c, 'target')
+            for stat, n in s['boosts'].items():add('boost', f'{stat}{n:+d}', c, 'target', True)
         if s.get('self') and s['self'].get('boosts'):
-            for stat, n in s['self']['boosts'].items():add('selfboost', f'{stat}{n:+d}', c, 'self')
+            for stat, n in s['self']['boosts'].items():add('selfboost', f'{stat}{n:+d}', c, 'self', True)
     if move.get('weather'):add('weather', move['weather'], 100, 'field')
     return out
 
@@ -471,8 +474,9 @@ MUTATION_CLASSES = ('DETECTED', 'UNATTRIBUTED', 'SURVIVED', 'ERRORED', 'NOT_TABL
 
 # Positive behavioural WITNESSES (committed): a contract entry is met by an attributable mutation detection, or else by
 # a use on which the simulator showed the interaction's own effect or refusal at the instant of the move. Presence is not
-# a witness. The three state-refusal witnesses never apply to a probabilistic secondary effect, nor to a use on which the
-# target fainted: a failed secondary roll was never an attempt, so those entries need a detection. A kind with no definition here is met by a mutation detection only. Read by move_proof.witnessed.
+# a witness. The three state-refusal witnesses never apply to a secondary effect (even at 100%: Shield Dust,
+# Substitute and Safeguard stop a secondary silently), nor to a use on which the target fainted: a failed secondary roll
+# was never an attempt, so those entries need a detection. A kind with no definition here is met by a mutation detection only. Read by move_proof.witnessed.
 WITNESSES = {
     'ability': 'the simulator printed the ability acting for its holder in its role on that use '
                '([from] ability: <name> or -ability on the holder)',
@@ -481,13 +485,13 @@ WITNESSES = {
     'type:immune': 'the move was refused by the simulator as immune (-immune on the target) against a holder of that type',
     'volatile:substitute': 'the move struck the Substitute on that use (Substitute -activate or -end on the target)',
     'volatile:protect': 'the move was stopped by Protect or Detect on that use (-activate on the target)',
-    'state:has-status': 'ONLY for a deterministic primary status (chance 100; never a secondary): '
+    'state:has-status': 'ONLY for a deterministic primary status (never any secondary, even at 100%): '
                         'the target held a major status at the instant of the move (nothing in the step cured, '
                         'set or replaced it first), the move reached it, and the status was refused or not applied',
-    'state:has-volatile': 'ONLY for a deterministic primary volatile (chance 100; never a secondary): '
+    'state:has-volatile': 'ONLY for a deterministic primary volatile (never any secondary, even at 100%): '
                           'the target held the volatile at the instant of the move (nothing ended or started it '
                           'first in the step), the move reached it, and the volatile was refused or not applied',
-    'state:stage-limit': "ONLY for a deterministic primary stage change (chance 100; never a secondary): "
+    'state:stage-limit': "ONLY for a deterministic primary stage change (never any secondary, even at 100%): "
                          "the target's stage was at the limit in the move's own direction at the instant of the move "
                          '(no stage line on it first in the step), the move reached it, and no nonzero change of that '
                          'stage was printed',
