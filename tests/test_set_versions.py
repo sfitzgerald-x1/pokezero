@@ -13,7 +13,9 @@ Oracles that do not use the module under test:
   semantic identity (species, level, sorted moves, ability, item) through the rule port's December variant list.
 
 Checks that use the module itself: the refusal and authoring tests (they call the loader and assert its message), the
-registry tests, and the census, set counts and per-species sums read from a built set list.
+registry tests, the source-payload binding tests (which perturb one field of a small source and expect its hash to change),
+the warm-cache regressions (whose oracle for "not corrupted" is a fresh load in a separate interpreter and the recorded
+counts of today's dex), and the census, set counts and per-species sums read from a built set list.
 """
 from __future__ import annotations
 
@@ -61,7 +63,9 @@ DECEMBER_ENTRY = V.SetVersion(
     index=2, name='24c80eef', origin='enumeration', showdown_commit=DECEMBER_COMMIT, executed_sha256=DECEMBER_EXECUTED,
     sets_sha256=DECEMBER_SETS_SHA256, source_hash=DECEMBER_ENUMERATION_SHA256, rows_sha256=DECEMBER_ROWS_SHA256,
     weights_sha256=DECEMBER_ENUMERATION_SHA256,
-    contexts_sha256='1195f5adc2ef55ff4604f6785c5e2035cf44c7f6d8e3c2839c7b4960bfa1967b', prior_sha256=DECEMBER_PRIOR_SHA256)
+    contexts_sha256='1195f5adc2ef55ff4604f6785c5e2035cf44c7f6d8e3c2839c7b4960bfa1967b', prior_sha256=DECEMBER_PRIOR_SHA256,
+    payload_sha256=DECEMBER_ENUMERATION_SHA256)
+OTHER_COMMIT = '1' * 40
 
 
 def canonical(value) -> bytes:
@@ -170,18 +174,24 @@ class RegistryTests(unittest.TestCase):
                 self.assertIn('unknown set-list version', str(caught.exception))
 
     def test_malformed_registries_and_entries_refuse(self):
-        other = dataclasses.replace(V.APRIL, index=2, name='other', executed_sha256='1' * 64)
+        other = dataclasses.replace(V.APRIL, index=2, name='other', showdown_commit=OTHER_COMMIT, executed_sha256='1' * 64)
         cases = (
             (lambda: V.SetVersionRegistry((other,)), 'numbered 1..n'),
             (lambda: V.SetVersionRegistry((V.APRIL, dataclasses.replace(other, name=V.APRIL.name))), 'names are unique'),
-            (lambda: V.SetVersionRegistry((V.APRIL, dataclasses.replace(other, executed_sha256=V.APRIL.executed_sha256))),
-             'registered once'),
             (lambda: V.SetVersionRegistry(()), 'nonempty tuple'),
             (lambda: dataclasses.replace(V.APRIL, index=0), '0 means no list'),
             (lambda: dataclasses.replace(V.APRIL, origin='latest'), 'unknown set-list origin'),
             (lambda: dataclasses.replace(V.APRIL, showdown_commit='f76228a1'), 'full upstream commit'),
             (lambda: dataclasses.replace(V.APRIL, prior_sha256='x'), 'prior_sha256'),
             (lambda: dataclasses.replace(V.APRIL, origin='enumeration', source_hash='a' * 64), 'reads its weights'),
+            (lambda: dataclasses.replace(DECEMBER_ENTRY, payload_sha256='a' * 64), 'read from its enumeration file only'),
+            (lambda: dataclasses.replace(V.APRIL, payload_sha256='x'), 'payload_sha256'),
+            (lambda: dataclasses.replace(V.APRIL, name='F76228A1'), 'a version name is a canonical id'),
+            (lambda: dataclasses.replace(V.APRIL, name='april-1'), 'a version name is a canonical id'),
+            (lambda: dataclasses.replace(V.APRIL, name=''), 'a version name is a canonical id'),
+            (lambda: dataclasses.replace(V.APRIL, source_hash='a' * 64), 'source_hash: a randbat source hash'),
+            (lambda: dataclasses.replace(V.APRIL, source_hash='F5A5265143D423AF'), 'source_hash: a randbat source hash'),
+            (lambda: dataclasses.replace(DECEMBER_ENTRY, source_hash='G' * 64), 'source_hash: a randbat source hash'),
         )
         for make, message in cases:
             with self.subTest(message=message):
@@ -189,8 +199,19 @@ class RegistryTests(unittest.TestCase):
                     make()
                 self.assertIn(message, str(caught.exception))
 
+    def test_a_second_build_of_one_commit_refuses(self):
+        """A version is one upstream commit: another build (or any other entry) of a registered commit is refused."""
+        second = dataclasses.replace(V.APRIL, index=2, name='rebuilt', executed_sha256='1' * 64, sets_sha256='2' * 64)
+        with self.assertRaises(Exception) as caught:
+            registry(second)
+        self.assertIn('a version is one upstream commit: each commit is registered once', str(caught.exception))
+        with self.assertRaises(Exception) as caught:
+            registry(dataclasses.replace(DECEMBER_ENTRY, showdown_commit=V.APRIL.showdown_commit))
+        self.assertIn('each commit is registered once', str(caught.exception))
+        self.assertEqual(len(registry(DECEMBER_ENTRY).versions), 2)
+
     def test_the_port_builds_the_default_version_only(self):
-        other = dataclasses.replace(V.APRIL, index=2, name='other', executed_sha256='1' * 64)
+        other = dataclasses.replace(V.APRIL, index=2, name='other', showdown_commit=OTHER_COMMIT, executed_sha256='1' * 64)
         with self.assertRaises(Exception) as caught:
             V.build_set_list(registry(other), 2, showdown_root='/nonexistent')
         self.assertIn('only the default version is built by the rule port', str(caught.exception))
@@ -232,11 +253,12 @@ class PortRefusalTests(unittest.TestCase):
     """Each check of the port build refuses with its own message. The builders it calls are replaced by stand-ins, so
     no checkout is needed; the stand-ins pass every earlier check and fail only the one under test."""
 
-    def build(self, *, source_hash=V.APRIL.source_hash, provenance=V.APRIL.weights_sha256, contexts=None, prior=None,
-              rows='0' * 64):
+    def build(self, *, source_hash=V.APRIL.source_hash, payload=V.APRIL.payload_sha256, provenance=V.APRIL.weights_sha256,
+              contexts=None, prior=None, rows='0' * 64):
         from pokezero import generator_weights, set_posterior_tables, v5_contract
         source = NS(metadata=NS(source_hash=source_hash), universes={})
-        patches = [mock.patch.object(ST, 'load_source', lambda *a, **k: source),
+        patches = [mock.patch.object(V, '_fresh_port_source', lambda *a, **k: source),
+                   mock.patch.object(V, 'source_payload_sha256', lambda s: payload),
                    mock.patch.object(generator_weights, 'load_generator_weights', lambda s: NS(provenance=provenance, species={})),
                    mock.patch.object(v5_contract, 'source_variant_census', lambda s: {'source_rows_sha256': rows})]
         if contexts is not None:
@@ -254,6 +276,9 @@ class PortRefusalTests(unittest.TestCase):
 
     def test_a_port_source_of_another_hash_refuses(self):
         self.refused("the port source is not the version's", source_hash='0' * 16)
+
+    def test_a_port_source_of_other_contents_refuses(self):
+        self.refused("the port source's contents (species universes or dex metadata) are not the version's", payload='0' * 64)
 
     def test_a_weight_table_of_another_hash_refuses(self):
         self.refused("the weight table is not the version's", provenance='0' * 64)
@@ -777,7 +802,7 @@ class DefaultVersionTests(unittest.TestCase):
         cls.today = _today(ROOT, cls.cache.name)
         cls.dex = load_showdown_dex_cached(ROOT)
         try:
-            cls.built = V.build_set_list(V.DEFAULT_REGISTRY, 1, showdown_root=ROOT, cache_dir=Path(cls.cache.name) / 'registry')
+            cls.built = V.build_set_list(V.DEFAULT_REGISTRY, 1, showdown_root=ROOT)
         except V.SetVersionError as error:
             cls.built, cls.refusal = None, str(error)
 
@@ -834,6 +859,12 @@ class DefaultVersionTests(unittest.TestCase):
         self.assertEqual(differing, [])
         self.assertEqual(compared, 8 * 220)
 
+    def test_the_entry_binds_the_fresh_sources_whole_payload(self):
+        """Today's builder, loading fresh without any cache, gives the payload the entry records; so does the build."""
+        self.assertEqual(V.source_payload_sha256(self.today[0]), V.APRIL.payload_sha256)
+        self.assertEqual(V.source_payload_sha256(self.built.source), V.APRIL.payload_sha256)
+        self.assertEqual((len(self.built.source.move_metadata), len(self.built.source.species_metadata)), (938, 1516))
+
     def test_the_records_counts_are_a_frozen_copy(self):
         """The port's record keeps a deep read-only copy of the counts it read: changing that object afterwards changes
         nothing in the record."""
@@ -843,7 +874,7 @@ class DefaultVersionTests(unittest.TestCase):
             read.append(real())
             return read[-1]
         with mock.patch.object(T, 'load_p1_contexts', spy):
-            built = V.build_set_list(V.DEFAULT_REGISTRY, 1, showdown_root=ROOT, cache_dir=Path(self.cache.name) / 'registry')
+            built = V.build_set_list(V.DEFAULT_REGISTRY, 1, showdown_root=ROOT)
         self.assertEqual(len(read), 1)
         before = thaw(built.contexts)
         self.assertEqual(before, real())
@@ -854,6 +885,144 @@ class DefaultVersionTests(unittest.TestCase):
         self.assertEqual(V.contexts_sha256(thaw(built.contexts)), V.APRIL.contexts_sha256)
         with self.assertRaises(TypeError):
             built.contexts['counts'][first][0] = 0
+
+
+def small_source(**changes):
+    """A two-species randbat source written out here, for the payload binding tests."""
+    from pokezero.randbat import Gen3RandbatSource, Gen3RandbatSpeciesUniverse, Gen3RandbatVariant, RandbatSourceMetadata
+    def variant(species, n, moves):
+        return Gen3RandbatVariant(variant_id=f'{species.lower()}-1-variant-{n}', source_set_id=f'{species.lower()}-1',
+                                  species=species, role='Staller', level=changes.get('variant_level', 81), moves=moves,
+                                  ability='Overgrow', item='Leftovers')
+    universes = {'venusaur': Gen3RandbatSpeciesUniverse('Venusaur', changes.get('level', 81),
+                                                        (variant('Venusaur', 1, changes.get('moves', ('leechseed', 'sludgebomb'))),)),
+                 'milotic': Gen3RandbatSpeciesUniverse('Milotic', 77, (variant('Milotic', 1, ('surf', 'recover')),))}
+    if changes.get('reorder'):
+        universes = dict(reversed(list(universes.items())))
+    metadata = RandbatSourceMetadata(format_id='gen3randombattle', generation=3, showdown_root=changes.get('root', '/a'),
+                                     sets_path=changes.get('root', '/a') + '/sets.json', generator_path='teams.js',
+                                     source_hash=changes.get('source_hash', 'f5a5265143d423af'))
+    moves = {'surf': {'type': 'Water', 'basePower': changes.get('surf_power', 95)}, 'recover': {'type': 'Normal', 'basePower': 0}}
+    species = {'milotic': {'types': ['Water'], 'baseStats': {'hp': changes.get('hp', 95), 'atk': 60}},
+               'venusaur': {'types': ['Grass', 'Poison'], 'baseStats': {'hp': 80, 'atk': 82}}}
+    return Gen3RandbatSource(metadata, universes, move_metadata=moves, species_metadata=species)
+
+
+class SourcePayloadTests(unittest.TestCase):
+    """``payload_sha256`` binds everything a port source returns: one field changed in a small source changes the hash;
+    only where the checkout lies does not."""
+
+    def assertBound(self, **change):
+        self.assertNotEqual(V.source_payload_sha256(small_source(**change)), V.source_payload_sha256(small_source()), change)
+
+    def test_move_metadata_is_bound(self):
+        self.assertBound(surf_power=96)
+
+    def test_species_base_stats_are_bound(self):
+        self.assertBound(hp=96)
+
+    def test_the_universe_level_is_bound(self):
+        self.assertBound(level=80)
+
+    def test_variants_species_order_and_source_hash_are_bound(self):
+        for change in (dict(moves=('leechseed', 'sleeppowder')), dict(variant_level=80), dict(reorder=True),
+                       dict(source_hash='0' * 16)):
+            with self.subTest(change=change):
+                self.assertBound(**change)
+
+    def test_where_the_checkout_lies_is_not_bound(self):
+        self.assertEqual(V.source_payload_sha256(small_source(root='/b')), V.source_payload_sha256(small_source()))
+
+
+_WARM_CACHE_PROBE = r"""
+import json, sys
+from pokezero import search_tables as ST
+from pokezero import set_versions as V
+root, mode = sys.argv[1], sys.argv[2]
+def probe(source):
+    first = next(iter(source.universes.values()))
+    milotic = source.species_metadata.get('milotic', {}).get('baseStats', {})
+    return dict(moves=len(source.move_metadata), milotic_base_stats=sum(milotic.values()),
+                levels=sorted({u.level for u in source.universes.values()}), first_level=first.level,
+                source_hash=source.metadata.source_hash)
+out = {}
+if mode == 'warm':
+    out['fresh'] = probe(ST.load_source(ST.DEFAULT_SEARCH_TABLES, root))   # writes the default cache under HOME
+else:
+    out['cached'] = probe(ST.load_source(ST.DEFAULT_SEARCH_TABLES, root))   # reads it
+    try:
+        built = V.build_set_list(V.DEFAULT_REGISTRY, 1, showdown_root=root)
+        out['built'] = probe(built.source)
+        out['built_payload'] = V.source_payload_sha256(built.source)
+    except Exception as error:
+        out['refused'] = f'{type(error).__name__}: {error}'
+print(json.dumps(out))
+"""
+
+
+@unittest.skipUnless(ROOT, 'needs a built Showdown checkout at the default pin (POKEZERO_SHOWDOWN_ROOT)')
+class WarmCacheTests(unittest.TestCase):
+    """The default version never trusts the on-disk source cache. A cache is written by a load in one interpreter, then
+    corrupted with its embedded hash unchanged; a fresh interpreter whose loader reads that cache builds the default
+    version, which must not carry the corruption and must still reproduce the entry's payload."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.home = tempfile.TemporaryDirectory()
+        cls.warm, cls.fresh = cls.run_probe(Path(cls.home.name) / 'warm', 'warm')['fresh'], None
+        cls.cache_file = Path(cls.home.name) / 'warm' / '.cache' / 'pokezero' / f'gen3randbat-{V.APRIL.source_hash}.json'
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.home.cleanup()
+
+    @staticmethod
+    def run_probe(home, mode):
+        import subprocess
+        import sys
+        home.mkdir(parents=True, exist_ok=True)
+        package = str(Path(V.__file__).resolve().parents[1])
+        env = dict(os.environ, HOME=str(home), PYTHONPATH=os.pathsep.join([package, os.environ.get('PYTHONPATH', '')]))
+        done = subprocess.run([sys.executable, '-B', '-c', _WARM_CACHE_PROBE, ROOT, mode], env=env, capture_output=True,
+                              text=True, timeout=1800)
+        if done.returncode != 0:
+            raise AssertionError(f'probe {mode} failed: {done.stderr[-2000:]}')
+        return json.loads(done.stdout.strip().splitlines()[-1])
+
+    def corrupted(self, name, corrupt):
+        import shutil
+        home = Path(self.home.name) / name
+        shutil.copytree(Path(self.home.name) / 'warm', home)
+        path = home / '.cache' / 'pokezero' / self.cache_file.name
+        payload = json.loads(path.read_text())
+        corrupt(payload)
+        self.assertEqual(payload['metadata']['source_hash'], V.APRIL.source_hash)
+        path.write_text(json.dumps(payload))
+        return self.run_probe(home, 'read')
+
+    def check(self, out, field, corrupt_value):
+        self.assertEqual(out['cached'][field], corrupt_value, 'the loader did not read the corrupted cache (vacuous test)')
+        self.assertNotIn('refused', out, out.get('refused'))
+        self.assertEqual(out['built'], self.warm)
+        self.assertEqual(out['built_payload'], V.APRIL.payload_sha256)
+
+    def test_dummy_move_metadata_in_a_warm_cache_is_not_trusted(self):
+        def corrupt(payload):
+            payload['move_metadata'] = {'dummy': {'name': 'Dummy', 'type': 'Normal', 'category': 'Status', 'basePower': 0}}
+        self.assertEqual(self.warm['moves'], 938)
+        self.check(self.corrupted('moves', corrupt), 'moves', 1)
+
+    def test_changed_species_base_stats_in_a_warm_cache_are_not_trusted(self):
+        def corrupt(payload):
+            for row in payload['species_metadata'].values():
+                row['baseStats'] = {stat: 1 for stat in row.get('baseStats', {})}
+        self.check(self.corrupted('species', corrupt), 'milotic_base_stats', 6)
+
+    def test_a_changed_universe_level_in_a_warm_cache_is_not_trusted(self):
+        def corrupt(payload):
+            for universe in payload['universes'].values():
+                universe['level'] = 1
+        self.check(self.corrupted('level', corrupt), 'levels', [1])
 
 
 

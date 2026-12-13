@@ -4,26 +4,36 @@
 set list and prior. It is stage 1 groundwork for encoding teams of more than one generator version. Nothing existing
 imports it: the default encoder, belief, calculator, search and training paths do not read it.
 
+A set-list version selects and certifies a set list and its prior only. It does **not** select or certify battle
+mechanics: the simulator that plays a battle is pinned separately, and nothing here reads or changes that pin.
+
 ## The registry
 
-A version is one upstream Showdown commit. Each entry records:
+A version is one upstream Showdown commit, and a registry holds each commit at most once: a second entry for a
+registered commit (another build of it, or any other entry) is refused. Each entry records:
 
 - the commit and its executed generator build (`search_tables.executed_digest`);
 - the upstream `sets.json` hash;
 - the set list's identity: the randbat source hash for a port-built version, the enumeration file's sha256 otherwise;
+- everything the set list is read from (`payload_sha256`): for a port-built version, every species universe (species,
+  level and each variant's fields, in source order) and the resolved dex metadata for moves and species
+  (`source_payload_sha256`); for an enumeration, the enumeration file;
 - the row census binding (`source_rows_sha256`);
 - the per-context weight table, the team-context counts and the prior (`set_posterior_law.prior_sha256`).
 
 Entries are numbered from 1. Index 0 means "no list": `registry.version(0)` and `build_set_list(registry, 0)` return
-`None`. `DEFAULT_REGISTRY` holds one entry, the default pin (`f76228a1`), whose hashes are written out in the module and
-checked against today's constants and a fresh build in `tests/test_set_versions.py`.
+`None`. `DEFAULT_REGISTRY` holds one entry, the April default pin (`f76228a1`), whose hashes are written out in the module
+and checked against today's constants and a fresh build in `tests/test_set_versions.py`. The December head (`24c80eef`)
+is a tested example built from its recorded enumeration; it is not a member of the default registry.
 
 ## Two ways to build a set list
 
-- **Rule port** (the default version only). `build_set_list(DEFAULT_REGISTRY, 1, showdown_root=ROOT)` builds the source
-  through `search_tables.load_source` (files, commit, executed build and source hash verified), the default weight table
-  and context counts, and `set_posterior_tables.k1_prior`, and checks every recorded hash. The listed sets are the port's
-  rows in source order, including rows the generator never produces.
+- **Rule port** (the default version only). `build_set_list(DEFAULT_REGISTRY, 1, showdown_root=ROOT)` checks the
+  checkout's files, commit and executed build as `search_tables.load_source` does, then loads the source **fresh from the
+  checkout**. It never reads or writes the on-disk source cache, which accepts a cached object on its embedded hash
+  alone. It then checks the source hash and the whole source payload (`payload_sha256`), builds the default weight table,
+  context counts and `set_posterior_tables.k1_prior`, and checks every recorded hash. The listed sets are the port's rows
+  in source order, including rows the generator never produces.
 - **Exact enumeration** (any other version). `build_set_list(registry, i, enumeration=FILE, contexts=COUNTS)` reads a file
   recorded from that commit's own generator. The set list is every set the generator produces in any of the 16 team
   contexts, in set-key order; the prior is `k1_prior` over the file's exact per-context weights and that version's own
