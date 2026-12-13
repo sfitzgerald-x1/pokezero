@@ -12,7 +12,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from . import mechanics as m
-from .effects import from_metadata as effects_from_metadata
+from .effects import DROP_BLOCK, from_metadata as effects_from_metadata
 from .items import consume_lum
 from .state import FLINCH,FOCUS_PUNCH
 from .weather import SUN
@@ -39,6 +39,9 @@ EFFECTS = {
     # needlearm; gen3 changes only Needle Arm's flags). The flinch path below, unchanged.
     "headbutt": (30, m.NONE, False, True),
     "needlearm": (30, m.NONE, False, True),
+    # Mechanics batch 1: data/moves.ts blizzard secondary {chance: 10, status: 'frz'} (gen3 drops only the hail
+    # accuracy rule, data/mods/gen3/moves.ts).
+    "blizzard": (10, m.FRZ, False, False),
 }
 
 EXTRA_CHANCES = {"silverwind": 10, "ancientpower": 10, "mudshot": 100,
@@ -46,16 +49,22 @@ EXTRA_CHANCES = {"silverwind": 10, "ancientpower": 10, "mudshot": 100,
     "irontail": 30, "steelwing": 10, "meteormash": 20, "signalbeam": 10,
     # Psybeam: data/moves.ts secondary {chance: 10, volatileStatus: 'confusion'}, no gen3-8 override; out of the April
     # pool, dealt by the December generator.
-    "psybeam": 10}
+    "psybeam": 10,
+    # Mechanics batch 1: data/moves.ts secondary chances, no gen3 override of the secondary.
+    "mudslap": 100, "rocksmash": 50, "waterpulse": 20, "dynamicpunch": 100, "icywind": 100, "rocktomb": 100}
 
 # Fidelity patch B. secondary.boosts on the target (data/moves.ts irontail: def -1), secondary.self.boosts
 # on the user (steelwing: def +1; meteormash: atk +1, gen5's 100 BP/85% inherited), and secondary
 # volatileStatus confusion (signalbeam; Bug is a Physical type in Gen 3, data/mods/gen3/scripts.ts:5-13; psybeam, the same
 # one-entry secondary on a Special Psychic move).
 # Stage order: atk def spa spd spe acc eva.
-TARGET_DROPS = {"irontail": [0, -1, 0, 0, 0, 0, 0]}
+TARGET_DROPS = {"irontail": [0, -1, 0, 0, 0, 0, 0],
+    # Mechanics batch 1: mudslap accuracy -1 (100%), rocksmash def -1 (50%).
+    "mudslap": [0, 0, 0, 0, 0, -1, 0], "rocksmash": [0, -1, 0, 0, 0, 0, 0]}
+# Mud Shot's target Speed -1 path (apply()); Icy Wind and Rock Tomb carry the same one 100% entry (data/moves.ts).
+SPEED_DROP_MOVES = ("mudshot", "icywind", "rocktomb")
 SELF_BOOSTS = {"steelwing": [0, 1, 0, 0, 0, 0, 0], "meteormash": [1, 0, 0, 0, 0, 0, 0]}
-CONFUSION_MOVES = ("signalbeam", "psybeam")
+CONFUSION_MOVES = ("signalbeam", "psybeam", "waterpulse", "dynamicpunch")
 # Fidelity tier D: the 1/3 contact-status abilities besides Static (data/mods/gen3/abilities.ts poisonpoint 135-144,
 # flamebody 21-30, overriding gen4's 3/10).
 CONTACT_STATUS = {"poisonpoint": m.PSN, "flamebody": m.BRN}
@@ -89,6 +98,9 @@ class SecondaryTable(NamedTuple):
     # Fidelity tier D (appended): the other contact-status abilities (data/mods/gen3/abilities.ts).
     contact_status: jax.Array    # [A], Poison Point psn / Flame Body brn at 1/3 (0: none; Static keeps `static`)
     effect_spore: jax.Array      # [A], Effect Spore: 1/10, then slp/par/psn uniformly
+    # Mechanics batch 1 (appended, default None): the stages a foe-caused secondary drop loses to the target's ability
+    # (effects.DROP_BLOCK: Clear Body and White Smoke every stage, Hyper Cutter Attack, Keen Eye accuracy).
+    drop_block: jax.Array | None = None   # [A,7]
 
 
 def from_metadata(metadata):
@@ -115,13 +127,14 @@ def from_metadata(metadata):
         flags({"serenegrace"}), flags({"shielddust"}), flags({"clearbody", "whitesmoke"}),
         flags({"innerfocus"}), jnp.asarray(immunity), effects_from_metadata(metadata).status_immunity,
         jnp.asarray(contact), flags({'static'}),
-        jnp.asarray([name == 'mudshot' for name in vocab['moves']]),
+        jnp.asarray([name in SPEED_DROP_MOVES for name in vocab['moves']]),
         jnp.asarray([name in {'silverwind', 'ancientpower'} for name in vocab['moves']]),
         flags({'synchronize'}),flags({'roughskin'}),flags({'colorchange'}),
         stages(TARGET_DROPS),stages(SELF_BOOSTS),
         jnp.asarray([name in CONFUSION_MOVES for name in vocab['moves']]),flags({'owntempo'}),
         jnp.asarray([CONTACT_STATUS.get(name, m.NONE) for name in vocab['abilities']], jnp.int32),
-        flags({'effectspore'}))
+        flags({'effectspore'}),
+        jnp.asarray([DROP_BLOCK.get(name, [False] * 7) for name in vocab['abilities']], bool).reshape(len(vocab['abilities']), 7))
 
 
 def apply_color_change(state,side,move_type,table,*,eligible,_status_trace=None,_direct_hit_context=None,move=None,_device_public=None):
@@ -442,7 +455,8 @@ def apply_chance_effects(state, side, move, roll, duration_roll, table, *, eligi
     drop = table.target_drops[move]
     dropped = proc & jnp.any(drop != 0, axis=1)
     old = get(state.boosts)
-    lowered = jnp.clip(old + jnp.where(table.clear_body[ability][:, None] & (drop < 0), 0, drop), -6, 6)
+    blocked = table.clear_body[ability][:, None] if table.drop_block is None else table.drop_block[ability]
+    lowered = jnp.clip(old + jnp.where(blocked & (drop < 0), 0, drop), -6, 6)
     raise_ = table.self_boosts[move]
     raised = trigger & jnp.any(raise_ != 0, axis=1) & (state.hp[rows, side, own] > 0)
     own_old = state.boosts[rows, side, own]

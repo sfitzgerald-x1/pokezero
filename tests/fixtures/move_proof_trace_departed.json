@@ -1,0 +1,198 @@
+{
+ "source": "device leg on the April pin, 13 December 2026: the three Swagger lanes whose public carry differed",
+ "lanes": [
+  {
+   "scenario": "contract_1",
+   "lane": 12,
+   "case": "ability:hustle:attacker@acc71",
+   "status": "MISMATCH",
+   "state_equal": true,
+   "steps": [
+    {
+     "step": 5,
+     "diffs": [
+      {
+       "field": "1:0:borrowed_ability",
+       "b2": "hustle",
+       "device": ""
+      },
+      {
+       "field": "1:0:shown_ability",
+       "b2": "hustle",
+       "device": ""
+      }
+     ],
+     "allowlisted": []
+    },
+    {
+     "step": 6,
+     "diffs": [
+      {
+       "field": "1:0:borrowed_ability",
+       "b2": "hustle",
+       "device": ""
+      },
+      {
+       "field": "1:0:shown_ability",
+       "b2": "hustle",
+       "device": ""
+      }
+     ],
+     "allowlisted": []
+    },
+    {
+     "step": 7,
+     "diffs": [
+      {
+       "field": "1:0:borrowed_ability",
+       "b2": "hustle",
+       "device": ""
+      },
+      {
+       "field": "1:0:shown_ability",
+       "b2": "hustle",
+       "device": ""
+      }
+     ],
+     "allowlisted": []
+    }
+   ],
+   "simulator_after_step": {
+    "side": 1,
+    "slot": 0,
+    "hp": 0,
+    "ability": "trace",
+    "active": 2
+   }
+  },
+  {
+   "scenario": "contract_3",
+   "lane": 9,
+   "case": "ability:compoundeyes:attacker@acc89",
+   "status": "MISMATCH",
+   "state_equal": true,
+   "steps": [
+    {
+     "step": 6,
+     "diffs": [
+      {
+       "field": "1:0:borrowed_ability",
+       "b2": "compoundeyes",
+       "device": ""
+      },
+      {
+       "field": "1:0:shown_ability",
+       "b2": "compoundeyes",
+       "device": ""
+      }
+     ],
+     "allowlisted": []
+    },
+    {
+     "step": 7,
+     "diffs": [
+      {
+       "field": "1:0:borrowed_ability",
+       "b2": "compoundeyes",
+       "device": ""
+      },
+      {
+       "field": "1:0:shown_ability",
+       "b2": "compoundeyes",
+       "device": ""
+      }
+     ],
+     "allowlisted": []
+    }
+   ],
+   "simulator_after_step": {
+    "side": 1,
+    "slot": 0,
+    "hp": 0,
+    "ability": "trace",
+    "active": 4
+   }
+  },
+  {
+   "scenario": "contract_3",
+   "lane": 14,
+   "case": "ability:compoundeyes:attacker@acc90",
+   "status": "MISMATCH",
+   "state_equal": true,
+   "steps": [
+    {
+     "step": 4,
+     "diffs": [
+      {
+       "field": "1:0:borrowed_ability",
+       "b2": "compoundeyes",
+       "device": ""
+      },
+      {
+       "field": "1:0:shown_ability",
+       "b2": "compoundeyes",
+       "device": ""
+      }
+     ],
+     "allowlisted": []
+    },
+    {
+     "step": 5,
+     "diffs": [
+      {
+       "field": "1:0:borrowed_ability",
+       "b2": "compoundeyes",
+       "device": ""
+      },
+      {
+       "field": "1:0:shown_ability",
+       "b2": "compoundeyes",
+       "device": ""
+      }
+     ],
+     "allowlisted": []
+    },
+    {
+     "step": 6,
+     "diffs": [
+      {
+       "field": "1:0:borrowed_ability",
+       "b2": "compoundeyes",
+       "device": ""
+      },
+      {
+       "field": "1:0:shown_ability",
+       "b2": "compoundeyes",
+       "device": ""
+      }
+     ],
+     "allowlisted": []
+    },
+    {
+     "step": 7,
+     "diffs": [
+      {
+       "field": "1:0:borrowed_ability",
+       "b2": "compoundeyes",
+       "device": ""
+      },
+      {
+       "field": "1:0:shown_ability",
+       "b2": "compoundeyes",
+       "device": ""
+      }
+     ],
+     "allowlisted": []
+    }
+   ],
+   "simulator_after_step": {
+    "side": 1,
+    "slot": 0,
+    "hp": 0,
+    "ability": "trace",
+    "active": 5
+   }
+  }
+ ],
+ "note": "Simulator state per lane: measured by replaying the same lanes, tapes and choices on the pinned simulator alone. The device and fold values are the device run's own discrepancy records."
+}

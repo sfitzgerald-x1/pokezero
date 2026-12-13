@@ -223,6 +223,25 @@ doubles the chance (Dunsparce's Headbutt: 60%):
   secondary volatileStatus, no Gen 3 override), on a Special Psychic move.
   Not in the April pool; the December generator deals it. Probes
   `psybeam*.json`.
+- Mechanics batch 1 (table rows from Showdown's Gen 3 data; ten implemented
+  moves with state proofs and separate public verdicts by
+  `gpu_engine/move_proof.py`, records in `gpu_engine/move_proofs/`): Mud-Slap,
+  Rock Smash (target drops on the secondary roll), Icy Wind and Rock Tomb (Mud
+  Shot's Speed path), Water Pulse and Dynamic Punch (Signal Beam's confusion
+  entry), Blizzard (10% freeze), Leer and Flash (Charm's primary drop path),
+  Swagger (primary Atk +2, then confusion, an appended move-effects field).
+  Keen Eye now deletes a foe's accuracy drop, primary or secondary. A record's
+  verdict has two parts: state (`step_with_chance` against the simulator by an
+  enumerated request-boundary comparison, earned by coverage counted from the
+  simulator's protocol in lanes compared exactly to their end, an interaction
+  contract whose preconditions must hold, and a one-leaf-at-a-time
+  self-mutation test whose detections must be attributed to the entry) and
+  public (`step_with_public`); a move is registry-eligible only when both hold.
+  The harness is fail-closed: an errored mutation, an unattributed detection,
+  a surviving mutation, an unmet precondition or a move handler outside the
+  committed list (`gpu_engine/move_proof_policy.json`, which alone holds
+  exemptions and row exclusions, each with its simulator reason) leaves the
+  move THIN or HARNESS_GAP. Each record states its own verdict and why.
 - A faint's clearVolatile now also ends the fainted active's confusion and
   Choice lock at the step end (before, only its departure did), so a
   forced-replacement request sees neither, as in Showdown.

@@ -67,7 +67,7 @@ class TableTests(unittest.TestCase):
 
     def test_constants(self):
         from gpu_engine import secondary
-        self.assertEqual(secondary.CONFUSION_MOVES, ('signalbeam', 'psybeam'))
+        self.assertEqual(secondary.CONFUSION_MOVES[:2], ('signalbeam', 'psybeam'))
         self.assertEqual(secondary.EXTRA_CHANCES['psybeam'], 10)
         self.assertNotIn('psybeam', secondary.EFFECTS)
 

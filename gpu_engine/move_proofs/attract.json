@@ -1,0 +1,971 @@
+{
+ "schema": "pokezero.move_proof.record.v2",
+ "harness_version": 2,
+ "move": "attract",
+ "name": "Attract",
+ "verdict": {
+  "state": "HARNESS_GAP",
+  "public": "NOT_RUN"
+ },
+ "registry_eligible": false,
+ "reasons": {
+  "state": [
+   "unhandled simulator handler condition.onEnd (not on the committed handled list)",
+   "unhandled simulator handler condition.onUpdate (not on the committed handled list)"
+  ],
+  "public": "device leg not run"
+ },
+ "backend": {
+  "state": "cpu (transition.step_with_chance)",
+  "public": "not run"
+ },
+ "move_data": {
+  "type": "Normal",
+  "category": "Status",
+  "base_power": 0,
+  "accuracy": 100,
+  "target": "normal",
+  "secondaries": [],
+  "status": null,
+  "volatile": "attract",
+  "boosts": null
+ },
+ "contract": [
+  {
+   "id": "ability:hustle:attacker",
+   "kind": "ability",
+   "name": "Hustle",
+   "side": "attacker",
+   "why": [
+    "onSourceModifyAccuracy"
+   ],
+   "encountered": 151,
+   "outcomes": {
+    "applied:volatile:attract": 8,
+    "failed": 53,
+    "hit": 8,
+    "missed": 90
+   }
+  },
+  {
+   "id": "ability:pressure:defender",
+   "kind": "ability",
+   "name": "Pressure",
+   "side": "defender",
+   "why": [
+    "onDeductPP"
+   ],
+   "encountered": 134,
+   "outcomes": {
+    "applied:volatile:attract": 39,
+    "failed": 56,
+    "hit": 39,
+    "immune": 39
+   }
+  },
+  {
+   "id": "ability:sandveil:defender",
+   "kind": "ability",
+   "name": "Sand Veil",
+   "side": "defender",
+   "why": [
+    "onModifyAccuracy"
+   ],
+   "encountered": 170,
+   "outcomes": {
+    "applied:volatile:attract": 29,
+    "failed": 56,
+    "hit": 29,
+    "immune": 23,
+    "missed": 62
+   }
+  },
+  {
+   "id": "ability:oblivious:defender",
+   "kind": "ability",
+   "name": "Oblivious",
+   "side": "defender",
+   "why": [
+    "onUpdate"
+   ],
+   "encountered": 94,
+   "outcomes": {
+    "failed": 64,
+    "immune": 15,
+    "protected": 15
+   }
+  },
+  {
+   "id": "volatile:substitute",
+   "kind": "volatile",
+   "name": "Substitute",
+   "side": "defender",
+   "why": [
+    "a Substitute stands between the move and its target"
+   ],
+   "encountered": 298,
+   "outcomes": {
+    "applied:volatile:attract": 3,
+    "failed": 117,
+    "hit": 3,
+    "immune": 127,
+    "missed": 51
+   }
+  },
+  {
+   "id": "volatile:protect",
+   "kind": "volatile",
+   "name": "Protect",
+   "side": "defender",
+   "why": [
+    "flags.protect: Protect blocks it"
+   ],
+   "encountered": 65,
+   "outcomes": {
+    "protected": 65
+   }
+  },
+  {
+   "id": "state:has-volatile:attract",
+   "kind": "state",
+   "name": "target already has attract",
+   "side": "defender",
+   "why": [
+    "addVolatile fails on an existing attract"
+   ],
+   "encountered": 674,
+   "outcomes": {
+    "failed": 650,
+    "protected": 24
+   }
+  },
+  {
+   "id": "state:same-gender",
+   "kind": "state",
+   "name": "target of the same gender",
+   "side": "defender",
+   "why": [
+    "data/moves.ts attract.onTryImmunity: fails unless the genders are opposite"
+   ],
+   "encountered": 460,
+   "outcomes": {
+    "failed": 2,
+    "immune": 458
+   }
+  },
+  {
+   "id": "state:genderless",
+   "kind": "state",
+   "name": "a genderless user or target",
+   "side": "defender",
+   "why": [
+    "data/moves.ts attract.onTryImmunity: a genderless Pokemon is never infatuated"
+   ],
+   "encountered": 163,
+   "outcomes": {
+    "immune": 163
+   }
+  },
+  {
+   "id": "ability:oblivious:defender+protect",
+   "kind": "negative-control",
+   "encountered": 15,
+   "outcomes": {
+    "protected": 15
+   }
+  },
+  {
+   "id": "ability:oblivious:defender+substitute",
+   "kind": "negative-control",
+   "encountered": 26,
+   "outcomes": {
+    "failed": 24,
+    "immune": 2
+   }
+  },
+  {
+   "id": "ability:sandveil:defender+miss",
+   "kind": "negative-control",
+   "encountered": 62,
+   "outcomes": {
+    "missed": 62
+   }
+  }
+ ],
+ "requirements": [
+  {
+   "name": "uses",
+   "met": true,
+   "detail": "1773 uses"
+  },
+  {
+   "name": "executed in matchups",
+   "met": true,
+   "detail": "566 uses"
+  },
+  {
+   "name": "executed in contract_1",
+   "met": true,
+   "detail": "419 uses"
+  },
+  {
+   "name": "executed in contract_2",
+   "met": true,
+   "detail": "30 uses"
+  },
+  {
+   "name": "executed in fuzz_holders",
+   "met": true,
+   "detail": "253 uses"
+  },
+  {
+   "name": "executed in fuzz_mirror_substitute",
+   "met": true,
+   "detail": "404 uses"
+  },
+  {
+   "name": "executed in boundary_1",
+   "met": true,
+   "detail": "52 uses"
+  },
+  {
+   "name": "executed in boundary_2",
+   "met": true,
+   "detail": "49 uses"
+  },
+  {
+   "name": "hits",
+   "met": true,
+   "detail": "216 successful hits"
+  },
+  {
+   "name": "applied volatile:attract",
+   "met": true,
+   "detail": "216 applications"
+  },
+  {
+   "name": "contract ability:hustle:attacker",
+   "met": true,
+   "detail": "encountered 151 times with its precondition holding"
+  },
+  {
+   "name": "contract ability:pressure:defender",
+   "met": true,
+   "detail": "encountered 134 times with its precondition holding"
+  },
+  {
+   "name": "contract ability:sandveil:defender",
+   "met": true,
+   "detail": "encountered 170 times with its precondition holding"
+  },
+  {
+   "name": "contract ability:oblivious:defender",
+   "met": true,
+   "detail": "encountered 94 times with its precondition holding"
+  },
+  {
+   "name": "contract volatile:substitute",
+   "met": true,
+   "detail": "encountered 298 times with its precondition holding"
+  },
+  {
+   "name": "contract volatile:protect",
+   "met": true,
+   "detail": "encountered 65 times with its precondition holding"
+  },
+  {
+   "name": "contract state:has-volatile:attract",
+   "met": true,
+   "detail": "encountered 674 times with its precondition holding"
+  },
+  {
+   "name": "contract state:same-gender",
+   "met": true,
+   "detail": "encountered 460 times with its precondition holding (11 more without it)"
+  },
+  {
+   "name": "contract state:genderless",
+   "met": true,
+   "detail": "encountered 163 times with its precondition holding"
+  },
+  {
+   "name": "negative control ability:oblivious:defender+protect",
+   "met": true,
+   "detail": "encountered 15 times"
+  },
+  {
+   "name": "negative control ability:oblivious:defender+substitute",
+   "met": true,
+   "detail": "encountered 26 times"
+  },
+  {
+   "name": "self-test ability:hustle:attacker .combat.hustle[21]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:hustle:attacker@acc80', 'step': 0, 'fields': ['1:0:attract', '1:0:volatile_set']}"
+  },
+  {
+   "name": "self-test ability:pressure:defender .entry.pressure[47]",
+   "met": false,
+   "detail": "SURVIVED: every scenario still exact"
+  },
+  {
+   "name": "self-test ability:pressure:defender .pressure.pressure[47]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:pressure:defender', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
+  },
+  {
+   "name": "self-test ability:sandveil:defender .weather.sand_veil[55]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:sandveil:defender@acc80', 'step': 0, 'fields': ['1:0:attract', '1:0:volatile_set']}"
+  },
+  {
+   "name": "self-test ability:oblivious:defender .entry.trace_copy[40]",
+   "met": false,
+   "detail": "SURVIVED: every scenario still exact"
+  },
+  {
+   "name": "self-test ability:oblivious:defender .infatuation.oblivious[40]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:oblivious:defender', 'step': 0, 'fields': ['1:0:base_pp', '0:0:hp', '1:0:pp', '1:0:attract']}"
+  },
+  {
+   "name": "self-test row .type .type[14]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:hustle:attacker@acc80', 'step': 0, 'fields': ['1:0:attract', '1:0:volatile_set']}"
+  },
+  {
+   "name": "self-test row .accuracy .accuracy[14]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x0 Misdreavus', 'step': 0, 'fields': ['1:0:attract', '1:0:volatile_set']}"
+  },
+  {
+   "name": "self-test row .effects.protectable .effects.protectable[14]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x1 Blissey', 'step': 0, 'fields': ['1:0:attract', '1:0:volatile_set']}"
+  },
+  {
+   "name": "self-test row .effects.bypass_sub .effects.bypass_sub[14]",
+   "met": false,
+   "detail": "SURVIVED: every scenario still exact"
+  },
+  {
+   "name": "self-test row .pressure.targets_foe .pressure.targets_foe[14]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'contract_1', 'case': 'ability:pressure:defender', 'step': 0, 'fields': ['0:0:base_pp', '0:0:pp']}"
+  },
+  {
+   "name": "self-test row .damage_moves.hits .damage_moves.hits[14]",
+   "met": false,
+   "detail": "SURVIVED: every scenario still exact"
+  },
+  {
+   "name": "self-test row .infatuation.attract .infatuation.attract[14]",
+   "met": true,
+   "detail": "DETECTED: {'scenario': 'matchups', 'case': 'matchup:x0 Misdreavus', 'step': 0, 'fields': ['1:0:attract', '1:0:volatile_set']}"
+  },
+  {
+   "name": "handler condition.onBeforeMove (role:infatuation)",
+   "met": true,
+   "detail": "891 coupled infatuation draws in exact lanes"
+  },
+  {
+   "name": "handler condition.onStart (applied:volatile:attract)",
+   "met": true,
+   "detail": "216 applications of volatile:attract"
+  },
+  {
+   "name": "handler move.onTryImmunity (contract:state:same-gender)",
+   "met": true,
+   "detail": "contract entry state:same-gender"
+  },
+  {
+   "name": "handler move.onTryImmunity (contract:state:genderless)",
+   "met": true,
+   "detail": "contract entry state:genderless"
+  },
+  {
+   "name": "boundary ability:hustle:attacker accuracy",
+   "met": true,
+   "detail": "threshold 80 (simulator): draw 79 hit x2, draw 80 miss x2"
+  },
+  {
+   "name": "boundary ability:sandveil:defender accuracy",
+   "met": true,
+   "detail": "threshold 80 (simulator): draw 79 hit x2, draw 80 miss x2"
+  }
+ ],
+ "minimums": {
+  "uses": {
+   "value": 64,
+   "basis": "one use per default lane: below this the move barely ran"
+  },
+  "hits": {
+   "value": 32,
+   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
+  },
+  "applied": {
+   "value": 4,
+   "basis": "four applications of each effect: one per forced lane of a threshold case"
+  },
+  "eligible_not_applied": {
+   "value": 4,
+   "basis": "four eligible non-applications of each effect under 100%: the effect's absence is compared as often as its presence is required"
+  },
+  "threshold_side": {
+   "value": 1,
+   "basis": "each side of each threshold consumed at least once against an eligible target"
+  },
+  "entry": {
+   "value": 1,
+   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  }
+ },
+ "thresholds": [
+  {
+   "label": "volatile:attract at 100%",
+   "note": "a 100% effect has no not-applied side"
+  }
+ ],
+ "self_test": [
+  {
+   "entry": "ability:hustle:attacker",
+   "leaf": ".combat.hustle[21]",
+   "leaves": [
+    ".combat.hustle[21]"
+   ],
+   "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "scenario": "contract_1",
+    "case": "ability:hustle:attacker@acc80",
+    "step": 0,
+    "fields": [
+     "1:0:attract",
+     "1:0:volatile_set"
+    ]
+   }
+  },
+  {
+   "entry": "ability:pressure:defender",
+   "leaf": ".entry.pressure[47]",
+   "leaves": [
+    ".entry.pressure[47]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": true,
+   "exempt": null,
+   "detail": "every scenario still exact"
+  },
+  {
+   "entry": "ability:pressure:defender",
+   "leaf": ".pressure.pressure[47]",
+   "leaves": [
+    ".pressure.pressure[47]"
+   ],
+   "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "scenario": "contract_1",
+    "case": "ability:pressure:defender",
+    "step": 0,
+    "fields": [
+     "0:0:base_pp",
+     "0:0:pp"
+    ]
+   }
+  },
+  {
+   "entry": "ability:sandveil:defender",
+   "leaf": ".weather.sand_veil[55]",
+   "leaves": [
+    ".weather.sand_veil[55]"
+   ],
+   "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "scenario": "contract_1",
+    "case": "ability:sandveil:defender@acc80",
+    "step": 0,
+    "fields": [
+     "1:0:attract",
+     "1:0:volatile_set"
+    ]
+   }
+  },
+  {
+   "entry": "ability:oblivious:defender",
+   "leaf": ".entry.trace_copy[40]",
+   "leaves": [
+    ".entry.trace_copy[40]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": true,
+   "exempt": null,
+   "detail": "every scenario still exact"
+  },
+  {
+   "entry": "ability:oblivious:defender",
+   "leaf": ".infatuation.oblivious[40]",
+   "leaves": [
+    ".infatuation.oblivious[40]"
+   ],
+   "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "scenario": "contract_1",
+    "case": "ability:oblivious:defender",
+    "step": 0,
+    "fields": [
+     "1:0:base_pp",
+     "0:0:hp",
+     "1:0:pp",
+     "1:0:attract"
+    ]
+   }
+  },
+  {
+   "entry": "row .type",
+   "leaf": ".type[14]",
+   "leaves": [
+    ".type[14]"
+   ],
+   "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "scenario": "contract_1",
+    "case": "ability:hustle:attacker@acc80",
+    "step": 0,
+    "fields": [
+     "1:0:attract",
+     "1:0:volatile_set"
+    ]
+   }
+  },
+  {
+   "entry": "row .accuracy",
+   "leaf": ".accuracy[14]",
+   "leaves": [
+    ".accuracy[14]"
+   ],
+   "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "scenario": "matchups",
+    "case": "matchup:x0 Misdreavus",
+    "step": 0,
+    "fields": [
+     "1:0:attract",
+     "1:0:volatile_set"
+    ]
+   }
+  },
+  {
+   "entry": "row .effects.protectable",
+   "leaf": ".effects.protectable[14]",
+   "leaves": [
+    ".effects.protectable[14]"
+   ],
+   "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "scenario": "matchups",
+    "case": "matchup:x1 Blissey",
+    "step": 0,
+    "fields": [
+     "1:0:attract",
+     "1:0:volatile_set"
+    ]
+   }
+  },
+  {
+   "entry": "row .effects.bypass_sub",
+   "leaf": ".effects.bypass_sub[14]",
+   "leaves": [
+    ".effects.bypass_sub[14]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": true,
+   "exempt": null,
+   "detail": "every scenario still exact"
+  },
+  {
+   "entry": "row .combat.status_move",
+   "leaf": ".combat.status_move[14]",
+   "leaves": [
+    ".combat.status_move[14]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": false,
+   "exempt": "no_wonder_guard_entry: Read only to exempt a Status move from Wonder Guard (gpu_engine/combat.py:141; data/abilities.ts wonderguard.onTryHit returns for move.category === 'Status'). Where Wonder Guard is not on the move's contract no scenario can read it.",
+   "detail": "every scenario still exact"
+  },
+  {
+   "entry": "row .pressure.targets_foe",
+   "leaf": ".pressure.targets_foe[14]",
+   "leaves": [
+    ".pressure.targets_foe[14]"
+   ],
+   "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "scenario": "contract_1",
+    "case": "ability:pressure:defender",
+    "step": 0,
+    "fields": [
+     "0:0:base_pp",
+     "0:0:pp"
+    ]
+   }
+  },
+  {
+   "entry": "row .damage_moves.hits",
+   "leaf": ".damage_moves.hits[14]",
+   "leaves": [
+    ".damage_moves.hits[14]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": true,
+   "exempt": null,
+   "detail": "every scenario still exact"
+  },
+  {
+   "entry": "row .sleep_talk.callable",
+   "leaf": ".sleep_talk.callable[14]",
+   "leaves": [
+    ".sleep_talk.callable[14]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": false,
+   "exempt": "always: Read only when Sleep Talk picks a move (gpu_engine/sleep_talk.py); Sleep Talk is not a filler move (move_proof.FILLER_EXCLUDED), so no proof of this move can read it: it belongs to Sleep Talk's proof.",
+   "detail": "every scenario still exact"
+  },
+  {
+   "entry": "row .encore.allowed_last",
+   "leaf": ".encore.allowed_last[14]",
+   "leaves": [
+    ".encore.allowed_last[14]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": false,
+   "exempt": "always: Read only when Encore is used (gpu_engine/encore.py); Encore is not a filler move (FILLER_EXCLUDED): it belongs to Encore's proof.",
+   "detail": "every scenario still exact"
+  },
+  {
+   "entry": "row .infatuation.attract",
+   "leaf": ".infatuation.attract[14]",
+   "leaves": [
+    ".infatuation.attract[14]"
+   ],
+   "detected": true,
+   "attributed": true,
+   "result": "DETECTED",
+   "blocking": true,
+   "exempt": null,
+   "detail": {
+    "scenario": "matchups",
+    "case": "matchup:x0 Misdreavus",
+    "step": 0,
+    "fields": [
+     "1:0:attract",
+     "1:0:volatile_set"
+    ]
+   }
+  },
+  {
+   "entry": "row .transform.copied_pp",
+   "leaf": ".transform.copied_pp[14]",
+   "leaves": [
+    ".transform.copied_pp[14]"
+   ],
+   "detected": false,
+   "attributed": false,
+   "result": "SURVIVED",
+   "blocking": false,
+   "exempt": "always: Read only when Transform copies the move's PP (gpu_engine/transform.py); Transform is not a filler move (FILLER_EXCLUDED): it belongs to Transform's proof.",
+   "detail": "every scenario still exact"
+  }
+ ],
+ "coverage": {
+  "basis": "lanes compared exactly to their end only (documented-class, unresolved and failed lanes contribute nothing)",
+  "uses": 1773,
+  "hits": 216,
+  "misses": 152,
+  "crits": 0,
+  "applied": {
+   "volatile:attract": 216
+  },
+  "eligible_applied": {
+   "volatile:attract": 212
+  },
+  "eligible_not_applied": {},
+  "unmet_precondition": {
+   "state:same-gender": 11
+  }
+ },
+ "compared": {
+  "scenarios": [
+   {
+    "name": "matchups",
+    "lanes": 64,
+    "max_steps": 12,
+    "requests_compared": 768,
+    "uses": 566,
+    "status_counts": {
+     "EXACT": 64
+    },
+    "device": null,
+    "cases": [
+     "matchup:x0 Misdreavus",
+     "matchup:x0.25 Aggron",
+     "matchup:x0.5 Regirock",
+     "matchup:x1 Blissey",
+     "matchup:x1 Latios",
+     "matchup:x1 Poliwrath"
+    ]
+   },
+   {
+    "name": "contract_1",
+    "lanes": 64,
+    "max_steps": 8,
+    "requests_compared": 512,
+    "uses": 419,
+    "status_counts": {
+     "EXACT": 64
+    },
+    "device": null,
+    "cases": [
+     "ability:hustle:attacker@acc79",
+     "ability:hustle:attacker@acc80",
+     "ability:hustle:attacker@acc90",
+     "ability:hustle:attacker@acc99",
+     "ability:pressure:defender",
+     "ability:sandveil:defender@acc79",
+     "ability:sandveil:defender@acc80",
+     "ability:sandveil:defender@acc90",
+     "ability:sandveil:defender@acc99",
+     "ability:oblivious:defender",
+     "volatile:substitute",
+     "volatile:protect",
+     "state:has-volatile:attract",
+     "state:same-gender",
+     "state:genderless",
+     "ability:oblivious:defender+protect"
+    ]
+   },
+   {
+    "name": "contract_2",
+    "lanes": 4,
+    "max_steps": 8,
+    "requests_compared": 32,
+    "uses": 30,
+    "status_counts": {
+     "EXACT": 4
+    },
+    "device": null,
+    "cases": [
+     "ability:oblivious:defender+substitute"
+    ]
+   },
+   {
+    "name": "fuzz_holders",
+    "lanes": 32,
+    "max_steps": 12,
+    "requests_compared": 384,
+    "uses": 253,
+    "status_counts": {
+     "EXACT": 32
+    },
+    "device": null,
+    "cases": []
+   },
+   {
+    "name": "fuzz_mirror_substitute",
+    "lanes": 32,
+    "max_steps": 12,
+    "requests_compared": 384,
+    "uses": 404,
+    "status_counts": {
+     "EXACT": 32
+    },
+    "device": null,
+    "cases": []
+   },
+   {
+    "name": "boundary_1",
+    "lanes": 8,
+    "max_steps": 8,
+    "requests_compared": 64,
+    "uses": 52,
+    "status_counts": {
+     "EXACT": 8
+    },
+    "device": null,
+    "cases": [
+     "ability:hustle:attacker@bndacc79",
+     "ability:hustle:attacker@bndacc80"
+    ]
+   },
+   {
+    "name": "boundary_2",
+    "lanes": 8,
+    "max_steps": 8,
+    "requests_compared": 64,
+    "uses": 49,
+    "status_counts": {
+     "EXACT": 8
+    },
+    "device": null,
+    "cases": [
+     "ability:sandveil:defender@bndacc79",
+     "ability:sandveil:defender@bndacc80"
+    ]
+   }
+  ],
+  "battles": 212,
+  "requests_compared": 2208
+ },
+ "comparison": {
+  "compared": [
+   "every mon: hp, max hp, fainted, status and its counters, item, knocked-off item, pp, species, stats, types, ability, move identities, gender; transform flags",
+   "every living mon on and off the field: stat stages, confusion, choice lock, Encore, Substitute HP, perish/yawn/partial-trap/recharge counters, Destiny Bond, Attract, Protect's stall counter, the mapped volatile set (a bench mon must hold none)",
+   "each side: active slot, Spikes layers, Wish (turns; Gen 3 stores no HP), the linked Mean Look / Block trap (trapped and trapper), both legal-action masks",
+   "field: weather and its remaining turns; winner"
+  ],
+  "not_compared": [
+   "protocol text and message order on the CPU leg (the device leg compares the public fields the model reads)",
+   "volatiles of fainted mons",
+   "Reflect, Light Screen, Safeguard, Mist, Mud Sport, Water Sport, Future Sight, Taunt, Torment, Disable, Foresight, Lock-On, Nightmare, Curse, Uproar, Rage, Bide, Imprison, Grudge, Snatch, Magic Coat, Charge, Helping Hand, Follow Me, Stockpile and two-turn charge volatiles (moves that create them are not filler; a move under proof that defines one of them is HARNESS_GAP)"
+  ],
+  "defining_state": [
+   {
+    "state": "volatile attract",
+    "compared": true
+   }
+  ],
+  "turn_local_volatiles": {
+   "protect": "lives until the end of the turn it was used in; a request inside that turn (a replacement after a faint) has no move left to block (data/moves.ts protect condition duration 1)",
+   "endure": "as Protect: duration 1, nothing left to endure at a request inside the turn",
+   "pursuit": "Pursuit's beforeTurnCallback marker, removed when the turn's actions end",
+   "stall-expiring": "Protect's stall counter at a request inside a turn, before the residual that expires it (duration 1), on a mon with no move still queued that turn: nothing reads it before it expires; compared as absent",
+   "substitutebroken": "a marker with no handlers in Gen 3 (data/mods/gen4/conditions.ts; read only by U-turn)"
+  },
+  "harness_limits": [
+   "one forme per base species per side (Custom Game names a forme by its base species on the protocol)",
+   "teams are authored; levels are the random-battle levels; filler moves come from the Gen 3 random-battle pools"
+  ],
+  "out_of_format": [
+   "item Bright Powder (defender)",
+   "item Lax Incense (defender)",
+   "item Leppa Berry (defender)",
+   "item Mental Herb (defender)"
+  ]
+ },
+ "unmapped_volatiles": {},
+ "provenance": {
+  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
+  "simulator": {
+   "certified": true,
+   "checks": {
+    "head_is_pinned": true,
+    "compiled_tree_matches_pool": true,
+    "pool_label_is_pinned": true
+   },
+   "showdown_commit": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
+   "compiled_tree": "d22c0cc51aa32b983c2946108834418e824b0056a727e121e19dc56919350a01"
+  },
+  "format": "gen3customgame@@@sleepclausemod",
+  "seed": "move-proof-v2",
+  "backend": "cpu",
+  "device_leg": "not run",
+  "lanes": 64,
+  "patched": []
+ },
+ "deferred_classes": {},
+ "seconds": {
+  "proof": 11.8,
+  "self_test": 22.0
+ },
+ "contract_digest": "091acc967f62d480e4934579df03a7f501722ec454cee4dcdbcb1ce65b418137",
+ "scenario_inventory": [
+  "ability:hustle:attacker@acc79",
+  "ability:hustle:attacker@acc80",
+  "ability:hustle:attacker@acc90",
+  "ability:hustle:attacker@acc99",
+  "ability:hustle:attacker@bndacc79",
+  "ability:hustle:attacker@bndacc80",
+  "ability:oblivious:defender",
+  "ability:oblivious:defender+protect",
+  "ability:oblivious:defender+substitute",
+  "ability:pressure:defender",
+  "ability:sandveil:defender@acc79",
+  "ability:sandveil:defender@acc80",
+  "ability:sandveil:defender@acc90",
+  "ability:sandveil:defender@acc99",
+  "ability:sandveil:defender@bndacc79",
+  "ability:sandveil:defender@bndacc80",
+  "fuzz_holders",
+  "fuzz_mirror_substitute",
+  "matchup:x0 Misdreavus",
+  "matchup:x0.25 Aggron",
+  "matchup:x0.5 Regirock",
+  "matchup:x1 Blissey",
+  "matchup:x1 Latios",
+  "matchup:x1 Poliwrath",
+  "state:genderless",
+  "state:has-volatile:attract",
+  "state:same-gender",
+  "volatile:protect",
+  "volatile:substitute"
+ ],
+ "policy": {
+  "exemptions": [],
+  "handler_gaps": [
+   "unhandled simulator handler condition.onEnd (not on the committed handled list)",
+   "unhandled simulator handler condition.onUpdate (not on the committed handled list)"
+  ],
+  "handled": [
+   "condition.onBeforeMove (role:infatuation)",
+   "condition.onStart (applied:volatile:attract)",
+   "move.onTryImmunity (contract:state:same-gender)",
+   "move.onTryImmunity (contract:state:genderless)"
+  ]
+ }
+}
