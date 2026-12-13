@@ -870,6 +870,13 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             baton_pass=work.baton_pass.at[rows,side].set(work.baton_pass[rows,side] & ~do_switch),
             forced_switch=work.forced_switch.at[rows,side].set(jnp.where(do_switch,False,work.forced_switch[rows,side])),
             active_turns=work.active_turns.at[rows,side].set(jnp.where(do_switch,0,work.active_turns[rows,side])))
+        if table.items is not None:
+            # Target pin 24c80eef (#12374, sim/battle-actions.ts:162-166): in Gens 3-4, a knocked-off Pokemon
+            # loses any held item every time it switches in (before itemState/EntryHazard/SwitchIn; emits only
+            # |-hint|, no |-enditem|, and keeps itemKnockedOff True).
+            _knock_strip = do_switch & _active(work.item_knocked,work,side) & (_active(work.item,work,side)>0)
+            work = work._replace(item=_set_active(work.item,work,side,jnp.where(_knock_strip,0,_active(work.item,work,side))))
+            if _lifecycle_trace:_public_trace = status_callbacks.unknown(_public_trace,_knock_strip)
         if _lifecycle_trace:
             _public_trace=lifecycle_callbacks.installed(_public_trace,work,side,old_active,target[rows,side],
                 eligible=do_switch,replacement=replacement,baton=switch_baton)
@@ -1901,16 +1908,17 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 work = work._replace(boosts=_set_active(work.boosts,work,target_side,
                     jnp.where((acts & effects.haze[move])[:,None],0,old)))
             if table.items is not None:
-                # Fidelity M1: Trick (data/moves.ts, Gen 3 = base). Accuracy 100 and Protect are in `hit`; a Status
-                # move ignores type immunity (Dark is hit). Sticky Hold is its onTryImmunity (-immune, no ability
-                # line); a Substitute fails it (TryPrimaryHit, no bypasssub). onHit: takeItem fails when either
-                # mon has itemKnockedOff (sim/pokemon.ts, gen<=4) or neither holds an item; otherwise the items
+                # Fidelity M1 + target pin 24c80eef (#12374): Trick (data/moves.ts:19872-19917, Gen 3 = base).
+                # Accuracy 100 and Protect are in `hit`; a Status move ignores type immunity (Dark is hit).
+                # Sticky Hold is its onTryImmunity (-immune, no ability line); a Substitute fails it
+                # (TryPrimaryHit, no bypasssub). onHit: takeItem (sim/pokemon.ts:1874-1889) checks itemKnockedOff
+                # only in gen === 4 (Gen 3 allows swapping with/by a knocked-off mon; the switch-in clear handles
+                # nullification on later re-entry); fails only when neither holds an item; otherwise the items
                 # swap, an identical pair included (unchanged state; the device still sees the -item lines).
                 # The Choice lock follows the current item: the lock site below and the end-of-turn unlock.
                 _trick=(acts & hit & table.items.trick[move] & (_active(work.hp,work,side)>0) & (_active(work.hp,work,foe)>0)
                     & ((_active(work.substitute_hp,work,foe)==0) | effects.bypass_sub[move])
                     & ~table.items.sticky_hold[_active(work.ability,work,foe)]
-                    & ~_active(work.item_knocked,work,side) & ~_active(work.item_knocked,work,foe)
                     & ((_active(work.item,work,side)>0) | (_active(work.item,work,foe)>0)))
                 if _device_public is not None:_device_trick_before=work
                 _trick_own=_active(work.item,work,side);_trick_foe=_active(work.item,work,foe)
@@ -2413,6 +2421,12 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             else:
                 work,changed,hazard_ko=dragging.drag(work,foe,move,phazing_draws[rows,side],
                     table.phazing,table.entry,eligible=acts & hit & (hp>0))
+            if table.items is not None:
+                # Target pin 24c80eef (#12374): dragIn calls switchIn (sim/battle-actions.ts:226 -> 162-166),
+                # stripping any held item from a knocked-off entrant before Update/AfterMove (_lum_update/_white_herb).
+                _drag_strip=changed & _active(work.item_knocked,work,foe) & (_active(work.item,work,foe)>0)
+                work=work._replace(item=_set_active(work.item,work,foe,jnp.where(_drag_strip,0,_active(work.item,work,foe))))
+                if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_drag_strip)
             if _device_public is not None:device_public.drag(_device_public,_device_drag_before,work,foe,table.entry,changed)
             # Forecast, in Showdown's order: a dragged-out living Cloud Nine / Air Lock holder's End (before the entrant is
             # installed: the pre-drag weather, no suppressor on that side), then the entrant's runSwitch events.

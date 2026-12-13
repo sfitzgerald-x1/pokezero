@@ -1,0 +1,211 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_n4_knockoff_trick_p1_to_p2",
+ "note": "N4 target 24c80eef (#12374): p1 Banette knocks off p2 Snorlax's Leftovers; p1 Kecleon Tricks Choice Band onto knocked-off Snorlax (succeeds in Gen 3, sim/pokemon.ts:1876; Snorlax locks & boosts, Kecleon unlocked); Snorlax keeps Band on bench when switching out, loses it on switching back in (sim/battle-actions.ts:162-166; unboosted & unlocked); then p1 Alakazam Tricks Leftovers onto Snorlax (heals), Snorlax switches out & back in and loses Leftovers too (itemKnockedOff persists).",
+ "teams": [
+  [
+   {
+    "species": "Banette",
+    "moves": [
+     "knockoff",
+     "splash",
+     "protect",
+     "shadowball"
+    ],
+    "ability": "Insomnia",
+    "item": "Leftovers",
+    "level": 80
+   },
+   {
+    "species": "Kecleon",
+    "moves": [
+     "trick",
+     "return",
+     "shadowball",
+     "splash"
+    ],
+    "ability": "Color Change",
+    "item": "Choice Band",
+    "level": 80
+   },
+   {
+    "species": "Alakazam",
+    "moves": [
+     "trick",
+     "splash",
+     "recover",
+     "protect"
+    ],
+    "ability": "Synchronize",
+    "item": "Leftovers",
+    "level": 80
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "peck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   }
+  ],
+  [
+   {
+    "species": "Snorlax",
+    "moves": [
+     "splash",
+     "bodyslam",
+     "protect",
+     "rest"
+    ],
+    "ability": "Thick Fat",
+    "item": "Leftovers",
+    "level": 70
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers",
+    "level": 80
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "peck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers"
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "switch 2",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 2"
+  ],
+  [
+   "move 4",
+   "switch 2"
+  ],
+  [
+   "move 4",
+   "switch 2"
+  ],
+  [
+   "move 4",
+   "move 2"
+  ],
+  [
+   "switch 3",
+   "move 1"
+  ],
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "switch 2"
+  ],
+  [
+   "move 2",
+   "switch 2"
+  ]
+ ],
+ "axes": [
+  {
+   "name": "band_roll",
+   "steps": [
+    2
+   ],
+   "field": "draws.1.5",
+   "values": [
+    0,
+    8,
+    15
+   ]
+  }
+ ],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond"
+ ]
+}
