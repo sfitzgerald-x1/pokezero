@@ -1,7 +1,8 @@
 """The table byte-identity gate (gpu_engine.table_gate) in full: recorded games replayed through the engine step.
 
-PROVISIONAL: this full gate has not yet had its first clean run in base-versus-head form, and until it has, it is not an
-admission criterion for any change; a change that relies on it says that it ran on the provisional gate.
+PROVISIONAL: this full gate's one clean base-versus-head run was made on gate code from before the trigger and comparator
+corrections; until a clean run on the current gate code, it is not an admission criterion for any change, and a change
+that relies on it says that it ran on the provisional gate.
 
 Not in any CI selection: the gate replays the games through the public engine step, whose compile does not fit a hosted
 runner; it runs on an accelerator. tests/test_table_gate.py is the nightly encoder-only subset over a stored fixture of
@@ -18,7 +19,8 @@ coordinates, actions and actor parameters are replayed in each tree:
 
 Without POKEZERO_TABLE_GATE_BASE the base-versus-head test skips; a run that is to count must have it run.
 
-Fixture: gpu_engine/table_gate_world.py. Eight games played on the device engine by a seeded uniform-random legal policy for
+Fixture: gpu_engine/table_gate_world.py. The 32 corpus games (CorpusWorld; POKEZERO_TABLE_GATE_CORPUS=0 for the eight
+games, whose recording does not match the stored fixture) played on the device engine by a seeded uniform-random legal policy for
 both seats; bundle A from the unchanged production preparation.
 
 - the recording is a set of real, distinct decision states (not one state repeated);
@@ -50,8 +52,9 @@ from gpu_engine.table_gate_world import (ORACLE_STEPS, CorpusWorld, OracleEngine
                                          low_optimization, reuse_evidence)
 
 FIXTURE = Path(__file__).parent / 'fixtures' / 'table_gate' / 'states.npz'
-# POKEZERO_TABLE_GATE_CORPUS=1: the broader corpus (CorpusWorld: 32 games chosen for coverage) instead of the eight games.
-GAMES_WORLD = CorpusWorld if os.environ.get('POKEZERO_TABLE_GATE_CORPUS') == '1' else World
+# The stored fixture holds the corpus (CorpusWorld: 32 games chosen for coverage); POKEZERO_TABLE_GATE_CORPUS=0 plays the
+# eight games instead (then the stored-fixture test needs POKEZERO_TABLE_GATE_FIXTURE_OUT).
+GAMES_WORLD = World if os.environ.get('POKEZERO_TABLE_GATE_CORPUS') == '0' else CorpusWorld
 
 
 @requires_showdown('the gate plays games on the pinned generator\'s teams and tables')
@@ -364,7 +367,7 @@ class TableGateFullTests(GAMES_WORLD, unittest.TestCase):
 
 
 @requires_showdown('the oracle is lowered over the pinned generator\'s tables')
-class TableGateReuseTests(World, unittest.TestCase):
+class TableGateReuseTests(CorpusWorld, unittest.TestCase):
     """The direct oracle reuses the gate's compiled engine programs (lowered, not compiled; the step's lowering takes
     minutes on CPU, so not in the nightly subset). For the initialisation and the step, on the stored fixture's states:
     the oracle's lowering (OracleEngine) and the gate's (table_gate.engine_programs) are the same module, with the same

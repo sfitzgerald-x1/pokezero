@@ -175,7 +175,7 @@ covers float bytes:
 ## Two forms
 
 **Encoder-only check, over a stored fixture** (`tests/fixtures/table_gate/states.npz`): the engine states and public
-tracker carries of eight recorded games at a few steps. It encodes them with the encoder alone, so it covers the tables
+tracker carries of the 32 corpus games at a few steps. It encodes them with the encoder alone, so it covers the tables
 the encoder, the calculator and the actor read. It runs on CPU in seconds. `tests/test_table_gate.py` runs it nightly
 against itself; a change runs it against its base:
 
@@ -245,26 +245,31 @@ tests: the base dump loaded twice, and the final byte of every leaf left out of 
 
 ## What the fixture covers
 
-Measured on the stored fixture (`python -m gpu_engine.table_gate_world coverage`; pinned in `tests/test_table_gate.py`):
-124 decision states from 64 stored (step, game) rows of 8 games.
+The stored fixture is the gate's leg-2 corpus: 32 games (table_gate_world.CorpusWorld) whose 64 teams were chosen from
+600 generated teams to put every source species and every conditional branch family on a team. Measured on the stored
+fixture (`python -m gpu_engine.table_gate_world coverage`; pinned in `tests/test_table_gate.py`): 657 decision states
+from 480 stored (step, game) rows at 15 steps.
 
-- Teams: 79 of the 220 source species, 76 moves, 46 abilities and 8 items; revealed to the opponent by the stored
-  steps: 52 moves, 2 abilities and 3 items.
-- Conditional features (stored rows with at least one): HP below maximum 51, at most half 40, at most a third 28, at
-  most a quarter 19; fainted 35; status 22; spikes 4; wish 1. Absent: weather (no row has a weather), recharge, charge
-  turns, encore, substitute, transform.
-- Belief evidence: moves revealed 55, abilities shown 29, items shown 49, items removed 4, damage dealt 44 and taken
-  50, non-proc item exclusions 11, excluded items 35, law evidence 64, law stay-move 55. Absent: belief pins, visible
-  pins, excluded abilities, belief conflicts, law conflicts, port knowledge.
+- Teams: all 220 source species (208 of them active in a stored row), 117 moves, 71 abilities and 13 items; revealed to
+  the opponent by the stored steps: 96 moves, 27 abilities and 6 items.
+- Conditional features (stored rows with at least one): weather 64 (all four weather values), recharge 1, charge turn 1,
+  encore 1, substitute 24, wish 12, spikes 109; HP below maximum 404, at most half 268, at most a third 226, at most a
+  quarter 166; fainted 346; status 307. Absent: transform.
+- Belief evidence: moves revealed 443, abilities shown 346, items shown 424, items removed 203, damage dealt 390 and
+  taken 423, non-proc item exclusions 189, excluded items 401, law evidence 480, law stay-move 441, port knowledge 2.
+  Absent: belief pins, visible pins, excluded abilities, belief conflicts, law conflicts.
 
-So a zero-difference report from this fixture says nothing about the 141 species, the weather and recharge branches
-and the evidence kinds the fixture lacks.
+The full gate's recording of the same 32 games covers more than the stored steps (5,240 decision states over 185
+steps; recharge, charge turns and encore in more rows). A zero-difference report is evidence about the measured states
+and the branches they activate only: here, nothing about transform or the absent evidence kinds, and recharge, charge
+turns and encore rest on a handful of rows.
 
 ## Regenerating the fixture
 
 The fixture's header records what produced it: source and Showdown commits, table digests, the seeds and the command.
 Apart from the observation-table digest, which the nightly test checks against bundle A, those values are recorded
-provenance and are not enforced at run time. The random keys the engine draws from are in the stored state arrays.
+provenance and are not enforced at run time. The header also lists the random keys and where each is used; the
+engine's per-battle keys travel in the stored state arrays.
 
 ```sh
 POKEZERO_TABLE_GATE_FIXTURE_OUT=states.npz python -m unittest \

@@ -18,7 +18,8 @@ Command line (the per-change check: run ``encode`` in the base tree and in the c
     python -m gpu_engine.table_gate_world corpus-plan                     (the corpus's team choice; no engine)
 
 ``--corpus``: the broader corpus (CorpusWorld: 32 games from 600 generated teams, chosen to put every source species
-and every branch family in BRANCH_FAMILIES on a team) instead of the eight games of the stored fixture.
+and every branch family in BRANCH_FAMILIES on a team) instead of the eight games. The stored fixture holds the corpus;
+``encode`` and ``coverage`` build the games its header names.
 
 ``encode`` encodes the stored fixture's decision states with this tree's tables (encoder, calculator and actor);
 ``compare`` admits two encodings only under the 'complete' profile (table_gate.PROFILES: the whole observation schema,
@@ -50,7 +51,7 @@ GAMES = 8
 MANIFEST_CONTRACT = ('the pinned format\'s tables as the tables profile builds them: the champion contract\'s masks with '
                      'self_moves and set-posterior law 3 over the pinned generator\'s team bank, the v5 calculator tables '
                      'over the frozen K1 payload, and the v4 encoder binding')
-TEAM_SEED = 2_143_539_976      # the generated bank's first seed (a diagnostic range: unscored, never trained on)
+TEAM_SEED = 2_143_539_976      # the generated bank's first seed (assigned seeds: unscored, never trained on)
 CANDIDATE_TEAMS = 24           # teams generated; the first 2 * GAMES with fully resolved genders are used
 CONSTRUCTOR_SEED = 17
 GENDER_SEED, GENDER_DOMAIN, GENDER_ROOT = 23, 29, 31
@@ -345,8 +346,9 @@ class World:
     @classmethod
     def provenance(cls):
         """The fixture header's account of what produced it (not compared on load; recorded provenance): source and
-        Showdown commits, table digests, the seeds, the backend, and how to regenerate it. The random keys the engine
-        draws from are in the stored state arrays, not here."""
+        Showdown commits, table digests, the seeds, the random keys and where each is used, the backend, and how to
+        regenerate it. The engine's per-battle keys derived from the constructor seed travel in the stored state arrays
+        (state.keys), so a stored state carries the key its next step draws from."""
         import os
         import platform
         import jax
@@ -363,8 +365,15 @@ class World:
                     seeds=dict(team_seed_start=cls.TEAM_SEED, candidate_teams=cls.CANDIDATE_TEAMS, games=cls.GAMES,
                                constructor_seed=cls.CONSTRUCTOR_SEED, gender=[GENDER_SEED, GENDER_DOMAIN, GENDER_ROOT],
                                policy_seed=cls.POLICY_SEED,
-                               use='diagnostic seed range for this identity-gate fixture: unscored, never trained on, '
-                                   'never reused for a scored evaluation'),
+                               use='assigned seeds for this identity-gate fixture: random-legal play, unscored, '
+                                   'never trained on, never reused for a scored evaluation'),
+                    random_keys=dict(engine=f'transition.state_from_pool(seed={cls.CONSTRUCTOR_SEED}): one legacy PRNG key '
+                                            'per battle (state.keys), stored in the state arrays and advanced by each step',
+                                     gender=dict(seed=GENDER_SEED, domain=GENDER_DOMAIN,
+                                                 root_ids=[GENDER_ROOT, GENDER_ROOT + cls.GAMES - 1],
+                                                 used_by='gender.initialize_genders, one root id per game'),
+                                     policy=f'numpy default_rng({cls.POLICY_SEED}): the random-legal action choice; the '
+                                            'common recording stores the chosen actions'),
                     recorded_on=dict(backend=jax.default_backend(), jax=jax.__version__),
                     regenerate=('' if cls.design is None else 'POKEZERO_TABLE_GATE_CORPUS=1 ')
                                + 'POKEZERO_TABLE_GATE_FIXTURE_OUT=<path> python -m unittest '
@@ -412,8 +421,9 @@ BRANCH_FAMILIES = dict(
 
 
 class CorpusWorld(World):
-    """The broader corpus for the full gate's run on an accelerator (POKEZERO_TABLE_GATE_CORPUS=1 for
-    tests/test_table_gate_full.py, ``--corpus`` on the command line): 32 games chosen from a bank of 600 generated teams
+    """The broader corpus: the stored fixture's games (the gate's leg-2 corpus) and the full gate's run on an
+    accelerator (the default of tests/test_table_gate_full.py, where POKEZERO_TABLE_GATE_CORPUS=0 plays the eight games
+    instead; ``--corpus`` on the command line): 32 games chosen from a bank of 600 generated teams
     (assigned seeds; random-legal play only, unscored, never trained on). Teams are chosen greedily: first one team for
     each branch family in BRANCH_FAMILIES (the candidate adding the most uncovered source species), then the most
     uncovered source species until every source species in the bank is on a team, then the most branch families.
@@ -470,6 +480,12 @@ class _Command(World):
 
 class _Corpus(CorpusWorld):
     _cache = {}
+
+
+def _fixture_games(path):
+    """The number of games a stored fixture's header names (which world built it)."""
+    with np.load(path, allow_pickle=False) as data:
+        return int(json.loads(data['identity'].tobytes()).get('games', 0))
 
 
 def coverage(snap, world):
@@ -554,7 +570,8 @@ def main(argv=None):
     replay.add_argument('out')
     sub.add_parser('corpus-plan', help="the corpus's team choice and what it covers on the teams (no engine)")
     for command in (encode, cover, rec, replay):
-        command.add_argument('--corpus', action='store_true', help='the broader corpus (CorpusWorld), not the eight games')
+        command.add_argument('--corpus', action='store_true', help='the broader corpus (CorpusWorld), not the eight games; '
+                                                                    'encode and coverage follow the fixture header')
     args = parser.parse_args(argv)
     if args.command == 'manifest':
         from gpu_engine import table_gate_tables
@@ -573,7 +590,10 @@ def main(argv=None):
         if args.json:
             Path(args.json).write_text(json.dumps(report.summary(), indent=1, sort_keys=True, default=str) + '\n')
         return 0 if report.identical else 1
-    world = _Corpus if getattr(args, 'corpus', False) or args.command == 'corpus-plan' else _Command
+    corpus = getattr(args, 'corpus', False) or args.command == 'corpus-plan'
+    if args.command in ('encode', 'coverage'):
+        corpus = _fixture_games(args.fixture) == CorpusWorld.GAMES    # the stored fixture names the games it holds
+    world = _Corpus if corpus else _Command
     world.build()
     try:
         if args.command == 'corpus-plan':

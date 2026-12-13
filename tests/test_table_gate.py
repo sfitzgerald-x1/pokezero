@@ -3,7 +3,7 @@ its admission checks; the report check; and the encoder-only check over a stored
 
 tests/test_table_gate_full.py replays whole games through the public engine step, which a hosted runner cannot compile;
 it also writes and checks this fixture (tests/fixtures/table_gate/states.npz): the engine states and public tracker
-carries of eight recorded games at a few steps. Here the fixture is encoded without the engine step, so the tables
+carries of the 32 corpus games (table_gate_world.CorpusWorld) at a few steps. Here the fixture is encoded without the engine step, so the tables
 covered are the ones the encoder, the calculator and the actor read (the belief fold's tables are covered by the full
 gate only). Bundle A comes from the unchanged production preparation (gpu_engine/table_gate_world.py).
 
@@ -71,7 +71,7 @@ import numpy as np
 from _showdown_root import requires_showdown
 from gpu_engine import table_gate as G
 from gpu_engine import table_gate_rule as rule
-from gpu_engine.table_gate_world import World, _emit
+from gpu_engine.table_gate_world import CorpusWorld, _emit
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = Path(__file__).parent / 'fixtures' / 'table_gate' / 'states.npz'
@@ -81,7 +81,7 @@ FIXTURE = Path(__file__).parent / 'fixtures' / 'table_gate' / 'states.npz'
 # (taken on x86_64 CPU).
 # sha256 of bundle A's encoder outputs on the fixture, their integer, boolean and categorical fields (categorical ids,
 # token types, attention and legal-action masks, switch and move targets, error bits; table_gate.discrete_digest).
-PINNED_OBSERVATION_DISCRETE_SHA256 = 'd7959726e8673e8991b1fd26a73c0b6ca49b0d9bff1430781dc3c8b04395182b'
+PINNED_OBSERVATION_DISCRETE_SHA256 = '91e503f89f115532d3c707b693087674580efb93824c365186c3c53aae68910c'   # the 32-game corpus fixture
 # sha256 of the integer and boolean leaves of bundle A's observation tables (table_gate._digest), which the fixture's
 # states were recorded under.
 PINNED_TABLES_DISCRETE_SHA256 = '2d881f26273204c0f429395ca5b528213ff456fc236f4608e8c6eadd0fe7ed24'
@@ -89,7 +89,7 @@ PINNED_TABLES_DISCRETE_SHA256 = '2d881f26273204c0f429395ca5b528213ff456fc236f460
 # The committed leaf manifest's version and its leaves per family (gpu_engine/table_gate_manifest.json).
 MANIFEST_VERSION = 1
 MANIFEST_COUNTS = {'binding': 1, 'calculator': 129, 'observation': 175}
-PINNED_COVERAGE = {'abilities': 46, 'abilities_shown': 2, 'decision_states': 124, 'evidence': {'ability_shown': 29, 'belief_conflicts': 0, 'belief_pin': 0, 'damage_dealt': 44, 'damage_taken': 50, 'excluded_abilities': 0, 'excluded_items': 35, 'item_removed': 4, 'item_shown': 49, 'law_conflict': 0, 'law_evidence': 64, 'law_stay_move': 55, 'move_revealed': 55, 'nonproc_item': 11, 'port_known': 0, 'visible_pin': 0}, 'features': {'charge': 0, 'encore': 0, 'fainted': 35, 'hp_at_most_half': 40, 'hp_at_most_quarter': 19, 'hp_at_most_third': 28, 'hp_below_max': 51, 'recharge': 0, 'spikes': 4, 'status': 22, 'substitute': 0, 'transformed': 0, 'weather': 0, 'wish': 1}, 'items': 8, 'items_shown': 3, 'moves': 76, 'moves_revealed': 52, 'source_species': 79, 'source_species_total': 220, 'species': 79, 'stored_rows': 64, 'weather_values': [0]}
+PINNED_COVERAGE = {'abilities': 71, 'abilities_shown': 27, 'decision_states': 657, 'evidence': {'ability_shown': 346, 'belief_conflicts': 0, 'belief_pin': 0, 'damage_dealt': 390, 'damage_taken': 423, 'excluded_abilities': 0, 'excluded_items': 401, 'item_removed': 203, 'item_shown': 424, 'law_conflict': 0, 'law_evidence': 480, 'law_stay_move': 441, 'move_revealed': 443, 'nonproc_item': 189, 'port_known': 2, 'visible_pin': 0}, 'features': {'charge': 1, 'encore': 1, 'fainted': 346, 'hp_at_most_half': 268, 'hp_at_most_quarter': 166, 'hp_at_most_third': 226, 'hp_below_max': 404, 'recharge': 1, 'spikes': 109, 'status': 307, 'substitute': 24, 'transformed': 0, 'weather': 64, 'wish': 12}, 'items': 13, 'items_shown': 6, 'moves': 117, 'moves_revealed': 96, 'source_species': 220, 'source_species_active': 208, 'source_species_total': 220, 'species': 221, 'stored_rows': 480, 'weather_values': [0, 1, 2, 3]}
 
 
 # ------------------------------------------------------------------------------------------------ synthetic encodings
@@ -1501,7 +1501,7 @@ class TablesProfileTests(unittest.TestCase):
 # ------------------------------------------------------------------------------------------------ the stored fixture
 
 @requires_showdown('the fixture is bound to the pinned generator\'s teams and tables')
-class TableGateTests(World, unittest.TestCase):
+class TableGateTests(CorpusWorld, unittest.TestCase):
     _cache = {}
 
     @classmethod
