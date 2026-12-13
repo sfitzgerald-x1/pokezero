@@ -28,6 +28,7 @@ from . import combat as traits
 from . import pressure as pp_cost
 from . import sustain as recovery
 from . import damage_moves as special_hits
+from . import formula_moves as formula_hits
 from . import variable_moves as variable
 from . import pursuit as intercepts
 from . import baton as passing
@@ -83,6 +84,7 @@ class MoveTable(NamedTuple):
     infatuation: infatuation.InfatuationTable | None = None
     transform: shift.TransformTable | None = None
     forecast: forecasting.ForecastTable | None = None
+    formula_moves: formula_hits.FormulaMoveTable | None = None
 
 
 def tables_from_metadata(metadata: dict) -> MoveTable:
@@ -119,7 +121,7 @@ def tables_from_metadata(metadata: dict) -> MoveTable:
         secondaries.from_metadata(metadata),talking.from_metadata(metadata),exploding.from_metadata(metadata),
         repeating.from_metadata(metadata),focusing.from_metadata(metadata),charging.from_metadata(metadata),public_port.compile_tables(metadata),
         infatuation=infatuation.from_metadata(metadata),transform=shift.from_metadata(metadata),
-        forecast=forecasting.from_metadata(metadata))
+        forecast=forecasting.from_metadata(metadata),formula_moves=formula_hits.from_metadata(metadata))
 
 
 def state_from_pool(pool, team_indices, *, seed=0, table=None) -> BattleState:
@@ -968,6 +970,10 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
     # reply in one step (a suspension follows only a Baton Pass, which deals no damage).
     _taken_amount=jnp.zeros_like(state.active)
     _taken_kind=jnp.zeros_like(state.active)    # 0 none, 1 Counter-able, 2 Mirror Coat-able
+    # Revenge (data/moves.ts basePowerCallback): opposing party slot that dealt direct move damage > 0
+    # to this side's active earlier this turn (-1 = none). Across a suspended turn the other side's
+    # active changed (or this side fainted), so starting at -1 is exact in singles.
+    _revenge_attacker=jnp.full_like(state.active,-1)
     # Narrowing A: [B,2] a side's active was hit by the other side's move earlier this turn (HP or Substitute), the
     # Revenge condition set_posterior refuses (built only with the producer, so flag-off programs are unchanged).
     _sp_hit_by=jnp.zeros_like(state.active,dtype=jnp.bool_) if _device_public is not None and device_public.set_posterior_enabled(_device_public) else None
@@ -1160,6 +1166,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # move queued at the start of the turn, so a Sleep Talk or same-turn Encore call fails.
             _counter_kind=table.damage_moves.counter_kind[move]
             acts &= ~((_counter_kind>0) & ((_taken_kind[rows,side]!=_counter_kind) | (moves[rows,side]!=move)))
+        if table.formula_moves is not None:
+            # Gen 3 OHKO (data/mods/gen3/scripts.ts): pokemon.level < target.level fails with
+            # -immune [ohko] before accuracy roll and before TryHit (Protect, Sturdy, Wonder Guard).
+            acts &= ~formula_hits.ohko_level_immune(table.formula_moves,move,
+                _active(work.level,work,side),_active(work.level,work,foe))
         effective_weather=work.weather
         if table.weather is not None:
             effective_weather=climate.effective(table.weather,work.weather,
@@ -1222,6 +1233,15 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _facade_power=power
             power=variable.facade_power(table.variable_moves,move,power,_active(work.status,work,side))
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & (power!=_facade_power))
+        if table.formula_moves is not None:
+            _revenge_doubled=_revenge_attacker[rows,side]==work.active[rows,foe]
+            _target_species=jnp.where(work.transformed[rows,foe],work.transform_species[rows,foe],
+                _active(work.species,work,foe))
+            _formula_power=power
+            power=formula_hits.base_power(table.formula_moves,move,power,
+                revenge_doubled=_revenge_doubled,foe_status=_active(work.status,work,foe),
+                foe_species=_target_species)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & (power!=_formula_power))
         # Struggle's ??? (gen4 struggle onModifyMove) is resolved before the stat events: no type item matches it.
         is_struggle = move == table.struggle
         typ = jnp.where(is_struggle, 0, typ)
@@ -1259,6 +1279,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             _wonder=traits.wonder_guard_blocks(table.combat,_active(work.ability,work,foe),move,typ,num,den)
             immune |= _wonder
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _wonder & ~(num==0))
+        _sturdy=jnp.zeros_like(immune)
+        if table.formula_moves is not None:
+            _sturdy=formula_hits.sturdy_blocks(table.formula_moves,move,_active(work.ability,work,foe))
+            immune |= _sturdy
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & _sturdy)
         weather_num,weather_den = (1,1)
         accuracy,always_hit = table.accuracy[move],table.always_hit[move]
         if table.weather is not None:
@@ -1305,6 +1330,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # (Ghost to Counter, Dark to Mirror Coat).
             damage=jnp.where(table.damage_moves.counter_kind[move]>0,
                 jnp.where(immune,0,special_hits.counter_damage(_taken_amount[rows,side])),damage)
+        if table.formula_moves is not None:
+            damage=formula_hits.resolve_ohko(table.formula_moves,move,_active(work.hp,work,foe),
+                damage,immune=immune)
         # Bonemerang's second hit (design R.2): every hit of Gen 3's multihit loop is its own moveHit, so it
         # runs its own getDamage: a critical roll and a damage roll, here from the appended effect stream
         # (effect[s][0], 85+effect[s][1]). Same attacker, target and modifiers as the first hit.
@@ -1358,6 +1386,11 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
         hit = m.accuracy_hit(accuracy, attack_boosts[:, 5], defense_boosts[:, 6],
             chance[:,6],always_hit=always_hit,hustle=hustle_accuracy,
             compound_eyes=compound_eyes,sand_veil=sand_veil)
+        if table.formula_moves is not None:
+            # Gen 3 OHKO bypasses ModifyAccuracy and acc/eva stages: randomChance(30 + level_diff, 100).
+            _ohko_hit=always_hit | (chance[:,6] < formula_hits.ohko_accuracy(table.formula_moves,move,accuracy,
+                _active(work.level,work,side),_active(work.level,work,foe)))
+            hit=jnp.where(table.formula_moves.ohko[move],_ohko_hit,hit)
         if _direct_hit_context is not None and _direct_hit_registered:
             _direct_accuracy_hit=hit
         if _thunder_wave_context is not None:
@@ -1403,7 +1436,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             # Fidelity tier D: Wonder Guard's TryHit line, -immune|TARGET|[from] ability: Wonder Guard, prints only for a hit
             # that passed accuracy and Protect (gen3 tryMoveHit); B2 reveals the holder's ability from it. A natural
             # immunity on a Wonder Guard holder prints the same tagged line, as WG's TryHit runs before its -immune.
-            device_public.reveal_ability(_device_public,work,foe,acts & hit & _wonder)
+            device_public.reveal_ability(_device_public,work,foe,acts & hit & (_wonder | _sturdy))
         # Gen3 emits a generic -immune for ordinary Ground/Levitate immunity.
         # B2 does not mark an ability revealed without an attribution line;
         # source possibilities can still imply Levitate without that flag.
@@ -1586,6 +1619,9 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             dealt=jnp.where(_second,_dealt2,dealt)
             hits_sub=jnp.where(_second,_sub2,hits_sub)
             foe_hp=jnp.where(_second,_foe_hp2,foe_hp)
+        _revenge_hit=acts & hit & ~immune & ~hits_sub & (dealt>0)
+        _revenge_attacker=_revenge_attacker.at[rows,foe].set(
+            jnp.where(_revenge_hit,work.active[rows,side],_revenge_attacker[rows,foe]))
         if table.focus_punch is not None:
             work=focusing.hit(work,side,move,table.focus_punch,eligible=acts & hit & ~immune & ~hits_sub)
         # Gen 3 floors recoil from actual damage, including capped sub damage.
@@ -2285,6 +2321,18 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 jnp.where(thawed,m.NONE,_active(work.status,work,foe))),
                 status_counter=_set_active(work.status_counter,work,foe,
                     jnp.where(thawed,0,_active(work.status_counter,work,foe))))
+        if table.formula_moves is not None:
+            # Smelling Salts onHit (data/moves.ts): cures paralysis on a surviving direct target before DamagingHit.
+            _salt_cured=formula_hits.smelling_salts_cures(table.formula_moves,move,
+                _active(work.status,work,foe),_active(work.hp,work,foe),
+                eligible=acts & hit & ~immune & ~hits_sub)
+            if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,_salt_cured)
+            work=work._replace(
+                status=_set_active(work.status,work,foe,jnp.where(_salt_cured,m.NONE,_active(work.status,work,foe))),
+                status_counter=_set_active(work.status_counter,work,foe,
+                    jnp.where(_salt_cured,0,_active(work.status_counter,work,foe))))
+            if _device_public is not None:
+                device_public.observe(_device_public,work,_salt_cured,record_damage=False)
         if table.secondary is not None:
             if _lifecycle_trace:
                 work,_public_trace = secondaries.apply_contact(work,side,move,phazing_draws[rows,side],table.secondary,
