@@ -1617,10 +1617,10 @@ HARNESS_FILES = ('gpu_engine/move_proof.py', 'gpu_engine/move_proof_contract.py'
 
 
 def _harness_only(a, b):
-    """Whether two engine source commits differ only in the harness's own files (git, in this checkout)."""
+    """Whether two engine source commits differ only in the harness's own files and records (git, in this checkout)."""
     out = subprocess.run(['git', '-C', str(ROOT), 'diff', '--name-only', a, b, '--', 'src', 'gpu_engine', 'schemas'],
                          capture_output=True, text=True)
-    return out.returncode == 0 and set(out.stdout.split()) <= set(HARNESS_FILES)
+    return out.returncode == 0 and all(f in HARNESS_FILES or f.startswith('gpu_engine/move_proofs/') for f in out.stdout.split())
 
 
 def main(argv=None):

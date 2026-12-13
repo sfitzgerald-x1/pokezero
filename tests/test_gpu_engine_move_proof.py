@@ -363,9 +363,13 @@ class RecordTests(unittest.TestCase):
             self.assertIn(public, ('DEVICE_CONFIRMED', 'OPEN', 'FAILED', 'NOT_RUN'), path.name)
             self.assertEqual(rec['registry_eligible'], state == 'PROVEN' and public == 'DEVICE_CONFIRMED', path.name)
             unmet = [r for r in rec['requirements'] if not r['met']]
-            self.assertEqual(state == 'PROVEN', not unmet and not rec['unmapped_volatiles']
-                             and all(d['compared'] for d in rec['comparison']['defining_state'])
-                             and state not in ('FAILED',), path.name)
+            lanes = Counter()
+            for sc in rec['compared']['scenarios']:lanes.update(sc['status_counts'])
+            earned = (not unmet and not rec['unmapped_volatiles']
+                      and all(d['compared'] for d in rec['comparison']['defining_state'])
+                      and all(k == 'EXACT' or k.startswith('DEFERRED:') for k in lanes))
+            self.assertEqual(state == 'PROVEN', earned, path.name)
+            if state != 'PROVEN':self.assertTrue(rec['reasons']['state'], path.name)
             if state == 'PROVEN':
                 self.assertTrue(all(x['detected'] is not False for x in rec['self_test'] if x['blocking']), path.name)
                 self.assertTrue(any(x['detected'] for x in rec['self_test']) or not rec['contract'], path.name)
