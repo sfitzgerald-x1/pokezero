@@ -1,9 +1,11 @@
 """Device (JAX) projector for the v6 contract's STATE blocks. Nothing reads it.
 
-It accepts only a ``ProjectionSpec`` (pokezero.v6_state_projector.projection_spec) and has the reference projector's
-semantics: int32 counts in, the value for count v with divisor d read from the spec's shared quotient table (no division
-at run time), writes to each column's carried tokens, a fact of an open block refused. Indexing the same table makes it
-bitwise equal to the reference, eager or under ``jax.jit``.
+``project(facts, active, batch=...)`` and ``project_declaration(declaration, facts, active, batch=...)`` have the
+reference projector's semantics (pokezero.v6_state_projector): the blocks are derived inside the call from the
+declaration, int32 counts in, the value for count v with divisor d read from an array the call builds from the
+canonical quotient bytes (no division at run time), writes to each column's tokens, a fact of an open block refused.
+Reading the same table makes it bitwise equal to the reference, eager or under ``jax.jit``. Under ``jax.jit`` the checks
+run at trace time, after JAX has converted the arguments (see docs/v6_contract.md).
 """
 from __future__ import annotations
 
@@ -13,16 +15,21 @@ from pokezero import v6_contract as v6
 from pokezero import v6_state_projector as ref
 
 
-def project(spec, facts, active=None, *, batch):
-    """Device projector: ``({block key: float32 (B, 29, width)} for each projectable block, bad [B] bool)``."""
-    spec = ref.checked_spec(spec)
+def project(facts, active=None, *, batch):
+    """Device projector over the canonical catalogue."""
+    return project_declaration(ref._CATALOGUE, facts, active, batch=batch)
+
+
+def project_declaration(declaration, facts, active=None, *, batch):
+    """Device projector over a v6 declaration's STATE blocks."""
+    plan = ref._plan(declaration)
     ref.check_batch(batch)
     facts = {} if facts is None else facts
-    ref.refuse_open(spec, facts)
-    table = jnp.asarray(spec.quotient_table)
+    ref.refuse_open(plan, facts)
+    table = jnp.asarray(ref.table_view())
     bad = jnp.zeros(batch, bool)
     blocks = {}
-    for block in spec.blocks:
+    for block in plan:
         if block.open:
             continue
         out = jnp.zeros((batch, v6.V6_TOKENS, block.width), jnp.float32)
@@ -44,7 +51,7 @@ def project(spec, facts, active=None, *, batch):
                     raise ValueError('active mask [B, 12] bool required')
                 row_bad = row_bad & mask
                 clean = jnp.where(mask, clean, jnp.float32(0))
-            if column.scope in ref._ROW_SCOPES:
+            if column.scope in ref.ROW_SCOPES:
                 clean = clean[:, None]
             else:
                 row_bad = jnp.any(row_bad, axis=-1)
