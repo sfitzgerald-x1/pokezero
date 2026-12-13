@@ -167,6 +167,7 @@ jobs:
           tests.test_v5_label_extension
           tests.test_table_gate
           tests.test_v6_contract
+          tests.test_vocab_extension_groups
           tests.test_v6_data
 
   mark-tested:
