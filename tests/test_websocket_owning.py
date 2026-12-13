@@ -2364,6 +2364,80 @@ class RetryThroughTheDecisionRoutineTests(unittest.TestCase):
         self.assertEqual((r.counts['notices_after_decision_start'], r.counts['notices_during_tentative']), (1, 1))
 
 
+class TeamFormatTests(unittest.TestCase):
+    """A team format (gen3ou, gen3ubers) for local test harnesses: the caller's packed team is sent with /utm before the
+    challenge or the accept, and only that format is challenged, accepted and joined; gen3randombattle stays the default."""
+    TEAM = 'Snorlax|snorlax||thickfat|bodyslam,rest|Adamant|252,252,4,,,|||||'
+
+    def test_the_constructor_requires_a_team_exactly_for_a_team_format(self):
+        build = lambda **kw: ws.WebsocketOwningClient(actor(), username='Alpha', websocket_url=URL, opponent='Beta', mode='accept', **kw)
+        self.assertEqual((build().format, build().team), ('gen3randombattle', None))
+        self.assertEqual(build(battle_format='gen3ou', team=self.TEAM).format, 'gen3ou')
+        for kw in (dict(team=self.TEAM), dict(battle_format='gen3ou'), dict(battle_format='gen3ubers', team=''),
+                   dict(battle_format='gen3ou', team=self.TEAM + '\n'), dict(battle_format='gen4ou', team=self.TEAM)):
+            with self.subTest(**{k: repr(v)[:30] for k, v in kw.items()}):
+                with self.assertRaises(ValueError):
+                    build(**kw)
+
+    def test_challenge_mode_sends_the_team_then_challenges_in_the_format(self):
+        d = Driver(mode='challenge', battle_format='gen3ou', team=self.TEAM)
+        d.run('|challstr|4|abc', '|updateuser| Alpha|1|1|{}', EOF)
+        texts = d.socket.texts()
+        self.assertEqual(texts[texts.index('|/challenge beta, gen3ou') - 1], f'|/utm {self.TEAM}')
+
+    def test_accept_mode_accepts_only_the_format_with_the_team(self):
+        d = Driver(battle_format='gen3ubers', team=self.TEAM)
+        d.run('|challstr|4|abc', '|updateuser| Alpha|1|1|{}', challenges('beta'), EOF)
+        self.assertNotIn('|/accept beta', d.socket.texts())                   # gen3randombattle is not this client's format
+        d = Driver(battle_format='gen3ubers', team=self.TEAM)
+        d.run('|challstr|4|abc', '|updateuser| Alpha|1|1|{}', challenges('beta', fmt='gen3ubers'), EOF)
+        texts = d.socket.texts()
+        self.assertEqual(texts[texts.index('|/accept beta') - 1], f'|/utm {self.TEAM}')
+
+    def test_a_room_of_another_format_is_refused(self):
+        d = Driver(battle_format='gen3ou', team=self.TEAM)
+        d.run(*LOGIN[:2], challenges('beta', fmt='gen3ou'), JOIN, EOF)
+        self.assertEqual(d.record().cause, 'unsupported_format')
+
+
+class ForcedSwitchHarnessTests(unittest.TestCase):
+    """scripts/websocket_forced_switch.py: its actor (the real LiveProtocolActor, a deterministic policy and a
+    protocol-only backend) through the client's own loop: a refused and an accepted maybe-trapped switch."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('websocket_forced_switch', Path(__file__).resolve().parent.parent / 'scripts' / 'websocket_forced_switch.py')
+        cls.H = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.H)
+
+    def harness_actor(self):
+        fed, choices = [], []
+        return self.H.build_actor(forcing=True, fed=fed, choices=choices), fed, choices
+
+    def test_refused_the_switch_is_retried_with_a_move_and_the_refusal_never_reaches_the_backend(self):
+        a, fed, choices = self.harness_actor()
+        d = Driver(a=a)
+        d.run(*opened(d, frame(request(1, maybe_trapped=True)), d.after(1, frame(TRAPPED), frame(trapped_request(2))),
+                      d.after(2, frame(*TURN(3)), frame(request(3))), d.after(3, frame(*WIN))))
+        r = d.record()
+        self.assertEqual(d.socket.chooses(), [choose('switch 2', 1), choose('move 1', 2), choose('move 1', 3)])
+        self.assertEqual((r.status, r.close, r.counts['tentative_switches'], r.counts['trapped_retries'], r.counts['confirmed_choices']),
+                         ('COMPLETE', 'TERMINAL_UNQUALIFIED', 1, 1, 2))
+        self.assertFalse(any(TRAPPED in lines for lines in fed))
+        self.assertEqual(choices, [4, 0, 0])   # the switch once, then moves (the retry included)
+
+    def test_accepted_the_switch_is_confirmed_and_later_switches_are_not_forced(self):
+        a, fed, choices = self.harness_actor()
+        d = Driver(a=a)
+        d.run(*opened(d, frame(request(1, maybe_trapped=True)), d.after(1, frame(*TURN(2)), frame(request(2))),
+                      d.after(2, frame(*WIN))))
+        r = d.record()
+        self.assertEqual(d.socket.chooses(), [choose('switch 2', 1), choose('move 1', 2)])
+        self.assertEqual((r.status, r.counts['tentative_switches'], r.counts['confirmed_choices']), ('COMPLETE', 1, 2))
+        self.assertNotIn('trapped_rejections', r.counts)
+
+
 class PublishedCountersTests(unittest.TestCase):
     """The watchdog counters a record carries when on_game publishes it are final (attempted = sent + suppressed),
     including when the game ends during the default's own path: a room closed, or the default's send failing."""
