@@ -38,6 +38,7 @@ import time
 from pathlib import Path
 
 from gpu_engine import fp_reply_data as data_mod
+from pokezero.depthn_row_ack import UnacknowledgedRow, require_acknowledged
 
 SCHEMA = 'v2s-fp-journal-rebuild.v1'
 SKIP_KINDS = frozenset(('t:', 'request', 'player', 'j', 'J', 'l', 'L', 'n', 'c', 'chat', 'raw', 'html', 'uhtml', 'uhtmlchange',
@@ -165,11 +166,13 @@ def load(run, ordinal):
     game = result.get('source_game') or {};bench = result.get('benchmark') or {}
     fp = bench.get('foulplay_player');ours = {'p1': 'p2', 'p2': 'p1'}.get(fp)
     if ours is None:return None, 'unknown_seats'
-    telemetry = sorted((json.loads(x) for x in (run / 'telemetry' / f'{ordinal}.jsonl').read_bytes().splitlines() if x.strip()),
-                       key=lambda r: r['decision_index'])
-    # A row carrying `acknowledgement` (depthn_live_actor: the choice was never acknowledged, so it may not be the action
-    # played) is never read as a played action: the whole game is refused (fail closed).
-    if any('acknowledgement' in r for r in telemetry):return None, 'unacknowledged_row'
+    rows = [json.loads(x) for x in (run / 'telemetry' / f'{ordinal}.jsonl').read_bytes().splitlines() if x.strip()]
+    # A row never acknowledged (pokezero.depthn_row_ack: the `acknowledgement` key, any value) is never read as a played
+    # action: the whole game is refused (fail closed), before any field is read.
+    try:
+        for row in rows:require_acknowledged(row)
+    except UnacknowledgedRow:return None, 'unacknowledged_row'
+    telemetry = sorted(rows, key=lambda r: r['decision_index'])
     telemetry = [r for r in telemetry if r.get('owner') in (None, ours)]
     if [r['decision_index'] for r in telemetry] != list(range(len(telemetry))):return None, 'telemetry_gap'
     lines, roots = captured(run, ordinal)
@@ -282,6 +285,10 @@ def run_shard(args):
     ordinals = [o for o in ordinals if o % args.shards == args.shard]
     env = None;key = None;totals = collections.Counter();rows = []
     for ordinal in ordinals:
+        # A result mirrored by an earlier run into the same OUT is invalidated first, so a game refused now (an
+        # unacknowledged row, say) leaves nothing behind: only games rebuilt by this run are mirrored.
+        stale = out / 'run' / 'results' / f'{ordinal}.json'
+        if stale.exists():stale.unlink();totals['stale_mirror_removed'] += 1
         game, skip = load(run, ordinal)
         if game is None:rows.append(dict(ordinal=ordinal, status='skipped', reason=skip));totals[f'skipped_{skip}'] += 1;continue
         base = game['base_config'];this = (base['showdown_root'], base['node_binary'], bool(base['belief_set_source']))

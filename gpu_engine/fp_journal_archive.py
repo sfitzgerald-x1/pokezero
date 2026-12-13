@@ -20,6 +20,8 @@ import re
 import tempfile
 from typing import Iterator
 
+from pokezero.depthn_row_ack import is_unacknowledged
+
 SCHEMA = "fp-game-manifest-v1"
 MAX_DOCUMENT_BYTES = 128 * 1024 * 1024
 MAX_LINE_BYTES = 16 * 1024 * 1024
@@ -372,6 +374,10 @@ def load_own_actions(row: dict, *, verify: bool = True) -> list[dict]:
         if not line.strip():
             continue
         entry = _object(line)
+        # A row never acknowledged (pokezero.depthn_row_ack: the `acknowledgement` key, any value) is never read as an own
+        # action: the whole input is refused (fail closed), before corrections or owners are interpreted.
+        if is_unacknowledged(entry):
+            raise ArchiveError("unacknowledged own action")
         correction = entry.get("schema") == "v2f.trapped-switch.v1"
         # Corrections must be recognized before ANY generic action/owner filter.
         if correction:
@@ -389,10 +395,6 @@ def load_own_actions(row: dict, *, verify: bool = True) -> list[dict]:
             record.update(attempted_action_index=record["action"], action=action,
                           trapped_retry=True, correction_line=line_number)
             continue
-        # A row carrying `acknowledgement` (depthn_live_actor: the choice was never acknowledged, so it may not be
-        # the action played) is never read as an own action: the whole input is refused (fail closed).
-        if "acknowledgement" in entry:
-            raise ArchiveError("unacknowledged own action")
         if entry.get("owner", row["own_seat"]) != row["own_seat"]:
             continue
         if type(entry.get("played_action_index")) is not int or type(entry.get("decision_index")) is not int:

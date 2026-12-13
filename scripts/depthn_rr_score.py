@@ -137,6 +137,7 @@ from gpu_engine import search_hedge as hedge  # noqa: E402
 from pokezero import v5_gumbel as original  # noqa: E402
 from pokezero.phase_d_owning_capture import read_capture  # noqa: E402
 from pokezero import depthn_effect_guard as effect_guard  # noqa: E402
+from pokezero.depthn_row_ack import is_unacknowledged  # noqa: E402
 
 SCHEMA = 'pokezero.depthn-rr-score.v2'   # v2: operator_set, the definitive set and world weights
 LEVEL = .90
@@ -1048,7 +1049,7 @@ def decide(table, parity_ok, candidates=CANDIDATES):
 # ---- the live run directory ----
 
 class RunDirectory:
-    def __init__(self, root):self.root = Path(root);self._cells = {};self._targets = {}
+    def __init__(self, root):self.root = Path(root);self._cells = {};self._targets = {};self.unacknowledged_rows = 0
 
     def cell(self, ordinal):
         if ordinal not in self._cells:
@@ -1064,6 +1065,10 @@ class RunDirectory:
                 for raw in path.read_bytes().split(b'\n'):
                     try:row = json.loads(raw)
                     except ValueError:continue
+                    # A row never acknowledged (pokezero.depthn_row_ack: the `acknowledgement` key, any value) is never
+                    # read: its search target is not live play (counted, so the caller sees what was left out).
+                    if is_unacknowledged(row):
+                        self.unacknowledged_rows += 1;continue
                     if type(row) is dict and type(row.get('decision_index')) is int:
                         search = row.get('search')   # a malformed (non-dict) search record is kept, to be labelled invalid
                         target = search.get('policy_target') if type(search) is dict else search

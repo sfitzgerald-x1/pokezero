@@ -160,6 +160,7 @@ if str(ROOT) not in sys.path:sys.path.insert(0, str(ROOT))
 from scripts import depthn_live_bench as bench   # noqa: E402
 from gpu_engine import constructor_worlds as cw, depthn_backups as backups, depthn_live_search as live   # noqa: E402
 from pokezero import depthn_effect_guard as actor, phase_d_owning_capture as owning   # noqa: E402   (the live guards' one module)
+from pokezero.depthn_row_ack import is_unacknowledged, require_acknowledged   # noqa: E402
 
 server = bench.server
 ROW_SCHEMA = 'pokezero.depthn-rr-reprice.row.v1'
@@ -435,28 +436,29 @@ def sent(request):
 
 
 # Live join --------------------------------------------------------------------------------------------------------------------------
-UNACKNOWLEDGED = []   # (path, decision_index) of every row skipped because it carries `acknowledgement`
-
-
 def live_index(path):
-    """{decision_index: telemetry row} of one cell's actor telemetry ({} without the file), and the duplicated indices. A
-    row carrying `acknowledgement` (depthn_live_actor: the choice was never acknowledged, so it may not be the action
-    played) is skipped, never compared as a live decision, and recorded in UNACKNOWLEDGED."""
-    rows, duplicated = {}, []
-    if not Path(path).exists():return rows, duplicated
+    """({decision_index: telemetry row} of one cell's actor telemetry ({} without the file), the duplicated indices, the
+    indices of rows skipped as never acknowledged). A row never acknowledged (pokezero.depthn_row_ack: the
+    `acknowledgement` key, any value) is skipped before any field but its index is read: never compared as a live
+    decision, and returned to the caller, which counts it."""
+    rows, duplicated, unacknowledged = {}, [], []
+    if not Path(path).exists():return rows, duplicated, unacknowledged
     for raw in Path(path).read_bytes().splitlines():
         if not raw.strip():continue
-        row = json.loads(raw);index = row.get('decision_index')
-        if 'acknowledgement' in row:
-            UNACKNOWLEDGED.append((str(path), index));continue
+        row = json.loads(raw)
+        if is_unacknowledged(row):
+            unacknowledged.append(row.get('decision_index') if isinstance(row, dict) else None);continue
+        index = row.get('decision_index')
         if index in rows:duplicated.append(index)
         rows[index] = row
-    return rows, duplicated
+    return rows, duplicated, unacknowledged
 
 
 def live_fields(row):
-    """What the replay compares and records of a live telemetry row (None without one)."""
+    """What the replay compares and records of a live telemetry row (None without one). A row never acknowledged is
+    refused (depthn_row_ack.UnacknowledgedRow): its fields are never read as live play."""
     if row is None:return None
+    require_acknowledged(row)
     search = row.get('search') if isinstance(row.get('search'), dict) else {};greedy = row.get('greedy') if isinstance(row.get('greedy'), dict) else {}
     return dict(source=row.get('source'), cause=row.get('cause'), request_kind=row.get('request_kind'), turn=row.get('turn'),
         played_action_index=row.get('played_action_index'), greedy_action_index=greedy.get('action_index'), prefix_sha256=row.get('prefix_sha256'),
@@ -1062,6 +1064,7 @@ def main(argv=None):
         jax_version=jax.__version__, devices=[f'{d.platform}:{d.device_kind}' for d in jax.devices()], python=sys.version,
         environment={k: os.environ.get(k) for k in ENVIRONMENT}, pid=os.getpid(), **({'replay_against': MODIFIED_TREE} if guard.get('modified_tree') else {})))
     rows, skipped, skip_disagreements, cell_errors, done, finished, scanned = [], 0, [], [], False, False, set()
+    unacknowledged = 0   # rows skipped as never acknowledged, in this invocation
     non_target, targets_seen, target_single_legal = 0, collections.defaultdict(set), []   # --targets accounting
     started = time.perf_counter()
     try:
@@ -1071,7 +1074,8 @@ def main(argv=None):
                 ordinal = cell['ordinal']
                 try:
                     captured = list(owning.read_capture(run / 'owning-wire' / f'{ordinal}.jsonl'))
-                    telemetry, duplicated = live_index(run / 'telemetry' / f'{ordinal}.jsonl')
+                    telemetry, duplicated, skipped_rows = live_index(run / 'telemetry' / f'{ordinal}.jsonl')
+                    unacknowledged += len(skipped_rows)
                 except (ValueError, KeyError, TypeError, OSError) as error:
                     cell_errors.append(dict(ordinal=ordinal, error=f'{type(error).__name__}: {error}'));continue
                 for row in captured:
@@ -1116,7 +1120,7 @@ def main(argv=None):
         finished = True
     finally:
         write_json(out / f'summary-{shard}.json', summarize(rows, shard=shard, shards=args.shards, cells=cells, extra=dict(
-            skipped_single_legal=skipped, skip_disagreements=skip_disagreements, cell_errors=cell_errors, unacknowledged_rows=len(UNACKNOWLEDGED), max_decisions_reached=done,
+            skipped_single_legal=skipped, skip_disagreements=skip_disagreements, cell_errors=cell_errors, unacknowledged_rows=unacknowledged, max_decisions_reached=done,
             **(dict(targets=dict(file=args.targets, requested=sum(len(c['targets']) for c in cells), found=sum(map(len, targets_seen.values())),
                 missing=[dict(ordinal=c['ordinal'], decision_index=i) for c in cells for i in c['targets']   # absent from a fully scanned capture
                     if c['ordinal'] in scanned and i not in targets_seen[c['ordinal']]],
