@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+import tempfile
 import unittest
 
 from gpu_engine import fp_journal_rebuild as jr
@@ -40,6 +43,21 @@ class LineTests(unittest.TestCase):
         self.assertEqual(c(['|switch|p2a: Ho-Oh|Ho-Oh, L70|100/100']), ('chosen', 'switch', ('switch', 'hooh')))
         self.assertEqual(c(['|faint|p1a: X', '|switch|p2a: Ho-Oh|Ho-Oh, L70|100/100'], True), ('chosen', 'replacement', ('switch', 'hooh')))
         self.assertEqual(c(['|move|p1a: X|Baton Pass|p1a: X']), ('fill', 'no_public_action', None))
+
+
+class UnacknowledgedRowTests(unittest.TestCase):
+    def test_a_game_with_a_row_never_acknowledged_is_refused(self):
+        result = dict(status='COMPLETE', source_game=dict(seed=7), benchmark=dict(foulplay_player='p2'))
+        rows = [dict(owner='p1', decision_index=0, played_action_index=1),
+                dict(owner='p1', decision_index=1, played_action_index=4, acknowledgement='abandoned')]
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory)
+            (run / 'results').mkdir(); (run / 'telemetry').mkdir()
+            (run / 'results' / '0.json').write_text(json.dumps(result))
+            for marked in (rows[1], dict(rows[1], acknowledgement='closed', played_action_index=0), dict(rows[1], owner='p2')):
+                with self.subTest(marked=marked):
+                    (run / 'telemetry' / '0.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in (rows[0], marked)))
+                    self.assertEqual(jr.load(run, 0), (None, 'unacknowledged_row'))
 
 
 if __name__ == '__main__':
