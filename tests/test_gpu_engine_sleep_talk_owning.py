@@ -163,4 +163,37 @@ class SleepTalkOwningTests(unittest.TestCase):
     all_words.append(actual[valid].tolist())
   out=Path('/tmp/pokezero-sleep-talk-both-full-compact.json');out.write_text(json.dumps({'words':all_words,'scope':'synthetic original helper transaction; no engine turn/game'},sort_keys=True)+'\n')
 
+ def test_pressure_caller_pp_accepted_and_wrong_pp_refused(self):
+  b=8;rows=j.arange(b);yes=j.ones(b,bool);z=j.zeros(b,j.int32);side=rows%2;active=j.stack((z+3,z+4),axis=1);phys=active[rows,side];foe_phys=active[rows,1-side]
+  pressure_id=self.metadata['vocabulary']['abilities'].index('pressure')
+  s=state.empty_state(b)._replace(active=active,gender=j.ones((b,2,6),j.int32),hp=j.full((b,2,6),100,j.int32),max_hp=j.full((b,2,6),100,j.int32),species=j.broadcast_to(j.array([1,2])[None,:,None],(b,2,6)),level=j.full((b,2,6),80,j.int32))
+  # Rows 0..3: foe has Pressure (rows 2..3 start at 1 PP -> clamp to 0); rows 4..7: foe has no Pressure.
+  foe_ab=j.where(rows<4,pressure_id,0)
+  s=s._replace(ability=s.ability.at[rows,1-side,foe_phys].set(foe_ab))
+  ids=self.metadata['vocabulary']['moves'];caller=z+ids.index('sleeptalk');moves=j.broadcast_to(j.array([ids.index(n)for n in('sleeptalk','surf','rest','wish')],j.int32),(b,4));counter=z+3
+  pp=j.full((b,4),8,j.int32).at[2:4,0].set(1)
+  s=s._replace(status=s.status.at[rows,side,phys].set(m.SLP),status_counter=s.status_counter.at[rows,side,phys].set(counter),moves=s.moves.at[rows,side,phys].set(moves),pp=s.pp.at[rows,side,phys].set(pp))
+  kw=dict(catalog=self.producer,expected_binding=self.producer.binding,expected_engine_binding=np.asarray(self.producer.engine_binding,np.uint32));start=life.register(rows+92101,**kw);initial=life._tape(start,self.producer,64)
+  for seat in(0,1):initial=life._reveal(initial,s,z+seat,z-1,active[:,seat],eligible=yes,replacement=~yes,baton=~yes,initial=True)
+  initial=initial._replace(cursor=initial.cursor._replace(initialized=yes));initial=life._turn(initial,yes)
+  t=life._tape(initial.cursor,self.producer,64);account=self.runtime['execution_compiled'];rt=self.runtime['kernel_risk_compiled'].device;t=ex.begin_on_tape(t,ex.initialize(start.stream_id,compiled=account),account.device,active=yes);carry=risk.begin_frame_device(risk.initialize_device(t.stream_id,rt),t,rt,active=yes);t=t._replace(execution=t.execution._replace(risks=risk.Context(carry,rt)))
+  roll=z # selects slot 1 ('surf', foe-targeted)
+  table=self.producer.engine_table.sleep_talk;t,p=cb.begin(t,s,side,caller,z,self.runtime['direct_hit_context'],table,choice_roll=roll,eligible=yes,sleep_usable=yes,early_bird=~yes,loafing=~yes)
+  before=m.before_move(s.status[rows,side,phys],counter,s.confusion_counter[rows,side,phys],sleep_usable=yes)
+  after=talking.before_move(s,side,before.status,eligible=yes,sleep_usable=yes)
+  for name,value in(('status',before.status),('status_counter',before.counter),('confusion_counter',before.confusion_counter)):
+   old=getattr(after,name);after=after._replace(**{name:old.at[rows,side,phys].set(value)})
+  cost=j.where(rows<4,2,1)
+  after_ok=after._replace(pp=after.pp.at[rows,side,phys,0].set(j.maximum(0,pp[:,0]-cost)))
+  called,usable=talking.choose(table,after_ok.moves[rows,side,phys],after_ok.pp[rows,side,phys],roll)
+  t_ok,c_ok=cb.finish(t,p,after_ok,before,called,usable,roll,acts=yes,caller_acts=yes,pressure=self.table.pressure)
+  self.assertTrue(bool(cb.captured_matches(t_ok,c_ok).all()))
+  self.assertEqual(t_ok.refusal.tolist(),[0]*b)
+  self.assertEqual(t_ok.words[:,1,9].tolist(),[6,6,0,0,7,7,7,7])
+  # Undercharging by 1 PP against Pressure (rows 0..1) must refuse.
+  after_bad=after._replace(pp=after.pp.at[rows,side,phys,0].set(j.maximum(0,pp[:,0]-1)))
+  t_bad,c_bad=cb.finish(t,p,after_bad,before,called,usable,roll,acts=yes,caller_acts=yes,pressure=self.table.pressure)
+  self.assertEqual(cb.captured_matches(t_bad,c_bad).tolist(),[False,False,True,True,True,True,True,True])
+  self.assertEqual((t_bad.refusal!=0).tolist(),[True,True,False,False,False,False,False,False])
+
 if __name__=='__main__':unittest.main()

@@ -453,12 +453,13 @@ class ExactStateLedgerTest(unittest.TestCase):
         ])
         blissey = self.opponent(engine, "Blissey")
         uses = dict(blissey.move_uses)
-        # Pressure doubles every charge; the called Ice Beam charges nothing extra —
-        # only Sleep Talk's own line pays (x2 under Pressure).
+        # Pressure doubles every foe-targeted charge; the called Ice Beam spends none of its
+        # own PP, while at 24c80eef (upstream #12220 / 9b5c760fc) its foe-targeting deducts
+        # +1 extra PP from the caller (Sleep Talk -> 2 total).
         self.assertEqual(uses.get("icebeam"), 4)
         # self-targeted moves are never pressured in gen3
         self.assertEqual(uses.get("rest"), 1)
-        self.assertEqual(uses.get("sleeptalk"), 1)
+        self.assertEqual(uses.get("sleeptalk"), 2)
 
     def test_sleep_talk_move_line_charges_caller_only(self) -> None:
         engine = self.engine_from([

@@ -1,0 +1,176 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_n3_pressure_sleeptalk_transform",
+ "note": "N3 target 24c80eef (#12220 / 9b5c760fc): sleeping Mew calls Transform via Sleep Talk into Pressure Suicune (base Sleep Talk PP 16->14 before Transform snapshot), then Transformed 5-PP Sleep Talk calls Surf into Pressure Suicune (5->3->1->0, clamping at 1 PP), then switches out to restore base Sleep Talk PP=14.",
+ "teams": [
+  [
+   {
+    "species": "Mew",
+    "moves": [
+     "sleeptalk",
+     "transform",
+     "rest",
+     "splash"
+    ],
+    "ability": "Synchronize",
+    "item": ""
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "peck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers"
+   }
+  ],
+  [
+   {
+    "species": "Suicune",
+    "moves": [
+     "sleeptalk",
+     "surf",
+     "rest",
+     "splash"
+    ],
+    "ability": "Pressure",
+    "item": ""
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Natural Cure",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "peck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Metagross",
+    "moves": [
+     "splash",
+     "protect",
+     "meteormash",
+     "earthquake"
+    ],
+    "ability": "Clear Body",
+    "item": "Leftovers"
+   }
+  ]
+ ],
+ "script": [
+  ["move 4", "move 2"],
+  ["move 3", "move 4"],
+  ["move 1", "move 4"],
+  ["move 1", "move 4"],
+  ["move 4", "move 2"],
+  ["move 3", "move 4"],
+  ["move 1", "move 4"],
+  ["move 1", "move 4"],
+  ["switch 2", "move 4"]
+ ],
+ "axes": [
+  {
+   "name": "dmg",
+   "field": "draws.0.5",
+   "values": [
+    0,
+    15
+   ]
+  }
+ ],
+ "tape": {
+  "sleep_talk.0": 0
+ },
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect",
+  "transform"
+ ]
+}
