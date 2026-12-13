@@ -588,6 +588,8 @@ class SimulatorBoundTests(unittest.TestCase):
 
     def test_the_tool_lists_every_id_and_what_it_does_not_cover(self):
         self.assertEqual(set(self.durations) - {'_lightclay', '_not_covered'}, set(ref.DURATION_IDS))
+        for name in ('reflect', 'lightscreen', 'safeguard', 'disable', 'uproar'):   # duration callbacks are listed
+            self.assertTrue(any(h.endswith('durationCallback') for h in self.durations[name]['duration_handlers']), name)
         self.assertIn('not printed', self.durations['_not_covered'])
         for name in ref.DURATION_IDS:
             entry = self.durations[name]

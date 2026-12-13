@@ -282,7 +282,7 @@ for (const id of JSON.parse(process.argv[2])) {
   out[id] = {move: isMove, condition: hasCondition,
              static_duration: hasCondition ? (condition.duration ?? null) : null,
              handlers: all,
-             duration_handlers: Object.keys(all).filter(name => WORDS.test(all[name]))};
+             duration_handlers: Object.keys(all).filter(name => /duration/i.test(name) || WORDS.test(all[name]))};
 }
 const clay = g.items.get('lightclay');
 out._lightclay = {gen: clay.gen, isNonstandard: clay.isNonstandard || null};
@@ -300,8 +300,9 @@ DURATION_NOT_COVERED = (
 def simulator_durations(showdown_root):
     """INSPECTION aid for filling the open divisors: for each listed Gen 3 move or condition, its static ``duration``
     and the source of EVERY function handler on the move, ``move.self``, the move's condition, or the condition
-    (``duration_handlers`` names those that mention a duration, counter, layers, time, stage or randomness). It does not
-    compute a maximum and changes nothing; ``DURATION_NOT_COVERED`` says what it does not print."""
+    (``duration_handlers`` names the duration callbacks and every handler that mentions a duration, counter, layers,
+    time, stage or randomness). It does not compute a maximum and changes nothing; ``DURATION_NOT_COVERED`` says what
+    it does not print."""
     from .node_json import run_node_json
     out = run_node_json(_DURATION_SCRIPT, str(showdown_root), json.dumps(DURATION_IDS),
                         what='Gen 3 condition durations and handlers')
