@@ -1161,6 +1161,8 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move, contract, block
                 rec['device']['state_equal'] &= step_equal
                 if i in compared and rec['device']['status'] is None:
                     device.compare(scenario, rec, step, host_trackers, host_b2, i, vocab, results[i]['channels'])
+                    if rec['device']['steps'] and rec['device']['steps'][-1]['step'] == step:
+                        attribute_public(rec['device']['steps'][-1], snaps[i])
     for bridge, _ in bridges[1:]:
         if bridge is not None:bridge.close()
     for rec in recs:
@@ -1193,6 +1195,45 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move, contract, block
                                   for r in recs if device is not None and r['device']['status'] != 'EXACT'],
                 unmapped_volatiles=dict(unmapped), log_tail_truncations=truncated,
                 not_exact=[r for r in recs if r['status'] != 'EXACT'])
+
+
+# Documented public difference classes (the device leg): a public field difference that matches a class exactly is moved
+# from the step's open diffs to its allowlisted ones, with the class's reason, and so neither confirms nor fails.
+PUBLIC_CLASSES = {
+    'TRACE-DEPARTED': (
+        "a Trace holder that has left the field (switched out, dragged, or fainted and replaced) keeps its copied "
+        "ability in the host public fold's running ledger (public_abilities.running) until it returns; the device carry "
+        "clears it at the departure, as the simulator does (it restores Trace, clearVolatile, with no protocol line). "
+        "Valid off-field copies do not contribute to observation features in either encoder (the host fold's v4 encode "
+        "and engine_device_observation.encode): tests/test_gpu_engine_offfield_copied_ability.py, which covers the "
+        "switch-out and the faint-and-replace routes. Search worlds built from the host fold are NOT covered (see the "
+        "trace entries of gpu_engine/effect_probe_device.py ALLOWLIST)"),
+}
+_TRACE_FIELDS = re.compile(r'^([01]):([0-5]):(borrowed_ability|shown_ability)$')
+
+
+def public_class(diff, snap):
+    """The documented public class a device-vs-fold difference belongs to, or None (pure). TRACE-DEPARTED: the field is
+    an off-field slot's borrowed or shown ability; the fold holds a copy, the device holds none; and the simulator's
+    own state after the step says that Pokemon is off the field with its own ability Trace."""
+    m = _TRACE_FIELDS.match(diff.get('field', ''))
+    if not m or diff.get('device') not in ('', None) or not diff.get('b2'):return None
+    side, slot = int(m.group(1)), int(m.group(2))
+    sd = snap['sides'][side]
+    mon = sd['mons'][slot]
+    if sd.get('active') == slot or mon['transform'].get('ability') != 'trace':return None
+    return 'TRACE-DEPARTED'
+
+
+def attribute_public(entry, snap):
+    """Move a step's differences that a documented public class explains from 'diffs' to 'allowlisted' (in place)."""
+    keep = []
+    for d in entry['diffs']:
+        cls = public_class(d, snap)
+        if cls:entry.setdefault('allowlisted', []).append(dict(d, reason=cls + ': ' + PUBLIC_CLASSES[cls], public_class=cls))
+        else:keep.append(d)
+    entry['diffs'] = keep
+    return entry
 
 
 def exact_lane_coverage(lane_cov, statuses):

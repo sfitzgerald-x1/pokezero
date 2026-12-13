@@ -561,6 +561,46 @@ class FailClosedTests(unittest.TestCase):
         self.assertTrue(refused)
 
 
+class PublicClassTests(unittest.TestCase):
+    """The device leg's documented public class TRACE-DEPARTED (move_proof.PUBLIC_CLASSES)."""
+
+    @staticmethod
+    def snap(active, ability='trace', hp=0):
+        mons = [dict(hp=100, transform=dict(ability='sturdy')) for _ in range(6)]
+        mons[0] = dict(hp=hp, transform=dict(ability=ability))
+        return dict(sides=[dict(active=0, mons=[dict(hp=100, transform=dict(ability='x')) for _ in range(6)]),
+                           dict(active=active, mons=mons)])
+
+    def test_the_recorded_swagger_lanes_are_explained_and_nothing_else(self):
+        data = json.loads((ROOT / 'tests/fixtures/move_proof_trace_departed.json').read_text())
+        explained = 0
+        for lane in data['lanes']:
+            sim = lane['simulator_after_step']
+            snap = self.snap(sim['active'], sim['ability'], sim['hp'])
+            for st in lane['steps']:
+                entry = mp.attribute_public(json.loads(json.dumps(st)), snap)
+                self.assertEqual(entry['diffs'], [], (lane['case'], st['step']))
+                explained += len(entry['allowlisted'])
+                self.assertTrue(all(d['public_class'] == 'TRACE-DEPARTED' for d in entry['allowlisted']))
+        self.assertEqual(explained, 18)
+
+    def test_the_class_is_exact(self):
+        d = dict(field='1:0:borrowed_ability', b2='hustle', device='')
+        self.assertEqual(mp.public_class(d, self.snap(active=2)), 'TRACE-DEPARTED')
+        self.assertEqual(mp.public_class(dict(d, field='1:0:shown_ability'), self.snap(active=2)), 'TRACE-DEPARTED')
+        self.assertEqual(mp.public_class(d, self.snap(active=2, hp=150)), 'TRACE-DEPARTED')   # switched out, alive
+        self.assertIsNone(mp.public_class(d, self.snap(active=0)))                    # still on the field
+        self.assertIsNone(mp.public_class(d, self.snap(active=2, ability='hustle')))  # the simulator kept the copy
+        self.assertIsNone(mp.public_class(dict(d, device='hustle'), self.snap(active=2)))
+        self.assertIsNone(mp.public_class(dict(d, b2=''), self.snap(active=2)))
+        self.assertIsNone(mp.public_class(dict(d, field='1:0:item'), self.snap(active=2)))
+        self.assertIsNone(mp.public_class(dict(d, field='1:0:hp'), self.snap(active=2)))
+        st = dict(step=4, diffs=[d, dict(field='1:2:hp', b2=50, device=40)], allowlisted=[])
+        entry = mp.attribute_public(st, self.snap(active=2))
+        self.assertEqual([x['field'] for x in entry['diffs']], ['1:2:hp'])          # anything else stays open
+        self.assertEqual(mc.public_verdict({'MISMATCH': 1}), 'FAILED')
+
+
 class PatchTests(unittest.TestCase):
     def test_patch_sets_a_table_source_and_restores(self):
         try:
