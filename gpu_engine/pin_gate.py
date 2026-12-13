@@ -92,8 +92,27 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def source_file_hashes() -> dict[str, str]:
+    """Exact bound source file map matching gpu_engine/fidelity.py."""
+    paths = (
+        sorted((ROOT / 'gpu_engine').glob('*'))
+        + sorted((ROOT / 'scripts').glob('battle_bridge*.mjs'))
+        + sorted((ROOT / 'src').rglob('*.py'))
+    )
+    return {str(p.relative_to(ROOT)): sha256_file(p) for p in paths if p.is_file()}
+
+
+def combine_source_hashes(file_hashes: dict[str, str]) -> str:
+    try:
+        from gpu_engine import pin_gate_receipt as pgr
+        return pgr.combine_source_hashes(file_hashes)
+    except ImportError:
+        payload = json.dumps(file_hashes, sort_keys=True, separators=(',', ':')).encode('utf-8')
+        return hashlib.sha256(payload).hexdigest()
+
+
 def is_matched_status(status: str | None) -> bool:
-    return status == 'MATCHED_TERMINAL' or (isinstance(status, str) and status.startswith('MATCHED_THROUGH_TURN'))
+    return status == 'MATCHED_TERMINAL' or (isinstance(status, str) and bool(re.fullmatch(r'MATCHED_THROUGH_TURN[1-9][0-9]*', status)))
 
 
 def _parse_side(ident: str | None) -> int | None:
@@ -814,6 +833,7 @@ def _worker_run_slice(args: dict) -> dict:
     observer = GameStepObserver()
     status_counts: Counter = Counter()
     mismatches_by_cause = empty_trigger_counts()
+    first_divergences: list[dict] = []
     unattributed_samples: list[dict] = []
     unattributed_count = 0
     harness_errors = 0
@@ -863,8 +883,20 @@ def _worker_run_slice(args: dict) -> dict:
                 status_counts[status] += 1
                 if status in HARNESS_ERROR_STATUSES:
                     harness_errors += 1
-                elif not is_matched_status(status) and status != 'REQUEST_CAP':
-                    cause = observer.attribute(row)
+                elif not is_matched_status(status):
+                    step_num = int(row.get('mismatch_step', 0) or 0)
+                    raw_diffs = row.get('first_divergence')
+                    seen_fields: set[str] = set()
+                    if isinstance(raw_diffs, list):
+                        for d in raw_diffs:
+                            if isinstance(d, dict) and d.get('field'):
+                                fld = str(d['field']).strip().replace('*', '').replace('?', '')
+                                if fld and fld not in seen_fields:
+                                    seen_fields.add(fld)
+                                    first_divergences.append(dict(pair=int(game), step=step_num, field=fld))
+                    if not seen_fields:
+                        first_divergences.append(dict(pair=int(game), step=step_num, field=str(status)))
+                    cause = observer.attribute(row) if status != 'REQUEST_CAP' else None
                     row['attributed_cause'] = cause
                     if cause is not None:
                         mismatches_by_cause[cause] += 1
@@ -875,7 +907,7 @@ def _worker_run_slice(args: dict) -> dict:
                                 game_id=game,
                                 status=status,
                                 turn=row.get('gpu_ordinary_turns'),
-                                mismatch_step=row.get('mismatch_step'),
+                                mismatch_step=step_num,
                                 first_divergence=row.get('first_divergence'),
                                 unresolved=[e for e in (row.get('last_step') or {}).get('chance_audit', []) if e.get('kind') == 'UNRESOLVED'],
                                 log_tail=(row.get('native_log_tail') or [])[-25:],
@@ -911,6 +943,7 @@ def _worker_run_slice(args: dict) -> dict:
         order_counts=observer.order_counts,
         role_counts=dict(observer.role_counts),
         mismatches_by_cause=mismatches_by_cause,
+        first_divergences=first_divergences,
         unattributed_mismatches=unattributed_count,
         unattributed_samples=unattributed_samples,
         harness_errors=harness_errors,
@@ -951,6 +984,8 @@ def run_random_play(
         metadata = json.loads(archive['metadata_utf8'].tobytes())
         pool = {k: archive[k] for k in archive.files if k != 'metadata_utf8'}
 
+    pool_seeds = pool['seeds']
+    constructor_range = [int(pool_seeds[0]), int(pool_seeds[-1]) + 1]
     t_recon = time.monotonic()
     packed, roster = F.reconstruct(pool, metadata, showdown_root, node, first_game=first_game, games=games)
     recon_seconds = round(time.monotonic() - t_recon, 3)
@@ -999,12 +1034,13 @@ def run_random_play(
     order_counts = empty_order_counts()
     role_counts: Counter = Counter()
     mismatches_by_cause = empty_trigger_counts()
+    first_divergences: list[dict] = []
     unattributed_samples: list[dict] = []
     unattributed_count = 0
     harness_errors = 0
     skips = 0
 
-    for res in worker_results:
+    for res in sorted(worker_results, key=lambda r: r['worker_id']):
         status_counts.update(res['status_counts'])
         for k, v in res['triggers'].items():
             triggers[k] += v
@@ -1013,6 +1049,7 @@ def run_random_play(
         role_counts.update(res['role_counts'])
         for k, v in res['mismatches_by_cause'].items():
             mismatches_by_cause[k] += v
+        first_divergences.extend(res['first_divergences'])
         unattributed_count += res['unattributed_mismatches']
         if len(unattributed_samples) < 50:
             unattributed_samples.extend(res['unattributed_samples'][:50 - len(unattributed_samples)])
@@ -1025,6 +1062,7 @@ def run_random_play(
     return dict(
         pool_sha256=pool_sha,
         roster=roster,
+        constructor_range=constructor_range,
         first_game=first_game,
         games=games,
         seed_range=roster['original_seed_range'],
@@ -1043,6 +1081,7 @@ def run_random_play(
         order_counts=order_counts,
         role_counts=dict(role_counts),
         mismatches_by_cause=mismatches_by_cause,
+        first_divergences=first_divergences,
         unattributed_mismatches=unattributed_count,
         unattributed_samples=unattributed_samples,
         jsonl_path=str(merged_jsonl),
@@ -1121,6 +1160,9 @@ def run_directed_scenarios(
             sc_mismatches = 0
             sc_errors = 0
 
+            # Count equal_speed_switch_in triggers & order_counts from the exact same Showdown tie-audit events
+            # so p1_first + p2_first == directed_triggers['equal_speed_switch_in'] is an exact identity.
+            eq_ties_in_scenario = 0
             if cases:
                 init_ties = [
                     ev for ev in (cases[0].get('initial_audit') or ())
@@ -1135,6 +1177,8 @@ def run_directed_scenarios(
                     for ev in init_ties:
                         if ev.get('raw') in (0, 1):
                             order_counts['p1_first' if ev['raw'] == 0 else 'p2_first'] += 1
+                            triggers['equal_speed_switch_in'] += 1
+                            eq_ties_in_scenario += 1
 
             for rec in cases:
                 st = rec.get('status')
@@ -1143,9 +1187,9 @@ def run_directed_scenarios(
                     harness_errors += 1
                     sc_errors += 1
                 else:
-                    # Showdown completed and showdown_lines (if present) matched: trigger verified.
-                    triggers[cause] += 1
-                    sc_triggers += 1
+                    if cause != 'equal_speed_switch_in':
+                        triggers[cause] += 1
+                        sc_triggers += 1
                     if st in DIRECTED_MISMATCH_STATUSES:
                         mismatches_by_cause[cause] += 1
                         sc_mismatches += 1
@@ -1164,6 +1208,10 @@ def run_directed_scenarios(
                         if role == 'entry_tie':
                             seen_entry_raw = raw
                         order_counts['p1_first' if raw == 0 else 'p2_first'] += 1
+                        triggers['equal_speed_switch_in'] += 1
+                        eq_ties_in_scenario += 1
+            if cause == 'equal_speed_switch_in':
+                sc_triggers = eq_ties_in_scenario
 
             per_scenario[scenario['move']] = dict(
                 file=path.name,
@@ -1198,6 +1246,99 @@ def run_directed_scenarios(
 
 # ---------------------------------------------------------------------------
 # Receipt builder & Markdown renderer (pure).
+
+def build_closed_receipt(
+    *,
+    source_commit: str,
+    source_sha256: str,
+    showdown_commit: str,
+    pool_sha256: str,
+    format_id: str,
+    random_play: dict,
+    directed_scenarios: dict | None,
+) -> dict:
+    """Build the closed 17-key pokezero.pin_gate_receipt.v1 shared with PR #2108 (N7)."""
+    rand_tr = random_play.get('triggers') or empty_trigger_counts()
+    dir_tr = (directed_scenarios or {}).get('triggers') or empty_trigger_counts()
+    rand_mm = random_play.get('mismatches_by_cause') or empty_trigger_counts()
+    dir_mm = (directed_scenarios or {}).get('mismatches_by_cause') or empty_trigger_counts()
+
+    rand_ord = random_play.get('order_counts') or empty_order_counts()
+    dir_ord = (directed_scenarios or {}).get('order_counts') or empty_order_counts()
+    order_counts = dict(
+        p1_first=int(rand_ord.get('p1_first', 0)) + int(dir_ord.get('p1_first', 0)),
+        p2_first=int(rand_ord.get('p2_first', 0)) + int(dir_ord.get('p2_first', 0)),
+    )
+
+    causes = {}
+    for cid in CAUSE_IDS:
+        r_tr = int(rand_tr.get(cid, 0))
+        d_tr = int(dir_tr.get(cid, 0))
+        mm = int(rand_mm.get(cid, 0)) + int(dir_mm.get(cid, 0))
+        causes[cid] = dict(
+            random_triggers=r_tr,
+            directed_triggers=d_tr,
+            mismatches=mm,
+            checked=(r_tr + d_tr) >= MIN_TRIGGERS,
+        )
+
+    status_counts = {str(k): int(v) for k, v in (random_play.get('status_counts') or {}).items()}
+    first_game = int(random_play['first_game'])
+    games = int(random_play['games'])
+    constructor_range = list(random_play['constructor_range'])
+    first_divergences = list(random_play.get('first_divergences') or [])
+
+    kwargs = dict(
+        source_commit=source_commit,
+        source_sha256=source_sha256,
+        showdown_commit=showdown_commit,
+        pool_sha256=pool_sha256,
+        format_id=format_id,
+        first_game=first_game,
+        games=games,
+        constructor_range=constructor_range,
+        status_counts=status_counts,
+        causes=causes,
+        equal_speed_order_counts=order_counts,
+        first_divergences=first_divergences,
+    )
+    try:
+        from gpu_engine import pin_gate_receipt as pgr
+        return pgr.make_receipt(**kwargs)
+    except ImportError:
+        pairs_completed = sum(status_counts.values())
+        matched = sum(v for k, v in status_counts.items() if is_matched_status(k))
+        mismatches = pairs_completed - matched
+        if any(status_counts.get(s, 0) > 0 for s in HARNESS_ERROR_STATUSES):
+            raise ValueError('closed receipt cannot be emitted when harness errors occurred')
+        if pairs_completed != games:
+            raise ValueError(f'pairs_completed ({pairs_completed}) != games ({games})')
+        eq_total = causes['equal_speed_switch_in']['random_triggers'] + causes['equal_speed_switch_in']['directed_triggers']
+        if order_counts['p1_first'] + order_counts['p2_first'] != eq_total:
+            raise ValueError(f'equal_speed_order_counts sum != equal_speed_switch_in total ({eq_total})')
+        distinct_pairs = {e['pair'] for e in first_divergences}
+        if len(distinct_pairs) != mismatches:
+            raise ValueError(f'distinct first_divergences pairs ({len(distinct_pairs)}) != mismatches ({mismatches})')
+        return dict(
+            schema=RECEIPT_SCHEMA,
+            source_commit=source_commit,
+            source_sha256=source_sha256,
+            showdown_commit=showdown_commit,
+            pool_sha256=pool_sha256,
+            format_id=format_id,
+            protocol_completed=True,
+            truncated=False,
+            roster=dict(first_game=first_game, games=games, constructor_range=constructor_range),
+            pairs_expected=games,
+            pairs_completed=pairs_completed,
+            matched=matched,
+            mismatches=mismatches,
+            status_counts=status_counts,
+            causes=causes,
+            equal_speed_order_counts=order_counts,
+            first_divergences=first_divergences,
+        )
+
 
 def build_receipt(
     *,
@@ -1459,7 +1600,7 @@ def main(argv=None):
             full_state=not args.no_full_state,
         )
 
-    receipt = build_receipt(
+    detail = build_receipt(
         source_commit=source_commit,
         showdown_root=str(args.showdown_root),
         showdown_commit=showdown_commit,
@@ -1472,10 +1613,23 @@ def main(argv=None):
         grudge_census_path=census_path,
         grudge_census_sha256=census_sha,
     )
-    (args.out / 'pin_gate_receipt.json').write_text(json.dumps(receipt, indent=2, sort_keys=True) + '\n', encoding='utf-8')
-    (args.out / 'pin_gate_receipt.md').write_text(render_receipt_markdown(receipt), encoding='utf-8')
-    print(render_receipt_markdown(receipt), flush=True)
-    raise SystemExit(0 if receipt['summary']['harness_errors'] == 0 and receipt['summary']['skips'] == 0 else 1)
+    (args.out / 'pin_gate_detail.json').write_text(json.dumps(detail, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+    (args.out / 'pin_gate_receipt.md').write_text(render_receipt_markdown(detail), encoding='utf-8')
+    if random_play is not None and detail['summary']['harness_errors'] == 0 and detail['summary']['skips'] == 0:
+        closed = build_closed_receipt(
+            source_commit=source_commit,
+            source_sha256=combine_source_hashes(source_file_hashes()),
+            showdown_commit=showdown_commit,
+            pool_sha256=pool_sha,
+            format_id=args.format,
+            random_play=random_play,
+            directed_scenarios=directed,
+        )
+        (args.out / 'pin_gate_receipt.json').write_text(json.dumps(closed, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+    else:
+        (args.out / 'pin_gate_receipt.json').write_text(json.dumps(detail, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+    print(render_receipt_markdown(detail), flush=True)
+    raise SystemExit(0 if detail['summary']['harness_errors'] == 0 and detail['summary']['skips'] == 0 else 1)
 
 
 if __name__ == '__main__':
