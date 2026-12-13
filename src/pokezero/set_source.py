@@ -75,7 +75,20 @@ class SetSourceLineage:
 
 
 LINEAGES: Mapping[str, SetSourceLineage] = MappingProxyType({
-    # Filled from the measurement job before this module is reviewed (see the PR's EXPECTED.md).
+    # Recorded 13 December 2026 from a fresh build of both checkouts (24c80eef for the set list, the default pin for the
+    # mechanics dex); the category vocabulary and the K1 class tables were measured twice, by two separate code paths.
+    'sets-24c80eef': SetSourceLineage(
+        lineage='randbat-24c80eef-1', pin='sets-24c80eef',
+        pin_sha256='67c4578deb682c708afa5e95975a766d2e57594c6c8bb203d7c122be3af10321',
+        source_hash='c77b19b6990ed2e5',
+        source_rows_sha256='b0149a82118d14cefd5f0d6635b7bf994302efd82773a7f7f10347793c68781c',
+        source_payload_sha256='1e84efa24e93c7c1635eaf73805ad194ecb21dd419be197df6942987c3719633',
+        k1_prior_sha256='50831535aea4028b7323da4fe8c2de1e3d4b795f30b9a434e70ac3763a05183a',
+        k1_tables_sha256='ab16846c8328d76aedaa1f13e34b2932ec4234e9fbc9ef9d0772fb88a96fc8ea',
+        category_vocabulary_sha256='0c91474a53d5e5dfa8c2fcd9591ec920ca9b4390cf9c7729a457fa23b604c1f3',
+        category_vocabulary_binding='d3eac3f21516f4ad6b860a0bff341e0eab3009c60a292bb40bfd65ab1cebcf91',
+        category_vocab_size=917,
+        label_vocabulary_sha256='b655b3972b2c35b4f6c9d56e2c408f9f425a46f7f89396dfe04392f441043730'),
 })
 
 

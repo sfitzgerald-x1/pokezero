@@ -198,18 +198,24 @@ class DefaultSourceTests(unittest.TestCase):
 class DecemberLineageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.tables = set_source.load(DEC, set_source_root=DEC_ROOT, mechanics_root=ROOT, k1_tables=True)
+        # Built once, without comparing: a builder break then fails the comparison test by assertion, not this setup.
+        cls.built = set_source.measure(DEC, set_source_root=DEC_ROOT, mechanics_root=ROOT, k1_tables=True)
+        cls.identities, cls.parts = cls.built
 
     def test_every_rebuilt_table_is_the_registered_lineages(self):
-        identities, _ = set_source.measure(DEC, set_source_root=DEC_ROOT, mechanics_root=ROOT, k1_tables=True)
         record = dataclasses.asdict(set_source.LINEAGES[DEC])
         record.pop('lineage')
-        self.assertEqual(identities, record)
+        self.assertEqual(self.identities, record)
+
+    def test_load_accepts_the_registered_lineage(self):
+        with mock.patch.object(set_source, 'measure', return_value=self.built):
+            tables = set_source.load(DEC, set_source_root=DEC_ROOT, mechanics_root=ROOT, k1_tables=True)
+        self.assertEqual((tables.name, tables.lineage), (DEC, set_source.LINEAGES[DEC]))
 
     def test_december_moves_are_base_rows_label_classes_and_calculator_rows(self):
         from pokezero import damage_calc
         from pokezero.dex import load_showdown_dex_cached
-        vocabulary, labels = self.tables.category_vocabulary, self.tables.label_vocabulary
+        vocabulary, labels = self.parts['category_vocabulary'], self.parts['label_vocabulary']
         for move in ('psybeam', 'hiddenpowerwater'):
             with self.subTest(move=move):
                 row = vocabulary.encode(f'move:{move}')
@@ -226,7 +232,7 @@ class DecemberLineageTests(unittest.TestCase):
 
     def test_a_changed_record_field_refuses_by_name(self):
         record = set_source.LINEAGES[DEC]
-        built = set_source.measure(DEC, set_source_root=DEC_ROOT, mechanics_root=ROOT, k1_tables=True)
+        built = self.built
         for field in ('source_rows_sha256', 'source_payload_sha256', 'category_vocabulary_sha256',
                       'category_vocabulary_binding', 'label_vocabulary_sha256', 'k1_tables_sha256'):
             changed = dataclasses.replace(record, **{field: '0' * 64})
@@ -251,7 +257,7 @@ class DecemberLineageTests(unittest.TestCase):
             k1 = json.loads(Path(out, 'k1-tables.json').read_text())
             document = json.loads(Path(out, 'category-vocabulary.json').read_text())
         self.assertEqual(k1['sha256'], set_source.LINEAGES[DEC].k1_tables_sha256)
-        self.assertEqual((k1['source_hash'], document['source_hash']), (self.tables.lineage.source_hash,) * 2)
+        self.assertEqual((k1['source_hash'], document['source_hash']), (set_source.LINEAGES[DEC].source_hash,) * 2)
         self.assertEqual(set_source.read_declaration(document), (DEC, set_source.LINEAGES[DEC].sha256))
         self.assertEqual(document['category_vocab_sha256'], set_source.LINEAGES[DEC].category_vocabulary_sha256)
 
