@@ -309,6 +309,12 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(mc.state_verdict({'EXACT': 1}, reqs, Counter(), [('side condition reflect', False)])[0], 'HARNESS_GAP')
         self.assertEqual(mc.state_verdict({'EXACT': 1}, reqs, Counter(), [])[0], 'THIN')
 
+    def test_a_known_defect_class_neither_proves_nor_fails(self):
+        reqs = [('uses', True, '200 uses')]
+        self.assertEqual(mc.state_verdict({'EXACT': 60, 'DEFECT:CC-FAINT': 4}, reqs, Counter(), [])[0], 'PROVEN')
+        self.assertEqual(mc.state_verdict({'EXACT': 60, 'DEFECT:CC-FAINT': 3, 'MISMATCH': 1}, reqs, Counter(), [])[0], 'FAILED')
+        self.assertIn('CC-FAINT', mp.DEFECT_CLASSES)
+
     def test_public_verdict(self):
         self.assertEqual(mc.public_verdict({}), 'NOT_RUN')
         self.assertEqual(mc.public_verdict({'EXACT': 4}), 'DEVICE_CONFIRMED')

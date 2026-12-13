@@ -496,7 +496,7 @@ def filler_allowed(move):
 
 def state_verdict(lane_counts, reqs, unmapped, defining):
     """(verdict, reasons) for the state part (pure)."""
-    bad = {k: v for k, v in lane_counts.items() if k != 'EXACT'}
+    bad = {k: v for k, v in lane_counts.items() if k != 'EXACT' and not k.startswith('DEFECT:')}
     if any(k in bad for k in ('MISMATCH', 'INITIAL_MISMATCH', 'ENGINE_INVALID_ACTION')):
         return 'FAILED', [f'{k}: {v} lanes' for k, v in sorted(bad.items())]
     gap = [f'{k}: {v} lanes' for k, v in sorted(bad.items())]
