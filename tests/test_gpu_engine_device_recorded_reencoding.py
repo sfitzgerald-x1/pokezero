@@ -226,6 +226,8 @@ class DeviceRecordedReencodingTests(unittest.TestCase):
                 self.assertEqual(str(actual.dtype),fixture['layout'][name]['dtype'])
             self.assertFalse(decoded.transformed.any())
             np.testing.assert_array_equal(decoded.shed_skin_draws,np.zeros((1,2),np.int32))
+            np.testing.assert_array_equal(decoded.queued_switch_target,np.full((1,2),-1,np.int32))
+            np.testing.assert_array_equal(decoded.queued_run_switch,np.zeros((1,2),np.bool_))
         invalid=copy.deepcopy(fixture['packet']);invalid['effect_draws'][0][0][0]=1
         with self.assertRaisesRegex(ValueError,'legacy closed state has an invalid saved effect block'):
             decode_state(invalid,fixture['layout'])
