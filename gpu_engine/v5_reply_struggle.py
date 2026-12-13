@@ -368,20 +368,35 @@ def publish(dataset, records, *, origin):
             require(rid == c.row_id(game['game_id'], seat, decision, 0), 'annotated row identity differs from its key')
             rows.append((rid, avail, kind, seat, turn, dkind, decision, ordinal))
     require(len(evidence) == 1, 'every record of one annotation must share one evidence identity')
+    refused = [o for o in wanted if by_ordinal[o].context['refused']]
+    empty = [o for o in wanted if not by_ordinal[o].context['refused'] and not by_ordinal[o].context['rows']]
     header = dict(schema=SCHEMA, registered=True, origin=origin, dataset_sha256=dataset.sha256, roles=list(ANNOTATION_ROLES),
                   games=wanted, evidence=json.loads(next(iter(evidence))), rows=len(rows),
-                  refused_games=sum(1 for r in by_ordinal.values() if r.context['refused']))
+                  **_game_counts(refused, empty))
     return _pack(header, rows)
 
 
-def diagnostic_build(dataset, entries_by_ordinal, *, origin):
-    """Hand-authored tuples for fixtures; marked diagnostic, refused by registered scoring."""
+def _game_counts(refused, empty):
+    """The header's game census: refused games (a verified refusal, never inferred from zero rows) and accepted
+    games with no rows, counted separately and named by ordinal."""
+    refused, empty = sorted(int(o) for o in refused), sorted(int(o) for o in empty)
+    require(not set(refused) & set(empty), 'a game is either refused or accepted')
+    return dict(refused_games=len(refused), refused_ordinals=refused, accepted_empty_games=len(empty),
+                accepted_empty_ordinals=empty)
+
+
+def diagnostic_build(dataset, entries_by_ordinal, *, origin, refused=()):
+    """Hand-authored tuples for fixtures; marked diagnostic, refused by registered scoring. ``refused`` names the
+    authored refused games (each with no entries); every other game without entries is an accepted empty game."""
     wanted = _wanted(dataset, origin)
     require(sorted(entries_by_ordinal) == wanted, 'annotation must cover exactly the declared validation games of its origin')
+    require(set(refused) <= set(wanted) and all(not entries_by_ordinal[o] for o in refused),
+            'an authored refused game is a declared game without entries')
     rows = [tuple(e) + (o,) for o in wanted for e in entries_by_ordinal[o]]
     header = dict(schema=SCHEMA, registered=False, origin=origin, dataset_sha256=dataset.sha256,
                   roles=list(ANNOTATION_ROLES), games=wanted, evidence=dict(route='authored-diagnostic'),
-                  rows=len(rows), refused_games=0)
+                  rows=len(rows), **_game_counts(refused, [o for o in wanted if not entries_by_ordinal[o]
+                                                            and o not in set(refused)]))
     return _pack(header, rows)
 
 
@@ -431,7 +446,7 @@ def read_sealed_fp(directory, *, store_sha256, dataset_sha256, expected_binding,
             require(annotated == data.fp_annotated(declared, game) == (game['origin'] == 'fp'),
                     'the sealed request annotation must be on every Foul Play record and on no human record')
             presence['fp_annotated' if annotated else 'human_unannotated'] += 1
-        by_ordinal, start = {}, 0
+        by_ordinal, start, refused, empty = {}, 0, [], []
         flags = {k: 0 for k in REQUEST_FLAGS}
         for r in records:
             if r['split'] != ANNOTATION_ROLES[0]:
@@ -444,10 +459,16 @@ def read_sealed_fp(directory, *, store_sha256, dataset_sha256, expected_binding,
             rows = snap.batch(ANNOTATION_ROLES[0], np.arange(start, stop)) if r['rows'] else None
             start = stop
             sealed = r['execution']['annotations']
+            require(r['status'] in ('accepted', 'refused'), 'a validation record is accepted or refused')
+            if r['status'] == 'refused':           # a verified whole-game refusal (B's verifier: no rows, a cause)
+                refused.append(ordinal)
             if rows is None:
                 require(all(sealed[k] == '' for k in data.FP_ANNOTATION_CODES), 'annotation of an empty record holds rows')
+                if r['status'] == 'accepted':
+                    empty.append(ordinal)          # accepted with no decision rows: counted separately
                 by_ordinal[ordinal] = []
                 continue
+            require(r['status'] == 'accepted', 'a refused record holds rows')
             require((rows['game'] == ordinal).all() and (rows['imputation'] == 0).all(),
                     'validation rows of another game or reconstruction')
             data.check_fp_annotation(sealed, rows)
@@ -468,13 +489,14 @@ def read_sealed_fp(directory, *, store_sha256, dataset_sha256, expected_binding,
                       roles=list(ANNOTATION_ROLES), games=wanted,
                       evidence=dict(route=SEALED_ROUTE, store_sha256=store_sha256, manifest_sha256=snap.manifest_sha256,
                                     annotation_schema=data.FP_ANNOTATION_SCHEMA),
-                      rows=sum(len(v) for v in by_ordinal.values()), refused_games=0)
+                      rows=sum(len(v) for v in by_ordinal.values()), **_game_counts(refused, empty))
         raw = _pack(header, [tuple(e) + (o,) for o in wanted for e in by_ordinal[o]])
     finally:
         snap.close()
     ann = load(raw, expected_sha256=hashlib.sha256(raw).hexdigest(), dataset_sha256=dataset.sha256, origin='fp')
     census = dict(presence, records=len(records), validation_games=len(wanted), request_flags=flags,
-                  union=ann.census(wanted))
+                  refused_games=len(refused), accepted_empty_games=len(empty),
+                  accepted_games_with_rows=len(wanted) - len(refused) - len(empty), union=ann.census(wanted))
     return raw, census
 
 
@@ -573,6 +595,17 @@ def load(raw, *, expected_sha256, dataset_sha256, origin):
     require(origin == 'fp' or not (arrays['availability'] == AVAILABILITY.index('inconsistent')).any(),
             'inconsistent availability is a Foul Play request annotation value only')
     require(set(np.unique(arrays['game']).tolist()) <= set(header['games']), 'annotated game outside header')
+    counts = {k: header.get(k) for k in ('refused_games', 'refused_ordinals', 'accepted_empty_games', 'accepted_empty_ordinals')}
+    require(all(type(counts[k]) is list and all(type(o) is int for o in counts[k]) and counts[k] == sorted(set(counts[k]))
+                for k in ('refused_ordinals', 'accepted_empty_ordinals'))
+            and counts['refused_games'] == len(counts['refused_ordinals'])
+            and counts['accepted_empty_games'] == len(counts['accepted_empty_ordinals'])
+            and set(counts['refused_ordinals']) <= set(header['games'])
+            and set(counts['accepted_empty_ordinals']) <= set(header['games'])
+            and not set(counts['refused_ordinals']) & set(counts['accepted_empty_ordinals']),
+            'annotation game census (refused and accepted-empty games) required')
+    require(not np.isin(arrays['game'], counts['refused_ordinals'] + counts['accepted_empty_ordinals']).any(),
+            'a refused or accepted-empty game holds annotated rows')
     index = {r.tobytes(): i for i, r in enumerate(arrays['row_id'])}
     require(len(index) == n, 'duplicate annotated decision')
     out = object.__new__(Annotation)

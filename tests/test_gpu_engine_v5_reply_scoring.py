@@ -59,13 +59,17 @@ def default_fp_codes(ordinal, values):
     return ['ow00000' if label >= 4 else 'om00000' for label in values['label']]
 
 
-def build(tmp, games=GAMES, mutate=None, fp_codes=default_fp_codes):
+REFUSED_CAUSE = 'archive_simulator_rejected_recorded_choice'
+
+
+def build(tmp, games=GAMES, mutate=None, fp_codes=default_fp_codes, refused=()):
     """A fit-capable calculator-off store from the shared fixture primitives, with track 3's additions kept in
     this module (the shared fixture is not changed): the reconstruction-resource identities of
     :class:`FakeTables`, every human game bound to :func:`human_source`, and an optional ``mutate(ordinal,
     values)`` of the authored rows before sealing (a second store generation with the same row identities).
     Foul Play records of the replay-bound declaration carry the request annotation ``fp_codes(ordinal, values)``,
-    sealed as the shared fixture does (a test-only stand-in for the entrance's verified child result)."""
+    sealed as the shared fixture does (a test-only stand-in for the entrance's verified child result). Ordinals in
+    ``refused`` (games declared with no rows) are committed as verified whole-game refusals with a counted cause."""
     from pathlib import Path as _Path
     from gpu_engine import v5_reply_data as data, v5_reply_prepare as prep, v5_reply_store as store
     fx = fixtures()
@@ -96,10 +100,13 @@ def build(tmp, games=GAMES, mutate=None, fp_codes=default_fp_codes):
             execution['annotations'] = prep._annotation(columns, values)
             token = object()
             prep._VERIFIED_RESULTS[token] = {ordinal: prep.result_digest(ordinal, game['game_id'], values, columns)}
+        census, status = fx.census(values), 'excluded' if role in fx.NON_FIT_EXCLUDED else 'accepted'
+        if ordinal in refused:
+            assert n == 0
+            census, status = dict(census, attempted=3, discarded=3, causes={REFUSED_CAUSE: 3}), 'refused'
         try:
-            prepared = prep._seal(values, dataset=dataset, ordinal=ordinal, census=fx.census(values),
-                                  status='excluded' if role in fx.NON_FIT_EXCLUDED else 'accepted', execution=execution,
-                                  verified=token)
+            prepared = prep._seal(values, dataset=dataset, ordinal=ordinal, census=census, status=status,
+                                  execution=execution, verified=token)
         finally:
             prep._VERIFIED_RESULTS.pop(token, None)
         data.save_prepared(build_dir, prepared, dataset=dataset)
@@ -1001,9 +1008,9 @@ class BindingTests(Base):
         real_read = scoring._read_scalars
 
         def other_view(*a, **k):
-            dataset, declared, columns = real_read(*a, **k)
+            dataset, declared, columns, statuses = real_read(*a, **k)
             declared = dict(declared, binding=dict(declared['binding'], source_archive_sha256='0' * 64))
-            return dataset, declared, columns
+            return dataset, declared, columns, statuses
         with mock.patch.object(scoring, '_read_scalars', other_view):
             with self.assertRaises(ValueError) as caught:
                 self.open([coverage('a')], heads=True)
@@ -1182,6 +1189,110 @@ class SealedAnnotationTests(Base):
             with self.assertRaises(ValueError) as caught:
                 self.read()
         self.assertIn('no human record', str(caught.exception))
+
+
+GAMES_R = GAMES + (('fp', 'validation', 0, 0.), ('fp', 'validation', 0, 0.))
+REFUSED_FP, EMPTY_FP = len(GAMES), len(GAMES) + 1
+
+
+class RefusedGameCensusTests(Base):
+    """A verified Foul Play refusal is counted (never inferred from zero rows), apart from an accepted empty game."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.tmp_r = tempfile.TemporaryDirectory()
+        cls.env_r = build(cls.tmp_r.name, GAMES_R, refused=(REFUSED_FP,))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp_r.cleanup()
+        super().tearDownClass()
+
+    def read(self):
+        env = self.env_r
+        return struggle.read_sealed_fp(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
+                                       expected_binding=env['expected_binding'])
+
+    def open_fp(self, annotation):
+        return self.open([coverage('a', mode='foulplay')], env=self.env_r, origin='fp', annotation=annotation)
+
+    def test_refused_and_accepted_empty_games_in_the_header_and_the_session_census(self):
+        raw, census = self.read()
+        ann = struggle.load(raw, expected_sha256=hashlib.sha256(raw).hexdigest(),
+                            dataset_sha256=self.env_r['dataset_sha256'], origin='fp')
+        header = ann.header
+        self.assertEqual((header['refused_games'], header['refused_ordinals']), (1, [REFUSED_FP]))
+        self.assertEqual((header['accepted_empty_games'], header['accepted_empty_ordinals']), (1, [EMPTY_FP]))
+        self.assertEqual((census['refused_games'], census['accepted_empty_games'], census['accepted_games_with_rows']),
+                         (1, 1, 1))
+        session = self.open_fp((raw, hashlib.sha256(raw).hexdigest()))
+        got = session.census()
+        self.assertEqual((got['annotation']['refused_games'], got['annotation']['accepted_empty_games']), (1, 1))
+        self.assertEqual({k: got['games'][k] for k in ('declared_validation_of_origin', 'committed_records',
+                                                       'accepted_with_rows', 'accepted_empty', 'refused', 'scored')},
+                         dict(declared_validation_of_origin=3, committed_records=3, accepted_with_rows=1,
+                              accepted_empty=1, refused=1, scored=1))
+
+    def test_a_sealed_annotation_whose_game_census_differs_from_the_store_is_refused(self):
+        real = struggle._game_counts
+        with mock.patch.object(struggle, '_game_counts', lambda refused, empty: real([], empty)):
+            raw, _ = self.read()                  # a reader that loses the refusal
+        with self.assertRaises(ValueError) as caught:
+            self.open_fp((raw, hashlib.sha256(raw).hexdigest()))
+        self.assertIn('game census differs', str(caught.exception))
+
+    def test_authored_and_human_annotations_count_refusals_apart_from_empty_games(self):
+        ds = self.dataset
+        entries = {o: [e + () for e in prepared(self.fx, ds, o).entries] for o in validation_ordinals(ds)}
+        refused, empty = validation_ordinals(ds)[:2]
+        entries[refused] = []; entries[empty] = []
+        raw = struggle.diagnostic_build(ds, entries, origin='human', refused=[refused])
+        header = struggle.load(raw, expected_sha256=hashlib.sha256(raw).hexdigest(), dataset_sha256=ds.sha256,
+                               origin='human').header
+        self.assertEqual((header['refused_ordinals'], header['accepted_empty_ordinals']), ([refused], [empty]))
+        with self.assertRaises(ValueError):       # an authored refusal holds no entries
+            struggle.diagnostic_build(ds, dict(entries, **{}), origin='human', refused=[validation_ordinals(ds)[2]])
+        reg = struggle.load(self.annotation[0], expected_sha256=self.annotation[1], dataset_sha256=ds.sha256,
+                            origin='human').header      # the registered human annotation: every game reconstructed
+        self.assertEqual((reg['refused_games'], reg['accepted_empty_games']), (0, 0))
+        # published from prepared records: a frozen-route refusal and an empty reconstruction are counted apart
+        from gpu_engine import v5_reply_views as views
+
+        class Seq(list):
+            pass
+        empty_seq = Seq(); empty_seq.lines = []
+
+        def record(o, fake):
+            with mock.patch('gpu_engine.v5_reply_views.human_decisions', fake):
+                return struggle.annotate_source(FakeTables(), ds, o, c.canonical(human_source(o, GAMES[o][3])))
+        records = [record(refused, mock.Mock(side_effect=views.ViewError('authored refusal'))),
+                   record(empty, lambda *a, **k: empty_seq)]
+        records += [prepared(self.fx, ds, o) for o in validation_ordinals(ds) if o not in (refused, empty)]
+        try:
+            raw = struggle.publish(ds, records, origin='human')
+        except ValueError as error:
+            self.fail(f'an empty accepted game is not a refusal: {error}')
+        header = struggle.load(raw, expected_sha256=hashlib.sha256(raw).hexdigest(), dataset_sha256=ds.sha256,
+                               origin='human').header
+        self.assertEqual((header['refused_ordinals'], header['accepted_empty_ordinals']), ([refused], [empty]))
+        session = self.open([coverage('a')])
+        self.assertEqual((session.census()['games']['refused'], session.census()['games']['accepted_empty']), (0, 0))
+
+    def test_load_refuses_a_game_census_that_does_not_add_up(self):
+        raw, _ = self.read()
+        header, arrays = struggle._read(raw, hashlib.sha256(raw).hexdigest(), struggle.COLUMNS)
+        for change in (dict(refused_games=0), dict(refused_ordinals=[]), dict(accepted_empty_ordinals=[REFUSED_FP]),
+                       dict(refused_ordinals=[int(arrays['game'][0])], refused_games=1)):
+            import io
+            bad = dict(header, **change)
+            buffer = io.BytesIO()
+            np.savez(buffer, **dict({k: arrays[k] for k in struggle.COLUMNS},
+                                    header=np.frombuffer(c.canonical(bad), np.uint8)))
+            out = buffer.getvalue()
+            with self.assertRaises(ValueError, msg=str(change)):
+                struggle.load(out, expected_sha256=hashlib.sha256(out).hexdigest(),
+                              dataset_sha256=self.env_r['dataset_sha256'], origin='fp')
 
 
 class FoulPlayDisabledTests(Base):

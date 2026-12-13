@@ -381,9 +381,11 @@ def _read_scalars(directory, *, store_sha256, dataset_sha256, expected_binding, 
                 parts[k].append(np.array(batch[k]))
         columns = {k: np.concatenate(v) for k, v in parts.items()}
         declared = source.dataset._declared
+        # each validation record's verified status (B's verifier: a refused record has no rows and a cause)
+        statuses = tuple((int(r['ordinal']), r['status'], int(r['rows'])) for r in source.records if r['split'] == ROLE)
     finally:
         source.close()
-    return dataset, declared, columns
+    return dataset, declared, columns, statuses
 
 
 @entrance
@@ -452,7 +454,7 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
         build = _require_build_head(binding, build_pin=build_pin, build_pin_sha256=build_pin_sha256,
                                     purpose=purpose)
     fit = _fit_head(fit_head, fit_source_archive, purpose)
-    dataset, declared, columns = _read_scalars(directory, store_sha256=store_sha256, dataset_sha256=dataset_sha256,
+    dataset, declared, columns, statuses = _read_scalars(directory, store_sha256=store_sha256, dataset_sha256=dataset_sha256,
                                                expected_binding=binding, expected_target=target,
                                                qualification=qualification)
     require(c.canonical(declared['binding']) == c.canonical(binding), 'the loaded declaration binds another view')
@@ -477,6 +479,17 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
     require(not (ann.registered and origin == 'fp'), s.FP_DISABLED)
     games = sorted({int(g) for g in columns['game'][scope]})
     require(set(games) <= set(ann.header['games']), 'Struggle annotation does not cover every scored game')
+    # the game census from the store's verified records, never inferred from a zero row count
+    mine = [(o, st_, n_) for o, st_, n_ in statuses if declared['games'][o]['origin'] == origin]
+    committed = dict(accepted_with_rows=sorted(o for o, st_, n_ in mine if st_ == 'accepted' and n_),
+                     accepted_empty=sorted(o for o, st_, n_ in mine if st_ == 'accepted' and not n_),
+                     refused=sorted(o for o, st_, n_ in mine if st_ == 'refused'))
+    require(committed['accepted_with_rows'] == games, 'scored games differ from the accepted records with rows')
+    if ann.header['evidence'].get('route') == s.SEALED_ROUTE:   # read from these very records: must agree exactly
+        require(ann.header['evidence'].get('store_sha256') == store_sha256
+                and ann.header['refused_ordinals'] == committed['refused']
+                and ann.header['accepted_empty_ordinals'] == committed['accepted_empty'],
+                "sealed annotation's game census differs from the store's verified records")
     avail, kind, union_scope = ann.lookup(columns['row_id'][scope])
     legal_moves = columns['legal_action_mask'][scope][:, :4].sum(-1)
     label = columns['label'][scope]; full_scope = columns['censor'][scope] == 0
@@ -526,8 +539,11 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
                   eligible=int(len(primary)), eligible_units=int(len(np.unique(unit[primary]))) if len(primary) else 0,
                   coverage={p['name']: int((eligible & ~p['skip_rows']).sum()) for p in parts}),
         games=dict(scored=len(games), declared_validation_of_origin=sum(
-            1 for g in declared['games'] if g['role'] == ROLE and g['origin'] == origin)),
+            1 for g in declared['games'] if g['role'] == ROLE and g['origin'] == origin),
+            committed_records=len(mine), accepted_with_rows=len(committed['accepted_with_rows']),
+            accepted_empty=len(committed['accepted_empty']), refused=len(committed['refused'])),
         annotation=dict(sha256=ann.sha256, registered=ann.registered, refused_games=ann.header['refused_games'],
+                        accepted_empty_games=ann.header['accepted_empty_games'],
                         union=ann.census(games, roster_ids=roster_ids, legacy=leg['ids'] if leg else None)),
         store_consistency=consistency, original_cell_counts=original, resampling_unit=RESAMPLING_UNITS[origin],
         empty_primary=not len(primary))
