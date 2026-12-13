@@ -836,6 +836,10 @@ VOLATILE_MAP = {
     'partiallytrapped': lambda v, s, k: int(v['partial_trap_counter'][s, k]) > 0,
     'mustrecharge': lambda v, s, k: int(v['recharge_counter'][s, k]) > 0,
     'twoturnmove': lambda v, s, k: int(v['charge_counter'][s, k]) > 0,
+    # the target simulator's Truant keeps a 'truant' volatile exactly while truantTurn is set (data/mods/gen3/abilities.ts
+    # truant: addVolatile / removeVolatile beside truantTurn); the engine's clock is truant_loaf. The April simulator
+    # has no such volatile, so this mapping reads nothing there.
+    'truant': lambda v, s, k: bool(v['truant_loaf'][s, k]),
     'stall': lambda v, s, k: _stall(v, s, k) > 0,
     # Mean Look / Spider Web / Block (linked_traps): the target's trap_source names its trapper's slot.
     'trapped': lambda v, s, k: int(v['trap_source'][s, k]) >= 0,

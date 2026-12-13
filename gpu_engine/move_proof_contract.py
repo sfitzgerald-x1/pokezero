@@ -646,7 +646,7 @@ NOT_COMPARED = (
 CHARGE_MOVES = ('solarbeam', 'dig', 'dive', 'fly', 'bounce', 'skyattack', 'razorwind', 'skullbash')
 MAPPED_VOLATILES = frozenset({'substitute', 'confusion', 'leechseed', 'ingrain', 'destinybond', 'attract', 'flinch',
                               'choicelock', 'encore', 'perishsong', 'yawn', 'partiallytrapped', 'mustrecharge', 'stall',
-                              'trapped', 'trapper', 'flashfire', 'twoturnmove'} | set(CHARGE_MOVES))
+                              'trapped', 'trapper', 'flashfire', 'twoturnmove', 'truant'} | set(CHARGE_MOVES))
 TURN_LOCAL = {
     'protect': 'lives until the end of the turn it was used in; a request inside that turn (a replacement after a '
                'faint) has no move left to block (data/moves.ts protect condition duration 1)',
