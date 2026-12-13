@@ -10,12 +10,13 @@
  "registry_eligible": false,
  "reasons": {
   "state": [
+   "contract volatile:substitute: 0 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 149 with its precondition holding",
    "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
    "self-test ability:owntempo:defender .entry.own_tempo[42]: SURVIVED: every scenario still exact",
    "self-test row .damage_moves.hits .damage_moves.hits[324]: SURVIVED: every scenario still exact",
    "boundary ability:compoundeyes:attacker accuracy: threshold 117 (simulator) is 100 or more: no draw can miss, so the modifier has no observable boundary (unmet; never credited)"
   ],
-  "public": "device leg not run"
+  "public": "not certified by this harness; a --device run is diagnostic only"
  },
  "backend": {
   "state": "cpu (transition.step_with_chance)",
@@ -45,7 +46,7 @@
    ],
    "encountered": 149,
    "outcomes": {
-    "applied:boost:atk+2": 15,
+    "applied:boost:atk+2": 9,
     "applied:volatile:confusion": 10,
     "failed": 7,
     "hit": 15,
@@ -62,7 +63,7 @@
    ],
    "encountered": 86,
    "outcomes": {
-    "applied:boost:atk+2": 63,
+    "applied:boost:atk+2": 57,
     "applied:volatile:confusion": 50,
     "failed": 16,
     "hit": 63,
@@ -79,7 +80,7 @@
    ],
    "encountered": 115,
    "outcomes": {
-    "applied:boost:atk+2": 73,
+    "applied:boost:atk+2": 51,
     "applied:volatile:confusion": 47,
     "failed": 42,
     "hit": 73
@@ -95,7 +96,7 @@
    ],
    "encountered": 165,
    "outcomes": {
-    "applied:boost:atk+2": 57,
+    "applied:boost:atk+2": 50,
     "applied:volatile:confusion": 33,
     "failed": 14,
     "hit": 57,
@@ -114,12 +115,13 @@
    ],
    "encountered": 181,
    "outcomes": {
-    "applied:boost:atk+2": 105,
+    "applied:boost:atk+2": 76,
     "failed": 30,
     "hit": 105,
     "missed": 33,
     "protected": 13,
-    "revealed:Own Tempo": 105
+    "revealed:Own Tempo": 105,
+    "witness": 105
    }
   },
   {
@@ -135,7 +137,8 @@
     "applied:boost:atk+2": 29,
     "applied:volatile:confusion": 29,
     "hit": 29,
-    "missed": 2
+    "missed": 2,
+    "witness": 29
    }
   },
   {
@@ -162,7 +165,8 @@
    ],
    "encountered": 66,
    "outcomes": {
-    "protected": 66
+    "protected": 66,
+    "witness": 66
    }
   },
   {
@@ -175,12 +179,13 @@
    ],
    "encountered": 947,
    "outcomes": {
-    "applied:boost:atk+2": 443,
+    "applied:boost:atk+2": 412,
     "applied:volatile:confusion": 45,
     "failed": 416,
     "hit": 443,
     "missed": 64,
-    "protected": 24
+    "protected": 24,
+    "witness": 398
    }
   },
   {
@@ -193,13 +198,13 @@
    ],
    "encountered": 670,
    "outcomes": {
-    "applied:boost:atk+2": 212,
     "applied:volatile:confusion": 183,
     "failed": 402,
     "hit": 212,
     "missed": 32,
     "protected": 24,
-    "revealed:Own Tempo": 29
+    "revealed:Own Tempo": 29,
+    "witness": 204
    }
   },
   {
@@ -268,7 +273,7 @@
   {
    "name": "executed in contract_1",
    "met": true,
-   "detail": "392 uses"
+   "detail": "356 uses"
   },
   {
    "name": "executed in contract_2",
@@ -288,7 +293,7 @@
   {
    "name": "executed in boundary_1",
    "met": true,
-   "detail": "52 uses"
+   "detail": "41 uses"
   },
   {
    "name": "executed in boundary_2",
@@ -308,7 +313,7 @@
   {
    "name": "applied boost:atk+2",
    "met": true,
-   "detail": "1179 applications"
+   "detail": "965 applications"
   },
   {
    "name": "threshold accuracy<90 (hit)",
@@ -323,52 +328,52 @@
   {
    "name": "contract ability:hustle:attacker",
    "met": true,
-   "detail": "encountered 149 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 149"
   },
   {
    "name": "contract ability:pressure:defender",
    "met": true,
-   "detail": "encountered 86 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 86"
   },
   {
    "name": "contract ability:compoundeyes:attacker",
    "met": true,
-   "detail": "encountered 115 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 115"
   },
   {
    "name": "contract ability:sandveil:defender",
    "met": true,
-   "detail": "encountered 165 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 165"
   },
   {
    "name": "contract ability:owntempo:defender",
    "met": true,
-   "detail": "encountered 181 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 181"
   },
   {
    "name": "contract item:lumberry:defender",
    "met": true,
-   "detail": "encountered 31 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 31"
   },
   {
    "name": "contract volatile:substitute",
-   "met": true,
-   "detail": "encountered 149 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 149 with its precondition holding"
   },
   {
    "name": "contract volatile:protect",
    "met": true,
-   "detail": "encountered 66 times with its precondition holding"
+   "detail": "66 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 66 with its precondition holding"
   },
   {
    "name": "contract state:has-volatile:confusion",
    "met": true,
-   "detail": "encountered 947 times with its precondition holding"
+   "detail": "398 witnessed uses (the target held the volatile at the instant of the move (nothing ended or started it first in the step), the move reached it, and the volatile was refused or not applied); encountered 947 with its precondition holding"
   },
   {
    "name": "contract state:stage-limit:atk",
    "met": true,
-   "detail": "encountered 670 times with its precondition holding"
+   "detail": "204 witnessed uses (the target's stage was at the limit in the move's own direction at the instant of the move (no stage line on it first in the step), the move reached it, and no nonzero change of that stage was printed); encountered 670 with its precondition holding"
   },
   {
    "name": "negative control ability:owntempo:defender+miss",
@@ -896,13 +901,15 @@
   "crits": 0,
   "applied": {
    "volatile:confusion": 676,
-   "boost:atk+2": 1179
+   "boost:atk+2": 965
   },
   "eligible_applied": {
    "volatile:confusion": 611,
-   "boost:atk+2": 954
+   "boost:atk+2": 952
   },
-  "eligible_not_applied": {},
+  "eligible_not_applied": {
+   "boost:atk+2": 2
+  },
   "unmet_precondition": {}
  },
  "compared": {
@@ -1091,7 +1098,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
+  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1116,8 +1123,8 @@
   }
  },
  "seconds": {
-  "proof": 16.0,
-  "self_test": 30.7
+  "proof": 16.6,
+  "self_test": 33.4
  },
  "contract_digest": "544b83dd84aa24c6fa8ebf514db9391bf7d7b6ff551b0aeac59cfa0d3740f86c",
  "scenario_inventory": [

@@ -12,7 +12,7 @@
   "state": [
    "self-test row .damage_moves.hits .damage_moves.hits[8]: SURVIVED: every scenario still exact"
   ],
-  "public": "device leg not run"
+  "public": "not certified by this harness; a --device run is diagnostic only"
  },
  "backend": {
   "state": "cpu (transition.step_with_chance)",
@@ -56,7 +56,7 @@
   {
    "name": "applied selfboost:spd+2",
    "met": true,
-   "detail": "1292 applications"
+   "detail": "734 applications"
   },
   {
    "name": "self-test row .effects.self_boosts .effects.self_boosts[8]",
@@ -234,7 +234,7 @@
   "misses": 0,
   "crits": 0,
   "applied": {
-   "selfboost:spd+2": 1292
+   "selfboost:spd+2": 734
   },
   "eligible_applied": {
    "selfboost:spd+2": 733
@@ -319,7 +319,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
+  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
   "simulator": {
    "certified": true,
    "checks": {
@@ -339,8 +339,8 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 6.2,
-  "self_test": 9.6
+  "proof": 6.4,
+  "self_test": 10.1
  },
  "contract_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
  "scenario_inventory": [

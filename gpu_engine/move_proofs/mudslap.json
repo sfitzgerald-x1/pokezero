@@ -10,7 +10,8 @@
  "registry_eligible": false,
  "reasons": {
   "state": [
-   "contract ability:marvelscale:defender: encountered 0 times with its precondition holding (29 more without it)",
+   "contract ability:serenegrace:attacker: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 32 with its precondition holding",
+   "contract ability:marvelscale:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding, 29 more without it",
    "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
    "self-test ability:serenegrace:attacker .secondary.grace[56]: SURVIVED: every scenario still exact",
    "self-test ability:keeneye:defender .effects.drop_block[28]: SURVIVED: every scenario still exact",
@@ -22,7 +23,7 @@
    "self-test ability:whitesmoke:defender .entry.attack_drop_immune[79]: SURVIVED: every scenario still exact",
    "self-test ability:whitesmoke:defender .secondary.clear_body[79]: SURVIVED: every scenario still exact"
   ],
-  "public": "device leg not run"
+  "public": "not certified by this harness; a --device run is diagnostic only"
  },
  "backend": {
   "state": "cpu (transition.step_with_chance)",
@@ -93,7 +94,8 @@
    "outcomes": {
     "applied:boost:accuracy-1": 19,
     "hit": 19,
-    "revealed:Color Change": 19
+    "revealed:Color Change": 19,
+    "witness": 19
    }
   },
   {
@@ -138,7 +140,8 @@
    "outcomes": {
     "immune": 76,
     "protected": 15,
-    "revealed:Wonder Guard": 76
+    "revealed:Wonder Guard": 76,
+    "witness": 76
    }
   },
   {
@@ -324,7 +327,8 @@
    ],
    "encountered": 122,
    "outcomes": {
-    "immune": 122
+    "immune": 122,
+    "witness": 115
    }
   },
   {
@@ -339,7 +343,8 @@
    "outcomes": {
     "missed": 8,
     "protected": 8,
-    "substitute": 188
+    "substitute": 188,
+    "witness": 188
    }
   },
   {
@@ -352,7 +357,8 @@
    ],
    "encountered": 315,
    "outcomes": {
-    "protected": 315
+    "protected": 315,
+    "witness": 315
    }
   },
   {
@@ -366,7 +372,8 @@
    "encountered": 510,
    "outcomes": {
     "hit": 457,
-    "protected": 53
+    "protected": 53,
+    "witness": 456
    }
   },
   {
@@ -509,112 +516,112 @@
   {
    "name": "contract ability:hustle:attacker",
    "met": true,
-   "detail": "encountered 178 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 178"
   },
   {
    "name": "contract ability:pressure:defender",
    "met": true,
-   "detail": "encountered 92 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 92"
   },
   {
    "name": "contract ability:colorchange:defender",
    "met": true,
-   "detail": "encountered 19 times with its precondition holding (50 more without it)"
+   "detail": "attributable mutation detection (1 leaves); encountered 19"
   },
   {
    "name": "contract ability:sandveil:defender",
    "met": true,
-   "detail": "encountered 185 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 185"
   },
   {
    "name": "contract ability:serenegrace:attacker",
-   "met": true,
-   "detail": "encountered 32 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 32 with its precondition holding"
   },
   {
    "name": "contract ability:wonderguard:defender",
    "met": true,
-   "detail": "encountered 91 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 91"
   },
   {
    "name": "contract ability:keeneye:defender",
    "met": true,
-   "detail": "encountered 114 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 114"
   },
   {
    "name": "contract ability:battlearmor:defender",
    "met": true,
-   "detail": "encountered 34 times with its precondition holding (168 more without it)"
+   "detail": "attributable mutation detection (1 leaves); encountered 34"
   },
   {
    "name": "contract ability:clearbody:defender",
    "met": true,
-   "detail": "encountered 70 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 70"
   },
   {
    "name": "contract ability:hugepower:attacker",
    "met": true,
-   "detail": "encountered 31 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 31"
   },
   {
    "name": "contract ability:marvelscale:defender",
    "met": false,
-   "detail": "encountered 0 times with its precondition holding (29 more without it)"
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding, 29 more without it"
   },
   {
    "name": "contract ability:purepower:attacker",
    "met": true,
-   "detail": "encountered 28 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 28"
   },
   {
    "name": "contract ability:shellarmor:defender",
    "met": true,
-   "detail": "encountered 30 times with its precondition holding (119 more without it)"
+   "detail": "attributable mutation detection (1 leaves); encountered 30"
   },
   {
    "name": "contract ability:shielddust:defender",
    "met": true,
-   "detail": "encountered 29 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 29"
   },
   {
    "name": "contract ability:whitesmoke:defender",
    "met": true,
-   "detail": "encountered 55 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 55"
   },
   {
    "name": "contract item:choiceband:attacker",
    "met": true,
-   "detail": "encountered 32 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 32"
   },
   {
    "name": "contract item:stick:attacker",
    "met": true,
-   "detail": "encountered 148 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 148"
   },
   {
    "name": "contract item:thickclub:attacker",
    "met": true,
-   "detail": "encountered 28 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 28"
   },
   {
    "name": "contract type:flying:immune",
    "met": true,
-   "detail": "encountered 122 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 122"
   },
   {
    "name": "contract volatile:substitute",
    "met": true,
-   "detail": "encountered 204 times with its precondition holding"
+   "detail": "188 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 204 with its precondition holding"
   },
   {
    "name": "contract volatile:protect",
    "met": true,
-   "detail": "encountered 315 times with its precondition holding"
+   "detail": "315 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 315 with its precondition holding"
   },
   {
    "name": "contract state:stage-limit:accuracy",
    "met": true,
-   "detail": "encountered 510 times with its precondition holding"
+   "detail": "456 witnessed uses (the target's stage was at the limit in the move's own direction at the instant of the move (no stage line on it first in the step), the move reached it, and no nonzero change of that stage was printed); encountered 510 with its precondition holding"
   },
   {
    "name": "negative control ability:clearbody:defender+protect",
@@ -1847,7 +1854,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
+  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1867,8 +1874,8 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 30.5,
-  "self_test": 74.2
+  "proof": 29.9,
+  "self_test": 80.1
  },
  "contract_digest": "f970cd967796658c9d062196422737697b3cb48202238de63c9b2d242821b660",
  "scenario_inventory": [

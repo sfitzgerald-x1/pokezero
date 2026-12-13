@@ -12,7 +12,7 @@
   "state": [
    "MISMATCH: 14 lanes"
   ],
-  "public": "device leg not run"
+  "public": "not certified by this harness; a --device run is diagnostic only"
  },
  "backend": {
   "state": "cpu (transition.step_with_chance)",
@@ -93,7 +93,8 @@
     "immune": 64,
     "missed": 43,
     "protected": 24,
-    "revealed:Insomnia": 64
+    "revealed:Insomnia": 64,
+    "witness": 64
    }
   },
   {
@@ -127,7 +128,8 @@
     "immune": 59,
     "missed": 41,
     "protected": 15,
-    "revealed:Vital Spirit": 59
+    "revealed:Vital Spirit": 59,
+    "witness": 59
    }
   },
   {
@@ -142,7 +144,8 @@
    "outcomes": {
     "immune": 4,
     "missed": 34,
-    "revealed:Soundproof": 4
+    "revealed:Soundproof": 4,
+    "witness": 4
    }
   },
   {
@@ -160,7 +163,8 @@
     "hit": 21,
     "immune": 18,
     "missed": 28,
-    "revealed:Vital Spirit": 18
+    "revealed:Vital Spirit": 18,
+    "witness": 21
    }
   },
   {
@@ -187,7 +191,8 @@
    ],
    "encountered": 57,
    "outcomes": {
-    "protected": 57
+    "protected": 57,
+    "witness": 57
    }
   },
   {
@@ -204,7 +209,8 @@
     "failed": 782,
     "hit": 66,
     "missed": 205,
-    "protected": 7
+    "protected": 7,
+    "witness": 782
    }
   },
   {
@@ -312,12 +318,12 @@
   {
    "name": "executed in contract_2",
    "met": true,
-   "detail": "388 uses"
+   "detail": "372 uses"
   },
   {
    "name": "executed in fuzz_holders",
    "met": true,
-   "detail": "234 uses"
+   "detail": "231 uses"
   },
   {
    "name": "executed in fuzz_mirror_substitute",
@@ -361,58 +367,58 @@
   },
   {
    "name": "contract ability:hustle:attacker",
-   "met": true,
-   "detail": "encountered 224 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 224 with its precondition holding"
   },
   {
    "name": "contract ability:pressure:defender",
-   "met": true,
-   "detail": "encountered 110 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 110 with its precondition holding"
   },
   {
    "name": "contract ability:compoundeyes:attacker",
-   "met": true,
-   "detail": "encountered 224 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 224 with its precondition holding"
   },
   {
    "name": "contract ability:insomnia:defender",
    "met": true,
-   "detail": "encountered 157 times with its precondition holding"
+   "detail": "64 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 157 with its precondition holding"
   },
   {
    "name": "contract ability:sandveil:defender",
-   "met": true,
-   "detail": "encountered 208 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 208 with its precondition holding"
   },
   {
    "name": "contract ability:vitalspirit:defender",
    "met": true,
-   "detail": "encountered 143 times with its precondition holding"
+   "detail": "59 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 143 with its precondition holding"
   },
   {
    "name": "contract ability:soundproof:defender",
    "met": true,
-   "detail": "encountered 38 times with its precondition holding"
+   "detail": "4 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 38 with its precondition holding"
   },
   {
    "name": "contract item:lumberry:defender",
    "met": true,
-   "detail": "encountered 67 times with its precondition holding"
+   "detail": "21 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 67 with its precondition holding"
   },
   {
    "name": "contract volatile:substitute",
-   "met": true,
-   "detail": "encountered 169 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 169 with its precondition holding"
   },
   {
    "name": "contract volatile:protect",
    "met": true,
-   "detail": "encountered 57 times with its precondition holding"
+   "detail": "57 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 57 with its precondition holding"
   },
   {
    "name": "contract state:has-status:slp",
    "met": true,
-   "detail": "encountered 1060 times with its precondition holding"
+   "detail": "782 witnessed uses (the target held a major status at the instant of the move (nothing in the step cured, set or replaced it first), the move reached it, and the status was refused or not applied); encountered 1060 with its precondition holding"
   },
   {
    "name": "negative control ability:insomnia:defender+miss",
@@ -741,7 +747,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
+  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
   "simulator": {
    "certified": true,
    "checks": {
@@ -761,7 +767,7 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 19.7,
+  "proof": 20.9,
   "self_test": 0.0
  },
  "contract_digest": "e8b19a3593418913e0b1995e6af7a8ccbfc12e4b06189d8b79da384deddbaf35",

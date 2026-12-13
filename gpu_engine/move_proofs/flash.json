@@ -10,6 +10,7 @@
  "registry_eligible": false,
  "reasons": {
   "state": [
+   "contract volatile:substitute: 0 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 290 with its precondition holding",
    "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
    "self-test ability:keeneye:defender .secondary.drop_block[28]: SURVIVED: every scenario still exact",
    "self-test ability:clearbody:defender .entry.attack_drop_immune[6]: SURVIVED: every scenario still exact",
@@ -20,7 +21,7 @@
    "self-test ability:whitesmoke:defender .secondary.drop_block[79]: SURVIVED: every scenario still exact",
    "self-test row .damage_moves.hits .damage_moves.hits[101]: SURVIVED: every scenario still exact"
   ],
-  "public": "device leg not run"
+  "public": "not certified by this harness; a --device run is diagnostic only"
  },
  "backend": {
   "state": "cpu (transition.step_with_chance)",
@@ -50,7 +51,7 @@
    ],
    "encountered": 188,
    "outcomes": {
-    "applied:boost:accuracy-1": 54,
+    "applied:boost:accuracy-1": 48,
     "hit": 54,
     "missed": 134
    }
@@ -65,7 +66,7 @@
    ],
    "encountered": 114,
    "outcomes": {
-    "applied:boost:accuracy-1": 86,
+    "applied:boost:accuracy-1": 80,
     "hit": 86,
     "missed": 28
    }
@@ -80,7 +81,7 @@
    ],
    "encountered": 206,
    "outcomes": {
-    "applied:boost:accuracy-1": 180,
+    "applied:boost:accuracy-1": 144,
     "hit": 180,
     "missed": 26
    }
@@ -95,7 +96,7 @@
    ],
    "encountered": 191,
    "outcomes": {
-    "applied:boost:accuracy-1": 70,
+    "applied:boost:accuracy-1": 68,
     "hit": 70,
     "missed": 121
    }
@@ -114,7 +115,8 @@
     "hit": 65,
     "missed": 35,
     "protected": 24,
-    "revealed:Keen Eye": 65
+    "revealed:Keen Eye": 65,
+    "witness": 65
    }
   },
   {
@@ -131,7 +133,8 @@
     "hit": 46,
     "missed": 22,
     "protected": 17,
-    "revealed:Clear Body": 46
+    "revealed:Clear Body": 46,
+    "witness": 46
    }
   },
   {
@@ -148,7 +151,8 @@
     "hit": 56,
     "missed": 22,
     "protected": 16,
-    "revealed:White Smoke": 56
+    "revealed:White Smoke": 56,
+    "witness": 56
    }
   },
   {
@@ -176,7 +180,8 @@
    ],
    "encountered": 103,
    "outcomes": {
-    "protected": 103
+    "protected": 103,
+    "witness": 103
    }
   },
   {
@@ -189,10 +194,10 @@
    ],
    "encountered": 297,
    "outcomes": {
-    "applied:boost:accuracy-1": 275,
     "hit": 275,
     "missed": 21,
-    "protected": 1
+    "protected": 1,
+    "witness": 234
    }
   },
   {
@@ -345,7 +350,7 @@
   {
    "name": "applied boost:accuracy-1",
    "met": true,
-   "detail": "1395 applications"
+   "detail": "1120 applications"
   },
   {
    "name": "threshold accuracy<70 (hit)",
@@ -360,52 +365,52 @@
   {
    "name": "contract ability:hustle:attacker",
    "met": true,
-   "detail": "encountered 188 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 188"
   },
   {
    "name": "contract ability:pressure:defender",
    "met": true,
-   "detail": "encountered 114 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 114"
   },
   {
    "name": "contract ability:compoundeyes:attacker",
    "met": true,
-   "detail": "encountered 206 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 206"
   },
   {
    "name": "contract ability:sandveil:defender",
    "met": true,
-   "detail": "encountered 191 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 191"
   },
   {
    "name": "contract ability:keeneye:defender",
    "met": true,
-   "detail": "encountered 149 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 149"
   },
   {
    "name": "contract ability:clearbody:defender",
    "met": true,
-   "detail": "encountered 102 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 102"
   },
   {
    "name": "contract ability:whitesmoke:defender",
    "met": true,
-   "detail": "encountered 119 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 119"
   },
   {
    "name": "contract volatile:substitute",
-   "met": true,
-   "detail": "encountered 290 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 290 with its precondition holding"
   },
   {
    "name": "contract volatile:protect",
    "met": true,
-   "detail": "encountered 103 times with its precondition holding"
+   "detail": "103 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 103 with its precondition holding"
   },
   {
    "name": "contract state:stage-limit:accuracy",
    "met": true,
-   "detail": "encountered 297 times with its precondition holding"
+   "detail": "234 witnessed uses (the target's stage was at the limit in the move's own direction at the instant of the move (no stage line on it first in the step), the move reached it, and no nonzero change of that stage was printed); encountered 297 with its precondition holding"
   },
   {
    "name": "negative control ability:clearbody:defender+miss",
@@ -1045,7 +1050,7 @@
   "misses": 1185,
   "crits": 0,
   "applied": {
-   "boost:accuracy-1": 1395
+   "boost:accuracy-1": 1120
   },
   "eligible_applied": {
    "boost:accuracy-1": 1111
@@ -1251,7 +1256,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
+  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1271,8 +1276,8 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 18.8,
-  "self_test": 53.0
+  "proof": 19.5,
+  "self_test": 55.9
  },
  "contract_digest": "aed7307d36353bed8f592e47a92cb31170dfd79de575631e196383baf44d4a85",
  "scenario_inventory": [

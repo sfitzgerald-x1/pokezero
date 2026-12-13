@@ -10,6 +10,7 @@
  "registry_eligible": false,
  "reasons": {
   "state": [
+   "contract volatile:substitute: 0 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 264 with its precondition holding",
    "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
    "self-test ability:clearbody:defender .entry.attack_drop_immune[6]: SURVIVED: every scenario still exact",
    "self-test ability:clearbody:defender .secondary.clear_body[6]: SURVIVED: every scenario still exact",
@@ -19,7 +20,7 @@
    "self-test ability:whitesmoke:defender .secondary.drop_block[79]: SURVIVED: every scenario still exact",
    "self-test row .damage_moves.hits .damage_moves.hits[172]: SURVIVED: every scenario still exact"
   ],
-  "public": "device leg not run"
+  "public": "not certified by this harness; a --device run is diagnostic only"
  },
  "backend": {
   "state": "cpu (transition.step_with_chance)",
@@ -49,7 +50,7 @@
    ],
    "encountered": 169,
    "outcomes": {
-    "applied:boost:def-1": 60,
+    "applied:boost:def-1": 48,
     "hit": 60,
     "missed": 109
    }
@@ -64,7 +65,7 @@
    ],
    "encountered": 110,
    "outcomes": {
-    "applied:boost:def-1": 110,
+    "applied:boost:def-1": 105,
     "hit": 110
    }
   },
@@ -96,7 +97,8 @@
     "failed": 15,
     "hit": 55,
     "protected": 20,
-    "revealed:Clear Body": 55
+    "revealed:Clear Body": 55,
+    "witness": 55
    }
   },
   {
@@ -112,7 +114,8 @@
     "failed": 22,
     "hit": 54,
     "protected": 9,
-    "revealed:White Smoke": 54
+    "revealed:White Smoke": 54,
+    "witness": 54
    }
   },
   {
@@ -139,7 +142,8 @@
    ],
    "encountered": 99,
    "outcomes": {
-    "protected": 99
+    "protected": 99,
+    "witness": 99
    }
   },
   {
@@ -152,10 +156,10 @@
    ],
    "encountered": 130,
    "outcomes": {
-    "applied:boost:def-1": 120,
     "failed": 3,
     "hit": 120,
-    "protected": 7
+    "protected": 7,
+    "witness": 110
    }
   },
   {
@@ -249,47 +253,47 @@
   {
    "name": "applied boost:def-1",
    "met": true,
-   "detail": "1217 applications"
+   "detail": "1097 applications"
   },
   {
    "name": "contract ability:hustle:attacker",
    "met": true,
-   "detail": "encountered 169 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 169"
   },
   {
    "name": "contract ability:pressure:defender",
    "met": true,
-   "detail": "encountered 110 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 110"
   },
   {
    "name": "contract ability:sandveil:defender",
    "met": true,
-   "detail": "encountered 152 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 152"
   },
   {
    "name": "contract ability:clearbody:defender",
    "met": true,
-   "detail": "encountered 90 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 90"
   },
   {
    "name": "contract ability:whitesmoke:defender",
    "met": true,
-   "detail": "encountered 85 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 85"
   },
   {
    "name": "contract volatile:substitute",
-   "met": true,
-   "detail": "encountered 264 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 264 with its precondition holding"
   },
   {
    "name": "contract volatile:protect",
    "met": true,
-   "detail": "encountered 99 times with its precondition holding"
+   "detail": "99 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 99 with its precondition holding"
   },
   {
    "name": "contract state:stage-limit:def",
    "met": true,
-   "detail": "encountered 130 times with its precondition holding"
+   "detail": "110 witnessed uses (the target's stage was at the limit in the move's own direction at the instant of the move (no stage line on it first in the step), the move reached it, and no nonzero change of that stage was printed); encountered 130 with its precondition holding"
   },
   {
    "name": "negative control ability:clearbody:defender+protect",
@@ -812,7 +816,7 @@
   "misses": 193,
   "crits": 0,
   "applied": {
-   "boost:def-1": 1217
+   "boost:def-1": 1097
   },
   "eligible_applied": {
    "boost:def-1": 1089
@@ -975,7 +979,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
+  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
   "simulator": {
    "certified": true,
    "checks": {
@@ -995,8 +999,8 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 14.8,
-  "self_test": 33.0
+  "proof": 15.0,
+  "self_test": 33.1
  },
  "contract_digest": "285092441f41912ed6e33fb6ea178d6f69a34ae8d484554e637aa4f3c0dd8337",
  "scenario_inventory": [

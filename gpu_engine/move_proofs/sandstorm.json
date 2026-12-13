@@ -10,11 +10,13 @@
  "registry_eligible": false,
  "reasons": {
   "state": [
+   "contract ability:sandveil:defender: 0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 76 with its precondition holding",
+   "contract type:ground:sandstorm: no attributable mutation detection, and no committed witness definition for this entry kind (encountered 138 times; presence is not evidence)",
    "self-test ability:sandveil:defender .weather.sand_veil[55]: UNATTRIBUTED: {'first_unattributed': {'scenario': 'fuzz_holders', 'case': None, 'step': 0, 'fields': ['1:0:hp']}, 'unattributed_lanes': 11}",
    "self-test type:ground:sandstorm .weather.sand_immune_type[5]: UNATTRIBUTED: {'first_unattributed': {'scenario': 'matchups', 'case': 'matchup:x0.5 Groudon', 'step': 0, 'fields': ['1:0:hp']}, 'unattributed_lanes': 15}",
    "self-test row .damage_moves.hits .damage_moves.hits[265]: SURVIVED: every scenario still exact"
   ],
-  "public": "device leg not run"
+  "public": "not certified by this harness; a --device run is diagnostic only"
  },
  "backend": {
   "state": "cpu (transition.step_with_chance)",
@@ -127,23 +129,23 @@
   },
   {
    "name": "contract ability:sandveil:defender",
-   "met": true,
-   "detail": "encountered 76 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 76 with its precondition holding"
   },
   {
    "name": "contract type:ground:sandstorm",
-   "met": true,
-   "detail": "encountered 138 times with its precondition holding"
+   "met": false,
+   "detail": "no attributable mutation detection, and no committed witness definition for this entry kind (encountered 138 times; presence is not evidence)"
   },
   {
    "name": "contract type:rock:sandstorm",
    "met": true,
-   "detail": "encountered 338 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 338"
   },
   {
    "name": "contract type:steel:sandstorm",
    "met": true,
-   "detail": "encountered 58 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 58"
   },
   {
    "name": "self-test ability:sandveil:defender .weather.sand_veil[55]",
@@ -555,7 +557,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
+  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
   "simulator": {
    "certified": true,
    "checks": {
@@ -575,8 +577,8 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 8.5,
-  "self_test": 14.3
+  "proof": 8.9,
+  "self_test": 15.0
  },
  "contract_digest": "8ab8b3f031d642deaf0584e3e6aebc7f2f26a3265913991a7842eedd92f6a545",
  "scenario_inventory": [

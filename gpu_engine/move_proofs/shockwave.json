@@ -13,7 +13,7 @@
    "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
    "self-test row .always_hit .always_hit[278]: SURVIVED: every scenario still exact"
   ],
-  "public": "device leg not run"
+  "public": "not certified by this harness; a --device run is diagnostic only"
  },
  "backend": {
   "state": "cpu (transition.step_with_chance)",
@@ -87,7 +87,8 @@
     "failed": 9,
     "immune": 87,
     "protected": 21,
-    "revealed:Volt Absorb": 96
+    "revealed:Volt Absorb": 96,
+    "witness": 96
    }
   },
   {
@@ -101,7 +102,8 @@
    "encountered": 19,
    "outcomes": {
     "hit": 19,
-    "revealed:Color Change": 19
+    "revealed:Color Change": 19,
+    "witness": 19
    }
   },
   {
@@ -116,7 +118,8 @@
    "outcomes": {
     "immune": 94,
     "protected": 14,
-    "revealed:Wonder Guard": 94
+    "revealed:Wonder Guard": 94,
+    "witness": 94
    }
   },
   {
@@ -208,7 +211,8 @@
    "encountered": 96,
    "outcomes": {
     "immune": 83,
-    "protected": 13
+    "protected": 13,
+    "witness": 83
    }
   },
   {
@@ -225,7 +229,8 @@
     "immune": 44,
     "protected": 9,
     "revealed:Volt Absorb": 31,
-    "substitute": 151
+    "substitute": 151,
+    "witness": 151
    }
   },
   {
@@ -238,7 +243,8 @@
    ],
    "encountered": 113,
    "outcomes": {
-    "protected": 113
+    "protected": 113,
+    "witness": 113
    }
   },
   {
@@ -298,7 +304,7 @@
   {
    "name": "executed in fuzz_holders",
    "met": true,
-   "detail": "240 uses"
+   "detail": "229 uses"
   },
   {
    "name": "executed in fuzz_mirror_substitute",
@@ -323,77 +329,77 @@
   {
    "name": "contract ability:minus:attacker",
    "met": true,
-   "detail": "encountered 30 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 30"
   },
   {
    "name": "contract ability:plus:attacker",
    "met": true,
-   "detail": "encountered 27 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 27"
   },
   {
    "name": "contract ability:pressure:defender",
    "met": true,
-   "detail": "encountered 86 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 86"
   },
   {
    "name": "contract ability:voltabsorb:defender",
    "met": true,
-   "detail": "encountered 117 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 117"
   },
   {
    "name": "contract ability:colorchange:defender",
    "met": true,
-   "detail": "encountered 19 times with its precondition holding (35 more without it)"
+   "detail": "attributable mutation detection (1 leaves); encountered 19"
   },
   {
    "name": "contract ability:wonderguard:defender",
    "met": true,
-   "detail": "encountered 108 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 108"
   },
   {
    "name": "contract ability:battlearmor:defender",
    "met": true,
-   "detail": "encountered 22 times with its precondition holding (100 more without it)"
+   "detail": "attributable mutation detection (1 leaves); encountered 22"
   },
   {
    "name": "contract ability:shellarmor:defender",
    "met": true,
-   "detail": "encountered 23 times with its precondition holding (99 more without it)"
+   "detail": "attributable mutation detection (1 leaves); encountered 23"
   },
   {
    "name": "contract item:lightball:attacker",
    "met": true,
-   "detail": "encountered 29 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 29"
   },
   {
    "name": "contract item:stick:attacker",
    "met": true,
-   "detail": "encountered 125 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 125"
   },
   {
    "name": "contract item:souldew:defender",
    "met": true,
-   "detail": "encountered 28 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 28"
   },
   {
    "name": "contract item:souldew:attacker",
    "met": true,
-   "detail": "encountered 23 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 23"
   },
   {
    "name": "contract type:ground:immune",
    "met": true,
-   "detail": "encountered 96 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 96"
   },
   {
    "name": "contract volatile:substitute",
    "met": true,
-   "detail": "encountered 210 times with its precondition holding"
+   "detail": "151 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 210 with its precondition holding"
   },
   {
    "name": "contract volatile:protect",
    "met": true,
-   "detail": "encountered 113 times with its precondition holding"
+   "detail": "113 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 113 with its precondition holding"
   },
   {
    "name": "negative control ability:voltabsorb:defender+protect",
@@ -1184,7 +1190,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
+  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1209,8 +1215,8 @@
   }
  },
  "seconds": {
-  "proof": 19.5,
-  "self_test": 34.8
+  "proof": 20.4,
+  "self_test": 37.4
  },
  "contract_digest": "0ae62ce0d7a02991d9483e7100bdb2da602c6b1b7863dac9956137fd42c90be9",
  "scenario_inventory": [

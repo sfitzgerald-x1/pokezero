@@ -12,7 +12,7 @@
   "state": [
    "UNRESOLVED: 20 lanes"
   ],
-  "public": "device leg not run"
+  "public": "not certified by this harness; a --device run is diagnostic only"
  },
  "backend": {
   "state": "cpu (transition.step_with_chance)",
@@ -71,7 +71,8 @@
    "encountered": 10,
    "outcomes": {
     "hit": 10,
-    "revealed:Color Change": 10
+    "revealed:Color Change": 10,
+    "witness": 10
    }
   },
   {
@@ -235,7 +236,8 @@
    "outcomes": {
     "missed": 11,
     "protected": 1,
-    "substitute": 163
+    "substitute": 163,
+    "witness": 163
    }
   },
   {
@@ -248,7 +250,8 @@
    ],
    "encountered": 137,
    "outcomes": {
-    "protected": 137
+    "protected": 137,
+    "witness": 137
    }
   },
   {
@@ -319,7 +322,7 @@
   {
    "name": "executed in contract_1",
    "met": true,
-   "detail": "385 uses"
+   "detail": "360 uses"
   },
   {
    "name": "executed in contract_2",
@@ -334,7 +337,7 @@
   {
    "name": "executed in fuzz_holders",
    "met": true,
-   "detail": "219 uses"
+   "detail": "166 uses"
   },
   {
    "name": "executed in fuzz_mirror_substitute",
@@ -378,83 +381,83 @@
   },
   {
    "name": "contract ability:hustle:attacker",
-   "met": true,
-   "detail": "encountered 181 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 181 with its precondition holding"
   },
   {
    "name": "contract ability:pressure:defender",
-   "met": true,
-   "detail": "encountered 52 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 52 with its precondition holding"
   },
   {
    "name": "contract ability:colorchange:defender",
    "met": true,
-   "detail": "encountered 10 times with its precondition holding (6 more without it)"
+   "detail": "10 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 10 with its precondition holding, 6 more without it"
   },
   {
    "name": "contract ability:compoundeyes:attacker",
-   "met": true,
-   "detail": "encountered 120 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 120 with its precondition holding"
   },
   {
    "name": "contract ability:sandveil:defender",
-   "met": true,
-   "detail": "encountered 176 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 176 with its precondition holding"
   },
   {
    "name": "contract ability:wonderguard:defender",
-   "met": true,
-   "detail": "encountered 49 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 49 with its precondition holding"
   },
   {
    "name": "contract ability:battlearmor:defender",
-   "met": true,
-   "detail": "encountered 38 times with its precondition holding (73 more without it)"
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 38 with its precondition holding, 73 more without it"
   },
   {
    "name": "contract ability:hugepower:attacker",
-   "met": true,
-   "detail": "encountered 28 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 28 with its precondition holding"
   },
   {
    "name": "contract ability:marvelscale:defender",
    "met": false,
-   "detail": "encountered 0 times with its precondition holding (63 more without it)"
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 0 with its precondition holding, 63 more without it"
   },
   {
    "name": "contract ability:purepower:attacker",
-   "met": true,
-   "detail": "encountered 25 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 25 with its precondition holding"
   },
   {
    "name": "contract ability:shellarmor:defender",
-   "met": true,
-   "detail": "encountered 39 times with its precondition holding (62 more without it)"
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 39 with its precondition holding, 62 more without it"
   },
   {
    "name": "contract item:choiceband:attacker",
-   "met": true,
-   "detail": "encountered 22 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 22 with its precondition holding"
   },
   {
    "name": "contract item:stick:attacker",
    "met": false,
-   "detail": "encountered 0 times with its precondition holding"
+   "detail": "0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 0 with its precondition holding"
   },
   {
    "name": "contract item:thickclub:attacker",
-   "met": true,
-   "detail": "encountered 26 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 26 with its precondition holding"
   },
   {
    "name": "contract volatile:substitute",
    "met": true,
-   "detail": "encountered 175 times with its precondition holding"
+   "detail": "163 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 175 with its precondition holding"
   },
   {
    "name": "contract volatile:protect",
    "met": true,
-   "detail": "encountered 137 times with its precondition holding"
+   "detail": "137 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 137 with its precondition holding"
   },
   {
    "name": "negative control ability:wonderguard:defender+miss",
@@ -773,7 +776,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
+  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
   "simulator": {
    "certified": true,
    "checks": {
@@ -798,7 +801,7 @@
   }
  },
  "seconds": {
-  "proof": 31.7,
+  "proof": 32.7,
   "self_test": 0.0
  },
  "contract_digest": "1eaa30ef2a45c27b7418e809a91e3dc6f7984ec6d6bab2426ad437e307f60857",

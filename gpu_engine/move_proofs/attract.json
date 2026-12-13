@@ -13,7 +13,7 @@
    "unhandled simulator handler condition.onEnd (not on the committed handled list)",
    "unhandled simulator handler condition.onUpdate (not on the committed handled list)"
   ],
-  "public": "device leg not run"
+  "public": "not certified by this harness; a --device run is diagnostic only"
  },
  "backend": {
   "state": "cpu (transition.step_with_chance)",
@@ -122,7 +122,8 @@
    ],
    "encountered": 65,
    "outcomes": {
-    "protected": 65
+    "protected": 65,
+    "witness": 65
    }
   },
   {
@@ -150,7 +151,8 @@
    "encountered": 460,
    "outcomes": {
     "failed": 2,
-    "immune": 458
+    "immune": 458,
+    "witness": 460
    }
   },
   {
@@ -163,7 +165,8 @@
    ],
    "encountered": 163,
    "outcomes": {
-    "immune": 163
+    "immune": 163,
+    "witness": 163
    }
   },
   {
@@ -246,47 +249,47 @@
   {
    "name": "contract ability:hustle:attacker",
    "met": true,
-   "detail": "encountered 151 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 151"
   },
   {
    "name": "contract ability:pressure:defender",
    "met": true,
-   "detail": "encountered 134 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 134"
   },
   {
    "name": "contract ability:sandveil:defender",
    "met": true,
-   "detail": "encountered 170 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 170"
   },
   {
    "name": "contract ability:oblivious:defender",
    "met": true,
-   "detail": "encountered 94 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 94"
   },
   {
    "name": "contract volatile:substitute",
-   "met": true,
-   "detail": "encountered 298 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 298 with its precondition holding"
   },
   {
    "name": "contract volatile:protect",
    "met": true,
-   "detail": "encountered 65 times with its precondition holding"
+   "detail": "65 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 65 with its precondition holding"
   },
   {
    "name": "contract state:has-volatile:attract",
-   "met": true,
-   "detail": "encountered 674 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the target held the volatile at the instant of the move (nothing ended or started it first in the step), the move reached it, and the volatile was refused or not applied); encountered 674 with its precondition holding"
   },
   {
    "name": "contract state:same-gender",
    "met": true,
-   "detail": "encountered 460 times with its precondition holding (11 more without it)"
+   "detail": "460 witnessed uses (the move reached a target with the gender condition and was refused (-fail or -immune)); encountered 460 with its precondition holding, 11 more without it"
   },
   {
    "name": "contract state:genderless",
    "met": true,
-   "detail": "encountered 163 times with its precondition holding"
+   "detail": "163 witnessed uses (the move reached a target with the gender condition and was refused (-fail or -immune)); encountered 163 with its precondition holding"
   },
   {
    "name": "negative control ability:oblivious:defender+protect",
@@ -900,7 +903,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
+  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
   "simulator": {
    "certified": true,
    "checks": {
@@ -920,8 +923,8 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 11.8,
-  "self_test": 22.0
+  "proof": 12.2,
+  "self_test": 23.0
  },
  "contract_digest": "091acc967f62d480e4934579df03a7f501722ec454cee4dcdbcb1ce65b418137",
  "scenario_inventory": [

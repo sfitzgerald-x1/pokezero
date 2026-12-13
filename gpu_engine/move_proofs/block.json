@@ -12,7 +12,7 @@
   "state": [
    "unhandled simulator handler move.onHit (not on the committed handled list)"
   ],
-  "public": "device leg not run"
+  "public": "not certified by this harness; a --device run is diagnostic only"
  },
  "backend": {
   "state": "cpu (transition.step_with_chance)",
@@ -67,7 +67,8 @@
    ],
    "encountered": 47,
    "outcomes": {
-    "protected": 47
+    "protected": 47,
+    "witness": 47
    }
   }
  ],
@@ -105,17 +106,17 @@
   {
    "name": "contract ability:pressure:defender",
    "met": true,
-   "detail": "encountered 110 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 110"
   },
   {
    "name": "contract volatile:substitute",
-   "met": true,
-   "detail": "encountered 227 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 227 with its precondition holding"
   },
   {
    "name": "contract volatile:protect",
    "met": true,
-   "detail": "encountered 47 times with its precondition holding"
+   "detail": "47 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 47 with its precondition holding"
   },
   {
    "name": "self-test ability:pressure:defender .entry.pressure[47]",
@@ -499,7 +500,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
+  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
   "simulator": {
    "certified": true,
    "checks": {
@@ -520,7 +521,7 @@
  "deferred_classes": {},
  "seconds": {
   "proof": 8.2,
-  "self_test": 14.1
+  "self_test": 14.7
  },
  "contract_digest": "0e44e76cf127462a3fa6c7b44a1d275b393414edb667387ff94a1c9399d54a1a",
  "scenario_inventory": [

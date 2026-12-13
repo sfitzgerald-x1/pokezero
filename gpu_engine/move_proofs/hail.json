@@ -12,7 +12,7 @@
   "state": [
    "self-test row .damage_moves.hits .damage_moves.hits[122]: SURVIVED: every scenario still exact"
   ],
-  "public": "device leg not run"
+  "public": "not certified by this harness; a --device run is diagnostic only"
  },
  "backend": {
   "state": "cpu (transition.step_with_chance)",
@@ -65,7 +65,7 @@
   {
    "name": "executed in fuzz_holders",
    "met": true,
-   "detail": "222 uses"
+   "detail": "216 uses"
   },
   {
    "name": "executed in fuzz_mirror_substitute",
@@ -85,7 +85,7 @@
   {
    "name": "contract type:ice:hail",
    "met": true,
-   "detail": "encountered 473 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 473"
   },
   {
    "name": "self-test type:ice:hail .weather.ice_type[()]",
@@ -415,7 +415,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
+  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
   "simulator": {
    "certified": true,
    "checks": {
@@ -440,8 +440,8 @@
   }
  },
  "seconds": {
-  "proof": 6.5,
-  "self_test": 21.0
+  "proof": 6.2,
+  "self_test": 21.6
  },
  "contract_digest": "47ad5a76ef064349818170fbc1aab6c7a140efb6291e59dc7d98d7a93b229578",
  "scenario_inventory": [

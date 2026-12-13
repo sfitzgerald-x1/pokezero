@@ -10,6 +10,9 @@
  "registry_eligible": false,
  "reasons": {
   "state": [
+   "contract type:poison:psn: no attributable mutation detection, and no committed witness definition for this entry kind (encountered 144 times; presence is not evidence)",
+   "contract type:steel:psn: no attributable mutation detection, and no committed witness definition for this entry kind (encountered 61 times; presence is not evidence)",
+   "contract volatile:substitute: 0 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 222 with its precondition holding",
    "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
    "self-test ability:immunity:defender .entry.status_cure[24]: SURVIVED: every scenario still exact",
    "self-test type:poison:psn .effects.status_immunity[(slice(None, None, None), 4)]: SURVIVED: every scenario still exact",
@@ -18,7 +21,7 @@
    "self-test type:steel:psn .secondary.type_immunity[(slice(None, None, None), 9)]: SURVIVED: every scenario still exact",
    "self-test row .damage_moves.hits .damage_moves.hits[225]: SURVIVED: every scenario still exact"
   ],
-  "public": "device leg not run"
+  "public": "not certified by this harness; a --device run is diagnostic only"
  },
  "backend": {
   "state": "cpu (transition.step_with_chance)",
@@ -133,7 +136,8 @@
     "immune": 69,
     "missed": 25,
     "protected": 16,
-    "revealed:Immunity": 69
+    "revealed:Immunity": 69,
+    "witness": 69
    }
   },
   {
@@ -151,7 +155,8 @@
     "hit": 27,
     "immune": 22,
     "missed": 19,
-    "revealed:Immunity": 22
+    "revealed:Immunity": 22,
+    "witness": 27
    }
   },
   {
@@ -208,7 +213,8 @@
    ],
    "encountered": 80,
    "outcomes": {
-    "protected": 80
+    "protected": 80,
+    "witness": 80
    }
   },
   {
@@ -225,7 +231,8 @@
     "failed": 1021,
     "hit": 39,
     "missed": 199,
-    "protected": 38
+    "protected": 38,
+    "witness": 602
    }
   },
   {
@@ -365,62 +372,62 @@
   {
    "name": "contract ability:hustle:attacker",
    "met": true,
-   "detail": "encountered 224 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 224"
   },
   {
    "name": "contract ability:pressure:defender",
    "met": true,
-   "detail": "encountered 104 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 104"
   },
   {
    "name": "contract ability:compoundeyes:attacker",
    "met": true,
-   "detail": "encountered 224 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 224"
   },
   {
    "name": "contract ability:sandveil:defender",
    "met": true,
-   "detail": "encountered 203 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 203"
   },
   {
    "name": "contract ability:synchronize:defender",
    "met": true,
-   "detail": "encountered 59 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 59"
   },
   {
    "name": "contract ability:immunity:defender",
    "met": true,
-   "detail": "encountered 141 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 141"
   },
   {
    "name": "contract item:lumberry:defender",
    "met": true,
-   "detail": "encountered 68 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 68"
   },
   {
    "name": "contract type:poison:psn",
-   "met": true,
-   "detail": "encountered 144 times with its precondition holding"
+   "met": false,
+   "detail": "no attributable mutation detection, and no committed witness definition for this entry kind (encountered 144 times; presence is not evidence)"
   },
   {
    "name": "contract type:steel:psn",
-   "met": true,
-   "detail": "encountered 61 times with its precondition holding"
+   "met": false,
+   "detail": "no attributable mutation detection, and no committed witness definition for this entry kind (encountered 61 times; presence is not evidence)"
   },
   {
    "name": "contract volatile:substitute",
-   "met": true,
-   "detail": "encountered 222 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 222 with its precondition holding"
   },
   {
    "name": "contract volatile:protect",
    "met": true,
-   "detail": "encountered 80 times with its precondition holding"
+   "detail": "80 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 80 with its precondition holding"
   },
   {
    "name": "contract state:has-status:psn",
    "met": true,
-   "detail": "encountered 1297 times with its precondition holding"
+   "detail": "602 witnessed uses (the target held a major status at the instant of the move (nothing in the step cured, set or replaced it first), the move reached it, and the status was refused or not applied); encountered 1297 with its precondition holding"
   },
   {
    "name": "negative control ability:immunity:defender+miss",
@@ -1219,7 +1226,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
+  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1239,8 +1246,8 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 17.7,
-  "self_test": 46.0
+  "proof": 18.5,
+  "self_test": 48.9
  },
  "contract_digest": "3135f07b2fed43461cab86528413651303d7605476091491d9708a172a4dd45b",
  "scenario_inventory": [

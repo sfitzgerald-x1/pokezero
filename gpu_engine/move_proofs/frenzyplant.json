@@ -10,13 +10,16 @@
  "registry_eligible": false,
  "reasons": {
   "state": [
+   "contract item:lightball:attacker: 0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 16 with its precondition holding",
+   "contract item:stick:attacker: 0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 80 with its precondition holding",
+   "contract item:souldew:attacker: 0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 16 with its precondition holding",
    "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact",
    "self-test item:lightball:attacker .items.light_ball[52]: SURVIVED: every scenario still exact",
    "self-test item:stick:attacker .critical.stick[116]: SURVIVED: every scenario still exact",
    "self-test item:souldew:attacker .items.soul_dew[111]: UNATTRIBUTED: {'first_unattributed': {'scenario': 'contract_2', 'case': 'item:souldew:defender', 'step': 0, 'fields': ['0:0:hp', '1:0:hp']}, 'unattributed_lanes': 3}",
    "boundary ability:compoundeyes:attacker accuracy: threshold 117 (simulator) is 100 or more: no draw can miss, so the modifier has no observable boundary (unmet; never credited)"
   ],
-  "public": "device leg not run"
+  "public": "not certified by this harness; a --device run is diagnostic only"
  },
  "backend": {
   "state": "cpu (transition.step_with_chance)",
@@ -92,7 +95,8 @@
    "outcomes": {
     "applied:volatile:mustrecharge:self": 14,
     "hit": 14,
-    "revealed:Color Change": 14
+    "revealed:Color Change": 14,
+    "witness": 14
    }
   },
   {
@@ -136,7 +140,8 @@
     "immune": 77,
     "missed": 29,
     "protected": 16,
-    "revealed:Wonder Guard": 77
+    "revealed:Wonder Guard": 77,
+    "witness": 77
    }
   },
   {
@@ -231,7 +236,8 @@
    "encountered": 272,
    "outcomes": {
     "missed": 2,
-    "substitute": 270
+    "substitute": 270,
+    "witness": 270
    }
   },
   {
@@ -244,7 +250,8 @@
    ],
    "encountered": 64,
    "outcomes": {
-    "protected": 64
+    "protected": 64,
+    "witness": 64
    }
   },
   {
@@ -323,7 +330,7 @@
   {
    "name": "executed in contract_1",
    "met": true,
-   "detail": "279 uses"
+   "detail": "271 uses"
   },
   {
    "name": "executed in contract_2",
@@ -338,7 +345,7 @@
   {
    "name": "executed in fuzz_holders",
    "met": true,
-   "detail": "171 uses"
+   "detail": "166 uses"
   },
   {
    "name": "executed in fuzz_mirror_substitute",
@@ -383,77 +390,77 @@
   {
    "name": "contract ability:minus:attacker",
    "met": true,
-   "detail": "encountered 14 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 14"
   },
   {
    "name": "contract ability:plus:attacker",
    "met": true,
-   "detail": "encountered 15 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 15"
   },
   {
    "name": "contract ability:pressure:defender",
    "met": true,
-   "detail": "encountered 49 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 49"
   },
   {
    "name": "contract ability:colorchange:defender",
    "met": true,
-   "detail": "encountered 14 times with its precondition holding (17 more without it)"
+   "detail": "attributable mutation detection (1 leaves); encountered 14"
   },
   {
    "name": "contract ability:compoundeyes:attacker",
    "met": true,
-   "detail": "encountered 80 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 80"
   },
   {
    "name": "contract ability:sandveil:defender",
    "met": true,
-   "detail": "encountered 161 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 161"
   },
   {
    "name": "contract ability:wonderguard:defender",
    "met": true,
-   "detail": "encountered 122 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 122"
   },
   {
    "name": "contract ability:battlearmor:defender",
    "met": true,
-   "detail": "encountered 9 times with its precondition holding (49 more without it)"
+   "detail": "attributable mutation detection (1 leaves); encountered 9"
   },
   {
    "name": "contract ability:shellarmor:defender",
    "met": true,
-   "detail": "encountered 9 times with its precondition holding (44 more without it)"
+   "detail": "attributable mutation detection (1 leaves); encountered 9"
   },
   {
    "name": "contract item:lightball:attacker",
-   "met": true,
-   "detail": "encountered 16 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 16 with its precondition holding"
   },
   {
    "name": "contract item:stick:attacker",
-   "met": true,
-   "detail": "encountered 80 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 80 with its precondition holding"
   },
   {
    "name": "contract item:souldew:defender",
    "met": true,
-   "detail": "encountered 16 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 16"
   },
   {
    "name": "contract item:souldew:attacker",
-   "met": true,
-   "detail": "encountered 16 times with its precondition holding"
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 16 with its precondition holding"
   },
   {
    "name": "contract volatile:substitute",
    "met": true,
-   "detail": "encountered 272 times with its precondition holding"
+   "detail": "270 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 272 with its precondition holding"
   },
   {
    "name": "contract volatile:protect",
    "met": true,
-   "detail": "encountered 64 times with its precondition holding"
+   "detail": "64 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 64 with its precondition holding"
   },
   {
    "name": "negative control ability:wonderguard:defender+miss",
@@ -1347,7 +1354,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
+  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1372,8 +1379,8 @@
   }
  },
  "seconds": {
-  "proof": 19.8,
-  "self_test": 38.0
+  "proof": 20.2,
+  "self_test": 40.1
  },
  "contract_digest": "9d0c33709d8ab9dcde51d3335a31e52f1436f910677f6691172aee0ef66af493",
  "scenario_inventory": [

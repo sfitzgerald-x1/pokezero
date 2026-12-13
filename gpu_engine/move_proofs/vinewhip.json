@@ -12,7 +12,7 @@
   "state": [
    "self-test ability:pressure:defender .entry.pressure[47]: SURVIVED: every scenario still exact"
   ],
-  "public": "device leg not run"
+  "public": "not certified by this harness; a --device run is diagnostic only"
  },
  "backend": {
   "state": "cpu (transition.step_with_chance)",
@@ -172,7 +172,8 @@
    "encountered": 4,
    "outcomes": {
     "hit": 4,
-    "revealed:Color Change": 4
+    "revealed:Color Change": 4,
+    "witness": 4
    }
   },
   {
@@ -201,7 +202,8 @@
    "outcomes": {
     "immune": 36,
     "protected": 15,
-    "revealed:Wonder Guard": 36
+    "revealed:Wonder Guard": 36,
+    "witness": 36
    }
   },
   {
@@ -293,7 +295,8 @@
    "encountered": 151,
    "outcomes": {
     "protected": 3,
-    "substitute": 148
+    "substitute": 148,
+    "witness": 148
    }
   },
   {
@@ -306,7 +309,8 @@
    ],
    "encountered": 98,
    "outcomes": {
-    "protected": 98
+    "protected": 98,
+    "witness": 98
    }
   },
   {
@@ -422,102 +426,102 @@
   {
    "name": "contract ability:cutecharm:defender",
    "met": true,
-   "detail": "encountered 91 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 91"
   },
   {
    "name": "contract ability:effectspore:defender",
    "met": true,
-   "detail": "encountered 41 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 41"
   },
   {
    "name": "contract ability:flamebody:defender",
    "met": true,
-   "detail": "encountered 79 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 79"
   },
   {
    "name": "contract ability:minus:attacker",
    "met": true,
-   "detail": "encountered 26 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 26"
   },
   {
    "name": "contract ability:plus:attacker",
    "met": true,
-   "detail": "encountered 24 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 24"
   },
   {
    "name": "contract ability:poisonpoint:defender",
    "met": true,
-   "detail": "encountered 73 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 73"
   },
   {
    "name": "contract ability:pressure:defender",
    "met": true,
-   "detail": "encountered 65 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 65"
   },
   {
    "name": "contract ability:roughskin:defender",
    "met": true,
-   "detail": "encountered 39 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 39"
   },
   {
    "name": "contract ability:static:defender",
    "met": true,
-   "detail": "encountered 21 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 21"
   },
   {
    "name": "contract ability:colorchange:defender",
    "met": true,
-   "detail": "encountered 4 times with its precondition holding (17 more without it)"
+   "detail": "attributable mutation detection (1 leaves); encountered 4"
   },
   {
    "name": "contract ability:sandveil:defender",
    "met": true,
-   "detail": "encountered 114 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 114"
   },
   {
    "name": "contract ability:wonderguard:defender",
    "met": true,
-   "detail": "encountered 51 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 51"
   },
   {
    "name": "contract ability:battlearmor:defender",
    "met": true,
-   "detail": "encountered 24 times with its precondition holding (90 more without it)"
+   "detail": "attributable mutation detection (1 leaves); encountered 24"
   },
   {
    "name": "contract ability:shellarmor:defender",
    "met": true,
-   "detail": "encountered 22 times with its precondition holding (98 more without it)"
+   "detail": "attributable mutation detection (1 leaves); encountered 22"
   },
   {
    "name": "contract item:lightball:attacker",
    "met": true,
-   "detail": "encountered 32 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 32"
   },
   {
    "name": "contract item:stick:attacker",
    "met": true,
-   "detail": "encountered 159 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 159"
   },
   {
    "name": "contract item:souldew:defender",
    "met": true,
-   "detail": "encountered 27 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 27"
   },
   {
    "name": "contract item:souldew:attacker",
    "met": true,
-   "detail": "encountered 32 times with its precondition holding"
+   "detail": "attributable mutation detection (1 leaves); encountered 32"
   },
   {
    "name": "contract volatile:substitute",
    "met": true,
-   "detail": "encountered 151 times with its precondition holding"
+   "detail": "148 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 151 with its precondition holding"
   },
   {
    "name": "contract volatile:protect",
    "met": true,
-   "detail": "encountered 98 times with its precondition holding"
+   "detail": "98 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 98 with its precondition holding"
   },
   {
    "name": "negative control ability:wonderguard:defender+protect",
@@ -1487,7 +1491,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "c43a1601bf861db1778c880c53f89c303c883bbd",
+  "engine_source": "2ac2ae4b6831022a121dc49e60e4ecac2f36c008",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1507,8 +1511,8 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 22.4,
-  "self_test": 41.5
+  "proof": 22.9,
+  "self_test": 46.7
  },
  "contract_digest": "b17b21cfa59ee99ad8cf72dbc10a9d2fd017496436113af6b10ba5706e8133be",
  "scenario_inventory": [
