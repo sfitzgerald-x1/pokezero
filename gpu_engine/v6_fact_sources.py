@@ -17,7 +17,10 @@ Rules for every source:
   than reading it as zero;
 - the facts of all sources are distinct, and each is a fact name of the reference projector's ``FACTS`` table.
 
-``facts_from(arrays, observer_sides)`` takes ``{source name: producer array}`` and returns the merged facts.
+``facts_from(arrays, observer_sides, rows)`` takes ``{source name: (producer array, its rows)}`` and returns the merged
+facts. Rows are bound by identity: ``rows`` is the int64 decision address ``[B, 3]`` of each row, and every producer
+array must come with exactly the same rows (same bytes, same order), so facts from two carries can never be merged row
+by row unless they describe the same decisions. Observer sides must already be int32 (never converted).
 """
 from __future__ import annotations
 
@@ -46,9 +49,11 @@ def observer_relative(turns, observer_sides, names):
     turns = jnp.asarray(turns)
     if turns.ndim != 3 or turns.shape[1] != 2 or turns.shape[2] != len(names):
         raise ValueError(f'a per-side producer array is [B, 2, {len(names)}], got {tuple(turns.shape)}')
+    if getattr(observer_sides, 'dtype', None) is None or np.dtype(observer_sides.dtype) != np.int32:
+        raise ValueError(f'one int32 observer side per row is required, got dtype {getattr(observer_sides, "dtype", None)}')
     observer = jnp.asarray(observer_sides)
-    if observer.shape != turns.shape[:1] or np.dtype(observer.dtype).kind not in 'iu':
-        raise ValueError('one integer observer side per row is required')
+    if observer.shape != turns.shape[:1]:
+        raise ValueError('one int32 observer side per row is required')
     valid = (observer == 0) | (observer == 1)
     rows = jnp.arange(turns.shape[0])
     own_side = jnp.clip(observer, 0, 1).astype(jnp.int32)
@@ -80,15 +85,31 @@ def sourced_facts():
     return frozenset(fact for source in SOURCES.values() for fact in source.facts)
 
 
-def facts_from(arrays, observer_sides):
-    """The merged facts of ``{source name: producer array}``."""
+ROWS_REFUSAL = 'every producer array comes with the int64 decision addresses [B, 3] of the same rows'
+
+
+def _row_bytes(rows):
+    if type(rows) is not np.ndarray or rows.dtype != np.int64 or rows.ndim != 2 or rows.shape[1] != 3:
+        raise ValueError(f'{ROWS_REFUSAL}: got {type(rows).__name__} {getattr(rows, "dtype", None)} '
+                         f'{getattr(rows, "shape", None)}')
+    return rows.shape, rows.tobytes()
+
+
+def facts_from(arrays, observer_sides, rows):
+    """The merged facts of ``{source name: (producer array, rows)}``, all for exactly ``rows``."""
     unknown = sorted(set(arrays) - set(SOURCES))
     if unknown:
         raise ValueError(f'no fact source named {unknown}')
+    expected = _row_bytes(rows)
     merged = {}
     for name in sorted(arrays):
         source = SOURCES[name]
-        produced = source.read(arrays[name], observer_sides)
+        if type(arrays[name]) is not tuple or len(arrays[name]) != 2:
+            raise ValueError(f'{ROWS_REFUSAL}: give {name} as (array, rows)')
+        array, its_rows = arrays[name]
+        if _row_bytes(its_rows) != expected:
+            raise ValueError(f'{ROWS_REFUSAL}: the rows of {name} differ')
+        produced = source.read(array, observer_sides)
         if tuple(sorted(produced)) != tuple(sorted(source.facts)):
             raise ValueError(f'fact source {name} emitted {sorted(produced)}, declared {sorted(source.facts)}')
         overlap = sorted(set(produced) & set(merged))
