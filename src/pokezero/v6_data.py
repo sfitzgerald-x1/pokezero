@@ -322,6 +322,12 @@ def _same(back, original):
                                                                   and back == original)
 
 
+def _check_bool_bytes(dtype, data, where):
+    """A bool array's bytes must each be 0 or 1 (checked without copying)."""
+    if dtype == '|b1' and data and int(np.frombuffer(data, np.uint8).max()) > 1:
+        raise ValueError(f'{FIELD_REFUSAL}: {where} holds a bool byte other than 0 or 1')
+
+
 def _array_record(field, value, rows, where):
     """(dtype, shape, bytes) of one array field: an array of an admitted dtype and exactly the field's shape, or a
     tuple-backed value converted to the field's tuple dtype only when every element is proven exact."""
@@ -334,8 +340,7 @@ def _array_record(field, value, rows, where):
         if value.shape != shape:
             raise ValueError(f'{FIELD_REFUSAL}: {where} has shape {value.shape}, not {shape}')
         data = np.ascontiguousarray(value).tobytes()
-        if dtype == '|b1' and data and max(data) > 1:
-            raise ValueError(f'{FIELD_REFUSAL}: {where} holds a bool byte other than 0 or 1')
+        _check_bool_bytes(dtype, data, where)
         return dtype, shape, data
     if type(value) not in (tuple, list):
         raise TypeError(f'{FIELD_REFUSAL}: {where} is a {type(value).__name__}, not an array or a sequence')
@@ -921,10 +926,11 @@ def read_v6_cache(path, declaration, *, category_vocabulary_sha256):
         for name in names:
             field = SCHEMA[schema_partition, name]
             where = f'v6 store {partition} {name}'
-            # dtype and shape admitted here from the schema row; the content by the same validator when the batch
-            # below is constructed from these bytes.
+            # dtype and shape admitted here from the schema row, the bool bytes by the same check as construction, and
+            # the rest by the one full validation of the batch built from these bytes.
             arrays[partition, name] = _read_array(path, _file_name(partition, name), manifest[partition][name], where,
                                                   dtypes=ARRAY_DTYPES[field.kind], shape=_shape(field, rows))
+            _check_bool_bytes(arrays[partition, name][0], arrays[partition, name][2], where)
     blocks = {}
     for entry in layout:
         dtype, shape, data = _read_array(path, entry.array + FILE_SUFFIX, manifest['blocks'][entry.array],

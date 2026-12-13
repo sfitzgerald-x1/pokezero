@@ -922,8 +922,8 @@ def array_cases(field, rows=2):
 # Exact counts of the generated cases, written out here (from the table as committed): 42 array fields crossed with every
 # inadmissible candidate dtype and a wrong rank; 24 foreign scalars crossed with every tuple-backed field kind. A row
 # added to or removed from the schema changes these, visibly.
-GENERATED_ARRAY_CASES = 554
-GENERATED_ARRAY_CASES_AT_READ = 554
+GENERATED_ARRAY_CASES = 580
+GENERATED_ARRAY_CASES_AT_READ = 580
 GENERATED_FOREIGN_SCALAR_CASES = 1279
 
 
