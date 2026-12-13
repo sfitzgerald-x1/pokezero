@@ -76,6 +76,7 @@ def reveal_bench(root, borrowed):
         view['level'][0, slot] = 80
         view['hp_percent'][0, slot] = 100
         view['hp_fraction'][0, slot] = 1.0
+        view['belief_mask'][0, slot] = view['belief_mask'][0, 0]   # both source variants still possible
     view['borrowed_ability'] = np.asarray([[ABILITIES.index(x) if x else 0 for x in borrowed]], np.int32)
     return replace(root, view=plans._freeze(view))
 
