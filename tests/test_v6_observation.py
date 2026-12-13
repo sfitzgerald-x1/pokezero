@@ -36,12 +36,16 @@ def sources():
     return module
 
 
-def rows_for(n, start=9):
-    """Decision addresses (stream, frame, owner) for n rows."""
-    return np.array([[100, start + i, 0] for i in range(n)], np.int64)
+BIG = 2 ** 32 + 7   # stream and frame identifiers above 2**32: truncation through int32 would change them
 
 
-ROWS2 = rows_for(2)
+def addresses(owners, stream=BIG, frame=BIG + 100):
+    """Decision addresses (stream, frame, owner), one row per owner, with large identifiers."""
+    return np.array([[stream + i, frame + i, owner] for i, owner in enumerate(owners)], np.int64)
+
+
+MIXED = addresses((0, 1))          # mixed owners
+OBSERVERS = np.array([0, 1], np.int32)
 
 
 def closed_values():
@@ -57,7 +61,7 @@ class AssemblerTests(projector_tests.RefusalAssertions, unittest.TestCase):
             active = np.ones((2, 12), bool)
             active[1, 3] = False
             want = ref.project_declaration(declaration, values, active, batch=2)
-            self.assertSameBlocks(assembler.assemble(values, active, batch=2, rows=ROWS2)[:2], want, declaration.v6_digest)
+            self.assertSameBlocks(assembler._assemble_unbound(values, active, batch=2)[:2], want, declaration.v6_digest)
             self.assertEqual(assembler.projectable, ref.projectable(declaration))
 
     def test_compiled_once_per_signature_and_reused(self):
@@ -65,11 +69,11 @@ class AssemblerTests(projector_tests.RefusalAssertions, unittest.TestCase):
         values = closed_values()
         active = np.ones((2, 12), bool)
         for _ in range(3):
-            assembler.assemble(values, active, batch=2, rows=ROWS2)
+            assembler._assemble_unbound(values, active, batch=2)
         self.assertEqual(assembler.traces, 1)
-        assembler.assemble({'self_reflect_turns': values['self_reflect_turns']}, batch=2, rows=ROWS2)
+        assembler._assemble_unbound({'self_reflect_turns': values['self_reflect_turns']}, batch=2)
         self.assertEqual(assembler.traces, 2)   # another signature: a second trace
-        assembler.assemble({'self_reflect_turns': np.array([5, 0], np.int32)}, batch=2, rows=ROWS2)
+        assembler._assemble_unbound({'self_reflect_turns': np.array([5, 0], np.int32)}, batch=2)
         self.assertEqual(assembler.traces, 2)   # same signature, new values: no retrace
 
     def test_the_4294967297_case(self):
@@ -83,13 +87,13 @@ class AssemblerTests(projector_tests.RefusalAssertions, unittest.TestCase):
         self.assertEqual(float(np.asarray(wrapped['state.side_timers.v1'])[0, 0, 0]), float(ref.quotient_table()[5, 1]))
         self.assertFalse(np.asarray(bad).any())   # the hazard: silently a legal count
         assembler = assembly().V6Assembler(catalogue())
-        self.assertRefuses(ValueError, assembly().RANGE_REFUSAL, assembler.assemble, {'self_reflect_turns': big}, batch=2, rows=ROWS2)
-        self.assertRefuses(ValueError, '4294967297', assembler.assemble, {'self_reflect_turns': big}, batch=2, rows=ROWS2)
+        self.assertRefuses(ValueError, assembly().RANGE_REFUSAL, assembler._assemble_unbound, {'self_reflect_turns': big}, batch=2)
+        self.assertRefuses(ValueError, '4294967297', assembler._assemble_unbound, {'self_reflect_turns': big}, batch=2)
         self.assertEqual(assembler.traces, 0)
         for value in (np.array([2 ** 31, 0], np.int64), np.array([-2 ** 31 - 1, 0], np.int64),
                       np.array([2 ** 32, 0], np.uint64)):
-            self.assertRefuses(ValueError, assembly().RANGE_REFUSAL, assembler.assemble, {'self_reflect_turns': value},
-                               batch=2, rows=ROWS2)
+            self.assertRefuses(ValueError, assembly().RANGE_REFUSAL, assembler._assemble_unbound, {'self_reflect_turns': value},
+                               batch=2)
 
     def test_integer_and_boolean_inputs_are_converted_exactly(self):
         assembler = assembly().V6Assembler(catalogue())
@@ -98,36 +102,37 @@ class AssemblerTests(projector_tests.RefusalAssertions, unittest.TestCase):
         for reflect, hail in ((np.array([5, 2], np.int64), np.array([True, False])),
                               (np.array([5, 2], np.uint8), np.array([1, 0], np.int16)),
                               ([5, 2], [True, False])):
-            got = self.built(assembler.assemble, {'self_reflect_turns': reflect, 'opp_set_hail': hail}, batch=2, rows=ROWS2)
+            got = self.built(assembler._assemble_unbound, {'self_reflect_turns': reflect, 'opp_set_hail': hail}, batch=2)
             self.assertSameBlocks(got[:2], want, (str(reflect), str(hail)))
         import jax.numpy as jnp
-        got = assembler.assemble({'self_reflect_turns': jnp.array([5, 2]), 'opp_set_hail': jnp.array([1, 0])}, batch=2, rows=ROWS2)
+        got = assembler._assemble_unbound({'self_reflect_turns': jnp.array([5, 2]), 'opp_set_hail': jnp.array([1, 0])}, batch=2)
         self.assertSameBlocks(got[:2], want, 'concrete jax arrays')
-        prepared, _ = assembler.prepare_facts({'self_reflect_turns': np.array([5, 2], np.int64)})
+        prepared, _ = assembler._prepare_unbound_facts({'self_reflect_turns': np.array([5, 2], np.int64)}, batch=2)
         self.assertEqual(prepared['self_reflect_turns'].dtype, np.int32)
-        extremes, _ = assembler.prepare_facts({'self_reflect_turns': np.array([2 ** 31 - 1, -2 ** 31], np.int64)})
+        extremes, _ = assembler._prepare_unbound_facts({'self_reflect_turns': np.array([2 ** 31 - 1, -2 ** 31], np.int64)},
+                                                       batch=2)
         self.assertEqual(extremes['self_reflect_turns'].tolist(), [2 ** 31 - 1, -2 ** 31])
-        blocks, bad, _ = assembler.assemble({'self_reflect_turns': np.array([2 ** 31 - 1, -2 ** 31], np.int64)},
-                                            batch=2, rows=ROWS2)
+        blocks, bad = assembler._assemble_unbound({'self_reflect_turns': np.array([2 ** 31 - 1, -2 ** 31], np.int64)},
+                                                  batch=2)
         self.assertEqual(np.asarray(bad).tolist(), [True, True])   # in range for int32, out of range for the column
 
     def test_floats_and_other_kinds_are_refused(self):
         assembler = assembly().V6Assembler(catalogue())
         for value in (np.array([1.0, 2.0], np.float32), np.array([1.0, 2.0]), [1.0, 2.0], np.array([1 + 0j, 0j]),
                       np.array(['1', '2']), np.array([1, None], object)):
-            self.assertRefuses(TypeError, assembly().TYPE_REFUSAL, assembler.assemble, {'self_reflect_turns': value},
-                               batch=2, rows=ROWS2)
-        self.assertRefuses(TypeError, 'the active mask is a bool array', assembler.assemble,
-                           {'stockpile_count': np.zeros((2, 12), np.int32)}, np.ones((2, 12), np.int32), batch=2, rows=ROWS2)
+            self.assertRefuses(TypeError, assembly().TYPE_REFUSAL, assembler._assemble_unbound, {'self_reflect_turns': value},
+                               batch=2)
+        self.assertRefuses(TypeError, 'the active mask is a bool array', assembler._assemble_unbound,
+                           {'stockpile_count': np.zeros((2, 12), np.int32)}, np.ones((2, 12), np.int32), batch=2)
 
     def test_traced_values_are_refused(self):
         import jax
         assembler = assembly().V6Assembler(catalogue())
         with self.assertRaises(TypeError) as caught:
-            jax.jit(lambda f: assembler.assemble({'self_reflect_turns': f}, batch=2, rows=ROWS2))(np.array([1, 2], np.int32))
+            jax.jit(lambda f: assembler._assemble_unbound({'self_reflect_turns': f}, batch=2))(np.array([1, 2], np.int32))
         self.assertIn(assembly().HOST_REFUSAL, str(caught.exception))
         with self.assertRaises(TypeError) as caught:
-            jax.jit(lambda a: assembler.assemble({'stockpile_count': np.zeros((2, 12), np.int32)}, a, batch=2, rows=ROWS2))(
+            jax.jit(lambda a: assembler._assemble_unbound({'stockpile_count': np.zeros((2, 12), np.int32)}, a, batch=2))(
                 np.ones((2, 12), bool))
         self.assertIn(assembly().HOST_REFUSAL, str(caught.exception))
 
@@ -136,59 +141,78 @@ class AssemblerTests(projector_tests.RefusalAssertions, unittest.TestCase):
         values = closed_values()
         other = projector_tests.filled_declaration()
         with self.assertRaises(ValueError) as caught:
-            assembler.assemble(values, np.ones((2, 12), bool), batch=2, rows=ROWS2, declaration=other)
+            assembler._assemble_unbound(values, np.ones((2, 12), bool), batch=2, declaration=other)
         message = str(caught.exception)
         self.assertIn(assembly().OTHER_DECLARATION, message)
         self.assertIn(catalogue().v6_digest, message)
         self.assertIn(other.v6_digest, message)
-        self.built(assembler.assemble, values, np.ones((2, 12), bool), batch=2, rows=ROWS2,
+        self.built(assembler._assemble_unbound, values, np.ones((2, 12), bool), batch=2,
                    declaration=catalogue())   # control
-        self.assertRefuses(ValueError, 'a V6Declaration is required', assembler.assemble, values, batch=2, rows=ROWS2,
+        self.assertRefuses(ValueError, 'a V6Declaration is required', assembler._assemble_unbound, values, batch=2,
                            declaration=v6.V0_CATALOGUE)
         self.assertRefuses(ValueError, 'a V6Declaration is required', assembly().V6Assembler, v6.V0_CATALOGUE)
         swapped = assembly().V6Assembler(catalogue())
         object.__setattr__(swapped, '_declaration', other)   # surgery: caught at the next call
-        self.assertRefuses(ValueError, assembly().OTHER_DECLARATION, swapped.assemble, {}, batch=2, rows=ROWS2)
+        self.assertRefuses(ValueError, assembly().OTHER_DECLARATION, swapped._assemble_unbound, {}, batch=2)
 
     def test_open_facts_and_unknown_keys(self):
         assembler = assembly().V6Assembler(catalogue())
         for fact in sorted(ref.open_facts()):
             value = projector_tests.VALUES[fact]
-            self.assertRefuses(ValueError, ref.OPEN_REFUSAL, assembler.assemble, {fact: value}, np.ones((2, 12), bool),
-                               batch=2, rows=ROWS2)
-        prepared, _ = self.built(assembler.prepare_facts, {'toxic_stage': np.zeros(2, np.float64),
-                                                            'self_reflect_turns': [1, 2]})
+            self.assertRefuses(ValueError, ref.OPEN_REFUSAL, assembler._assemble_unbound, {fact: value}, np.ones((2, 12), bool),
+                               batch=2)
+        prepared, _ = self.built(assembler._prepare_unbound_facts, {'toxic_stage': np.zeros(2, np.float64),
+                                                                    'self_reflect_turns': [1, 2]}, batch=2)
         self.assertEqual(sorted(prepared), ['self_reflect_turns'])   # an unknown key is dropped, never converted
-        self.assertRefuses(ValueError, 'a positive batch size is required', assembler.assemble, {}, batch=0, rows=ROWS2)
-
-    def test_rows_are_bound_by_identity_and_owned(self):
-        assembler = assembly().V6Assembler(catalogue())
-        rows = rows_for(2)
-        out = assembler.assemble({'self_reflect_turns': np.array([5, 2], np.int32)}, batch=2, rows=rows)
-        self.assertIsNot(out.rows, rows)
-        self.assertFalse(out.rows.flags.writeable)
-        rows[0, 1] = 777   # the caller's array changes; the returned rows do not
-        self.assertEqual(out.rows.tolist(), rows_for(2).tolist())
-        for wrong, message in ((rows_for(2).astype(np.int32), 'int32'), (rows_for(2).tolist(), 'list'),
-                               (rows_for(3), '(3, 3)'), (rows_for(2)[:, :2].copy(), '(2, 2)'),
-                               (np.array([[100, 9, 0], [100, 9, 0]], np.int64), 'a decision address repeats')):
-            with self.subTest(message=message):
-                self.assertRefuses(ValueError, assembly().ROWS_REFUSAL, assembler.assemble, {}, batch=2, rows=wrong)
-        self.assertRefuses(ValueError, 'a decision address repeats', assembler.assemble, {}, batch=2,
-                           rows=np.array([[100, 9, 0], [100, 9, 0]], np.int64))
+        self.assertRefuses(ValueError, 'a positive batch size is required', assembler._assemble_unbound, {}, batch=0)
 
     def test_prepared_inputs_are_fresh_copies(self):
         assembler = assembly().V6Assembler(catalogue())
         reflect = np.array([5, 2], np.int32)
         active = np.ones((2, 12), bool)
-        prepared, mask = assembler.prepare_facts({'self_reflect_turns': reflect, 'stockpile_count':
-                                                  np.zeros((2, 12), np.int32)}, active)
+        prepared, mask = assembler._prepare_unbound_facts({'self_reflect_turns': reflect, 'stockpile_count':
+                                                          np.zeros((2, 12), np.int32)}, active, batch=2)
         self.assertFalse(np.shares_memory(prepared['self_reflect_turns'], reflect))
         self.assertFalse(np.shares_memory(mask, active))
 
+    def test_a_given_mask_is_checked_whether_or_not_a_pokemon_fact_reads_it(self):
+        assembler = assembly().V6Assembler(catalogue())
+        screens = {'self_reflect_turns': np.array([5, 2], np.int32)}
+        for mask, shown in ((True, 'bool ()'), (np.ones((1, 5), bool), 'bool (1, 5)'), (np.ones((2, 11), bool), '(2, 11)'),
+                            (np.ones((2, 12), np.int32), 'int32')):
+            with self.subTest(mask=shown):
+                self.assertRefuses(TypeError, assembly().MASK_REFUSAL, assembler._assemble_unbound, screens, mask,
+                                   batch=2)
+        self.built(assembler._assemble_unbound, screens, np.ones((2, 12), bool), batch=2)   # control
+
+    def test_the_optional_declaration_is_revalidated_before_its_digest_is_compared(self):
+        """A filled declaration whose cached digest is forced to the catalogue's: refused by the contract, never
+        compared as if it were the catalogue."""
+        assembler = assembly().V6Assembler(catalogue())
+        forged = projector_tests.filled_declaration()
+        object.__setattr__(forged, '_v6_digest', catalogue().v6_digest)
+        self.assertEqual(forged.v6_digest, catalogue().v6_digest)
+        for call in (lambda: assembler._assemble_unbound({}, batch=2, declaration=forged),
+                     lambda: assembler.assemble({}, OBSERVERS, MIXED, batch=2, declaration=forged)):
+            with self.assertRaises(ValueError) as caught:
+                call()
+            self.assertNotIn(assembly().OTHER_DECLARATION, str(caught.exception))
+        self.built(assembler._assemble_unbound, {}, batch=2, declaration=catalogue())   # control
+
+    def test_batch_is_an_exact_int_everywhere(self):
+        assembler = assembly().V6Assembler(catalogue())
+        for batch in (2.0, True, np.int64(2), 0, -1):
+            with self.subTest(batch=repr(batch)):
+                self.assertRefuses(ValueError, 'a positive batch size is required', assembly().checked_addresses, MIXED,
+                                   batch)
+                self.assertRefuses(ValueError, 'a positive batch size is required', assembler.assemble, {}, OBSERVERS,
+                                   MIXED, batch=batch)
+                self.assertRefuses(ValueError, 'a positive batch size is required', assembler._assemble_unbound, {},
+                                   batch=batch)
+
     def test_missing_facts_are_zero(self):
         assembler = assembly().V6Assembler(catalogue())
-        blocks, bad, _ = assembler.assemble({}, batch=3, rows=rows_for(3))
+        blocks, bad = assembler._assemble_unbound({}, batch=3)
         self.assertEqual(sorted(blocks), sorted(CLOSED))
         self.assertFalse(any(np.asarray(v).any() for v in blocks.values()))
         self.assertFalse(np.asarray(bad).any())
@@ -196,9 +220,31 @@ class AssemblerTests(projector_tests.RefusalAssertions, unittest.TestCase):
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
 class FactSourceTests(projector_tests.RefusalAssertions, unittest.TestCase):
+    """The screens source through the one public operation, and its arithmetic through the private unbound reader."""
+
     def turns(self):
         # Absolute sides, (Reflect, Light Screen): row 0 has side 0 = (5, 2), side 1 = (3, 0); row 1 the reverse values.
         return np.array([[[5, 2], [3, 0]], [[1, 4], [0, 5]]], np.int32)
+
+    def unbound(self, turns, observers):
+        return sources()._unbound_source_facts({'screens': turns}, observers)
+
+    def assembled(self, turns=None, owners=(0, 1)):
+        turns = self.turns() if turns is None else turns
+        return assembly().V6Assembler(catalogue()).assemble({'screens': turns}, np.array(owners, np.int32),
+                                                             addresses(owners), batch=len(owners))
+
+    def expected_timers(self, turns, owners):
+        q = ref.quotient_table()
+        columns = v6.v0_catalogue_block('state.side_timers.v1').v6_columns
+        out = np.zeros((len(owners), 29, len(columns)), np.float32)
+        for row, observer in enumerate(owners):
+            own, opp = turns[row, observer], turns[row, 1 - observer]
+            values = {'own_reflect_turns': own[0], 'own_light_screen_turns': own[1],
+                      'opponent_reflect_turns': opp[0], 'opponent_light_screen_turns': opp[1]}
+            for index, column in enumerate(columns):
+                out[row, 0, index] = q[5, values[column]] if column in values else np.float32(0)
+        return out
 
     def test_every_source_emits_known_distinct_facts(self):
         known = {fact for facts in ref.FACTS.values() for _, fact, _ in facts}
@@ -215,104 +261,185 @@ class FactSourceTests(projector_tests.RefusalAssertions, unittest.TestCase):
     def test_screens_facts_are_observer_relative(self):
         turns = self.turns()
         for observer, own_row0, opp_row0 in ((0, (5, 2), (3, 0)), (1, (3, 0), (5, 2))):
-            facts = sources().facts_from({'screens': (turns, ROWS2)}, np.array([observer, observer], np.int32), ROWS2)
+            facts = self.unbound(turns, np.array([observer, observer], np.int32))
             self.assertEqual(sorted(facts), sorted(sources().SOURCES['screens'].facts))
             self.assertEqual((int(facts['self_reflect_turns'][0]), int(facts['self_light_screen_turns'][0])), own_row0)
             self.assertEqual((int(facts['opp_reflect_turns'][0]), int(facts['opp_light_screen_turns'][0])), opp_row0)
             for fact in facts.values():
-                self.assertEqual(np.asarray(fact).dtype, np.int32)
-        mixed = sources().facts_from({'screens': (turns, ROWS2)}, np.array([1, 0], np.int32), ROWS2)
+                self.assertIs(type(fact), np.ndarray)
+                self.assertEqual(fact.dtype, np.int32)
+        mixed = self.unbound(turns, np.array([1, 0], np.int32))
         self.assertEqual([int(v) for v in mixed['self_reflect_turns']], [3, 1])
         self.assertEqual([int(v) for v in mixed['opp_light_screen_turns']], [2, 5])
+        invalid = self.unbound(turns, np.array([0, 2], np.int32))   # the unbound reader marks it; assemble refuses it
+        self.assertEqual([int(v) for v in invalid['self_reflect_turns']], [5, -1])
 
-    def test_screens_through_the_assembler_land_in_the_contract_columns(self):
+    def test_screens_through_the_one_operation_land_in_the_contract_columns(self):
         """Each screen fact lands in its side-timer column on the field token as count / 5 (the contract's divisor);
-        Safeguard and Mist stay zero."""
+        Safeguard and Mist stay zero. Mixed owners, large identifiers."""
         turns = self.turns()
-        observers = np.array([0, 1], np.int32)
-        facts = sources().facts_from({'screens': (turns, ROWS2)}, observers, ROWS2)
-        blocks, bad, _ = assembly().V6Assembler(catalogue()).assemble({k: np.asarray(v) for k, v in facts.items()},
-                                                                      batch=2, rows=ROWS2)
-        self.assertFalse(np.asarray(bad).any())
-        timers = np.asarray(blocks['state.side_timers.v1'])
-        columns = v6.v0_catalogue_block('state.side_timers.v1').v6_columns
-        q = ref.quotient_table()
-        for row, observer in enumerate(observers):
-            own, opp = turns[row, observer], turns[row, 1 - observer]
-            expected = {'own_reflect_turns': own[0], 'own_light_screen_turns': own[1],
-                        'opponent_reflect_turns': opp[0], 'opponent_light_screen_turns': opp[1]}
-            for index, column in enumerate(columns):
-                want = q[5, expected[column]] if column in expected else np.float32(0)
-                self.assertEqual(timers[row, 0, index], want, (row, column))
-            self.assertFalse(np.delete(timers[row], 0, axis=0).any())
+        out = self.assembled(turns, (0, 1))
+        self.assertFalse(np.asarray(out.bad).any())
+        np.testing.assert_array_equal(np.asarray(out.blocks['state.side_timers.v1']), self.expected_timers(turns, (0, 1)))
+        self.assertEqual(out.addresses.tolist(), addresses((0, 1)).tolist())
 
-    def test_an_invalid_observer_marks_the_row_bad(self):
+    def test_two_decisions_that_differ_only_by_owner(self):
+        """The same stream and frame seen by both players: each row's facts are its own owner's view."""
+        turns = np.array([[[5, 2], [3, 0]], [[5, 2], [3, 0]]], np.int32)   # one battle state, both rows
+        both = np.array([[BIG, BIG + 1, 0], [BIG, BIG + 1, 1]], np.int64)
+        out = assembly().V6Assembler(catalogue()).assemble({'screens': turns}, OBSERVERS, both, batch=2)
+        timers = np.asarray(out.blocks['state.side_timers.v1'])
+        np.testing.assert_array_equal(timers, self.expected_timers(turns, (0, 1)))
+        self.assertFalse(np.array_equal(timers[0], timers[1]))   # own and opponent exchanged between the two views
+        self.assertEqual(out.addresses.tolist(), both.tolist())
+
+    def test_the_observer_is_bound_to_the_address_owner(self):
+        assembler = assembly().V6Assembler(catalogue())
+        for observers in ((1, 0), (0, 0), (1, 1), (0, 2), (-1, 1)):
+            with self.subTest(observers=observers):
+                self.assertRefuses(ValueError, assembly().OBSERVER_REFUSAL, assembler.assemble,
+                                   {'screens': self.turns()}, np.array(observers, np.int32), MIXED, batch=2)
+
+    def test_the_one_address_validator(self):
+        assembler = assembly().V6Assembler(catalogue())
+        turns = {'screens': self.turns()}
+        good = addresses((0, 1))
+        cases = (
+            (good.astype(np.int32), 'int32'), (good.tolist(), 'list'), (good.astype('>i8'), '>i8'),
+            (addresses((0, 1, 0)), '(3, 3)'), (good[:, :2].copy(), '(2, 2)'),
+            (np.array([[-1, 5, 0], [3, 5, 1]], np.int64), 'negative stream'),
+            (np.array([[1, -5, 0], [3, 5, 1]], np.int64), 'negative frame'),
+            (np.array([[1, 5, 2], [3, 5, 1]], np.int64), 'owner 2'), (np.array([[1, 5, 0], [3, 5, 3]], np.int64), 'owner 3'),
+            (np.array([[1, 5, 1], [1, 5, 1]], np.int64), 'repeats'))
+        for wrong, message in cases:
+            with self.subTest(message=message):
+                self.assertRefuses(ValueError, assembly().ADDRESS_REFUSAL, assembler.assemble, turns, OBSERVERS, wrong,
+                                   batch=2)
+                self.assertRefuses(ValueError, assembly().ADDRESS_REFUSAL, assembly().checked_addresses, wrong, 2)
+        self.built(assembler.assemble, turns, OBSERVERS, good, batch=2)   # control
+
+    def test_counts_must_agree(self):
+        """Producer rows, observer count and address count must all equal the batch."""
+        assembler = assembly().V6Assembler(catalogue())
+        three = np.concatenate([self.turns(), self.turns()[:1]])
+        self.assertRefuses(ValueError, assembly().INPUT_REFUSAL, assembler.assemble, {'screens': three}, OBSERVERS,
+                           MIXED, batch=2)
+        self.assertRefuses(ValueError, assembly().INPUT_REFUSAL, assembler.assemble, {'screens': self.turns()[:1]},
+                           OBSERVERS, MIXED, batch=2)
+        self.assertRefuses(ValueError, assembly().INPUT_REFUSAL, assembler.assemble, {'screens': self.turns()},
+                           np.array([0, 1, 0], np.int32), MIXED, batch=2)
+        self.assertRefuses(ValueError, assembly().ADDRESS_REFUSAL, assembler.assemble, {'screens': self.turns()},
+                           OBSERVERS, MIXED[:1].copy(), batch=2)
+        self.assertRefuses(ValueError, assembly().ADDRESS_REFUSAL, assembler.assemble, {'screens': self.turns()},
+                           OBSERVERS, np.zeros((0, 3), np.int64), batch=2)
+
+    def test_inputs_are_never_converted(self):
+        """With x64 off, an int64 observer of 4294967296 or count of 4294967297 would wrap to a valid 0 or 1."""
+        assembler = assembly().V6Assembler(catalogue())
         turns = self.turns()
-        facts = sources().facts_from({'screens': (turns, ROWS2)}, np.array([0, 2], np.int32), ROWS2)
-        self.assertEqual([int(v) for v in facts['self_reflect_turns']], [5, -1])
-        blocks, bad, _ = assembly().V6Assembler(catalogue()).assemble({k: np.asarray(v) for k, v in facts.items()},
-                                                                      batch=2, rows=ROWS2)
-        self.assertEqual(np.asarray(bad).tolist(), [False, True])
-        facts = sources().facts_from({'screens': (turns, ROWS2)}, np.array([-1, 1], np.int32), ROWS2)
-        self.assertEqual([int(v) for v in facts['opp_light_screen_turns']], [-1, 4])   # row 1, observer 1: side 0
+        for wrong in (turns.astype(np.int64), turns.astype(np.float32), turns.astype('>i4'), turns.tolist()):
+            self.assertRefuses(TypeError, assembly().INPUT_REFUSAL, assembler.assemble, {'screens': wrong}, OBSERVERS,
+                               MIXED, batch=2)
+        for wrong in (np.array([4294967296, 1], np.int64), np.array([0.0, 1.0]), [0, 1]):
+            self.assertRefuses(TypeError, assembly().INPUT_REFUSAL, assembler.assemble, {'screens': turns}, wrong,
+                               MIXED, batch=2)
+        self.assertRefuses(ValueError, "no fact source named ['timers']", assembler.assemble, {'timers': turns},
+                           OBSERVERS, MIXED, batch=2)
+        self.assertRefuses(TypeError, assembly().INPUT_REFUSAL, assembler.assemble, [('screens', turns)], OBSERVERS,
+                           MIXED, batch=2)
 
-    def test_refusals(self):
-        turns = self.turns()
-        observers = np.array([0, 1], np.int32)
-        for wrong in (turns.astype(np.int64), turns.astype(np.float32), turns.tolist()):
-            self.assertRefuses(TypeError, sources().SOURCE_REFUSAL, sources().facts_from, {'screens': (wrong, ROWS2)},
-                               observers, ROWS2)
-        self.assertRefuses(ValueError, 'a per-side producer array is [B, 2, 2]', sources().facts_from,
-                           {'screens': (turns[:, :1], ROWS2)}, observers, ROWS2)
-        self.assertRefuses(ValueError, 'a per-side producer array is [B, 2, 2]', sources().facts_from,
-                           {'screens': (np.zeros((2, 2, 4), np.int32), ROWS2)}, observers, ROWS2)
-        self.assertRefuses(ValueError, 'one int32 observer side per row', sources().facts_from,
-                           {'screens': (turns, ROWS2)}, np.array([0], np.int32), ROWS2)
-        self.assertRefuses(ValueError, 'one int32 observer side per row', sources().facts_from,
-                           {'screens': (turns, ROWS2)}, np.array([0.0, 1.0]), ROWS2)
-        self.assertRefuses(ValueError, "no fact source named ['timers']", sources().facts_from,
-                           {'timers': (turns, ROWS2)}, observers, ROWS2)
+    def test_admission_is_host_only(self):
+        """The reviewer's case: a jitted wrapper around the public operation with int64 4294967297 / 4294967296 inputs
+        would see them wrapped to 1 / 0. Traced producers and observers are refused before any device operation."""
+        import jax
+        import jax.numpy as jnp
+        assembler = assembly().V6Assembler(catalogue())
+        wide = self.turns().astype(np.int64)
+        wide[0, 0, 0] = 4294967297
+        sides = np.array([4294967296, 1], np.int64)
+        with self.assertRaises(TypeError) as caught:
+            jax.jit(lambda data, s: assembler.assemble({'screens': data}, s, MIXED, batch=2))(wide, sides)
+        self.assertIn(assembly().HOST_REFUSAL, str(caught.exception))
+        with self.assertRaises(TypeError) as caught:
+            jax.jit(lambda s: assembler.assemble({'screens': self.turns()}, s, MIXED, batch=2))(OBSERVERS)
+        self.assertIn(assembly().HOST_REFUSAL, str(caught.exception))
+        self.assertEqual(assembler.traces, 0)
+        # A concrete int32 device array is admitted: the documented provenance limit.
+        out = assembler.assemble({'screens': jnp.asarray(self.turns())}, jnp.asarray(OBSERVERS), MIXED, batch=2)
+        np.testing.assert_array_equal(np.asarray(out.blocks['state.side_timers.v1']),
+                                      self.expected_timers(self.turns(), (0, 1)))
 
-    def test_observer_sides_are_never_converted(self):
-        """With x64 off, an int64 observer side of 4294967296 would wrap to 0 (a valid side); it is refused instead."""
-        big = np.array([4294967296, 1], np.int64)
-        self.assertRefuses(ValueError, 'one int32 observer side per row is required, got dtype int64',
-                           sources().facts_from, {'screens': (self.turns(), ROWS2)}, big, ROWS2)
-        self.assertRefuses(ValueError, 'one int32 observer side per row is required', sources().facts_from,
-                           {'screens': (self.turns(), ROWS2)}, [0, 1], ROWS2)
+    def test_the_result_is_frozen(self):
+        """The reviewer's cases: setflags(write=True) and a stride change on a returned header change nothing held;
+        the block mapping is read-only; the result's attributes cannot be replaced."""
+        import warnings
+        out = self.assembled()
+        header = out.addresses
+        self.assertFalse(header.flags.writeable)
+        with self.assertRaises(ValueError):
+            header.setflags(write=True)
+        with self.assertRaises(ValueError):
+            header[0, 0] = 5
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore')
+            header.strides = (0, 8)
+        self.assertEqual(header.tolist()[1], header.tolist()[0])   # this header now repeats a row ...
+        self.assertEqual(out.addresses.tolist(), addresses((0, 1)).tolist())   # ... the next one does not
+        another = out.addresses
+        another.shape = (6,)
+        self.assertEqual(out.addresses.shape, (2, 3))
+        with self.assertRaises(TypeError):
+            out.blocks['state.side_timers.v1'] = None
+        with self.assertRaises(TypeError):
+            del out.blocks['state.hail.v1']
+        for name in ('blocks', 'bad', 'addresses', '_addresses'):
+            with self.assertRaises(AttributeError):
+                setattr(out, name, None)
 
-    def test_rows_are_bound_by_identity(self):
-        turns = self.turns()
-        observers = np.array([0, 1], np.int32)
-        other = rows_for(2, start=50)
-        self.assertRefuses(ValueError, 'the rows of screens differ', sources().facts_from, {'screens': (turns, other)},
-                           observers, ROWS2)
-        swapped = ROWS2[::-1].copy()
-        self.assertRefuses(ValueError, 'the rows of screens differ', sources().facts_from,
-                           {'screens': (turns, swapped)}, observers, ROWS2)   # same rows, another order
-        for wrong in (ROWS2.astype(np.int32), ROWS2.tolist(), ROWS2[:, :2].copy()):
-            self.assertRefuses(ValueError, sources().ROWS_REFUSAL, sources().facts_from, {'screens': (turns, wrong)},
-                               observers, ROWS2)
-            self.assertRefuses(ValueError, sources().ROWS_REFUSAL, sources().facts_from, {'screens': (turns, ROWS2)},
-                               observers, wrong)
-        self.assertRefuses(ValueError, 'give screens as (array, rows)', sources().facts_from, {'screens': turns},
-                           observers, ROWS2)
-        self.built(sources().facts_from, {'screens': (turns, ROWS2.copy())}, observers, ROWS2)   # control: equal bytes
+    def test_the_result_owns_its_inputs(self):
+        turns, sides, rows = self.turns(), OBSERVERS.copy(), addresses((0, 1))
+        out = assembly().V6Assembler(catalogue()).assemble({'screens': turns}, sides, rows, batch=2)
+        before = np.asarray(out.blocks['state.side_timers.v1']).copy()
+        turns[:] = 0
+        sides[:] = 1
+        rows[:, 0] = 1
+        self.assertEqual(out.addresses.tolist(), addresses((0, 1)).tolist())
+        np.testing.assert_array_equal(np.asarray(out.blocks['state.side_timers.v1']), before)
+
+    def test_large_identifiers_and_mixed_owners_are_kept_exactly(self):
+        """The reviewer's two surviving mutations: a stream truncated through int32, and every owner replaced by 0."""
+        rows = np.array([[2 ** 40 + 3, 2 ** 33 + 1, 1], [2 ** 40 + 3, 2 ** 33 + 2, 0], [5, 2 ** 35, 1]], np.int64)
+        turns = np.concatenate([self.turns(), self.turns()[:1]])
+        out = assembly().V6Assembler(catalogue()).assemble({'screens': turns}, rows[:, 2].astype(np.int32), rows,
+                                                           batch=3)
+        self.assertEqual(out.addresses.tolist(), rows.tolist())
+        self.assertEqual(out.addresses[:, 2].tolist(), [1, 0, 1])
+        self.assertEqual(out.addresses.dtype, np.int64)
 
     def test_two_sources_emitting_one_fact_are_refused(self):
         from unittest import mock
         twin = sources().SOURCES['screens']._replace(name='twin')
         with mock.patch.object(sources(), 'SOURCES', {'screens': sources().SOURCES['screens'], 'twin': twin}):
-            self.assertRefuses(ValueError, 'facts emitted by two sources', sources().facts_from,
-                               {'screens': (self.turns(), ROWS2), 'twin': (self.turns(), ROWS2)},
-                               np.array([0, 1], np.int32), ROWS2)
+            self.assertRefuses(ValueError, 'facts emitted by two sources', assembly().V6Assembler(catalogue()).assemble,
+                               {'screens': self.turns(), 'twin': self.turns()}, OBSERVERS, MIXED, batch=2)
 
     def test_a_source_emitting_other_facts_than_declared_is_refused(self):
         from unittest import mock
         liar = sources().SOURCES['screens']._replace(facts=('self_reflect_turns', 'opp_reflect_turns'))
         with mock.patch.object(sources(), 'SOURCES', {'screens': liar}):
-            self.assertRefuses(ValueError, 'fact source screens emitted', sources().facts_from,
-                               {'screens': (self.turns(), ROWS2)}, np.array([0, 1], np.int32), ROWS2)
+            self.assertRefuses(ValueError, 'fact source screens emitted', assembly().V6Assembler(catalogue()).assemble,
+                               {'screens': self.turns()}, OBSERVERS, MIXED, batch=2)
+
+    def test_the_fact_level_paths_are_private_and_unbound(self):
+        """No public way to hand the assembler facts whose rows it did not itself check."""
+        public_sources = {n for n in dir(sources()) if not n.startswith('_')}
+        self.assertNotIn('facts_from', public_sources)
+        self.assertIn('_unbound_source_facts', dir(sources()))
+        public = {n for n in dir(assembly().V6Assembler) if not n.startswith('_')}
+        self.assertEqual(public, {'assemble', 'digest', 'projectable'})
+        private_fact_paths = {n for n in dir(assembly().V6Assembler) if n.startswith('_') and not n.startswith('__')
+                              and ('fact' in n or 'assemble' in n)}
+        self.assertEqual(private_fact_paths, {'_assemble_unbound', '_prepare_unbound_facts'})
 
 
 class SourceTests(unittest.TestCase):
@@ -337,12 +464,11 @@ class SourceTests(unittest.TestCase):
                     names.update(('.' * node.level) + (node.module or '') + ':' + a.name for a in node.names)
             return names
         self.assertEqual(imported('gpu_engine/v6_observation.py'),
-                         {'__future__:annotations', 'jax', 'numpy', 'typing:NamedTuple', 'pokezero:v6_contract',
-                          'pokezero:v6_state_projector',
-                          '.:v6_state_projector'})
+                         {'__future__:annotations', 'jax', 'numpy', 'types:MappingProxyType', 'pokezero:v6_contract',
+                          'pokezero:v6_state_projector', '.:v6_fact_sources', '.:v6_state_projector'})
         self.assertEqual(imported('gpu_engine/v6_fact_sources.py'),
                          {'__future__:annotations', 'types:MappingProxyType', 'typing:Callable', 'typing:NamedTuple',
-                          'jax.numpy', 'numpy'})
+                          'numpy'})
 
 
 if __name__ == '__main__':
