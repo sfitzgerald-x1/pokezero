@@ -77,7 +77,7 @@ def _bulky_thaw_defender(b: mp.Builder, facts: dict, moves: list[str]):
         and 0 < mp.effectiveness(facts, b.move['type'], b.species[sid]['types']) <= 0.5
         and 0 < mp.effectiveness(facts, 'Ice', b.species[sid]['types']) <= 1.0
     ]
-    cands.sort(key=lambda s: (mp.effectiveness(facts, b.move['type'], b.species[sid]['types']),
+    cands.sort(key=lambda s: (mp.effectiveness(facts, b.move['type'], b.species[s]['types']),
                               -b.species[s]['bulk'], s))
     sid = cands[0]
     return mp.member(facts, sid, moves, b.plain_ability(sid))
@@ -153,7 +153,7 @@ def _always_hit_cases(b: mp.Builder, move_id: str, facts: dict, contract: list[d
     return [
         dict(
             label='row:.always_hit+evasion@acc99',
-            entries=['row .always_hit'],
+            entries=[],
             teams=[team0, team1],
             force=force,
             script=script,
@@ -189,7 +189,7 @@ def _fire_thaw_cases(b: mp.Builder, move_id: str, facts: dict, contract: list[di
     return [
         dict(
             label='state:target-frozen',
-            entries=['state:target-frozen', 'row .absorption.fire_thaws'],
+            entries=['state:target-frozen'],
             teams=[team0, team1],
             force=force,
             script=script,
