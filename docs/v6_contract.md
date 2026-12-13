@@ -73,8 +73,6 @@ Open in this version:
 
 | Block | Open field | Recorded by |
 |---|---|---|
-| `rows.universe.v1` | rules: ordered extension groups, row strings, row count | the vocabulary pull request |
-| `rows.unknown.v1` | rules: the row string and position of each family's unknown row (one row per family: own move, possible move, possible ability, possible item, traced ability, species) | the vocabulary pull request |
 | `labels.appended.v1` | columns: the class list | the model pull request, which also builds the head |
 | `property.v1` | columns: the property columns | the property-table pull request; the layer is the model pull request's |
 | `slot.v1` | rank of the slot layer; rules: the bucket fill order | a later decision (the layer is the model pull request's); the slot-weights pull request |
@@ -82,6 +80,8 @@ Open in this version:
 | `rows.charge.v1` | columns: the move list | the vocabulary pull request with the engine group |
 
 **The opponent's disabled move is not part of `state.restrict.v1`.** That block is three float state columns: Taunt turns and Disable turns on the active Pokémon tokens, and "this move is disabled" on the own move tokens. Whichever form is chosen for the opponent's disabled move, it arrives as an appended companion block (a slot channel, or a rows or bag descriptor). Filling `state.restrict.v1`'s open field does not implement it.
+
+**Filled since V0.** `rows.universe.v1` and `rows.unknown.v1` record their rules: the extension is ordered, frozen groups (group 1, the latched extension at the pinned simulator, committed as strings; group 2, one unknown row per name family), with the row counts and extension offsets on the v4 configuration. See `pokezero.vocab_extension_groups`. Filling them changed the catalogue digest, as filling an open field does; no observation carrier's layout moved, because rows blocks have no observation carrier.
 
 The catalogue (`V0_CATALOGUE`) lists the declarable blocks. It is not a declaration: a run declares the blocks it wants, in its order. The empty declaration is valid.
 
