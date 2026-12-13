@@ -1,0 +1,98 @@
+# The v6 input contract (skeleton)
+
+`src/pokezero/v6_contract.py` defines the v6 input contract: its schema strings, the descriptors of the blocks a run may declare, the declaration and its digest, and the v6 observation type. It declares; it admits nothing. No existing module imports it. Encoding, model layers, checkpoints, collection, search and play under v6 belong to later pull requests.
+
+## What v6 is
+
+v6 is the v5 observation, unchanged, plus an ordered list of declared blocks.
+
+- **Base.** 29 tokens, 41 name columns and 132 numbers per token, exactly as v5 writes them. Token positions: field 0, own Pokémon 1–6, opponent Pokémon 7–12, moves 13–16, switches 17–21, opponent tendency 22, belief 23–28.
+- **Blocks.** Each block has a name and a version (its key is `<name>.v<version>`, for example `state.hail.v1`). Each starts at zero weight. In an observation a block is either absent (no key, no tensor) or present.
+- **Schema strings.** `pokezero.observation.v6` and `pokezero.training_contract.v6`. The v5 loaders, trainers and evaluators compare the v5 strings by equality, so they refuse data stamped with these.
+
+## Types
+
+| Type | What it holds |
+|---|---|
+| `V6BlockDescriptor` | One declarable block: name, version, kind, carrier, entry point, tokens, per-state shape, column meanings, divisors, rank, encoder rules, the engine facts it needs, status, initial weight, and the list of open fields. |
+| `V6Declaration` | An ordered tuple of descriptors, held by value. One version per block name. May be empty. |
+| `V6Observation` | Exactly one public `V5Observation`, the declaration it was written under, and the data of each present block. |
+
+None of them is a subclass of anything a v5 consumer accepts, and every public name they expose starts with `v6_`.
+
+**Exact values.** Every string in a descriptor or declaration is an exact `str` of printable ASCII (0x20 to 0x7e), which also rules out surrogate pairs and look-alike Unicode forms; every number is an exact `int` or `float` (a `bool` is not an `int`; no NumPy scalars, arrays or fractions); every sequence is a `tuple`. Each descriptor and each declaration computes its canonical bytes at construction, so anything not exact or not serialisable is refused there.
+
+**Where revalidation happens.** A frozen dataclass does not resist deliberate object surgery. What the contract guarantees is that these operations revalidate, re-deriving the bytes and digest from the blocks and the current v5 base and refusing any difference from those held: constructing a declaration from descriptors (each descriptor is re-validated through its constructor), constructing a `V6Observation`, `v6_contract_descriptor`, `v6_extend` and `v6_is_extension_of`. Attribute reads, and the payload, key, lookup, layout and projection accessors (`v6_payload`, `v6_key`, `v6_keys`, `v6_block`, `v6_carrier_layout`, `v6_project_v5`), return what is held and do not revalidate.
+
+**Equality.** Two declarations are equal exactly when their digests are equal, so the v5 base counts as well as the blocks; a declaration built over another v5 base (for example one restored from a pickle made under a different v5 contract) is not equal to the same blocks over the current base, and cannot be extended or compared as an extension. `v6_same_blocks` compares the block lists alone.
+
+A block's kind fixes where it is carried and where it enters the model:
+
+| Kind | Carrier | Enters |
+|---|---|---|
+| ROWS | today's name ids | the embedding sum |
+| LABELS | a label column | the opponent-move head (a training label, never a play-time input) |
+| TABLE | a fixed table in the archive | a term added to each token |
+| SLOT | `v6_slot_weights` | a term added to the opponent Pokémon tokens |
+| STATE | `v6_state` | a term added to the block's tokens |
+| BAG | `v6_bag` | the embedding sum (padding id 0 adds nothing) |
+
+Every term is added where the model already sums the name embeddings, the projected numbers, the token type and the position, before the mask.
+
+**Observation data.** Each value is converted to the block's element type and then checked: it must be an exact Python `float` or `int` that the type holds exactly (float32 for slot and state blocks, a non-negative int64 row for bag blocks), finite and in range. A value that would change in conversion is refused, so no non-zero input can become zero (`1e-100` is refused; `2**-149`, the smallest positive float32, is kept exactly). NumPy arrays are accepted and read with `tolist`.
+
+A producer therefore builds its final float32 values itself before handing them to the contract. For example, a turn counter is divided by its divisor in float32 (`np.asarray(turns, np.float32) / np.float32(5)`) and the resulting array is passed in; the Python float `1 / 5` is refused, because 0.2 is not a float32 value.
+
+## Status: declared only
+
+The only status the contract accepts is `DECLARED_ONLY`. A descriptor with any other status, of any type, is refused. A later pull request that admits a block (an encode path, a model layer, collection) adds the check that admission needs.
+
+## Where the refusal holds
+
+The v5 side refuses v6 objects and v6-stamped data at its typed and boundary admission points. The typed points are every function that checks a `V5Observation` or `V5ModelConfig` by exact type or compares a v5 schema string. The boundary points are the ones the tests name: three with a type guard of their own (the v5 encoder, the device adapter's append, and its actor inputs) and eleven boundary refusals whose check is delegated, either to a typed guard they call or to an attribute the v6 type does not have (labels, the batch adapter, the Torch forward, both checkpoint writers, the V2 loader, the actor archive loader, the actor input preparation, the live actor's factory, and the evaluation and search factories). The test suite holds, for each of these, a call with a v5 object that passes and a call with a v6 object that is refused, and a generated mutation that makes that point accept v6 must fail the suite.
+
+Outside the guarantee: helpers that take already-prepared tensors and check nothing about where they came from, for example `v2_trainer.static_v5_loss` and the Torch model's own forward called directly with tensors; and `gpu_engine.v5_model.calc_features`, which returns `None` without reading its inputs when the configuration has no calculator layer.
+
+A known limit: the v5 checkpoint writers trust the runtime they are given. A hand-forged runtime whose `source_contract` is a v6 contract descriptor would be written as a v5-format checkpoint; every v5 loader and the shared checkpoint gate refuse that file. V0 changes no v5 code to close this.
+
+## The declaration digest
+
+`V6Declaration.v6_digest` is the SHA-256 of a canonical JSON payload, computed at construction: sorted keys, no whitespace, ASCII only, no non-finite numbers. The payload holds the declaration schema, the two v6 schema strings, the v5 base it extends (the two v5 schema strings and the digest of the v5 contract descriptor, computed when the declaration is built), and every field of every descriptor, in declaration order. Because every string is printable ASCII and every value an exact type, two different declarations cannot share bytes. The digest does not depend on dictionary insertion order or the Python version.
+
+**Append only.** `v6_extend` appends blocks after every declared block; nothing is renumbered or replaced. `v6_is_extension_of(parent)` is true only when the parent's blocks are this declaration's first blocks, unchanged. Any reorder, removal or in-place edit of a declared block gives a different digest. For each observation carrier, `v6_carrier_layout` gives the column range of each block in declaration order, so appending a block appends columns and never moves an earlier one.
+
+## Open fields
+
+Some descriptor fields are fixed by later pull requests. Such a field is OPEN: its value is `None`, and `v6_open` names it with who records the decision. A field is `None` exactly when it is listed. The digest covers open fields as `null` and covers the `v6_open` list, so filling an open field is an edit of the descriptor and gives a new digest; two different filled values give two different digests. A declaration made before the fill keeps its own digest, because it holds its descriptors by value.
+
+Filling an open field records a decision; it implements nothing. The layer, table, writer or label head that uses the decision is built by its own pull request.
+
+A block with any open field can be named in a declaration, but it cannot carry observation data: `V6Observation` refuses it. A carrier's layout is refused while one of its blocks has an open shape.
+
+Open in this version:
+
+| Block | Open field | Recorded by |
+|---|---|---|
+| `rows.universe.v1` | rules: ordered extension groups, row strings, row count | the vocabulary pull request |
+| `rows.unknown.v1` | rules: the row string and position of each family's unknown row (one row per family: own move, possible move, possible ability, possible item, traced ability, species) | the vocabulary pull request |
+| `labels.appended.v1` | columns: the class list | the model pull request, which also builds the head |
+| `property.v1` | columns: the property columns | the property-table pull request; the layer is the model pull request's |
+| `slot.v1` | rank of the slot layer; rules: the bucket fill order | a later decision (the layer is the model pull request's); the slot-weights pull request |
+| `state.delayed.v1`, `state.restrict.v1`, `state.locked.v1` | divisors | the state pull request, read from the pinned simulator |
+| `rows.charge.v1` | columns: the move list | the vocabulary pull request with the engine group |
+
+**The opponent's disabled move is not part of `state.restrict.v1`.** That block is three float state columns: Taunt turns and Disable turns on the active Pokémon tokens, and "this move is disabled" on the own move tokens. Whichever form is chosen for the opponent's disabled move, it arrives as an appended companion block (a slot channel, or a rows or bag descriptor). Filling `state.restrict.v1`'s open field does not implement it.
+
+The catalogue (`V0_CATALOGUE`) lists the declarable blocks. It is not a declaration: a run declares the blocks it wants, in its order. The empty declaration is valid.
+
+## The v5-over-v6 identity
+
+A v6 observation whose blocks are all absent or all zero projects to exactly its v5 observation: `v6_project_v5` returns the held `V5Observation` object. A non-zero block has no v5 projection and is refused, never dropped.
+
+The tests show this on the five recorded v4 states of `tests/data/golden_corpus_sample` (one game), lifted to v5 through `append_belief_tokens` with no-source posteriors. Those states carry no real belief content; `recorded_v5_states` in the test is the place to add stored recorded v5 states when they exist.
+
+## What this contract does not do
+
+- It does not encode, train, collect, search or play, and admits no block.
+- It does not define model, checkpoint or archive schemas for v6, or a set-of-versions identity.
+- It leaves the v5 model, contract and registered capture identities unchanged: the v5 sources are not edited, and the v5 contract descriptor and the capture source binding are the same with or without this module. A provenance fingerprint taken over the whole package changes, as it does whenever any file is added.
