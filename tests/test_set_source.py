@@ -11,6 +11,7 @@ Oracles independent of the module under test:
   of the December generator), not read from the module.
 """
 import dataclasses
+import hashlib
 import json
 import os
 import tempfile
@@ -102,20 +103,42 @@ class DeclarationTests(unittest.TestCase):
 
 
 class BankGeneratorTests(unittest.TestCase):
-    def test_the_field_is_the_pins_compact_identity(self):
+    def test_the_object_is_derived_from_the_registered_pin_and_lineage(self):
         from pokezero import search_tables
         pin = search_tables.search_table_pin(DEC)
-        self.assertEqual(set_source.bank_generator(DEC), {'name': DEC, 'sha256': pin.sha256})
+        self.assertEqual(set_source.set_generator(DEC), {
+            'set_source': DEC, 'lineage': 'randbat-24c80eef-1',
+            'showdown_commit': '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7', 'format': 'gen3randombattle',
+            'sets_json_sha256': 'cffa624ce30795754307b805a81ca65736c3de1416cd96dc6ff1c02c1cbfaa19',
+            'teams_ts_sha256': '4511caf63fd0c28182264ffdd25117f2698fbb9d240f69f19fdee0676596a6f1',
+            'teams_js_sha256': '008c886906e480e7df1573411d8f44686ab2f98df0802774c8c49436fc24fcfa',
+            'executed_sha256': '79911428138a81444414ec2f235cfcfddad5f9610c639fbe3c1ffcb368b4a7cd',
+            'seed_domain': 'pokezero-gpu-pool-v1',
+            'source_payload_sha256': set_source.LINEAGES[DEC].source_payload_sha256})
+        self.assertEqual(pin.executed_sha256, '79911428138a81444414ec2f235cfcfddad5f9610c639fbe3c1ffcb368b4a7cd')
+        obj = set_source.set_generator(DEC)
+        self.assertEqual(set_source.set_generator_sha256(obj),
+                         hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(',', ':')).encode()).hexdigest())
 
     def test_a_bank_of_another_generator_or_without_the_field_is_refused(self):
-        good = {set_source.BANK_KEY: set_source.bank_generator(DEC)}
+        obj = set_source.set_generator(DEC)
+        good = {set_source.BANK_KEY: obj, set_source.BANK_SHA_KEY: set_source.set_generator_sha256(obj)}
         set_source.check_bank_generator(good, DEC)
-        for manifest, found in (({}, 'None'), ({set_source.BANK_KEY: set_source.bank_generator('pinned')}, "'pinned'"),
-                                ({set_source.BANK_KEY: {'name': DEC, 'sha256': '0' * 64}}, repr(DEC))):
-            with self.subTest(manifest=manifest), self.assertRaises(SetSourceError) as caught:
+        cases = (
+            ({}, 'None'),
+            ({set_source.BANK_KEY: obj}, repr(DEC)),
+            (dict(good, **{set_source.BANK_SHA_KEY: '0' * 64}), repr(DEC)),
+            ({set_source.BANK_KEY: dict(obj, executed_sha256='0' * 64),
+              set_source.BANK_SHA_KEY: set_source.set_generator_sha256(dict(obj, executed_sha256='0' * 64))}, repr(DEC)),
+            ({set_source.BANK_KEY: dict(obj, set_source='pinned'), set_source.BANK_SHA_KEY: '0' * 64}, "'pinned'"),
+            ({set_source.BANK_KEY: dict(obj, extra='x'),
+              set_source.BANK_SHA_KEY: set_source.set_generator_sha256(dict(obj, extra='x'))}, repr(DEC)),
+        )
+        for manifest, found in cases:
+            with self.subTest(manifest=sorted(manifest)), self.assertRaises(SetSourceError) as caught:
                 set_source.check_bank_generator(manifest, DEC)
             self.assertIn(f'drawn by generator {found}', str(caught.exception))
-            self.assertIn(f"the run declares set source '{DEC}'", str(caught.exception))
+            self.assertIn(f"declared set source '{DEC}'", str(caught.exception))
 
 
 class VocabularyBuilderTests(unittest.TestCase):

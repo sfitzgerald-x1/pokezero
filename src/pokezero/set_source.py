@@ -295,24 +295,42 @@ def vocabulary_document(tables: SetSourceTables) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------------------------------------- team banks
-# The one manifest field that binds a team bank to the generator that drew it (agreed with the bank owner). A bank for
-# a declared run carries it; a run refuses a bank whose field names another generator.
+# The one manifest field that binds a team bank to the generator that drew it (agreed with the bank owner, 13 December):
+# ``set_generator`` and ``set_generator_sha256``. A bank of record and every trainer pool projected from it carry both;
+# a declared run refuses a bank or pool whose object or digest is not exactly ``set_generator(name)``. Execution facts
+# (Node binary, generator script digest, seed range, the dist tree, the RNG package record) stay in the bank manifest,
+# outside the object, so a rerun of the same bank on another machine has the same digest.
 
-BANK_KEY = 'team_generator'
+BANK_KEY = 'set_generator'
+BANK_SHA_KEY = 'set_generator_sha256'
+SEED_DOMAIN = 'pokezero-gpu-pool-v1'   # sha256(SEED_DOMAIN + ':' + address) -> four little-endian 16-bit words
 
 
-def bank_generator(name: Any) -> dict[str, str]:
-    """The ``team_generator`` field of a bank drawn by a pin's generator: the pin's name and its full identity digest
-    (``SearchTablePin.sha256``: commit, rules, table and generator files, executed build, source hash, K1 prior)."""
+def set_generator(name: Any) -> dict[str, str]:
+    """The ``set_generator`` object of a bank drawn by a declared pin's own generator, derived from the registry alone:
+    the pin and lineage names, the commit, the format, the pin's three table and generator file digests, its executed
+    generator build (``search_tables.executed_digest``: every JS/JSON file the Gen 3 generator loads, its dependencies
+    included), the seed domain, and the lineage's source payload digest."""
     from . import search_tables as ST
-    pin = ST.search_table_pin(name)
-    return dict(name=pin.name, sha256=pin.sha256)
+    record = lineage(name)
+    pin = ST.search_table_pin(record.pin)
+    return dict(set_source=pin.name, lineage=record.lineage, showdown_commit=pin.showdown_commit,
+                format='gen3randombattle', sets_json_sha256=pin.sets_sha256, teams_ts_sha256=pin.generator_sha256,
+                teams_js_sha256=pin.built_generator_sha256, executed_sha256=pin.executed_sha256, seed_domain=SEED_DOMAIN,
+                source_payload_sha256=record.source_payload_sha256)
+
+
+def set_generator_sha256(value: Mapping) -> str:
+    """The digest of a ``set_generator`` object: sha256 of its canonical JSON."""
+    return _sha(dict(value))
 
 
 def check_bank_generator(manifest: Mapping, name: Any, *, context: str = 'team bank') -> None:
-    """Refuse a bank manifest whose generator is not the declared pin's, naming both."""
+    """Refuse a bank manifest or pool header whose generator is not exactly the declared pin's, naming both."""
+    expected = set_generator(name)
     record = manifest.get(BANK_KEY) if isinstance(manifest, Mapping) else None
-    expected = bank_generator(lineage(name).pin)
-    if record != expected:
-        found = record.get('name') if isinstance(record, Mapping) else None
-        raise _refuse(f"{context}: drawn by generator {found!r}, but the run declares set source '{name}'")
+    found = record.get('set_source') if isinstance(record, Mapping) else None
+    if (not isinstance(record, Mapping) or dict(record) != expected
+            or manifest.get(BANK_SHA_KEY) != set_generator_sha256(expected)):
+        raise _refuse(f"{context}: drawn by generator {found!r}, not by the declared set source '{name}''s "
+                      f"(set_generator differs from the registered object or its digest)")
