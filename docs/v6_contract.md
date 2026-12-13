@@ -94,6 +94,16 @@ Moving the simulator pin therefore starts a new lineage for any name that crosse
 
 The catalogue (`V0_CATALOGUE`) lists the declarable blocks. It is not a declaration: a run declares the blocks it wants, in its order. The empty declaration is valid.
 
+## The STATE projector
+
+`pokezero.v6_state_projector` (reference, NumPy) and `gpu_engine.v6_state_projector` (device, JAX) project named engine facts into the STATE blocks. Nothing reads them, and every block stays DECLARED_ONLY.
+
+- **Columns are the contract's.** The fact table takes each block's columns, order, tokens, divisors and shape from its descriptor; it adds only the name of the engine fact each column reads (`FACTS`). Field facts are per row and observer-relative (`self_reflect_turns`, `opp_set_hail`, ...); per-Pokémon facts are `[B, 12]` in token order and are written only on active Pokémon (`stockpile_count`, `taunt_turns`, ...); `move_disabled` is `[B, 4]` for the own move tokens.
+- **Missing means zero.** A fact that is not given leaves its column at zero; with no facts every block is zero, and a v6 observation built from those blocks projects to its v5 observation unchanged. Keys outside the fact table (for example every v4 device fact) are ignored.
+- **Bad rows.** A value that is not finite, is negative or exceeds its divisor marks its row bad and is written clipped into [0, 1]. Each projectable divisor is the most the pinned simulator allows (side timers 5, Stockpile 3, the hail flag 1), so a legitimate state never exceeds it.
+- **Three of six blocks are projectable today**: `state.hail.v1`, `state.side_timers.v1` and `state.stockpile.v1`. `state.delayed.v1`, `state.restrict.v1` and `state.locked.v1` await their divisors, which are maximum durations read from the simulator at the pin the owner chooses (`python -m pokezero.v6_state_projector --durations SHOWDOWN_ROOT` prints them); a fact of one of these blocks is refused. Filling them is a one-commit change of their descriptors, which moves the catalogue digest as filling any open field does.
+- **Reference and device are equal**: the tests compare their outputs bitwise in one process. Across machines only the integer and boolean parts are pinned, because float output may differ by one unit in the last place between CPU architectures.
+
 ## The v5-over-v6 identity
 
 A v6 observation whose blocks are all absent or all zero projects to exactly its v5 observation: `v6_project_v5` returns the held `V5Observation` object. A non-zero block has no v5 projection and is refused, never dropped.
