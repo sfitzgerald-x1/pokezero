@@ -76,6 +76,13 @@ def random_active(rng, batch):
 
 
 class RefusalAssertions:
+    def built(self, call, *args, **kwargs):
+        """The value of a call that must succeed; any exception fails the test by assertion, not as an error."""
+        try:
+            return call(*args, **kwargs)
+        except Exception as error:   # noqa: BLE001  (reported, never swallowed)
+            self.fail(f'{getattr(call, "__name__", call)} raised {error!r}')
+
     def assertRefuses(self, error, message, call, *args, **kwargs):
         with self.assertRaises(Exception) as caught:
             call(*args, **kwargs)
@@ -85,7 +92,7 @@ class RefusalAssertions:
 
 class TableTests(RefusalAssertions, unittest.TestCase):
     def test_catalogue_tables_are_the_three_closed_blocks(self):
-        tables, open_facts = ref.catalogue_tables()
+        tables, open_facts = self.built(ref.catalogue_tables)
         self.assertEqual([t.key for t in tables], list(CLOSED))
         self.assertEqual(open_facts, frozenset(fact for key in OPEN for _, fact, _ in ref.FACTS[key]))
         self.assertEqual(set(ref.STATE_BLOCKS), {b.v6_key for b in v6.V0_CATALOGUE if b.v6_kind == 'STATE'})
@@ -93,7 +100,7 @@ class TableTests(RefusalAssertions, unittest.TestCase):
             self.assertTrue(v6.v0_catalogue_block(key).v6_is_open, key)
 
     def test_tables_are_the_contract_descriptors(self):
-        for table in all_tables():
+        for table in self.built(all_tables):
             block = filled(table.key)
             self.assertEqual(table.width, len(block.v6_columns))
             self.assertEqual(tuple(c.divisor for c in table.columns), block.v6_divisors)
@@ -121,6 +128,9 @@ class TableTests(RefusalAssertions, unittest.TestCase):
         self.assertRefuses(ValueError, 'a fact scope writes no declared token', ref.block_table, moved)
         self.assertRefuses(ValueError, 'a STATE block descriptor is required', ref.block_table,
                            v6.v0_catalogue_block('state.hail.v1').v6_payload())
+        for divisor in (2.5, 0.5, 65.0):
+            self.assertRefuses(ValueError, 'projector divisors are whole numbers', ref.block_table,
+                               dataclasses.replace(v6.v0_catalogue_block('state.hail.v1'), v6_divisors=(divisor,)))
 
 
 class ReferenceSemanticsTests(RefusalAssertions, unittest.TestCase):
@@ -156,10 +166,17 @@ class ReferenceSemanticsTests(RefusalAssertions, unittest.TestCase):
                         self.assertFalse(blocks[other.key].any(), (column.fact, other.key))
 
     def test_values_are_divided_by_the_contract_divisor(self):
+        from fractions import Fraction
         timers = ref.block_table(v6.v0_catalogue_block('state.side_timers.v1'))
-        values = np.array([0, 1, 2, 3, 4, 5], np.float32)
-        blocks, bad = ref.project({'self_reflect_turns': values}, batch=6, tables=(timers,))
-        self.assertEqual(blocks['state.side_timers.v1'][:, 0, 0].tolist(), (values / np.float32(5)).tolist())
+        values = np.array([0, 1, 2, 3, 4, 5, 0.7, 2.3], np.float32)
+        blocks, bad = ref.project({'self_reflect_turns': values}, batch=8, tables=(timers,))
+        written = blocks['state.side_timers.v1'][:, 0, 0]
+        for value, got in zip(values.tolist(), written.tolist()):
+            exact = Fraction(value) / 5
+            neighbours = np.nextafter(np.float32(got), np.float32([-np.inf, np.inf]))
+            # the nearest float32: no float32 neighbour is closer to the exact quotient
+            self.assertTrue(all(abs(Fraction(float(n)) - exact) >= abs(Fraction(got) - exact) for n in neighbours),
+                            (value, got))
         self.assertFalse(bad.any())
 
     def test_bad_values_mark_only_their_row(self):
@@ -175,6 +192,7 @@ class ReferenceSemanticsTests(RefusalAssertions, unittest.TestCase):
         stockpile = ref.block_table(v6.v0_catalogue_block('state.stockpile.v1'))
         value = np.zeros((1, 12), np.float32)
         value[0, 4] = np.nan   # inactive: neither written nor bad
+        value[0, 3] = 1.0      # inactive and valid: not written
         value[0, 7] = 2.0
         active = np.zeros((1, 12), bool)
         active[0, 7] = True
@@ -213,18 +231,17 @@ class ReferenceSemanticsTests(RefusalAssertions, unittest.TestCase):
 
 
 @unittest.skipUnless(HAS_JAX, 'requires JAX')
-class DeviceEqualityTests(unittest.TestCase):
+class DeviceEqualityTests(RefusalAssertions, unittest.TestCase):
     """Reference and device in the same process: bitwise equal floats, equal masks."""
 
     def run_both(self, facts, active, tables, batch, *, jit=True):
         import jax
         from gpu_engine import v6_state_projector as device
-        divisors = device.divisor_arrays(tables)
         if jit:
-            fn = jax.jit(lambda f, d, a: device.project(f, d, a, batch=batch, tables=tables))
-            got, bad = fn(facts, divisors, active)
+            fn = jax.jit(lambda f, a: device.project(f, a, batch=batch, tables=tables))
+            got, bad = fn(facts, active)
         else:
-            got, bad = device.project(facts, divisors, active, batch=batch, tables=tables)
+            got, bad = device.project(facts, active, batch=batch, tables=tables)
         want, want_bad = ref.project(facts, batch=batch, tables=tables, active=active)
         return {k: np.asarray(v) for k, v in got.items()}, np.asarray(bad), want, want_bad
 
@@ -237,7 +254,7 @@ class DeviceEqualityTests(unittest.TestCase):
             facts = random_facts(rng, tables, batch, include=rng.random(), bad=0.15 if trial % 2 else 0.0)
             active = random_active(rng, batch)
             got, bad, want, want_bad = self.run_both(facts, active, tables, batch, jit=trial % 3 != 0)
-            self.assertEqual(list(got), list(want))
+            self.assertEqual(sorted(got), sorted(want))   # jit returns the dict with its keys sorted
             for key in want:
                 self.assertEqual(got[key].dtype, np.float32)
                 self.assertEqual(got[key].tobytes(), want[key].tobytes(), (trial, key))
@@ -248,12 +265,11 @@ class DeviceEqualityTests(unittest.TestCase):
     def test_catalogue_tables_and_open_refusal(self):
         from gpu_engine import v6_state_projector as device
         tables, open_facts = ref.catalogue_tables()
-        got, bad = device.project({}, device.divisor_arrays(tables), None, batch=2, tables=tables, open_facts=open_facts)
+        got, bad = device.project({}, None, batch=2, tables=tables, open_facts=open_facts)
         self.assertEqual(list(got), list(CLOSED))
         self.assertFalse(any(np.asarray(v).any() for v in got.values()))
         with self.assertRaises(ValueError) as caught:
-            device.project({'chain_count': np.zeros((2, 12))}, device.divisor_arrays(tables), None, batch=2,
-                           tables=tables, open_facts=open_facts)
+            device.project({'chain_count': np.zeros((2, 12))}, None, batch=2, tables=tables, open_facts=open_facts)
         self.assertIn(ref.OPEN_REFUSAL, str(caught.exception))
 
     def test_v4_fact_names_are_disjoint_and_produce_nothing(self):
@@ -267,7 +283,7 @@ class DeviceEqualityTests(unittest.TestCase):
         facts.update({key: np.full(2, 1.0, np.float32) for key in (*features.FIELD_FIELDS, *features.STATS_FIELDS)})
         active = np.ones((2, 12), bool)
         for blocks, bad in (ref.project(facts, batch=2, tables=tables, active=active),
-                            device.project(facts, device.divisor_arrays(tables), active, batch=2, tables=tables)):
+                            device.project(facts, active, batch=2, tables=tables)):
             self.assertFalse(any(np.asarray(v).any() for v in blocks.values()))
             self.assertFalse(np.asarray(bad).any())
 
@@ -368,7 +384,7 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(imported('src/pokezero/v6_state_projector.py'),
                          {'__future__', 'json', 'sys', 'types', 'typing', 'numpy', '.', '.node_json'})
         self.assertEqual(imported('gpu_engine/v6_state_projector.py'),
-                         {'__future__', 'jax.numpy', 'pokezero', 'pokezero.v6_state_projector'})
+                         {'__future__', 'jax.numpy', 'pokezero', 'pokezero.v6_state_projector', '.'})
 
 
 if __name__ == '__main__':

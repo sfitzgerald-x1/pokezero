@@ -23,7 +23,8 @@ other three (``state.delayed.v1``, ``state.restrict.v1``, ``state.locked.v1``) a
 durations read from the simulator at the pin the owner chooses; ``python -m pokezero.v6_state_projector --durations
 SHOWDOWN_ROOT`` prints what a checkout says. Giving a fact of an open block is refused.
 
-The device projector (gpu_engine.v6_state_projector) uses the same table and must equal this one bitwise.
+The device projector (gpu_engine.v6_state_projector) uses the same table and must equal this one bitwise. Both write
+the float32 nearest the exact quotient value / divisor; divisors are whole numbers 1..64.
 """
 from __future__ import annotations
 
@@ -86,6 +87,8 @@ def block_table(descriptor):
         raise ValueError('a fact scope writes no declared token of ' + descriptor.v6_key)
     if descriptor.v6_shape != (v6.V6_TOKENS, len(facts)):
         raise ValueError('a STATE block is (29, columns): ' + descriptor.v6_key)
+    if any(divisor != int(divisor) or not 1 <= divisor <= 64 for divisor in descriptor.v6_divisors):
+        raise ValueError('projector divisors are whole numbers 1..64: ' + descriptor.v6_key)
     columns = tuple(Column(i, fact, scope, divisor)
                     for i, ((_, fact, scope), divisor) in enumerate(zip(facts, descriptor.v6_divisors)))
     return BlockTable(descriptor.v6_key, len(facts), columns)
@@ -137,8 +140,12 @@ def project(facts, *, batch, tables=None, open_facts=None, active=None):
                 raise ValueError('state fact shape: ' + column.fact)
             divisor = np.float32(column.divisor)
             row_bad = ~np.isfinite(value) | (value < 0) | (value > divisor)
-            clean = np.clip(np.nan_to_num(value, nan=0.0, posinf=0.0, neginf=0.0) / divisor,
-                            np.float32(0), np.float32(1)).astype(np.float32)
+            # The float32 nearest the exact quotient (a float64 quotient of a float32 by a small whole number is never
+            # a float32 tie, so rounding it once more is exact); the device computes the same with the encoder's
+            # exact quotient (gpu_engine.encoder_numeric.normalized), since XLA's own division is not correctly rounded.
+            quotient = (np.nan_to_num(value, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float64)
+                        / np.float64(column.divisor)).astype(np.float32)
+            clean = np.clip(quotient, np.float32(0), np.float32(1)).astype(np.float32)
             if column.scope in (FIELD, TENDENCY):
                 bad |= row_bad
                 out[:, SCOPE_TOKENS[column.scope][0], column.index] = clean
