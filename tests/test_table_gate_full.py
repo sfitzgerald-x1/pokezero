@@ -46,15 +46,16 @@ import unittest
 import numpy as np
 
 from _showdown_root import requires_showdown
-from gpu_engine.table_gate_world import (GAMES, ORACLE_STEPS, POLICY_SEED, OracleEngine, World, _emit, _progress,
+from gpu_engine.table_gate_world import (ORACLE_STEPS, CorpusWorld, OracleEngine, World, _emit, _progress,
                                          low_optimization, reuse_evidence)
 
 FIXTURE = Path(__file__).parent / 'fixtures' / 'table_gate' / 'states.npz'
-FIXTURE_STEPS = (0, 2, 5, 9, 14, 20, 28, 38)
+# POKEZERO_TABLE_GATE_CORPUS=1: the broader corpus (CorpusWorld: 32 games chosen for coverage) instead of the eight games.
+GAMES_WORLD = CorpusWorld if os.environ.get('POKEZERO_TABLE_GATE_CORPUS') == '1' else World
 
 
 @requires_showdown('the gate plays games on the pinned generator\'s teams and tables')
-class TableGateFullTests(World, unittest.TestCase):
+class TableGateFullTests(GAMES_WORLD, unittest.TestCase):
     _cache = {}
 
     @classmethod
@@ -65,7 +66,7 @@ class TableGateFullTests(World, unittest.TestCase):
             cls.recording, _ = cls.gate.load_recording(common, cls.engine_tables, cls.initial)
             _progress('setup: loaded the common recording')
         else:
-            cls.recording = cls.gate.record(cls.engine_tables, cls.initial, cls.bundle_a, policy_seed=POLICY_SEED,
+            cls.recording = cls.gate.record(cls.engine_tables, cls.initial, cls.bundle_a, policy_seed=cls.POLICY_SEED,
                                             compiler_options=low_optimization(), progress=_progress)
             if common:
                 cls.gate.save_recording(common, cls.recording, **cls.identity())
@@ -140,7 +141,7 @@ class TableGateFullTests(World, unittest.TestCase):
         self.assertGreaterEqual(len(set(rows)), int(0.9 * encoded.states))
         self.assertEqual(len({(int(g), int(s), int(t)) for g, s, t in zip(encoded.game, encoded.seat, encoded.step)}),
                          encoded.states)
-        print('TABLE_GATE ' + json.dumps(dict(case='recording', states=r.states, steps=len(r.actions), games=GAMES,
+        print('TABLE_GATE ' + json.dumps(dict(case='recording', states=r.states, steps=len(r.actions), games=self.GAMES,
                                               capped=int(r.capped.sum()), distinct_states=len(set(rows)),
                                               census=encoded.census), sort_keys=True), file=sys.stderr, flush=True)
 
@@ -339,7 +340,7 @@ class TableGateFullTests(World, unittest.TestCase):
     def test_stored_fixture_is_these_states(self):
         """The nightly subset's fixture: written here when POKEZERO_TABLE_GATE_FIXTURE_OUT is set, else the committed one.
         Encoded from storage (the encoder alone), its rows equal the replay's rows at the stored steps, byte for byte."""
-        steps = [t for t in FIXTURE_STEPS if t < len(self.recording.actions)]
+        steps = [t for t in self.FIXTURE_STEPS if t < len(self.recording.actions)]
         out = os.environ.get('POKEZERO_TABLE_GATE_FIXTURE_OUT')
         if out:
             self.gate.save_snapshot(out, self.gate.snapshot(self.recording, self.bundle_a, steps), **self.identity(),
