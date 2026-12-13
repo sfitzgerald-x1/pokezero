@@ -420,10 +420,10 @@ class FormulaBehaviorTests(unittest.TestCase):
         ch = self.chance(8)
         ch = ch._replace(secondary=ch.secondary.at[:, 0].set(j.array([29, 29, 29, 29, 30, 29, 29, 99], j.int32)))
         t2 = self.step(t1, ch)
-        # Lane 0 flinched -> defender did not Tackle (actor still 400 HP). Lanes 1-2 did Tackle.
-        self.assertEqual(int(t2.hp[0, 0, 0]), 400)
-        self.assertLess(int(t2.hp[1, 0, 0]), 400)
-        self.assertLess(int(t2.hp[2, 0, 0]), 400)
+        # Lane 0 flinched on turn 2 -> defender did not Tackle again (hp unchanged from turn 1). Lanes 1-2 did Tackle.
+        self.assertEqual(int(t2.hp[0, 0, 0]), int(t1.hp[0, 0, 0]))
+        self.assertLess(int(t2.hp[1, 0, 0]), int(t1.hp[1, 0, 0]))
+        self.assertLess(int(t2.hp[2, 0, 0]), int(t1.hp[2, 0, 0]))
         # Lane 3 paralyzed, Lane 4 not paralyzed, Lane 5 Limber immune.
         self.assertEqual(int(t2.status[3, 1, 0]), self.m.PAR)
         self.assertEqual(int(t2.status[4, 1, 0]), self.m.NONE)
