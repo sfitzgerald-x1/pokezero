@@ -66,9 +66,9 @@ def fixture():
     return root, source, metadata
 
 
-def reveal_bench(root, borrowed):
-    """The root's public view with Beta (public slot 1) and Gamma (public slot 2) revealed on the bench, alive, and the
-    given borrowed abilities per public slot."""
+def reveal_bench(root, borrowed, active=0):
+    """The root's public view with Beta (public slot 1) and Gamma (public slot 2) revealed, alive, the opposing active at
+    public slot `active`, and the given borrowed abilities per public slot."""
     view = {k: (np.array(v, copy=True) if isinstance(v, np.ndarray) else v) for k, v in root.view.items()}
     for slot, species in ((1, 2), (2, 3)):
         view['present'][0, slot] = True
@@ -77,6 +77,7 @@ def reveal_bench(root, borrowed):
         view['hp_percent'][0, slot] = 100
         view['hp_fraction'][0, slot] = 1.0
         view['belief_mask'][0, slot] = view['belief_mask'][0, 0]   # both source variants still possible
+    view['active'] = np.zeros_like(view['active']); view['active'][0, active] = 1
     view['borrowed_ability'] = np.asarray([[ABILITIES.index(x) if x else 0 for x in borrowed]], np.int32)
     return replace(root, view=plans._freeze(view))
 
@@ -91,8 +92,8 @@ class WorldBorrowedAbilityTests(unittest.TestCase):
         lower = {**cls.metadata['vocabulary'], 'types': [t.lower() for t in cls.metadata['vocabulary']['types']]}
         cls.entry_table = entry.from_metadata({**cls.metadata, 'vocabulary': lower})
 
-    def world(self, borrowed):
-        root = reveal_bench(self.root, borrowed)
+    def world(self, borrowed, active=0):
+        root = reveal_bench(self.root, borrowed, active)
         starts = plans.plan_starts(root, self.source, self.recipe)
         world = mapping.materialize(root, starts.starts[0], self.tables, self.recipe)
         self.assertFalse(world.refusals, world.refusals)
@@ -120,6 +121,14 @@ class WorldBorrowedAbilityTests(unittest.TestCase):
         plain, _ = self.world(['', '', '', '', '', ''])
         for species, own in OWN.items():
             self.assertEqual(self.ability(plain.state, self.physical(plain.state, species)), own)
+
+    def test_the_copy_follows_the_active_slot_not_a_fixed_slot(self):
+        # Beta (public slot 1) is the active and runs its copied Levitate; Alpha (public slot 0) is benched with a stale copy.
+        world, _ = self.world(['intimidate', 'levitate', '', '', '', ''], active=1)
+        state = world.state
+        self.assertEqual(int(state.active[0, 1]), self.physical(state, 'beta'))
+        self.assertEqual(self.ability(state, self.physical(state, 'beta')), 'levitate')
+        self.assertEqual(self.ability(state, self.physical(state, 'alpha')), 'pressure')
 
     def test_entering_tracer_re_traces_and_takes_spikes(self):
         """The reviewer's case on a built world: the benched tracer enters over one Spikes layer against our Immunity."""
