@@ -1,0 +1,1081 @@
+{
+ "schema": "pokezero.move_proof.record.v2",
+ "harness_version": 2,
+ "move": "crabhammer",
+ "name": "Crabhammer",
+ "verdict": {
+  "state": "HARNESS_GAP",
+  "public": "NOT_RUN"
+ },
+ "registry_eligible": false,
+ "reasons": {
+  "state": [
+   "UNRESOLVED: 20 lanes"
+  ],
+  "public": "not certified by this harness; a --device run is diagnostic only"
+ },
+ "backend": {
+  "state": "cpu (transition.step_with_chance)",
+  "public": "not run"
+ },
+ "move_data": {
+  "type": "Water",
+  "category": "Special",
+  "base_power": 90,
+  "accuracy": 85,
+  "target": "normal",
+  "secondaries": [],
+  "status": null,
+  "volatile": null,
+  "boosts": null
+ },
+ "contract": [
+  {
+   "id": "ability:cutecharm:defender",
+   "kind": "ability",
+   "name": "Cute Charm",
+   "side": "defender",
+   "why": [
+    "onDamagingHit"
+   ],
+   "encountered": 90,
+   "outcomes": {
+    "hit": 84,
+    "missed": 6,
+    "revealed:Cute Charm": 3
+   }
+  },
+  {
+   "id": "ability:effectspore:defender",
+   "kind": "ability",
+   "name": "Effect Spore",
+   "side": "defender",
+   "why": [
+    "onDamagingHit"
+   ],
+   "encountered": 53,
+   "outcomes": {
+    "hit": 42,
+    "missed": 4,
+    "revealed:Effect Spore": 2,
+    "substitute": 7
+   }
+  },
+  {
+   "id": "ability:flamebody:defender",
+   "kind": "ability",
+   "name": "Flame Body",
+   "side": "defender",
+   "why": [
+    "onDamagingHit"
+   ],
+   "encountered": 25,
+   "outcomes": {
+    "hit": 20,
+    "missed": 3,
+    "protected": 2,
+    "revealed:Flame Body": 4
+   }
+  },
+  {
+   "id": "ability:minus:attacker",
+   "kind": "ability",
+   "name": "Minus",
+   "side": "attacker",
+   "why": [
+    "onModifySpA"
+   ],
+   "encountered": 22,
+   "outcomes": {
+    "hit": 15,
+    "protected": 4,
+    "substitute": 3
+   }
+  },
+  {
+   "id": "ability:plus:attacker",
+   "kind": "ability",
+   "name": "Plus",
+   "side": "attacker",
+   "why": [
+    "onModifySpA"
+   ],
+   "encountered": 27,
+   "outcomes": {
+    "hit": 14,
+    "protected": 6,
+    "substitute": 7
+   }
+  },
+  {
+   "id": "ability:poisonpoint:defender",
+   "kind": "ability",
+   "name": "Poison Point",
+   "side": "defender",
+   "why": [
+    "onDamagingHit"
+   ],
+   "encountered": 28,
+   "outcomes": {
+    "hit": 25,
+    "missed": 2,
+    "revealed:Poison Point": 6,
+    "substitute": 1
+   }
+  },
+  {
+   "id": "ability:pressure:defender",
+   "kind": "ability",
+   "name": "Pressure",
+   "side": "defender",
+   "why": [
+    "onDeductPP"
+   ],
+   "encountered": 55,
+   "outcomes": {
+    "hit": 52,
+    "missed": 3
+   }
+  },
+  {
+   "id": "ability:roughskin:defender",
+   "kind": "ability",
+   "name": "Rough Skin",
+   "side": "defender",
+   "why": [
+    "onDamagingHit"
+   ],
+   "encountered": 56,
+   "outcomes": {
+    "hit": 38,
+    "missed": 3,
+    "revealed:Rough Skin": 38,
+    "substitute": 15
+   }
+  },
+  {
+   "id": "ability:static:defender",
+   "kind": "ability",
+   "name": "Static",
+   "side": "defender",
+   "why": [
+    "onDamagingHit"
+   ],
+   "encountered": 20,
+   "outcomes": {
+    "hit": 20,
+    "revealed:Static": 5
+   }
+  },
+  {
+   "id": "ability:colorchange:defender",
+   "kind": "ability",
+   "name": "Color Change",
+   "side": "defender",
+   "why": [
+    "onDamagingHit"
+   ],
+   "encountered": 4,
+   "outcomes": {
+    "hit": 4,
+    "revealed:Color Change": 4,
+    "witness": 4
+   }
+  },
+  {
+   "id": "ability:compoundeyes:attacker",
+   "kind": "ability",
+   "name": "Compound Eyes",
+   "side": "attacker",
+   "why": [
+    "onSourceModifyAccuracy"
+   ],
+   "encountered": 135,
+   "outcomes": {
+    "hit": 112,
+    "protected": 8,
+    "substitute": 15
+   }
+  },
+  {
+   "id": "ability:sandveil:defender",
+   "kind": "ability",
+   "name": "Sand Veil",
+   "side": "defender",
+   "why": [
+    "onModifyAccuracy"
+   ],
+   "encountered": 120,
+   "outcomes": {
+    "hit": 17,
+    "missed": 103
+   }
+  },
+  {
+   "id": "ability:wonderguard:defender",
+   "kind": "ability",
+   "name": "Wonder Guard",
+   "side": "defender",
+   "why": [
+    "onTryHit"
+   ],
+   "encountered": 78,
+   "outcomes": {
+    "immune": 38,
+    "missed": 28,
+    "protected": 12,
+    "revealed:Wonder Guard": 38,
+    "witness": 38
+   }
+  },
+  {
+   "id": "ability:battlearmor:defender",
+   "kind": "ability",
+   "name": "Battle Armor",
+   "side": "defender",
+   "why": [
+    "onCriticalHit"
+   ],
+   "encountered": 16,
+   "outcomes": {
+    "hit": 16
+   }
+  },
+  {
+   "id": "ability:shellarmor:defender",
+   "kind": "ability",
+   "name": "Shell Armor",
+   "side": "defender",
+   "why": [
+    "onCriticalHit"
+   ],
+   "encountered": 63,
+   "outcomes": {
+    "hit": 63
+   }
+  },
+  {
+   "id": "ability:waterabsorb:defender",
+   "kind": "ability",
+   "name": "Water Absorb",
+   "side": "defender",
+   "why": [
+    "onTryHit"
+   ],
+   "encountered": 126,
+   "outcomes": {
+    "failed": 4,
+    "immune": 75,
+    "missed": 31,
+    "protected": 16,
+    "revealed:Water Absorb": 79,
+    "witness": 79
+   }
+  },
+  {
+   "id": "item:lightball:attacker",
+   "kind": "item",
+   "name": "Light Ball",
+   "side": "attacker",
+   "why": [
+    "onModifySpA"
+   ],
+   "encountered": 21,
+   "outcomes": {
+    "hit": 20,
+    "protected": 1
+   }
+  },
+  {
+   "id": "item:stick:attacker",
+   "kind": "item",
+   "name": "Stick",
+   "side": "attacker",
+   "why": [
+    "onModifyCritRatio"
+   ],
+   "encountered": 0,
+   "outcomes": {}
+  },
+  {
+   "id": "item:souldew:defender",
+   "kind": "item",
+   "name": "Soul Dew",
+   "side": "defender",
+   "why": [
+    "onModifySpD"
+   ],
+   "encountered": 27,
+   "outcomes": {
+    "hit": 27
+   }
+  },
+  {
+   "id": "item:souldew:attacker",
+   "kind": "item",
+   "name": "Soul Dew",
+   "side": "attacker",
+   "why": [
+    "onModifySpA"
+   ],
+   "encountered": 25,
+   "outcomes": {
+    "hit": 22,
+    "protected": 1,
+    "substitute": 2
+   }
+  },
+  {
+   "id": "volatile:substitute",
+   "kind": "volatile",
+   "name": "Substitute",
+   "side": "defender",
+   "why": [
+    "a Substitute stands between the move and its target"
+   ],
+   "encountered": 220,
+   "outcomes": {
+    "failed": 4,
+    "immune": 24,
+    "missed": 14,
+    "revealed:Water Absorb": 28,
+    "substitute": 178,
+    "witness": 178
+   }
+  },
+  {
+   "id": "volatile:protect",
+   "kind": "volatile",
+   "name": "Protect",
+   "side": "defender",
+   "why": [
+    "flags.protect: Protect blocks it"
+   ],
+   "encountered": 148,
+   "outcomes": {
+    "protected": 148,
+    "witness": 148
+   }
+  },
+  {
+   "id": "ability:cutecharm:defender+miss",
+   "kind": "negative-control",
+   "encountered": 6,
+   "outcomes": {
+    "missed": 6
+   }
+  },
+  {
+   "id": "ability:effectspore:defender+miss",
+   "kind": "negative-control",
+   "encountered": 4,
+   "outcomes": {
+    "missed": 4
+   }
+  },
+  {
+   "id": "ability:effectspore:defender+substitute",
+   "kind": "negative-control",
+   "encountered": 7,
+   "outcomes": {
+    "substitute": 7
+   }
+  },
+  {
+   "id": "ability:flamebody:defender+miss",
+   "kind": "negative-control",
+   "encountered": 3,
+   "outcomes": {
+    "missed": 3
+   }
+  },
+  {
+   "id": "ability:flamebody:defender+protect",
+   "kind": "negative-control",
+   "encountered": 2,
+   "outcomes": {
+    "protected": 2
+   }
+  },
+  {
+   "id": "ability:poisonpoint:defender+miss",
+   "kind": "negative-control",
+   "encountered": 2,
+   "outcomes": {
+    "missed": 2
+   }
+  },
+  {
+   "id": "ability:poisonpoint:defender+substitute",
+   "kind": "negative-control",
+   "encountered": 1,
+   "outcomes": {
+    "substitute": 1
+   }
+  },
+  {
+   "id": "ability:pressure:defender+miss",
+   "kind": "negative-control",
+   "encountered": 3,
+   "outcomes": {
+    "missed": 3
+   }
+  },
+  {
+   "id": "ability:roughskin:defender+miss",
+   "kind": "negative-control",
+   "encountered": 3,
+   "outcomes": {
+    "missed": 3
+   }
+  },
+  {
+   "id": "ability:roughskin:defender+substitute",
+   "kind": "negative-control",
+   "encountered": 16,
+   "outcomes": {
+    "missed": 1,
+    "substitute": 15
+   }
+  },
+  {
+   "id": "ability:sandveil:defender+miss",
+   "kind": "negative-control",
+   "encountered": 103,
+   "outcomes": {
+    "missed": 103
+   }
+  },
+  {
+   "id": "ability:waterabsorb:defender+miss",
+   "kind": "negative-control",
+   "encountered": 31,
+   "outcomes": {
+    "missed": 31
+   }
+  },
+  {
+   "id": "ability:waterabsorb:defender+protect",
+   "kind": "negative-control",
+   "encountered": 16,
+   "outcomes": {
+    "protected": 16
+   }
+  },
+  {
+   "id": "ability:waterabsorb:defender+substitute",
+   "kind": "negative-control",
+   "encountered": 28,
+   "outcomes": {
+    "failed": 4,
+    "immune": 24,
+    "revealed:Water Absorb": 28
+   }
+  },
+  {
+   "id": "ability:wonderguard:defender+miss",
+   "kind": "negative-control",
+   "encountered": 28,
+   "outcomes": {
+    "missed": 28
+   }
+  },
+  {
+   "id": "ability:wonderguard:defender+protect",
+   "kind": "negative-control",
+   "encountered": 12,
+   "outcomes": {
+    "protected": 12
+   }
+  }
+ ],
+ "requirements": [
+  {
+   "name": "uses",
+   "met": true,
+   "detail": "2803 uses"
+  },
+  {
+   "name": "executed in matchups",
+   "met": true,
+   "detail": "548 uses"
+  },
+  {
+   "name": "executed in thresholds",
+   "met": true,
+   "detail": "528 uses"
+  },
+  {
+   "name": "executed in contract_1",
+   "met": true,
+   "detail": "391 uses"
+  },
+  {
+   "name": "executed in contract_2",
+   "met": true,
+   "detail": "411 uses"
+  },
+  {
+   "name": "executed in contract_3",
+   "met": true,
+   "detail": "279 uses"
+  },
+  {
+   "name": "executed in fuzz_holders",
+   "met": true,
+   "detail": "209 uses"
+  },
+  {
+   "name": "executed in fuzz_mirror_substitute",
+   "met": true,
+   "detail": "396 uses"
+  },
+  {
+   "name": "executed in boundary_1",
+   "met": true,
+   "detail": "41 uses"
+  },
+  {
+   "name": "hits",
+   "met": true,
+   "detail": "1891 successful hits"
+  },
+  {
+   "name": "threshold accuracy<85 (hit)",
+   "met": true,
+   "detail": "118 qualifying uses"
+  },
+  {
+   "name": "threshold accuracy>=85 (miss)",
+   "met": true,
+   "detail": "154 qualifying uses"
+  },
+  {
+   "name": "threshold crit<2 (crit)",
+   "met": true,
+   "detail": "115 qualifying uses"
+  },
+  {
+   "name": "threshold crit>=2 (no_crit)",
+   "met": true,
+   "detail": "113 qualifying uses"
+  },
+  {
+   "name": "contract ability:cutecharm:defender",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 90 with its precondition holding"
+  },
+  {
+   "name": "contract ability:effectspore:defender",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 53 with its precondition holding"
+  },
+  {
+   "name": "contract ability:flamebody:defender",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 25 with its precondition holding"
+  },
+  {
+   "name": "contract ability:minus:attacker",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 22 with its precondition holding"
+  },
+  {
+   "name": "contract ability:plus:attacker",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 27 with its precondition holding"
+  },
+  {
+   "name": "contract ability:poisonpoint:defender",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 28 with its precondition holding"
+  },
+  {
+   "name": "contract ability:pressure:defender",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 55 with its precondition holding"
+  },
+  {
+   "name": "contract ability:roughskin:defender",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 56 with its precondition holding"
+  },
+  {
+   "name": "contract ability:static:defender",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 20 with its precondition holding"
+  },
+  {
+   "name": "contract ability:colorchange:defender",
+   "met": true,
+   "detail": "4 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 4 with its precondition holding, 19 more without it"
+  },
+  {
+   "name": "contract ability:compoundeyes:attacker",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 135 with its precondition holding"
+  },
+  {
+   "name": "contract ability:sandveil:defender",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 120 with its precondition holding"
+  },
+  {
+   "name": "contract ability:wonderguard:defender",
+   "met": true,
+   "detail": "38 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 78 with its precondition holding"
+  },
+  {
+   "name": "contract ability:battlearmor:defender",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 16 with its precondition holding, 24 more without it"
+  },
+  {
+   "name": "contract ability:shellarmor:defender",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 63 with its precondition holding, 95 more without it"
+  },
+  {
+   "name": "contract ability:waterabsorb:defender",
+   "met": true,
+   "detail": "79 witnessed uses (the simulator printed the ability acting for its holder in its role on that use ([from] ability: <name> or -ability on the holder)); encountered 126 with its precondition holding"
+  },
+  {
+   "name": "contract item:lightball:attacker",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 21 with its precondition holding"
+  },
+  {
+   "name": "contract item:stick:attacker",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 0 with its precondition holding"
+  },
+  {
+   "name": "contract item:souldew:defender",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 27 with its precondition holding"
+  },
+  {
+   "name": "contract item:souldew:attacker",
+   "met": false,
+   "detail": "0 witnessed uses (the simulator printed the item acting for its holder on that use ([from] item: <name>, -item or -enditem on the holder)); encountered 25 with its precondition holding"
+  },
+  {
+   "name": "contract volatile:substitute",
+   "met": true,
+   "detail": "178 witnessed uses (the move struck the Substitute on that use (Substitute -activate or -end on the target)); encountered 220 with its precondition holding"
+  },
+  {
+   "name": "contract volatile:protect",
+   "met": true,
+   "detail": "148 witnessed uses (the move was stopped by Protect or Detect on that use (-activate on the target)); encountered 148 with its precondition holding"
+  },
+  {
+   "name": "negative control ability:waterabsorb:defender+miss",
+   "met": true,
+   "detail": "encountered 31 times"
+  },
+  {
+   "name": "negative control ability:waterabsorb:defender+protect",
+   "met": true,
+   "detail": "encountered 16 times"
+  },
+  {
+   "name": "negative control ability:waterabsorb:defender+substitute",
+   "met": true,
+   "detail": "encountered 28 times"
+  },
+  {
+   "name": "negative control ability:wonderguard:defender+miss",
+   "met": true,
+   "detail": "encountered 28 times"
+  },
+  {
+   "name": "negative control ability:wonderguard:defender+protect",
+   "met": true,
+   "detail": "encountered 12 times"
+  },
+  {
+   "name": "boundary ability:compoundeyes:attacker accuracy",
+   "met": false,
+   "detail": "threshold 110 (simulator) is 100 or more: no draw can miss, so the modifier has no observable boundary (unmet; never credited)"
+  },
+  {
+   "name": "boundary ability:sandveil:defender accuracy",
+   "met": true,
+   "detail": "threshold 68 (simulator): draw 67 hit x2, draw 68 miss x2"
+  }
+ ],
+ "minimums": {
+  "uses": {
+   "value": 64,
+   "basis": "one use per default lane: below this the move barely ran"
+  },
+  "hits": {
+   "value": 32,
+   "basis": "half the default lanes: enough successful hits that damage, type and stage changes are compared against varied rolls"
+  },
+  "applied": {
+   "value": 4,
+   "basis": "four applications of each effect: one per forced lane of a threshold case"
+  },
+  "eligible_not_applied": {
+   "value": 4,
+   "basis": "four eligible non-applications of each effect under 100%: the effect's absence is compared as often as its presence is required"
+  },
+  "threshold_side": {
+   "value": 1,
+   "basis": "each side of each threshold consumed at least once against an eligible target"
+  },
+  "entry": {
+   "value": 1,
+   "basis": "each contract entry encountered at least once (the holder targeted by, or using, the move)"
+  }
+ },
+ "thresholds": [
+  {
+   "label": "accuracy<85",
+   "field": "draws.0.6",
+   "value": 84,
+   "expect": "hit",
+   "note": null
+  },
+  {
+   "label": "accuracy>=85",
+   "field": "draws.0.6",
+   "value": 85,
+   "expect": "miss",
+   "note": null
+  },
+  {
+   "label": "crit<2",
+   "field": "draws.0.4",
+   "value": 1,
+   "expect": "crit",
+   "note": null
+  },
+  {
+   "label": "crit>=2",
+   "field": "draws.0.4",
+   "value": 2,
+   "expect": "no_crit",
+   "note": null
+  }
+ ],
+ "self_test": [],
+ "coverage": {
+  "basis": "lanes compared exactly to their end only (documented-class, unresolved and failed lanes contribute nothing)",
+  "uses": 2803,
+  "hits": 1891,
+  "misses": 469,
+  "crits": 264,
+  "applied": {},
+  "eligible_applied": {},
+  "eligible_not_applied": {},
+  "unmet_precondition": {
+   "ability:colorchange:defender": 19,
+   "ability:battlearmor:defender": 24,
+   "ability:shellarmor:defender": 95
+  }
+ },
+ "compared": {
+  "scenarios": [
+   {
+    "name": "matchups",
+    "lanes": 64,
+    "max_steps": 12,
+    "requests_compared": 768,
+    "uses": 548,
+    "status_counts": {
+     "EXACT": 64
+    },
+    "device": null,
+    "cases": [
+     "matchup:x0.25 Kingdra",
+     "matchup:x0.5 Kyogre",
+     "matchup:x1 Blissey",
+     "matchup:x2 Regirock",
+     "matchup:x4 Golem",
+     "matchup:x1 Quagsire"
+    ]
+   },
+   {
+    "name": "thresholds",
+    "lanes": 64,
+    "max_steps": 12,
+    "requests_compared": 768,
+    "uses": 528,
+    "status_counts": {
+     "EXACT": 64
+    },
+    "device": null,
+    "cases": [
+     "accuracy<85",
+     "accuracy>=85",
+     "crit<2",
+     "crit>=2"
+    ]
+   },
+   {
+    "name": "contract_1",
+    "lanes": 64,
+    "max_steps": 8,
+    "requests_compared": 512,
+    "uses": 391,
+    "status_counts": {
+     "EXACT": 64
+    },
+    "device": null,
+    "cases": [
+     "ability:cutecharm:defender",
+     "ability:effectspore:defender",
+     "ability:flamebody:defender",
+     "ability:minus:attacker",
+     "ability:plus:attacker",
+     "ability:poisonpoint:defender",
+     "ability:pressure:defender",
+     "ability:roughskin:defender",
+     "ability:static:defender",
+     "ability:colorchange:defender",
+     "ability:compoundeyes:attacker@acc67",
+     "ability:compoundeyes:attacker@acc68",
+     "ability:compoundeyes:attacker@acc76",
+     "ability:compoundeyes:attacker@acc84",
+     "ability:compoundeyes:attacker@acc85",
+     "ability:sandveil:defender@acc67"
+    ]
+   },
+   {
+    "name": "contract_2",
+    "lanes": 64,
+    "max_steps": 8,
+    "requests_compared": 512,
+    "uses": 411,
+    "status_counts": {
+     "EXACT": 64
+    },
+    "device": null,
+    "cases": [
+     "ability:sandveil:defender@acc68",
+     "ability:sandveil:defender@acc76",
+     "ability:sandveil:defender@acc84",
+     "ability:sandveil:defender@acc85",
+     "ability:wonderguard:defender",
+     "ability:battlearmor:defender@crit0",
+     "ability:battlearmor:defender@crit1",
+     "ability:battlearmor:defender@crit2",
+     "ability:battlearmor:defender@crit3",
+     "ability:battlearmor:defender@crit7",
+     "ability:shellarmor:defender@crit0",
+     "ability:shellarmor:defender@crit1",
+     "ability:shellarmor:defender@crit2",
+     "ability:shellarmor:defender@crit3",
+     "ability:shellarmor:defender@crit7",
+     "ability:waterabsorb:defender"
+    ]
+   },
+   {
+    "name": "contract_3",
+    "lanes": 60,
+    "max_steps": 8,
+    "requests_compared": 320,
+    "uses": 279,
+    "status_counts": {
+     "EXACT": 40,
+     "UNRESOLVED": 20
+    },
+    "device": null,
+    "cases": [
+     "item:lightball:attacker",
+     "item:stick:attacker@crit0",
+     "item:stick:attacker@crit1",
+     "item:stick:attacker@crit2",
+     "item:stick:attacker@crit3",
+     "item:stick:attacker@crit7",
+     "item:souldew:defender",
+     "item:souldew:attacker",
+     "volatile:substitute",
+     "volatile:protect",
+     "ability:wonderguard:defender+protect",
+     "ability:wonderguard:defender+miss",
+     "ability:waterabsorb:defender+protect",
+     "ability:waterabsorb:defender+substitute",
+     "ability:waterabsorb:defender+miss"
+    ]
+   },
+   {
+    "name": "fuzz_holders",
+    "lanes": 32,
+    "max_steps": 12,
+    "requests_compared": 384,
+    "uses": 209,
+    "status_counts": {
+     "EXACT": 32
+    },
+    "device": null,
+    "cases": []
+   },
+   {
+    "name": "fuzz_mirror_substitute",
+    "lanes": 32,
+    "max_steps": 12,
+    "requests_compared": 384,
+    "uses": 396,
+    "status_counts": {
+     "EXACT": 32
+    },
+    "device": null,
+    "cases": []
+   },
+   {
+    "name": "boundary_1",
+    "lanes": 8,
+    "max_steps": 8,
+    "requests_compared": 64,
+    "uses": 41,
+    "status_counts": {
+     "EXACT": 8
+    },
+    "device": null,
+    "cases": [
+     "ability:sandveil:defender@bndacc67",
+     "ability:sandveil:defender@bndacc68"
+    ]
+   }
+  ],
+  "battles": 388,
+  "requests_compared": 3712
+ },
+ "comparison": {
+  "compared": [
+   "every mon: hp, max hp, fainted, status and its counters, item, knocked-off item, pp, species, stats, types, ability, move identities, gender; transform flags",
+   "every living mon on and off the field: stat stages, confusion, choice lock, Encore, Substitute HP, perish/yawn/partial-trap/recharge counters, Destiny Bond, Attract, Protect's stall counter, the mapped volatile set (a bench mon must hold none)",
+   "each side: active slot, Spikes layers, Wish (turns; Gen 3 stores no HP), the linked Mean Look / Block trap (trapped and trapper), both legal-action masks",
+   "field: weather and its remaining turns; winner"
+  ],
+  "not_compared": [
+   "protocol text and message order on the CPU leg (the device leg compares the public fields the model reads)",
+   "volatiles of fainted mons",
+   "Reflect, Light Screen, Safeguard, Mist, Mud Sport, Water Sport, Future Sight, Taunt, Torment, Disable, Foresight, Lock-On, Nightmare, Curse, Uproar, Rage, Bide, Imprison, Grudge, Snatch, Magic Coat, Charge, Helping Hand, Follow Me, Stockpile and two-turn charge volatiles (moves that create them are not filler; a move under proof that defines one of them is HARNESS_GAP)"
+  ],
+  "defining_state": [],
+  "turn_local_volatiles": {
+   "protect": "lives until the end of the turn it was used in; a request inside that turn (a replacement after a faint) has no move left to block (data/moves.ts protect condition duration 1)",
+   "endure": "as Protect: duration 1, nothing left to endure at a request inside the turn",
+   "pursuit": "Pursuit's beforeTurnCallback marker, removed when the turn's actions end",
+   "stall-expiring": "Protect's stall counter at a request inside a turn, before the residual that expires it (duration 1), on a mon with no move still queued that turn: nothing reads it before it expires; compared as absent",
+   "substitutebroken": "a marker with no handlers in Gen 3 (data/mods/gen4/conditions.ts; read only by U-turn)"
+  },
+  "harness_limits": [
+   "one forme per base species per side (Custom Game names a forme by its base species on the protocol)",
+   "teams are authored; levels are the random-battle levels; filler moves come from the Gen 3 random-battle pools"
+  ],
+  "out_of_format": [
+   "item Bright Powder (defender)",
+   "item Deep Sea Scale (defender)",
+   "item Deep Sea Tooth (attacker)",
+   "item Focus Band (defender)",
+   "item King's Rock (attacker)",
+   "item Lax Incense (defender)",
+   "item Lucky Punch (attacker)",
+   "item Mystic Water (attacker)",
+   "item Scope Lens (attacker)",
+   "item Sea Incense (attacker)",
+   "item Shell Bell (attacker)"
+  ]
+ },
+ "unmapped_volatiles": {},
+ "provenance": {
+  "engine_source": "6060e2b8acc6300d61b017ae8f58593063976e5b",
+  "simulator": {
+   "certified": true,
+   "checks": {
+    "head_is_pinned": true,
+    "compiled_tree_matches_pool": true,
+    "pool_label_is_pinned": true
+   },
+   "showdown_commit": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
+   "compiled_tree": "d22c0cc51aa32b983c2946108834418e824b0056a727e121e19dc56919350a01"
+  },
+  "format": "gen3customgame@@@sleepclausemod",
+  "seed": "move-proof-v2",
+  "backend": "cpu",
+  "device_leg": "not run",
+  "lanes": 64,
+  "patched": []
+ },
+ "deferred_classes": {},
+ "seconds": {
+  "proof": 26.9,
+  "self_test": 0.0
+ },
+ "contract_digest": "bd3b3a7d15fb01648b35627acda8a2388f5c93088296361f861d01b98769f7f5",
+ "scenario_inventory": [
+  "ability:battlearmor:defender@crit0",
+  "ability:battlearmor:defender@crit1",
+  "ability:battlearmor:defender@crit2",
+  "ability:battlearmor:defender@crit3",
+  "ability:battlearmor:defender@crit7",
+  "ability:colorchange:defender",
+  "ability:compoundeyes:attacker@acc67",
+  "ability:compoundeyes:attacker@acc68",
+  "ability:compoundeyes:attacker@acc76",
+  "ability:compoundeyes:attacker@acc84",
+  "ability:compoundeyes:attacker@acc85",
+  "ability:cutecharm:defender",
+  "ability:effectspore:defender",
+  "ability:flamebody:defender",
+  "ability:minus:attacker",
+  "ability:plus:attacker",
+  "ability:poisonpoint:defender",
+  "ability:pressure:defender",
+  "ability:roughskin:defender",
+  "ability:sandveil:defender@acc67",
+  "ability:sandveil:defender@acc68",
+  "ability:sandveil:defender@acc76",
+  "ability:sandveil:defender@acc84",
+  "ability:sandveil:defender@acc85",
+  "ability:sandveil:defender@bndacc67",
+  "ability:sandveil:defender@bndacc68",
+  "ability:shellarmor:defender@crit0",
+  "ability:shellarmor:defender@crit1",
+  "ability:shellarmor:defender@crit2",
+  "ability:shellarmor:defender@crit3",
+  "ability:shellarmor:defender@crit7",
+  "ability:static:defender",
+  "ability:waterabsorb:defender",
+  "ability:waterabsorb:defender+miss",
+  "ability:waterabsorb:defender+protect",
+  "ability:waterabsorb:defender+substitute",
+  "ability:wonderguard:defender",
+  "ability:wonderguard:defender+miss",
+  "ability:wonderguard:defender+protect",
+  "accuracy<85",
+  "accuracy>=85",
+  "crit<2",
+  "crit>=2",
+  "fuzz_holders",
+  "fuzz_mirror_substitute",
+  "item:lightball:attacker",
+  "item:souldew:attacker",
+  "item:souldew:defender",
+  "item:stick:attacker@crit0",
+  "item:stick:attacker@crit1",
+  "item:stick:attacker@crit2",
+  "item:stick:attacker@crit3",
+  "item:stick:attacker@crit7",
+  "matchup:x0.25 Kingdra",
+  "matchup:x0.5 Kyogre",
+  "matchup:x1 Blissey",
+  "matchup:x1 Quagsire",
+  "matchup:x2 Regirock",
+  "matchup:x4 Golem",
+  "volatile:protect",
+  "volatile:substitute"
+ ],
+ "policy": {
+  "exemptions": [],
+  "handler_gaps": [],
+  "handled": []
+ }
+}
