@@ -812,7 +812,9 @@ def _audit(event, args):
         return
     seen, root = active
     try:
-        if event == 'open' and args and isinstance(args[0], (str, os.PathLike)):
+        if event == 'open' and args and isinstance(args[0], (str, os.PathLike)) and os.path.isfile(args[0]):
+            # Regular files only: the import system also tries to open path entries that are missing directories
+            # (zipimport), and those are neither data nor scripts.
             rel = _relative(args[0], root)
             if rel is not None and not rel.endswith('.pyc') and '__pycache__' not in rel:
                 seen['data'].add(rel)

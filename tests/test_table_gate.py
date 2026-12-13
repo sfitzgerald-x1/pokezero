@@ -425,6 +425,19 @@ class RuleTests(unittest.TestCase):
                 rule.check_closure(closure, **kwargs)
             self.assertIn(message, str(caught.exception))
 
+    def test_the_build_measurement_counts_only_files_opened(self):
+        """An attempt to open a missing file or a folder (as the import system does with a path entry that is not a
+        folder, e.g. a missing directory on PYTHONPATH) is not build data; a data file read is."""
+        data = 'src/pokezero/data/gen3_generator_weights.json'
+        with rule.watch_build() as seen:
+            for attempt in (ROOT / 'gpu_engine' / 'no_such_table.json', ROOT / 'tests', ROOT / 'no_such_folder'):
+                try:
+                    open(attempt, 'rb').close()
+                except OSError:
+                    pass
+            (ROOT / data).read_bytes()
+        self.assertEqual(rule.build_data(seen), {data})
+
     def test_the_value_rule_requires_the_full_gate_for_fold_read_and_unclassified_leaves(self):
         from gpu_engine import table_gate_tables as tt
         manifest = tt.load_manifest()

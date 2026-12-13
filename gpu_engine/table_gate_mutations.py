@@ -46,6 +46,7 @@ T_SCALAR, T_RANKS, T_OMIT_FOLD, T_OMIT_CALC, T_SIX, T_ZERO, V_PRESSURE = (P + t 
     'test_symmetric_omission_of_a_fold_read_field_is_refused', 'test_symmetric_omission_of_a_calculator_field_is_refused',
     'test_six_leaves_on_both_sides_are_refused', 'test_zero_byte_and_zero_length_species_axes_are_refused',
     'test_the_pressure_constant_needs_the_full_gate_by_value'))
+OPENED = R + 'test_the_build_measurement_counts_only_files_opened'
 CLOSURE_SYNTH, P_PRESSURE, EXACT, CROSS, V_UNIT, MANIFEST_T = (R + t for t in (
     'test_the_closure_follows_nested_relative_and_submodule_imports', 'test_the_pressure_constant_needs_the_full_gate_by_path',
     'test_path_rule_is_the_closure_less_exact_exemptions', 'test_the_cross_check_refuses_what_the_closure_misses',
@@ -60,7 +61,7 @@ ALL = (FIXTURE, MEASURED, L + 'test_mutation_table_sites_are_unique', ORACLE, DI
     C + 'test_profiles_cover_the_whole_encoder_output', K + 'test_compare_measures_valid_encodings',
     ABSENT, CHANNEL, ROWS, COORDS, EMPTY, HEADER, CLASSIFIED, R + 'test_a_new_field_fails_closed',
     R + 'test_a_removed_classification_fails_closed', R + 'test_a_contradicted_classification_is_refused',
-    CLOSURE_SYNTH, P_PRESSURE, EXACT, CROSS, V_UNIT, MANIFEST_T, STEP,
+    CLOSURE_SYNTH, P_PRESSURE, EXACT, CROSS, V_UNIT, MANIFEST_T, OPENED, STEP,
     T_SELF, T_BYTE, T_REMOVED, T_DTYPE, T_PADDING, T_VACUOUS, T_SCALAR, T_RANKS, T_OMIT_FOLD, T_OMIT_CALC, T_SIX, T_ZERO,
     V_PRESSURE)
 CALC, ROW = FAILS[2], FAILS[3]
@@ -195,6 +196,11 @@ MUTATIONS = (
          old='    return path in exempt\n',
          new="    return path.rpartition('/')[0] in {e.rpartition('/')[0] for e in exempt}\n",
          tests=(P_PRESSURE, EXACT), expect=(P_PRESSURE, EXACT)),
+    dict(id='m29-build-opens-non-files', property='the build measurement counts only regular files it opens as build data',
+         change='every path the build tries to open is counted (missing files and folders included)', file=RULE,
+         old="isinstance(args[0], (str, os.PathLike)) and os.path.isfile(args[0]):",
+         new="isinstance(args[0], (str, os.PathLike)):",
+         tests=(OPENED,), expect=(OPENED,)),
 )
 
 
