@@ -980,6 +980,10 @@ def witnessed(contract, use, outcome, pre_target, pre_user, move):
     replaced = bool(on(before, ('switch', 'drag', 'replace', 'faint'), T)) if T else True
     reached = not (outcome['missed'] or outcome['protected'] or outcome['substitute'] or outcome['immune'])
     effects = {e['id']: e for e in mc.effects(move)}
+    # The three state-refusal witnesses hold only for a DETERMINISTIC PRIMARY effect on the target (chance 100), and only
+    # where the target did not faint on that use: a probabilistic secondary whose roll failed was never attempted, so
+    # its absence says nothing about the state. Such an entry is met by an attributable mutation detection only.
+    def primary(eff):return eff is not None and eff['chance'] >= 100 and eff['on'] == 'target' and not outcome['fainted']
     for e in contract:
         kind = mc.witness_kind(e)
         if kind is None:continue
@@ -1002,17 +1006,20 @@ def witnessed(contract, use, outcome, pre_target, pre_user, move):
             st = e['ref']
             changed = on(before, ('-curestatus', '-status', '-cureteam'), T)
             eff = effects.get(f'status:{st}')
-            refused = outcome['failed'] or (outcome['hit'] and eff is not None and not outcome['applied'].get(eff['id']))
+            if not primary(eff):continue
+            refused = outcome['failed'] or (outcome['hit'] and not outcome['applied'].get(eff['id']))
             if pre_target and pre_target['status'] and not changed and not replaced and reached and refused:out.append(eid)
         elif kind == 'state:has-volatile':
             v = e['ref']
             changed = on(before, ('-end', '-start'), T)
             eff = effects.get(f'volatile:{v}')
-            refused = outcome['failed'] or (outcome['hit'] and eff is not None and not outcome['applied'].get(eff['id']))
+            if not primary(eff):continue
+            refused = outcome['failed'] or (outcome['hit'] and not outcome['applied'].get(eff['id']))
             held = bool(((pre_target or {}).get('volatiles') or {}).get(v))
             if held and not changed and not replaced and reached and refused:out.append(eid)
         elif kind == 'state:stage-limit':
             stat = e['ref'];n = mc.target_boosts(move).get(stat, 0)
+            if not primary(effects.get(f'boost:{stat}{n:+d}')):continue
             limit = -6 if n < 0 else 6
             stage = (pre_target or {}).get('boosts', [0] * 7)[mc.STATS.index(stat)] if pre_target else None
             changed = on(before, _STAGE_KINDS, T) or any(len(p) > 1 and p[1] == '-clearallboost' for p in before)

@@ -600,6 +600,22 @@ class FailClosedTests(unittest.TestCase):
         self.assertEqual(mp.witnessed(conf, use(), out, held, mon(), swagger), ['state:has-volatile:confusion'])
         self.assertEqual(mp.witnessed(conf, use([], ['|-end|p2a: B|confusion']), out, held, mon(), swagger), [])
         self.assertEqual(mp.witnessed(conf, use(), dict(out, applied={'volatile:confusion': True}), held, mon(), swagger), [])
+        # a probabilistic secondary whose roll failed was never attempted: none of the three state witnesses holds
+        # (the reviewer's cases: Rock Smash-like 50% drop at the limit, Blizzard's 10% freeze on a sleeping target,
+        # Water Pulse's and Psybeam's confusion chance on a confused target)
+        hit = dict(base, applied={'boost:def-1': False, 'status:frz': False, 'volatile:confusion': False})
+        rocksmash = dict(f['moves']['mudslap'], id='rocksmash', secondaries=[dict(chance=50, status=None, volatileStatus=None,
+                                                                                  boosts={'def': -1}, self=None)])
+        dlim = [dict(id='state:stage-limit:def', kind='state', ref='def', side='defender')]
+        self.assertEqual(mp.witnessed(dlim, use(), hit, mon(boosts=[0, -6, 0, 0, 0, 0, 0]), mon(), rocksmash), [])
+        frz = [dict(id='state:has-status:frz', kind='state', ref='frz', side='defender')]
+        self.assertEqual(mp.witnessed(frz, use(), hit, mon(status='slp'), mon(), f['moves']['blizzard']), [])
+        for m in ('waterpulse', 'psybeam'):
+            self.assertEqual(mp.witnessed(conf, use(), hit, held, mon(), f['moves'][m]), [], m)
+        # a deterministic primary effect still witnesses, but not on a use where the target fainted
+        self.assertEqual(mp.witnessed(conf, use(), out, held, mon(), swagger), ['state:has-volatile:confusion'])
+        self.assertEqual(mp.witnessed(conf, use(), dict(out, fainted=True), held, mon(), swagger), [])
+        self.assertEqual(mp.witnessed(lim, use(), dict(base, fainted=True), at(-6), mon(), flash), [])
         # a zero-amount boost line is not an application
         got = mc.classify_use(dict(user='p1a: A', target='p2a: B', lines=['|-unboost|p2a: B|accuracy|0'], after=[]),
                               flash, mon(), mon(), {})

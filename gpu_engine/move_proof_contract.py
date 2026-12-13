@@ -471,7 +471,8 @@ MUTATION_CLASSES = ('DETECTED', 'UNATTRIBUTED', 'SURVIVED', 'ERRORED', 'NOT_TABL
 
 # Positive behavioural WITNESSES (committed): a contract entry is met by an attributable mutation detection, or else by
 # a use on which the simulator showed the interaction's own effect or refusal at the instant of the move. Presence is not
-# a witness. A kind with no definition here is met by a mutation detection only. Read by move_proof.witnessed.
+# a witness. The three state-refusal witnesses never apply to a probabilistic secondary effect, nor to a use on which the
+# target fainted: a failed secondary roll was never an attempt, so those entries need a detection. A kind with no definition here is met by a mutation detection only. Read by move_proof.witnessed.
 WITNESSES = {
     'ability': 'the simulator printed the ability acting for its holder in its role on that use '
                '([from] ability: <name> or -ability on the holder)',
@@ -480,11 +481,14 @@ WITNESSES = {
     'type:immune': 'the move was refused by the simulator as immune (-immune on the target) against a holder of that type',
     'volatile:substitute': 'the move struck the Substitute on that use (Substitute -activate or -end on the target)',
     'volatile:protect': 'the move was stopped by Protect or Detect on that use (-activate on the target)',
-    'state:has-status': 'the target held a major status at the instant of the move (nothing in the step cured, '
+    'state:has-status': 'ONLY for a deterministic primary status (chance 100; never a secondary): '
+                        'the target held a major status at the instant of the move (nothing in the step cured, '
                         'set or replaced it first), the move reached it, and the status was refused or not applied',
-    'state:has-volatile': 'the target held the volatile at the instant of the move (nothing ended or started it '
+    'state:has-volatile': 'ONLY for a deterministic primary volatile (chance 100; never a secondary): '
+                          'the target held the volatile at the instant of the move (nothing ended or started it '
                           'first in the step), the move reached it, and the volatile was refused or not applied',
-    'state:stage-limit': "the target's stage was at the limit in the move's own direction at the instant of the move "
+    'state:stage-limit': "ONLY for a deterministic primary stage change (chance 100; never a secondary): "
+                         "the target's stage was at the limit in the move's own direction at the instant of the move "
                          '(no stage line on it first in the step), the move reached it, and no nonzero change of that '
                          'stage was printed',
     'state:gender': 'the move reached a target with the gender condition and was refused (-fail or -immune)',
