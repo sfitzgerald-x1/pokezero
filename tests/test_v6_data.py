@@ -310,8 +310,10 @@ class BatchTests(contract.RefusalAssertions, unittest.TestCase):
         self.assertSameBatch(v6_data.v6_batch_project_v5(v6_data.V6Batch(v5_batch(), catalogue(), blocks())),
                              v5_batch())
         with tempfile.TemporaryDirectory() as root:
-            v6_data.write_v6_cache(Path(root) / 'store', batch)
-            stored = np.load(Path(root) / 'store' / 'base__numeric_features.npy')
+            manifest = v6_data.write_v6_cache(Path(root) / 'store', batch)
+            description = manifest['base_arrays']['numeric_features']
+            stored = np.frombuffer((Path(root) / 'store' / 'base__numeric_features.bin').read_bytes(),
+                                   np.dtype(description['dtype'])).reshape(description['shape'])
             self.assertNotEqual(float(stored[0, 0, 0, 0]), 123.25)
         held.v5_columns['addresses'][0]['frame'] = 777   # a returned batch is a fresh copy, too
         self.assertEqual(batch.v6_base.v5_columns['addresses'][0]['frame'], 9)
@@ -323,6 +325,26 @@ class BatchTests(contract.RefusalAssertions, unittest.TestCase):
         self.assertNotEqual(float(np.asarray(batch.v6_base.v5_columns['hidden_set_targets'])[0, 0, 0]), 999.0)
         with self.assertRaises(AttributeError):
             batch.v6_base = base
+
+    def test_construction_validates_the_complete_owned_snapshot(self):
+        """A caller-owned rewards array whose header is changed after the v5 batch was built: the v5 check alone passes,
+        the full constructor run on the owned snapshot refuses, so construction refuses what access would."""
+        plain = v5_batch()
+        rewards = np.array(plain.rewards, np.float32)
+        base = dataclasses.replace(plain, rewards=rewards)
+        rewards.shape = (1, 2)
+        v5_data.validate_batch(base)   # the v5-specific check does not see it
+        self.assertRefuses(ValueError, 'rewards must contain 2 values', v6_data.V6Batch, base, catalogue(), blocks())
+
+    def test_metadata_is_plain_json(self):
+        plain = v5_batch()
+        for bad, message in (({'x': np.int64(1)}, 'not int64'), ({'x': {1, 2}}, 'not set'), ({1: 'a'}, 'str keys'),
+                             ({'x': float('nan')}, 'finite')):
+            with self.subTest(message=message):
+                base = dataclasses.replace(plain, step_metadata=(bad, plain.step_metadata[1]))
+                with self.assertRaises((TypeError, ValueError)) as caught:
+                    v6_data.V6Batch(base, catalogue(), blocks())
+                self.assertIn(message, str(caught.exception))
 
     def test_a_declaration_swapped_in_after_construction_is_refused_at_the_next_boundary(self):
         batch = v6_batch()
@@ -384,6 +406,42 @@ class FromObservationsTests(contract.RefusalAssertions, unittest.TestCase):
         self.assertRefuses(ValueError, 'two rows share an address', v6_data.v6_batch_from_observations, twin_base,
                            self.observations(twin))
 
+    def test_the_legal_action_mask_is_a_bool_array(self):
+        """The reviewer's mask: 2 in place of every True. Compared without truth-value conversion, it is refused."""
+        made = decisions()
+        base = v5_data.attach_batch(rows.base_batch(made), made)
+        twos = dataclasses.replace(base, legal_action_mask=tuple(tuple(2 if x else 0 for x in row)
+                                                                 for row in base.legal_action_mask))
+        self.assertRefuses(ValueError, "the batch's legal-action mask is a bool array [rows, actions], not int64",
+                           v6_data.v6_batch_from_observations, twos, self.observations(made))
+        self.assertIs(type(v6_data.v6_batch_from_observations(base, self.observations(made))), v6_data.V6Batch)
+
+    def test_a_categorical_only_input_difference_is_refused(self):
+        made = decisions()
+        base = v5_data.attach_batch(rows.base_batch(made), made)
+        observation = made[0].observation
+        categories = [list(row) for row in observation.categorical_ids]
+        categories[0][0] += 1   # the field token: only the categorical input differs
+        changed = dataclasses.replace(observation, categorical_ids=tuple(tuple(row) for row in categories))
+        self.assertEqual(changed.numeric_features, observation.numeric_features)
+        observations = self.observations(made)
+        observations[0] = v6.V6Observation(changed, catalogue(), dict(observations[0].v6_block_data))
+        self.assertRefuses(ValueError, "row 0: the v6 observation's v5 inputs differ", v6_data.v6_batch_from_observations,
+                           base, observations)
+
+    def test_identities_are_checked_on_every_row(self):
+        from pokezero import v5_contract as c
+        made = decisions()
+        base = v5_data.attach_batch(rows.base_batch(made), made)
+        good = self.observations(made)
+        for observation, message in (
+                (self.observation_at(made[1], category='c' * 64), "row 1: the observation's category vocabulary"),
+                (self.observation_at(made[1], vocabulary=c.LabelVocabulary(
+                    'f' * 64, ('surf', 'rest'), (('blissey', 3), ('swalot', 2)))),
+                 "row 1: the observation's label vocabulary")):
+            with self.subTest(message=message):
+                self.assertRefuses(ValueError, message, v6_data.v6_batch_from_observations, base, [good[0], observation])
+
     def test_rows_from_v6_observations_join_by_address(self):
         made = decisions(3)
         base = v5_data.attach_batch(rows.base_batch(made), made)
@@ -431,6 +489,7 @@ class StoreTests(contract.RefusalAssertions, unittest.TestCase):
             names = contract.listing(path)
             self.assertIn('v6_metadata.json', names)
             self.assertNotIn('metadata.json', names)
+            self.assertFalse([n for n in names if n.endswith('.npy')])   # raw files; dtype and shape live in the manifest
             self.assertEqual(list(path.rglob('metadata.json')), [])
             self.assertEqual(metadata['layout_sha256'], v6_data.layout_sha256(catalogue()))
             restored = read(path)
@@ -450,17 +509,17 @@ class StoreTests(contract.RefusalAssertions, unittest.TestCase):
             path = Path(root) / 'store'
             self.assertRefuses(ValueError, 'a V6Batch is required', v6_data.write_v6_cache, path, v5_batch())
             self.assertEqual(contract.listing(root), [])
-            real_save = np.save
+            real_write = v6_data._write_file
 
-            def failing(file, value, **kwargs):
+            def failing(file, data):
                 if 'v6__' in str(file):
                     raise OSError('disk full (test)')
-                return real_save(file, value, **kwargs)
-            with mock.patch.object(v6_data.np, 'save', failing):
+                return real_write(file, data)
+            with mock.patch.object(v6_data, '_write_file', failing):
                 self.assertRefuses(OSError, 'disk full (test)', v6_data.write_v6_cache, path, v6_batch())
             self.assertEqual(contract.listing(root), [])
             # An interrupted write (no cleanup ran, as if the process died) never leaves a partial store at the path.
-            with mock.patch.object(v6_data.np, 'save', failing), mock.patch.object(v6_data.shutil, 'rmtree'):
+            with mock.patch.object(v6_data, '_write_file', failing), mock.patch.object(v6_data.shutil, 'rmtree'):
                 self.assertRefuses(OSError, 'disk full (test)', v6_data.write_v6_cache, path, v6_batch())
             self.assertFalse(path.exists())
             for left in Path(root).iterdir():
@@ -498,15 +557,15 @@ class StoreTests(contract.RefusalAssertions, unittest.TestCase):
             (path / 'v6_metadata.json').write_text(json.dumps(changed))
             self.assertRefuses(ValueError, 'v6 store schema or metadata changed', read, path)
             (path / 'v6_metadata.json').write_text(json.dumps(meta))
-            block = path / 'v6__state.hail.v1.npy'
+            block = path / 'v6__state.hail.v1.bin'
             original = block.read_bytes()
             block.write_bytes(original[:-4] + b'\x00\x00\x80\x3f')
-            self.assertRefuses(ValueError, 'v6 store bytes changed: v6__state.hail.v1.npy', read, path)
+            self.assertRefuses(ValueError, 'v6 store bytes changed: v6__state.hail.v1.bin', read, path)
             block.write_bytes(original)
-            v5_array = path / 'v5__hidden_set_targets.npy'
+            v5_array = path / 'v5__hidden_set_targets.bin'
             with v5_array.open('ab') as stream:
                 stream.write(b'changed')
-            self.assertRefuses(ValueError, 'v6 store bytes changed: v5__hidden_set_targets.npy', read, path)
+            self.assertRefuses(ValueError, 'v6 store bytes changed: v5__hidden_set_targets.bin', read, path)
 
     def store(self, root, batch=None):
         path = Path(root) / 'store'
@@ -521,17 +580,17 @@ class StoreTests(contract.RefusalAssertions, unittest.TestCase):
             hail = np.zeros((2, 29, 1), np.float64)
             hail[0, 22, 0] = 1e-80
             self.assertEqual(np.float32(hail[0, 22, 0]), 0.0)   # what a cast would do
-            file = path / 'v6__state.hail.v1.npy'
-            np.save(file, hail, allow_pickle=False)
+            file = path / 'v6__state.hail.v1.bin'
+            file.write_bytes(hail.tobytes())
             digest = hashlib.sha256(file.read_bytes()).hexdigest()
             declared_f8 = json.loads(json.dumps(metadata))
             declared_f8['blocks']['v6__state.hail.v1'].update(dtype='<f8', sha256=digest)
             reseal(path, declared_f8)
-            self.assertRefuses(ValueError, 'v6 store block state.hail.v1 is declared <f8', read, path)
+            self.assertRefuses(ValueError, 'v6 store block state.hail.v1 is declared <f8, not <f4', read, path)
             declared_f4 = json.loads(json.dumps(metadata))
             declared_f4['blocks']['v6__state.hail.v1'].update(sha256=digest)
-            reseal(path, declared_f4)   # metadata says <f4, the file holds <f8
-            self.assertRefuses(ValueError, 'v6 store array state.hail.v1 is <f8', read, path)
+            reseal(path, declared_f4)   # the manifest says <f4, the file holds <f8 bytes
+            self.assertRefuses(ValueError, 'v6 store file v6__state.hail.v1.bin holds 464 bytes, not 232', read, path)
 
     def test_reader_validates_the_batch_schema(self):
         with tempfile.TemporaryDirectory() as root:
@@ -553,20 +612,175 @@ class StoreTests(contract.RefusalAssertions, unittest.TestCase):
             changed = json.loads(json.dumps(metadata))
             changed['blocks']['v6__state.hail.v1']['shape'] = [2, 29, True]
             reseal(path, changed)
-            self.assertRefuses(ValueError, 'v6 store block state.hail.v1 is declared', read, path)
+            self.assertRefuses(ValueError, 'v6 store block state.hail.v1 shape is an int of at least 0, not True', read,
+                               path)
 
     def test_reader_refuses_an_undeclared_file(self):
         with tempfile.TemporaryDirectory() as root:
             path, metadata = self.store(root)
-            extra = path / 'v6__state.extra.v1.npy'
-            np.save(extra, np.zeros((2, 29, 1), np.float32))
-            self.assertRefuses(ValueError, "undeclared ['v6__state.extra.v1.npy']", read, path)
+            extra = path / 'v6__state.extra.v1.bin'
+            extra.write_bytes(np.zeros((2, 29, 1), np.float32).tobytes())
+            self.assertRefuses(ValueError, "undeclared ['v6__state.extra.v1.bin']", read, path)
             extra.unlink()
             (path / 'metadata.json').write_text('{}')
             self.assertRefuses(ValueError, "undeclared ['metadata.json']", read, path)
             (path / 'metadata.json').unlink()
-            (path / 'v6__bag.overflow.v1.npy').unlink()
-            self.assertRefuses(ValueError, "missing ['v6__bag.overflow.v1.npy']", read, path)
+            (path / 'v6__bag.overflow.v1.bin').unlink()
+            self.assertRefuses(ValueError, "missing ['v6__bag.overflow.v1.bin']", read, path)
+
+    def changed_store(self, root, change, batch=None):
+        """A self-consistent store (digest recomputed) whose manifest ``change`` edits in place."""
+        path, metadata = self.store(root, batch)
+        changed = json.loads(json.dumps(metadata))
+        change(changed)
+        reseal(path, changed)
+        return path
+
+    def test_reader_refuses_a_shadowing_vocabulary_field(self):
+        """The reviewer's store: outer and static metadata name vocabulary B, row metadata names C. One namespace and
+        exact partitions refuse it; it is never read back as a batch bound to C."""
+        other = 'c' * 64
+        for partition in ('v5_rows', 'base_json', 'v5_arrays', 'base_arrays'):
+            with self.subTest(partition=partition), tempfile.TemporaryDirectory() as root:
+                path = self.changed_store(root, lambda m: m[partition].update(category_vocabulary_sha256=other))
+                self.assertRefuses(ValueError, f"v6 store {partition} fields differ: undeclared "
+                                               f"['category_vocabulary_sha256']", read, path)
+        with tempfile.TemporaryDirectory() as root:   # a store consistently under C, asked for under B
+            def relabel(m):
+                m['category_vocabulary_sha256'] = other
+                m['v5_static']['category_vocabulary_sha256'] = other
+            path = self.changed_store(root, relabel)
+            self.assertRefuses(ValueError, f'{v6_data.OTHER_VOCABULARY}: store {other}, given {VOCAB}', read, path)
+
+    def test_reader_checks_the_reconstructed_batch(self):
+        """Even if the reconstruction itself bound the batch to another vocabulary, the result is refused."""
+        with tempfile.TemporaryDirectory() as root:
+            path, _ = self.store(root)
+            real = v6_data._columns
+
+            def shadowed(snapshot):
+                return MappingProxyType(dict(real(snapshot), category_vocabulary_sha256='c' * 64))
+            with mock.patch.object(v6_data, '_columns', shadowed):
+                self.assertRefuses(ValueError, f"{v6_data.OTHER_VOCABULARY}: the reconstructed batch is bound to "
+                                               f"{'c' * 64}, not {VOCAB}", read, path)
+            self.assertIs(type(read(path)), v6_data.V6Batch)   # control
+
+    def test_reader_refuses_a_store_that_is_not_its_batchs_canonical_form(self):
+        with tempfile.TemporaryDirectory() as root:
+            path, _ = self.store(root)
+            real, reading = v6_data._snapshot_batch, [False]
+
+            def drifted(batch):
+                snapshot = real(batch)
+                if reading[0]:   # the batch built from the store re-serialises differently from what was read
+                    snapshot = snapshot._replace(base_json=tuple((n, d + b' ') for n, d in snapshot.base_json))
+                return snapshot
+            with mock.patch.object(v6_data, '_snapshot_batch', drifted):
+                reading[0] = True
+                self.assertRefuses(ValueError, v6_data.NOT_CANONICAL, read, path)
+
+    def test_reader_refuses_a_file_listed_under_another_partition(self):
+        """An undeclared file listed in a partition (the reviewer's nested-manifest case) is refused as a field."""
+        cases = (('v5_arrays', 'v5__extra.bin', 'extra'), ('blocks', 'v6__state.extra.v1.bin', 'v6__state.extra.v1'),
+                 ('base_arrays', 'base__extra.bin', 'extra'))
+        for partition, file, field in cases:
+            with self.subTest(partition=partition), tempfile.TemporaryDirectory() as root:
+                data = np.zeros((2, 29, 1), np.float32).tobytes()
+
+                def listed(m):
+                    m[partition][field] = dict(dtype='<f4', shape=[2, 29, 1], sha256=hashlib.sha256(data).hexdigest())
+                path = self.changed_store(root, listed)
+                (path / file).write_bytes(data)
+                self.assertRefuses(ValueError, f"v6 store {partition} fields differ: undeclared ['{field}']", read, path)
+
+    def test_one_file_is_owned_by_one_field(self):
+        """The hail file listed again as a v5 array, or a base field naming a v5 file, is refused; file names are
+        derived from (partition, field), and two fields deriving one name is refused before any file is read."""
+        with tempfile.TemporaryDirectory() as root:
+            def twice(m):
+                m['v5_arrays']['state.hail.v1'] = dict(m['blocks']['v6__state.hail.v1'])
+            path = self.changed_store(root, twice)
+            self.assertRefuses(ValueError, "v6 store v5_arrays fields differ: undeclared ['state.hail.v1']", read, path)
+        with tempfile.TemporaryDirectory() as root:
+            path, _ = self.store(root)
+            real = v6_data._file_name
+            collide = lambda partition, name: real('v5_arrays', 'hidden_set_targets') if name == 'rewards' else real(
+                partition, name)
+            with mock.patch.object(v6_data, '_file_name', collide):
+                self.assertRefuses(ValueError, v6_data.OWNED_TWICE, read, path)
+
+    def test_reader_refuses_a_field_in_the_wrong_partition(self):
+        with tempfile.TemporaryDirectory() as root:
+            def moved(m):
+                m['v5_static']['addresses'] = m['v5_rows'].pop('addresses')
+            path = self.changed_store(root, moved)
+            self.assertRefuses(ValueError, "v6 store v5_static fields differ: undeclared ['addresses']", read, path)
+        with tempfile.TemporaryDirectory() as root:
+            def required_as_none(m):
+                del m['base_arrays']['rewards']
+                m['base_none'] = sorted(m['base_none'] + ['rewards'], key=v6_data.BASE_FIELDS.index)
+            path = self.changed_store(root, required_as_none)
+            self.assertRefuses(ValueError, 'base_none lists optional base fields', read, path)
+
+    def test_reader_refuses_a_bool_for_a_dimension_of_one(self):
+        with tempfile.TemporaryDirectory() as root:
+            def bool_dimension(m):
+                shape = m['v5_arrays']['privileged_categorical_ids']['shape']
+                self.assertEqual(shape, [2, 1, 29, 41])
+                shape[1] = True
+            path = self.changed_store(root, bool_dimension)
+            self.assertRefuses(ValueError, 'v6 store v5_arrays privileged_categorical_ids shape is an int of at least 0, '
+                                           'not True', read, path)
+
+    def test_reader_refuses_a_bool_for_a_row_count_of_one(self):
+        with tempfile.TemporaryDirectory() as root:
+            one = v6_data.V6Batch(v5_batch(1), catalogue(), blocks(1, nonzero=True))
+            path = self.changed_store(root, lambda m: m.update(example_count=True), one)
+            self.assertRefuses(ValueError, 'the v6 store row count is an int of at least 1, not True', read, path)
+            path2 = Path(root) / 'control'
+            v6_data.write_v6_cache(path2, one)
+            self.assertEqual(read(path2).v6_rows, 1)   # control
+
+    def test_reader_refuses_a_repeated_manifest_field(self):
+        with tempfile.TemporaryDirectory() as root:
+            path, metadata = self.store(root)
+            text = (path / 'v6_metadata.json').read_text()
+            (path / 'v6_metadata.json').write_text('{"example_count":2,' + text.lstrip()[1:])
+            self.assertRefuses(ValueError, "v6 store manifest repeats the field 'example_count'", read, path)
+
+    def test_no_metadata_json_is_ever_written(self):
+        """Not in the store, and not in the temporary sibling at any moment of the write (the v5 writer is not used)."""
+        seen = []
+        real = v6_data._write_file
+
+        def recording(file, data):
+            real(file, data)
+            seen.append(sorted(p.name for p in Path(file).parent.iterdir()))
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(v6_data, '_write_file', recording), \
+                mock.patch.object(v5_data, 'write_cache', side_effect=AssertionError('the v5 writer is not used')), \
+                mock.patch.object(v5_data, 'VerifiedCache', side_effect=AssertionError('the v5 reader is not used')):
+            v6_data.write_v6_cache(Path(root) / 'store', v6_batch(nonzero=True))
+            read(Path(root) / 'store')
+        self.assertTrue(seen)
+        self.assertFalse([names for names in seen if 'metadata.json' in names])
+
+    def test_leftover_detection_matches_the_literal_prefix(self):
+        """A destination named ``store[3]``: its own interrupted sibling is found; ``.store3.writing-*``, which a glob
+        built from the name would match, is not."""
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / 'store[3]'
+            look_alike = Path(root) / '.store3.writing-0123'
+            look_alike.mkdir()
+            self.assertEqual(v6_data.leftover_siblings(path), [])
+            leftover = Path(root) / '.store[3].writing-1234'
+            leftover.mkdir()
+            self.assertEqual(v6_data.leftover_siblings(path), ['.store[3].writing-1234'])
+            self.assertRefuses(FileExistsError, f'{v6_data.LEFTOVER}: {leftover}', v6_data.write_v6_cache, path,
+                               v6_batch())
+            self.assertTrue(leftover.exists())
+            leftover.rmdir()
+            v6_data.write_v6_cache(path, v6_batch())   # the look-alike does not block
+            self.assertIs(type(read(path)), v6_data.V6Batch)
 
     def test_reader_uses_the_bytes_it_checked(self):
         """Each store file is read once; every array is built from those bytes (never re-opened from the store)."""
@@ -592,8 +806,10 @@ class StoreTests(contract.RefusalAssertions, unittest.TestCase):
             self.assertEqual(sorted(opened), stored)   # every store file opened exactly once, through any path
             self.assertFalse([l for l in loads if root_resolved in Path(l).parents])   # no array loaded from the store
             before = batch.v6_block('state.hail.v1').tobytes(), np.asarray(batch.v6_base.numeric_features).tobytes()
-            np.save(path / 'v6__state.hail.v1.npy', np.full((2, 29, 1), 0.5, np.float32))   # change the files after
-            np.save(path / 'base__numeric_features.npy', np.full((2, 1, 29, 132), 52.0, np.float32))
+            (path / 'v6__state.hail.v1.bin').write_bytes(np.full((2, 29, 1), 0.5, np.float32).tobytes())   # change after
+            numeric = metadata['base_arrays']['numeric_features']
+            (path / 'base__numeric_features.bin').write_bytes(
+                np.full(numeric['shape'], 52.0, np.dtype(numeric['dtype'])).tobytes())
             after = batch.v6_block('state.hail.v1').tobytes(), np.asarray(batch.v6_base.numeric_features).tobytes()
             self.assertEqual(before, after)   # the returned batch owns its bytes
             self.assertRefuses(ValueError, 'v6 store bytes changed', read, path)   # a fresh read sees the change
@@ -678,16 +894,34 @@ BATCH_CONSUMERS = {
     ('gpu_engine/v2_audit_compare.py', 'main'): ('test_audit_compare',),
     ('gpu_engine/v2_bench_collector.py', 'compare_cache'): ('test_bench_compare_cache',),
 }
-def _names_training_batch(node):
+def _names_training_batch(node, aliases=frozenset({'TrainingBatch'})):
     if isinstance(node, ast.Name):
-        return node.id == 'TrainingBatch'
+        return node.id in aliases
     if isinstance(node, ast.Attribute):
         return node.attr == 'TrainingBatch'
     if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
-        return any(_names_training_batch(item) for item in node.elts)
+        return any(_names_training_batch(item, aliases) for item in node.elts)
     if isinstance(node, ast.BinOp):   # X | TrainingBatch
-        return _names_training_batch(node.left) or _names_training_batch(node.right)
+        return _names_training_batch(node.left, aliases) or _names_training_batch(node.right, aliases)
     return False
+
+
+def _training_batch_aliases(tree):
+    """``TrainingBatch`` and every name it is imported as (``from ... import TrainingBatch as TB``)."""
+    aliases = {'TrainingBatch'}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            aliases.update(a.asname for a in node.names if a.name == 'TrainingBatch' and a.asname)
+    return frozenset(aliases)
+
+
+def _builtin_name(func):
+    """``name`` for ``name(...)`` and ``builtins.name(...)``."""
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == 'builtins':
+        return func.attr
+    return None
 
 
 def _is_type_call(node):
@@ -696,22 +930,24 @@ def _is_type_call(node):
 
 def batch_consumer_lines(tree):
     """Line numbers of every v5 batch read the scan recognises: any attribute access ``x.v5_columns``; ``getattr``,
-    ``hasattr`` or ``setattr`` with the constant ``'v5_columns'`` in any layout; ``isinstance(x, TrainingBatch)``
-    (also inside a tuple or union); and ``type(x) is / is not / == / != TrainingBatch`` either way round."""
+    ``hasattr`` or ``setattr`` (also as ``builtins.getattr`` ...) with the constant ``'v5_columns'`` in any layout;
+    ``isinstance(x, TrainingBatch)`` (also inside a tuple or union, and under an imported alias); and
+    ``type(x) is / is not / == / != TrainingBatch`` either way round (also under an alias)."""
     lines = set()
+    aliases = _training_batch_aliases(tree)
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and node.attr == 'v5_columns':
             lines.add(node.lineno)
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            name, args = node.func.id, node.args
+        elif isinstance(node, ast.Call) and _builtin_name(node.func):
+            name, args = _builtin_name(node.func), node.args
             if (name in ('getattr', 'hasattr', 'setattr') and len(args) >= 2 and isinstance(args[1], ast.Constant)
                     and args[1].value == 'v5_columns'):
                 lines.add(node.lineno)
-            elif name == 'isinstance' and len(args) == 2 and _names_training_batch(args[1]):
+            elif name == 'isinstance' and len(args) == 2 and _names_training_batch(args[1], aliases):
                 lines.add(node.lineno)
         elif isinstance(node, ast.Compare) and all(isinstance(o, (ast.Is, ast.IsNot, ast.Eq, ast.NotEq)) for o in node.ops):
             operands = [node.left, *node.comparators]
-            if any(_is_type_call(x) for x in operands) and any(_names_training_batch(x) for x in operands):
+            if any(_is_type_call(x) for x in operands) and any(_names_training_batch(x, aliases) for x in operands):
                 lines.add(node.lineno)
     return lines
 
@@ -748,11 +984,16 @@ PLANTED = {
     'isinstance_tuple': 'def planted(batch):\n    return isinstance(batch, (dict, dataset.TrainingBatch))\n',
     'type_is': 'def planted(batch):\n    return type(batch) is TrainingBatch\n',
     'type_eq_reversed': 'def planted(batch):\n    return TrainingBatch == type(batch)\n',
+    'isinstance_alias': 'from pokezero.dataset import TrainingBatch as TB\ndef planted(batch):\n    return isinstance(batch, TB)\n',
+    'type_is_alias': 'from pokezero.dataset import TrainingBatch as TB\ndef planted(batch):\n    return type(batch) is TB\n',
+    'builtins_getattr': "import builtins\ndef planted(batch):\n    return builtins.getattr(batch, 'v5_columns')\n",
 }
 NOT_CONSUMERS = {
     'other_attribute': 'def planted(batch):\n    return batch.categorical_ids\n',
     'string_only': "def planted(batch):\n    return 'v5_columns'\n",
     'construction': 'def planted(cols):\n    return TrainingBatch(v5_columns=cols)\n',
+    'alias_construction': 'from pokezero.dataset import TrainingBatch as TB\ndef planted(cols):\n    return TB(v5_columns=cols)\n',
+    'other_module_getattr': "def planted(batch):\n    return operator.getattr(batch, 'v5_columns')\n",
 }
 
 
@@ -1044,7 +1285,7 @@ class InvisibilityTests(unittest.TestCase):
                 imported.update(a.name for a in node.names)
             elif isinstance(node, ast.ImportFrom):
                 imported.update(('.' * node.level) + (node.module or '') + ':' + a.name for a in node.names)
-        self.assertEqual(imported, {'__future__:annotations', 'hashlib', 'io', 'json', 'os', 'shutil', 'tempfile',
+        self.assertEqual(imported, {'__future__:annotations', 'hashlib', 'json', 'math', 'os', 're', 'shutil',
                                     'uuid', 'collections.abc:Mapping', 'dataclasses:fields', 'pathlib:Path',
                                     'types:MappingProxyType', 'typing:NamedTuple', 'numpy', '.:v5_data',
                                     '.:v6_contract', '.dataset:TrainingBatch'})
