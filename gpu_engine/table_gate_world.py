@@ -475,6 +475,25 @@ def admit_canonical_snapshot(snap):
         raise table_gate.Refused(f"not the canonical corpus: its snapshot digest {found} is not the committed corpus's")
 
 
+def discrete_snapshot_digest(snap):
+    """A snapshot's decision coordinates (its steps), decision masks and the exact integer, boolean and categorical
+    state and tracker fields; a float leaf contributes its shape and dtype only (table_gate._digest). The check of a
+    NEWLY GENERATED fixture, whose float tracker fields are computed in that run."""
+    from gpu_engine import table_gate
+    return table_gate._digest((snap.steps, snap.requested, snap.states, snap.publics))
+
+
+def check_reproduction(new, canonical):
+    """Refuse unless a newly generated snapshot reproduces the canonical corpus's discrete content (its coordinates,
+    decision masks and integer, boolean and categorical fields; discrete_snapshot_digest). Its computed floats are not
+    compared here: the same-process replay comparison compares the encodings built from them."""
+    from gpu_engine import table_gate
+    found, wanted = discrete_snapshot_digest(new), discrete_snapshot_digest(canonical)
+    if found != wanted:
+        raise table_gate.Refused(f'the newly generated fixture does not reproduce the canonical corpus: its discrete digest '
+                                 f'{found} is not {wanted}')
+
+
 def _id(name):
     return ''.join(c for c in str(name).lower() if c.isalnum())
 

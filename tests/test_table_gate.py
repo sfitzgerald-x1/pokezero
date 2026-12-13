@@ -71,7 +71,7 @@ import numpy as np
 from _showdown_root import requires_showdown
 from gpu_engine import table_gate as G
 from gpu_engine import table_gate_rule as rule
-from gpu_engine.table_gate_world import CANONICAL_CORPUS, CorpusWorld, _emit, admit_canonical
+from gpu_engine.table_gate_world import CANONICAL_CORPUS, CorpusWorld, _emit, admit_canonical, check_reproduction
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = Path(__file__).parent / 'fixtures' / 'table_gate' / 'states.npz'
@@ -1552,6 +1552,39 @@ class CanonicalCorpusTests(unittest.TestCase):
             with self.assertRaises(Exception) as caught:
                 admit_canonical(path)
         self.assertIn('stored_steps is 1, the committed corpus has 15', str(caught.exception))
+
+    def test_stored_input_changed_is_refused_generated_float_ulp_reproduces(self):
+        """The two checks told apart. The committed fixture's stored inputs are pinned byte for byte: one stored public
+        float moved by one ULP is refused. A NEWLY GENERATED fixture is checked for discrete reproduction only: the same
+        one-ULP move in a computed public float reproduces, while one integer state field changed does not."""
+        arrays = _fixture_arrays()
+        name = '3/public.damage_exact_taken'
+        moved = arrays[name].copy()
+        index = np.unravel_index(int(np.argmax(np.abs(moved))), moved.shape)
+        self.assertNotEqual(float(moved[index]), 0.0)
+        moved[index] = np.nextafter(moved[index], np.float32(np.inf))
+        stored = dict(arrays, **{name: moved})
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'states.npz'
+            _write_fixture(path, stored)
+            with self.assertRaises(Exception) as caught:
+                admit_canonical(path)
+        self.assertIn("are not the committed corpus's", str(caught.exception))
+
+        def snap(a):
+            steps = range(len(a['steps']))
+            tree = lambda prefix, k: {key: v for key, v in a.items() if key.startswith(f'{k}/{prefix}')}
+            return G.Snapshot(a['steps'], a['requested'], [tree('state', k) for k in steps], [tree('public', k) for k in steps])
+        canonical = snap(arrays)
+        try:
+            check_reproduction(snap(stored), canonical)             # a one-ULP computed float: reproduces
+        except G.Refused as refusal:
+            self.fail(f'a one-ULP change in a generated float was refused: {refusal}')
+        hp = arrays['3/state.hp'].copy()
+        hp[np.unravel_index(int(np.argmax(hp)), hp.shape)] -= 1
+        with self.assertRaises(Exception) as caught:
+            check_reproduction(snap(dict(arrays, **{'3/state.hp': hp})), canonical)
+        self.assertIn('does not reproduce the canonical corpus', str(caught.exception))
 
     def test_recording_digest_covers_the_compile_spec(self):
         """A stored recording whose compile options were changed (xla_backend_optimization_level) no longer

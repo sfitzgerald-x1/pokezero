@@ -83,7 +83,8 @@ CALC, ROW = FAILS[2], FAILS[3]
 REUSE = 'tests.test_table_gate_full.TableGateReuseTests.test_oracle_lowers_to_the_gates_engine_programs'
 CORPUS = 'tests.test_table_gate.CanonicalCorpusTests.'
 ALL = ALL + tuple(CORPUS + t for t in ('test_committed_fixture_is_the_canonical_corpus', 'test_lowered_active_hp_is_refused',
-                                        'test_first_step_only_is_refused_by_count', 'test_recording_digest_covers_the_compile_spec'))
+                                        'test_first_step_only_is_refused_by_count', 'test_recording_digest_covers_the_compile_spec',
+                                        'test_stored_input_changed_is_refused_generated_float_ulp_reproduces'))
 ALL = ALL + (REUSE,)
 
 # Rows deleted with the decision logic (the fifth review's ruling A: the tool decides nothing about the full GPU gate, so
@@ -373,6 +374,16 @@ MUTATIONS = (
          old="                                    'compile_spec=' + repr(_spec(recording.compile_spec).options))).encode()).hexdigest()",
          new="                                    'compile_spec=')).encode()).hexdigest()",
          tests=(CORPUS + 'test_recording_digest_covers_the_compile_spec',), expect=(CORPUS + 'test_recording_digest_covers_the_compile_spec',)),
+    # The committed fixture's stored inputs against a newly generated fixture's discrete reproduction (third review).
+    dict(id='m74-stored-input-floats-unpinned', property="the committed fixture's stored inputs are pinned byte for byte, its float arrays included",
+         change="the stored-bytes digest skips the fixture's float arrays", file=WORLD,
+         old='            h.update(a.tobytes())', new="            h.update(b'' if a.dtype.kind == 'f' else a.tobytes())",
+         tests=(CORPUS + 'test_stored_input_changed_is_refused_generated_float_ulp_reproduces',), expect=(CORPUS + 'test_stored_input_changed_is_refused_generated_float_ulp_reproduces',)),
+    dict(id='m75-reproduction-compares-computed-floats', property="a newly generated fixture is checked on its discrete content only; its computed floats are not compared across runs",
+         change='the reproduction check made byte-complete (snapshot_digest, float bytes included)', file=WORLD,
+         old='    return table_gate._digest((snap.steps, snap.requested, snap.states, snap.publics))',
+         new='    return table_gate.snapshot_digest(snap)',
+         tests=(CORPUS + 'test_stored_input_changed_is_refused_generated_float_ulp_reproduces',), expect=(CORPUS + 'test_stored_input_changed_is_refused_generated_float_ulp_reproduces',)),
 )
 
 

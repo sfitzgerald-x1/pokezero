@@ -272,11 +272,17 @@ The committed fixture is the canonical corpus, bound to its contents by constant
 - its counts: 15 stored steps, 480 stored (step, game) rows and 657 decision states, each checked by name first, so a
   truncated corpus is refused before any digest is compared;
 - the sha256 of every array the file holds (the header included), and `table_gate.snapshot_digest` of the loaded
-  fixture.
+  fixture, every byte of its states and tracker carries.
 
-Both digests are of stored INPUT bytes, the arrays as written, not of anything computed here, so they are the same on
-every architecture; the in-process rule for computed floats ([above](#floats-are-compared-in-process-never-through-a-pinned-digest))
-is unaffected. `encode` and `coverage` admit the canonical corpus only (`admit-fixture` checks it without the engine),
+Both digests are byte-complete digests of stored INPUT bytes, the arrays as written, not of anything computed here, so
+they are the same on every architecture; the in-process rule for computed floats
+([above](#floats-are-compared-in-process-never-through-a-pinned-digest)) is unaffected.
+
+A NEWLY GENERATED fixture (the full gate writes one from its recording when `POKEZERO_TABLE_GATE_FIXTURE_OUT` is set)
+holds tracker floats computed in that run, so it is not held to those pins. It must reproduce the canonical corpus's
+discrete content (`table_gate_world.check_reproduction`): its decision coordinates, decision masks and the exact
+integer, boolean and categorical state and tracker fields, a float field contributing its shape and dtype only. Its
+floats are compared in the same process instead: its encoder rows must equal the replay's, byte for byte. `encode` and `coverage` admit the canonical corpus only (`admit-fixture` checks it without the engine),
 the nightly tests check it, and the full-gate job refuses to run unless both of its trees hold it. Another fixture,
 including a newly recorded one, goes only through `--unpinned-fixture PATH`; its encodings and printed results are
 labelled non-canonical, `compare` prints both sides' labels, and the full-gate job has no such path.
