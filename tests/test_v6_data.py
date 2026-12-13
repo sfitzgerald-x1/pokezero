@@ -34,6 +34,21 @@ HAS_TORCH = importlib.util.find_spec('torch') is not None
 HAS_JAX = importlib.util.find_spec('jax') is not None
 REPO = Path(__file__).resolve().parent.parent
 NO_V5_COLUMNS = "'V6Batch' object has no attribute 'v5_columns'"
+VOCAB = 'b' * 64   # the category vocabulary identity of the test_v5_data fixtures
+
+
+def read(path, declaration=None, vocabulary=VOCAB):
+    return v6_data.read_v6_cache(path, catalogue() if declaration is None else declaration,
+                                 category_vocabulary_sha256=vocabulary)
+
+
+def reseal(path, metadata):
+    """Write ``metadata`` back with a recomputed metadata digest (a self-consistent store)."""
+    check = dict(metadata)
+    check.pop('metadata_sha256', None)
+    metadata = dict(check, metadata_sha256=v6_data._sha(check))
+    (Path(path) / 'v6_metadata.json').write_text(json.dumps(metadata, sort_keys=True))
+    return metadata
 MON = tuple(range(1, 13))
 # The catalogue's store layout, written out: key, array file, carrier, element type, row shape, tokens.
 CATALOGUE_LAYOUT = (
@@ -59,11 +74,13 @@ def v5_batch(n=2):
 
 
 def blocks(n=2, declaration=None, *, nonzero=False):
+    """Zero blocks, or (``nonzero``) one value per row that differs between rows and between blocks."""
     out = {}
-    for entry in v6_data.store_layout(catalogue() if declaration is None else declaration):
+    for number, entry in enumerate(v6_data.store_layout(catalogue() if declaration is None else declaration)):
         value = np.zeros((n, *entry.shape), entry.dtype)
         if nonzero:
-            value[:, entry.tokens[0], 0] = 3 if entry.dtype == 'int64' else 0.5
+            for row in range(n):
+                value[row, entry.tokens[0], 0] = (3 + row + 10 * number) if entry.dtype == 'int64' else (row + 1) / 8
         out[entry.key] = value
     return out
 
@@ -234,10 +251,29 @@ class BatchTests(contract.RefusalAssertions, unittest.TestCase):
         self.assertTrue(public and all(n.startswith('v6_') for n in public), public)
         self.assertFalse(set(public) & {f.name for f in dataclasses.fields(TrainingBatch)})
 
+    def assertSameBatch(self, got, want):
+        self.assertIs(type(got), TrainingBatch)
+        for field in dataclasses.fields(TrainingBatch):
+            if field.name == 'v5_columns':
+                continue
+            a, b = getattr(got, field.name), getattr(want, field.name)
+            if a is None or b is None:
+                self.assertIs(a, b, field.name)
+            elif field.name == 'step_metadata':
+                self.assertEqual(v5_data._sha(a), v5_data._sha(b))
+            else:
+                np.testing.assert_array_equal(np.asarray(a), np.asarray(b), field.name)
+        for name in (*v5_data.STATIC, *v5_data.META_ROWS):
+            self.assertEqual(v5_data._sha(got.v5_columns[name]), v5_data._sha(want.v5_columns[name]), name)
+        for name in v5_data.ARRAY_SHAPES:
+            np.testing.assert_array_equal(got.v5_columns[name], want.v5_columns[name], name)
+
     def test_projection_identity(self):
         batch = v6_batch()
         self.assertTrue(batch.v6_all_zero)
-        self.assertIs(v6_data.v6_batch_project_v5(batch), batch.v6_base)
+        projected = v6_data.v6_batch_project_v5(batch)
+        self.assertSameBatch(projected, v5_batch())
+        self.assertIsNot(projected, batch.v6_base)   # a fresh batch, rebuilt from the owned bytes, at every access
         nonzero = v6_batch(nonzero=True)
         self.assertFalse(nonzero.v6_all_zero)
         self.assertRefuses(ValueError, 'non-zero block has no v5 projection', v6_data.v6_batch_project_v5, nonzero)
@@ -246,9 +282,46 @@ class BatchTests(contract.RefusalAssertions, unittest.TestCase):
         negative_zero['state.hail.v1'][0, 22, 0] = -0.0
         self.assertTrue(v6_data.V6Batch(v5_batch(), catalogue(), negative_zero).v6_all_zero)
 
+    def test_an_isolated_nonzero_value_in_any_carried_block_blocks_projection(self):
+        for entry in v6_data.store_layout(catalogue()):
+            for row in (0, 1):
+                given = blocks()
+                given[entry.key][row, entry.tokens[-1], entry.shape[-1] - 1] = 1 if entry.dtype == 'int64' else 0.125
+                batch = v6_data.V6Batch(v5_batch(), catalogue(), given)
+                with self.subTest(block=entry.key, row=row):
+                    self.assertFalse(batch.v6_all_zero)
+                    self.assertRefuses(ValueError, 'non-zero block has no v5 projection', v6_data.v6_batch_project_v5,
+                                       batch)
+
+    def test_the_batch_owns_its_base(self):
+        """Nothing the caller still holds can change a constructed batch: not its arrays, not nested address records."""
+        base = v5_batch()
+        batch = v6_data.V6Batch(base, catalogue(), blocks(nonzero=True))
+        numeric = np.asarray(base.numeric_features)
+        self.assertTrue(numeric.flags.writeable)
+        numeric[0, 0, 0, 0] = 123.25
+        self.assertEqual(float(np.asarray(base.numeric_features)[0, 0, 0, 0]), 123.25)   # the caller's batch changed
+        base.v5_columns['addresses'][0]['frame'] = 823
+        self.assertEqual(base.v5_columns['addresses'][0]['frame'], 823)
+        held = batch.v6_base
+        self.assertNotEqual(float(np.asarray(held.numeric_features)[0, 0, 0, 0]), 123.25)
+        self.assertEqual(held.v5_columns['addresses'][0]['frame'], 9)
+        self.assertSameBatch(v6_data.v6_batch_project_v5(v6_data.V6Batch(v5_batch(), catalogue(), blocks())),
+                             v5_batch())
+        with tempfile.TemporaryDirectory() as root:
+            v6_data.write_v6_cache(Path(root) / 'store', batch)
+            stored = np.load(Path(root) / 'store' / 'base__numeric_features.npy')
+            self.assertNotEqual(float(stored[0, 0, 0, 0]), 123.25)
+        held.v5_columns['addresses'][0]['frame'] = 777   # a returned batch is a fresh copy, too
+        self.assertEqual(batch.v6_base.v5_columns['addresses'][0]['frame'], 9)
+        for array in (np.asarray(batch.v6_base.numeric_features), batch.v6_base.v5_columns['hidden_set_targets']):
+            self.assertFalse(np.asarray(array).flags.writeable)
+        with self.assertRaises(AttributeError):
+            batch.v6_base = base
+
     def test_a_declaration_swapped_in_after_construction_is_refused_at_the_next_boundary(self):
         batch = v6_batch()
-        object.__setattr__(batch, 'v6_declaration', extended())
+        object.__setattr__(batch, '_declaration', extended())
         with tempfile.TemporaryDirectory() as root:
             self.assertRefuses(ValueError, "missing ['state.test_extra.v1']", v6_data.write_v6_cache,
                                Path(root) / 'store', batch)
@@ -257,21 +330,65 @@ class BatchTests(contract.RefusalAssertions, unittest.TestCase):
 
 
 class FromObservationsTests(contract.RefusalAssertions, unittest.TestCase):
-    def observations(self, made, *, data=None, declaration=None):
+    def observations(self, made, *, data=None, declaration=None, values=None):
         declaration = catalogue() if declaration is None else declaration
+        values = blocks(len(made), nonzero=True) if values is None else values
         out = []
         for i, decision in enumerate(made):
-            given = data if data is not None else {k: v[i] for k, v in blocks(len(made), nonzero=True).items()}
+            given = data if data is not None else {k: v[i] for k, v in values.items()}
             out.append(v6.V6Observation(decision.observation, declaration, given))
         return out
 
-    def test_rows_from_v6_observations(self):
+    def observation_at(self, decision, *, address=None, category='b' * 64, vocabulary=None, legal=None, data=None):
+        """A v6 observation like ``decision``'s, with one identity changed."""
+        import test_v5_contract as v5_fixture
+        from pokezero import v5_contract as c
+        old = v5_fixture.v4()
+        if legal is not None:
+            old = dataclasses.replace(old, legal_action_mask=legal)
+        posterior = c.PublicPosterior(v5_fixture.vocabulary() if vocabulary is None else vocabulary, 'blissey', 0b101,
+                                      (0.2, 0.3, 0.5))
+        v5 = c.append_belief_tokens(old, (posterior,) * 6, address=address or decision.labels.address,
+                                    category_vocabulary_sha256=category)
+        return v6.V6Observation(v5, catalogue(), {k: v[0] for k, v in blocks(1, nonzero=True).items()}
+                                if data is None else data)
+
+    def test_identity_refusals(self):
+        from pokezero import v5_contract as c
         made = decisions()
         base = v5_data.attach_batch(rows.base_batch(made), made)
-        batch = v6_data.v6_batch_from_observations(base, self.observations(made))
-        for key, value in blocks(nonzero=True).items():
-            self.assertEqual(batch.v6_block(key).tobytes(), value.tobytes())
-        self.assertIs(batch.v6_base, base)
+        good = self.observations(made)
+        self.assertIs(type(v6_data.v6_batch_from_observations(base, [self.observation_at(made[0]), good[1]])),
+                      v6_data.V6Batch)   # control
+        moved = dataclasses.replace(made[0].labels.address, frame=99)
+        cases = [
+            ([self.observation_at(made[0], address=moved), good[1]], 'no observation for the row address (100, 9, 0)'),
+            ([good[1], good[1]], 'two observations share the address (100, 10, 0)'),
+            ([self.observation_at(made[0], category='c' * 64), good[1]], "row 0: the observation's category vocabulary"),
+            ([self.observation_at(made[0], vocabulary=c.LabelVocabulary('f' * 64, ('surf', 'rest'),
+                                                                        (('blissey', 3), ('swalot', 2)))), good[1]],
+             "row 0: the observation's label vocabulary"),
+            ([self.observation_at(made[0], legal=(True,) * 3 + (False,) * 6), good[1]],
+             "row 0: the observation's legal-action mask"),
+        ]
+        for observations, message in cases:
+            with self.subTest(message=message):
+                self.assertRefuses(ValueError, message, v6_data.v6_batch_from_observations, base, observations)
+        twin = [rows.row(0), rows.row(0)]
+        twin_base = v5_data.attach_batch(rows.base_batch(twin), twin)
+        self.assertRefuses(ValueError, 'two rows share an address', v6_data.v6_batch_from_observations, twin_base,
+                           self.observations(twin))
+
+    def test_rows_from_v6_observations_join_by_address(self):
+        made = decisions(3)
+        base = v5_data.attach_batch(rows.base_batch(made), made)
+        values = blocks(3, nonzero=True)   # different in every row
+        observations = self.observations(made, values=values)
+        for order in ((0, 1, 2), (2, 0, 1), (1, 2, 0), (2, 1, 0)):
+            batch = v6_data.v6_batch_from_observations(base, [observations[i] for i in order])
+            for key, value in values.items():
+                self.assertEqual(batch.v6_block(key).tobytes(), value.tobytes(), (order, key))
+        self.assertEqual(len({values['state.hail.v1'][r].tobytes() for r in range(3)}), 3)
 
     def test_refusals(self):
         made = decisions()
@@ -311,7 +428,7 @@ class StoreTests(contract.RefusalAssertions, unittest.TestCase):
             self.assertNotIn('metadata.json', names)
             self.assertEqual(list(path.rglob('metadata.json')), [])
             self.assertEqual(metadata['layout_sha256'], v6_data.layout_sha256(catalogue()))
-            restored = v6_data.read_v6_cache(path, catalogue())
+            restored = read(path)
             self.assertIs(type(restored), v6_data.V6Batch)
             for key in batch.v6_keys:
                 self.assertEqual(restored.v6_block(key).tobytes(), batch.v6_block(key).tobytes())
@@ -341,10 +458,18 @@ class StoreTests(contract.RefusalAssertions, unittest.TestCase):
             with mock.patch.object(v6_data.np, 'save', failing), mock.patch.object(v6_data.shutil, 'rmtree'):
                 self.assertRefuses(OSError, 'disk full (test)', v6_data.write_v6_cache, path, v6_batch())
             self.assertFalse(path.exists())
-            for leftover in Path(root).iterdir():
-                self.assertTrue(leftover.name.startswith('.store.writing-'), leftover.name)
-                v6_data.shutil.rmtree(leftover)
+            for left in Path(root).iterdir():
+                self.assertTrue(left.name.startswith('.store.writing-'), left.name)
+                self.assertRefuses(FileExistsError, v6_data.LEFTOVER, v6_data.write_v6_cache, path, v6_batch())
+                v6_data.shutil.rmtree(left)
             self.assertEqual(contract.listing(root), [])
+            leftover = Path(root) / '.store.writing-0123abcd'
+            leftover.mkdir()
+            (leftover / 'metadata.json').write_text('{}')   # an interrupted earlier write
+            self.assertRefuses(FileExistsError, f'{v6_data.LEFTOVER}: {leftover}', v6_data.write_v6_cache, path,
+                               v6_batch())
+            self.assertTrue((leftover / 'metadata.json').exists())   # never deleted silently
+            v6_data.shutil.rmtree(leftover)
             path.mkdir()
             (path / 'keep').write_text('x')
             self.assertRefuses(FileExistsError, str(path), v6_data.write_v6_cache, path, v6_batch())
@@ -356,27 +481,139 @@ class StoreTests(contract.RefusalAssertions, unittest.TestCase):
             path = Path(root) / 'store'
             v6_data.write_v6_cache(path, v6_batch(nonzero=True))
             other = extended()
-            self.assertRefuses(ValueError, v6_data.OTHER_DECLARATION, v6_data.read_v6_cache, path, other)
+            self.assertRefuses(ValueError, v6_data.OTHER_DECLARATION, read, path, other)
             with self.assertRaises(ValueError) as caught:
-                v6_data.read_v6_cache(path, other)
+                read(path, other)
             self.assertIn(catalogue().v6_digest, str(caught.exception))
             self.assertIn(other.v6_digest, str(caught.exception))
-            self.assertRefuses(ValueError, 'a V6Declaration is required', v6_data.read_v6_cache, path, None)
+            self.assertRefuses(ValueError, 'a V6Declaration is required', v6_data.read_v6_cache, path, None,
+                               category_vocabulary_sha256=VOCAB)
             meta = json.loads((path / 'v6_metadata.json').read_text())
             changed = dict(meta, example_count=3)
             (path / 'v6_metadata.json').write_text(json.dumps(changed))
-            self.assertRefuses(ValueError, 'v6 store schema or metadata changed', v6_data.read_v6_cache, path, catalogue())
+            self.assertRefuses(ValueError, 'v6 store schema or metadata changed', read, path)
             (path / 'v6_metadata.json').write_text(json.dumps(meta))
             block = path / 'v6__state.hail.v1.npy'
             original = block.read_bytes()
             block.write_bytes(original[:-4] + b'\x00\x00\x80\x3f')
-            self.assertRefuses(ValueError, 'v6 store block bytes changed: state.hail.v1', v6_data.read_v6_cache, path,
-                               catalogue())
+            self.assertRefuses(ValueError, 'v6 store bytes changed: v6__state.hail.v1.npy', read, path)
             block.write_bytes(original)
             v5_array = path / 'v5__hidden_set_targets.npy'
             with v5_array.open('ab') as stream:
                 stream.write(b'changed')
-            self.assertRefuses(ValueError, 'v5 cache array bytes changed', v6_data.read_v6_cache, path, catalogue())
+            self.assertRefuses(ValueError, 'v6 store bytes changed: v5__hidden_set_targets.npy', read, path)
+
+    def store(self, root, batch=None):
+        path = Path(root) / 'store'
+        v6_data.write_v6_cache(path, v6_batch(nonzero=True) if batch is None else batch)
+        return path, json.loads((path / 'v6_metadata.json').read_text())
+
+    def test_reader_refuses_a_float64_hail_value_instead_of_converting_it(self):
+        """A self-consistent store whose hail block is float64 1e-80 (which a cast to float32 would turn into 0, and so
+        into a projectable all-zero batch) is refused before any conversion."""
+        with tempfile.TemporaryDirectory() as root:
+            path, metadata = self.store(root, v6_batch())
+            hail = np.zeros((2, 29, 1), np.float64)
+            hail[0, 22, 0] = 1e-80
+            self.assertEqual(np.float32(hail[0, 22, 0]), 0.0)   # what a cast would do
+            file = path / 'v6__state.hail.v1.npy'
+            np.save(file, hail, allow_pickle=False)
+            digest = hashlib.sha256(file.read_bytes()).hexdigest()
+            declared_f8 = json.loads(json.dumps(metadata))
+            declared_f8['blocks']['v6__state.hail.v1'].update(dtype='<f8', sha256=digest)
+            reseal(path, declared_f8)
+            self.assertRefuses(ValueError, 'v6 store block state.hail.v1 is declared <f8', read, path)
+            declared_f4 = json.loads(json.dumps(metadata))
+            declared_f4['blocks']['v6__state.hail.v1'].update(sha256=digest)
+            reseal(path, declared_f4)   # metadata says <f4, the file holds <f8
+            self.assertRefuses(ValueError, 'v6 store array state.hail.v1 is <f8', read, path)
+
+    def test_reader_validates_the_batch_schema(self):
+        with tempfile.TemporaryDirectory() as root:
+            path, metadata = self.store(root)
+            reseal(path, dict(metadata, batch_schema='pokezero.training_batch.v5'))
+            self.assertRefuses(ValueError, "v6 store batch schema differs: 'pokezero.training_batch.v5'", read, path)
+
+    def test_reader_compares_the_layout_as_canonical_bytes(self):
+        """A bool where the layout has an int (equal under Python equality: True == 1) is refused."""
+        with tempfile.TemporaryDirectory() as root:
+            path, metadata = self.store(root)
+            changed = json.loads(json.dumps(metadata))
+            entry = changed['layout']['carried'][0]
+            self.assertEqual(entry[4], [29, 1])
+            entry[4] = [29, True]
+            self.assertEqual(changed['layout'], metadata['layout'])   # Python equality cannot tell them apart
+            reseal(path, changed)
+            self.assertRefuses(ValueError, "v6 store layout differs from the declaration's", read, path)
+            changed = json.loads(json.dumps(metadata))
+            changed['blocks']['v6__state.hail.v1']['shape'] = [2, 29, True]
+            reseal(path, changed)
+            self.assertRefuses(ValueError, 'v6 store block state.hail.v1 is declared', read, path)
+
+    def test_reader_refuses_an_undeclared_file(self):
+        with tempfile.TemporaryDirectory() as root:
+            path, metadata = self.store(root)
+            extra = path / 'v6__state.extra.v1.npy'
+            np.save(extra, np.zeros((2, 29, 1), np.float32))
+            self.assertRefuses(ValueError, "undeclared ['v6__state.extra.v1.npy']", read, path)
+            extra.unlink()
+            (path / 'metadata.json').write_text('{}')
+            self.assertRefuses(ValueError, "undeclared ['metadata.json']", read, path)
+            (path / 'metadata.json').unlink()
+            (path / 'v6__bag.overflow.v1.npy').unlink()
+            self.assertRefuses(ValueError, "missing ['v6__bag.overflow.v1.npy']", read, path)
+
+    def test_reader_uses_the_bytes_it_checked(self):
+        """Each store file is read once; every array is built from those bytes (never re-opened from the store)."""
+        with tempfile.TemporaryDirectory() as root:
+            path, metadata = self.store(root)
+            opened, loads = [], []
+            real_open, real_load = Path.open, np.load
+            root_resolved = path.resolve()
+
+            def recording_open(self_path, *args, **kwargs):
+                resolved = Path(self_path).resolve()
+                if root_resolved in resolved.parents:
+                    opened.append(str(resolved))
+                return real_open(self_path, *args, **kwargs)
+
+            def recording_load(source, *args, **kwargs):
+                if isinstance(source, (str, os.PathLike)):
+                    loads.append(str(Path(source).resolve()))
+                return real_load(source, *args, **kwargs)
+            with mock.patch.object(Path, 'open', recording_open), mock.patch.object(np, 'load', recording_load):
+                batch = read(path)
+            stored = sorted(str(p.resolve()) for p in path.iterdir())
+            self.assertEqual(sorted(opened), stored)   # every store file opened exactly once, through any path
+            self.assertFalse([l for l in loads if root_resolved in Path(l).parents])   # no array loaded from the store
+            before = batch.v6_block('state.hail.v1').tobytes(), np.asarray(batch.v6_base.numeric_features).tobytes()
+            np.save(path / 'v6__state.hail.v1.npy', np.full((2, 29, 1), 0.5, np.float32))   # change the files after
+            np.save(path / 'base__numeric_features.npy', np.full((2, 1, 29, 132), 52.0, np.float32))
+            after = batch.v6_block('state.hail.v1').tobytes(), np.asarray(batch.v6_base.numeric_features).tobytes()
+            self.assertEqual(before, after)   # the returned batch owns its bytes
+            self.assertRefuses(ValueError, 'v6 store bytes changed', read, path)   # a fresh read sees the change
+
+    def test_name_ids_are_bound_to_the_category_vocabulary(self):
+        """A store written under one category vocabulary is refused under another, even with identical shapes and
+        integers."""
+        with tempfile.TemporaryDirectory() as root:
+            batch = v6_batch(nonzero=True)
+            self.assertEqual(batch.v6_category_vocabulary_sha256, VOCAB)
+            self.assertNotEqual(int(batch.v6_block('bag.overflow.v1').max()), 0)
+            path, metadata = self.store(root, batch)
+            self.assertEqual(metadata['category_vocabulary_sha256'], VOCAB)
+            other = 'c' * 64
+            with self.assertRaises(ValueError) as caught:
+                read(path, vocabulary=other)
+            self.assertIn(v6_data.OTHER_VOCABULARY, str(caught.exception))
+            self.assertIn(VOCAB, str(caught.exception))
+            self.assertIn(other, str(caught.exception))
+            relabelled = dict(metadata, category_vocabulary_sha256=other)
+            reseal(path, relabelled)   # the v6 metadata relabelled, the v5 part still says VOCAB
+            self.assertRefuses(ValueError, 'the v5 part was written under another vocabulary', read, path,
+                               vocabulary=other)
+            reseal(path, metadata)
+            self.assertIs(type(read(path)), v6_data.V6Batch)   # control
 
     def test_no_v5_or_v2_reader_can_open_a_v6_store(self):
         """Every v5 (and v2) cache reader enters through ``<dir>/metadata.json``; a v6 store has none."""
@@ -436,25 +673,82 @@ BATCH_CONSUMERS = {
     ('gpu_engine/v2_audit_compare.py', 'main'): ('test_audit_compare',),
     ('gpu_engine/v2_bench_collector.py', 'compare_cache'): ('test_bench_compare_cache',),
 }
-_BATCH_PATTERN = r'\.v5_columns\b|getattr\([^,()]+,\s*[\'"]v5_columns[\'"]|type\([^()]*\)\s*is\s+not\s+(?:\w+\.)?TrainingBatch\b'
+def _names_training_batch(node):
+    if isinstance(node, ast.Name):
+        return node.id == 'TrainingBatch'
+    if isinstance(node, ast.Attribute):
+        return node.attr == 'TrainingBatch'
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        return any(_names_training_batch(item) for item in node.elts)
+    if isinstance(node, ast.BinOp):   # X | TrainingBatch
+        return _names_training_batch(node.left) or _names_training_batch(node.right)
+    return False
 
 
-def scanned_batch_sites():
-    import re
-    pattern = re.compile(_BATCH_PATTERN)
+def _is_type_call(node):
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'type'
+
+
+def batch_consumer_lines(tree):
+    """Line numbers of every v5 batch read the scan recognises: any attribute access ``x.v5_columns``; ``getattr``,
+    ``hasattr`` or ``setattr`` with the constant ``'v5_columns'`` in any layout; ``isinstance(x, TrainingBatch)``
+    (also inside a tuple or union); and ``type(x) is / is not / == / != TrainingBatch`` either way round."""
+    lines = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr == 'v5_columns':
+            lines.add(node.lineno)
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            name, args = node.func.id, node.args
+            if (name in ('getattr', 'hasattr', 'setattr') and len(args) >= 2 and isinstance(args[1], ast.Constant)
+                    and args[1].value == 'v5_columns'):
+                lines.add(node.lineno)
+            elif name == 'isinstance' and len(args) == 2 and _names_training_batch(args[1]):
+                lines.add(node.lineno)
+        elif isinstance(node, ast.Compare) and all(isinstance(o, (ast.Is, ast.IsNot, ast.Eq, ast.NotEq)) for o in node.ops):
+            operands = [node.left, *node.comparators]
+            if any(_is_type_call(x) for x in operands) and any(_names_training_batch(x) for x in operands):
+                lines.add(node.lineno)
+    return lines
+
+
+def batch_sites_in(text):
+    """{qualified function name} of every recognised v5 batch read in a source text."""
+    tree = ast.parse(text)
+    spans = contract._qualified_spans(tree)
+    return {contract._enclosing(spans, number) for number in batch_consumer_lines(tree)}
+
+
+def scanned_batch_sites(extra=None):
+    """{(path, qualified function)} for every recognised v5 batch read on main (plus ``extra`` {path: source})."""
     found = set()
+    sources = []
     for top in ('src', 'gpu_engine', 'scripts'):
         for path in sorted((REPO / top).rglob('*.py')):
-            if path.name.startswith('v6_'):
-                continue
-            text = path.read_text(encoding='utf-8', errors='replace')
-            if not pattern.search(text):
-                continue
-            spans = contract._qualified_spans(ast.parse(text))
-            for number, line in enumerate(text.splitlines(), 1):
-                if pattern.search(line):
-                    found.add((str(path.relative_to(REPO)), contract._enclosing(spans, number)))
+            if not path.name.startswith('v6_'):
+                sources.append((str(path.relative_to(REPO)), path.read_text(encoding='utf-8', errors='replace')))
+    sources += sorted((extra or {}).items())
+    for path, text in sources:
+        if 'v5_columns' in text or 'TrainingBatch' in text:
+            found |= {(path, name) for name in batch_sites_in(text)}
     return found
+
+
+# Planted consumers, one per recognised form; each must be found, and each makes the completeness test fail.
+PLANTED = {
+    'attribute': 'def planted(batch):\n    return batch.v5_columns\n',
+    'getattr': "def planted(batch):\n    return getattr(batch, 'v5_columns', None)\n",
+    'getattr_multiline': "def planted(batch):\n    return getattr(\n        batch,\n        'v5_columns',\n    )\n",
+    'hasattr': "def planted(batch):\n    return hasattr(batch, 'v5_columns')\n",
+    'isinstance': 'def planted(batch):\n    return isinstance(batch, TrainingBatch)\n',
+    'isinstance_tuple': 'def planted(batch):\n    return isinstance(batch, (dict, dataset.TrainingBatch))\n',
+    'type_is': 'def planted(batch):\n    return type(batch) is TrainingBatch\n',
+    'type_eq_reversed': 'def planted(batch):\n    return TrainingBatch == type(batch)\n',
+}
+NOT_CONSUMERS = {
+    'other_attribute': 'def planted(batch):\n    return batch.categorical_ids\n',
+    'string_only': "def planted(batch):\n    return 'v5_columns'\n",
+    'construction': 'def planted(cols):\n    return TrainingBatch(v5_columns=cols)\n',
+}
 
 
 class BatchConsumerTests(contract.RefusalAssertions, unittest.TestCase):
@@ -595,7 +889,7 @@ def is_store(p):
     except (TypeError, OSError, ValueError):
         return False
 def as_v5_dir(p):
-    batch = v6_data.read_v6_cache(p, v6.V6Declaration(v6.V0_CATALOGUE))
+    batch = v6_data.read_v6_cache(p, v6.V6Declaration(v6.V0_CATALOGUE), category_vocabulary_sha256='b' * 64)
     made[0] += 1
     out = scratch / ('v5-%d' % made[0])
     v5_data.write_cache(out, batch.v6_base)
@@ -687,6 +981,16 @@ def run_batch_mutation(site):
 class BatchConsumerCompletenessTests(unittest.TestCase):
     def test_every_scanned_site_is_mapped(self):
         self.assertEqual(scanned_batch_sites(), set(BATCH_CONSUMERS))
+
+    def test_every_recognised_form_is_found_and_would_fail_completeness(self):
+        for form, text in PLANTED.items():
+            with self.subTest(form=form):
+                self.assertEqual(batch_sites_in(text), {'planted'})
+                self.assertNotEqual(scanned_batch_sites({f'src/pokezero/planted_{form}.py': text}),
+                                    set(BATCH_CONSUMERS))
+        for form, text in NOT_CONSUMERS.items():
+            with self.subTest(form=form):
+                self.assertEqual(batch_sites_in(text), set())
 
     def test_every_named_test_exists(self):
         methods = {n for n in dir(BatchConsumerTests) if n.startswith('test_')}
