@@ -210,6 +210,15 @@ def local_endpoint(url: Any, *, resolve: Callable = socket.getaddrinfo) -> tuple
     if parts is None or parts.scheme != 'ws' or host is None or '@' in (parts.netloc or ''):
         raise Refused('not_local', 'a plain ws:// URL of a local server, without userinfo, is required')
     port = 80 if port is None else port
+    path = (parts.path or '/') + (f'?{parts.query}' if parts.query else '')
+    return _local_numerics(host, port, resolve), port, path
+
+
+def _local_numerics(host: Any, port: int, resolve: Callable) -> tuple[str, ...]:
+    """The numeric loopback addresses of `host`, or Refused('not_local'): a literal address must be loopback; the name
+    `localhost` must resolve to loopback addresses only; no other name is accepted (and none is resolved)."""
+    if type(host) is not str or not host:
+        raise Refused('not_local', 'a host name or address is required')
     try:
         literal = ipaddress.ip_address(host)
     except ValueError:
@@ -230,8 +239,40 @@ def local_endpoint(url: Any, *, resolve: Callable = socket.getaddrinfo) -> tuple
         numeric = str(address.ipv4_mapped) if getattr(address, 'ipv4_mapped', None) else str(address)
         if numeric not in numerics:
             numerics.append(numeric)
-    path = (parts.path or '/') + (f'?{parts.query}' if parts.query else '')
-    return tuple(numerics), port, path
+    return tuple(numerics)
+
+
+_MISSING = object()   # search_factory: a raw factory without the maybe-trapped flag is not taken as having it off
+
+
+def search_factory(raw_factory, *, host: str, port: int, rung: str, telemetry_path, search_tables: str | None = None,
+                   cell=None, resolve: Callable = socket.getaddrinfo, **client_options):
+    """The raw v5 `raw_factory` with the search arm, for play over this transport: the actor searches through
+    depthn_live_actor.Client.for_ladder (the deadline fallback on the battle timer's notices, which this client folds with
+    their receipt times), naming the search-table pin `search_tables` on every request, and writes one telemetry row per
+    decision to the fresh file `telemetry_path` (gpu_engine.v5_live_search.search_factory).
+
+    The search server must be LOCAL, by the same rule as the websocket: a loopback literal, or `localhost` resolving to
+    loopback addresses only; it is dialled at that numeric address (IPv4 first), so nothing re-resolves the name. There is
+    no option to reach another host. For the timer evidence to exist, the websocket client must play with the battle timer
+    on; without it every decision plays raw (cause timer_unavailable).
+
+    Maybe-trapped switches cannot be enabled through this factory: a raw factory whose `allow_maybe_trapped_switches` is
+    not exactly False, or that has no such attribute, is refused (cause maybe_trapped_search) before the host is checked,
+    the search client or backend is built, or the telemetry file is created. The search arm's held-row handling for a
+    refused tentative switch is not qualified over this transport. Scope: the guarantee belongs to this supported
+    websocket search factory; the transport accepts caller-supplied actors and does not itself prohibit every search
+    actor with the flag on; the generic v5 implementation (gpu_engine.v5_live_search) is unchanged."""
+    if getattr(raw_factory, 'allow_maybe_trapped_switches', _MISSING) is not False:   # identity: a missing flag is refused
+        raise Refused('maybe_trapped_search', 'the search arm plays with maybe-trapped switches off; this raw factory enables them')
+    if type(port) is not int or isinstance(port, bool) or not 0 < port < 65536:
+        raise Refused('not_local', 'a search server port in 1..65535 is required')
+    numerics = _local_numerics(host, port, resolve)
+    numeric = next((n for n in numerics if ':' not in n), numerics[0])
+    from .depthn_live_actor import Client
+    from gpu_engine.v5_live_search import search_factory as build
+    client = Client.for_ladder(numeric, port, rung=rung, search_tables=search_tables, **client_options)
+    return build(raw_factory, client=client, telemetry_path=telemetry_path, cell=cell)
 
 
 def _uri(numeric, port, path):

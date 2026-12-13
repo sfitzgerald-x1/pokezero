@@ -1,0 +1,52 @@
+{
+ "configurations": {
+  "00": {
+   "base_identity_sha256": "fc53f69f0c193d8ae634772c67bc824bbba7e6f17eca793612219a27852b1e42"
+  },
+  "01": {
+   "base_identity_sha256": "6a4fcb1266edfdcd76372e428989af0f3092ef79dc944d62116fbe3e09198a99",
+   "families": [
+    [
+     "ability:",
+     "ability"
+    ],
+    [
+     "belief:possible_ability:",
+     "ability"
+    ],
+    [
+     "belief:possible_item:",
+     "item"
+    ],
+    [
+     "belief:possible_move:",
+     "move"
+    ],
+    [
+     "move:",
+     "move"
+    ],
+    [
+     "species:",
+     "species"
+    ]
+   ],
+   "group2": [
+    "ability:#unknown",
+    "belief:possible_ability:#unknown",
+    "belief:possible_item:#unknown",
+    "belief:possible_move:#unknown",
+    "move:#unknown",
+    "species:#unknown"
+   ]
+  },
+  "10": {
+   "base_identity_sha256": "6f90b5b9c2cf9fc08db8f8a9f9f5e8bea86b5d586b946fd2bee31880c8ed033c"
+  },
+  "11": {
+   "base_identity_sha256": "68271110f92f3ed2d9ad8d22b98559a50e157bb4ab480ede110fc9322c5f4c7e"
+  }
+ },
+ "lineage": "gen3-universe-1",
+ "schema": "pokezero.vocab_extension_declarations.v1"
+}

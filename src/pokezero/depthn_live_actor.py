@@ -72,6 +72,7 @@ writer completeness, overflow and errors rather than blocking action delivery.
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
+import hashlib
 import json
 import math
 import os
@@ -111,6 +112,36 @@ CAUSES=SERVER_CAUSES+P_ONLY_SERVER_CAUSES+('timeout','connection_error','illegal
                       foulplay_oracle.CaptureFailure.cause, foulplay_oracle.ProjectionFailure.cause,
                       'hard_deadline','timer_unavailable','timer_exhausted','timer_bank_reserve','search_busy','search_local_error','raw_deadline_miss')
 SOURCES=('search','greedy_fallback','single_legal','raw_arm')
+TIMER_NOTICES=('inactive','inactiveoff')   # the battle timer's protocol line types
+
+
+def _line_type(line):
+    """A protocol line's type (`|inactive|Time left…` -> 'inactive'), exactly; None for anything else."""
+    if type(line) is not str or not line.startswith('|') or line.count('|')<2:return None
+    return line.split('|',2)[1]
+
+
+def search_prefix(lines,own_request_line):
+    """(the prefix to send to the search server, the number of trailing timer notices cut).
+
+    The search server requires a request's prefix to end with the owner's own request line. Over a websocket the battle
+    timer's notice (`|inactive|…`, or `|inactiveoff|…`) follows each request, and the actor folds it before deciding (the
+    deadline fallback reads it), so the actor's prefix ends with it. The own request line is the LAST line of the prefix
+    equal to `own_request_line`; when every line after it is a timer notice (its protocol line type exactly `inactive`
+    or `inactiveoff`), those lines are cut. Anything else after it, or nothing, leaves the prefix unchanged (and the
+    server refuses it as before, or accepts it as before): a bridge-shaped prefix, which ends with its request, is
+    returned unchanged. Timer notices in the middle of the prefix are kept."""
+    lines=list(lines)
+    if own_request_line not in lines:return lines,0
+    last=len(lines)-1-lines[::-1].index(own_request_line)
+    tail=lines[last+1:]
+    if tail and all(_line_type(x) in TIMER_NOTICES for x in tail):return lines[:last+1],len(tail)
+    return lines,0
+
+
+def prefix_digest(lines):
+    """The prefix hash the search server checks: sha256 of every line followed by a newline."""
+    return hashlib.sha256(''.join(x+'\n' for x in lines).encode()).hexdigest()
 REQUEST_KINDS=('move','switch','forced')
 Q_BOUND=1.+1e-9
 clock=time.monotonic
@@ -383,11 +414,16 @@ class Client:
         budget=self.budget(started) if hard_deadline is None else hard_deadline-clock()
         battle=self.battle_id(snapshot)
         if (battle,snapshot.owner)not in self.battles:self.battles.append((battle,snapshot.owner))
+        # Trailing battle-timer notices after the own request line are cut (search_prefix); the row records how many and the
+        # hash sent, next to the actor's own snapshot hash (the row's prefix_sha256), so a reader can reconcile the two.
+        lines,cut=search_prefix(snapshot.lines,snapshot.own_request_line)
+        sent=snapshot.prefix_sha256 if not cut else prefix_digest(lines)
+        prefix_sent=dict(sha256=sent,notices_cut=cut)
         owning_root=dict(schema=wire.SCHEMA,battle_id=battle,owner=snapshot.owner,
             stream_id=snapshot.stream_id,decision_index=decision_index,generation=snapshot.generation,
-            prefix_sha256=snapshot.prefix_sha256,lines=list(snapshot.lines),own_request_line=snapshot.own_request_line,
+            prefix_sha256=sent,lines=lines,own_request_line=snapshot.own_request_line,
             rung=self.rung,budget_seconds=budget,**self.mode(),**self.tables(),**extra)
-        if not self.retry_on_timeout:return self._attempt(owning_root,budget)
+        if not self.retry_on_timeout:return dict(self._attempt(owning_root,budget),prefix_sent=prefix_sent)
         cap=started+2*self.deadline-self.reserve if hard_deadline is None else hard_deadline
         first=self._attempt(owning_root,0.,deadline=min(started+self.deadline-self.reserve,cap))
         attempts=[self._attempt_record(first)];response=first
@@ -397,7 +433,7 @@ class Client:
                 if hard_deadline is not None:
                     owning_root=dict(owning_root,budget_seconds=hard_deadline-now)
                 response=self._attempt(owning_root,0.,deadline=retry_deadline);attempts.append(self._attempt_record(response))
-        return dict(response,attempts=attempts)
+        return dict(response,attempts=attempts,prefix_sent=prefix_sent)
 
     @staticmethod
     def _attempt_record(response):

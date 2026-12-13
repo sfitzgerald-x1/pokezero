@@ -177,9 +177,13 @@ def gen3_universe_extension(
     include_turn_merged: bool = False,
     include_feature_pack_v4: bool = False,
     base: CategoryVocabulary,
+    groups: int = 1,
 ) -> tuple[str, ...]:
-    """Sorted normalized strings of the whole-Gen-3 universe that ``base`` does not already resolve (as a token or an
-    alias): the extension rows of an ``include_gen3_universe`` vocabulary."""
+    """The extension rows of an ``include_gen3_universe`` vocabulary: the declared extension groups 1..``groups``
+    (vocab_extension_groups), in order. Group 1 is the committed sorted list of whole-Gen-3 strings that ``base`` does
+    not already resolve; the simulator tree is checked against it, and a string the tree gives that no selected group
+    declares is refused rather than renumbering any row."""
+    from .vocab_extension_groups import frozen_extension
     strings = {
         normalize_category_value(s)
         for group in gen3_universe_category_strings(
@@ -187,7 +191,9 @@ def gen3_universe_extension(
         ).values()
         for s in group
     }
-    return tuple(sorted(s for s in strings if s and not base.is_enumerated(s)))
+    computed = tuple(sorted(s for s in strings if s and not base.is_enumerated(s)))
+    return frozen_extension(computed, base, showdown_root=showdown_root, include_turn_merged=include_turn_merged,
+                            include_feature_pack_v4=include_feature_pack_v4, groups=groups)
 
 
 def gen3_randbat_entities(showdown_root: str | Path) -> dict[str, tuple[str, ...]]:
@@ -480,6 +486,7 @@ def _cached_category_vocabulary(
     extra_moves: tuple[str, ...],
     include_feature_pack_v4: bool = False,
     include_gen3_universe: bool = False,
+    extension_groups: int = 1,
 ) -> CategoryVocabulary:
     strings = [
         s
@@ -505,6 +512,7 @@ def _cached_category_vocabulary(
         include_turn_merged=include_turn_merged,
         include_feature_pack_v4=include_feature_pack_v4,
         base=base,
+        groups=extension_groups,
     )
     return build_category_vocabulary(strings, oov_buckets=oov_buckets, aliases=aliases, extension=extension)
 
@@ -517,6 +525,7 @@ def gen3_category_vocabulary(
     include_feature_pack_v4: bool = False,
     extra_moves: Iterable[str] = (),
     include_gen3_universe: bool = False,
+    extension_groups: int = 1,
 ) -> CategoryVocabulary:
     """Build (cached) the string->row CategoryVocabulary for the closed Gen 3 randbat universe.
 
@@ -527,6 +536,8 @@ def gen3_category_vocabulary(
     only turn-merged-mode configs may set it. ``include_feature_pack_v4`` is the same kind of
     latch for the v4 k0 feature pack's two categorical families (the last-executed-move switch
     sentinel and the traced-ability family); only a v4-schema config may set it.
+    ``include_gen3_universe`` appends the whole-Gen-3 extension rows; ``extension_groups`` selects how many of its
+    declared, frozen groups (vocab_extension_groups) to append, 1 by default (exactly the pre-group latch).
     """
     normalized_extra_moves = tuple(
         sorted({_normalize_identifier(move) for move in extra_moves if _normalize_identifier(move)})
@@ -539,7 +550,14 @@ def gen3_category_vocabulary(
         include_feature_pack_v4,
     )
     # The latch joins the cache key only when on, so the default call keeps its pre-latch five-argument key (and so
-    # shares one cached vocabulary, and its drift record, with direct five-argument callers).
+    # shares one cached vocabulary, and its drift record, with direct five-argument callers). The extension-group count
+    # joins it only when it is not the default (group 1 only), so the default latched call keeps its six-argument key.
+    if type(extension_groups) is not int or isinstance(extension_groups, bool):
+        raise ValueError("extension_groups is an int")
+    if extension_groups != 1 and not include_gen3_universe:
+        raise ValueError("extension_groups applies only with include_gen3_universe")
+    if include_gen3_universe and extension_groups != 1:
+        return _cached_category_vocabulary(*arguments, True, extension_groups)
     if include_gen3_universe:
         return _cached_category_vocabulary(*arguments, True)
     return _cached_category_vocabulary(*arguments)
