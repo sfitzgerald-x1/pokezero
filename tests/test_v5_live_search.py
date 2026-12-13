@@ -158,30 +158,31 @@ class V5LiveSearchTests(unittest.TestCase):
         server = _Server(lambda request: connections.append(request))
         tmp = Path(tempfile.mkdtemp())
         try:
+            # Every factory check below (create_actor, the websocket and generic search factories) reads the live precision pin.
             with jax.default_matmul_precision('highest'):
                 enabled = self.base.make_factory(deterministic=False, allow_maybe_trapped_switches=True)
-            self.assertIs(enabled.allow_maybe_trapped_switches, True)
-            self.assertIs(enabled.create_actor().allow_maybe_trapped_switches, True)   # what the transport would see
-            cases = [('real enabled v5 factory', enabled)] + [
-                (f'flag {flag!r}', replace(self.base.factory, allow_maybe_trapped_switches=flag)) for flag in (1, 'yes', None)]
-            for label, factory in cases:
-                with self.subTest(label):
-                    out = tmp / f'{len(label)}-{label.replace(" ", "_")}.jsonl'
-                    with self.assertRaises(ws.Refused) as refused:
-                        ws.search_factory(factory, host='127.0.0.1', port=server.port, rung='DN2W32', telemetry_path=out,
-                                          search_tables='sets-24c80eef', search_depth=2, reply_model='H', reply_scope='tree')
-                    self.assertEqual(refused.exception.cause, 'maybe_trapped_search')
-                    self.assertFalse(out.exists())
-            self.assertEqual(list(tmp.iterdir()), [])
-            self.assertEqual((connections, server.requests), ([], []))
-            # The positive control: the real factory with the flag off binds on the same path.
-            out = tmp / 'off.jsonl'
-            bound = ws.search_factory(self.base.factory, host='127.0.0.1', port=server.port, rung='DN2W32', telemetry_path=out)
-            self.assertIs(bound.allow_maybe_trapped_switches, False)
-            # The generic v5 implementation still takes an enabled factory (only the websocket path refuses it).
-            client = live_actor.Client('127.0.0.1', server.port, rung='DN2W32', deadline_seconds=6., reserve_seconds=.15)
-            generic = search.search_factory(enabled, client=client, telemetry_path=tmp / 'generic.jsonl', cell=None)
-            self.assertIs(generic.allow_maybe_trapped_switches, True)
+                self.assertIs(enabled.allow_maybe_trapped_switches, True)
+                self.assertIs(enabled.create_actor().allow_maybe_trapped_switches, True)   # what the transport would see
+                cases = [('real enabled v5 factory', enabled)] + [
+                    (f'flag {flag!r}', replace(self.base.factory, allow_maybe_trapped_switches=flag)) for flag in (1, 'yes', None)]
+                for label, factory in cases:
+                    with self.subTest(label):
+                        out = tmp / f'{len(label)}-{label.replace(" ", "_")}.jsonl'
+                        with self.assertRaises(ws.Refused) as refused:
+                            ws.search_factory(factory, host='127.0.0.1', port=server.port, rung='DN2W32', telemetry_path=out,
+                                              search_tables='sets-24c80eef', search_depth=2, reply_model='H', reply_scope='tree')
+                        self.assertEqual(refused.exception.cause, 'maybe_trapped_search')
+                        self.assertFalse(out.exists())
+                self.assertEqual(list(tmp.iterdir()), [])
+                self.assertEqual((connections, server.requests), ([], []))
+                # The positive control: the real factory with the flag off binds on the same path.
+                out = tmp / 'off.jsonl'
+                bound = ws.search_factory(self.base.factory, host='127.0.0.1', port=server.port, rung='DN2W32', telemetry_path=out)
+                self.assertIs(bound.allow_maybe_trapped_switches, False)
+                # The generic v5 implementation still takes an enabled factory (only the websocket path refuses it).
+                client = live_actor.Client('127.0.0.1', server.port, rung='DN2W32', deadline_seconds=6., reserve_seconds=.15)
+                generic = search.search_factory(enabled, client=client, telemetry_path=tmp / 'generic.jsonl', cell=None)
+                self.assertIs(generic.allow_maybe_trapped_switches, True)
         finally:
             server.close()
 
