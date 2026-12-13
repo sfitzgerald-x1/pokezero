@@ -195,23 +195,39 @@ def record_move(state: MoveState, beliefs: public_belief.BeliefState, mons: publ
         beliefs.species[rows, 1 - seat, target] == mons.source_species[rows, seat, target])
     reveal = ~transformed & ~tables.struggle[safe_move] & (caller != RANDOM_CALLER) & (caller != LOCKED_MOVE)
     charged = reveal & (caller != SLEEP_TALK) & (caller != PREPARATION)
-    charge = jnp.where(charged, 1 + (opposing_pressure & tables.foe_targeted[safe_move]).astype(jnp.int32), 0)
+    pressured_direct = opposing_pressure & tables.foe_targeted[safe_move]
+    direct_charge = jnp.where(charged, 1 + pressured_direct.astype(jnp.int32), 0)
     address = rows, seat, target
     ids = state.move_ids[address]
     seen = jnp.any(ids == move_id[..., None], axis=-1)
     empty = jnp.any(ids == 0, axis=-1)
     index = jnp.argmax(jnp.where(seen[..., None], ids == move_id[..., None], ids == 0), axis=-1)
     old_uses = state.uses[address][rows, index]
+    # Gen 3 Pressure + Sleep Talk (24c80eef, upstream #12220 / 9b5c760fc; data/mods/gen3/scripts.ts:198-210):
+    # a foe-targeted move called by Sleep Talk deducts +1 extra PP from Sleep Talk (the preceding untagged move).
+    caller_id = state.last_id[rows, seat]
+    caller_seen = (state.last_kind[rows, seat] == LAST_MOVE) & (caller_id > 0) & jnp.any(
+        ids == caller_id[..., None], axis=-1)
+    caller_index = jnp.argmax(ids == caller_id[..., None], axis=-1)
+    caller_extra = reveal & (caller == SLEEP_TALK) & pressured_direct & caller_seen
+    old_caller_uses = state.uses[address][rows, caller_index]
+    charge = direct_charge + caller_extra.astype(jnp.int32)
     room = ~reveal | seen | empty
-    fits_counter = ~charged | (old_uses <= jnp.iinfo(jnp.int32).max - charge)
+    i32max = jnp.iinfo(jnp.int32).max
+    fits_counter = (~charged | (old_uses <= i32max - direct_charge)) & (
+        ~caller_extra | (old_caller_uses <= i32max - 1))
     admitted = address_ok & context_ok & source_ok & known_move & (caller >= NONE) & (caller <= PREPARATION) & (
         wire_target_side >= -1) & (wire_target_side <= 1) & room & fits_counter & valid
     reveal &= admitted
+    direct_charge = jnp.where(admitted, direct_charge, 0)
+    caller_extra &= admitted
     charge = jnp.where(admitted, charge, 0)
     full_address = rows, seat, target, index
+    next_uses = p._write(state.uses, full_address, old_uses + direct_charge, reveal)
+    next_uses = p._write(next_uses, (rows, seat, target, caller_index), old_caller_uses + 1, caller_extra)
     next_state = state._replace(
         move_ids=p._write(state.move_ids, full_address, move_id, reveal),
-        uses=p._write(state.uses, full_address, old_uses + charge, reveal),
+        uses=next_uses,
         last_kind=p._write(state.last_kind, (rows, seat), LAST_MOVE, admitted & ~has_from),
         last_id=p._write(state.last_id, (rows, seat), move_id, admitted & ~has_from))
     # A move by side s narrows the other observer's belief about that encounter.
@@ -220,8 +236,9 @@ def record_move(state: MoveState, beliefs: public_belief.BeliefState, mons: publ
     next_beliefs, _ = public_belief.add_evidence(beliefs, source_tables,
         jnp.broadcast_to(tables.predicate[safe_move], (rows.shape[0],))[:, None, None],
         valid=slots & reveal[:, None, None])
+    pressured = (direct_charge == 2) | caller_extra
     return MoveUpdate(next_state, next_beliefs, admitted, reveal, charge,
-        admitted & (charge == 2) & (wire_target_side != 1 - seat))
+        admitted & pressured & (wire_target_side != 1 - seat))
 
 
 def bucket_pp(state: MoveState, tables: MoveTables, bucket_move_ids):

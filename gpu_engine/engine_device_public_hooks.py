@@ -574,13 +574,15 @@ def transform(c,before,after,side,use):
     return _refresh(c,side,p,use)
 
 
-def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,preparation=False,from_tag=False):
+def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,preparation=False,from_tag=False,caller_move=None):
     """Actual declarations charge public PP, never hidden physical PP cost.
 
     The ledger for side s is read as opponent knowledge only by seat 1-s.
     That observer knows its OWN active ability, including owner-only Pressure;
     using it for PP accounting does not reveal that ability to the acting seat.
-    Original source targeting applies; called Sleep Talk children stay uncharged.
+    Original source targeting applies; called Sleep Talk children stay uncharged
+    on their own slot, while a foe-targeted child against opposing Pressure
+    adds +1 extra PP to caller_move (Gen 3 24c80eef, upstream #12220).
 
     from_tag (a static bool): the header line carries a [from] tag, as a Pursuit intercept's
     |move|X|Pursuit|Y|[from] Pursuit does. B2 records a last move only from an untagged line
@@ -638,14 +640,33 @@ def move(c,state,side,move,use,*,pp_use=False,original=True,count_turn=True,prep
         extra=own_pressure&target_known&targets[j.clip(actual_move,0,len(targets)-1)]
     charge=(use&j.asarray(pp_use)).astype(j.int32)*(1+extra.astype(j.int32))
     pp=_li.put(t.pp_used,r,(side,slot,at),count+charge)
+    if caller_move is not None:
+        caller_actual=j.broadcast_to(j.asarray(caller_move,j.int32),(len(r),))
+        if c.belief_tables is not None and hasattr(c.belief_tables,'public_move'):
+            caller_valid=(caller_actual>=0)&(caller_actual<len(c.belief_tables.public_move))
+            caller_pub=j.where(caller_valid,c.belief_tables.public_move[j.clip(caller_actual,0,len(c.belief_tables.public_move)-1)],0)
+        else:caller_pub=caller_actual
+        caller_row=_li.take(observed,r,side,slot)
+        caller_match=(caller_row==caller_pub[:,None])&(caller_pub[:,None]>0)
+        caller_has=j.any(caller_match,axis=1)
+        caller_at=j.argmax(caller_match,axis=1)
+        caller_count=_li.take(pp,r,side,slot,caller_at)
+        caller_charge=(use&~j.asarray(pp_use)&extra&caller_has).astype(j.int32)
+        pp=_li.put(pp,r,(side,slot,caller_at),caller_count+caller_charge)
     c=c._replace(trackers=t._replace(observed_moves=observed,pp_used=pp))
     if c.trackers.copied_pp_used is not None:
         # The copied slot holding the move (a moveset never repeats a move), charged as the public PP would be.
         copied_moves=_li.take(state.moves,r,side,j.clip(p,0,5))
         hit=(copied_moves==actual_move[:,None])&(actual_move[:,None]>0)
         paid=(declared&copied_actor&j.asarray(pp_use)).astype(j.int32)*(1+extra.astype(j.int32))
+        delta=j.where(hit,paid[:,None],0)
+        if caller_move is not None:
+            caller_actual=j.broadcast_to(j.asarray(caller_move,j.int32),(len(r),))
+            caller_hit=(copied_moves==caller_actual[:,None])&(caller_actual[:,None]>0)
+            caller_paid=(declared&copied_actor&~j.asarray(pp_use)&extra).astype(j.int32)
+            delta=delta+j.where(caller_hit,caller_paid[:,None],0)
         ledger=c.trackers.copied_pp_used;old_used=_li.take(ledger,r,side)
-        c=c._replace(trackers=c.trackers._replace(copied_pp_used=_li.put(ledger,r,(side,),old_used+j.where(hit,paid[:,None],0))))
+        c=c._replace(trackers=c.trackers._replace(copied_pp_used=_li.put(ledger,r,(side,),old_used+delta)))
     # The child [from] line and preparation-only -singleturn annotation can
     # reveal a move, but neither is an ordinary MOVE header/decision datum.
     header=count_turn

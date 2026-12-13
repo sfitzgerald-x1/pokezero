@@ -1154,6 +1154,18 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             move=jnp.where(sleep_usable,called,move)
             acts &= ~sleep_usable | executes
             placeholders += (acts & sleep_usable).astype(jnp.int32)
+            # Gen 3 Pressure + called moves (24c80eef, upstream #12220 / 9b5c760fc;
+            # data/mods/gen3/scripts.ts:198-210): when Sleep Talk calls a move targeting
+            # a living Pressure foe, deduct +1 extra PP from the caller (Sleep Talk)
+            # before TryMove/Try/accuracy/Protect/Substitute/immunity. Metronome, Mirror
+            # Move, Nature Power and Assist are not implemented and would share this path.
+            if table.pressure is not None:
+                called_extra=pp_cost.cost(table.pressure,move,_active(work.types,work,side),
+                    _active(work.ability,work,foe),_active(work.hp,work,foe))-1
+                caller_pp=work.pp[rows,side,active,chosen_slot]
+                work=work._replace(pp=work.pp.at[rows,side,active,chosen_slot].set(
+                    jnp.where(acts & sleep_usable & ~charge_locked & ~struggle[rows,side],
+                        jnp.maximum(0,caller_pp-called_extra),caller_pp)))
         # BUG G: Gen 3 useMoveInner prints the called move's |move|...|[from] Sleep Talk line right after ModifyMove
         # (data/mods/gen3/scripts.ts:120-165), before its own TryMove/Try gates: Counter's onTry, Damp's TryMove and the like
         # fail it only after the line, so the reveal is decided here, ahead of those gates (B2 reveals it, 0 PP charged).
@@ -1184,14 +1196,15 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
             acts &= ~blocked
             explodes=acts & table.self_destruct.move[move]
         if _device_public is not None:
-            device_public.move(_device_public,work,side,move,_called_line,pp_use=False,count_turn=False)
+            device_public.move(_device_public,work,side,move,_called_line,pp_use=False,count_turn=False,caller_move=caller_move)
         if _lifecycle_trace:
             from . import engine_self_move_callbacks as self_move_callbacks
             _self_move_context=_direct_hit_context if _direct_hit_context is not None and _direct_hit_registered else None
             _sleep_failure=self_move_callbacks.awake_failure(_public_trace,work,side,caller_move,_self_move_context,eligible=caller_acts,acts=acts)
         if _lifecycle_trace:
             _public_trace,_sleep_talk_capture=sleep_talk_callbacks.finish(_public_trace,_sleep_talk_pending,work,before,move,
-                usable if table.sleep_talk is not None else jnp.zeros_like(acts),sleep_talk_draws[rows,side],acts=acts,caller_acts=caller_acts)
+                usable if table.sleep_talk is not None else jnp.zeros_like(acts),sleep_talk_draws[rows,side],acts=acts,caller_acts=caller_acts,
+                pressure=table.pressure)
             _sleep_talk_supported=sleep_talk_callbacks.captured_matches(_public_trace,_sleep_talk_capture)
         if _public_trace is not None:
             # A genuine ordinary declaration is known here, after the actual

@@ -105,6 +105,54 @@ class PressureTargetingTest(unittest.TestCase):
         ]
         self.assertEqual(_uses(lines, "p2", "Snorlax", "toxic"), 1)
 
+    def test_sleep_talk_calling_foe_targeted_move_charges_extra_pp_to_sleep_talk(self) -> None:
+        lines = [
+            *OPENING,
+            "|cant|p2a: Snorlax|slp",
+            "|move|p2a: Snorlax|Sleep Talk|p2a: Snorlax",
+            "|move|p2a: Snorlax|Body Slam|p1a: Zapdos|[from] move: Sleep Talk",
+            "|turn|1",
+        ]
+        self.assertEqual(_uses(lines, "p2", "Snorlax", "sleeptalk"), 2)
+        self.assertEqual(_uses(lines, "p2", "Snorlax", "bodyslam"), 0)
+
+    def test_sleep_talk_calling_blanked_foe_status_move_charges_extra_pp_to_sleep_talk(self) -> None:
+        lines = [
+            *OPENING,
+            "|cant|p2a: Snorlax|slp",
+            "|move|p2a: Snorlax|Sleep Talk|p2a: Snorlax",
+            "|move|p2a: Snorlax|Toxic||[from] move: Sleep Talk|[still]",
+            "|turn|1",
+        ]
+        self.assertEqual(_uses(lines, "p2", "Snorlax", "sleeptalk"), 2)
+        self.assertEqual(_uses(lines, "p2", "Snorlax", "toxic"), 0)
+
+    def test_sleep_talk_calling_self_targeted_move_into_pressure_charges_single_pp(self) -> None:
+        for called in ("Rest", "Curse"):
+            with self.subTest(called=called):
+                lines = [
+                    *OPENING,
+                    "|cant|p2a: Snorlax|slp",
+                    "|move|p2a: Snorlax|Sleep Talk|p2a: Snorlax",
+                    f"|move|p2a: Snorlax|{called}|p2a: Snorlax|[from] move: Sleep Talk",
+                    "|turn|1",
+                ]
+                self.assertEqual(_uses(lines, "p2", "Snorlax", "sleeptalk"), 1)
+                self.assertEqual(_uses(lines, "p2", "Snorlax", called.lower()), 0)
+
+    def test_sleep_talk_calling_foe_move_into_non_pressure_charges_single_pp(self) -> None:
+        lines = [
+            "|start",
+            "|switch|p1a: Blissey|Blissey, L75, F|100/100",
+            "|switch|p2a: Snorlax|Snorlax, L79, M|100/100",
+            "|cant|p2a: Snorlax|slp",
+            "|move|p2a: Snorlax|Sleep Talk|p2a: Snorlax",
+            "|move|p2a: Snorlax|Body Slam|p1a: Blissey|[from] move: Sleep Talk",
+            "|turn|1",
+        ]
+        self.assertEqual(_uses(lines, "p2", "Snorlax", "sleeptalk"), 1)
+        self.assertEqual(_uses(lines, "p2", "Snorlax", "bodyslam"), 0)
+
 
 class TransformedPressureTest(unittest.TestCase):
     """Transform copies the target's ABILITY, so the transformer pressures for real.

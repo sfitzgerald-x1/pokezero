@@ -125,6 +125,32 @@ class PublicMovesTests(unittest.TestCase):
             state, beliefs = result.state, result.beliefs; prefix.append(line)
         self.compare_reference(state, beliefs, prefix)
 
+    def test_sleep_talk_called_move_charges_pressure_extra_pp_to_caller(self):
+        # Target 24c80eef (#12220 / 9b5c760fc): foe-targeted called move adds +1 PP to Sleep Talk;
+        # self-targeted called move adds 0; callee stays at 0 uses and still reveals.
+        state, beliefs, mons = self.initial()
+        prefix = ["|-ability|p2a: Absol|Pressure"]
+        seq = [
+            ("|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax", True, 0, 1, False),
+            ("|move|p1a: Snorlax|Body Slam|p2a: Absol|[from] move: Sleep Talk", True, 1, 1, False),
+            ("|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax", True, 0, 1, False),
+            ("|move|p1a: Snorlax|Body Slam||[from] move: Sleep Talk|[still]", True, -1, 1, True),
+            ("|move|p1a: Snorlax|Sleep Talk|p1a: Snorlax", True, 0, 1, False),
+            ("|move|p1a: Snorlax|Rest|p1a: Snorlax|[from] move: Sleep Talk", True, 0, 0, False),
+        ]
+        for line, pressure, wire, expected_charge, expected_despite_wire in seq:
+            result = self.apply_line(state, beliefs, mons, line, pressure=pressure, wire=wire)
+            self.assertTrue(bool(result.admitted[0]))
+            self.assertEqual(int(result.charge[0]), expected_charge, line)
+            self.assertEqual(bool(result.doubled_despite_wire[0]), expected_despite_wire, line)
+            state, beliefs = result.state, result.beliefs; prefix.append(line)
+        self.compare_reference(state, beliefs, prefix)
+        st_id = self.catalog.move_id("sleeptalk")
+        bs_id = self.catalog.move_id("bodyslam")
+        ids = state.move_ids[0, 0, 0].tolist(); uses = state.uses[0, 0, 0].tolist()
+        self.assertEqual(uses[ids.index(st_id)], 5)
+        self.assertEqual(uses[ids.index(bs_id)], 0)
+
     def test_transform_suppresses_set_pp_and_reveal_but_not_public_lastmove(self):
         from pokezero.showdown import parse_showdown_replay
         state, beliefs, mons = self.initial()
