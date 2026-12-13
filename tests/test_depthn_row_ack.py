@@ -404,6 +404,75 @@ class RebuildOutputTests(unittest.TestCase):
             self.assertEqual(self.snapshot(run), before)
             self.assertEqual(sorted(p.name for p in out.iterdir()), ['run'])   # nothing else written
 
+    def test_a_hard_link_or_a_symlink_at_an_output_path_is_refused_and_the_source_is_unchanged(self):
+        from gpu_engine import fp_journal_rebuild as jr
+        import os
+        with tempfile.TemporaryDirectory() as directory:
+            run = write_run(Path(directory) / 'run', rows_with('closed', marked_owner='p1'))
+            source = run / 'results' / '0.json'
+            before = self.snapshot(run)
+            for kind in ('hard link', 'symlink'):
+                for rel in ('run/results/0.json', 'games-0.jsonl', 'shard-0.json'):
+                    with self.subTest(kind=kind, path=rel):
+                        out = Path(directory) / f'out-{kind[0]}-{rel.replace("/", "_")}'
+                        target = out / rel
+                        target.parent.mkdir(parents=True)
+                        (os.link if kind == 'hard link' else os.symlink)(source, target)
+                        with self.assertRaises(jr.OutputRefused) as refused:
+                            jr.run_shard(self.args(run, out))
+                        self.assertIn('already exists', str(refused.exception))
+                        with self.assertRaises(jr.OutputRefused):   # and the write itself, should one appear after the checks
+                            jr.create(target, 'overwritten\n')
+                        self.assertEqual(self.snapshot(run), before)
+
+    def test_the_writer_never_writes_through_an_existing_path(self):
+        from gpu_engine import fp_journal_rebuild as jr
+        text = Path(jr.__file__).read_text()
+        self.assertNotIn('.write_text(', text)
+        self.assertNotIn('.write_bytes(', text)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'new.json'
+            jr.create(path, 'one\n')
+            with self.assertRaises(jr.OutputRefused):
+                jr.create(path, 'two\n')
+            self.assertEqual(path.read_text(), 'one\n')
+
+    def test_a_rerun_over_its_own_outputs_is_refused(self):
+        from gpu_engine import fp_journal_rebuild as jr
+        import contextlib, io
+        with tempfile.TemporaryDirectory() as directory:
+            run = write_run(Path(directory) / 'run', rows_with('closed', marked_owner='p1'))
+            out = Path(directory) / 'out'
+            before = self.snapshot(run)
+            with contextlib.redirect_stdout(io.StringIO()):
+                jr.run_shard(self.args(run, out))   # the game is refused; the shard reports are written
+            reports = {p.name: p.read_bytes() for p in out.iterdir() if p.is_file()}
+            self.assertEqual(sorted(reports), ['games-0.jsonl', 'shard-0.json'])
+            with self.assertRaises(jr.OutputRefused) as refused:
+                jr.run_shard(self.args(run, out))
+            self.assertIn('fresh output directory', str(refused.exception))
+            self.assertEqual({p.name: p.read_bytes() for p in out.iterdir() if p.is_file()}, reports)
+            self.assertEqual(self.snapshot(run), before)
+
+    def test_a_case_alias_of_the_input_is_the_same_directory(self):
+        """On a case-insensitive filesystem a differently capitalised spelling of the run is the run: refused by identity
+        (device and inode), whatever the spelling. On a case-sensitive one the alias does not exist, and the identity
+        check and exclusive creation are what cover it."""
+        from gpu_engine import fp_journal_rebuild as jr
+        with tempfile.TemporaryDirectory() as directory:
+            run = write_run(Path(directory) / 'run', rows_with('closed', marked_owner='p1'))
+            before = self.snapshot(run)
+            alias = Path(directory) / 'RUN'
+            if alias.exists():   # case-insensitive
+                for out in (alias, alias / 'out', alias / 'results'):
+                    with self.subTest(out=str(out)):
+                        with self.assertRaises(jr.OutputRefused):
+                            jr.run_shard(self.args(run, out))
+                        self.assertEqual(self.snapshot(run), before)
+            else:
+                self.assertFalse(alias.exists())
+                self.assertEqual(jr._identity(run), jr._identity(Path(directory) / '.' / 'run'))
+
     def test_the_command_line_reports_the_refusal(self):
         from gpu_engine import fp_journal_rebuild as jr
         import contextlib, io

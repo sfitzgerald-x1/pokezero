@@ -801,6 +801,7 @@ class UnacknowledgedRowSummaryTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             self.assertEqual(S.main(['--rows', str(path), '--run-directory', str(run), '--out', str(out)]), 0)
         cover = json.loads((out / 'summary.json').read_text())['coverage']
+        self.assertIn('unacknowledged_live_rows', cover)
         self.assertEqual(cover['unacknowledged_live_rows'], 2)
         self.assertIn('| live rows never acknowledged (left out of the search targets) | 2 |', (out / 'summary.md').read_text())
         self.assertEqual(S.RunDirectory(run).policy_target(0, 0), [.1, .2, .3, 0., .4, 0., 0., 0., 0.])   # the unmarked row's
