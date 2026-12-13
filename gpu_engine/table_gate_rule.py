@@ -1,11 +1,12 @@
 """The table gate's command: two commits in, a comparison out. It decides nothing about the full GPU gate; whether a
 change needs that is the Captain's rule, applied to GitHub's changed-file list, outside this tool.
 
-``gate`` (``python -m gpu_engine.table_gate_world gate BASE_COMMIT HEAD_COMMIT --simulator-root PATH [--json OUT]
-[--advise]``) materialises both commits from git objects, builds both trees' tables (leg 1, table_gate_tables), compares
-them and reports. ``main`` is its command line: exit 0 when the tables are identical, 3 when they differ, and 2 when it
-refuses or fails for any reason (a build that fails or times out, a bad simulator root, a malformed id, an existing
-report file, any exception). The report is an output; a later consumer of a stored one calls ``check_stored``.
+``gate`` (``python -m gpu_engine.table_gate_world gate BASE_COMMIT HEAD_COMMIT --simulator-root PATH [--json OUT]``)
+materialises both commits from git objects, builds both trees' tables (leg 1, table_gate_tables), compares them and
+reports. ``main`` is its command line: exit 0 when the tables are identical, 3 when they differ, and 2 when it refuses or
+fails for any reason (a build that fails or times out, a bad simulator root, a malformed id, an existing report file, a
+failed write of its output, any exception). The report is an output; a later consumer of a stored one calls
+``check_stored``.
 
 Admission:
 
@@ -20,7 +21,12 @@ Admission:
   the materialised tree, and refuses otherwise.
 - This module and table_gate_tables import nothing from the engine (``pokezero``, the engine's ``gpu_engine`` modules)
   in the parent process: the dispatcher (table_gate_world._entry) hands ``gate`` here before importing anything else.
-- The simulator checkout is an explicit argument; its commit is recorded in the report (``simulator_identity``).
+- The simulator checkout is an explicit argument, resolved ONCE to an absolute path (``resolve_simulator_root``)
+  before its commit is recorded in the report (``simulator_identity``) and before either build child is started.
+
+Publication: the report file is created last (``_main``): everything printed is written and flushed first, so a run
+that fails at any point, its final output included, leaves no report; a failure while the report is being written
+removes it.
 
 What the gate still trusts: the git object database of the repository it runs from; the Python environment's
 third-party packages (and the interpreter); the simulator checkout at its recorded commit (its files are not verified);
@@ -30,33 +36,11 @@ and the tool's own code at the commit it is run from.
 both trees and their top-level folder trees and submodule commits, re-derived from the object database; the simulator
 commit's form (and its value, given the simulator checkout); and, under the head commit's committed leaf manifest,
 every leaf's shape against the manifest's rank and dimensions, its bytes against the manifest's dtype and shape, the
-per-family, total and K1 totals, the differing leaves and the located examples (``check_report``). The report has no
-decision field.
-
-ADVISORY only (consumed by nothing; ``gate --advise`` prints it, and the tests cross-check it):
-
-- ``static_closure``: the static first-party import closure of ``CLOSURE_ENTRIES`` (an AST walk over every import
-  statement, nested ones included; relative imports resolved; a name that is both a module ``name.py`` and a package
-  ``name/__init__.py`` resolves to both files; parent packages added). ``gate --advise`` prints, for each path whose
-  entry differs between the two trees, its importer chain in either tree's closure.
-- ``BELIEF_FIELDS`` classifies every field of the belief tables (``engine_device_belief.Tables``) as ``fold-read``,
-  ``encoder-only`` or ``exempt`` with a reason; the manifest records each leaf's class from it (``leaf_class``). A field
-  the schema has and the classification lacks, or a classification the measured reads contradict, fails the tests.
-- ``trace_reads`` traces a program (the engine step's initialisation and step, or the encoder) with the belief tables
-  wrapped so that every attribute access is recorded (field and file), and follows the tables' array leaves through
-  the program's jaxpr: every equation that consumes table data is attributed to the innermost repository frame that
-  created it.
-- ``watch_build`` records, while the tables and games are built, every repository function that runs (by its file),
-  every regular repository file opened through Python in the build process (by a str, bytes or path-like path) and
-  every repository file passed to a subprocess. It does not see what a child process opens (the node scripts read the
-  simulator checkout) or an open by file descriptor.
-- ``check_closure`` turns the measurements into test failures: a measured first-party import or a traced file outside
-  the closure, a data file the build opens that is not listed in ``BUILD_DATA``, and a listed one it does not open.
+per-family, total and K1 totals, the differing leaves (their redundant shapes and counts held to the same exact types)
+and the located examples (``check_report``). The report has no decision field.
 """
 from __future__ import annotations
 
-import ast
-from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -67,11 +51,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-SCHEMA_FILE = 'gpu_engine/engine_device_belief.py'
-SCHEMA_CLASS = 'Tables'
 REPORT_SCHEMA = 'pokezero.table-gate.report'
-
-FOLD, ENCODER_ONLY, EXEMPT_CLASS = 'fold-read', 'encoder-only', 'exempt'
 
 
 class Refused(ValueError):
@@ -300,13 +280,20 @@ def same_trees(claimed, derived, what):
         raise Refused('; '.join(problems))
 
 
-def simulator_identity(root):
-    """{commit} of the simulator checkout the build runs, given explicitly (``--simulator-root``). Refuses a path that
-    is not a folder, not the top of a git checkout, or has no commit. The checkout is trusted at that commit: its files
-    are not verified."""
+def resolve_simulator_root(root):
+    """The simulator root given explicitly (``--simulator-root``), resolved to an absolute path: what the gate records
+    the identity of and what it hands to both build children, which run in other working directories. Resolved once,
+    in the parent, before either use. Refuses a missing or blank root."""
     if root is None or not str(root).strip():
         raise Refused('no simulator root (--simulator-root PATH is required)')
-    path = Path(root)
+    return Path(root).resolve()
+
+
+def simulator_identity(root):
+    """{commit} of the simulator checkout the build runs (``root``, resolved by resolve_simulator_root). Refuses a path
+    that is not a folder, not the top of a git checkout, or has no commit. The checkout is trusted at that commit: its
+    files are not verified."""
+    path = resolve_simulator_root(root)
     if not path.is_dir():
         raise Refused(f'the simulator root {root} is not a folder')
     top = _git(path, 'rev-parse', '--show-toplevel').decode().strip()
@@ -328,12 +315,12 @@ def _manifest_at(repo, commit):
         raise Refused(f'no valid leaf manifest in commit {commit} ({error})') from error
 
 
-def gate(base, head, *, simulator_root, repo=None, leg1=None, advise=False):
+def gate(base, head, *, simulator_root, repo=None, leg1=None):
     """The comparison of two commits' tables, from git objects; it decides nothing about the full GPU gate.
 
     1. Each commit id is admitted (commit_identity) and resolved in the object database of ``repo`` (default
-       REPOSITORY, the repository this tool runs from) to its tree; the simulator checkout's commit is read
-       (simulator_identity).
+       REPOSITORY, the repository this tool runs from) to its tree; the simulator root is resolved once to an absolute
+       path (resolve_simulator_root), and that path's commit is read (simulator_identity).
     2. Each tree is written into a fresh temporary folder from git objects and verified there file by file
        (materialise; a tree holding a symbolic link refuses).
     3. The head's committed manifest is the one leg 1 compares under (a base whose manifest lists other leaves refuses).
@@ -342,15 +329,15 @@ def gate(base, head, *, simulator_root, repo=None, leg1=None, advise=False):
        (table_gate_tables.compare); both folders are verified again after the build.
     5. The report is checked by the same assertion a stored one gets (check_report).
 
-    Returns dict(code=0 identical or 3 differing, report, origins: what each build child loaded from its tree,
-    advisory: None, or with ``advise`` the importer chains of the changed paths, consumed by nothing). Refuses
+    Returns dict(code=0 identical or 3 differing, report, origins: what each build child loaded from its tree). Refuses
     (Refused) anything it cannot establish; the command line (main) turns every other failure into exit 2 as well."""
     from gpu_engine import table_gate_tables as tt
     import tempfile
     repo = REPOSITORY if repo is None else repo
     leg1 = tt.build_trees if leg1 is None else leg1
     commits = {side: commit_identity(repo, commit) for side, commit in zip(SIDES, (base, head))}
-    simulator = simulator_identity(simulator_root)
+    root = resolve_simulator_root(simulator_root)     # once: its identity and both build children use this path
+    simulator = simulator_identity(root)
     trees = {side: commits[side]['tree'] for side in SIDES}
     with tempfile.TemporaryDirectory(prefix='table-gate-') as scratch:
         folders = {side: Path(scratch) / side for side in SIDES}
@@ -359,12 +346,11 @@ def gate(base, head, *, simulator_root, repo=None, leg1=None, advise=False):
             manifest = tt.manifest_of_trees(folders['base'], folders['head'])
         except tt.Refused as refusal:
             raise Refused(str(refusal)) from refusal
-        built = leg1(folders['base'], folders['head'], simulator_root=str(simulator_root))
+        built = leg1(folders['base'], folders['head'], simulator_root=str(root))
         base_tables, head_tables = built[0], built[1]
         origins = built[2] if len(built) > 2 else None
         for side in SIDES:
             verify_tree(listings[side], folders[side])
-        advisory = advise_paths(listings, folders) if advise else None
     try:
         report = tt.compare(base_tables, head_tables, manifest=manifest)
     except tt.Refused as refusal:
@@ -373,21 +359,7 @@ def gate(base, head, *, simulator_root, repo=None, leg1=None, advise=False):
                   folder_trees={side: folder_trees(repo, trees[side]) for side in SIDES},
                   submodules={side: submodules(listings[side]) for side in SIDES}, simulator=simulator)
     check_report(report, manifest)
-    return dict(code=0 if report['identical'] else 3, report=report, origins=origins, advisory=advisory)
-
-
-ADVISORY = 'ADVISORY: the import graph of the changed paths; consumed by nothing, it decides nothing'
-
-
-def advise_paths(listings, folders):
-    """``gate --advise``: the paths whose entries differ between the two trees' listings, each with its importer chain
-    from an entry module in the head's static closure (else the base's), or None. Advisory: consumed by nothing."""
-    changed = sorted(p for p in set(listings['base']) | set(listings['head'])
-                     if listings['base'].get(p) != listings['head'].get(p))
-    closures = [static_closure([e for e in CLOSURE_ENTRIES if (folders[side] / e).is_file()], tree=_Tree(folders[side]))
-                for side in ('head', 'base')]
-    chains = {p: next((chain(c, p) for c in closures if p in c), None) for p in changed}
-    return dict(note=ADVISORY, changed=len(changed), chains=chains)
+    return dict(code=0 if report['identical'] else 3, report=report, origins=origins)
 
 
 def check_stored(report, *, repo=None, manifest=None, simulator_root=None):
@@ -427,8 +399,8 @@ def check_stored(report, *, repo=None, manifest=None, simulator_root=None):
 
 
 def write_exclusive(path, text):
-    """Create ``path`` and write ``text``; refuses when anything exists there (a failed run never leaves an earlier
-    report looking current). The file is removed again if the write fails."""
+    """Create ``path`` and write ``text``, flushed to disk; refuses when anything exists there (a failed run never leaves
+    an earlier report looking current). The file is removed again if writing, flushing or closing it fails."""
     path = Path(path)
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
@@ -437,6 +409,8 @@ def write_exclusive(path, text):
     try:
         with os.fdopen(fd, 'w') as stream:
             stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
     except BaseException:
         path.unlink(missing_ok=True)
         raise
@@ -458,16 +432,14 @@ class _Parser:
         parser.add_argument('base', help='the base commit id (full, of this repository\'s object format)')
         parser.add_argument('head', help='the head commit id (full)')
         parser.add_argument('--simulator-root', required=True, help='the simulator checkout the build runs')
-        parser.add_argument('--json', help='create the report here (refused when the file exists)')
-        parser.add_argument('--advise', action='store_true', help='also print the advisory import graph of the changed '
-                                                                   'paths (consumed by nothing)')
+        parser.add_argument('--json', help='create the report here, last (refused when the file exists)')
         return parser
 
 
 def main(argv=None):
     """The ``gate`` command line. Returns 0 (identical), 3 (differs) or 2 (refused, or failed for any reason: every
-    exception, a build failure or timeout, a bad simulator root, an argument error, an existing report file). Never
-    raises."""
+    exception, a build failure or timeout, a bad simulator root, an argument error, an existing report file, a failure
+    to print or flush its output or to write the report). Never raises. A run that returns 2 leaves no report."""
     try:
         return _main(sys.argv[1:] if argv is None else list(argv))
     except BaseException as error:     # noqa: BLE001 - every failure is exit 2, never 0, 1 or 3
@@ -484,249 +456,24 @@ def _main(argv):
     out = Path(args.json) if args.json else None
     if out is not None and (out.exists() or out.is_symlink()):
         raise Refused(f'{out}: exists; the report is created exclusively and never replaced')
-    result = gate(args.base, args.head, simulator_root=args.simulator_root, advise=args.advise)
+    result = gate(args.base, args.head, simulator_root=args.simulator_root)
     report, code = result['report'], result['code']
     if code not in (0, 3) or report['identical'] is not (code == 0):
         raise Refused(f'internal: exit {code!r} for identical={report["identical"]!r}')
+    text = json.dumps(report, indent=1, sort_keys=True) + '\n'
+    # Every output that can fail is written and flushed BEFORE the report exists: a failure here (a closed pipe at the
+    # final print, a failed flush) exits 2 with no report created.
     print(tt.text(report))
     print(f"simulator commit {report['simulator']['commit']}")
     if result['origins'] is not None:
         print('first-party modules loaded from each materialised tree: ' + json.dumps(result['origins'], sort_keys=True))
-    if result['advisory'] is not None:
-        print(json.dumps(result['advisory'], indent=1, sort_keys=True))
-    if out is not None:
-        write_exclusive(out, json.dumps(report, indent=1, sort_keys=True) + '\n')
     print(json.dumps(dict(code=code, identical=report['identical'], commits=report['commits'], trees=report['trees']),
                      sort_keys=True))
+    sys.stdout.flush()
+    # The report is published LAST; nothing that can fail follows it, and a failed write removes it (write_exclusive).
+    if out is not None:
+        write_exclusive(out, text)
     return code
-
-
-# ------------------------------------------------------------------------------------------------ advisory: the classification
-
-# Every field of engine_device_belief.Tables: (class, reason). fold-read: read in the engine step (initialisation or step
-# with the public trackers) as measured by trace_reads. encoder-only: read by the device encoder and not by the step.
-# exempt: read by neither in the production preparation; the reason says why it is outside both. Advisory: the manifest
-# records each leaf's class from this, and nothing reads it to decide anything.
-BELIEF_FIELDS = {
-    'species_initial_mask': (FOLD, ''),
-    'move_mask': (FOLD, ''),
-    'ability_mask': (FOLD, ''),
-    'item_mask': (FOLD, ''),
-    'source_species': (FOLD, ''),
-    'variant_valid': (ENCODER_ONLY, ''),
-    'variant_ability': (ENCODER_ONLY, ''),
-    'variant_item': (ENCODER_ONLY, ''),
-    'variant_move': (ENCODER_ONLY, ''),
-    'ability_category': (ENCODER_ONLY, ''),
-    'item_category': (ENCODER_ONLY, ''),
-    'move_category': (ENCODER_ONLY, ''),
-    'engine_ability': (FOLD, ''),
-    'engine_item': (ENCODER_ONLY, ''),
-    'engine_move': (ENCODER_ONLY, ''),
-    'max_pp': (ENCODER_ONLY, ''),
-    'spreads': (ENCODER_ONLY, ''),
-    'spread_status': (ENCODER_ONLY, ''),
-    'base_stats': (ENCODER_ONLY, ''),
-    'info_present': (ENCODER_ONLY, ''),
-    'exact_hp': (ENCODER_ONLY, ''),
-    'flying': (ENCODER_ONLY, ''),
-    'trapper': (ENCODER_ONLY, ''),
-    'early_bird': (FOLD, ''),
-    'levitate': (ENCODER_ONLY, ''),
-    'species_types': (FOLD, ''),
-    'public_move': (FOLD, ''),
-    'source_move_evidence': (FOLD, ''),
-    'public_foe_targeted': (FOLD, ''),
-    'public_pressure': (FOLD, ''),
-    'standing_pins_enabled': (ENCODER_ONLY, ''),
-    'nonproc_items': (FOLD, ''),
-    'self_moves': (ENCODER_ONLY, ''),
-    'posterior': (FOLD, 'None in the production preparation; the step reads its presence'),
-    'law': (FOLD, 'scalar law version; the step and the encoder read it'),
-    'law_valid': (FOLD, ''),
-    'law_logp': (ENCODER_ONLY, ''),
-    'law_p1': (ENCODER_ONLY, ''),
-    'law_count': (ENCODER_ONLY, ''),
-    'law_strike': (FOLD, "law 3's strike tables, read by the device fold"),
-    'stall_moves': (FOLD, ''),
-}
-
-
-# Repository files that are not Python modules and that the table and game build opens or runs (data and scripts): what
-# the build measurement is checked against (check_closure, advisory): it must open or run every one, and every data file
-# or script it opens or runs must be listed here.
-BUILD_DATA = {
-    'gpu_engine/gender_policy.cjs': 'the gender policy script the team build runs on the pinned simulator',
-    'gpu_engine/generate_teams.cjs': 'the team generator script the team build runs on the pinned simulator',
-    'src/pokezero/data/gen3_generator_weights.json': 'the generator weights the K1 prior and the law tables are built from',
-    'src/pokezero/data/set_posterior_p1_contexts.json': 'the set-posterior contexts the law tables are built from',
-}
-
-# The gate's own modules: the measured runs execute them, so the advisory cross-check admits them beside the closure.
-GATE_FILES = (
-    'gpu_engine/table_gate.py',
-    'gpu_engine/table_gate_rule.py',
-    'gpu_engine/table_gate_tables.py',
-    'gpu_engine/table_gate_world.py',
-    'gpu_engine/table_gate_mutations.py',
-)
-
-# ------------------------------------------------------------------------------------------------ advisory: the closure
-
-# The modules the advisory closure starts from: the engine step (initialisation and step with the public trackers), the
-# belief fold it runs, the belief tables' schema and builder, the preparation of the tables the gate compares, the build
-# of the games' teams, and the gate's own build of the tables and games (whose imports are the measured build's).
-CLOSURE_ENTRIES = (
-    'gpu_engine/transition.py',
-    'gpu_engine/engine_device_public_hooks.py',
-    'gpu_engine/device_set_posterior.py',
-    'gpu_engine/engine_device_law.py',
-    'gpu_engine/engine_device_belief.py',
-    'gpu_engine/v5_device_backend.py',
-    'gpu_engine/team_pool.py',
-    'gpu_engine/table_gate.py',
-    'gpu_engine/table_gate_world.py',
-    'gpu_engine/table_gate_tables.py',
-)
-
-# Packages the closure resolves: first-party import names and the folders they live in.
-PACKAGES = {'gpu_engine': 'gpu_engine', 'pokezero': 'src/pokezero', 'scripts': 'scripts'}
-
-
-class _Tree:
-    """Read access to the repository files of a source tree in a folder (``root``): this checkout, or a tree the gate
-    materialised."""
-
-    def __init__(self, root=ROOT):
-        self.root, self._cache = Path(root), {}
-
-    def exists(self, path):
-        return (self.root / path).is_file()
-
-    def read(self, path):
-        if path not in self._cache:
-            self._cache[path] = (self.root / path).read_text()
-        return self._cache[path]
-
-
-def _module_paths(name, tree):
-    """The repository files of a first-party module name: both ``name/__init__.py`` and ``name.py`` when both exist (the
-    import system prefers the package; the closure holds both, so precedence cannot hide either); [] for a name that is
-    third-party, standard library or not a module."""
-    parts = name.split('.')
-    if parts[0] not in PACKAGES or not all(parts):
-        return []
-    base = '/'.join([PACKAGES[parts[0]]] + parts[1:])
-    return [candidate for candidate in (base + '/__init__.py', base + '.py') if tree.exists(candidate)]
-
-
-def _module_name(path):
-    """(dotted module name, is a package) of a repository file under PACKAGES."""
-    for package, folder in PACKAGES.items():
-        if path.startswith(folder + '/') and path.endswith('.py'):
-            parts = [package] + path[len(folder) + 1:-3].split('/')
-            if parts[-1] == '__init__':
-                return '.'.join(parts[:-1]), True
-            return '.'.join(parts), False
-    raise Refused(f'{path}: not a module of a first-party package')
-
-
-def imports(path, tree):
-    """The first-party files ``path`` imports: every ``import`` and ``from ... import`` statement anywhere in the file
-    (nested in functions, classes, conditionals and try blocks too, by ast.walk), relative imports resolved against the
-    containing package, ``from P import name`` resolved to the submodule P.name when it is one, and the parent packages
-    of every module imported (an import runs their __init__)."""
-    module, is_package = _module_name(path)
-    package = module if is_package else module.rpartition('.')[0]
-    names = set()
-    for node in ast.walk(ast.parse(tree.read(path), filename=path)):
-        if isinstance(node, ast.Import):
-            names.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            base = node.module or ''
-            if node.level:
-                parts = package.split('.') if package else []
-                if node.level - 1 >= len(parts):
-                    raise Refused(f'{path}:{node.lineno}: a relative import above the top-level package')
-                parts = parts[:len(parts) - (node.level - 1)]
-                base = '.'.join(parts + ([base] if base else []))
-            names.add(base)
-            names.update(f'{base}.{alias.name}' for alias in node.names if alias.name != '*')
-    found = set()
-    for name in names:
-        parts = name.split('.')
-        for k in range(1, len(parts) + 1):
-            found.update(_module_paths('.'.join(parts[:k]), tree))
-    found.discard(path)
-    return found
-
-
-def static_closure(entries=CLOSURE_ENTRIES, *, tree=None):
-    """{file: the file that first imported it (None for an entry)}: the static first-party import closure of
-    ``entries`` (breadth first, so each file's importer chain back to an entry is a shortest one). Advisory."""
-    tree = tree or _Tree()
-    parent = {}
-    queue = []
-    for entry in entries:
-        if not tree.exists(entry):
-            raise Refused(f'closure entry {entry} does not exist')
-        parent[entry] = None
-        queue.append(entry)
-    for path in queue:
-        for target in sorted(imports(path, tree)):
-            if target not in parent:
-                parent[target] = path
-                queue.append(target)
-    return parent
-
-
-def chain(closure, path):
-    """The importer chain from an entry to ``path`` in a static_closure result."""
-    out = [path]
-    while closure.get(out[-1]) is not None:
-        out.append(closure[out[-1]])
-    return out[::-1]
-
-
-def first_party(path):
-    """Whether a repository file is a module of a first-party package (PACKAGES)."""
-    return path.endswith('.py') and any(path.startswith(folder + '/') for folder in PACKAGES.values())
-
-
-def check_closure(closure, *, data=None, traced=None, imported=None, opened=None, root=ROOT):
-    """Refuse unless the measured runs agree with the advisory closure and the data list (a test failure; nothing the
-    gate reports depends on it):
-
-    - every listed build data file exists, is not a Python module, and gives a reason;
-    - (``traced``: files the measured runs executed or read table data in) every traced file is in the closure or is
-      one of the gate's own files;
-    - (``imported``: repository modules the measured runs imported) every first-party module imported is in the
-      closure or is one of the gate's own files;
-    - (``opened``: repository data files and scripts the build opened or ran) every one is listed in ``data``, and every
-      listed one was opened or run."""
-    data = BUILD_DATA if data is None else data
-    problems = []
-    for path, reason in sorted(data.items()):
-        if not (Path(root) / path).is_file():
-            problems.append(f'{path}: listed build data, no such file')
-        if path.endswith('.py'):
-            problems.append(f'{path}: a Python module belongs to the closure, not to the data list')
-        if not (reason or '').strip():
-            problems.append(f'{path}: a build data entry needs a reason')
-    for path in sorted(traced or ()):
-        if path not in closure and path not in GATE_FILES:
-            problems.append(f'{path}: a measured run executes it or reads table data there, but it is not in the static '
-                            'closure')
-    for path in sorted(imported or ()):
-        if first_party(path) and path not in closure and path not in GATE_FILES:
-            problems.append(f'{path}: a measured run imports it, but it is not in the static closure')
-    if opened is not None:
-        for path in sorted(set(opened) - set(data)):
-            problems.append(f'{path}: the build opens or runs it, but it is not listed as build data')
-        for path in sorted(set(data) - set(opened)):
-            problems.append(f'{path}: listed as build data, but the build neither opens nor runs it')
-    if problems:
-        raise Refused('closure: ' + '; '.join(problems))
 
 
 # ------------------------------------------------------------------------------------------------ the report
@@ -872,7 +619,9 @@ def _report_problems(report, manifest):
             problems.append(f'{key}: {count!r} differing bytes for kinds {kinds}')
             continue
         shape = leaves[family][path]['shape']
-        if d['base_shape'] != shape or d['head_shape'] != shape:
+        # The redundant shapes are held to the exact types too: [916.0] equals [916] in Python, but is not a shape.
+        sides = (d['base_shape'], d['head_shape'])
+        if not all(_shape(side) and side == shape for side in sides):
             problems.append(f'{key}: shapes {d["base_shape"]!r} and {d["head_shape"]!r}, the manifest says {shape}')
         if count > measured[family][path]:
             problems.append(f'{key}: {count} differing bytes, more than the {measured[family][path]} bytes it holds')
@@ -914,6 +663,9 @@ def _report_problems(report, manifest):
     located = [(d['family'], d['path'], d['kinds'], d['differing_bytes']) for d in differing]
     if not (_count(examples) and isinstance(differences, list) and all(isinstance(d, dict) for d in differences)):
         problems.append('the located examples (examples, differences) are missing or malformed')
+    elif not all(_count(d.get('differing_bytes')) for d in differences):
+        # the redundant counts are held to the exact types too: true equals 1 in Python, but is not a count
+        problems.append('a located example\'s differing bytes are not a count')
     elif [(d.get('family'), d.get('path'), d.get('kinds'), d.get('differing_bytes')) for d in differences] != located[:examples]:
         problems.append(f'the located examples are not the first {examples} differing leaves')
     else:
@@ -928,470 +680,3 @@ def _report_problems(report, manifest):
                 problems.append(f'{d["family"]}:{d["path"]}: the located example {d!r} is not of the manifest\'s '
                                 f'{named}')
     return problems
-
-
-def leaf_class(family, path):
-    """The class of a table leaf for the manifest (advisory annotation): a belief-table leaf takes its field's class
-    (BELIEF_FIELDS); every other leaf (the encoder's tables, the calculator's tables, the encoder binding) is
-    encoder-only, because the engine step is given the belief tables alone (transition.initialize_with_public and
-    step_with_public take belief_tables=tables.belief). None for a belief leaf whose field is not classified."""
-    if family == 'observation' and path.startswith('.belief.'):
-        field = path[len('.belief.'):].split('.', 1)[0].split('[', 1)[0]
-        value = BELIEF_FIELDS.get(field)
-        return value[0] if value else None
-    return ENCODER_ONLY
-
-
-def counts():
-    """Counts per class, for the documentation and the report."""
-    fields = {}
-    for c, _ in BELIEF_FIELDS.values():
-        fields[c] = fields.get(c, 0) + 1
-    return dict(fields=fields, data=len(BUILD_DATA), closure_entries=len(CLOSURE_ENTRIES))
-
-
-# ------------------------------------------------------------------------------------------------ the schema
-
-def schema_fields(root=ROOT, path=SCHEMA_FILE, name=SCHEMA_CLASS):
-    """The belief-table schema read from the source with the AST: the annotated fields of ``class Tables``, in order."""
-    tree = ast.parse((Path(root) / path).read_text())
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef) and node.name == name:
-            fields = [s.target.id for s in node.body if isinstance(s, ast.AnnAssign) and isinstance(s.target, ast.Name)]
-            if fields:
-                return tuple(fields)
-    raise Refused(f'no class {name} with annotated fields in {path}')
-
-
-def check_fields(schema, classes, *, fold_reads=None, encoder_reads=None, fold_complete=True):
-    """Refuse unless ``classes`` classifies every schema field and nothing else, every class is known and every
-    exemption gives a reason. With the measured reads: a field the step reads must be fold-read; an encoder-only field
-    must be read by the encoder and not by the step; an exempt field must be read by neither; and, when the step's
-    measurement is complete (``fold_complete``: the engine step traced, not only its initialisation), a fold-read field
-    must be read by the step."""
-    problems = []
-    unclassified = [f for f in schema if f not in classes]
-    if unclassified:
-        problems.append('unclassified belief-table field(s): ' + ', '.join(unclassified))
-    stale = sorted(set(classes) - set(schema))
-    if stale:
-        problems.append('classified field(s) not in the schema: ' + ', '.join(stale))
-    for f, value in classes.items():
-        kind, reason = value
-        if kind not in (FOLD, ENCODER_ONLY, EXEMPT_CLASS):
-            problems.append(f'{f}: unknown class {kind!r}')
-        if kind == EXEMPT_CLASS and not (reason or '').strip():
-            problems.append(f'{f}: an exemption needs a reason')
-    if fold_reads is not None and encoder_reads is not None:
-        for f in schema:
-            if f not in classes:
-                continue
-            kind = classes[f][0]
-            measured = FOLD if f in fold_reads else ENCODER_ONLY if f in encoder_reads else EXEMPT_CLASS
-            if measured == FOLD and kind != FOLD:
-                problems.append(f'{f}: classified {kind}, measured fold-read')
-            elif kind == ENCODER_ONLY and measured != ENCODER_ONLY:
-                problems.append(f'{f}: classified encoder-only, measured {measured}')
-            elif kind == EXEMPT_CLASS and measured != EXEMPT_CLASS:
-                problems.append(f'{f}: classified exempt, measured {measured}')
-            elif kind == FOLD and measured != FOLD and fold_complete:
-                problems.append(f'{f}: classified fold-read, measured {measured}')
-    if problems:
-        raise Refused('belief-table classification: ' + '; '.join(problems))
-
-
-# ------------------------------------------------------------------------------------------------ reads of a program
-
-def _relative(filename, root=ROOT):
-    try:
-        path = Path(filename).resolve()
-        return path.relative_to(Path(root).resolve()).as_posix()
-    except (ValueError, OSError):
-        return None
-
-
-def _repository_file(filename, root=ROOT):
-    rel = _relative(filename, root)
-    if rel is None or not rel.endswith('.py'):
-        return None
-    return rel
-
-
-_WATCHED = {}
-
-
-def watched(tables, log):
-    """``tables`` (a NamedTuple instance) as an instance of a subclass that records every attribute access to one of its
-    fields in ``log`` (a set of (field, repository file of the accessing frame)). Iteration, flattening and _replace
-    keep the subclass and record nothing; jax rebuilds it from its type."""
-    base = type(tables)
-    key = (base, id(log))
-    if hasattr(log, 'sink'):
-        key = (base, id(log.sink), log.prefix)
-    if key not in _WATCHED:
-        fields = frozenset(base._fields)
-
-        def __getattribute__(self, name, _fields=fields, _log=log):
-            if name in _fields:
-                frame = sys._getframe(1)
-                _log.add((name, _repository_file(frame.f_code.co_filename) or '<outside>'))
-            return base.__getattribute__(self, name)
-        _WATCHED[key] = type(base.__name__, (base,), dict(__getattribute__=__getattribute__, __slots__=()))
-    return _WATCHED[key](*tuple(tables))
-
-
-def _is_jaxpr(v):
-    return hasattr(v, 'eqns') and hasattr(v, 'invars') and hasattr(v, 'outvars')
-
-
-def _open(v):
-    """The open jaxpr of a Jaxpr or ClosedJaxpr parameter, else None."""
-    if _is_jaxpr(v):
-        return v
-    inner = getattr(v, 'jaxpr', None)
-    return inner if _is_jaxpr(inner) else None
-
-
-def _subjaxprs(eqn):
-    out = []
-    for name, value in eqn.params.items():
-        values = value if isinstance(value, (tuple, list)) else (value,)
-        for v in values:
-            sub = _open(v)
-            if sub is not None:
-                out.append((name, sub))
-    return out
-
-
-def _innermost_file(eqn, root):
-    """The repository file of the innermost frame of the Python stack that created ``eqn`` (frames outside the repository,
-    jax's own included, are skipped)."""
-    tb = getattr(eqn.source_info, 'traceback', None)
-    if tb is None:
-        raise Refused('the trace recorded no source locations; the rule cannot attribute reads')
-    codes, _ = tb.raw_frames()
-    for code in codes:
-        rel = _repository_file(code.co_filename, root)
-        if rel is not None:
-            return rel
-    return None
-
-
-class _Taint:
-    """Forward propagation of label bitmasks through a jaxpr (union over each equation's inputs), with fixpoints for
-    loops, recording for each equation that consumes labelled data its innermost repository frame's file."""
-
-    def __init__(self, root):
-        self.root = root
-        self.files = {}          # file -> union of labels consumed there
-        self._attributed = {}    # id(eqn) -> file (cache)
-        self._memo = {}          # (id(jaxpr), input masks) -> output masks: a body with the same labels is walked once
-        self.walked, self.depth, self.progress = 0, 0, None
-
-    def note(self, eqn, mask):
-        key = id(eqn)
-        if key not in self._attributed:
-            self._attributed[key] = _innermost_file(eqn, self.root) or '<outside>'
-        f = self._attributed[key]
-        self.files[f] = self.files.get(f, 0) | mask
-
-    def run(self, jaxpr, masks):
-        if not any(masks):
-            return [0] * len(jaxpr.outvars)   # no labelled input: nothing in this body consumes table data
-        key = (id(jaxpr), tuple(masks))
-        if key in self._memo:
-            return self._memo[key][1]
-        outs = self._run(jaxpr, masks)
-        self._memo[key] = (jaxpr, outs)    # the jaxpr is kept alive so its id is not reused
-        return outs
-
-    def _run(self, jaxpr, masks):
-        self.depth += 1
-        try:
-            return self._walk(jaxpr, masks)
-        finally:
-            self.depth -= 1
-
-    def _walk(self, jaxpr, masks):
-        env = {}       # id(var) -> label mask; literals and unlabelled vars are absent (mask 0)
-        get = env.get
-        for v, m in zip(jaxpr.invars, masks):
-            env[id(v)] = m
-        for eqn in jaxpr.eqns:
-            self.walked += 1
-            if self.progress is not None and self.walked % 200000 == 0:
-                self.progress(f'flow: {self.walked} equations walked, depth {self.depth}, {len(self._memo)} bodies memoised')
-            ins = [get(id(v), 0) for v in eqn.invars]
-            anyin = 0
-            for m in ins:
-                anyin |= m
-            if not anyin:
-                continue            # outputs of an equation with no labelled input carry no label (the env default)
-            self.note(eqn, anyin)
-            outs = self.equation(eqn, ins, anyin)
-            for v, m in zip(eqn.outvars, outs):
-                if m:
-                    env[id(v)] = m
-        return [get(id(v), 0) for v in jaxpr.outvars]
-
-    def equation(self, eqn, ins, anyin):
-        n = len(eqn.outvars)
-        subs = _subjaxprs(eqn)
-        if not subs:
-            return [anyin] * n
-        name = eqn.primitive.name
-        p = eqn.params
-        if name == 'cond':
-            pred, ops = ins[0], ins[1:]
-            outs = [0] * n
-            for _, sub in subs:
-                if len(sub.invars) != len(ops):
-                    return self.generic(subs, anyin, n)
-                for k, m in enumerate(self.run(sub, ops)):
-                    outs[k] |= m
-            return [m | pred for m in outs]
-        if name == 'while' and 'cond_nconsts' in p and 'body_nconsts' in p:
-            cn, bn = p['cond_nconsts'], p['body_nconsts']
-            cond, body = _open(p['cond_jaxpr']), _open(p['body_jaxpr'])
-            cconst, bconst, carry = ins[:cn], ins[cn:cn + bn], list(ins[cn + bn:])
-            for _ in range(64):
-                pred = 0
-                for m in self.run(cond, cconst + carry):
-                    pred |= m
-                body_out = self.run(body, bconst + carry)
-                new = [a | b | pred for a, b in zip(carry, body_out)]
-                if new == carry:
-                    break
-                carry = new
-            return carry
-        if name == 'scan' and 'num_consts' in p and 'num_carry' in p:
-            nc, nk = p['num_consts'], p['num_carry']
-            body = _open(p['jaxpr'])
-            consts, carry, xs = ins[:nc], list(ins[nc:nc + nk]), ins[nc + nk:]
-            out = None
-            for _ in range(64):
-                out = self.run(body, consts + carry + xs)
-                new = [a | b for a, b in zip(carry, out[:nk])]
-                if new == carry:
-                    break
-                carry = new
-            return carry + out[nk:]
-        if len(subs) == 1 and len(subs[0][1].invars) == len(ins) and len(subs[0][1].outvars) == n:
-            return self.run(subs[0][1], ins)
-        return self.generic(subs, anyin, n)
-
-    def generic(self, subs, anyin, n):
-        # Unknown higher-order primitive: every output depends on every input; its bodies are walked with every input
-        # labelled by the union, so their consumers are still attributed.
-        for _, sub in subs:
-            self.run(sub, [anyin] * len(sub.invars))
-        return [anyin] * n
-
-
-def trace_reads(fn, labelled, *args, root=ROOT, progress=None):
-    """Trace ``fn(entries, *args)`` to a jaxpr without compiling it (make_jaxpr). ``labelled`` is a list of (name, tree).
-    A NamedTuple tree is wrapped by ``watched`` (its attribute reads are recorded) and each of its top-level fields gets
-    its own label ``name.field``; any other tree gets one label ``name``. Array leaves are traced arguments carrying
-    their label; every other leaf (None, Python scalars) is static. ``fn`` receives the rebuilt trees as a list.
-
-    Returns dict(labels: [label], accessed: {(label, file)} for attribute reads of the wrapped trees' fields,
-    files: {file: bitmask of the labels consumed by equations created there}, outputs: [bitmask per flattened output
-    leaf], equations: the top-level equation count)."""
-    import jax
-    import numpy as np
-    log, labels, entries, slots = set(), [], [], []
-    for name, tree in labelled:
-        if hasattr(tree, '_fields'):
-            parts = [(f'{name}.{f}', getattr(tree, f)) for f in tree._fields]
-            wrapped = watched(tree, _Prefixed(log, name))
-        else:
-            parts, wrapped = [(name, tree)], tree
-        bits = []
-        for label, part in parts:
-            labels.append(label)
-            bits.extend([len(labels) - 1] * len(jax.tree.leaves(part, is_leaf=lambda x: x is None)))
-        leaves, structure = jax.tree.flatten(wrapped, is_leaf=lambda x: x is None)
-        if len(leaves) != len(bits):
-            raise Refused(f'trace: the leaves of {name} do not follow its fields')
-        dynamic = [isinstance(x, (jax.Array, np.ndarray)) for x in leaves]
-        entries.append((structure, dynamic, [None if d else x for d, x in zip(dynamic, leaves)]))
-        slots.extend((bit, x) for bit, d, x in zip(bits, dynamic, leaves) if d)
-
-    def run(arrays, *inner):
-        it = iter(arrays)
-        rebuilt = [jax.tree.unflatten(structure, [next(it) if d else s for d, s in zip(dynamic, static)])
-                   for structure, dynamic, static in entries]
-        return fn(rebuilt, *inner)
-    import time
-    arrays = [x for _, x in slots]
-    started = time.monotonic()
-    closed = jax.make_jaxpr(run)(arrays, *args)
-    traced = time.monotonic()
-    jaxpr = getattr(closed, 'jaxpr', closed)
-    masks = [1 << bit for bit, _ in slots] + [0] * len(jax.tree.leaves(args))
-    if len(masks) != len(jaxpr.invars):
-        raise Refused('trace: unexpected argument structure')
-    taint = _Taint(root)
-    taint.progress = progress
-    if progress is not None:
-        progress(f'traced: {len(jaxpr.eqns)} top-level equations in {traced - started:.1f} s')
-    outputs = taint.run(jaxpr, masks)
-    return dict(labels=labels, accessed=set(log), files=taint.files, outputs=outputs, equations=len(jaxpr.eqns),
-                seconds=dict(trace=round(traced - started, 1), flow=round(time.monotonic() - traced, 1)), walked=taint.walked)
-
-
-class _Prefixed:
-    """A set-like sink for ``watched`` that records (prefix.field, file)."""
-
-    def __init__(self, sink, prefix):
-        self.sink, self.prefix = sink, prefix
-
-    def add(self, item):
-        self.sink.add((f'{self.prefix}.{item[0]}', item[1]))
-
-
-def reads(result, prefix):
-    """(fields, files) a ``trace_reads`` result shows read under the entry ``prefix``: the fields read by attribute or
-    consumed by an equation, and the repository files that read or consumed them."""
-    fields, files = set(), set()
-    head = prefix + '.'
-    for label, file in result['accessed']:
-        if label.startswith(head):
-            fields.add(label[len(head):])
-            if file != '<outside>':
-                files.add(file)
-    wanted = 0
-    for k, label in enumerate(result['labels']):
-        if label.startswith(head) or label == prefix:
-            wanted |= 1 << k
-    for file, mask in result['files'].items():
-        if mask & wanted:
-            for k, label in enumerate(result['labels']):
-                if mask >> k & 1 and label.startswith(head):
-                    fields.add(label[len(head):])
-            if file != '<outside>':
-                files.add(file)
-    return fields, files
-
-
-# ------------------------------------------------------------------------------------------------ the build
-
-@contextmanager
-def watch_build(root=ROOT):
-    """Record what building tables and games touches in the repository: ``seen['functions']`` the files of every
-    repository function that ran, ``seen['data']`` every repository file opened, ``seen['scripts']`` every repository
-    file passed to a subprocess. Module bodies, and functions they call while a module is being imported, are not
-    counted: what an import runs depends on which modules were imported before, not on what the build does."""
-    seen = dict(functions=set(), data=set(), scripts=set())
-    root = Path(root).resolve()
-    state = _AUDIT.setdefault('state', dict(active=None))
-    state['active'] = (seen, root)
-    if not _AUDIT.get('installed'):
-        sys.addaudithook(_audit)
-        _AUDIT['installed'] = True
-    monitoring = getattr(sys, 'monitoring', None)
-    tool = None
-    if monitoring is not None:
-        for candidate in (4, 3, 2, 1):
-            if monitoring.get_tool(candidate) is None:
-                tool = candidate
-                break
-    if tool is not None:
-        monitoring.use_tool_id(tool, 'table_gate_rule')
-        monitoring.restart_events()
-
-        def start(code, offset):
-            if not code.co_flags & 0x1:     # CO_OPTIMIZED: functions, not module or class bodies
-                return monitoring.DISABLE
-            rel = _repository_file(code.co_filename, root)
-            if rel is None:
-                return monitoring.DISABLE
-            if _importing(sys._getframe(1)):
-                return None                 # run by an import, not by the build: look again at its next call
-            seen['functions'].add(rel)
-            return monitoring.DISABLE
-        monitoring.register_callback(tool, monitoring.events.PY_START, start)
-        monitoring.set_events(tool, monitoring.events.PY_START)
-        try:
-            yield seen
-        finally:
-            monitoring.set_events(tool, 0)
-            monitoring.register_callback(tool, monitoring.events.PY_START, None)
-            monitoring.free_tool_id(tool)
-            state['active'] = None
-    else:
-        codes = {}
-
-        def profile(frame, event, arg):
-            if event == 'call':
-                code = frame.f_code
-                if code not in codes and code.co_flags & 0x1:
-                    rel = _repository_file(code.co_filename, root)
-                    if rel is not None and not _importing(frame.f_back):
-                        codes[code] = True
-                        seen['functions'].add(rel)
-        previous = sys.getprofile()
-        sys.setprofile(profile)
-        try:
-            yield seen
-        finally:
-            sys.setprofile(previous)
-            state['active'] = None
-
-
-_AUDIT = {}
-
-
-def _importing(frame):
-    """Whether ``frame`` runs inside an import (a module body executing under importlib)."""
-    while frame is not None:
-        if frame.f_code.co_filename.startswith('<frozen importlib'):
-            return True
-        frame = frame.f_back
-    return False
-
-
-def _audit(event, args):
-    state = _AUDIT.get('state')
-    active = state and state['active']
-    if not active:
-        return
-    seen, root = active
-    try:
-        if event == 'open' and args and isinstance(args[0], (str, bytes, os.PathLike)) and os.path.isfile(args[0]):
-            # Regular files only: the import system also tries to open path entries that are missing directories
-            # (zipimport), and those are neither data nor scripts. A bytes path counts like a str one.
-            rel = _relative(os.fsdecode(args[0]), root)
-            if rel is not None and not rel.endswith('.pyc') and '__pycache__' not in rel:
-                seen['data'].add(rel)
-        elif event == 'subprocess.Popen' and len(args) > 1:
-            for a in args[1] or ():
-                if isinstance(a, (str, bytes, os.PathLike)) and os.path.isfile(a):
-                    rel = _relative(os.fsdecode(a), root)
-                    if rel is not None:
-                        seen['scripts'].add(rel)
-    except Exception:   # noqa: BLE001 - an audit hook must never raise
-        pass
-
-
-def build_files(seen, *, imported_only=()):
-    """The repository files a ``watch_build`` record touched: functions run, data opened (Python sources read by an
-    import excluded) and scripts run."""
-    data = {p for p in seen['data'] if not p.endswith('.py')}
-    return set(seen['functions']) | data | set(seen['scripts'])
-
-
-def build_data(seen):
-    """The repository files that are not Python modules a ``watch_build`` record opened or ran (data and scripts)."""
-    return ({p for p in seen['data'] if not p.endswith('.py')} | set(seen['scripts'])) - set(seen['functions'])
-
-
-def imported_files(root=ROOT):
-    """The repository files of every module this interpreter has imported."""
-    found = set()
-    for module in list(sys.modules.values()):
-        filename = getattr(module, '__file__', None)
-        rel = _repository_file(filename, root) if filename else None
-        if rel is not None and (Path(root) / rel).is_file():
-            found.add(rel)
-    return found

@@ -8,7 +8,6 @@
  "leaves": {
   "binding": {
    ".binding": {
-    "class": "encoder-only",
     "dtype": "uint32",
     "rank": 1,
     "shape": [
@@ -18,7 +17,6 @@
   },
   "calculator": {
    "c.ab": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -26,7 +24,6 @@
     ]
    },
    "c.ab5": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -34,7 +31,6 @@
     ]
    },
    "c.ab_def_mod": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -42,7 +38,6 @@
     ]
    },
    "c.ab_off_mod": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -50,7 +45,6 @@
     ]
    },
    "c.eff_e": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -58,7 +52,6 @@
     ]
    },
    "c.eff_zero": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -66,7 +59,6 @@
     ]
    },
    "c.hp_bp": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -74,7 +66,6 @@
     ]
    },
    "c.hp_ivs": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -83,7 +74,6 @@
     ]
    },
    "c.hp_ok": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -91,7 +81,6 @@
     ]
    },
    "c.it": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -99,7 +88,6 @@
     ]
    },
    "c.it_leftovers": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -107,7 +95,6 @@
     ]
    },
    "c.it_lum": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -115,7 +102,6 @@
     ]
    },
    "c.it_off_mod": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -123,7 +109,6 @@
     ]
    },
    "c.it_pinch": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -131,7 +116,6 @@
     ]
    },
    "c.it_type": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -139,7 +123,6 @@
     ]
    },
    "c.it_whiteherb": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -147,7 +130,6 @@
     ]
    },
    "c.mv_acc": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -155,7 +137,6 @@
     ]
    },
    "c.mv_bellydrum": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -163,7 +144,6 @@
     ]
    },
    "c.mv_boost_atk": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -171,7 +151,6 @@
     ]
    },
    "c.mv_boost_def": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -179,7 +158,6 @@
     ]
    },
    "c.mv_boost_spa": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -187,7 +165,6 @@
     ]
    },
    "c.mv_boost_spd": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -195,7 +172,6 @@
     ]
    },
    "c.mv_boost_spe": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -203,7 +179,6 @@
     ]
    },
    "c.mv_bp": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -211,7 +186,6 @@
     ]
    },
    "c.mv_computed": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -219,7 +193,6 @@
     ]
    },
    "c.mv_curse": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -227,7 +200,6 @@
     ]
    },
    "c.mv_drop": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -235,7 +207,6 @@
     ]
    },
    "c.mv_drop_stat": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -243,7 +214,6 @@
     ]
    },
    "c.mv_effect_chance": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -251,7 +221,6 @@
     ]
    },
    "c.mv_endeavor": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -259,7 +228,6 @@
     ]
    },
    "c.mv_fixed_level": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -267,7 +235,6 @@
     ]
    },
    "c.mv_flailrev": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -275,7 +242,6 @@
     ]
    },
    "c.mv_generic_hp": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -283,7 +249,6 @@
     ]
    },
    "c.mv_heal_kind": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -291,7 +256,6 @@
     ]
    },
    "c.mv_high_crit": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -299,7 +263,6 @@
     ]
    },
    "c.mv_hits": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -307,7 +270,6 @@
     ]
    },
    "c.mv_hp_type": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -315,7 +277,6 @@
     ]
    },
    "c.mv_key": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -323,7 +284,6 @@
     ]
    },
    "c.mv_ko_n": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -331,7 +291,6 @@
     ]
    },
    "c.mv_maxpp": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -339,7 +298,6 @@
     ]
    },
    "c.mv_no_sleeptalk": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -347,7 +305,6 @@
     ]
    },
    "c.mv_phys": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -355,7 +312,6 @@
     ]
    },
    "c.mv_phys_attack": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -363,7 +319,6 @@
     ]
    },
    "c.mv_priority": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -371,7 +326,6 @@
     ]
    },
    "c.mv_pursuit": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -379,7 +333,6 @@
     ]
    },
    "c.mv_recoil_den": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -387,7 +340,6 @@
     ]
    },
    "c.mv_recoil_num": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -395,7 +347,6 @@
     ]
    },
    "c.mv_sleeptalk": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -403,7 +354,6 @@
     ]
    },
    "c.mv_special": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -411,7 +361,6 @@
     ]
    },
    "c.mv_status_acc": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -419,7 +368,6 @@
     ]
    },
    "c.mv_status_ground": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -427,7 +375,6 @@
     ]
    },
    "c.mv_status_kind": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -435,7 +382,6 @@
     ]
    },
    "c.mv_substitute": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -443,7 +389,6 @@
     ]
    },
    "c.mv_transform": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -451,7 +396,6 @@
     ]
    },
    "c.mv_type": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -459,7 +403,6 @@
     ]
    },
    "c.mv_valid": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -467,7 +410,6 @@
     ]
    },
    "c.sp_base": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -476,7 +418,6 @@
     ]
    },
    "c.sp_special": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -484,7 +425,6 @@
     ]
    },
    "c.sp_valid": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -492,7 +432,6 @@
     ]
    },
    "c.st": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -500,7 +439,6 @@
     ]
    },
    "c.ty": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -508,7 +446,6 @@
     ]
    },
    "c.vol_confusion": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -516,7 +453,6 @@
     ]
    },
    "c.vol_flashfire": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -524,7 +460,6 @@
     ]
    },
    "c.vol_leechseed": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -532,7 +467,6 @@
     ]
    },
    "c.vol_mustrecharge": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -540,7 +474,6 @@
     ]
    },
    "c.vol_substitute": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -548,7 +481,6 @@
     ]
    },
    "c.vol_transform": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -556,7 +488,6 @@
     ]
    },
    "c.vol_yawn": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -564,7 +495,6 @@
     ]
    },
    "c.wx": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -572,7 +502,6 @@
     ]
    },
    "k.atk_choice_band": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 3,
     "shape": [
@@ -582,7 +511,6 @@
     ]
    },
    "k.atk_compound_eyes": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 3,
     "shape": [
@@ -592,7 +520,6 @@
     ]
    },
    "k.atk_guts": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 3,
     "shape": [
@@ -602,7 +529,6 @@
     ]
    },
    "k.atk_hp_power": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 3,
     "shape": [
@@ -612,7 +538,6 @@
     ]
    },
    "k.atk_hp_type": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 3,
     "shape": [
@@ -622,7 +547,6 @@
     ]
    },
    "k.atk_max_hp": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 3,
     "shape": [
@@ -632,7 +556,6 @@
     ]
    },
    "k.atk_pinch": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 3,
     "shape": [
@@ -642,7 +565,6 @@
     ]
    },
    "k.atk_rep_ability": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 3,
     "shape": [
@@ -652,7 +574,6 @@
     ]
    },
    "k.atk_rep_ability5": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 3,
     "shape": [
@@ -662,7 +583,6 @@
     ]
    },
    "k.atk_rep_it_type": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 3,
     "shape": [
@@ -672,7 +592,6 @@
     ]
    },
    "k.atk_rep_item": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 3,
     "shape": [
@@ -682,7 +601,6 @@
     ]
    },
    "k.atk_rep_lum": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 3,
     "shape": [
@@ -692,7 +610,6 @@
     ]
    },
    "k.atk_rep_white_herb": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 3,
     "shape": [
@@ -702,7 +619,6 @@
     ]
    },
    "k.atk_rock_head": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 3,
     "shape": [
@@ -712,7 +628,6 @@
     ]
    },
    "k.atk_stat": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 3,
     "shape": [
@@ -722,7 +637,6 @@
     ]
    },
    "k.atk_type_boost": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 3,
     "shape": [
@@ -732,7 +646,6 @@
     ]
    },
    "k.atk_valid": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 3,
     "shape": [
@@ -742,7 +655,6 @@
     ]
    },
    "k.cl_species": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -750,7 +662,6 @@
     ]
    },
    "k.def_ability": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -759,7 +670,6 @@
     ]
    },
    "k.def_ability5": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -768,7 +678,6 @@
     ]
    },
    "k.def_def": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -777,7 +686,6 @@
     ]
    },
    "k.def_leftovers": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 2,
     "shape": [
@@ -786,7 +694,6 @@
     ]
    },
    "k.def_max_hp": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -795,7 +702,6 @@
     ]
    },
    "k.def_rep_ability": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -804,7 +710,6 @@
     ]
    },
    "k.def_rep_ability5": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -813,7 +718,6 @@
     ]
    },
    "k.def_rep_it_type": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -822,7 +726,6 @@
     ]
    },
    "k.def_rep_item": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -831,7 +734,6 @@
     ]
    },
    "k.def_rep_lum": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -840,7 +742,6 @@
     ]
    },
    "k.def_rep_white_herb": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -849,7 +750,6 @@
     ]
    },
    "k.def_spd": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -858,7 +758,6 @@
     ]
    },
    "k.def_valid": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 2,
     "shape": [
@@ -867,7 +766,6 @@
     ]
    },
    "k.level": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -875,7 +773,6 @@
     ]
    },
    "k.n_variants": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -883,7 +780,6 @@
     ]
    },
    "k.pool_hp": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 2,
     "shape": [
@@ -892,7 +788,6 @@
     ]
    },
    "k.pool_key": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -901,7 +796,6 @@
     ]
    },
    "k.pool_row": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -910,7 +804,6 @@
     ]
    },
    "k.pool_status": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 2,
     "shape": [
@@ -919,7 +812,6 @@
     ]
    },
    "k.pool_valid": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 2,
     "shape": [
@@ -928,7 +820,6 @@
     ]
    },
    "k.spe_ability": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -937,7 +828,6 @@
     ]
    },
    "k.spe_rep_ability": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -946,7 +836,6 @@
     ]
    },
    "k.spe_rep_ability5": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -955,7 +844,6 @@
     ]
    },
    "k.spe_rep_it_type": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -964,7 +852,6 @@
     ]
    },
    "k.spe_rep_item": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -973,7 +860,6 @@
     ]
    },
    "k.spe_rep_lum": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -982,7 +868,6 @@
     ]
    },
    "k.spe_rep_white_herb": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -991,7 +876,6 @@
     ]
    },
    "k.spe_spe": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -1000,7 +884,6 @@
     ]
    },
    "k.spe_valid": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 2,
     "shape": [
@@ -1009,7 +892,6 @@
     ]
    },
    "k.var_ability5": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -1018,7 +900,6 @@
     ]
    },
    "k.var_atk": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 3,
     "shape": [
@@ -1028,7 +909,6 @@
     ]
    },
    "k.var_def": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -1037,7 +917,6 @@
     ]
    },
    "k.var_exists": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 2,
     "shape": [
@@ -1046,7 +925,6 @@
     ]
    },
    "k.var_has": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 3,
     "shape": [
@@ -1056,7 +934,6 @@
     ]
    },
    "k.var_item_choiceband": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 2,
     "shape": [
@@ -1065,7 +942,6 @@
     ]
    },
    "k.var_item_leftovers": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 2,
     "shape": [
@@ -1074,7 +950,6 @@
     ]
    },
    "k.var_item_lum": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 2,
     "shape": [
@@ -1083,7 +958,6 @@
     ]
    },
    "k.var_item_whiteherb": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 2,
     "shape": [
@@ -1092,7 +966,6 @@
     ]
    },
    "k.var_spe": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -1101,7 +974,6 @@
     ]
    },
    "law.held": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1109,7 +981,6 @@
     ]
    },
    "rung.M": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1117,7 +988,6 @@
     ]
    },
    "rung.R": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1127,7 +997,6 @@
   },
   "observation": {
    ".abilities": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1135,13 +1004,11 @@
     ]
    },
    ".action_role": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".action_secondary": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1149,7 +1016,6 @@
     ]
    },
    ".action_slots": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1157,7 +1023,6 @@
     ]
    },
    ".base_pp": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1165,7 +1030,6 @@
     ]
    },
    ".base_stats": {
-    "class": "encoder-only",
     "dtype": "float32",
     "rank": 2,
     "shape": [
@@ -1174,7 +1038,6 @@
     ]
    },
    ".base_types": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -1183,7 +1046,6 @@
     ]
    },
    ".belief.ability_category": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1191,7 +1053,6 @@
     ]
    },
    ".belief.ability_mask": {
-    "class": "fold-read",
     "dtype": "uint32",
     "rank": 3,
     "shape": [
@@ -1201,7 +1062,6 @@
     ]
    },
    ".belief.base_stats": {
-    "class": "encoder-only",
     "dtype": "float32",
     "rank": 2,
     "shape": [
@@ -1210,13 +1070,11 @@
     ]
    },
    ".belief.early_bird": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".belief.engine_ability": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1224,7 +1082,6 @@
     ]
    },
    ".belief.engine_item": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1232,7 +1089,6 @@
     ]
    },
    ".belief.engine_move": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1240,7 +1096,6 @@
     ]
    },
    ".belief.exact_hp": {
-    "class": "encoder-only",
     "dtype": "uint16",
     "rank": 1,
     "shape": [
@@ -1248,7 +1103,6 @@
     ]
    },
    ".belief.flying": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1256,7 +1110,6 @@
     ]
    },
    ".belief.info_present": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1264,7 +1117,6 @@
     ]
    },
    ".belief.item_category": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1272,7 +1124,6 @@
     ]
    },
    ".belief.item_mask": {
-    "class": "fold-read",
     "dtype": "uint32",
     "rank": 3,
     "shape": [
@@ -1282,13 +1133,11 @@
     ]
    },
    ".belief.law": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".belief.law_count": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1296,7 +1145,6 @@
     ]
    },
    ".belief.law_logp": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -1305,7 +1153,6 @@
     ]
    },
    ".belief.law_p1": {
-    "class": "encoder-only",
     "dtype": "float32",
     "rank": 2,
     "shape": [
@@ -1314,13 +1161,11 @@
     ]
    },
    ".belief.law_strike.choice_band": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".belief.law_strike.gap": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 2,
     "shape": [
@@ -1329,7 +1174,6 @@
     ]
    },
    ".belief.law_strike.gap_ability": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 2,
     "shape": [
@@ -1338,7 +1182,6 @@
     ]
    },
    ".belief.law_strike.out.flail_power": {
-    "class": "fold-read",
     "dtype": "uint8",
     "rank": 2,
     "shape": [
@@ -1347,7 +1190,6 @@
     ]
    },
    ".belief.law_strike.out.rules": {
-    "class": "fold-read",
     "dtype": "uint8",
     "rank": 2,
     "shape": [
@@ -1356,7 +1198,6 @@
     ]
    },
    ".belief.law_strike.posterior.ability": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -1365,13 +1206,11 @@
     ]
    },
    ".belief.law_strike.posterior.absorption.electric_type": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".belief.law_strike.posterior.absorption.fire_thaws": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1379,13 +1218,11 @@
     ]
    },
    ".belief.law_strike.posterior.absorption.fire_type": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".belief.law_strike.posterior.absorption.flash_fire": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1393,7 +1230,6 @@
     ]
    },
    ".belief.law_strike.posterior.absorption.thunderwave": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1401,7 +1237,6 @@
     ]
    },
    ".belief.law_strike.posterior.absorption.volt_absorb": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1409,7 +1244,6 @@
     ]
    },
    ".belief.law_strike.posterior.absorption.water_absorb": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1417,13 +1251,11 @@
     ]
    },
    ".belief.law_strike.posterior.absorption.water_type": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".belief.law_strike.posterior.absorption.willowisp": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1431,7 +1263,6 @@
     ]
    },
    ".belief.law_strike.posterior.binding": {
-    "class": "fold-read",
     "dtype": "uint32",
     "rank": 1,
     "shape": [
@@ -1439,7 +1270,6 @@
     ]
    },
    ".belief.law_strike.posterior.boost_den": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1447,7 +1277,6 @@
     ]
    },
    ".belief.law_strike.posterior.boost_num": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1455,7 +1284,6 @@
     ]
    },
    ".belief.law_strike.posterior.boost_type": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1463,7 +1291,6 @@
     ]
    },
    ".belief.law_strike.posterior.combat.arena_trap": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1471,7 +1298,6 @@
     ]
    },
    ".belief.law_strike.posterior.combat.compound_eyes": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1479,7 +1305,6 @@
     ]
    },
    ".belief.law_strike.posterior.combat.doubled_attack": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1487,19 +1312,16 @@
     ]
    },
    ".belief.law_strike.posterior.combat.fire_type": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".belief.law_strike.posterior.combat.flying_type": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".belief.law_strike.posterior.combat.guts": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1507,7 +1329,6 @@
     ]
    },
    ".belief.law_strike.posterior.combat.hustle": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1515,13 +1336,11 @@
     ]
    },
    ".belief.law_strike.posterior.combat.ice_type": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".belief.law_strike.posterior.combat.levitate": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1529,7 +1348,6 @@
     ]
    },
    ".belief.law_strike.posterior.combat.magnet_pull": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1537,7 +1355,6 @@
     ]
    },
    ".belief.law_strike.posterior.combat.marvel_scale": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1545,7 +1362,6 @@
     ]
    },
    ".belief.law_strike.posterior.combat.minus": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1553,7 +1369,6 @@
     ]
    },
    ".belief.law_strike.posterior.combat.physical_type": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1561,7 +1376,6 @@
     ]
    },
    ".belief.law_strike.posterior.combat.pinch_type": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1569,7 +1383,6 @@
     ]
    },
    ".belief.law_strike.posterior.combat.plus": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1577,7 +1390,6 @@
     ]
    },
    ".belief.law_strike.posterior.combat.shadow_tag": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1585,7 +1397,6 @@
     ]
    },
    ".belief.law_strike.posterior.combat.status_move": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1593,13 +1404,11 @@
     ]
    },
    ".belief.law_strike.posterior.combat.steel_type": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".belief.law_strike.posterior.combat.thick_fat": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1607,7 +1416,6 @@
     ]
    },
    ".belief.law_strike.posterior.combat.wonder_guard": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1615,7 +1423,6 @@
     ]
    },
    ".belief.law_strike.posterior.count": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1623,7 +1430,6 @@
     ]
    },
    ".belief.law_strike.posterior.damaging": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1631,7 +1437,6 @@
     ]
    },
    ".belief.law_strike.posterior.engine_species": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1639,7 +1444,6 @@
     ]
    },
    ".belief.law_strike.posterior.explosion.damp": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1647,7 +1451,6 @@
     ]
    },
    ".belief.law_strike.posterior.explosion.move": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1655,7 +1458,6 @@
     ]
    },
    ".belief.law_strike.posterior.flail_ambiguous": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1663,7 +1465,6 @@
     ]
    },
    ".belief.law_strike.posterior.flail_power": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1671,7 +1472,6 @@
     ]
    },
    ".belief.law_strike.posterior.full_hp": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1679,7 +1479,6 @@
     ]
    },
    ".belief.law_strike.posterior.hp_power": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -1688,7 +1487,6 @@
     ]
    },
    ".belief.law_strike.posterior.hp_type": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -1697,7 +1495,6 @@
     ]
    },
    ".belief.law_strike.posterior.item": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -1706,7 +1503,6 @@
     ]
    },
    ".belief.law_strike.posterior.items.ball_species": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1714,7 +1510,6 @@
     ]
    },
    ".belief.law_strike.posterior.items.choice_band": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1722,7 +1517,6 @@
     ]
    },
    ".belief.law_strike.posterior.items.club_species": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1730,7 +1524,6 @@
     ]
    },
    ".belief.law_strike.posterior.items.dew_species": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1738,7 +1531,6 @@
     ]
    },
    ".belief.law_strike.posterior.items.knock_off": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1746,7 +1538,6 @@
     ]
    },
    ".belief.law_strike.posterior.items.leftovers": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1754,7 +1545,6 @@
     ]
    },
    ".belief.law_strike.posterior.items.light_ball": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1762,7 +1552,6 @@
     ]
    },
    ".belief.law_strike.posterior.items.lum": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1770,7 +1559,6 @@
     ]
    },
    ".belief.law_strike.posterior.items.pinch_stat": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1778,7 +1566,6 @@
     ]
    },
    ".belief.law_strike.posterior.items.soul_dew": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1786,7 +1573,6 @@
     ]
    },
    ".belief.law_strike.posterior.items.sticky_hold": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1794,7 +1580,6 @@
     ]
    },
    ".belief.law_strike.posterior.items.thick_club": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1802,7 +1587,6 @@
     ]
    },
    ".belief.law_strike.posterior.items.trick": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1810,7 +1594,6 @@
     ]
    },
    ".belief.law_strike.posterior.items.type_boost": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1818,7 +1601,6 @@
     ]
    },
    ".belief.law_strike.posterior.items.white_herb": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1826,7 +1608,6 @@
     ]
    },
    ".belief.law_strike.posterior.level": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -1835,7 +1616,6 @@
     ]
    },
    ".belief.law_strike.posterior.move_class": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1843,7 +1623,6 @@
     ]
    },
    ".belief.law_strike.posterior.move_key": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1851,7 +1630,6 @@
     ]
    },
    ".belief.law_strike.posterior.moves": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 3,
     "shape": [
@@ -1861,7 +1639,6 @@
     ]
    },
    ".belief.law_strike.posterior.participant": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 2,
     "shape": [
@@ -1870,7 +1647,6 @@
     ]
    },
    ".belief.law_strike.posterior.physical": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1878,7 +1654,6 @@
     ]
    },
    ".belief.law_strike.posterior.pinch_ambiguous": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1886,7 +1661,6 @@
     ]
    },
    ".belief.law_strike.posterior.pinch_on": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1894,7 +1668,6 @@
     ]
    },
    ".belief.law_strike.posterior.power": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1902,7 +1675,6 @@
     ]
    },
    ".belief.law_strike.posterior.pursuit.pursuit": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1910,7 +1682,6 @@
     ]
    },
    ".belief.law_strike.posterior.revenge": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1918,7 +1689,6 @@
     ]
    },
    ".belief.law_strike.posterior.solar.move": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1926,7 +1696,6 @@
     ]
    },
    ".belief.law_strike.posterior.species_types": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -1935,7 +1704,6 @@
     ]
    },
    ".belief.law_strike.posterior.stats": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 3,
     "shape": [
@@ -1945,7 +1713,6 @@
     ]
    },
    ".belief.law_strike.posterior.type": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -1953,7 +1720,6 @@
     ]
    },
    ".belief.law_strike.posterior.type_den": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -1962,7 +1728,6 @@
     ]
    },
    ".belief.law_strike.posterior.type_num": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -1971,7 +1736,6 @@
     ]
    },
    ".belief.law_strike.posterior.valid": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 2,
     "shape": [
@@ -1980,13 +1744,11 @@
     ]
    },
    ".belief.law_strike.posterior.variable.dark_type": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".belief.law_strike.posterior.variable.facade": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -1994,7 +1756,6 @@
     ]
    },
    ".belief.law_strike.posterior.variable.frustration": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -2002,7 +1763,6 @@
     ]
    },
    ".belief.law_strike.posterior.variable.hidden_power": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -2010,7 +1770,6 @@
     ]
    },
    ".belief.law_strike.posterior.variable.hp_dependent": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -2018,7 +1777,6 @@
     ]
    },
    ".belief.law_strike.posterior.variable.returns": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -2026,7 +1784,6 @@
     ]
    },
    ".belief.law_strike.posterior.variable.special_type": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -2034,19 +1791,16 @@
     ]
    },
    ".belief.law_strike.posterior.weather.fire_type": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".belief.law_strike.posterior.weather.ice_type": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".belief.law_strike.posterior.weather.move_weather": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2054,7 +1808,6 @@
     ]
    },
    ".belief.law_strike.posterior.weather.sand_immune_type": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -2062,7 +1815,6 @@
     ]
    },
    ".belief.law_strike.posterior.weather.sand_veil": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -2070,7 +1822,6 @@
     ]
    },
    ".belief.law_strike.posterior.weather.suppressor": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -2078,7 +1829,6 @@
     ]
    },
    ".belief.law_strike.posterior.weather.thunder": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -2086,19 +1836,16 @@
     ]
    },
    ".belief.law_strike.posterior.weather.water_type": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".belief.law_strike.sleep_talk": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".belief.law_valid": {
-    "class": "fold-read",
     "dtype": "uint32",
     "rank": 2,
     "shape": [
@@ -2107,13 +1854,11 @@
     ]
    },
    ".belief.levitate": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".belief.max_pp": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2121,7 +1866,6 @@
     ]
    },
    ".belief.move_category": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2129,7 +1873,6 @@
     ]
    },
    ".belief.move_mask": {
-    "class": "fold-read",
     "dtype": "uint32",
     "rank": 3,
     "shape": [
@@ -2139,7 +1882,6 @@
     ]
    },
    ".belief.nonproc_items": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2147,7 +1889,6 @@
     ]
    },
    ".belief.public_foe_targeted": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -2155,7 +1896,6 @@
     ]
    },
    ".belief.public_move": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2163,7 +1903,6 @@
     ]
    },
    ".belief.public_pressure": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -2171,7 +1910,6 @@
     ]
    },
    ".belief.self_moves.category": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2179,7 +1917,6 @@
     ]
    },
    ".belief.self_moves.rank": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2187,7 +1924,6 @@
     ]
    },
    ".belief.source_move_evidence": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -2195,7 +1931,6 @@
     ]
    },
    ".belief.source_species": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2203,7 +1938,6 @@
     ]
    },
    ".belief.species_initial_mask": {
-    "class": "fold-read",
     "dtype": "uint32",
     "rank": 2,
     "shape": [
@@ -2212,7 +1946,6 @@
     ]
    },
    ".belief.species_types": {
-    "class": "fold-read",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -2221,7 +1954,6 @@
     ]
    },
    ".belief.spread_status": {
-    "class": "encoder-only",
     "dtype": "uint8",
     "rank": 3,
     "shape": [
@@ -2231,7 +1963,6 @@
     ]
    },
    ".belief.spreads": {
-    "class": "encoder-only",
     "dtype": "uint16",
     "rank": 4,
     "shape": [
@@ -2242,7 +1973,6 @@
     ]
    },
    ".belief.stall_moves": {
-    "class": "fold-read",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -2250,13 +1980,11 @@
     ]
    },
    ".belief.standing_pins_enabled": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 0,
     "shape": []
    },
    ".belief.trapper": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 1,
     "shape": [
@@ -2264,7 +1992,6 @@
     ]
    },
    ".belief.variant_ability": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -2273,7 +2000,6 @@
     ]
    },
    ".belief.variant_item": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 2,
     "shape": [
@@ -2282,7 +2008,6 @@
     ]
    },
    ".belief.variant_move": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 3,
     "shape": [
@@ -2292,7 +2017,6 @@
     ]
    },
    ".belief.variant_valid": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 2,
     "shape": [
@@ -2301,13 +2025,11 @@
     ]
    },
    ".category_count": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".fallback": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2315,7 +2037,6 @@
     ]
    },
    ".features.last_move_categories": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2323,19 +2044,16 @@
     ]
    },
    ".features.stats_enabled": {
-    "class": "encoder-only",
     "dtype": "bool",
     "rank": 0,
     "shape": []
    },
    ".features.stats_role": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".features.switch_categories": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2343,7 +2061,6 @@
     ]
    },
    ".features.traced_abilities": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2351,7 +2068,6 @@
     ]
    },
    ".features.volatile_categories": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2359,25 +2075,21 @@
     ]
    },
    ".field_role": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".foe_role": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".ghost_type": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".hp_power": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 3,
     "shape": [
@@ -2387,7 +2099,6 @@
     ]
    },
    ".items": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2395,7 +2106,6 @@
     ]
    },
    ".max_pp": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2403,7 +2113,6 @@
     ]
    },
    ".move_categories": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 3,
     "shape": [
@@ -2413,7 +2122,6 @@
     ]
    },
    ".move_hp_kind": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2421,7 +2129,6 @@
     ]
    },
    ".move_numeric": {
-    "class": "encoder-only",
     "dtype": "float32",
     "rank": 3,
     "shape": [
@@ -2431,7 +2138,6 @@
     ]
    },
    ".move_primary": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2439,7 +2145,6 @@
     ]
    },
    ".original_hp": {
-    "class": "encoder-only",
     "dtype": "float32",
     "rank": 1,
     "shape": [
@@ -2447,13 +2152,11 @@
     ]
    },
    ".own_role": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".prior": {
-    "class": "encoder-only",
     "dtype": "float32",
     "rank": 2,
     "shape": [
@@ -2462,7 +2165,6 @@
     ]
    },
    ".prior_counts": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2470,13 +2172,11 @@
     ]
    },
    ".recharge_primary": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".request_categories": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2484,7 +2184,6 @@
     ]
    },
    ".species": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2492,7 +2191,6 @@
     ]
    },
    ".statuses": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2500,13 +2198,11 @@
     ]
    },
    ".struggle_move": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 0,
     "shape": []
    },
    ".types": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [
@@ -2514,7 +2210,6 @@
     ]
    },
    ".weather_categories": {
-    "class": "encoder-only",
     "dtype": "int32",
     "rank": 1,
     "shape": [

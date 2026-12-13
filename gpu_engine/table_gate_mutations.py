@@ -33,11 +33,9 @@ FAILS = tuple(L + t for t in ('test_fail_one_k1_prior_lane', 'test_fail_one_spec
                               'test_fail_one_category_vocabulary_row_and_the_actor_sees_it'))
 SELF, ORACLE, FIXTURE = (L + 'test_self_gate_is_byte_identical_in_every_channel',
                          L + 'test_oracles_direct_encoder_calculator_actor_and_pinned_digest', L + 'test_fixture_is_the_pinned_games')
-DISJOINT, MEASURED = L + 'test_bundles_share_no_array', L + 'test_full_gate_rule_matches_the_measured_reads'
+DISJOINT = L + 'test_bundles_share_no_array'
 FLIP, ZERO = C + 'test_every_field_one_flipped_byte_is_found_counted_and_located', C + 'test_negative_zero_is_a_difference'
 F_DIGEST = C + 'test_digests_never_cover_float_bytes'
-CLASSIFIED = R + 'test_every_belief_table_field_is_classified'
-STEP = 'tests.test_table_gate_full.TableGateRuleStepTests.test_full_gate_rule_matches_the_engine_step'
 TABLES = 'gpu_engine/table_gate_tables.py'
 P = 'tests.test_table_gate.TablesProfileTests.'
 T_SELF, T_BYTE, T_REMOVED, T_DTYPE, T_PADDING, T_VACUOUS = (P + t for t in (
@@ -49,13 +47,8 @@ T_SCALAR, T_RANKS, T_OMIT_FOLD, T_OMIT_CALC, T_SIX, T_ZERO, V_PRESSURE, T_ACCOUN
     'test_symmetric_omission_of_a_fold_read_field_is_refused', 'test_symmetric_omission_of_a_calculator_field_is_refused',
     'test_six_leaves_on_both_sides_are_refused', 'test_zero_byte_and_zero_length_species_axes_are_refused',
     'test_the_pressure_constant_is_found_by_leg_1', 'test_the_build_child_accounts_for_its_first_party_imports'))
-OPENED = R + 'test_the_build_measurement_counts_only_files_opened'
-CLOSURE_SYNTH, P_PRESSURE, CROSS, MANIFEST_T = (R + t for t in (
-    'test_the_closure_follows_nested_relative_and_submodule_imports', 'test_the_advisory_closure_holds_the_pressure_constant',
-    'test_the_cross_check_refuses_what_the_closure_misses', 'test_the_manifest_is_versioned_and_classified_by_the_rule'))
-SHADOW, V_REPORT, K1_TOTAL = (R + t for t in (
-    'test_a_package_shadowing_a_module_is_in_the_closure', 'test_the_report_check_admits_only_a_valid_report',
-    'test_the_k1_total_is_checked'))
+MANIFEST_T, V_REPORT, K1_TOTAL = (R + t for t in (
+    'test_the_manifest_is_versioned', 'test_the_report_check_admits_only_a_valid_report', 'test_the_k1_total_is_checked'))
 O_UNIT, O_REAL = (O + t for t in ('test_a_first_party_module_from_outside_the_tree_refuses',
                                   'test_a_shadowing_import_path_is_caught_in_a_real_interpreter'))
 T_IDENT, T_CLI, T_FAILED, T_EXCL, T_SIM, T_CANON, T_LINKS, T_DISPATCH = (GC + t for t in (
@@ -71,26 +64,31 @@ T_BASE_ONLY, T_HEAD_ONLY, T_FOLDERS, T_STORED_SHAPES, T_OTHER_TREES, T_VACUOUS_R
     'test_a_base_only_tree_mismatch_refuses', 'test_a_head_only_tree_mismatch_refuses',
     'test_a_stored_report_carries_its_folder_trees', 'test_a_stored_report_is_checked_against_the_manifest_shapes',
     'test_a_report_on_other_trees_refuses', 'test_a_vacuous_report_refuses'))
+T_LAST, T_ROUTING, T_RELATIVE, T_STORED_TYPES = (GC + t for t in (
+    'test_the_report_is_published_last', 'test_the_build_routing_finds_a_difference_at_the_final_byte',
+    'test_a_relative_simulator_root_is_resolved_once', 'test_a_stored_report_refuses_redundant_fields_of_another_type'))
 ABSENT, CHANNEL, ROWS, COORDS, EMPTY, HEADER = (K + t for t in (
     'test_refuses_absent_arrays', 'test_refuses_a_missing_channel_or_field', 'test_refuses_a_row_count_other_than_the_state_count',
     'test_refuses_duplicate_or_malformed_coordinates', 'test_refuses_zero_states',
     'test_refuses_headers_that_do_not_name_the_same_states_and_actor'))
-ALL = (FIXTURE, MEASURED, L + 'test_mutation_table_sites_are_unique', ORACLE, DISJOINT, SELF) + FAILS + (
+ALL = (FIXTURE, L + 'test_mutation_table_sites_are_unique', ORACLE, DISJOINT, SELF) + FAILS + (
     FLIP, ZERO, F_DIGEST, C + 'test_identical_needs_a_measurement', C + 'test_encoder_only_profile_takes_the_observation_alone',
     C + 'test_profiles_cover_the_whole_encoder_output', K + 'test_compare_measures_valid_encodings',
-    ABSENT, CHANNEL, ROWS, COORDS, EMPTY, HEADER, CLASSIFIED, R + 'test_a_new_field_fails_closed',
-    R + 'test_a_removed_classification_fails_closed', R + 'test_a_contradicted_classification_is_refused',
-    CLOSURE_SYNTH, P_PRESSURE, CROSS, MANIFEST_T, OPENED, STEP, SHADOW, V_REPORT, K1_TOTAL, O_UNIT, O_REAL,
+    ABSENT, CHANNEL, ROWS, COORDS, EMPTY, HEADER, MANIFEST_T, V_REPORT, K1_TOTAL, O_UNIT, O_REAL,
     T_SELF, T_BYTE, T_REMOVED, T_DTYPE, T_PADDING, T_VACUOUS, T_SCALAR, T_RANKS, T_OMIT_FOLD, T_OMIT_CALC, T_SIX, T_ZERO,
     V_PRESSURE, T_ACCOUNT, T_IDENT, T_CLI, T_FAILED, T_EXCL, T_SIM, T_CANON, T_LINKS, T_DISPATCH, T_ASSUME, T_SKIP,
     T_SUBMODULES, T_TAMPER, T_BUILD_WRITES, T_BASE_ONLY, T_HEAD_ONLY, T_FOLDERS, T_STORED_SHAPES, T_OTHER_TREES,
-    T_VACUOUS_REPORT)
+    T_VACUOUS_REPORT, T_LAST, T_ROUTING, T_RELATIVE, T_STORED_TYPES)
 CALC, ROW = FAILS[2], FAILS[3]
 
 # Rows deleted with the decision logic (the fifth review's ruling A: the tool decides nothing about the full GPU gate, so
 # the code these rows broke no longer exists): m25 (the VALUE rule), m28 and m35 (the exempt list), m32, m33, m34, m38,
 # m41 and m46 (the changed paths the PATH rule read: added, renamed and removed files, the merge base, the submodule
 # overrides of the diff and its cross-check against the listings) and m43 (.gitmodules as a root).
+# Rows retired with the advisory code (the sixth review's scope cut: --advise, the import closure and the field
+# classification are deleted, so the code these rows broke no longer exists): m8 (the field classification), m15 and
+# m31 (the cross-check of traced files and measured imports against the closure), m26, m27 and m30 (the closure's
+# nested, relative and package-shadowing edges) and m29 (the build measurement's opened files).
 
 MUTATIONS = (
     dict(id='m0-control', property='the tests pass unbroken', change='no mutation', tests=ALL, expect=()),
@@ -124,10 +122,6 @@ MUTATIONS = (
          old='            size, count, unequal = _compare_arrays(x, y, name)',
          new="            size, count, unequal = _compare_arrays(x, x if name in ('legal_action_mask', 'move_targets', 'value_logits') else y, name)",
          tests=(FLIP, SELF), expect=(FLIP,)),
-    dict(id='m8-field-unclassified', property='the rule classifies every belief-table field (review: entries removed from the trigger lists)',
-         change='source_move_evidence removed from the field classification',
-         file=RULE, old="    'source_move_evidence': (FOLD, ''),\n", new='',
-         tests=(CLASSIFIED, MEASURED, MANIFEST_T), expect=(CLASSIFIED, MEASURED, MANIFEST_T)),
     dict(id='m9-cached-bundles', property='the determinism control compares two separately built bundles, and the production calculator is exercised (review: one cached bundle for both sides, production calc_features raising)',
          change='bundle B is bundle A itself, and v5_model.calc_features raises',
          edits=((WORLD, '        return cls.gate.Bundle(encoder.compile_tables(cls.metadata, catalog=cls.compile_catalog()), cls.calc_tables())',
@@ -156,10 +150,6 @@ MUTATIONS = (
          old='        if a.header[name] != b.header[name]:',
          new='        if False:',
          tests=(HEADER,), expect=(HEADER,)),
-    dict(id='m15-trace-outside-closure-admitted', property='every file a measured run executes or reads table data in is in the static closure (the trace cross-checks the closure)',
-         change='the cross-check of traced files against the closure removed',
-         file=RULE, old='        if path not in closure and path not in GATE_FILES:', new='        if False:',
-         tests=(CROSS,), expect=(CROSS,)),
     # Leg 1, the tables profile.
     dict(id='m16-tables-bytes-ignored', property='tables: a leaf changed by one byte is found', change='byte differences not counted',
          file=TABLES, old='        differing = int(np.count_nonzero(unequal))', new='        differing = 0',
@@ -202,31 +192,7 @@ MUTATIONS = (
          file=TABLES, old="        if empty:\n            raise Refused(f'{side}: empty required leaves",
          new="        if False:\n            raise Refused(f'{side}: empty required leaves",
          tests=(T_ZERO,), expect=(T_ZERO,)),
-    dict(id='m26-closure-nested-edge-dropped', property='the (now advisory) closure follows imports nested in functions',
-         change='only top-level import statements are followed', file=RULE,
-         old='    for node in ast.walk(ast.parse(tree.read(path), filename=path)):',
-         new='    for node in ast.parse(tree.read(path), filename=path).body:',
-         tests=(CLOSURE_SYNTH,), expect=(CLOSURE_SYNTH,)),
-    dict(id='m27-closure-relative-edge-dropped', property='the (now advisory) closure follows relative imports',
-         change='relative imports are skipped', file=RULE,
-         old="            base = node.module or ''\n            if node.level:",
-         new="            base = node.module or ''\n            if node.level:\n                continue\n            if node.level:",
-         tests=(CLOSURE_SYNTH, P_PRESSURE), expect=(CLOSURE_SYNTH, P_PRESSURE)),
-    dict(id='m29-build-opens-non-files', property='the build measurement counts only regular files it opens as build data',
-         change='every path the build tries to open is counted (missing files and folders included)', file=RULE,
-         old="isinstance(args[0], (str, bytes, os.PathLike)) and os.path.isfile(args[0]):",
-         new="isinstance(args[0], (str, bytes, os.PathLike)):",
-         tests=(OPENED,), expect=(OPENED,)),
     # The third review: the coarse PATH rule, the changed paths of the two trees, and a strictly valid report.
-    dict(id='m30-package-shadow-resolved-to-module', property='the advisory closure holds both files of a package that shadows a module',
-         change='a name resolves to name.py alone when it exists (the precedence the review found inverted)', file=RULE,
-         old="    return [candidate for candidate in (base + '/__init__.py', base + '.py') if tree.exists(candidate)]",
-         new="    return [candidate for candidate in (base + '.py', base + '/__init__.py') if tree.exists(candidate)][:1]",
-         tests=(SHADOW, CLOSURE_SYNTH), expect=(SHADOW,)),
-    dict(id='m31-measured-import-outside-closure-admitted', property='the cross-check fails when a measured first-party import lies outside the closure',
-         change='the check of measured imports against the closure removed', file=RULE,
-         old='        if first_party(path) and path not in closure and path not in GATE_FILES:', new='        if False:',
-         tests=(SHADOW, CROSS), expect=(SHADOW, CROSS)),
     dict(id='m36-vacuous-report-admitted', property='the report is internally consistent (the assertion on the report the gate has just produced, and on a stored one)',
          change='the consistency check accepts anything', file=RULE,
          old='    from gpu_engine.table_gate_tables import FAMILIES, is_k1\n    if not isinstance(report, dict):',
@@ -285,8 +251,8 @@ MUTATIONS = (
          tests=(T_FAILED, T_CLI), expect=(T_FAILED,)),
     dict(id='m50-identical-exits-1', property='(A) identical tables exit 0: there is no exit 1 and no decision',
          change='identical tables exit 1 (the removed "full gate required" code)', file=RULE,
-         old='                     sort_keys=True))\n    return code',
-         new='                     sort_keys=True))\n    return 1 if code == 0 else code',
+         old='        write_exclusive(out, text)\n    return code',
+         new='        write_exclusive(out, text)\n    return 1 if code == 0 else code',
          tests=(T_CLI, T_EXCL), expect=(T_CLI, T_EXCL)),
     dict(id='m51-stored-shapes-skipped', property='(B) check_stored validates every leaf\'s shape against the manifest\'s rank and dimensions',
          change='the comparison of each recorded shape with the manifest\'s dimensions removed', file=RULE,
@@ -333,6 +299,32 @@ MUTATIONS = (
          edits=((GATE, '        if not _floating(a.dtype):\n            h.update(a.tobytes())', '        h.update(a.tobytes())'),
                 (GATE, '            if not _floating(a.dtype):\n                h.update(a.tobytes())', '            h.update(a.tobytes())')),
          tests=(F_DIGEST, ORACLE, FIXTURE), expect=(F_DIGEST, ORACLE, FIXTURE)),
+    # The sixth review: its two surviving comparison mutations (named rows), the report published last, the redundant
+    # fields' exact types, and the simulator root resolved once.
+    dict(id='m61-review6-base-loaded-twice', property='leg 1 compares the head\'s dump with the base\'s (the sixth review\'s first surviving mutation)',
+         change='build_trees loads the base dump twice instead of loading the head dump', file=TABLES,
+         old="        (base, _), (head, _) = load(Path(scratch) / 'base-tables.npz'), load(Path(scratch) / 'head-tables.npz')",
+         new="        (base, _), (head, _) = load(Path(scratch) / 'base-tables.npz'), load(Path(scratch) / 'base-tables.npz')",
+         tests=(T_ROUTING, T_IDENT), expect=(T_ROUTING,)),
+    dict(id='m62-review6-final-byte-skipped', property='every byte of every leaf is compared, the last one included (the sixth review\'s second surviving mutation)',
+         change='the final byte of every equal-sized leaf left out of the comparison', file=TABLES,
+         old='        unequal = bx != by', new='        unequal = bx[:-1] != by[:-1]',
+         tests=(T_ROUTING, V_REPORT), expect=(T_ROUTING,)),
+    dict(id='m63-report-before-output', property='the report is published last: a failure at the final print or flush leaves no report',
+         change='the report created before the command\'s output is printed and flushed (the sixth review\'s ordering)', file=RULE,
+         old="    text = json.dumps(report, indent=1, sort_keys=True) + '\\n'\n",
+         new="    text = json.dumps(report, indent=1, sort_keys=True) + '\\n'\n    if out is not None:\n        write_exclusive(out, text)\n        out = None\n",
+         tests=(T_LAST, T_EXCL), expect=(T_LAST,)),
+    dict(id='m64-redundant-types-unchecked', property='a stored report\'s redundant shapes and counts are held to the exact types ([916.0] and true refuse)',
+         change='the type checks of the differing leaves\' shapes and the located examples\' byte counts removed',
+         edits=((RULE, '        if not all(_shape(side) and side == shape for side in sides):',
+                 '        if not all(side == shape for side in sides):'),
+                (RULE, "    elif not all(_count(d.get('differing_bytes')) for d in differences):", '    elif False:')),
+         tests=(T_STORED_TYPES, V_REPORT), expect=(T_STORED_TYPES, V_REPORT)),
+    dict(id='m65-simulator-root-unresolved', property='the simulator root is resolved once to an absolute path before its identity is recorded and the build starts',
+         change='the simulator root passed on as given (a relative path stays relative)', file=RULE,
+         old='    return Path(root).resolve()', new='    return Path(root)',
+         tests=(T_RELATIVE, T_SIM), expect=(T_RELATIVE,)),
 )
 
 

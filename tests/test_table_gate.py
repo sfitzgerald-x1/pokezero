@@ -1,5 +1,5 @@
 """The table byte-identity gate's nightly subset: the comparator, its profiles and the command line; the gate command and
-its admission checks; the advisory classification and closure; and the encoder-only check over a stored fixture of recorded decision states.
+its admission checks; the report check; and the encoder-only check over a stored fixture of recorded decision states.
 
 tests/test_table_gate_full.py replays whole games through the public engine step, which a hosted runner cannot compile;
 it also writes and checks this fixture (tests/fixtures/table_gate/states.npz): the engine states and public tracker
@@ -14,27 +14,27 @@ Without a Showdown checkout (ComparatorTests, CommandLineTests, RuleTests, Origi
 - the command line's compare refuses, through main(), absent arrays, a missing channel or field, a row count that
   differs from the state count, duplicate or malformed decision coordinates, zero states and headers that do not name
   the same states and actor parameters;
-- the advisory classification covers every belief-table field (a new or unclassified field fails, a contradicted
-  classification is refused); the advisory static closure follows nested, relative and submodule imports, holds both
-  files of a package that shadows a module, and holds src/pokezero/belief.py (Pressure's import-time constant); the
-  cross-check refuses a traced file or a measured import outside the closure and an unlisted or unused data file; the
-  leaf manifest records every leaf's rank, dtype and whole shape;
+- the leaf manifest records every leaf's rank, dtype and whole shape, and nothing else;
 - the report check (RuleTests) admits a report as the gate produces it and refuses every inconsistency, whatever its
   types: an unknown or missing field (a decision field among them), a malformed id, a shape of another rank or other
-  dimensions than the manifest's, bytes other than the manifest's, the K1 differing-byte total among the totals;
+  dimensions than the manifest's, bytes other than the manifest's, the K1 differing-byte total among the totals, and a
+  differing leaf's shape or a located example's byte count of another type that Python compares equal ([916.0], true);
 - the build child's origin check (OriginTests): a first-party module loaded from outside the tree, from nowhere, or a
   module from the tool's own checkout refuses, in a unit test and in a fresh interpreter whose import path shadows the
   tree;
 - the gate command on synthetic repositories (GateCommandTests), leg 1's build replaced by tables made from the
   manifest: identical tables exit 0 and differing tables 3, whatever changed; a ref, an abbreviation, a tree, an id of
   the other object format's length or in upper case, a missing or bad simulator root and every failure of the build
-  (an exception, a timeout, nothing returned, a write into its tree) exit 2; the report is created exclusively and a
-  failed run writes none; the simulator commit is recorded; a symbolic link in either tree refuses; the dispatcher
-  imports nothing from the engine; an assume-unchanged or skip-worktree edit in the checkout never reaches leg 1; a
-  materialised tree is exactly its commit's tree, before and after the build; submodules are recorded and not
-  materialised; a stored report whose base or head tree, folder trees, submodules or simulator commit is not its own,
-  or whose leaf shapes are not the manifest's (dimensions swapped with the same bytes included), refuses, as do one on
-  other trees and a vacuous one.
+  (an exception, a timeout, nothing returned, a write into its tree) exit 2; the report is created exclusively and
+  last, and a failed run writes none, a failure at the final print or flush included; the simulator root is resolved
+  once to an absolute path (a relative one included) before its commit is recorded and before the build; the real
+  build_trees routing, two distinct dumps differing at the final byte of a leaf, exits 3 and locates it; a symbolic
+  link in either tree refuses; the dispatcher imports nothing from the engine; an assume-unchanged or skip-worktree
+  edit in the checkout never reaches leg 1; a materialised tree is exactly its commit's tree, before and after the
+  build; submodules are recorded and not materialised; a stored report whose base or head tree, folder trees,
+  submodules or simulator commit is not its own, whose leaf shapes are not the manifest's (dimensions swapped with the
+  same bytes included), or whose redundant shapes and counts are of another type, refuses, as do one on other trees
+  and a vacuous one.
 
 With the pinned Showdown checkout (TablesProfileTests, leg 1): this tree's compiled tables built twice, each in its own
 interpreter, are identical leaf for leaf and match the manifest; one changed byte, a dtype changed with the same bytes,
@@ -53,10 +53,7 @@ With the pinned Showdown checkout (TableGateTests):
 - the determinism control (bundle A against an independently compiled bundle that shares no array with it, every leaf
   equal) is 0 differing bytes in every channel;
 - the gate can fail: one K1 prior lane, one species pool-mask bit, one calculator class-table entry and one category
-  vocabulary row, each changed in bundle B only, each give differing bytes in the channel that reads it;
-- the advisory classification and closure agree with the measured reads: the fields the traced initialisation and
-  encoder read, and every file they and the table and game build touch is in the static closure (the measurement
-  cross-checks the closure).
+  vocabulary row, each changed in bundle B only, each give differing bytes in the channel that reads it.
 """
 from __future__ import annotations
 
@@ -392,160 +389,16 @@ class CommandLineTests(unittest.TestCase):
         self.refused(copy(a, header={}), copy(a, header={}), 'the header does not name its kind')
 
 
-# ------------------------------------------------------------------------------------------------ advisory rules and the report
+# ------------------------------------------------------------------------------------------------ the report check and the manifest
 
 class RuleTests(unittest.TestCase):
-    """The advisory classification (read from the source with the AST), the advisory closure and its cross-check, and
-    the report check."""
+    """The report check (check_report) and the committed leaf manifest."""
 
     def admitted(self, check, *args, **kwargs):
         try:
             check(*args, **kwargs)
         except rule.Refused as refusal:
             self.fail(str(refusal))
-
-    @classmethod
-    def closure(cls):
-        if not hasattr(cls, '_closure'):
-            cls._closure = rule.static_closure()
-        return cls._closure
-
-    def test_every_belief_table_field_is_classified(self):
-        schema = rule.schema_fields()
-        self.assertEqual(len(schema), 41)
-        self.admitted(rule.check_fields, schema, rule.BELIEF_FIELDS)
-        self.admitted(rule.check_closure, self.closure())
-        print('TABLE_GATE ' + json.dumps(dict(case='rule:counts', closure=len(self.closure()), **rule.counts()), sort_keys=True),
-              file=sys.stderr, flush=True)
-
-    def test_a_new_field_fails_closed(self):
-        schema = rule.schema_fields() + ('new_lane_table',)
-        with self.assertRaises(Exception) as caught:
-            rule.check_fields(schema, rule.BELIEF_FIELDS)
-        self.assertIn('unclassified belief-table field(s): new_lane_table', str(caught.exception))
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / 'schema.py'
-            path.write_text('class Tables:\n    first: object\n    # second: object (a comment is not a field)\n'
-                            '    third: object = None\n')
-            self.assertEqual(rule.schema_fields(folder, 'schema.py'), ('first', 'third'))
-
-    def test_a_removed_classification_fails_closed(self):
-        classes = {k: v for k, v in rule.BELIEF_FIELDS.items() if k != 'source_move_evidence'}
-        with self.assertRaises(Exception) as caught:
-            rule.check_fields(rule.schema_fields(), classes)
-        self.assertIn('unclassified belief-table field(s): source_move_evidence', str(caught.exception))
-
-    def test_a_contradicted_classification_is_refused(self):
-        schema = rule.schema_fields()
-        fold = {f for f, (c, _) in rule.BELIEF_FIELDS.items() if c == rule.FOLD}
-        encoder = {f for f, (c, _) in rule.BELIEF_FIELDS.items() if c == rule.ENCODER_ONLY}
-        self.admitted(rule.check_fields, schema, rule.BELIEF_FIELDS, fold_reads=fold, encoder_reads=encoder | fold)
-        classes = dict(rule.BELIEF_FIELDS, source_move_evidence=(rule.ENCODER_ONLY, ''))
-        with self.assertRaises(Exception) as caught:
-            rule.check_fields(schema, classes, fold_reads=fold, encoder_reads=encoder)
-        self.assertIn('source_move_evidence: classified encoder-only, measured fold-read', str(caught.exception))
-
-    def test_the_closure_follows_nested_relative_and_submodule_imports(self):
-        """A synthetic tree: imports nested in a function, relative imports one and two levels up, 'from P import name'
-        resolving to the submodule P.name, parent packages; a comment, a string and an unimported file add nothing."""
-        files = {
-            'gpu_engine/__init__.py': '',
-            'gpu_engine/entry.py': ('import numpy\nfrom .sub import deep\n# import gpu_engine.commented\n'
-                                    'TEXT = "import gpu_engine.in_string"\n'
-                                    'def later():\n    if True:\n        from . import nested\n    return nested\n'),
-            'gpu_engine/nested.py': 'from pokezero.belief_like import NEVER\n',
-            'gpu_engine/sub/__init__.py': '',
-            'gpu_engine/sub/deep.py': 'from .. import parent_rel\nfrom ..pkg2 import thing\n',
-            'gpu_engine/parent_rel.py': '',
-            'gpu_engine/pkg2/__init__.py': '',
-            'gpu_engine/pkg2/thing.py': 'class C:\n    def m(self):\n        import gpu_engine.method_nested\n',
-            'gpu_engine/method_nested.py': '',
-            'gpu_engine/commented.py': '', 'gpu_engine/in_string.py': '', 'gpu_engine/outside.py': '',
-            'src/pokezero/__init__.py': '',
-            'src/pokezero/belief_like.py': 'NEVER = frozenset({"protect"})\n',
-        }
-        with tempfile.TemporaryDirectory() as folder:
-            for path, text in files.items():
-                (Path(folder) / path).parent.mkdir(parents=True, exist_ok=True)
-                (Path(folder) / path).write_text(text)
-            closure = rule.static_closure(('gpu_engine/entry.py',), tree=rule._Tree(folder))
-        self.assertEqual(set(closure), {
-            'gpu_engine/entry.py', 'gpu_engine/__init__.py', 'gpu_engine/sub/__init__.py', 'gpu_engine/sub/deep.py',
-            'gpu_engine/nested.py', 'gpu_engine/parent_rel.py', 'gpu_engine/pkg2/__init__.py', 'gpu_engine/pkg2/thing.py',
-            'gpu_engine/method_nested.py', 'src/pokezero/__init__.py', 'src/pokezero/belief_like.py'})
-        self.assertEqual(rule.chain(closure, 'src/pokezero/belief_like.py'),
-                         ['gpu_engine/entry.py', 'gpu_engine/nested.py', 'src/pokezero/belief_like.py'])
-        self.assertEqual(rule.chain(closure, 'gpu_engine/method_nested.py'),
-                         ['gpu_engine/entry.py', 'gpu_engine/sub/deep.py', 'gpu_engine/pkg2/thing.py',
-                          'gpu_engine/method_nested.py'])
-
-    def test_a_package_shadowing_a_module_is_in_the_closure(self):
-        """The import system prefers gpu_engine/action_history/__init__.py to gpu_engine/action_history.py (the review's
-        case): the advisory closure holds both, and the cross-check refuses a measured import the closure lacks."""
-        files = {
-            'gpu_engine/__init__.py': '',
-            'gpu_engine/entry.py': 'from gpu_engine.action_history import record_move\n',
-            'gpu_engine/action_history.py': 'def record_move():\n    return 2\n',
-            'gpu_engine/action_history/__init__.py': 'from gpu_engine.kind_three import record_move\n',
-            'gpu_engine/kind_three.py': 'def record_move():\n    return 3\n',
-        }
-        with tempfile.TemporaryDirectory() as folder:
-            for path, text in files.items():
-                (Path(folder) / path).parent.mkdir(parents=True, exist_ok=True)
-                (Path(folder) / path).write_text(text)
-            closure = rule.static_closure(('gpu_engine/entry.py',), tree=rule._Tree(folder))
-        self.assertEqual(set(closure), set(files))
-        package = 'gpu_engine/action_history/__init__.py'
-        self.assertEqual(rule.chain(closure, 'gpu_engine/kind_three.py'), ['gpu_engine/entry.py', package, 'gpu_engine/kind_three.py'])
-        without = {p: v for p, v in self.closure().items()}
-        self.admitted(rule.check_closure, without, imported={'gpu_engine/engine_device_law.py'})
-        with self.assertRaises(rule.Refused) as caught:
-            rule.check_closure(without, imported={package})
-        self.assertIn(f'{package}: a measured run imports it, but it is not in the static closure', str(caught.exception))
-
-    def test_the_advisory_closure_holds_the_pressure_constant(self):
-        """src/pokezero/belief.py binds _NEVER_PRESSURED_POOL_MOVES at import time and gpu_engine/public_moves.py turns
-        it into the fold-read field public_foe_targeted: the advisory closure (``gate --advise``) holds both, each with
-        an importer chain from an entry module. Advisory: nothing reads it to decide anything."""
-        closure = self.closure()
-        self.assertEqual(rule.BELIEF_FIELDS['public_foe_targeted'][0], rule.FOLD)
-        for path in ('src/pokezero/belief.py', 'gpu_engine/public_moves.py'):
-            self.assertIn(path, closure)
-            self.assertIn(rule.chain(closure, path)[0], rule.CLOSURE_ENTRIES)
-
-    def test_the_cross_check_refuses_what_the_closure_misses(self):
-        closure = self.closure()
-        inside = 'gpu_engine/engine_device_law.py'
-        self.admitted(rule.check_closure, closure, traced={inside, 'gpu_engine/table_gate_world.py'},
-                      imported={inside, 'tests/test_table_gate.py'}, opened=set(rule.BUILD_DATA))
-        cases = [
-            (dict(traced={'gpu_engine/not_in_the_closure.py'}), 'gpu_engine/not_in_the_closure.py: a measured run executes it'),
-            (dict(imported={'gpu_engine/not_in_the_closure.py'}), 'gpu_engine/not_in_the_closure.py: a measured run imports it'),
-            (dict(opened=set(rule.BUILD_DATA) | {'src/pokezero/data/new_table.json'}),
-             'src/pokezero/data/new_table.json: the build opens or runs it, but it is not listed'),
-            (dict(opened=set(list(rule.BUILD_DATA)[1:])), 'listed as build data, but the build neither opens nor runs it'),
-            (dict(data=dict(rule.BUILD_DATA, **{'gpu_engine/no_such.json': 'x'})), 'gpu_engine/no_such.json: listed build data, no such file'),
-        ]
-        for kwargs, message in cases:
-            with self.assertRaises(rule.Refused, msg=message) as caught:
-                rule.check_closure(closure, **kwargs)
-            self.assertIn(message, str(caught.exception))
-
-    def test_the_build_measurement_counts_only_files_opened(self):
-        """An attempt to open a missing file or a folder (as the import system does with a path entry that is not a
-        folder, e.g. a missing directory on PYTHONPATH) is not build data; a data file read is."""
-        import os
-        data, by_bytes = 'src/pokezero/data/gen3_generator_weights.json', 'src/pokezero/data/set_posterior_p1_contexts.json'
-        with rule.watch_build() as seen:
-            for attempt in (ROOT / 'gpu_engine' / 'no_such_table.json', ROOT / 'tests', ROOT / 'no_such_folder'):
-                try:
-                    open(attempt, 'rb').close()
-                except OSError:
-                    pass
-            (ROOT / data).read_bytes()
-            with open(os.fsencode(ROOT / by_bytes), 'rb'):     # a bytes path is seen like a str one
-                pass
-        self.assertEqual(rule.build_data(seen), {data, by_bytes})
 
     def test_the_report_check_admits_only_a_valid_report(self):
         """check_report, the assertion on a produced or stored report: a report as the gate produces it is admitted,
@@ -631,6 +484,19 @@ class RuleTests(unittest.TestCase):
         cases.append((broken(lambda r: r['differing'][0].update(differing_bytes=0), binding), "0 differing bytes for kinds ['bytes']"))
         cases.append((broken(lambda r: r['differences'][0].update(entry=[10 ** 6]), binding), 'the located example'))
         cases.append((broken(lambda r: r['differences'][0].update(base='int8[1]'), binding), 'the located example'))
+        # The redundant fields are held to the exact types (the sixth review: [916.0] and true compare equal in Python).
+        floats = lambda shape: [float(n) for n in shape]
+        cases.append((broken(lambda r: r['differing'][0].update(base_shape=floats(r['differing'][0]['base_shape'])), binding),
+                      'binding:.binding: shapes [8.0] and [8]'))
+        cases.append((broken(lambda r: r['differing'][0].update(head_shape=floats(r['differing'][0]['head_shape'])), binding),
+                      'binding:.binding: shapes [8] and [8.0]'))
+        cases.append((broken(lambda r: r['differences'][0].update(differing_bytes=True), binding),
+                      "a located example's differing bytes are not a count"))
+        cases.append((broken(lambda r: r['differences'][0].update(differing_bytes=1.0), binding),
+                      "a located example's differing bytes are not a count"))
+        cases.append((broken(lambda r: (r['differing'][0].update(differing_bytes=True),
+                                        r['differences'][0].update(differing_bytes=True)), binding),
+                      "True differing bytes for kinds ['bytes']"))
         for report, message in cases:
             with self.subTest(message):
                 with self.assertRaises(rule.Refused, msg=message) as caught:
@@ -661,19 +527,15 @@ class RuleTests(unittest.TestCase):
             rule.check_report(r, manifest)
         self.assertIn('k1: differing_bytes is None, the K1 leaves give 2', str(caught.exception))
 
-    def test_the_manifest_is_versioned_and_classified_by_the_rule(self):
+    def test_the_manifest_is_versioned(self):
+        """The committed manifest: its version, its leaves per family, each entry exactly a rank, a dtype and a whole
+        shape at that rank (no other field), the species axis; an entry with a zero dimension or another field refuses."""
         from gpu_engine import table_gate_tables as tt
         manifest = tt.load_manifest()
         self.assertEqual(manifest['version'], MANIFEST_VERSION)
         self.assertEqual(manifest['counts'], MANIFEST_COUNTS)
         self.assertEqual({f: len(g) for f, g in manifest['leaves'].items()}, MANIFEST_COUNTS)
-        for family, leaves in manifest['leaves'].items():
-            for path, entry in leaves.items():
-                self.assertEqual(entry['class'], rule.leaf_class(family, path), (family, path))
-        fold = {p for p, e in manifest['leaves']['observation'].items() if e['class'] == rule.FOLD}
-        self.assertIn('.belief.public_foe_targeted', fold)
-        self.assertEqual({p.split('.')[2] for p in fold},
-                         {f for f, (c, _) in rule.BELIEF_FIELDS.items() if c == rule.FOLD} - {'posterior'})
+        self.assertEqual({k for g in manifest['leaves'].values() for e in g.values() for k in e}, {'rank', 'dtype', 'shape'})
         self.assertEqual(manifest['leaves']['observation']['.belief.law']['rank'], 0)
         self.assertEqual(manifest['leaves']['observation']['.belief.law']['shape'], [])
         self.assertEqual(manifest['species_axis']['rows'], 221)
@@ -684,6 +546,10 @@ class RuleTests(unittest.TestCase):
         bad['leaves']['binding']['.binding']['shape'] = [0]
         with self.assertRaises(tt.Refused):
             tt._manifest(bad, 'a manifest with a zero dimension')
+        bad = json.loads(json.dumps(manifest))
+        bad['leaves']['binding']['.binding']['note'] = 'x'
+        with self.assertRaises(tt.Refused):
+            tt._manifest(bad, 'a manifest entry with another field')
 
 
 # ------------------------------------------------------------------------------------------------ the build child's imports
@@ -871,9 +737,10 @@ class GateCommandTests(unittest.TestCase):
         except rule.Refused as refusal:
             self.fail(f'the commit was not materialised from git objects: {refusal}')
 
-    def cli(self, *argv, build=None):
+    def cli(self, *argv, build=None, stdout=None):
         """The command line through table_gate_world._entry, as a process would run it (the repository and leg 1's build
-        patched): (exit code, printed text). An exception escaping the command is a result too, never an exit code."""
+        patched; ``stdout``, a StringIO, is where it prints): (exit code, printed text). An exception escaping the
+        command is a result too, never an exit code."""
         import contextlib
         import io
         from unittest import mock
@@ -881,7 +748,7 @@ class GateCommandTests(unittest.TestCase):
 
         def built(base_tree, head_tree, *, simulator_root):
             return self.leg1(base_tree, head_tree, simulator_root=simulator_root)
-        with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()) as printed, \
+        with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(stdout or io.StringIO()) as printed, \
                 mock.patch.object(rule, 'REPOSITORY', self.repo), mock.patch.object(self.tt, 'build_trees', build or built):
             try:
                 code = table_gate_world._entry(list(argv))
@@ -995,6 +862,126 @@ class GateCommandTests(unittest.TestCase):
         with self.assertRaises(rule.Refused):
             rule.write_exclusive(path, '{}')
         self.assertEqual(path.read_bytes(), earlier)
+
+    def test_the_report_is_published_last(self):
+        """The sixth review's case: a closed pipe at the command's final print exited 2 but left a valid-looking report.
+        Every output that can fail is written and flushed before the report is created: a failure at the final print, at
+        the flush, or while the report itself is written and flushed, exits 2 and leaves no report; a run that succeeds
+        writes and flushes all of its output while no report exists, then creates it, and the report checks."""
+        import io
+        from unittest import mock
+        self.write({'docs/notes.md': 'the change\n'})
+        head = self.commit('docs')
+        path = Path(self.folder.name) / 'report.json'
+        argv = ('gate', self.base, head, '--simulator-root', str(self.simulator), '--json', str(path))
+
+        class Stdout(io.StringIO):
+            """Fails at the final print ('{"code"...') or at a flush, as a closed pipe does; records whether the report
+            existed when anything was written or flushed."""
+            def __init__(self, fail=None):
+                super().__init__()
+                self.fail, self.saw_report = fail, False
+
+            def write(self, text):
+                self.saw_report |= path.exists()
+                if self.fail == 'final' and text.startswith('{"code"'):
+                    raise BrokenPipeError(32, 'Broken pipe')
+                return super().write(text)
+
+            def flush(self):
+                self.saw_report |= path.exists()
+                if self.fail == 'flush':
+                    raise BrokenPipeError(32, 'Broken pipe')
+                return super().flush()
+        for fail in ('final', 'flush'):
+            with self.subTest(fail=fail):
+                code, text = self.cli(*argv, stdout=Stdout(fail))
+                self.assertEqual(code, 2, text)
+                self.assertIn('BrokenPipeError', text)
+                self.assertFalse(path.exists(), 'a run that exited 2 left a report')
+        with mock.patch.object(rule.os, 'fsync', side_effect=OSError(28, 'No space left on device')):
+            code, text = self.cli(*argv)
+        self.assertEqual(code, 2, text)
+        self.assertFalse(path.exists(), 'a report whose write failed was left')
+        stdout = Stdout()
+        code, text = self.cli(*argv, stdout=stdout)
+        self.assertEqual(code, 0, text)
+        self.assertIn('"code": 0', text)
+        self.assertFalse(stdout.saw_report, 'output was written or flushed after the report existed')
+        self.assertEqual(rule.check_stored(json.loads(path.read_text()), repo=self.repo)['head'], rule.tree_of(self.repo, head))
+
+    def test_the_build_routing_finds_a_difference_at_the_final_byte(self):
+        """The sixth review's two surviving mutations (the base dump loaded twice; the last byte of every leaf left out of
+        the comparison) passed every test that replaced the whole build or built its two dumps separately. Here the REAL
+        table_gate_tables.build_trees routes the gate's two materialised trees, and only the per-tree build child
+        (dump_tree) is replaced, by one that writes each tree's dump from what that tree holds: two distinct dump files.
+        The head commit changes one engine file, and its tables then differ from the base's in the FINAL byte of one
+        calculator leaf and of the binding (each leaf's last entry). The gate exits 3, in-process and at the command line,
+        and locates exactly those two leaves at their last entries with one differing byte each; the stored report
+        checks; and a head that changes nothing the build reads exits 0 through the same routing."""
+        from unittest import mock
+        tt, build_trees = self.tt, self.tt.build_trees
+        last = (('calculator', 'c.mv_priority'), ('binding', '.binding'))
+        calls = []
+
+        def dump_tree(tree, out, *, simulator_root, python=None, timeout=3600):
+            changed = 'return 4' in (Path(tree) / 'gpu_engine' / 'action_history.py').read_text()
+            tables = synthetic_tables(self.manifest)
+            if changed:
+                for family, leaf in last:
+                    tables[family][leaf].reshape(-1).view(np.uint8)[-1] ^= 1
+            tt.save(out, tables)
+            calls.append(dict(tree=Path(tree).name, out=str(out), changed=changed, simulator=simulator_root))
+            return dict(counts={f: len(g) for f, g in tables.items()}, origins={'gpu_engine': 1, 'pokezero': 1})
+        docs_only = (self.write({'docs/notes.md': 'the change\n'}), self.commit('docs'))[1]
+        self.write({'gpu_engine/action_history.py': 'def record_move():\n    return 4\n'})
+        head = self.commit('engine')
+        path = Path(self.folder.name) / 'final-byte.json'
+        with mock.patch.object(tt, 'dump_tree', dump_tree):
+            same = self.gate(docs_only, leg1=build_trees)
+            out = self.gate(head, leg1=build_trees)
+            code, text = self.cli('gate', self.base, head, '--simulator-root', str(self.simulator), '--json', str(path),
+                                  build=build_trees)
+        self.assertEqual(same['code'], 0, same.get('refused'))
+        self.assertEqual(out['code'], 3, out.get('refused'))
+        self.assertEqual(code, 3, text)
+        resolved = str(self.simulator.resolve())
+        self.assertEqual([(c['tree'], c['changed'], c['simulator']) for c in calls],
+                         [('base', False, resolved), ('head', False, resolved)] + [('base', False, resolved), ('head', True, resolved)] * 2)
+        self.assertEqual(len({c['out'] for c in calls[2:4]}), 2, 'the two sides were not two distinct dumps')
+        want = {(family, leaf): ([n - 1 for n in self.manifest['leaves'][family][leaf]['shape']], 1) for family, leaf in last}
+        report = out['report']
+        self.assertEqual({(d['family'], d['path']): (d['entry'], d['differing_bytes']) for d in report['differences']}, want)
+        self.assertEqual(want[('calculator', 'c.mv_priority')][0], [915])
+        self.assertEqual((report['differing_leaves'], report['families']['calculator']['differing_bytes'],
+                          report['families']['binding']['differing_bytes']), (2, 1, 1))
+        stored = json.loads(path.read_text())
+        self.assertEqual(rule.check_stored(stored, repo=self.repo, simulator_root=self.simulator)['head'],
+                         rule.tree_of(self.repo, head))
+        self.assertEqual(stored['differing'], report['differing'])
+
+    def test_a_relative_simulator_root_is_resolved_once(self):
+        """The sixth review's case: a relative simulator root was validated against the parent's working directory but
+        handed as given to build children that run in other directories. It is resolved once, to an absolute path,
+        before its commit is recorded and before the build: from another working directory, in-process and at the
+        command line, the build receives that absolute path and the report records its commit."""
+        import os
+        self.write({'docs/notes.md': 'the change\n'})
+        head = self.commit('docs')
+        where = os.getcwd()
+        try:
+            os.chdir(self.simulator.parent)
+            out = self.gate(head, simulator_root=self.simulator.name)
+            code, text = self.cli('gate', self.base, head, '--simulator-root', os.path.join('.', self.simulator.name))
+        finally:
+            os.chdir(where)
+        resolved = str(self.simulator.resolve())
+        self.assertEqual(out['code'], 0, out.get('refused'))
+        self.assertEqual(out['report']['simulator'], dict(commit=self.simulator_commit))
+        self.assertEqual(code, 0, text)
+        self.assertIn(f'simulator commit {self.simulator_commit}', text)
+        self.assertEqual([{s['simulator'] for s in seen.values()} for seen in self.seen], [{resolved}, {resolved}])
+        self.assertTrue(Path(resolved).is_absolute())
 
     def test_the_simulator_commit_is_recorded(self):
         """The simulator checkout is an explicit argument; the report records its commit, and a consumer given the
@@ -1259,6 +1246,33 @@ class GateCommandTests(unittest.TestCase):
         r['decision'] = dict(code=0, full_gate_required=False)
         self.assertIn("unknown ['decision']", self.refused_stored(r))
 
+    def test_a_stored_report_refuses_redundant_fields_of_another_type(self):
+        """The sixth review's case, on a stored DIFFERING report (the last entry of c.mv_priority changed): the differing
+        leaf's base_shape [916.0] and the located example's differing_bytes true, together or each alone, refuse at the
+        consumer (Python compares both equal to the integers they replace); the report as written checks."""
+        self.write({'docs/notes.md': 'the change\n'})
+        head = self.commit('docs')
+        self.head_edit = lambda t: t['calculator']['c.mv_priority'].reshape(-1).view(np.uint8).__setitem__(-1, 0xff)
+        out = self.gate(head)
+        self.assertEqual(out['code'], 3, out.get('refused'))
+        report = json.loads(json.dumps(out['report']))
+        rule.check_stored(report, repo=self.repo)
+        self.assertEqual(([d['path'] for d in report['differing']], report['differing'][0]['base_shape'],
+                          report['differences'][0]['entry'], report['differences'][0]['differing_bytes']),
+                         (['c.mv_priority'], [916], [915], 1))
+        edits = dict(shape=lambda r: r['differing'][0].update(base_shape=[916.0]),
+                     count=lambda r: r['differences'][0].update(differing_bytes=True))
+        for name, applied in (('both', ('shape', 'count')), ('shape', ('shape',)), ('count', ('count',))):
+            with self.subTest(name):
+                r = json.loads(json.dumps(report))
+                for edit in applied:
+                    edits[edit](r)
+                message = self.refused_stored(r)
+                if 'shape' in applied:
+                    self.assertIn('calculator:c.mv_priority: shapes [916.0] and [916]', message)
+                if applied == ('count',):     # with both, the shape refusal is reported first
+                    self.assertIn("a located example's differing bytes are not a count", message)
+
     def test_a_report_on_other_trees_refuses(self):
         report, _ = self.stored()
         report['trees'] = dict(base=report['trees']['head'], head=report['trees']['base'])
@@ -1521,33 +1535,7 @@ class TableGateTests(World, unittest.TestCase):
         _emit('fixture:' + name, report)
         return report
 
-    # ------------------------------------------------------------------------------------------- the rule, measured
-
-    def test_full_gate_rule_matches_the_measured_reads(self):
-        """The measurements cross-check the advisory field classification, closure and data list; the gate reads none of
-        it. Trace the engine step's initialisation and the encoder with the belief tables wrapped (attribute
-        reads) and labelled (jaxpr data flow): the fields read must agree with the field classification. Every file the
-        traces find, every Python file the table and game build runs and every first-party module it imports must be
-        in the static closure (or be the gate's own); every data file or script the build opens or runs must be listed
-        build data, and every listed one opened. The engine step itself
-        is traced in tests/test_table_gate_full.py (minutes and several GB)."""
-        measured = self.measure_reads(self.snap.states[1], self.snap.publics[1], step=False)
-        built = self.measure_build()
-        closure = rule.static_closure()
-        traced = (measured['step_files'] | measured['encoder_files']
-                  | {p for p in built['build'] | built['calculator'] if p.endswith('.py')})
-        print('TABLE_GATE ' + json.dumps(dict(case='rule:measured', fold_at_initialisation=sorted(measured['fold']),
-                                              encoder=sorted(measured['encoder']), seconds=measured['seconds'],
-                                              closure=len(closure), traced=len(traced), imported=len(built['imported']),
-                                              opened=sorted(built['opened'])), sort_keys=True),
-              file=sys.stderr, flush=True)
-        self.assertEqual(measured['state_outputs_on_tables'], dict(init=0))
-        try:
-            rule.check_fields(rule.schema_fields(), rule.BELIEF_FIELDS, fold_reads=measured['fold'],
-                              encoder_reads=measured['encoder'], fold_complete=False)
-            rule.check_closure(closure, traced=traced, imported=built['imported'], opened=built['opened'])
-        except rule.Refused as refusal:
-            self.fail(str(refusal))
+    # ------------------------------------------------------------------------------------------- the mutation table
 
     def test_mutation_table_sites_are_unique(self):
         from gpu_engine import table_gate_mutations as mutations

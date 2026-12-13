@@ -155,7 +155,7 @@ def load(path):
 
 def load_manifest(path=MANIFEST):
     """The committed leaf manifest: {schema, version, contract, mapping, species_axis, leaves: {family: {path: {rank,
-    dtype, shape, class}}}}. Refuses a file that is not one."""
+    dtype, shape}}}}. Refuses a file that is not one."""
     path = Path(path)
     if not path.is_file():
         raise Refused(f'no leaf manifest at {path}')
@@ -175,7 +175,7 @@ def _manifest(manifest, path):
     problems = []
     for family in FAMILIES:
         for name, entry in leaves[family].items():
-            ok = isinstance(entry, dict) and set(entry) == {'rank', 'dtype', 'class', 'shape'}
+            ok = isinstance(entry, dict) and set(entry) == {'rank', 'dtype', 'shape'}
             shape = entry.get('shape') if ok else None
             ok = ok and isinstance(shape, list) and all(isinstance(n, int) and not isinstance(n, bool) and n > 0
                                                         for n in shape) and entry['rank'] == len(shape)
@@ -184,8 +184,8 @@ def _manifest(manifest, path):
             except TypeError:
                 ok = False
             if not ok:
-                problems.append(f'{family}:{name}: {entry!r} is not a leaf entry (rank, dtype, class and a whole shape of '
-                                'positive dimensions at that rank)')
+                problems.append(f'{family}:{name}: {entry!r} is not a leaf entry (rank, dtype and a whole shape of positive '
+                                'dimensions at that rank)')
     for key in axis['leaves']:
         family, _, name = str(key).partition(':')
         entry = leaves.get(family, {}).get(name)
@@ -197,22 +197,14 @@ def _manifest(manifest, path):
 
 
 def make_manifest(tables, *, version, contract, mapping, previous=None):
-    """A leaf manifest of ``tables`` (one tree's dump): every leaf's path, rank, dtype, whole shape and class
-    (table_gate_rule.leaf_class, an advisory annotation), and the leaves whose axis 0 is the K1 source species axis. A layout change writes the
-    next version with this and states, in ``mapping``, what each leaf of the previous version became."""
-    from gpu_engine import table_gate_rule as rule
+    """A leaf manifest of ``tables`` (one tree's dump): every leaf's path, rank, dtype and whole shape, and the leaves
+    whose axis 0 is the K1 source species axis. A layout change writes the next version with this and states, in
+    ``mapping``, what each leaf of the previous version became."""
     rows = _species_rows(tables, 'this tree')
-    leaves, unclassified = {}, []
+    leaves = {}
     for family in FAMILIES:
-        leaves[family] = {}
-        for name, value in sorted(tables[family].items()):
-            kind = rule.leaf_class(family, name)
-            if kind is None:
-                unclassified.append(f'{family}:{name}')
-            leaves[family][name] = dict(rank=int(value.ndim), dtype=str(value.dtype), shape=[int(n) for n in value.shape],
-                                        **{'class': kind})
-    if unclassified:
-        raise Refused('leaves the rule does not classify: ' + ', '.join(unclassified))
+        leaves[family] = {name: dict(rank=int(value.ndim), dtype=str(value.dtype), shape=[int(n) for n in value.shape])
+                          for name, value in sorted(tables[family].items())}
     axis = sorted(f'{family}:{name}' for family in FAMILIES for name, value in tables[family].items()
                   if value.ndim and value.shape[0] == rows)
     return dict(schema=MANIFEST_SCHEMA, version=version, contract=contract, mapping=mapping, previous=previous,

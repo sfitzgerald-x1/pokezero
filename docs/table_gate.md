@@ -12,7 +12,7 @@ differing byte; see [What the fixture covers](#what-the-fixture-covers).
 Code: `gpu_engine/table_gate.py` (recording, encoding, comparison profiles), `gpu_engine/table_gate_world.py` (the
 games, the production bundle and a command line), `gpu_engine/table_gate_tables.py` and its leaf manifest
 `gpu_engine/table_gate_manifest.json` (leg 1), `gpu_engine/table_gate_rule.py` (the gate command, its admission
-checks, the report check and the advisory closure). The gate compares; it decides nothing about the full GPU gate.
+checks and the report check). The gate compares; it decides nothing about the full GPU gate.
 
 ## Comparison profiles
 
@@ -46,10 +46,9 @@ Before any comparison, each side on its own must match the committed **leaf mani
 129 calculator leaves and 1 binding leaf; 27 of the 305 are rank 0), each of its rank, dtype and whole shape (every
 dimension). A leaf missing on both sides is refused there, as is any extra leaf. Every leaf must be nonempty (a
 zero-byte leaf refuses, and so does a comparison of zero bytes), and the 80 leaves the manifest puts on the source
-species axis must have its 221 rows (padding row 0 and the 220 species), so a zero-length species axis refuses. Each
-leaf also carries a class (fold-read or encoder-only, from the advisory classification below); nothing reads it to
-decide anything. Every later layout change runs the gate command against its base and quotes leg 1's leaf counts per
-family.
+species axis must have its 221 rows (padding row 0 and the 220 species), so a zero-length species axis refuses. A
+manifest entry holds exactly a rank, a dtype and a shape. Every later layout change runs the gate command against its
+base and quotes leg 1's leaf counts per family.
 
 **A layout change changes the manifest in its diff.** A change that adds, removes or reshapes a leaf (a new version
 axis, a lane map) writes the next manifest version (`python -m gpu_engine.table_gate_world manifest OUT.json --version
@@ -60,7 +59,7 @@ refused, so a layout change also adds the entry-for-entry proof of its mapping.
 ## The gate command: a comparison and nothing else
 
 ```sh
-python -m gpu_engine.table_gate_world gate BASE_COMMIT HEAD_COMMIT --simulator-root PATH [--json OUT] [--advise]
+python -m gpu_engine.table_gate_world gate BASE_COMMIT HEAD_COMMIT --simulator-root PATH [--json OUT]
 ```
 
 It materialises both commits, builds both trees' tables, compares them and reports (`table_gate_rule.gate`,
@@ -72,7 +71,7 @@ stacked PRs may share one run at the top of the stack.
 |---|---|
 | 0 | leg 1 is identical |
 | 3 | leg 1 found a difference |
-| 2 | refused, or failed for any reason: a malformed or non-canonical commit id, a tree holding a symbolic link, a first-party module loaded from outside its tree, a build that fails or times out, a bad simulator root, an existing report file, an argument error, any exception |
+| 2 | refused, or failed for any reason: a malformed or non-canonical commit id, a tree holding a symbolic link, a first-party module loaded from outside its tree, a build that fails or times out, a bad simulator root, an existing report file, an argument error, a failure to print or flush its output or to write the report, any exception |
 
 There is no exit 1, and no report field says whether a full gate is required.
 
@@ -93,19 +92,21 @@ There is no exit 1, and no report field says whether a full gate is required.
    the import path and the simulator checkout given explicitly. After its imports, each build child asserts that every
    first-party module it loaded (`pokezero`, `gpu_engine`, and any other package or module the tree provides at its top
    or under `src/`) came from inside the materialised tree, from its file and every package path, and that nothing came
-   from the checkout the tool runs from (`check_origins`). Otherwise the child exits non-zero and the gate refuses. Each
+   from the checkout the tool runs from (`check_origins`). The simulator root is resolved once, in the parent, to an
+   absolute path (`resolve_simulator_root`), before its commit is recorded and before either child starts; both
+   children, which run in other working directories, get that path, so a relative root cannot mean two places. Otherwise the child exits non-zero and the gate refuses. Each
    child prints how many first-party modules per package it loaded from its tree; the command prints that account. Both
    folders are verified again after the build, so a build that writes into the tree it builds from refuses.
 5. **The parent imports nothing from the engine.** `table_gate_world._entry` hands `gate` to `table_gate_rule.main`
    before importing anything else. The parent process then imports only the gate's own modules (`table_gate_rule`,
    `table_gate_tables`), the standard library and numpy, never `pokezero`, an engine module or `table_gate`. The
    simulator checkout is not resolved through engine code: it is the explicit `--simulator-root`.
-6. **The report.** It checks the report with the same assertion a stored report gets (`check_report`, below). It
-   prints leg 1's counts, the simulator commit and the build children's import accounts. `--json OUT` creates the report
-   exclusively, after everything else has passed: an existing file at `OUT` refuses before any work starts and is left
-   as it was, and a run that fails writes nothing, so an earlier report can never look current.
-7. **`--advise`** prints, clearly labelled as advisory, the paths whose entries differ between the two trees with each
-   one's importer chain in the static import closure ([below](#advisory-only)). Nothing consumes it.
+6. **The report, published last.** It checks the report with the same assertion a stored report gets (`check_report`,
+   below). It prints leg 1's counts, the simulator commit, the build children's import accounts and a one-line summary,
+   and flushes them. Only then does `--json OUT` create the report, exclusively; nothing that can fail follows, and a
+   failure while the report is written or flushed removes it. An existing file at `OUT` refuses before any work starts
+   and is left as it was. A run that exits 2 for any reason, a closed pipe at the final print included, leaves no
+   report, so an earlier or a failed run's report can never look current.
 
 **The report** holds exactly these fields: the report schema and the tables profile; the manifest version; the two
 commit ids, their tree ids, each side's top-level folder trees (`folder_trees`) and submodule commits (`submodules`);
@@ -125,6 +126,9 @@ there, so the build demonstrably runs without it. The report records each side's
   its manifest dtype and shape hold;
 - every differing leaf is a manifest leaf, listed once, differing in its bytes only (each side carried the manifest's
   dtype and shape), by a positive byte count no larger than the leaf, with both sides' shapes the manifest's;
+- the redundant fields are held to the same exact types as the measured ones: a differing leaf's `base_shape` and
+  `head_shape` are lists of integers, and a located example's `differing_bytes` is an integer (`[916.0]` and `true`,
+  which Python compares equal to `[916]` and `1`, refuse);
 - the per-family, total and K1 counts (leaves, bytes, differing leaves and differing BYTES) equal the sums over the
   leaves, and the K1 rows the manifest's;
 - `identical` holds exactly when no leaf differs, and the located examples are exactly the first entries of the
@@ -199,33 +203,12 @@ admission criterion, and a change that uses it says that it ran on the provision
 independently compiled bundle in the same tree) is not the gate: a change in the shared compiler moves both of its
 sides.
 
-## Advisory only
-
-These help a reviewer read a change. Nothing the gate reports depends on them, and nothing consumes them.
-
-- *The static closure.* It is the static import closure of the engine step, the belief fold, the belief tables'
-  schema and builder, the table preparation, the team build and the gate's own build of tables and games (10 entry
-  modules; 443 files at the previous head). It comes from an AST walk over every import statement in each file, nested
-  ones included, with relative imports resolved and parent packages added. A name that is both a module (`name.py`) and
-  a package (`name/__init__.py`) resolves to both files, since the import system prefers the package. `gate --advise`
-  prints the importer chain of each changed path, from the materialised trees.
-- *The field classification.* Every field of the belief tables (`engine_device_belief.Tables`, 41 fields: 18 fold-read,
-  23 encoder-only, 0 exempt) is classified; the manifest records each leaf's class from it.
-- *The measurements.* The tests trace the engine step's initialisation and step and the encoder (without compiling
-  them) with the belief tables wrapped and labelled. They also record what the table and game build runs, imports and
-  starts, and the regular files it opens through Python in the build process (by a str, bytes or path-like path).
-  They do not see what a child process opens (the node scripts read the simulator checkout) or an open by file
-  descriptor.
-- *What fails the tests.* The fields read must agree with the field classification, and a new or unclassified field
-  fails. The tests fail when a traced file or a measured first-party import lies outside the closure (unless it is one
-  of the gate's own files), when a data file the build opens is not listed, and when a listed one is not opened.
-- *Where they run.* The nightly subset measures the initialisation, the encoder and the build. Tracing the step itself
-  takes minutes and several GB, so `tests/test_table_gate_full.py` (`TableGateRuleStepTests`, CPU, no compile)
-  measures it.
+## An import-time constant
 
 `src/pokezero/belief.py` binds Pressure's never-pressured move set at import time, and `gpu_engine/public_moves.py` turns
-it into the fold-read field `public_foe_targeted`. A measured trace does not see it; the closure holds both files, and
-with one move removed from the set in a copy of the tree, leg 1 finds `public_foe_targeted` differing.
+it into the belief-table field `public_foe_targeted`. A trace of the engine step would not see it; leg 1 compares the
+compiled tables, and with one move removed from the set in a copy of the tree, leg 1 finds `public_foe_targeted`
+differing.
 
 ## Proof that it can fail
 
@@ -234,13 +217,17 @@ identical tables exit 0 and differing tables 3, whatever changed; a ref, an abbr
 and a 64-digit id on a 40-digit repository refuse at the command and in a stored report; a missing, absent,
 non-checkout or nested simulator root refuses; a build that raises, times out, returns nothing usable or writes into its
 tree, and any other exception, exits 2; an existing report file refuses and is left as it was, and a failed run writes
-none; a symbolic link (absolute, inside the tree, escaping it) in either tree refuses; the dispatcher, run in a fresh
+none, a closed pipe at the final print, a failed flush and a failed write of the report included (the report is
+created only after the output is flushed); a relative simulator root is resolved once, and the build gets the absolute
+path; through the real `build_trees` routing (only the per-tree build child replaced, writing each tree's dump from
+what that tree holds), two distinct dumps differing at the final byte of a leaf exit 3 with that last entry located; a symbolic link (absolute, inside the tree, escaping it) in either tree refuses; the dispatcher, run in a fresh
 interpreter through a whole comparison, imports nothing from the repository but the gate's own modules; an
 assume-unchanged and a skip-worktree edit in the checkout (git status empty) never reach leg 1; a materialised tree whose
 file bytes, mode, entries, links or gitlink folder differ refuses, and so does a build that writes into either tree;
 submodule commits are recorded and the build sees empty folders; a stored report whose base tree or head tree (each on
 its own), folder trees, submodules or simulator commit is not its own, whose leaf shapes are not the manifest's (the
-dimensions swapped with the same bytes included), or which holds a decision field, refuses. The build child's origin
+dimensions swapped with the same bytes included), whose redundant shapes or counts are of another type (`[916.0]`,
+`true`), or which holds a decision field, refuses. The build child's origin
 check is tested on its own and in a fresh interpreter whose import path puts another `gpu_engine` before the tree's.
 Leg 1 is tested on this tree's dumps: one changed byte, a dtype changed with the same bytes, a scalar against a
 one-element vector and a changed K1 padding row are each found; a leaf removed on one side, a fold-read field or a
@@ -253,7 +240,8 @@ reads it. The comparator is also tested directly: one flipped byte in each of th
 is found in its channel, counted once and located; 0.0 against -0.0 is a difference; a float moved by one ulp leaves the
 digests unchanged. `gpu_engine/table_gate_mutations.py` breaks each check on a copy of the source and requires each named
 test to fail by assertion, judged from the test results: detected, errored (the test raised something else), broken (a
-test was not run) or survived.
+test was not run) or survived. Its rows include the sixth review's two comparison mutations, which survived the earlier
+tests: the base dump loaded twice, and the final byte of every leaf left out of the comparison.
 
 ## What the fixture covers
 
@@ -283,4 +271,4 @@ POKEZERO_TABLE_GATE_FIXTURE_OUT=states.npz python -m unittest \
   tests.test_table_gate_full.TableGateFullTests.test_stored_fixture_is_these_states
 ```
 
-A new fixture changes `PINNED_OBSERVATION_SHA256` and `PINNED_COVERAGE` in `tests/test_table_gate.py`.
+A new fixture changes `PINNED_OBSERVATION_DISCRETE_SHA256` and `PINNED_COVERAGE` in `tests/test_table_gate.py`.

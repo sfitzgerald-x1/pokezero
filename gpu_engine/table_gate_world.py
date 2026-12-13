@@ -9,7 +9,7 @@ Command line (the per-change check: run ``encode`` in the base tree and in the c
 
     python -m gpu_engine.table_gate_world encode OUT.npz [--fixture tests/fixtures/table_gate/states.npz]
     python -m gpu_engine.table_gate_world compare BASE.npz HEAD.npz [--json REPORT.json]
-    python -m gpu_engine.table_gate_world gate BASE_COMMIT HEAD_COMMIT --simulator-root PATH [--json REPORT.json] [--advise]
+    python -m gpu_engine.table_gate_world gate BASE_COMMIT HEAD_COMMIT --simulator-root PATH [--json REPORT.json]
     python -m gpu_engine.table_gate_world coverage [--fixture ...]
     python -m gpu_engine.table_gate_world manifest OUT.json --version N --mapping TEXT   (a layout change's new manifest)
     python -m gpu_engine.table_gate_world record RECORDING.npz            (full gate; engine step, accelerator)
@@ -23,9 +23,8 @@ bytes and differing bytes per channel; it exits 0 when identical, 1 on any diffe
 simulator checkout. It writes each commit's tree into a fresh temporary folder from the git objects of the repository it
 runs from, verifies each file there against git ls-tree, builds and compares both trees' tables there (leg 1,
 gpu_engine/table_gate_tables.py) and reports. It decides nothing about the full GPU gate. It exits 0 when the tables are
-identical, 3 when they differ, and 2 when it refuses or fails for any reason. ``--json`` creates the report (an existing
-file refuses). ``--advise`` adds the advisory import graph of the changed paths, consumed by nothing. ``manifest``
-writes this tree's leaf manifest. ``coverage`` states what the fixture's states contain. ``record`` plays the games once (in the base tree) and ``replay`` encodes that common
+identical, 3 when they differ, and 2 when it refuses or fails for any reason. ``--json`` creates the report, last (an
+existing file refuses; a run that fails leaves none). ``manifest`` writes this tree's leaf manifest. ``coverage`` states what the fixture's states contain. ``record`` plays the games once (in the base tree) and ``replay`` encodes that common
 recording in each tree: the full gate in base-versus-head form, which is PROVISIONAL until its first clean run and not
 an admission criterion.
 """
@@ -178,71 +177,6 @@ class World:
                         showdown=dict(root=cls.root, commit=SHOWDOWN_PIN))
         tables, _, _ = cm.build(document, cls.config(), cls.k1(), set_posterior_law=3)
         return tables
-
-    @classmethod
-    def measure_reads(cls, state, public, *, step, progress=None):
-        """What the full-gate rule is checked against (table_gate_rule): the belief-table fields and repository files
-        read by the engine step's initialisation (from ``cls.initial``), by the step itself when ``step`` (from
-        ``state``/``public``; its trace takes minutes and several GB, so the nightly subset leaves it to
-        tests/test_table_gate_full.py), and by the encoder (from ``state``/``public``). Traced, not compiled. Also the
-        number of engine-state outputs that depend on the belief tables (0 expected)."""
-        import jax
-        import jax.numpy as j
-        from gpu_engine import engine_device_observation as encoder, engine_device_trackers as trackers, transition
-        from gpu_engine import table_gate_rule as rule
-        table, observation = cls.engine_tables, cls.bundle_a.observation
-        belief = observation.belief
-        others = [f for f in observation._fields if f != 'belief']
-
-        def init(entries, s):
-            out = transition.initialize_with_public(s, table, belief_tables=entries[0])
-            return out.state, out.trackers
-
-        def advance(entries, s, p, a):
-            out = transition.step_with_public(s, a, table, p, belief_tables=entries[0])
-            return out.step.state, out.trackers
-
-        def encode(entries, s, p):
-            tables = observation._replace(belief=entries[0], **dict(zip(others, entries[1:])))
-            b = s.hp.shape[0]
-            masks = transition.action_mask(s, table)
-            return [encoder.encode(s, trackers.readout(p, j.full(b, k, j.int32)), tables, observer_sides=j.full(b, k, j.int32),
-                                   legal_action_mask=masks[:, k]) for k in range(2)]
-        state, public = jax.tree.map(j.asarray, state), jax.tree.map(j.asarray, public)
-        runs = dict(init=rule.trace_reads(init, [('belief', belief)], cls.initial, progress=progress))
-        if step:
-            actions = j.zeros((state.hp.shape[0], 2), j.int32)
-            runs['step'] = rule.trace_reads(advance, [('belief', belief)], state, public, actions, progress=progress)
-        runs['encoder'] = rule.trace_reads(encode, [('belief', belief)] + [(f, getattr(observation, f)) for f in others],
-                                           state, public, progress=progress)
-        fold, step_files = set(), set()
-        for name in ('init', 'step'):
-            if name in runs:
-                f, files = rule.reads(runs[name], 'belief')
-                fold |= f
-                step_files |= files
-        encoder_fields, encoder_files = rule.reads(runs['encoder'], 'belief')
-        for name in others:
-            encoder_files |= rule.reads(runs['encoder'], name)[1]
-        n = len(jax.tree.leaves(cls.initial))
-        tainted = {name: sum(1 for m in runs[name]['outputs'][:n] if m) for name in runs if name != 'encoder'}
-        return dict(fold=fold, encoder=encoder_fields, step_files=step_files, encoder_files=encoder_files,
-                    state_outputs_on_tables=tainted, outside=sorted(name for name, r in runs.items() if '<outside>' in r['files']),
-                    seconds={name: r['seconds'] for name, r in runs.items()},
-                    equations={name: r['equations'] for name, r in runs.items()})
-
-    @staticmethod
-    def measure_build():
-        """What a fresh table and game build touches (table_gate_rule.watch_build), measured in a new interpreter so
-        that what this process has already imported or cached does not hide anything: {build: files the table and game
-        build runs, opens and starts; calculator: the same for the calculator build; opened: the data files and scripts
-        either opens or runs; imported: the repository modules loaded once both are built}."""
-        p = subprocess.run([sys.executable, '-B', '-m', 'gpu_engine.table_gate_world', 'build-files'], capture_output=True,
-                           text=True, timeout=1800)
-        if p.returncode != 0:
-            raise RuntimeError('the build measurement failed:\n' + p.stderr[-3000:])
-        found = json.loads(p.stdout.strip().splitlines()[-1])
-        return {k: set(v) for k, v in found.items()}
 
     @classmethod
     def compile_catalog(cls):
@@ -437,19 +371,7 @@ def main(argv=None):
     replay = sub.add_parser('replay', help="encode a common recording with this tree's tables (engine step)")
     replay.add_argument('recording')
     replay.add_argument('out')
-    sub.add_parser('build-files', help='internal: the files a fresh build runs, opens and starts (table_gate_rule)')
     args = parser.parse_args(argv)
-    if args.command == 'build-files':
-        with table_gate_rule.watch_build() as build:
-            _Command.build()
-        with table_gate_rule.watch_build() as calculator:
-            _Command.full_bundle_a()
-        _Command.cleanup()
-        print(json.dumps(dict(build=sorted(table_gate_rule.build_files(build)),
-                              calculator=sorted(table_gate_rule.build_files(calculator)),
-                              opened=sorted(table_gate_rule.build_data(build) | table_gate_rule.build_data(calculator)),
-                              imported=sorted(table_gate_rule.imported_files()))))
-        return 0
     if args.command == 'manifest':
         from gpu_engine import table_gate_tables
         from pokezero.local_showdown import default_showdown_root
