@@ -950,7 +950,7 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move, contract, block
         initial_random = [e for e in audits[i] if e['kind'] in ('INITIAL_RANDOM', 'UNRESOLVED')]
         d = compare_full(ep, engine, ep.lane_view(arrays, i), snaps[i], vocab, mask[i], unmapped)
         case = lane_case(scenario, i)
-        rec = dict(lane=i, case=case['label'] if case else None, status=None, steps=0, uses=0, first_divergence=None,
+        rec = dict(lane=i, case=case['label'] if case else None, case_id=f"{scenario['name']}:{i}", status=None, steps=0, uses=0, first_divergence=None,
                    live=True, last=None, tail=snaps[i]['log_tail'])
         if initial_random:rec.update(status='UNRESOLVED_INITIAL_CHANCE', live=False, detail=initial_random[:3])
         elif d:rec.update(status='INITIAL_MISMATCH', live=False, first_divergence=dict(step='initial', diffs=d))
@@ -1507,8 +1507,10 @@ def merge_public(records, device_out):
         run = device_out / path.name
         if not run.exists():continue
         rec, dev = json.loads(path.read_text()), json.loads(run.read_text())['record']
-        if dev['harness_version'] != rec['harness_version'] or dev['provenance']['engine_source'] != rec['provenance']['engine_source']:
+        a, b = rec['provenance']['engine_source'], dev['provenance']['engine_source']
+        if dev['harness_version'] != rec['harness_version'] or (a != b and not _harness_only(a, b)):
             raise ValueError(f'{path.name}: the device run is not of the same harness and engine source')
+        if a != b:rec['provenance']['public_engine_source'] = b
         if not dev['provenance']['simulator']['certified']:raise ValueError(f'{path.name}: device run not certified')
         rec['verdict']['public'] = dev['verdict']['public']
         rec['registry_eligible'] = rec['verdict']['state'] == 'PROVEN' and rec['verdict']['public'] == 'DEVICE_CONFIRMED'
@@ -1519,6 +1521,16 @@ def merge_public(records, device_out):
         path.write_text(json.dumps(rec, indent=1, default=str) + '\n');merged += 1
     print(json.dumps(dict(merged=merged)))
     return 0
+
+
+HARNESS_FILES = ('gpu_engine/move_proof.py', 'gpu_engine/move_proof_contract.py')
+
+
+def _harness_only(a, b):
+    """Whether two engine source commits differ only in the harness's own files (git, in this checkout)."""
+    out = subprocess.run(['git', '-C', str(ROOT), 'diff', '--name-only', a, b, '--', 'src', 'gpu_engine', 'schemas'],
+                         capture_output=True, text=True)
+    return out.returncode == 0 and set(out.stdout.split()) <= set(HARNESS_FILES)
 
 
 def main(argv=None):
