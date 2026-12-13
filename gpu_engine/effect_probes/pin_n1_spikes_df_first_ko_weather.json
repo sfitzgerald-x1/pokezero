@@ -1,0 +1,178 @@
+{
+ "schema": "pokezero.effect_probe.scenario.v1",
+ "move": "pin_n1_spikes_df_first_ko_weather",
+ "note": "Cause #6 (sim/battle-actions.ts:195-206, data/mods/gen3/scripts.ts:16-33): Both sides have Spikes. Double faint via Explosion. Faster outgoing p1 sends Shedinja (1 HP, KO by Spikes), slower outgoing p2 sends Groudon (Drought). checkFainted requests ONLY p1 while Groudon stays queued; p1 sends Kyogre (Rain), then resumed Groudon enters (takes Spikes AND sets Sun over Rain).",
+ "teams": [
+  [
+   {
+    "species": "Forretress",
+    "moves": [
+     "spikes",
+     "explosion",
+     "splash",
+     "protect"
+    ],
+    "ability": "Sturdy",
+    "item": "",
+    "level": 85
+   },
+   {
+    "species": "Shedinja",
+    "moves": [
+     "splash",
+     "protect",
+     "shadowball",
+     "swordsdance"
+    ],
+    "ability": "Wonder Guard",
+    "item": ""
+   },
+   {
+    "species": "Kyogre",
+    "moves": [
+     "surf",
+     "splash",
+     "protect",
+     "calmmind"
+    ],
+    "ability": "Drizzle",
+    "item": "",
+    "level": 75
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   }
+  ],
+  [
+   {
+    "species": "Pineco",
+    "moves": [
+     "spikes",
+     "splash",
+     "protect",
+     "tackle"
+    ],
+    "ability": "Sturdy",
+    "item": "",
+    "level": 15
+   },
+   {
+    "species": "Groudon",
+    "moves": [
+     "flamethrower",
+     "earthquake",
+     "splash",
+     "protect"
+    ],
+    "ability": "Drought",
+    "item": "",
+    "level": 75
+   },
+   {
+    "species": "Starmie",
+    "moves": [
+     "splash",
+     "surf",
+     "recover",
+     "protect"
+    ],
+    "ability": "Illuminate",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Blissey",
+    "moves": [
+     "splash",
+     "softboiled",
+     "protect",
+     "seismictoss"
+    ],
+    "ability": "Serene Grace",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Skarmory",
+    "moves": [
+     "splash",
+     "protect",
+     "spikes",
+     "drillpeck"
+    ],
+    "ability": "Keen Eye",
+    "item": "Leftovers"
+   },
+   {
+    "species": "Swampert",
+    "moves": [
+     "splash",
+     "protect",
+     "surf",
+     "earthquake"
+    ],
+    "ability": "Torrent",
+    "item": "Leftovers"
+   }
+  ]
+ ],
+ "script": [
+  [
+   "move 1",
+   "move 1"
+  ],
+  [
+   "move 2",
+   "move 2"
+  ],
+  [
+   "switch 2",
+   "switch 2"
+  ],
+  [
+   "switch 3",
+   ""
+  ],
+  [
+   "move 3",
+   "move 4"
+  ]
+ ],
+ "axes": [],
+ "expect": {
+  "exact": true
+ },
+ "require_fields": [
+  "item_knocked",
+  "destiny_bond",
+  "effect"
+ ]
+}

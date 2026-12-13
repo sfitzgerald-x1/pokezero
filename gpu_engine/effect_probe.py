@@ -192,7 +192,8 @@ def _name(vocab, kind, index):
 
 def requested_seats(state):
     hp = np.take_along_axis(np.asarray(state['hp']), np.asarray(state['active'])[..., None], axis=2)[..., 0]
-    forced = np.asarray(state['forced_switch']) | (hp <= 0)
+    queued = np.asarray(state['queued_switch_target']) >= 0 if 'queued_switch_target' in state else np.zeros_like(hp, dtype=bool)
+    forced = (np.asarray(state['forced_switch']) | (hp <= 0)) & ~queued
     return (~forced.any(axis=1)[:, None] | forced) & ~np.asarray(state['done'])[:, None]
 
 
