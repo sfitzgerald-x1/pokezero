@@ -38,6 +38,7 @@ import copy
 import importlib
 import json
 import random
+import re
 import subprocess
 import sys
 import time
@@ -69,6 +70,11 @@ FILLER_EXCLUDED = frozenset({'roar', 'whirlwind', 'sleeptalk', 'transform', 'bat
                              'perishsong', 'destinybond', 'trick', 'memento', 'counter', 'mirrorcoat', 'solarbeam',
                              'wrap'})
 MIN_FILLER = 4
+
+# A side-1 Substitute raised early and re-raised after a break (Showdown fails a second one while the first stands).
+SUB_SCRIPT = {k: ['', 'move:substitute'] for k in (0, 1, 3, 5)}
+# Weather a handler needs (handler source names it) -> the ability that sets it from the attacker's lead.
+WEATHER_SETTERS = {'sandstorm': 'sandstream', 'raindance': 'drizzle', 'sunnyday': 'drought', 'hail': None}
 
 # Forced coordinates (side 0, the user of the move under proof): accuracy hit, secondary applied, no critical hit.
 HIT = {'draws.0.6': 0}
@@ -105,7 +111,7 @@ for (const [id, entry] of Object.entries(sets)) {
   const s = gen3.species.get(id);
   const pool = new Set(), abilities = new Set();
   for (const set of entry.sets) {(set.movepool || []).forEach(x => pool.add(x)); (set.abilities || []).forEach(x => abilities.add(x));}
-  species[id] = {id, name: s.name, base: s.baseSpecies, types: s.types, level: entry.level, spe: s.baseStats.spe,
+  species[id] = {id, name: s.name, base: s.baseSpecies, num: s.num, hp: s.baseStats.hp, types: s.types, level: entry.level, spe: s.baseStats.spe,
     bulk: s.baseStats.hp + s.baseStats.def + s.baseStats.spd, gender: s.gender || null,
     abilities: [...abilities].sort(), legal_abilities: Object.values(s.abilities), movepool: [...pool].sort()};
 }
@@ -129,7 +135,11 @@ function stub(log, name) {
     if (typeof k === 'symbol' || k === 'then') return undefined;
     if (k === 'debug' || k === 'hint') return () => undefined;
     log.push(name + '.' + String(k)); return stub(log, name + '.' + String(k));},
-    apply: () => {log.push(name + '()'); return stub(log, name + '()');}});
+    apply: (t, self, args) => {log.push(name + '()');
+      // chainModify / modify ratios, so an accuracy modifier that only raises a 100% move is known to change nothing
+      if (/(chainModify|modify)$/.test(name)) {const a = args[0]; log.ratios = (log.ratios || []).concat(
+        [Array.isArray(a) ? a[0] / (a[1] || 4096) : typeof a === 'number' && args.length > 1 ? a / args[1] : a]);}
+      return stub(log, name + '()');}});
 }
 function mon(log, name, fields) {
   return new Proxy(fields, {get: (t, k) => {
@@ -205,7 +215,12 @@ function interactionsOf(m) {
           onSourceDamagingHit: () => fn.call(self, 10, other, holder, move)}[key];
         result = typeof fn === 'function' ? call() : fn;
       } catch (e) {log.push('threw')}
-      if (result !== undefined || log.length || JSON.stringify(move) !== before) {
+      // An accuracy handler that only raises the accuracy of a move that already cannot miss changes nothing.
+      const raisesOnly = DEF[key] === 'accuracy' || ATK[key] === 'accuracy' ? (m.accuracy === 100
+        && (log.ratios || []).length > 0 && log.ratios.every(r => typeof r === 'number' && r >= 1)) : false;
+      // A handler that reads the holder's allies acts only in doubles (Plus, Minus).
+      const alliesOnly = typeof fn === 'function' && /\.allies\(|adjacentAllies|alliesAndSelf/.test(String(fn));
+      if (!raisesOnly && !alliesOnly && (result !== undefined || log.length || JSON.stringify(move) !== before)) {
         const tag = arg ? `${key}(${arg})` : key;
         if (!why.includes(tag)) why.push(tag + (log.some(x => x.startsWith('deleted:')) ? '[' + log.find(x => x.startsWith('deleted:')).slice(8) + ']' : ''));
       }
@@ -434,33 +449,32 @@ def contract_cases(b, contract, facts):
             sid = sorted(holders, key=lambda s: (-b.species[s]['bulk'], s))[0]
             if e['side'] == 'defender':
                 holder = member(facts, sid, filler_moves(facts, b.species[sid], mid, 4), e['name'])
-                force = dict(base_force)
-                if any('onCriticalHit' in w for w in e['why']):force['draws.0.4'] = 0
-                case(e['id'], [e['id']], [attackers, _with_lead(holder, defenders)], force)
+                for tag, force in roll_variants(move, e, base_force):
+                    case(e['id'] + tag, [e['id']], [weather_lead(b, e, facts, attackers), _with_lead(holder, defenders)], force)
                 src = ' '.join(facts['abilities'][e['ref']]['handlers'].get(k, '') for k in
                                ('onTryHit', 'onHit', 'onSetStatus', 'onTryBoost', 'onTryAddVolatile', 'onImmunity'))
                 if 'this.add(' in src and mc.foe_targeting(move):reveal_controls.append((e, sid))
             else:
                 lead = member(facts, sid, b.with_move(sid), e['name'])
-                rolls = [None]
-                if any('Accuracy' in w for w in e['why']) and move['accuracy'] is not True:
-                    a = move['accuracy']
-                    rolls = sorted({max(0, a - 1), min(a, 99), int(a * 0.8)})
-                if any(w.startswith('onModifyMove') for w in e['why']) and any(s['chance'] < 100 for s in move['secondaries']):
-                    c = min(s['chance'] for s in move['secondaries'])
-                    rolls = sorted({c, min(99, 2 * c - 1)})
-                for r in rolls:
-                    force = dict(base_force)
-                    if r is not None and any('Accuracy' in w for w in e['why']):force['draws.0.6'] = r
-                    elif r is not None:force['secondary.0'] = r
-                    case(e['id'] + ('' if r is None else f'@{r}'), [e['id']], [_with_lead(lead, attackers), defenders], force)
+                foes = defenders
+                other = counterpart(facts, e, b)
+                if other:
+                    osid, oaid = other
+                    foes = _with_lead(member(facts, osid, filler_moves(facts, b.species[osid], mid, 4), _ability_name(facts, oaid)), defenders)
+                for tag, force in roll_variants(move, e, base_force):
+                    case(e['id'] + tag, [e['id']], [_with_lead(lead, attackers), foes], force)
         elif e['kind'] == 'item':
-            if e['side'] == 'defender':
-                holder = dict(defenders[0], item=e['name'])
-                case(e['id'], [e['id']], [attackers, [holder] + defenders[1:]])
-            else:
-                lead = dict(attackers[0], item=e['name'])
-                case(e['id'], [e['id']], [[lead] + attackers[1:], defenders])
+            bound = item_species(facts, e['ref'], b)
+            if bound is False:continue                       # bound to a species no usable set can field
+            for tag, force in roll_variants(move, e, base_force):
+                if e['side'] == 'defender':
+                    holder = (member(facts, bound, filler_moves(facts, b.species[bound], mid, 4), b.plain_ability(bound)
+                                     or b.species[bound]['abilities'][0], item=e['name']) if bound else dict(defenders[0], item=e['name']))
+                    case(e['id'] + tag, [e['id']], [attackers, _with_lead(holder, defenders)], force)
+                else:
+                    lead = (member(facts, bound, b.with_move(bound), b.plain_ability(bound) or b.species[bound]['abilities'][0],
+                                   item=e['name']) if bound else dict(attackers[0], item=e['name']))
+                    case(e['id'] + tag, [e['id']], [_with_lead(lead, attackers), defenders], force)
         elif e['kind'] == 'type':
             sid = b.of_type(e['ref'])
             if sid is None:continue
@@ -469,7 +483,7 @@ def contract_cases(b, contract, facts):
             if b.plain_ability(sid) is None:cases[-1]['note'] = 'the type holder also carries a contract ability'
         elif e['id'] == 'volatile:substitute':
             sub = b.plain_defenders(1, extra=('substitute',))[0]
-            case(e['id'], [e['id']], [attackers, _with_lead(sub, defenders)], script={0: ['', 'move:substitute']})
+            case(e['id'], [e['id']], [attackers, _with_lead(sub, defenders)], script=SUB_SCRIPT)
         elif e['id'] == 'volatile:protect':
             pro = b.plain_defenders(1, extra=('protect',))[0]
             case(e['id'], [e['id']], [attackers, _with_lead(pro, defenders)],
@@ -480,7 +494,8 @@ def contract_cases(b, contract, facts):
     # meets Protect or a Substitute; and a move whose matching effect is secondary meets the holder too.
     for e, sid in reveal_controls:
         for extra, script, tag in ((('protect',), {k: ['', 'move:protect'] for k in (0, 2, 4, 6)}, 'protect'),
-                                   (('substitute',), {0: ['', 'move:substitute']}, 'substitute')):
+                                   (('substitute',), SUB_SCRIPT, 'substitute')):
+            if tag == 'substitute' and b.species[sid].get('hp') == 1:continue   # Shedinja cannot raise a Substitute
             holder = member(facts, sid, filler_moves(facts, b.species[sid], mid, 3, avoid=extra) + list(extra), e['name'])
             case(f'{e["id"]}+{tag}', [f'{e["id"]}+{tag}'], [attackers, _with_lead(holder, defenders)], script=script)
         holder = member(facts, sid, filler_moves(facts, b.species[sid], mid, 4), e['name'])
@@ -493,6 +508,71 @@ def contract_cases(b, contract, facts):
             case(f'{e["id"]}+secondary-control', [f'{e["id"]}+secondary-control'],
                  [[lead] + attackers[1:], _with_lead(holder, defenders)], script={k: ['move:' + control, ''] for k in (1, 3, 5)})
     return cases
+
+
+def roll_variants(move, e, base_force):
+    """[(label suffix, forced coordinates)] for one contract entry (pure): an accuracy modifier meets rolls either side
+    of the plain and the modified thresholds; a critical-hit modifier meets rolls either side of the raised
+    thresholds; a secondary-chance modifier (Serene Grace) meets rolls between the plain and doubled chance."""
+    why = ' '.join(e['why'])
+    if 'Accuracy' in why and move['accuracy'] is not True:
+        a = move['accuracy']
+        rolls = sorted({max(0, a - 1), min(a, 99), max(0, int(a * 0.8) - 1), min(99, int(a * 0.8)), min(99, int(a * 0.9))})
+        return [(f'@acc{r}', dict(base_force, **{'draws.0.6': r})) for r in rolls]
+    if 'CritRatio' in why or 'onCriticalHit' in why:
+        return [(f'@crit{r}', dict(base_force, **{'draws.0.4': r})) for r in (0, 1, 2, 3, 7)]
+    if 'onModifyMove' in why and any(s['chance'] < 100 for s in move['secondaries']):
+        c = min(s['chance'] for s in move['secondaries'])
+        return [(f'@sec{r}', dict(base_force, **{'secondary.0': r})) for r in sorted({c - 1, c, min(99, 2 * c - 1)})]
+    return [('', dict(base_force))]
+
+
+def _quoted(src):
+    """String literals of compiled handler source, escapes decoded (Farfetch\\u2019d -> Farfetch’d)."""
+    out = []
+    for q in re.findall(r'"((?:[^"\\]|\\.)*)"' + r"|'((?:[^'\\]|\\.)*)'", src):
+        text = q[0] or q[1]
+        try:out.append(json.loads('"' + text.replace('"', '\\"') + '"'))
+        except ValueError:out.append(text)
+    return out
+
+
+def counterpart(facts, e, b):
+    """A species holding the ability another ability's handler asks the field for (Gen 3 Plus reads any active Minus,
+    the foe's included), or None (pure)."""
+    if e['kind'] != 'ability':return None
+    src = ' '.join(facts['abilities'].get(e['ref'], {}).get('handlers', {}).values())
+    for want in re.findall(r'''hasAbility\(\s*["'](\w+)["']''', src):
+        if want == e['ref']:continue
+        holders = b.holders(want)
+        if holders:return sorted(holders, key=lambda s: (-b.species[s]['bulk'], s))[0], want
+    return None
+
+
+def item_species(facts, iid, b):
+    """The species an item's handlers name (Light Ball: Pikachu; Stick: Farfetch'd), None when it names none, False
+    when it names only species no usable set fields (pure)."""
+    src = ' '.join(facts['items'].get(iid, {}).get('handlers', {}).values())
+    names = {s['name']: sid for sid, s in facts['species'].items()}
+    nums = {s.get('num'): sid for sid, s in facts['species'].items()}
+    named = [names[q] if q in names else q for q in _quoted(src) if q in names or q in facts['species']]
+    named += [nums[int(n)] for n in re.findall(r'num\s*===\s*(\d+)', src) if int(n) in nums]
+    if not named:return None
+    usable = [sid for sid in named if sid in b.ids]
+    return usable[0] if usable else False
+
+
+def weather_lead(b, e, facts, attackers):
+    """The attack team, led by a weather setter carrying the move when the entry's handlers read a weather (Sand Veil
+    reads sandstorm); otherwise unchanged (pure)."""
+    src = ' '.join(facts['abilities'].get(e['ref'], {}).get('handlers', {}).values()) if e['kind'] == 'ability' else ''
+    for w, setter in WEATHER_SETTERS.items():
+        if setter and 'isWeather' in src and w in _quoted(src):
+            holders = b.holders(setter)
+            if holders:
+                sid = sorted(holders, key=lambda s: (-b.species[s]['bulk'], s))[0]
+                return _with_lead(member(facts, sid, b.with_move(sid), _ability_name(facts, setter)), attackers)
+    return attackers
 
 
 def secondary_control(move, facts):
@@ -578,12 +658,12 @@ def build_scenarios(move_id, facts, contract, *, lanes=DEFAULT_LANES, steps=DEFA
                                   item=('Lum Berry', 'White Herb', 'Leftovers')[len(holders) % 3]))
         if len(holders) == 6:break
     holders = (holders + [m for m in b.plain_defenders(6) if m['species'] not in {h['species'] for h in holders}])[:6]
-    out.append(dict(name='fuzz_holders', teams=[attackers, holders], steps=steps, lanes=FUZZ_LANES,
+    out.append(dict(name='fuzz_holders', teams=[attackers, holders], steps=steps, lanes=min(FUZZ_LANES, lanes),
                     policy=dict(prefer=[move_id, None], p_move=[0.7, 0.0], p_switch=[0.15, 0.3])))
     mirror = [member(facts, m and _sid(facts, m), ['substitute', move_id]
                      + filler_moves(facts, species[_sid(facts, m)], move_id, 2, avoid=('substitute',)), m['ability'])
               for m in b.plain_defenders(6)]
-    out.append(dict(name='fuzz_mirror_substitute', teams=[attackers, mirror], steps=steps, lanes=FUZZ_LANES,
+    out.append(dict(name='fuzz_mirror_substitute', teams=[attackers, mirror], steps=steps, lanes=min(FUZZ_LANES, lanes),
                     policy=dict(prefer=[move_id, move_id], p_move=[0.7, 0.5], p_switch=[0.1, 0.15]),
                     opening=[['', 'move:substitute']]))
     for scenario in out:scenario['move'] = move_id
@@ -655,6 +735,14 @@ def policy_choice(scenario, lane, step, side, snap_side, moves):
 def _bit(bit):return lambda v, s, k: bool(int(v['volatile'][s, k]) & bit)
 
 
+def _stall(v, s, k):
+    """Protect's stall counter of mon (s, k). A request inside a turn (a replacement after a faint) finds the engine's
+    counter saved in queued_stall for the suspended residual, where Showdown's stall volatile still stands."""
+    own = int(v['protect_counter'][s, k])
+    if own == 0 and bool(v['pending_residual']) and int(v['active'][s]) == k:own = int(v['queued_stall'][s])
+    return own
+
+
 # Showdown volatile name -> the engine's view of it on mon (side, slot); move_proof_contract.MAPPED_VOLATILES.
 VOLATILE_MAP = {
     'substitute': lambda v, s, k: int(v['substitute_hp'][s, k]) > 0,
@@ -667,12 +755,12 @@ VOLATILE_MAP = {
     'yawn': lambda v, s, k: int(v['yawn_counter'][s, k]) > 0,
     'partiallytrapped': lambda v, s, k: int(v['partial_trap_counter'][s, k]) > 0,
     'mustrecharge': lambda v, s, k: int(v['recharge_counter'][s, k]) > 0,
-    'stall': lambda v, s, k: int(v['protect_counter'][s, k]) > 0,
-    'trapped': lambda v, s, k: bool(v['trapped'][s]) and int(v['active'][s]) == k,
-    'trapper': lambda v, s, k: (bool(v['trapped'][1 - s]) and int(v['active'][s]) == k
-                                and int(v['trap_source'][1 - s, int(v['active'][1 - s])]) == k),
+    'stall': lambda v, s, k: _stall(v, s, k) > 0,
+    # Mean Look / Spider Web / Block (linked_traps): the target's trap_source names its trapper's slot.
+    'trapped': lambda v, s, k: int(v['trap_source'][s, k]) >= 0,
+    'trapper': lambda v, s, k: int(v['active'][s]) == k and int(v['trap_source'][1 - s, int(v['active'][1 - s])]) == k,
 }
-WEATHER = ('', 'RainDance', 'SunnyDay', 'Sandstorm', 'Hail')
+WEATHER = ('', 'raindance', 'sunnyday', 'sandstorm', 'hail')   # Showdown field.weather ids; weather.NONE..HAIL
 assert set(VOLATILE_MAP) == mc.MAPPED_VOLATILES
 
 
@@ -696,8 +784,14 @@ def compare_full(ep, engine, view, snap, vocab, mask, unmapped):
             alive = m['hp'] > 0 and int(view['hp'][side, slot]) > 0
             if not alive:continue
             v = m['volatiles']
-            check(p + 'stall_counter', v.get('stall') or 0, int(view['protect_counter'][side, slot]))
             names = set(v['names'])
+            stall = v.get('stall') or 0
+            if stall and snap.get('residual_pending') and v.get('stall_duration') == 1:
+                # A request inside a turn (a replacement after a faint) before that turn's residual: a stall counter
+                # that this residual expires can no longer be read (no Protect is chosen before it); the engine
+                # drops it at the turn's start. Compared as absent (move_proof_contract.TURN_LOCAL['stall-expiring']).
+                stall = 0;names.discard('stall')
+            check(p + 'stall_counter', stall, _stall(view, side, slot))
             for n in names - set(VOLATILE_MAP) - set(mc.TURN_LOCAL):unmapped[n] += 1
             want = sorted(n for n in names & set(VOLATILE_MAP))
             got = sorted(n for n, f in VOLATILE_MAP.items() if f(view, side, slot))
@@ -914,8 +1008,10 @@ def run_scenario(ep, engine, showdown, metadata, scenario, move, contract, block
                     us, ts = mc._ident_side(use['user']), mc._ident_side(use['target']) if use['target'] else None
                     uk = _slot_of(lane_sets[i][us], use['user']) if us is not None else None
                     tk = _slot_of(lane_sets[i][ts], use['target']) if ts is not None else None
-                    if ts is None and us is not None and not mc.foe_targeting(move):
-                        ts = 1 - us;tk = pre['sides'][ts]['active']     # a field move meets the foe on the field
+                    if ts is None and us is not None and move['target'] != 'self':
+                        # a field move meets the foe on the field; a move into a Substitute that fails prints no target
+                        # (|move|U|Leer||[still] then -fail on the user)
+                        ts = 1 - us;tk = pre['sides'][ts]['active']
                     pre_user = pre['sides'][us]['mons'][uk] if uk is not None else None
                     pre_target = pre['sides'][ts]['mons'][tk] if tk is not None else None
                     out = mc.classify_use(use, control if is_control else move, pre_target, pre_user, blockers)
@@ -1018,11 +1114,27 @@ def mutation_targets(table, metadata, move_id, contract):
         for p, x in axis0('moves'):
             row = x[m]
             if not np.any(row):continue
+            name = p.rsplit('.', 1)[-1].split('[')[0]
             if x.dtype == bool:new = ~row
-            elif np.issubdtype(x.dtype, np.integer):new = row + 1
+            elif name == 'type' and 'types' in vocab:
+                # a type of the other Gen 3 class (physical <-> special), so Hustle, Thick Fat and STAB can tell
+                current = vocab['types'][int(row)] if row.ndim == 0 else ''
+                new = np.asarray(vocab['types'].index('fire' if current.capitalize() in mc.PHYSICAL_TYPES else 'normal'), x.dtype)
+            elif name == 'accuracy':new = np.asarray(50 if int(np.max(row)) >= 100 else 100, x.dtype) + 0 * row
+            elif name == 'status':new = (row % 6) + 1          # another non-volatile status (1..6)
+            elif name == 'chance':new = np.where(row >= 100, 50, np.minimum(100, row * 2 + 1)).astype(x.dtype)
+            elif np.issubdtype(x.dtype, np.integer):new = row * 2 + 1
             else:new = row * 1.5 + 1
-            out.append(dict(entry=f'row {p}', leaves=[(p, m, new)]))
+            out.append(dict(entry=f'row {p}', leaves=[(p, m, new)], blocking=name in ROW_BLOCKING or p.startswith('.secondary.')))
     return out
+
+
+# Row leaves that carry the move's own data (its type, accuracy, power, primary and secondary effects, targeting): a
+# survivor blocks PROVEN. Other populated row leaves (how Sleep Talk, Encore, Transform or Mimic treat the move) are
+# exercised only by those moves and are reported, not required.
+ROW_BLOCKING = frozenset({'type', 'accuracy', 'power', 'base_power', 'category', 'physical', 'priority', 'target_boosts',
+                          'self_boosts', 'confuse', 'protectable', 'targets_foe', 'crit_ratio', 'critical', 'drain',
+                          'recoil', 'status', 'chance', 'flinch', 'contact'})
 
 
 def mutate(table, leaves):
@@ -1068,8 +1180,8 @@ def record(move, facts, contract, scenarios, cov, reqs, state, state_reasons, pu
         thresholds=[dict(c, note=None) for c in cases] + [
             dict(label=f'{e["id"]} at 100%', note='a 100% effect has no not-applied side') for e in mc.effects(m)
             if e['chance'] >= 100 and e['kind'] != 'weather'],
-        self_test=[dict(entry=x['entry'], leaves=x['leaves_named'], detected=x['detected'], detail=x.get('detail'))
-                   for x in mutations],
+        self_test=[dict(entry=x['entry'], leaves=x['leaves_named'], detected=x['detected'], blocking=x.get('blocking', True),
+                        detail=x.get('detail')) for x in mutations],
         coverage=dict(uses=cov['uses'], hits=cov['hits'], misses=cov['misses'], crits=cov['crits'],
                       applied=dict(cov['applied']), eligible_applied=dict(cov['eligible_applied']),
                       eligible_not_applied=dict(cov['eligible_not_applied'])),
@@ -1203,8 +1315,18 @@ def _git_head():
 
 def _showdown_head(root):
     try:
-        head = (Path(root) / '.git' / 'HEAD').read_text().strip()
-        if head.startswith('ref:'):head = (Path(root) / '.git' / head.split()[1]).read_text().strip()
+        git = Path(root) / '.git'
+        if git.is_file():git = (Path(root) / git.read_text().split('gitdir:', 1)[1].strip()).resolve()
+        head = (git / 'HEAD').read_text().strip()
+        if head.startswith('ref:'):
+            ref = head.split()[1]
+            for d in (git, (git / (git / 'commondir').read_text().strip()).resolve() if (git / 'commondir').exists() else git):
+                if (d / ref).exists():return (d / ref).read_text().strip()
+                packed = d / 'packed-refs'
+                if packed.exists():
+                    for line in packed.read_text().splitlines():
+                        if line.endswith(' ' + ref):return line.split()[0]
+            return None
         return head
     except OSError:
         return None
@@ -1256,8 +1378,12 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
             detected, where = False, None
             try:
                 for scenario in scenarios:
-                    r = run_scenario(ep, engine, None, metadata, scenario, move, contract, blockers, None, replay=replay,
-                                     stop_on_mismatch=True, control=control)
+                    try:
+                        r = run_scenario(ep, engine, None, metadata, scenario, move, contract, blockers, None, replay=replay,
+                                         stop_on_mismatch=True, control=control)
+                    except Exception as error:
+                        detected, where = 'errored', dict(scenario=scenario['name'], error=repr(error)[:300])
+                        break
                     bad = [x for x in r['not_exact'] if x['status'] in ('MISMATCH', 'INITIAL_MISMATCH', 'ENGINE_INVALID_ACTION')]
                     if bad:
                         detected = True
@@ -1268,6 +1394,7 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
             finally:
                 engine.set_table(engine.base_table)
             mutations.append(dict(entry=target['entry'], leaves_named=named, detected=detected,
+                                  blocking=target.get('blocking', True),
                                   detail=where if detected else 'SURVIVED: every scenario still exact'))
     t_self = time.time() - t0 - t_proof
     controls = sorted({e for s in scenarios for c in s.get('lane_cases', []) for e in c['entries'] if '+' in e})

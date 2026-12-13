@@ -295,7 +295,9 @@ class VerdictTests(unittest.TestCase):
         m = facts()['moves']['tackle']
         reqs = mc.requirements(m, [], self.coverage(), {'matchups': 10}, cases=[],
                                mutations=[dict(entry='ability:x', detected=False, detail='SURVIVED'),
-                                          dict(entry='ability:y', detected=None)])
+                                          dict(entry='ability:y', detected=None),
+                                          dict(entry='row .encore.allowed_last', detected=False, blocking=False)])
+        self.assertEqual([n for n, ok, _ in reqs if not ok], ['self-test ability:x'])
         self.assertEqual(mc.state_verdict({'EXACT': 64}, reqs, Counter(), [])[0], 'THIN')
         reqs = mc.requirements(m, [], self.coverage(), {'matchups': 10}, cases=[], mutations=[dict(entry='a', detected=True)])
         self.assertEqual(mc.state_verdict({'EXACT': 64}, reqs, Counter(), []), ('PROVEN', []))
@@ -353,7 +355,8 @@ class RecordTests(unittest.TestCase):
                              and all(d['compared'] for d in rec['comparison']['defining_state'])
                              and state not in ('FAILED',), path.name)
             if state == 'PROVEN':
-                self.assertTrue(all(x['detected'] is not False for x in rec['self_test']), path.name)
+                self.assertTrue(all(x['detected'] is not False for x in rec['self_test'] if x['blocking']), path.name)
+                self.assertTrue(any(x['detected'] for x in rec['self_test']) or not rec['contract'], path.name)
             self.assertTrue(rec['comparison']['compared'] and rec['comparison']['not_compared'], path.name)
 
 

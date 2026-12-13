@@ -429,7 +429,7 @@ def requirements(move, contract, cov, scenario_uses, *, cases, mutations, contro
         n = cov['entries'].get(c, Counter())['encountered']
         need(f'negative control {c}', n >= MINIMUMS['entry'][0], f'encountered {n} times')
     for m in mutations:
-        if m['detected'] is None:continue
+        if m['detected'] is None or not m.get('blocking', True):continue
         need(f'self-test {m["entry"]}', m['detected'], m.get('detail', ''))
     return out
 
@@ -464,6 +464,8 @@ TURN_LOCAL = {
                'faint) has no move left to block (data/moves.ts protect condition duration 1)',
     'endure': 'as Protect: duration 1, nothing left to endure at a request inside the turn',
     'pursuit': "Pursuit's beforeTurnCallback marker, removed when the turn's actions end",
+    'stall-expiring': "Protect's stall counter at a request inside a turn, before the residual that expires it (duration "
+                      "1): no Protect can be chosen before that residual; compared as absent",
     'substitutebroken': 'a marker with no handlers in Gen 3 (data/mods/gen4/conditions.ts; read only by U-turn)',
 }
 COMPARED_SIDE = {'spikes': 'spikes'}

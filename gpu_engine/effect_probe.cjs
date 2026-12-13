@@ -125,7 +125,7 @@ function snapshot(battle) {
           attract:!!v.attract,
           substitute:v.substitute ? v.substitute.hp : null,
           // move_proof's comparison contract: Protect/Detect/Endure's stall counter and the linked trap volatiles
-          stall:v.stall ? (v.stall.counter ?? null) : null,
+          stall:v.stall ? (v.stall.counter ?? null) : null, stall_duration:v.stall ? (v.stall.duration ?? null) : null,
           trapped:!!v.trapped, trapper:!!v.trapper,
           names:Object.keys(v).sort(),
         },
@@ -145,6 +145,7 @@ function snapshot(battle) {
   const winner = !battle.ended ? null : battle.winner === 'p1' ? 0 : battle.winner === 'p2' ? 1 : 2;
   const field = battle.field;
   return {turn:battle.turn, ended:!!battle.ended, winner, sides, log_tail:battle.log.slice(-40),
+    residual_pending:battle.queue.list.some(a => a.choice === 'residual'),
     weather:field.weather || '', weather_duration:field.weather ? (field.weatherState.duration ?? null) : null};
 }
 
