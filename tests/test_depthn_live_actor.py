@@ -276,6 +276,59 @@ class ClientTests(unittest.TestCase):
 
 
 
+class SearchPrefixTests(unittest.TestCase):
+    """The search request's prefix: trailing battle-timer notices after the own request line are cut (a websocket game's
+    prefix ends with one), with both hashes recorded; a bridge-shaped prefix is sent byte-identical."""
+    NOTICE = '|inactive|Time left: 300 sec this turn | 300 sec total | 60 sec grace'
+
+    def call(self, snap):
+        with FakeServer(send(complete)) as server:
+            client = live.Client('127.0.0.1', server.port, rung='DN2W8')
+            response = client.request(snap, decision_index=3, started=live.clock())
+        return server.requests[0], response
+
+    def snap(self, lines, own):
+        return NS(battle_id='literal', owner='p1', stream_id=1, generation=2, prefix_sha256=live.prefix_digest(lines),
+                  lines=tuple(lines), own_request_line=own)
+
+    def test_a_bridge_shaped_prefix_is_sent_byte_identical(self):
+        snap = snapshot()   # ends with its request; its hash is whatever the actor holds
+        sent, response = self.call(snap)
+        self.assertEqual((sent['lines'], sent['prefix_sha256'], sent['own_request_line']), (list(snap.lines), snap.prefix_sha256, snap.own_request_line))
+        self.assertEqual(response['prefix_sent'], dict(sha256=snap.prefix_sha256, notices_cut=0))
+        self.assertEqual(live.search_prefix(snap.lines, snap.own_request_line), (list(snap.lines), 0))
+
+    def test_trailing_timer_notices_are_cut_and_both_hashes_recorded(self):
+        line = fixture.request()
+        for tail in ([self.NOTICE], [self.NOTICE, '|inactiveoff|Battle timer is now OFF.'], ['|inactiveoff|Battle timer is now OFF.']):
+            with self.subTest(tail=tail):
+                lines = ['|turn|1', self.NOTICE, '|', line] + tail   # a notice mid-prefix is kept
+                snap = self.snap(lines, line)
+                sent, response = self.call(snap)
+                kept = lines[:4]
+                self.assertEqual(sent['lines'], kept)
+                self.assertEqual(sent['prefix_sha256'], live.prefix_digest(kept))
+                self.assertNotEqual(sent['prefix_sha256'], snap.prefix_sha256)
+                self.assertEqual(response['prefix_sent'], dict(sha256=live.prefix_digest(kept), notices_cut=len(tail)))
+
+    def test_anything_else_after_the_request_changes_nothing(self):
+        line = fixture.request()
+        for tail in (['|t:|1797000000'], [self.NOTICE, '|'], ['|c|~|inactive|x'], ['|inactivex|Time left: 3 sec'], ['inactive|Time left'],
+                     [self.NOTICE, '|-message|x']):
+            with self.subTest(tail=tail):
+                lines = ['|turn|1', line] + tail
+                self.assertEqual(live.search_prefix(lines, line), (lines, 0))
+                sent, response = self.call(self.snap(lines, line))
+                self.assertEqual(sent['lines'], lines)
+                self.assertEqual(response['prefix_sent']['notices_cut'], 0)
+
+    def test_the_own_request_line_is_the_last_one(self):
+        line = fixture.request()
+        lines = [line, self.NOTICE, '|turn|2', line, self.NOTICE]   # the same request line twice: the cut is after the last
+        self.assertEqual(live.search_prefix(lines, line), (lines[:4], 1))
+        self.assertEqual(live.search_prefix(['|turn|1', self.NOTICE], line), (['|turn|1', self.NOTICE], 0))   # no request: unchanged
+
+
 class SearchTablesFieldTests(unittest.TestCase):
     """The client's search_tables field: absent for the default pin, the pin's compact identity otherwise; a COMPLETE
     response must name exactly the pin asked for (gpu_engine.search_world_source.request_problem is the server's half)."""
