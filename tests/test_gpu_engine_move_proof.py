@@ -158,6 +158,11 @@ class ScenarioTests(unittest.TestCase):
         self.assertTrue(grace)
         self.assertEqual(cases[grace[0]]['teams'][0][0]['ability'], 'Serene Grace')
 
+    def test_no_scenario_exceeds_the_lane_batch(self):
+        for lanes in (2, 4, 16, 64):
+            for s in mp.build_scenarios('blizzard', facts(), contract('blizzard'), lanes=lanes):
+                self.assertLessEqual(s['lanes'], lanes, (lanes, s['name']))
+
     def test_threshold_defender_is_eligible(self):
         th = next(s for s in self.scenarios('blizzard') if s['name'] == 'thresholds')
         labels = [x['label'] for x in th['lane_cases']]

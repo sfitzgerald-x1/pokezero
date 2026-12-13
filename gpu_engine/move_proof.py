@@ -664,17 +664,21 @@ def build_scenarios(move_id, facts, contract, *, lanes=DEFAULT_LANES, steps=DEFA
                     g = dict(c, label=c['label'].replace(str(chance), str(2 * chance)) + ' (Serene Grace)', value=v)
                     lc.append(dict(label=g['label'], entries=[], teams=[_with_lead(lead, attackers), defenders],
                                    force=dict(force, **{c['field']: v}), script={}, threshold=g))
-        per = max(1, lanes // len(lc))
-        out.append(dict(name='thresholds', lane_cases=lc, steps=steps, lanes=min(lanes, per * len(lc)),
-                        policy=dict(prefer=[move_id, None], p_move=[1.0, 0.0], p_switch=[0.0, 0.0])))
+        # at most `lanes` lanes a scenario: more cases than lanes split into several threshold scenarios
+        for k in range(0, len(lc), lanes):
+            part = lc[k:k + lanes]
+            per = max(1, lanes // len(part))
+            out.append(dict(name='thresholds' if k == 0 else f'thresholds_{k // lanes + 1}', lane_cases=part, steps=steps,
+                            lanes=per * len(part), policy=dict(prefer=[move_id, None], p_move=[1.0, 0.0], p_switch=[0.0, 0.0])))
     # The interaction contract: each entry in its own lanes, CONTRACT_REPEATS lanes per case, at most `lanes` per
     # scenario.
     cc = contract_cases(b, contract, facts)
-    per_scenario = max(1, lanes // CONTRACT_REPEATS)
+    repeats = min(CONTRACT_REPEATS, lanes)
+    per_scenario = max(1, lanes // repeats)
     for k in range(0, len(cc), per_scenario):
         chunk = cc[k:k + per_scenario]
         out.append(dict(name=f'contract_{k // per_scenario + 1}', lane_cases=chunk, steps=CONTRACT_STEPS,
-                        lanes=len(chunk) * CONTRACT_REPEATS,
+                        lanes=len(chunk) * repeats,
                         policy=dict(prefer=[move_id, None], p_move=[1.0, 0.0], p_switch=[0.0, 0.0])))
     # Fuzz: seeded random-legal play on authored teams (unscripted interactions): the contract holders as one team,
     # and a mirror whose members open with a Substitute.
