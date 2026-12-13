@@ -423,7 +423,7 @@
   {
    "name": "contract ability:colorchange:defender",
    "met": true,
-   "detail": "committed conditional exemption (same_current_type): 28 hits of a type the holder already had, none of another type: Reviewer ruling (13 Dec, #2087 third review): Color Change acts only when a damaging hit is of a type the holder does not have (data/abilities.ts colorchange.onAfterMoveSecondary: !target.hasType(type)). The exemption holds only when EVERY exact-lane encounter was a damaging hit of the holder's CURRENT type, the holder surviving; a single hit of another type (for example after an earlier hit retyped Kecleon) makes the entry need its own evidence."
+   "detail": "committed conditional exemption (same_current_type): 28 hits of a type the holder already had, none of another type: Reviewer ruling (13 Dec, #2087 third review): Color Change acts only when a damaging hit is of a type the holder does not have (Gen 3 inherits the Gen 4 rule: data/mods/gen4/abilities.ts:56-59 at the mechanics target 24c80eef, :46-49 at the pinned f76228a1, onDamagingHit: 'if (!damage || !target.hp) return' and 'move.category !== \\'Status\\' && type !== \\'???\\' && !target.hasType(type)'). The exemption holds only when EVERY exact-lane encounter was a damaging hit of the holder's CURRENT type, the holder surviving; a single hit of another type (for example after an earlier hit retyped Kecleon) makes the entry need its own evidence."
   },
   {
    "name": "contract ability:compoundeyes:attacker",
@@ -718,7 +718,7 @@
    "attributed": false,
    "result": "SURVIVED",
    "blocking": false,
-   "exempt": "leaf exclusion: Reviewer ruling (13 Dec, #2087 third review): Pressure's switch-in leaf is read only by the holder's entry: the pinned Gen 3 Pressure onStart is an owner-only [silent] -ability line (data/mods/gen3/abilities.ts pressure), routed by gpu_engine/entry.py and engine_pressure_callbacks.py; no move under proof reads it. Its entry event is covered separately by the covering test; the PP-cost table (.pressure.pressure) stays blocking, and this exclusion is void for any record without a blocking mutation on it. (covered by tests/test_gpu_engine_pressure_entry_owning.py; .pressure.pressure stays blocking)",
+   "exempt": "leaf exclusion: Reviewer ruling (13 Dec, #2087 third review): Pressure's switch-in leaf is read only by the holder's entry: the Gen 3 Pressure onStart is an owner-only addSplit of a [silent] -ability line and nothing else (data/mods/gen3/abilities.ts:183-187 at the mechanics target 24c80eef; :145 at the pinned f76228a1), routed by gpu_engine/entry.py and engine_pressure_callbacks.py; no move under proof reads it. Its entry event is covered separately by the covering test; the PP-cost table (.pressure.pressure) stays blocking, and this exclusion is void for any record without a blocking mutation on it. (covered by tests/test_gpu_engine_pressure_entry_owning.py; .pressure.pressure stays blocking)",
    "detail": "every scenario still exact"
   },
   {
@@ -1468,7 +1468,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "64c5415b1c8c26d56fedbbcd08d328914201fdb5",
+  "engine_source": "0e22486df5df226a6ce5660a0cf34ae6ee0fada8",
   "simulator": {
    "certified": true,
    "checks": {
@@ -1488,8 +1488,8 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 22.8,
-  "self_test": 50.3
+  "proof": 23.4,
+  "self_test": 50.2
  },
  "contract_digest": "0e09791ec37b5f3eae42e22b087967a7b0f3c862c3b2673ad9f617ddb883e159",
  "scenario_inventory": [

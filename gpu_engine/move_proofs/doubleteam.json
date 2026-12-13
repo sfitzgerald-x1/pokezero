@@ -177,7 +177,7 @@
    "attributed": false,
    "result": "SURVIVED",
    "blocking": false,
-   "exempt": "status_no_damage: Reviewer ruling (13 Dec, #2087 third review): an ordinary non-damaging Status move never deals a second hit. Simulator: getDamage deals nothing for a move with no base power and no damage or damageCallback (sim/battle-actions.ts getDamage), and no Gen 3 Status move has multihit. Engine dataflow: the second hit is gated on table.damage_moves.hits[move] > 1 (gpu_engine/transition.py, _second); with power 0, mechanics.damage returns 0, so _dealt2 is 0, HP, substitute HP and the taken-damage record are unchanged, hits_sub is recomputed from the same substitute and bypass inputs, and the hit-2 consumers (Color Change, Focus Punch) require dealt > 0. The condition excludes any Status move with power, fixed or OHKO damage, or a damageCallback, basePowerCallback or onModifyMove handler.",
+   "exempt": "status_no_damage: Reviewer ruling (13 Dec, #2087 third review): an ordinary non-damaging Status move never deals a second hit. Simulator: getDamage returns no damage for a move with no damageCallback, no damage value and base power 0 (sim/battle-actions.ts:1678 at the mechanics target 24c80eef; :1624 at the pinned f76228a1: 'if (!basePower) return basePower === 0 ? undefined : basePower'), and no Gen 3 Status move has multihit. Engine dataflow: the second hit is gated on table.damage_moves.hits[move] > 1 (gpu_engine/transition.py, _second); with power 0, mechanics.damage returns 0, so _dealt2 is 0, HP, substitute HP and the taken-damage record are unchanged, hits_sub is recomputed from the same substitute and bypass inputs, and the hit-2 consumers (Color Change, Focus Punch) require dealt > 0. The condition excludes any Status move with power, fixed or OHKO damage, or a damageCallback, basePowerCallback or onModifyMove handler.",
    "detail": "every scenario still exact"
   },
   {
@@ -312,7 +312,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "64c5415b1c8c26d56fedbbcd08d328914201fdb5",
+  "engine_source": "0e22486df5df226a6ce5660a0cf34ae6ee0fada8",
   "simulator": {
    "certified": true,
    "checks": {
@@ -332,8 +332,8 @@
  },
  "deferred_classes": {},
  "seconds": {
-  "proof": 6.1,
-  "self_test": 10.2
+  "proof": 6.2,
+  "self_test": 10.1
  },
  "contract_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
  "scenario_inventory": [

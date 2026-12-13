@@ -1183,7 +1183,7 @@
    "attributed": false,
    "result": "SURVIVED",
    "blocking": false,
-   "exempt": "leaf exclusion: Reviewer ruling (13 Dec, #2087 third review): Pressure's switch-in leaf is read only by the holder's entry: the pinned Gen 3 Pressure onStart is an owner-only [silent] -ability line (data/mods/gen3/abilities.ts pressure), routed by gpu_engine/entry.py and engine_pressure_callbacks.py; no move under proof reads it. Its entry event is covered separately by the covering test; the PP-cost table (.pressure.pressure) stays blocking, and this exclusion is void for any record without a blocking mutation on it. (covered by tests/test_gpu_engine_pressure_entry_owning.py; .pressure.pressure stays blocking)",
+   "exempt": "leaf exclusion: Reviewer ruling (13 Dec, #2087 third review): Pressure's switch-in leaf is read only by the holder's entry: the Gen 3 Pressure onStart is an owner-only addSplit of a [silent] -ability line and nothing else (data/mods/gen3/abilities.ts:183-187 at the mechanics target 24c80eef; :145 at the pinned f76228a1), routed by gpu_engine/entry.py and engine_pressure_callbacks.py; no move under proof reads it. Its entry event is covered separately by the covering test; the PP-cost table (.pressure.pressure) stays blocking, and this exclusion is void for any record without a blocking mutation on it. (covered by tests/test_gpu_engine_pressure_entry_owning.py; .pressure.pressure stays blocking)",
    "detail": "every scenario still exact"
   },
   {
@@ -2172,7 +2172,7 @@
  },
  "unmapped_volatiles": {},
  "provenance": {
-  "engine_source": "64c5415b1c8c26d56fedbbcd08d328914201fdb5",
+  "engine_source": "0e22486df5df226a6ce5660a0cf34ae6ee0fada8",
   "simulator": {
    "certified": true,
    "checks": {
@@ -2197,8 +2197,8 @@
   }
  },
  "seconds": {
-  "proof": 31.9,
-  "self_test": 92.1
+  "proof": 32.7,
+  "self_test": 91.5
  },
  "contract_digest": "3a87f8ff0c74e3a888a73ab97366389b0b4b5454a99dc3abd936711aeb5ba864",
  "scenario_inventory": [
