@@ -489,11 +489,16 @@ def check_origins(tree, modules=None, *, tool=None, required=REQUIRED):
         if module is None or name == '__main__' or (isinstance(file, str) and _inside(file, this.parent)
                                                     and Path(file).resolve() == this):
             continue
-        places = []
-        if isinstance(file, str):
-            places.append(file)
-        places.extend(str(p) for p in (getattr(module, '__path__', None) or ()))
         top = name.partition('.')[0]
+        places = [file] if isinstance(file, str) else []
+        search = getattr(module, '__path__', None)
+        if search is not None:
+            try:
+                places.extend(str(p) for p in search)
+            except Exception:       # noqa: BLE001 - a __path__ that is not a list of folders (seen in third-party code)
+                if top in names:
+                    problems.append(f'{name}: a first-party module whose package path {search!r} cannot be read')
+                    continue
         if top in names:
             if not places:
                 problems.append(f'{name}: a first-party module loaded from nowhere on disk')
