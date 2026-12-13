@@ -618,7 +618,9 @@ def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha
             def _emit_held(self, acknowledgement):
                 # With maybe-trapped switches on, a decision's row is held until its acknowledgement. A confirmed row
                 # is emitted exactly as before; a row whose choice was never acknowledged carries `acknowledgement`
-                # ('abandoned': the transport did not send it; 'closed': the game ended first), so a reader of
+                # ('abandoned': no acknowledgement will come, because the transport did not send the choice or the
+                # server refused a sent maybe-trapped switch whose re-decision could not start before the deadline;
+                # 'closed': the game ended first), so a reader of
                 # played_action_index as a played action (the journal rebuild and archive, the reprice) can exclude it.
                 row = pending.pop('choice_row', None)
                 if row is not None:
