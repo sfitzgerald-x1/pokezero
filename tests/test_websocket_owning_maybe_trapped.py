@@ -3,6 +3,7 @@ runs through the client's real loop and must meet its expectation and the invari
 reproduction with the REAL DepthN live actor, whose policy holds each choice until it is acknowledged: a decision the
 transport does not send (superseded, or replaced by its default) is released through `abandon_choice`."""
 from dataclasses import replace
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,6 +23,48 @@ class ScenarioTests(unittest.TestCase):
                     self.assertIsNone(result['error'], result['error'])
                     self.assertEqual(result['violations'], [], spec['note'])
                     self.assertEqual(result['mismatch'], [], spec['note'])
+
+
+TIMING = {'drain_time_capped', 'notices_after_decision_start', 'late_sends', 'notice_timeouts'}
+
+
+def stable(fp):
+    """The part of a scenario's trace that does not depend on timing: what was sent, each record's status, cause,
+    close receipt, terminal, winner, counters (those that do not count time-dependent events) and sends, the order of
+    the actor's begin/decide/retry/confirm/abandon/close calls, and the client's stop cause."""
+    return dict(sent=fp['sent'],
+                records=[dict(status=r['status'], cause=r['cause'], close=r['close'], terminal=r['terminal'],
+                              winner=r['winner'], counts={k: v for k, v in r['counts'].items() if k not in TIMING and v},
+                              sends=r['sends'])
+                         for r in fp['records']],
+                calls=[c[0] for c in fp['calls'] if c[0] in ('begin', 'confirm', 'abandon', 'retry', 'close', 'decide')],
+                stop=fp['stop'])
+
+
+class GoldenTraceTests(unittest.TestCase):
+    """Every scenario's stable trace equals the recorded one (tests/data/websocket_owning_battery_golden.json), so a
+    change in any counter, record field or actor call shows; regenerate it only for an intended change."""
+
+    def test_every_scenario_matches_its_recorded_trace(self):
+        golden = json.loads((Path(__file__).resolve().parent / 'data' / 'websocket_owning_battery_golden.json').read_text())
+        seen = set()
+        for name, spec in B.SCENARIOS.items():
+            for flag in spec['flags']:
+                key = f"{name}/{'on' if flag else 'off'}"
+                seen.add(key)
+                with self.subTest(scenario=key):
+                    self.assertEqual(stable(B.run_one(name, flag)['fingerprint']), golden[key])
+        self.assertEqual(seen, set(golden))
+
+
+class ActorAbandonTests(unittest.TestCase):
+    """LiveProtocolActor.abandon_choice, called directly: what the transport relies on."""
+
+    def test_abandon_choice(self):
+        for result in B.actor_checks():
+            with self.subTest(check=result['name']):
+                self.assertIsNone(result['error'], result['error'])
+                self.assertEqual(result['mismatch'], [])
 
 
 def depthn_actor(directory, name, *, flag, arm='RAW', action=0):

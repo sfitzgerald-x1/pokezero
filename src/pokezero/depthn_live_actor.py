@@ -627,6 +627,7 @@ def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha
                 self.confirm_choice(None)
 
             def close(self):
+                self.confirm_choice(None)   # a row still held (the game ended before its acknowledgement) is emitted
                 try:fallback.close()
                 finally:
                     if searcher is not None:searcher.shutdown(wait=False)

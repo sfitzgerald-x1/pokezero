@@ -6,6 +6,7 @@ invariants I1..I5 in `check`. Written by an adversarial review of the change; us
 tests/test_websocket_owning_maybe_trapped.py. Scenarios whose expectation is a documented limit say so.
 """
 import json
+import sys
 import threading
 import time
 import traceback
@@ -999,3 +1000,421 @@ def run_one(name, flag):
             mismatch.append(f"confirm_choice calls {confirms}, expected {spec['confirms']}")
     return dict(name=name, flag=flag, error=error, fingerprint=fp, violations=violations, mismatch=mismatch,
                 note=spec['note'])
+
+
+# ----- second pass of the review: abandon_choice (invariant I6), more scenarios, direct actor checks -----
+# I6: with the setting on, every decision the actor completed (a decide or a retry) is either sent or abandoned exactly
+# once before the next decision starts or the actor closes; abandon_choice is never called for a sent choice, never
+# twice, never with no decided choice, never after the actor closed or while it is not ACTIVE, never with the setting
+# off, and the record's abandoned_choices equals the number of calls.
+
+import itertools  # noqa: E402
+B = sys.modules[__name__]
+
+
+def _abandon_choice(self):
+    self._log('abandon', getattr(self._inner, 'status', None))
+    return self._inner.abandon_choice()
+
+
+B.Spy2.abandon_choice = _abandon_choice
+_check, _fingerprint = B.check, B.fingerprint
+
+
+def check(d):
+    out = _check(d)
+    kinds = {s.rqid: s.kind for r in d.records for s in r.sends}
+    bound, closed, abandons = None, False, 0
+    for name, detail, thread, at in d.spy.calls:
+        if name in ('decide', 'retry'):
+            if name == 'decide' and bound is not None and d.flag and not (bound['sent'] or bound['abandoned']):
+                out.append(f"I6 the decided choice for {bound['what']} was neither sent nor abandoned before the next decision")
+            if name == 'decide':
+                bound = None
+        elif name == 'decided':
+            bound = dict(what=f'rqid {detail}', sent=False, abandoned=False)
+        elif name == 'retried':
+            bound = dict(what='the retry', sent=False, abandoned=False)
+        elif name == 'send' and '/choose ' in detail:
+            rqid = int(detail.rsplit('|', 1)[1])
+            if bound is not None and kinds.get(rqid) in ('decision', 'tentative_switch', 'trapped_retry'):
+                bound['sent'] = True
+        elif name == 'close':
+            closed = True
+        elif name == 'abandon':
+            abandons += 1
+            if not d.flag:
+                out.append('I6 abandon_choice with the setting off')
+            if closed:
+                out.append('I6 abandon_choice after the actor closed')
+            if detail != 'ACTIVE':
+                out.append(f'I6 abandon_choice on an actor that is {detail}')
+            if bound is None:
+                out.append('I6 abandon_choice with no decided choice')
+            elif bound['sent']:
+                out.append(f"I6 abandon_choice for a sent choice ({bound['what']})")
+            elif bound['abandoned']:
+                out.append(f"I6 abandon_choice twice for {bound['what']}")
+            else:
+                bound['abandoned'] = True
+    counted = sum(r.counts.get('abandoned_choices', 0) for r in d.records)
+    if counted != abandons:
+        out.append(f'I6 abandoned_choices counts {counted}, abandon_choice was called {abandons} times')
+    return out
+
+
+def fingerprint(d, error):
+    fp = _fingerprint(d, error)
+    fp['calls'] = [[c[0], list(c[1]) if isinstance(c[1], tuple) else c[1]] for c in d.spy.calls
+                   if c[0] in ('begin', 'feed', 'close', 'decide', 'confirm', 'retry', 'send', 'tentative?', 'choice',
+                               'snapshot', 'abandon')]
+    return fp
+
+
+B.check, B.fingerprint = check, fingerprint
+BASE_SKIP = set()   # scenarios the base constructor or the base-era actor cannot run (retry hook, strict policy)
+
+
+def decide_started(d, rqid):
+    return lambda: any(c[0] == 'decide' and c[1] == rqid for c in d.spy.calls)
+
+
+def jump_once(d, ready, seconds=30):
+    done = []
+    def gate():
+        if not ready():
+            return False
+        if not done:
+            done.append(1)
+            d.clock.advance(seconds)
+        return True
+    return gate
+
+
+# ----- abandon_choice -----
+
+@scenario('AB1_superseded_move_decision', chooses=[ch('move 1', 2)], status='COMPLETE', flags=BOTH, confirms=['move 1'])
+def _(flag):
+    d = B.BDriver(flag=flag, default=0, decider=dict(sleep=.12))
+    return d, T.opened(d, F(T.request(1)), d.when(d.decider.started, F(*TURN(2)), F(T.request(2))), d.after(1, F(*WIN)))
+
+
+@scenario('AB2_two_decisions_superseded_in_a_row', chooses=[ch('move 1', 3)], status='COMPLETE', flags=BOTH,
+          confirms=['move 1'])
+def _(flag):
+    d = B.BDriver(flag=flag, default=0, decider=dict(sleep=.12))
+    return d, T.opened(d, F(T.request(1)), d.when(d.decider.started, F(*TURN(2)), F(T.request(2))),
+                       T.Gate(decide_started(d, 2), F(*TURN(3)), F(T.request(3))), d.after(1, F(*WIN)))
+
+
+@scenario('AB3_expired_before_the_decision_is_not_abandoned', chooses=[ch('move 1', 1), ch('move 1', 2)],
+          status='COMPLETE', flags=BOTH, confirms=['move 1'],
+          note='no decision was made for request 1 (its default went out), so there is nothing to abandon')
+def _(flag):
+    d = B.BDriver(flag=flag, default=0, strict=flag)
+    return d, T.opened(d, F(T.request(1)), T.Gate(jump_once(d, lambda: True), F(OPP_WARN)),
+                       d.after(1, F(*TURN(2)), F(T.request(2))), d.after(2, F(*WIN)))
+
+
+BASE_SKIP.add('AB3_expired_before_the_decision_is_not_abandoned')
+
+
+@scenario('AB4_strict_policy_retry_superseded_then_next_turn', chooses=[ch('switch 2', 1), ch('move 1', 3)],
+          status='COMPLETE', confirms=['move 1'])
+def _(flag):
+    d = B.BDriver(flag=flag, strict=True, retry_sleep=.12, plan={3: 0})
+    return d, T.opened(d, F(mt(1)), d.after(1, F(TRAPPED), F(treq(2))),
+                       B.after_retry_started(d, F(*TURN(3)), F(T.request(3))), d.after(2, F(*WIN)))
+
+
+@scenario('AB5_strict_policy_retry_late_then_next_turn', status='COMPLETE', confirms=['move 1'],
+          chooses=[ch('switch 2', 1), ch('move 1', 2), ch('move 1', 3)])
+def _(flag):
+    d = B.BDriver(flag=flag, strict=True, retry_sleep=.05, plan={3: 0})
+    return d, T.opened(d, F(mt(1)), d.after(1, F(TRAPPED), F(treq(2))),
+                       T.Gate(jump_once(d, d.cell.retry_started.is_set), F(OPP_WARN)),
+                       d.after(2, F(*TURN(3)), F(T.request(3))), d.after(3, F(*WIN)))
+
+
+@scenario('AB6_strict_policy_tentative_decision_late_then_next_turn', chooses=[ch('move 1', 1), ch('move 1', 2)],
+          status='COMPLETE', confirms=['move 1'])
+def _(flag):
+    d = B.BDriver(flag=flag, strict=True, plan={2: 0})
+    return d, T.opened(d, F(mt(1)), T.Gate(jump_once(d, lambda: d.decider.done.is_set()), F(OPP_WARN)),
+                       d.after(1, F(*TURN(2)), F(T.request(2))), d.after(2, F(*WIN)))
+
+
+@scenario('AB7_strict_policy_tentative_decision_superseded_then_refused_switch', status='COMPLETE',
+          chooses=[ch('switch 2', 2), ch('move 1', 3), ch('move 1', 4)], confirms=['move 1', 'move 1'])
+def _(flag):
+    d = B.BDriver(flag=flag, strict=True, decider=dict(sleep=.12), plan={4: 0})
+    return d, T.opened(d, F(mt(1)), d.when(d.decider.started, F(*TURN(2)), F(mt(2))),
+                       d.after(1, F(TRAPPED), F(treq(3))), d.after(2, F(*TURN(4)), F(T.request(4))), d.after(3, F(*WIN)))
+
+
+@scenario('AB8_superseded_then_the_game_ends_in_the_same_drain', chooses=[], status='COMPLETE', flags=BOTH, confirms=[],
+          note='the newer request and the terminal are both buffered when the decision returns: the actor is closed, '
+               'so nothing is abandoned')
+def _(flag):
+    d = B.BDriver(flag=flag, default=0, decider=dict(sleep=.12))
+    return d, T.opened(d, F(T.request(1)), d.when(d.decider.started, F(*TURN(2)), F(T.request(2)), F(*FORFEIT)))
+
+
+@scenario('AB9_superseded_by_a_wait_request_then_quiet', chooses=[ch('move 1', 3)], status='COMPLETE', flags=BOTH,
+          confirms=['move 1'])
+def _(flag):
+    d = B.BDriver(flag=flag, default=0, strict=flag, decider=dict(sleep=.12))
+    return d, T.opened(d, F(T.request(1)), d.when(d.decider.started, F(*TURN(2)), F(T.request(2, wait=True))),
+                       d.later(.3, F(*TURN(3)), F(T.request(3))), d.after(1, F(*WIN)))
+
+
+BASE_SKIP.add('AB9_superseded_by_a_wait_request_then_quiet')
+
+
+@scenario('AB10_refused_switch_whose_retry_is_stuck_is_not_abandoned', chooses=[ch('switch 2', 1), ch('move 1', 2)],
+          status='FAILED', cause='decision_timeout', confirms=[], patches=dict(CLOSE_WAIT_SECONDS=.1))
+def _(flag):
+    started = threading.Event()
+    def retry(snapshot, rng):
+        d.spy._log('retry', None)
+        started.set()
+        time.sleep(.8)
+        d.spy._log('retried', None)
+    d = B.BDriver(flag=flag, cap=.3, retry=retry)
+    return d, T.opened(d, F(mt(1)), d.after(1, F(TRAPPED), F(treq(2)))), dict(limit=8)
+
+
+BASE_SKIP.add('AB10_refused_switch_whose_retry_is_stuck_is_not_abandoned')
+
+
+# ----- the other second-pass changes -----
+
+@scenario('SP1_event_then_trapped_error_in_one_frame', chooses=[ch('switch 2', 1)], status='REFUSED',
+          cause='trapped_retry_protocol', confirms=[])
+def _(flag):
+    d = B.BDriver(flag=flag)
+    return d, (*T.opened(d, F(mt(1)), d.after(1, F(*TURN(2), TRAPPED), F(treq(2)))), T.EOF)
+
+
+@scenario('SP2_three_trapped_errors_in_one_frame', chooses=[ch('switch 2', 1)], status='REFUSED',
+          cause='server_error_line', confirms=[])
+def _(flag):
+    d = B.BDriver(flag=flag)
+    return d, (*T.opened(d, F(mt(1)), d.after(1, F(TRAPPED, TRAPPED, TRAPPED), F(treq(2)))), T.EOF)
+
+
+@scenario('SP3_re_sent_request_then_event_in_its_frame', chooses=[ch('switch 2', 1), ch('move 1', 2)],
+          status='COMPLETE', confirms=['move 1'],
+          note='an event AFTER the re-sent request in its frame is not the refused pattern: held, folded after the retry')
+def _(flag):
+    d = B.BDriver(flag=flag)
+    return d, T.opened(d, F(mt(1)), d.after(1, F(TRAPPED), F(treq(2), '|-message|after')), d.after(2, F(*WIN)))
+
+
+@scenario('SP4_re_sent_request_with_one_more_move', chooses=[ch('switch 2', 1)], status='REFUSED',
+          cause='trapped_retry_incompatible', confirms=[])
+def _(flag):
+    d = B.BDriver(flag=flag)
+    moves = [dict(id='bodyslam', pp=24, maxpp=24), dict(id='rest', pp=8, maxpp=8)]
+    return d, (*T.opened(d, F(mt(1)), d.after(1, F(TRAPPED), F(treq(2, active=dict(moves=moves))))), T.EOF)
+
+
+@scenario('SP13_re_sent_request_with_another_single_move', chooses=[ch('switch 2', 1)], status='REFUSED',
+          cause='trapped_retry_incompatible', confirms=[], note='the same NUMBER of moves, another id')
+def _(flag):
+    d = B.BDriver(flag=flag)
+    moves = [dict(id='rest', pp=8, maxpp=8)]
+    return d, (*T.opened(d, F(mt(1)), d.after(1, F(TRAPPED), F(treq(2, active=dict(moves=moves)))), d.after(2, F(*WIN))), T.EOF)
+
+
+@scenario('SP5_re_sent_request_same_ids_other_pp', chooses=[ch('switch 2', 1), ch('move 1', 2)], status='COMPLETE',
+          confirms=['move 1'], note='the same move ids (pp is not compared): the same turn')
+def _(flag):
+    d = B.BDriver(flag=flag)
+    moves = [dict(id='bodyslam', pp=23, maxpp=24)]
+    return d, T.opened(d, F(mt(1)), d.after(1, F(TRAPPED), F(treq(2, active=dict(moves=moves)))), d.after(2, F(*WIN)))
+
+
+@scenario('SP6_re_sent_request_whose_only_move_is_now_disabled', chooses=[ch('switch 2', 1)], status='REFUSED',
+          cause=None, confirms=[])
+def _(flag):
+    d = B.BDriver(flag=flag)
+    moves = [dict(id='bodyslam', pp=24, maxpp=24, disabled=True)]
+    return d, (*T.opened(d, F(mt(1)), d.after(1, F(TRAPPED), F(treq(2, active=dict(moves=moves))))), T.EOF)
+
+
+@scenario('SP7_wait_request_after_the_switch_with_an_event_before_the_send', chooses=[ch('switch 2', 1)],
+          status='REFUSED', cause='trapped_retry_protocol', confirms=[],
+          note='as P3, but a battle line arrived during the tentative decision, so the event flag is already set when '
+               'the request arrives. Not the pinned server (two anomalies).')
+def _(flag):
+    d = B.BDriver(flag=flag, decider=dict(sleep=.12))
+    return d, (*T.opened(d, F(mt(1)), d.when(d.decider.started, F('|-message|late line')),
+                         d.after(1, F(T.request(2, wait=True)), F(TRAPPED), F(treq(3))), d.after(2, F(*WIN))), T.EOF)
+
+
+@scenario('SP8_terminal_overflowing_the_held_bound_after_the_refusal', chooses=[ch('switch 2', 1)], status='COMPLETE',
+          patches=dict(MAX_HELD_LINES=5), confirms=[])
+def _(flag):
+    d = B.BDriver(flag=flag)
+    return d, T.opened(d, F(mt(1)), d.after(1, F(OPP_WARN), F(OPP_WARN), F(TRAPPED), F(OPP_WARN, OPP_WARN, *FORFEIT)))
+
+
+@scenario('SP9_held_bound_still_enforced_after_the_refusal', chooses=[ch('switch 2', 1)], status='REFUSED',
+          cause='flood', patches=dict(MAX_HELD_LINES=5), confirms=[])
+def _(flag):
+    d = B.BDriver(flag=flag)
+    return d, (*T.opened(d, F(mt(1)), d.after(1, F(OPP_WARN), F(OPP_WARN), F(TRAPPED), F(OPP_WARN, OPP_WARN, OPP_WARN))), T.EOF)
+
+
+def _odd_moves(value):
+    packet = json.loads(T.request(1)[9:])
+    packet['active'][0]['moves'] = value
+    return '|request|' + json.dumps(packet)
+
+
+@scenario('SP10_flag_off_request_whose_moves_is_a_number', chooses=[ch('switch 2', 1)], status='COMPLETE',
+          flags=(False,), confirms=[],
+          note='a malformed request (moves: 5). 46fbcde0 offers its legal switch and plays on; with the setting off '
+               'the client must do the same')
+def _(flag):
+    d = B.BDriver(flag=flag)
+    return d, T.opened(d, F(_odd_moves(5)), d.after(1, F(*WIN)))
+
+
+@scenario('SP11_flag_off_request_whose_moves_is_true', chooses=[ch('switch 2', 1)], status='COMPLETE',
+          flags=(False,), confirms=[], note='as SP10 (moves: true)')
+def _(flag):
+    d = B.BDriver(flag=flag)
+    return d, T.opened(d, F(_odd_moves(True)), d.after(1, F(*WIN)))
+
+
+@scenario('SP12_stale_event_flag_then_a_request_without_an_update', chooses=[ch('move 1', 1)], status='REFUSED',
+          cause='request_without_update', confirms=[],
+          note='a battle line arrives during decide(1); choice 1 is sent; request 2 follows with no update after the '
+               'choice. Not the pinned server; the module documents that a split update is not detected.')
+def _(flag):
+    d = B.BDriver(flag=flag, default=0, strict=True, decider=dict(sleep=.12))
+    return d, (*T.opened(d, F(T.request(1)), d.when(d.decider.started, F('|-message|late line')),
+                         d.after(1, F(T.request(2))), d.after(2, F(*WIN))), T.EOF)
+
+
+# ----- LiveProtocolActor.abandon_choice, directly (no client): what the transport relies on -----
+
+def actor_checks():
+    import itertools
+    import random
+    from pokezero.live_protocol_actor import ActorContract, LiveProtocolActor, RawPolicy
+    from pokezero.policy import PolicyDecision
+    streams = itertools.count(1)
+
+    def build(flag, told=None):
+        class Counting(RawPolicy):
+            def abandon_choice(self):
+                told.append('abandon')
+
+            def confirm_choice(self, choice):
+                told.append(f'confirm {choice}')
+        select = lambda observation, *, rng: PolicyDecision(observation.legal_action_mask.index(True), 'fixture')
+        policy = RawPolicy if told is None else Counting
+        a = LiveProtocolActor(ActorContract.champion(), backend_factory=lambda c, **k: T.Backend(c, [], False),
+                              policy_factory=lambda c: policy(c, select, lambda: None), allow_maybe_trapped_switches=flag)
+        a.begin_game(battle_id='direct', owner='p1', seed=1, stream_id=next(streams))
+        a.accept_owner_stream(battle_id=a.battle_id, owner=a.owner, generation=a.generation, prefix_sha256=a.prefix_sha256,
+                              lines=(*T.START, T.request(1)))
+        return a
+
+    def decide(a):
+        snapshot = a.snapshot_boundary()
+        a.decide(snapshot, rng=random.Random(1))
+        return a.choice(snapshot)
+
+    def outcome(fn):
+        try:
+            value = fn()
+            return 'ok' if value is None else repr(value)
+        except Exception as error:
+            return f'{type(error).__name__}: {error}'
+
+    cases = {}
+
+    def case(name, expected, fn):
+        cases[name] = (expected, fn)
+
+    def abandoned_then_confirm():
+        told = []
+        a = build(True, told)
+        choice = decide(a)
+        return [outcome(a.abandon_choice), told[:], outcome(lambda: a.confirm_choice(choice)), told[:]]
+    case('ACT1_an_abandoned_choice_tells_the_policy_once_and_cannot_be_confirmed_afterwards',
+         ['ok', ['abandon'], 'ValueError: acknowledgement does not match the pending owning choice', ['abandon']],
+         abandoned_then_confirm)
+
+    def twice():
+        told = []
+        a = build(True, told)
+        decide(a)
+        return [outcome(a.abandon_choice), outcome(a.abandon_choice), told]
+    case('ACT2_a_second_abandon_is_a_no_op', ['ok', 'ok', ['abandon']], twice)
+
+    def nothing_bound():
+        told = []
+        a = build(True, told)
+        return [outcome(a.abandon_choice), told]
+    case('ACT3_abandon_with_nothing_bound_does_not_reach_the_policy', ['ok', []], nothing_bound)
+
+    def after_confirm():
+        told = []
+        a = build(True, told)
+        choice = decide(a)
+        a.confirm_choice(choice)
+        return [outcome(a.abandon_choice), told]
+    case('ACT4_abandon_after_the_confirm_does_not_reach_the_policy', ['ok', ['confirm move 1']], after_confirm)
+
+    def closed():
+        told = []
+        a = build(True, told)
+        decide(a)
+        a.close_game()
+        return [outcome(a.abandon_choice), told]
+    case('ACT5_abandon_on_a_closed_actor_raises', ['ValueError: actor not active', []], closed)
+
+    def poisoned():
+        told = []
+        a = build(True, told)
+        decide(a)
+        a._poison(ValueError('poisoned'))
+        return [outcome(a.abandon_choice), told]
+    case('ACT6_abandon_on_a_poisoned_actor_raises', ['ValueError: actor not active', []], poisoned)
+
+    def setting_off():
+        told = []
+        a = build(False, told)
+        decide(a)
+        return [outcome(a.abandon_choice), told]
+    case('ACT7_with_the_setting_off_abandon_does_not_reach_the_policy', ['ok', []], setting_off)
+
+    def plain_policy():
+        a = build(True)
+        choice = decide(a)
+        return [outcome(a.abandon_choice), outcome(lambda: a.confirm_choice(choice))]
+    case('ACT8_a_policy_without_abandon_choice_is_fine',
+         ['ok', 'ValueError: acknowledgement does not match the pending owning choice'], plain_policy)
+
+    def idle():
+        a = LiveProtocolActor(ActorContract.champion(), backend_factory=lambda c, **k: T.Backend(c, [], False),
+                              policy_factory=lambda c: RawPolicy(c, lambda o, *, rng: None, lambda: None),
+                              allow_maybe_trapped_switches=True)
+        return [outcome(a.abandon_choice)]
+    case('ACT9_abandon_before_any_game_raises', ['ValueError: actor not active'], idle)
+
+    results = []
+    for name, (expected, fn) in cases.items():
+        try:
+            got, error = fn(), None
+        except Exception as caught:
+            got, error = None, f'{type(caught).__name__}: {caught}'
+        mismatch = [] if got == expected else [f'got {got if error is None else error}, expected {expected}']
+        results.append(dict(name=name, flag=True, error=error, fingerprint=dict(outcome=got, error=error), violations=[],
+                            mismatch=mismatch, note='LiveProtocolActor.abandon_choice, called directly'))
+    return results

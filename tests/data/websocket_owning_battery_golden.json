@@ -1,0 +1,5421 @@
+{
+ "A1_accepted/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {},
+    "sends": [
+     [
+      "decision",
+      1,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "switch 2",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/choose switch 2|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "A1_accepted/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "confirm",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 2,
+     "tentative_switches": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "switch 2",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose switch 2|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "A2_accepted_update_and_request_in_one_frame/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "confirm",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 2,
+     "tentative_switches": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "switch 2",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose switch 2|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "A3_accepted_after_a_slow_opponent/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {},
+    "sends": [
+     [
+      "decision",
+      1,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "A3_accepted_after_a_slow_opponent/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "confirm",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 2,
+     "tentative_switches": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "A4_accepted_then_a_second_tentative_switch_accepted/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "confirm",
+   "decide",
+   "confirm",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 3,
+     "tentative_switches": 2
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "tentative_switch",
+      2,
+      "switch 2",
+      2
+     ],
+     [
+      "decision",
+      3,
+      "move 1",
+      3
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose switch 2|2",
+   "battle-gen3randombattle-7|/choose move 1|3",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "AB10_refused_switch_whose_retry_is_stuck_is_not_abandoned/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry"
+  ],
+  "records": [
+   {
+    "cause": "decision_timeout",
+    "close": "not_closed_decision_running",
+    "counts": {
+     "actor_busy_at_exit": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "watchdog_defaults_attempted": 1,
+     "watchdog_defaults_sent": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "watchdog_default",
+      2,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "FAILED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": "decision_timeout"
+ },
+ "AB1_superseded_move_decision/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "superseded": 1
+    },
+    "sends": [
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "AB1_superseded_move_decision/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "abandon",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "abandoned_choices": 1,
+     "confirmed_choices": 1,
+     "superseded": 1
+    },
+    "sends": [
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "AB2_two_decisions_superseded_in_a_row/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "decide",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "superseded": 2
+    },
+    "sends": [
+     [
+      "decision",
+      3,
+      "move 1",
+      3
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|3",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "AB2_two_decisions_superseded_in_a_row/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "abandon",
+   "decide",
+   "abandon",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "abandoned_choices": 2,
+     "confirmed_choices": 1,
+     "superseded": 2
+    },
+    "sends": [
+     [
+      "decision",
+      3,
+      "move 1",
+      3
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|3",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "AB3_expired_before_the_decision_is_not_abandoned/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "expired_before_decision": 1,
+     "watchdog_defaults_attempted": 1,
+     "watchdog_defaults_sent": 1
+    },
+    "sends": [
+     [
+      "watchdog_default",
+      1,
+      "move 1",
+      null
+     ],
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "AB3_expired_before_the_decision_is_not_abandoned/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 1,
+     "expired_before_decision": 1,
+     "watchdog_defaults_attempted": 1,
+     "watchdog_defaults_sent": 1
+    },
+    "sends": [
+     [
+      "watchdog_default",
+      1,
+      "move 1",
+      null
+     ],
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "AB4_strict_policy_retry_superseded_then_next_turn/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "abandon",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "abandoned_choices": 1,
+     "confirmed_choices": 1,
+     "superseded": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "decision",
+      3,
+      "move 1",
+      3
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|3",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "AB5_strict_policy_retry_late_then_next_turn/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "abandon",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "abandoned_choices": 1,
+     "confirmed_choices": 1,
+     "late_decision": 1,
+     "late_decisions": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1,
+     "watchdog_defaults_attempted": 1,
+     "watchdog_defaults_sent": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "watchdog_default",
+      2,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      3,
+      "move 1",
+      3
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/choose move 1|3",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "AB6_strict_policy_tentative_decision_late_then_next_turn/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "abandon",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "abandoned_choices": 1,
+     "confirmed_choices": 1,
+     "late_decision": 1,
+     "late_decisions": 1,
+     "watchdog_defaults_attempted": 1,
+     "watchdog_defaults_sent": 1
+    },
+    "sends": [
+     [
+      "watchdog_default",
+      1,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "AB7_strict_policy_tentative_decision_superseded_then_refused_switch/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "abandon",
+   "decide",
+   "retry",
+   "confirm",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "abandoned_choices": 1,
+     "confirmed_choices": 2,
+     "superseded": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      2,
+      "switch 2",
+      2
+     ],
+     [
+      "trapped_retry",
+      3,
+      "move 1",
+      2
+     ],
+     [
+      "decision",
+      4,
+      "move 1",
+      4
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|2",
+   "battle-gen3randombattle-7|/choose move 1|3",
+   "battle-gen3randombattle-7|/choose move 1|4",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "AB8_superseded_then_the_game_ends_in_the_same_drain/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "superseded": 1
+    },
+    "sends": [],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "AB8_superseded_then_the_game_ends_in_the_same_drain/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "abandon",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "abandoned_choices": 1,
+     "superseded": 1
+    },
+    "sends": [],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "AB9_superseded_by_a_wait_request_then_quiet/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "superseded": 1
+    },
+    "sends": [
+     [
+      "decision",
+      3,
+      "move 1",
+      3
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|3",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "AB9_superseded_by_a_wait_request_then_quiet/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "abandon",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "abandoned_choices": 1,
+     "confirmed_choices": 1,
+     "superseded": 1
+    },
+    "sends": [
+     [
+      "decision",
+      3,
+      "move 1",
+      3
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|3",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "B1_exactly_the_held_bound_is_not_a_flood/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "trapped_retry",
+      2,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "B2_one_more_than_the_held_bound_is_a_flood/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "flood",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "B3_held_lines_count_per_line_not_per_frame/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "flood",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "B4_a_terminal_frame_that_overflows_the_held_bound/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 1,
+     "tentative_switches": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "B5_the_real_held_bound_2000_lines_is_not_a_flood/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "trapped_retry",
+      2,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "B6_the_real_held_bound_2001_lines_is_a_flood/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "flood",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "C1_moves_only_each_confirmed_before_the_next_update/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "decide",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {},
+    "sends": [
+     [
+      "decision",
+      1,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ],
+     [
+      "decision",
+      3,
+      "move 1",
+      3
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/choose move 1|3",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "C1_moves_only_each_confirmed_before_the_next_update/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "confirm",
+   "decide",
+   "confirm",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 3
+    },
+    "sends": [
+     [
+      "decision",
+      1,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ],
+     [
+      "decision",
+      3,
+      "move 1",
+      3
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/choose move 1|3",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "C2_forced_switch_is_not_tentative/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {},
+    "sends": [
+     [
+      "decision",
+      1,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "switch 2",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/choose switch 2|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "C2_forced_switch_is_not_tentative/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "confirm",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 2
+    },
+    "sends": [
+     [
+      "decision",
+      1,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "switch 2",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/choose switch 2|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "C3_a_stale_choice_is_not_confirmed/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "stale_choice_replies": 1
+    },
+    "sends": [
+     [
+      "decision",
+      1,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "C3_a_stale_choice_is_not_confirmed/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "confirm",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 2,
+     "stale_choice_replies": 1
+    },
+    "sends": [
+     [
+      "decision",
+      1,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "C4_a_stale_tentative_switch_is_not_confirmed/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "confirm",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 2,
+     "stale_choice_replies": 1,
+     "tentative_switches": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "D1_refusal_arrives_after_the_deadline/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_expired",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "D2_tentative_decision_late_goes_to_the_default/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "late_decision": 1,
+     "late_decisions": 1,
+     "watchdog_defaults_attempted": 1,
+     "watchdog_defaults_sent": 1
+    },
+    "sends": [
+     [
+      "watchdog_default",
+      1,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "D2_tentative_decision_late_goes_to_the_default/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "abandon",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "abandoned_choices": 1,
+     "confirmed_choices": 1,
+     "late_decision": 1,
+     "late_decisions": 1,
+     "watchdog_defaults_attempted": 1,
+     "watchdog_defaults_sent": 1
+    },
+    "sends": [
+     [
+      "watchdog_default",
+      1,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "D3_retry_ready_but_past_the_deadline_goes_to_the_default/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "abandon",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "abandoned_choices": 1,
+     "late_decision": 1,
+     "late_decisions": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1,
+     "watchdog_defaults_attempted": 1,
+     "watchdog_defaults_sent": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "watchdog_default",
+      2,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "E1_second_trapped_error_before_the_re_sent_request/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "server_error_line",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "E2_two_trapped_errors_in_one_frame/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "server_error_line",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "E3_trapped_error_after_the_retry_move/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "server_error_line",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "trapped_retry",
+      2,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "E4_trapped_error_before_the_switch_was_sent/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "server_error_line",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {},
+    "sends": [],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "E4_trapped_error_before_the_switch_was_sent/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "server_error_line",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {},
+    "sends": [],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "E5_trapped_error_after_a_move/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "server_error_line",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {},
+    "sends": [
+     [
+      "decision",
+      1,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "E5_trapped_error_after_a_move/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "server_error_line",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {},
+    "sends": [
+     [
+      "decision",
+      1,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "E6_the_invalid_choice_variant_of_the_trapped_error/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "server_error_line",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "H1_notice_during_the_hold_then_accepted/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {},
+    "sends": [
+     [
+      "decision",
+      1,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "H1_notice_during_the_hold_then_accepted/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "confirm",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 2,
+     "tentative_switches": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "H2_stale_reply_during_the_hold_then_refused/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 1,
+     "stale_choice_replies": 2,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "trapped_retry",
+      2,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "K1_strict_ack_policy_after_a_superseded_decision/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "abandon",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "abandoned_choices": 1,
+     "confirmed_choices": 1,
+     "superseded": 1
+    },
+    "sends": [
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "K2_strict_ack_policy_after_a_default/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "abandon",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "abandoned_choices": 1,
+     "confirmed_choices": 1,
+     "late_decision": 1,
+     "late_decisions": 1,
+     "watchdog_defaults_attempted": 1,
+     "watchdog_defaults_sent": 1
+    },
+    "sends": [
+     [
+      "watchdog_default",
+      1,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "K3_strict_ack_policy_ordinary_game/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "confirm",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 2,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "trapped_retry",
+      2,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      3,
+      "move 1",
+      3
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/choose move 1|3",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "M1_timer_on_refused_then_retry/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "confirm",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 2,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "trapped_retry",
+      2,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      3,
+      "move 1",
+      3
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/timer on",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/choose move 1|3",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "N1_newer_request_during_the_tentative_decision/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "superseded": 1
+    },
+    "sends": [
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "N1_newer_request_during_the_tentative_decision/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "abandon",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "abandoned_choices": 1,
+     "confirmed_choices": 1,
+     "superseded": 1
+    },
+    "sends": [
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "N2_newer_maybe_trapped_request_during_the_tentative_decision_then_refused/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "abandon",
+   "decide",
+   "retry",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "abandoned_choices": 1,
+     "confirmed_choices": 1,
+     "superseded": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      2,
+      "switch 2",
+      2
+     ],
+     [
+      "trapped_retry",
+      3,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|2",
+   "battle-gen3randombattle-7|/choose move 1|3",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "N3_wait_request_during_the_tentative_decision/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "superseded": 1
+    },
+    "sends": [
+     [
+      "decision",
+      3,
+      "move 1",
+      3
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|3",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "N3_wait_request_during_the_tentative_decision/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "abandon",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "abandoned_choices": 1,
+     "confirmed_choices": 1,
+     "superseded": 1
+    },
+    "sends": [
+     [
+      "decision",
+      3,
+      "move 1",
+      3
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|3",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "P1_battle_event_before_the_re_sent_request/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_protocol",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "P2_battle_event_before_the_re_sent_request_in_its_frame/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_protocol",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "P3_wait_request_between_the_switch_and_its_refusal/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_protocol",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "P4_split_update_during_the_tentative_decision_then_refused/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "trapped_retry",
+      2,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "PR1_production_decide_path_accepted/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {},
+    "sends": [
+     [
+      "decision",
+      1,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "switch 2",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/choose switch 2|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "PR1_production_decide_path_accepted/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "confirm",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 2,
+     "tentative_switches": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "switch 2",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose switch 2|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "PR2_production_decide_path_refused_then_retry/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "confirm",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 2,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "trapped_retry",
+      2,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      3,
+      "switch 2",
+      3
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/choose switch 2|3",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "PR3_production_decide_path_terminal_after_the_refusal/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "terminal_during_trapped_retry": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "Q_active_row_is_not_an_object/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_incompatible",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "Q_force_switch_list_of_false_with_trapped_and_update/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_incompatible",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "Q_forced_switch/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_incompatible",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "Q_forced_switch_with_trapped_and_update/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_incompatible",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "Q_older_rqid/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "rqid_not_newer",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "Q_plain_not_trapped/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_incompatible",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "Q_re_sent_request_with_a_different_move_list/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_incompatible",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "Q_still_maybe_trapped_with_update/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_incompatible",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "Q_team_preview/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "unsupported_request",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "Q_trapped_is_a_string/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_incompatible",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "Q_trapped_is_one/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_incompatible",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "Q_trapped_update_all_moves_disabled/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_incompatible",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "Q_trapped_without_update/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_incompatible",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "Q_update_is_a_string/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_incompatible",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "Q_update_is_one/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_incompatible",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "Q_wait/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_incompatible",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "Q_wait_with_trapped_and_update/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_incompatible",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "R1_refused_then_retry/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "confirm",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 2,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "trapped_retry",
+      2,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      3,
+      "move 1",
+      3
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/choose move 1|3",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "R2_refusal_and_request_in_one_frame/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "trapped_retry",
+      2,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "R3_refused_on_two_consecutive_turns/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "confirm",
+   "decide",
+   "retry",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 2,
+     "tentative_switches": 2,
+     "trapped_rejections": 2,
+     "trapped_retries": 2
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "trapped_retry",
+      2,
+      "move 1",
+      1
+     ],
+     [
+      "tentative_switch",
+      3,
+      "switch 2",
+      3
+     ],
+     [
+      "trapped_retry",
+      4,
+      "move 1",
+      3
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/choose switch 2|3",
+   "battle-gen3randombattle-7|/choose move 1|4",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "R4_frames_during_the_tentative_decision_then_refused/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "trapped_retry",
+      2,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "R5a_notice_and_stale_reply_during_the_retry/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 1,
+     "stale_choice_replies": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "trapped_retry",
+      2,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "R5b_the_server_moves_on_during_the_retry/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "abandon",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "abandoned_choices": 1,
+     "confirmed_choices": 1,
+     "superseded": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "decision",
+      3,
+      "move 1",
+      3
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|3",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "R5c_terminal_during_the_retry/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "R5d_second_trapped_error_during_the_retry/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "server_error_line",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "S1_stuck_first_decision/off": {
+  "calls": [
+   "begin",
+   "decide"
+  ],
+  "records": [
+   {
+    "cause": "decision_timeout",
+    "close": "not_closed_decision_running",
+    "counts": {
+     "actor_busy_at_exit": 1,
+     "watchdog_defaults_attempted": 1,
+     "watchdog_defaults_sent": 1
+    },
+    "sends": [
+     [
+      "watchdog_default",
+      1,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "FAILED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": "decision_timeout"
+ },
+ "S1_stuck_first_decision/on": {
+  "calls": [
+   "begin",
+   "decide"
+  ],
+  "records": [
+   {
+    "cause": "decision_timeout",
+    "close": "not_closed_decision_running",
+    "counts": {
+     "actor_busy_at_exit": 1,
+     "watchdog_defaults_attempted": 1,
+     "watchdog_defaults_sent": 1
+    },
+    "sends": [
+     [
+      "watchdog_default",
+      1,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "FAILED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": "decision_timeout"
+ },
+ "SP10_flag_off_request_whose_moves_is_a_number/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {},
+    "sends": [
+     [
+      "decision",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "SP11_flag_off_request_whose_moves_is_true/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {},
+    "sends": [
+     [
+      "decision",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "SP12_stale_event_flag_then_a_request_without_an_update/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "request_without_update",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {},
+    "sends": [
+     [
+      "decision",
+      1,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "SP13_re_sent_request_with_another_single_move/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_incompatible",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "SP1_event_then_trapped_error_in_one_frame/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_protocol",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "SP2_three_trapped_errors_in_one_frame/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "server_error_line",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "SP3_re_sent_request_then_event_in_its_frame/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "trapped_retry",
+      2,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "SP4_re_sent_request_with_one_more_move/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_incompatible",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "SP5_re_sent_request_same_ids_other_pp/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "trapped_retry",
+      2,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "SP6_re_sent_request_whose_only_move_is_now_disabled/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_incompatible",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "SP7_wait_request_after_the_switch_with_an_event_before_the_send/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "trapped_retry_protocol",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "SP8_terminal_overflowing_the_held_bound_after_the_refusal/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "terminal_during_trapped_retry": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "SP9_held_bound_still_enforced_after_the_refusal/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "flood",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "S_stuck_retry/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry"
+  ],
+  "records": [
+   {
+    "cause": "decision_timeout",
+    "close": "not_closed_decision_running",
+    "counts": {
+     "actor_busy_at_exit": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "watchdog_defaults_attempted": 1,
+     "watchdog_defaults_sent": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "watchdog_default",
+      2,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "FAILED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": "decision_timeout"
+ },
+ "S_stuck_retry_with_a_newer_request_buffered/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry"
+  ],
+  "records": [
+   {
+    "cause": "decision_timeout",
+    "close": "not_closed_decision_running",
+    "counts": {
+     "actor_busy_at_exit": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "watchdog_defaults_attempted": 1,
+     "watchdog_defaults_suppressed": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "FAILED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": "decision_timeout"
+ },
+ "S_stuck_retry_with_a_notice_buffered/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry"
+  ],
+  "records": [
+   {
+    "cause": "decision_timeout",
+    "close": "not_closed_decision_running",
+    "counts": {
+     "actor_busy_at_exit": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "watchdog_defaults_attempted": 1,
+     "watchdog_defaults_sent": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "watchdog_default",
+      2,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "FAILED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": "decision_timeout"
+ },
+ "S_stuck_retry_with_a_second_trapped_error_buffered/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry"
+  ],
+  "records": [
+   {
+    "cause": "server_error_line",
+    "close": "not_closed_decision_running",
+    "counts": {
+     "actor_busy_at_exit": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "watchdog_defaults_attempted": 1,
+     "watchdog_defaults_suppressed": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": "decision_timeout"
+ },
+ "S_stuck_retry_with_a_terminal_buffered/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry"
+  ],
+  "records": [
+   {
+    "cause": "decision_timeout",
+    "close": "not_closed_decision_running",
+    "counts": {
+     "actor_busy_at_exit": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "watchdog_defaults_attempted": 1,
+     "watchdog_defaults_suppressed": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "FAILED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": "decision_timeout"
+ },
+ "T1_terminal_during_the_tentative_decision/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {},
+    "sends": [],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "T1_terminal_during_the_tentative_decision/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {},
+    "sends": [],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "T2_terminal_after_the_tentative_switch_was_sent/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {},
+    "sends": [
+     [
+      "decision",
+      1,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "T2_terminal_after_the_tentative_switch_was_sent/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 1,
+     "tentative_switches": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "T3_terminal_after_the_refusal/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "terminal_during_trapped_retry": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "T4_terminal_in_the_refusal_frame/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "terminal_during_trapped_retry": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "T5_terminal_in_the_re_sent_request_frame/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "terminal_during_trapped_retry": 1,
+     "trapped_rejections": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "T6_bare_terminal_after_the_tentative_switch_was_sent/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {},
+    "sends": [
+     [
+      "decision",
+      1,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Beta",
+    "winner": "Beta"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "T6_bare_terminal_after_the_tentative_switch_was_sent/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 1,
+     "tentative_switches": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Beta",
+    "winner": "Beta"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "T7_bare_terminal_after_a_move_was_sent/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {},
+    "sends": [
+     [
+      "decision",
+      1,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Beta",
+    "winner": "Beta"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "T7_bare_terminal_after_a_move_was_sent/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 1
+    },
+    "sends": [
+     [
+      "decision",
+      1,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Beta",
+    "winner": "Beta"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "X1_request_without_an_update_after_the_retry_move/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "request_without_update",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "trapped_retry",
+      2,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "X2_a_later_notice_cannot_extend_the_retry_deadline/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "abandon",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "abandoned_choices": 1,
+     "late_decision": 1,
+     "late_decisions": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1,
+     "watchdog_defaults_attempted": 1,
+     "watchdog_defaults_sent": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "watchdog_default",
+      2,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/timer on",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "X3_flag_off_a_maybe_trapped_switch_from_the_decision_is_illegal/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": "illegal_choice",
+    "close": "ABORTED_UNQUALIFIED",
+    "counts": {},
+    "sends": [],
+    "status": "REFUSED",
+    "terminal": null,
+    "winner": null
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "X4_update_split_across_two_frames_after_an_accepted_choice/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {},
+    "sends": [
+     [
+      "decision",
+      1,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "X4_update_split_across_two_frames_after_an_accepted_choice/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "confirm",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 2,
+     "tentative_switches": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "X5_moves_only_update_split_across_two_frames/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {},
+    "sends": [
+     [
+      "decision",
+      1,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "X5_moves_only_update_split_across_two_frames/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "confirm",
+   "decide",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 2
+    },
+    "sends": [
+     [
+      "decision",
+      1,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "X6_notice_in_the_re_sent_request_frame/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "confirm",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "confirmed_choices": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "trapped_retry",
+      2,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "X7_terminal_during_a_tentative_decision_after_an_unsent_retry/on": {
+  "calls": [
+   "begin",
+   "decide",
+   "retry",
+   "abandon",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {
+     "abandoned_choices": 1,
+     "late_decision": 1,
+     "late_decisions": 1,
+     "tentative_switches": 1,
+     "trapped_rejections": 1,
+     "trapped_retries": 1,
+     "watchdog_defaults_attempted": 1,
+     "watchdog_defaults_sent": 1
+    },
+    "sends": [
+     [
+      "tentative_switch",
+      1,
+      "switch 2",
+      1
+     ],
+     [
+      "watchdog_default",
+      2,
+      "move 1",
+      1
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose switch 2|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ },
+ "Z1_an_actor_wrapper_without_the_flag_is_flag_off/off": {
+  "calls": [
+   "begin",
+   "decide",
+   "decide",
+   "close"
+  ],
+  "records": [
+   {
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
+    "counts": {},
+    "sends": [
+     [
+      "decision",
+      1,
+      "move 1",
+      1
+     ],
+     [
+      "decision",
+      2,
+      "move 1",
+      2
+     ]
+    ],
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
+   }
+  ],
+  "sent": [
+   "|/trn Alpha,0,",
+   "|/utm null",
+   "|/accept beta",
+   "battle-gen3randombattle-7|/choose move 1|1",
+   "battle-gen3randombattle-7|/choose move 1|2",
+   "battle-gen3randombattle-7|/leave"
+  ],
+  "stop": null
+ }
+}

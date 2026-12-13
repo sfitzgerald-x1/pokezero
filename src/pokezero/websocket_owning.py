@@ -362,7 +362,8 @@ def _move_ids(packet: dict) -> list:
     """The active Pokémon's move ids in the request (empty when it has none)."""
     active = packet.get('active')
     row = active[0] if isinstance(active, list) and active and isinstance(active[0], dict) else {}
-    return [m.get('id') if isinstance(m, dict) else None for m in row.get('moves') or ()]
+    moves = row.get('moves')
+    return [m.get('id') if isinstance(m, dict) else None for m in moves] if isinstance(moves, list) else []
 
 
 def _legal(packet: dict, *, allow_maybe_trapped: bool = False) -> frozenset:
@@ -754,6 +755,8 @@ class WebsocketOwningClient:
                 break
             elif g['live'] and k not in NOT_EVENTS and line != '|':
                 g['event_since_request'] = event = True
+                if p is not None:
+                    p['events'] = True
                 if p is not None and p['rejected'] and not p['rerequested']:
                     early_event = True   # a battle event before the request re-sent after a refused switch
         if terminal is not None and not (g['identity_ok'] and g['started']):
@@ -808,8 +811,12 @@ class WebsocketOwningClient:
         g['last_rqid'] = rqid
         actionable = bool(_actionable(packet))
         p = g['pending']
-        if p is not None and p['tentative'] and not p['rejected'] and not g['event_since_request']:
-            raise Refused('trapped_retry_protocol', f'request {rqid} after a maybe-trapped switch, before its outcome')
+        if p is not None and not p['rejected'] and not p['events']:
+            # A request with no battle event since this client's choice was sent: the choice's outcome is unknown (a
+            # tentative switch), or it cannot be confirmed before the next decision (any choice, with the setting on).
+            if p['tentative']:
+                raise Refused('trapped_retry_protocol', f'request {rqid} after a maybe-trapped switch, before its outcome')
+            raise Refused('request_without_update', f'request {rqid} arrived without a battle update since the choice')
         if p is not None and p['rejected'] and not p['rerequested']:
             # The request the server re-sends after refusing a maybe-trapped switch: the same turn (no battle event in
             # between, the timer not restarted), so it keeps the refused request's deadline. It must be an actionable
@@ -912,7 +919,7 @@ class WebsocketOwningClient:
                 continue
             kind_ = 'tentative_switch' if tentative else 'decision'
             if self._send_choice(g, c, choice, kind_, started, ready) and self.maybe_trapped:
-                g['pending'] = dict(choice=choice, kind=kind_, tentative=tentative, rejected=False, rerequested=False,
+                g['pending'] = dict(choice=choice, kind=kind_, tentative=tentative, rejected=False, rerequested=False, events=False,
                                     rqid=c['rqid'], snapshot=c['snapshot'], deadline=c['deadline'],
                                     noticed=c['noticed'], turn=c['turn'], moves=c['moves'])
                 if tentative:
@@ -955,7 +962,7 @@ class WebsocketOwningClient:
         if not self._send_choice(g, c, choice, 'trapped_retry', started, ready):
             self._abandon(g)
         else:
-            g['pending'] = dict(choice=choice, kind='trapped_retry', tentative=False, rejected=False, rerequested=False,
+            g['pending'] = dict(choice=choice, kind='trapped_retry', tentative=False, rejected=False, rerequested=False, events=False,
                                 rqid=c['rqid'], snapshot=None, deadline=c['deadline'], noticed=c['noticed'], turn=c['turn'])
 
     def _abandon(self, g):
