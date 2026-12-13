@@ -1000,38 +1000,56 @@ class TorchConsumerRefusalTests(RefusalAssertions, unittest.TestCase):
 
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_checkpoint_loaders_and_export(self):
+        """Each loader gets its own writer's plain checkpoint as the control and a copy re-stamped with the v6 schema
+        strings (or carrying a v6 contract descriptor), whose metadata digest is recomputed so only the stamp differs."""
+        import torch
         from gpu_engine import v5_model as actor
         from pokezero import v2_trainer, v5_training as training
+        from pokezero import checkpoint_self_moves as checkpoints
         from pokezero.checkpoint_self_moves import _writer_receipt, checked_checkpoint, off_from_receipt
         refusal = 'explicit intact same-source v5 checkpoint required'
-        stamp = dict(training_schema=v6.TRAINING_CONTRACT_SCHEMA_V6, observation_schema=v6.OBSERVATION_SCHEMA_VERSION_V6)
+        descriptor = v6.v6_contract_descriptor(catalogue())
+        stamps = (dict(training_schema=v6.TRAINING_CONTRACT_SCHEMA_V6, observation_schema=v6.OBSERVATION_SCHEMA_VERSION_V6),
+                  dict(observation_schema=v6.OBSERVATION_SCHEMA_VERSION_V6),
+                  dict(source_contract=descriptor, source_contract_sha256=checkpoints._sha(descriptor)))
+
+        def restamped(plain_path, directory, stamp, index):
+            payload = torch.load(plain_path, map_location='cpu', weights_only=True)
+            payload['metadata'] = dict(payload['metadata'], **stamp)
+            payload['metadata_sha256'] = checkpoints._sha(payload['metadata'])
+            path = Path(directory) / f'v6-{index}.pt'
+            torch.save(payload, path)
+            return path
+
+        model, loss, train = self.configurations()
+        for create, save, load in ((training.create, training.save_checkpoint, training.load_checkpoint),
+                                   (v2_trainer.create, v2_trainer.save_checkpoint, v2_trainer.load_checkpoint)):
+            with self.subTest(loader=load.__module__), tempfile.TemporaryDirectory() as directory:
+                plain_path = Path(directory) / 'plain.pt'
+                save(plain_path, create(model, loss, train, enable_v5=True))
+                checked_checkpoint(plain_path)   # control: the shared first gate
+                try:
+                    load(plain_path, enable_v5=True)   # control: the plain file gets past every schema gate
+                except Exception as error:
+                    self.assertNotIn(refusal, str(error))
+                for index, stamp in enumerate(stamps):
+                    path = restamped(plain_path, directory, stamp, index)
+                    self.assertRefuses(ValueError, refusal, checked_checkpoint, path)
+                    self.assertRefuses(ValueError, refusal, load, path, enable_v5=True)
         with tempfile.TemporaryDirectory() as directory:
             plain_path, plain_sha, plain_payload = self.synthetic_checkpoint(directory)
-            stamped_path, stamped_sha, stamped_payload = self.synthetic_checkpoint(directory, stamp=stamp)
-            descriptor = v6.v6_contract_descriptor(catalogue())
-            declared_path, _, _ = self.synthetic_checkpoint(directory, stamp=dict(
-                source_contract=descriptor, source_contract_sha256=actor._sha(descriptor)), name='declared.pt')
-            self.assertEqual(checked_checkpoint(plain_path).sha256, plain_sha)   # control
             proof = off_from_receipt(_writer_receipt(plain_path, checkpoint_sha256=plain_sha,
                                                      metadata_sha256=plain_payload['metadata_sha256'], self_moves=False))
             actor.export(plain_path, Path(directory) / 'plain.npz', expected_checkpoint_sha256=plain_sha, enable_v5=True,
                          off_provenance=proof)   # control
-            for load in (lambda p: training.load_checkpoint(p, enable_v5=True),
-                         lambda p: v2_trainer.load_checkpoint(p, enable_v5=True)):
-                with self.assertRaises(Exception) as caught:   # control: the plain file gets past the schema gate
-                    load(plain_path)
-                self.assertNotIn(refusal, str(caught.exception))
-            before = listing(directory)
-            self.assertRefuses(ValueError, refusal, checked_checkpoint, stamped_path)
-            self.assertRefuses(ValueError, refusal, checked_checkpoint, declared_path)
-            self.assertRefuses(ValueError, refusal, training.load_checkpoint, stamped_path, enable_v5=True)
-            self.assertRefuses(ValueError, refusal, v2_trainer.load_checkpoint, stamped_path, enable_v5=True)
-            stamped_proof = off_from_receipt(_writer_receipt(stamped_path, checkpoint_sha256=stamped_sha,
-                                             metadata_sha256=stamped_payload['metadata_sha256'], self_moves=False))
-            self.assertRefuses(ValueError, refusal, actor.export, stamped_path, Path(directory) / 'v6.npz',
-                               expected_checkpoint_sha256=stamped_sha, enable_v5=True, off_provenance=stamped_proof)
-            self.assertNotIn('v6.npz', listing(directory))
-            self.assertEqual(sorted(set(listing(directory)) - set(before)), [])
+            for index, stamp in enumerate(stamps):
+                path, digest, payload = self.synthetic_checkpoint(directory, stamp=stamp, name=f'v6-{index}.pt')
+                stamped_proof = off_from_receipt(_writer_receipt(path, checkpoint_sha256=digest,
+                                                 metadata_sha256=payload['metadata_sha256'], self_moves=False))
+                before = listing(directory)
+                self.assertRefuses(ValueError, refusal, actor.export, path, Path(directory) / f'v6-{index}.npz',
+                                   expected_checkpoint_sha256=digest, enable_v5=True, off_provenance=stamped_proof)
+                self.assertEqual(listing(directory), before)
 
     @unittest.skipUnless(HAS_JAX, 'requires JAX')
     def test_actor_archive_loader_and_live_actor(self):
