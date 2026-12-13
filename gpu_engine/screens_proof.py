@@ -227,7 +227,7 @@ class Coverage:
         if block['move'] == 'brickbreak':
             if block['removed']:block['hit_after_removal'] = True
             return
-        if move in FIXED_DAMAGE or not self.power.get(move):return
+        if move in FIXED_DAMAGE or (not self.power.get(move) and move != 'hiddenpower'):return
         category = self.category.get(move)
         if move == 'hiddenpower':
             mons = after['sides'][block['user']]['mons'];active = after['sides'][block['user']]['active']
@@ -431,6 +431,7 @@ class Run:
                 if r['snapshot']['ended'] or bool(arrays['done'][i]):rec['live'] = False
         for rec in records:
             if rec['status'] is None:rec['status'] = 'EXACT'
+            rec['final'] = {k: v for k, v in rec['snapshot'].items() if k != 'log_tail'}
             for key in ('live', 'last', 'snapshot', 'fold'):rec.pop(key)
         return records
 
@@ -453,9 +454,12 @@ def tie_check(by_order):
     """Both residual orders of the same-turn expiry: equal final snapshots, equal lines as multisets, and the order."""
     a, b = by_order[0], by_order[1]
     out = []
+    # |t:| lines carry the wall clock; every other line is compared.
+    lines = lambda r:[l for e in r['log'] for l in e['lines'] if not l.startswith('|t:|')]
     for ra, rb in zip(a, b):
-        la = [l for e in ra['log'] for l in e['lines']];lb = [l for e in rb['log'] for l in e['lines']]
+        la, lb = lines(ra), lines(rb)
         out.append(dict(case_id=ra['case_id'], statuses=[ra['status'], rb['status']],
+                        final_snapshot_equal=ra.get('final') == rb.get('final'),
                         lines_equal_as_multiset=Counter(la) == Counter(lb), lines_equal_in_order=la == lb,
                         differing=[(x, y) for x, y in zip(la, lb) if x != y][:8],
                         tie_audits=[dict(ra['inert']), dict(rb['inert'])]))
@@ -488,7 +492,8 @@ def run(args):
             result = scenario_verdict(spec, records)
             if 1 in by_order:
                 result['tie_orders'] = tie_check(by_order)
-                if not all(x['lines_equal_as_multiset'] and x['statuses'] == ['EXACT', 'EXACT'] for x in result['tie_orders']):
+                if not all(x['lines_equal_as_multiset'] and x['final_snapshot_equal'] and x['statuses'] == ['EXACT', 'EXACT']
+                           for x in result['tie_orders']):
                     result['verdict'] = 'FAILED'
             result.update(seconds=round(time.time() - t, 1), lanes=len(records), rules=spec['rules'])
             summary['scenarios'][spec['name']] = result

@@ -536,6 +536,14 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
         items.splice(start,2,...group);
         audit({kind:'INERT_SCREEN_TIE',nonce:c.nonce,effect:group[0].effect.id,order:c.screen_tie_order||0});return;
       }
+      // Side screens' damage handlers: every Reflect / Light Screen onAnyModifyDamagePhase1 on the field ties (Speed 0,
+      // the same priority and subOrder). Each returns a modifier only for a hit on its own side by the other side in its
+      // own category, so at most one of the group acts on any hit and the order cannot change it.
+      if(singles(battle)&&runEventId==='ModifyDamagePhase1'&&group.every(h=>['reflect','lightscreen'].includes(h.effect?.id)
+        &&h.effectHolder&&battle.sides[h.effectHolder.n]===h.effectHolder&&h.state===h.effectHolder.sideConditions[h.effect.id]
+        &&originalCallback(h,'AnyModifyDamagePhase1'))){
+        audit({kind:'INERT_SCREEN_DAMAGE_TIE',nonce:c.nonce,effects:group.map(h=>h.effect.id),sides:group.map(h=>h.effectHolder.n)});return;
+      }
       // Residual handler pairs on both actives: partiallytrapped (subOrder 9) and Perish.
       const residual={partiallytrapped:['partial_trap_tie',0],perishsong:['perish_tie',1]}[group[0]?.effect?.id];
       if(residual&&group.length===2&&group.every(x=>x.effect?.id===group[0].effect.id)
