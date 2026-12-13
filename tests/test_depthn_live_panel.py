@@ -1005,6 +1005,23 @@ class ReadoutTests(unittest.TestCase):
         value = self.readout()
         self.assertLess(value['paired']['interval90'][1], 0); self.assertEqual(value['decision'], 'STOP_HARM')
 
+    def test_a_row_never_acknowledged_is_never_a_decision_and_breaks_a_complete_cell(self):
+        populate(self.root, self.run, self.lad)
+        for marker in ('abandoned', 'closed', None, '', False, 0, 'unknown'):
+            with self.subTest(marker=marker):
+                complete = panel.cells(self.lad, 'RAW', limit=500)[11]     # a COMPLETE cell with a marked row: breakage
+                rows = [decision_row(complete, i, source='raw_arm') for i in range(2)]
+                marked = dict(decision_row(complete, 2, source='raw_arm'), acknowledgement=marker)
+                write_cell(self.root, complete, self.run['declaration_sha256'], score=1., rows=rows + [marked], decisions=2)
+                unknown = panel.cells(self.lad, 'DN2W8', limit=500)[9]     # an unfinished cell: the marked row is excluded
+                write_cell(self.root, unknown, self.run['declaration_sha256'], score=None, status='UNKNOWN', error='RuntimeError: late',
+                           rows=[decision_row(unknown, 0), dict(decision_row(unknown, 1), acknowledgement=marker)])
+                value = self.readout()
+                self.assertIn('telemetry', value['breakage'])
+                self.assertEqual(value['arms']['RAW']['telemetry_mismatch_pairs'], [11])
+                self.assertEqual((value['arms']['RAW']['unacknowledged_rows'], value['arms']['DN2W8']['unacknowledged_rows']), (1, 1))
+                self.assertEqual(value['arms']['RAW']['decisions']['by_source'], {'raw_arm': 1000})   # the marked row is no decision
+
     def test_breakage_stops_the_screen(self):
         populate(self.root, self.run, self.lad, select=3.5)
         value = self.readout()

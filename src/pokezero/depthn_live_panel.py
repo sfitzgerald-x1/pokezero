@@ -81,6 +81,7 @@ from .serving_gc import freeze_after_warmup
 from . import depthn_live_fairness as fairness
 from . import phase_d_ladder_panel as ladder
 from .depthn_live_actor import ARMS,CAUSES,CHAMPION_ARCHIVE_SHA256,REQUEST_KINDS,ROW_SCHEMA,SEARCH_ARMS,SERVER_CAUSES,SOURCES
+from .depthn_row_ack import read_rows,require_acknowledged
 
 SCHEMA='depthn-foulplay-panel.declaration.v1'
 RUN_SCHEMA='depthn-foulplay-panel.run.v1'
@@ -1102,8 +1103,9 @@ def completions(root):
 
 
 def telemetry_rows(root,ordinal):
-    path=Path(root)/'telemetry'/f'{ordinal}.jsonl'
-    return [json.loads(x)for x in path.read_bytes().splitlines()]if path.exists()else []
+    """The cell's decision rows, from the one loader (depthn_row_ack.read_rows), without any row never acknowledged (the
+    `acknowledgement` key, any value): such a row is not a decision played, so the latency rule never counts it."""
+    return list(read_rows(Path(root)/'telemetry'/f'{ordinal}.jsonl',unacknowledged='skip',skip_blank=False))
 
 
 def latency_rule(root,d,*,search_arm,log):
@@ -1253,6 +1255,7 @@ def decisions(rows,*,deadline,worlds=None,archive=None,precision=None):
     times={k:[]for k in ('select','encode','greedy','client','server_wall','queue','prepare','build','price','reduce')}
     provenance={k:Counter()for k in ('tree_commit','archive_sha256','root_operator','pricer','reply')};servers={};kinds_refused=Counter()
     for row in rows:
+        require_acknowledged(row)   # depthn_row_ack: never read as a decision (the callers take rows from read_rows)
         key=(row.get('battle_id'),row.get('owner'),row.get('decision_index'),row.get('prefix_sha256'))
         source,cause,kind=row.get('source'),row.get('cause'),row.get('request_kind')
         previous=row.get('pre_reselection_cause')
@@ -1330,7 +1333,7 @@ def _timeout_forfeit(row):
 
 
 def arm_summary(root,lad,*,arm,limit,declaration_sha256,deadline,worlds=None,archive=None,precision=None):
-    rows=[];telemetry=[];mismatch=[];lost=unattempted=0
+    rows=[];telemetry=[];mismatch=[];lost=unattempted=0;unacknowledged=0
     for cell in cells(lad,arm,limit=limit):
         path=root/'results'/f"{cell['ordinal']}.json"
         if not path.exists():
@@ -1341,15 +1344,19 @@ def arm_summary(root,lad,*,arm,limit,declaration_sha256,deadline,worlds=None,arc
         if row.get('schema')!=CELL_SCHEMA or row.get('cell')!=cell or row.get('declaration_sha256')!=declaration_sha256:
             raise ValueError('foreign panel result')
         rows.append(row);log=root/'telemetry'/f"{cell['ordinal']}.jsonl"
-        found=[json.loads(x)for x in log.read_bytes().splitlines()]if log.exists()else []
+        # The rows come from the one loader (depthn_row_ack.read_rows): a row never acknowledged (the `acknowledgement`
+        # key, any value) is never read as a decision: excluded and counted; in a COMPLETE cell it is a telemetry mismatch
+        # (the readout's breakage), since every choice of a finished game is acknowledged.
+        found=read_rows(log,unacknowledged='skip',skip_blank=False);marked=found.skipped;unacknowledged+=len(marked)
+        found=list(found)
         if any(r.get('cell')!=cell or r.get('arm')!=arm for r in found):raise ValueError('foreign decision telemetry')
         telemetry.extend(found)
-        if row['status']=='COMPLETE'and len(found)!=(row.get('source_game')or {}).get('pokezero_decisions'):mismatch.append(cell['pair_ordinal'])
+        if row['status']=='COMPLETE'and (marked or len(found)!=(row.get('source_game')or {}).get('pokezero_decisions')):mismatch.append(cell['pair_ordinal'])
     complete=[r for r in rows if r['status']=='COMPLETE']
     return rows,dict(results=len(rows),complete=len(complete),unknown=len(rows)-len(complete)+lost,claimed_without_result=lost,
         not_attempted=unattempted,timeout_forfeits=sum(map(_timeout_forfeit,rows)),
         score_mean=None if not complete else sum(r['score']for r in complete)/len(complete),
-        telemetry_mismatches=len(mismatch),telemetry_mismatch_pairs=mismatch[:50],
+        telemetry_mismatches=len(mismatch),telemetry_mismatch_pairs=mismatch[:50],unacknowledged_rows=unacknowledged,
         decisions=decisions(telemetry,deadline=deadline,worlds=worlds,archive=archive,precision=precision),
         load_average_1m=_quantiles([r['load_average']['end'][0]for r in rows if isinstance(r.get('load_average'),dict)]),
         workers=len({encoded(r['worker']).decode()for r in rows if isinstance(r.get('worker'),dict)}))

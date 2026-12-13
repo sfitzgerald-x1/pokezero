@@ -781,6 +781,32 @@ class EndToEndTests(unittest.TestCase):
         self.assertIn('external_mix:alpha=0.5', (out / 'summary.md').read_text())
 
 
+class UnacknowledgedRowSummaryTests(unittest.TestCase):
+    """A live telemetry row never acknowledged (pokezero.depthn_row_ack) is left out of the search targets, and its count
+    is written to the persisted coverage (summary.json) and summary.md."""
+
+    def setUp(self):self.directory = TemporaryDirectory();self.root = Path(self.directory.name);S.load_capture.cache_clear()
+
+    def tearDown(self):self.directory.cleanup()
+
+    def test_the_count_reaches_the_serialised_summary(self):
+        run = self.root / 'run'
+        for sub in ('results', 'telemetry', 'owning-wire'):(run / sub).mkdir(parents=True)
+        rows = EndToEndTests('test_main').rows(run, random.Random(11))
+        with (run / 'telemetry' / '0.jsonl').open('a') as f:   # two marked rows, one shadowing a live decision's index
+            f.write(json.dumps(dict(decision_index=0, acknowledgement='abandoned', search=dict(policy_target=[0.] * 8 + [1.]))) + '\n')
+            f.write(json.dumps(dict(decision_index=99, acknowledgement=None, search=dict(policy_target=[1.] + [0.] * 8))) + '\n')
+        path = self.root / 'rows-0.jsonl';path.write_text(''.join(json.dumps(r) + '\n' for r in rows))
+        out = self.root / 'out'
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(S.main(['--rows', str(path), '--run-directory', str(run), '--out', str(out)]), 0)
+        cover = json.loads((out / 'summary.json').read_text())['coverage']
+        self.assertIn('unacknowledged_live_rows', cover)
+        self.assertEqual(cover['unacknowledged_live_rows'], 2)
+        self.assertIn('| live rows never acknowledged (left out of the search targets) | 2 |', (out / 'summary.md').read_text())
+        self.assertEqual(S.RunDirectory(run).policy_target(0, 0), [.1, .2, .3, 0., .4, 0., 0., 0., 0.])   # the unmarked row's
+
+
 def guard_record(*, b=False, turn1=(), turn2=(), lanes=(None, None, None, None), a=False, tier_b=False, masses=()):
     """A minimal effect-guard record (pokezero.depthn_effect_guard.evaluate's fields the scorer reads): (b) reasons per source as
     (move, tier), our guarded lanes as (tier, class) or None."""

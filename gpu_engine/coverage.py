@@ -109,6 +109,19 @@ def registry():
         'Lum Berry and Own Tempo cures, Baton Pass carry','secondary','fidelity_b')
     group('psybeam','Ordinary Special Psychic damage plus Signal Beam\'s 10% confusion entry (the same table row, blocks and '
         'clock; out of the April pool, dealt by the December generator)','secondary','fidelity_b psybeam')
+    # Mechanics batch 1 (two-engine proofs: gpu_engine/move_proofs/<move>.json, gpu_engine/move_proof.py).
+    group('mudslap rocksmash','Ordinary damage plus a target stage drop on the shared secondary roll (Mud-Slap 100% '
+        'accuracy -1, Rock Smash 50% Def -1); Shield Dust, a Substitute hit or a fainted target blocks it, Clear Body/'
+        'White Smoke delete it, Keen Eye deletes the accuracy drop','secondary','mechanics_batch1 move_proof')
+    group('icywind rocktomb','Ordinary damage plus Mud Shot\'s 100% target Speed -1 (the same path)','secondary',
+        'mechanics_batch1 move_proof')
+    group('waterpulse dynamicpunch','Ordinary damage plus Signal Beam\'s confusion entry at 20% (Water Pulse) or 100% '
+        '(Dynamic Punch)','secondary','mechanics_batch1 move_proof')
+    group('blizzard','Ordinary damage plus 10% freeze (no Gen 3 hail accuracy rule)','secondary','mechanics_batch1 move_proof')
+    group('leer flash','Primary target stage drop (Leer Def -1, Flash accuracy -1): Charm\'s path, a Substitute fails it, '
+        'Clear Body/White Smoke delete it, Keen Eye deletes the accuracy drop','effects','mechanics_batch1 move_proof')
+    group('swagger','Primary target Atk +2 then confusion for 2+draws[s][7]: a Substitute fails both, Own Tempo or an '
+        'existing confusion refuses the confusion only','effects','mechanics_batch1 move_proof')
     # Fidelity patch M1.
     group('hyperbeam','Ordinary damage plus mustrecharge after a hit (Substitute and KO included): the next action is '
         'the priority-0 recharge pseudo-move, ahead of sleep, freeze, flinch, confusion and Truant, with only that '

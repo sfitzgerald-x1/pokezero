@@ -631,7 +631,8 @@ class ViewsAndSplitTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / 'late-probs.npz';t.save_probs(path, arrays, np.array([0, 2]), probs, model='m.pt', view='b', redaction=None)
             self.assertTrue(np.array_equal(t.compared_probs(path, arrays, np.array([0, 2])), probs))
-            saved = np.load(path);self.assertEqual((str(saved['model']), str(saved['view']), str(saved['redaction'])), ('m.pt', 'b', 'None'))
+            with np.load(path) as saved:   # closed before the directory is removed (an open file blocks it on a network filesystem)
+                self.assertEqual((str(saved['model']), str(saved['view']), str(saved['redaction'])), ('m.pt', 'b', 'None'))
             with self.assertRaises(SystemExit):t.compared_probs(path, arrays, np.array([1, 2]))
 
     def test_use_view_swaps_the_inputs_needs_them_and_drops_the_others(self):

@@ -223,6 +223,25 @@ class JournalArchiveTests(unittest.TestCase):
             with self.assertRaisesRegex(archive.ArchiveError, 'trapped correction'):
                 archive.load_own_actions(self.row)
 
+    def test_an_unacknowledged_row_is_never_read_as_an_own_action(self):
+        path = Path(self.row['telemetry_path'])
+        first = {'owner': 'p1', 'decision_index': 0, 'played_action_index': 1, 'turn': 1}
+        last = {'owner': 'p1', 'decision_index': 1, 'played_action_index': 2, 'turn': 2}
+        # depthn_live_actor marks a row whose choice was never acknowledged: 'abandoned' (not sent, or a sent
+        # maybe-trapped switch the server refused, e.g. played_action_index 4) or 'closed' (the game ended first)
+        for marked in [dict(first, played_action_index=4, acknowledgement='abandoned'),
+                       dict(last, acknowledgement='closed'), dict(last, owner='p2', acknowledgement='closed')]:
+            with self.subTest(marked=marked):
+                entries = [marked, last] if marked['decision_index'] == 0 else [first, marked]
+                path.write_text('\n'.join(json.dumps(x) for x in entries)+'\n')
+                self.row['telemetry_sha256'] = archive.file_sha256(path)
+                with self.assertRaises(archive.ArchiveError) as refused:
+                    archive.load_own_actions(self.row)
+                self.assertEqual(refused.exception.code, 'unacknowledged_own_action')
+        path.write_text('\n'.join(json.dumps(x) for x in [first, last])+'\n')   # unmarked rows: unchanged
+        self.row['telemetry_sha256'] = archive.file_sha256(path)
+        self.assertEqual([x['action'] for x in archive.load_own_actions(self.row)], [1, 2])
+
     def test_source_counts_seats_and_completion_are_checked(self):
         for change in [{'pokezero_decisions': 1}, {'pokezero_decision_players': ['p2', 'p2']},
                        {'capped': True}, {'error': 'crash'}, {'status': 'TIMEOUT'},

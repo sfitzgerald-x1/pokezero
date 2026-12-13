@@ -72,9 +72,12 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       return result;
     };
   }
-  function take(c,role,side,value,key=role+':'+side){
+  function take(c,role,side,value,key=role+':'+side,threshold){
     if(used.has(key))return unknown('REPEATED_ROLE',key);
-    used.add(key);audit({kind:'COUPLED',nonce:c.nonce,role,side,raw:value});return value;
+    // threshold: the simulator's own threshold for this draw (accuracy after modifiers, the secondary chance after
+    // Serene Grace), audited so the move proof can bind a boundary case to the value the simulator used.
+    used.add(key);audit(threshold===undefined?{kind:'COUPLED',nonce:c.nonce,role,side,raw:value}
+      :{kind:'COUPLED',nonce:c.nonce,role,side,raw:value,threshold});return value;
   }
   function effectDraw(c,role,side,column){
     if(!Array.isArray(c.effect)||c.effect[side]?.[column]===undefined)return unknown('EFFECT_STREAM_ABSENT',{role,side});
@@ -277,12 +280,12 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
     if(effect==='static'&&n===1&&d===3&&singles(this)&&from.includes('Battle.onDamagingHit')
       &&this.activeMove?.flags?.contact&&this.effectState?.target===this.sides[1-s].active[0])
       return auxiliary(c,(c.schema===TAPE_V3||c.schema===TAPE_V5)?'contact_static':'static',s)<20;
-    if(from.includes('tryMoveHit')&&d===100)return take(c,'accuracy',s,c.draws[s][6])<n;
+    if(from.includes('tryMoveHit')&&d===100)return take(c,'accuracy',s,c.draws[s][6],undefined,n)<n;
     if(from.includes('getDamage')&&Number.isInteger(16*n/d)){
       const hit=multihitIndex(this);
       if(hit===2)return effectDraw(c,'critical_hit2',s,0)<16*n/d;
       if(hit>2)return unknown('MULTIHIT_CRITICAL',{hit});
-      return take(c,'critical',s,c.draws[s][4])<16*n/d;
+      return take(c,'critical',s,c.draws[s][4],undefined,16*n/d)<16*n/d;
     }
     if(effect==='par'&&n===1&&d===4)return take(c,'paralysis',s,c.draws[s][2])<25;
     if(effect==='frz'&&n===1&&d===5)return take(c,'thaw',s,c.draws[s][1])<20;
@@ -323,7 +326,8 @@ function install(Battle,PRNG,load,audit,initializing=()=>null,pokemonPath='',opt
       if(hit>2)return unknown('MULTIHIT_DAMAGE',{hit});
       return 15-take(c,'damage',s,c.draws[s][5]);
     }
-    if(from.includes('secondaries')&&m===100&&n===undefined)return take(c,'secondary',s,c.secondary[s]);
+    if(from.includes('secondaries')&&m===100&&n===undefined)
+      return take(c,'secondary',s,c.secondary[s],undefined,(this.activeMove?.secondaries||[])[0]?.chance);
     if(from.includes('selfDrops')&&m===100&&n===undefined){
       // BA selfDrops rolls random(100) even for an unconditional self.boosts; the
       // value is unused when the chance is undefined. Any other shape stays unknown.

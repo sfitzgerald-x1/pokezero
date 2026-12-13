@@ -1,0 +1,471 @@
+"""Mutation table of the table identity gate: each property the gate claims, a deliberate break of it, and the test
+that must then fail. ``python -m gpu_engine.table_gate_mutations [--out REPORT.json] [IDS...]`` applies each break to a
+temporary copy of the source tree (one subprocess per break) and runs its tests there; ``m0-control`` runs them unbroken.
+A break is detected only when each of its expected tests (``expect``) was collected, ran and failed by assertion, and
+its other tests passed; an import, collection or setup error makes the row broken, and an expected test that raises
+instead of failing makes it errored. Outcomes are read from the test results, not the exit code. Needs what the tests
+need (the pinned Showdown checkout and node).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+GATE = 'gpu_engine/table_gate.py'
+WORLD = 'gpu_engine/table_gate_world.py'
+RULE = 'gpu_engine/table_gate_rule.py'
+L = 'tests.test_table_gate.TableGateTests.'
+C = 'tests.test_table_gate.ComparatorTests.'
+K = 'tests.test_table_gate.CommandLineTests.'
+R = 'tests.test_table_gate.RuleTests.'
+O = 'tests.test_table_gate.OriginTests.'
+GC = 'tests.test_table_gate.GateCommandTests.'
+FAILS = tuple(L + t for t in ('test_fail_one_k1_prior_lane', 'test_fail_one_species_pool_mask_bit',
+                              'test_fail_one_calculator_class_table_entry',
+                              'test_fail_one_category_vocabulary_row_and_the_actor_sees_it'))
+SELF, ORACLE, FIXTURE = (L + 'test_self_gate_is_byte_identical_in_every_channel',
+                         L + 'test_oracles_direct_encoder_calculator_actor_and_pinned_digest', L + 'test_fixture_is_the_pinned_games')
+DISJOINT = L + 'test_bundles_share_no_array'
+FLIP, ZERO = C + 'test_every_field_one_flipped_byte_is_found_counted_and_located', C + 'test_negative_zero_is_a_difference'
+F_DIGEST = C + 'test_digests_never_cover_float_bytes'
+TABLES = 'gpu_engine/table_gate_tables.py'
+P = 'tests.test_table_gate.TablesProfileTests.'
+T_SELF, T_BYTE, T_REMOVED, T_DTYPE, T_PADDING, T_VACUOUS = (P + t for t in (
+    'test_two_interpreters_build_identical_tables', 'test_one_byte_in_one_leaf_is_found', 'test_one_leaf_removed_is_refused',
+    'test_a_dtype_changed_with_the_same_bytes_is_found', 'test_a_padding_row_changed_is_found',
+    'test_vacuous_comparisons_are_refused'))
+T_SCALAR, T_RANKS, T_OMIT_FOLD, T_OMIT_CALC, T_SIX, T_ZERO, V_PRESSURE, T_ACCOUNT = (P + t for t in (
+    'test_a_scalar_against_a_one_element_vector_differs', 'test_the_dump_keeps_the_production_shapes',
+    'test_symmetric_omission_of_a_fold_read_field_is_refused', 'test_symmetric_omission_of_a_calculator_field_is_refused',
+    'test_six_leaves_on_both_sides_are_refused', 'test_zero_byte_and_zero_length_species_axes_are_refused',
+    'test_the_pressure_constant_is_found_by_leg_1', 'test_the_build_child_accounts_for_its_first_party_imports'))
+MANIFEST_T, V_REPORT, K1_TOTAL = (R + t for t in (
+    'test_the_manifest_is_versioned', 'test_the_report_check_admits_only_a_valid_report', 'test_the_k1_total_is_checked'))
+O_UNIT, O_REAL = (O + t for t in ('test_a_first_party_module_from_outside_the_tree_refuses',
+                                  'test_a_shadowing_import_path_is_caught_in_a_real_interpreter'))
+T_IDENT, T_CLI, T_FAILED, T_EXCL, T_SIM, T_CANON, T_LINKS, T_DISPATCH = (GC + t for t in (
+    'test_identical_tables_exit_0_and_a_difference_exits_3', 'test_the_command_line_exits_0_3_or_2',
+    'test_a_failed_build_exits_2', 'test_the_report_is_created_exclusively', 'test_the_simulator_commit_is_recorded',
+    'test_only_a_canonical_commit_id_is_admitted', 'test_a_symbolic_link_in_either_tree_refuses',
+    'test_the_dispatcher_imports_nothing_from_the_engine'))
+T_ASSUME, T_SKIP, T_SUBMODULES, T_TAMPER, T_BUILD_WRITES = (GC + t for t in (
+    'test_an_assume_unchanged_edit_cannot_reach_leg_1', 'test_a_skip_worktree_edit_cannot_reach_leg_1',
+    'test_submodules_are_recorded_and_not_materialised', 'test_a_materialised_tree_is_verified_file_by_file',
+    'test_a_build_that_changes_its_tree_refuses'))
+T_BASE_ONLY, T_HEAD_ONLY, T_FOLDERS, T_STORED_SHAPES, T_OTHER_TREES, T_VACUOUS_REPORT = (GC + t for t in (
+    'test_a_base_only_tree_mismatch_refuses', 'test_a_head_only_tree_mismatch_refuses',
+    'test_a_stored_report_carries_its_folder_trees', 'test_a_stored_report_is_checked_against_the_manifest_shapes',
+    'test_a_report_on_other_trees_refuses', 'test_a_vacuous_report_refuses'))
+T_LAST, T_ROUTING, T_RELATIVE, T_STORED_TYPES = (GC + t for t in (
+    'test_the_report_is_published_last', 'test_the_build_routing_finds_a_difference_at_the_final_byte',
+    'test_a_relative_simulator_root_is_resolved_once', 'test_a_stored_report_refuses_redundant_fields_of_another_type'))
+ABSENT, CHANNEL, ROWS, COORDS, EMPTY, HEADER = (K + t for t in (
+    'test_refuses_absent_arrays', 'test_refuses_a_missing_channel_or_field', 'test_refuses_a_row_count_other_than_the_state_count',
+    'test_refuses_duplicate_or_malformed_coordinates', 'test_refuses_zero_states',
+    'test_refuses_headers_that_do_not_name_the_same_states_and_actor'))
+ALL = (FIXTURE, L + 'test_mutation_table_sites_are_unique', ORACLE, DISJOINT, SELF) + FAILS + (
+    FLIP, ZERO, F_DIGEST, C + 'test_identical_needs_a_measurement', C + 'test_encoder_only_profile_takes_the_observation_alone',
+    C + 'test_profiles_cover_the_whole_encoder_output', K + 'test_compare_measures_valid_encodings',
+    ABSENT, CHANNEL, ROWS, COORDS, EMPTY, HEADER, MANIFEST_T, V_REPORT, K1_TOTAL, O_UNIT, O_REAL,
+    T_SELF, T_BYTE, T_REMOVED, T_DTYPE, T_PADDING, T_VACUOUS, T_SCALAR, T_RANKS, T_OMIT_FOLD, T_OMIT_CALC, T_SIX, T_ZERO,
+    V_PRESSURE, T_ACCOUNT, T_IDENT, T_CLI, T_FAILED, T_EXCL, T_SIM, T_CANON, T_LINKS, T_DISPATCH, T_ASSUME, T_SKIP,
+    T_SUBMODULES, T_TAMPER, T_BUILD_WRITES, T_BASE_ONLY, T_HEAD_ONLY, T_FOLDERS, T_STORED_SHAPES, T_OTHER_TREES,
+    T_VACUOUS_REPORT, T_LAST, T_ROUTING, T_RELATIVE, T_STORED_TYPES)
+CALC, ROW = FAILS[2], FAILS[3]
+
+# Rows deleted with the decision logic (the fifth review's ruling A: the tool decides nothing about the full GPU gate, so
+# the code these rows broke no longer exists): m25 (the VALUE rule), m28 and m35 (the exempt list), m32, m33, m34, m38,
+# m41 and m46 (the changed paths the PATH rule read: added, renamed and removed files, the merge base, the submodule
+# overrides of the diff and its cross-check against the listings) and m43 (.gitmodules as a root).
+# Rows retired with the advisory code (the sixth review's scope cut: --advise, the import closure and the field
+# classification are deleted, so the code these rows broke no longer exists): m8 (the field classification), m15 and
+# m31 (the cross-check of traced files and measured imports against the closure), m26, m27 and m30 (the closure's
+# nested, relative and package-shadowing edges) and m29 (the build measurement's opened files).
+
+MUTATIONS = (
+    dict(id='m0-control', property='the tests pass unbroken', change='no mutation', tests=ALL, expect=()),
+    dict(id='m1-counter-zeroed', property='the gate counts differing bytes', change='differing-byte counter returns 0', file=GATE,
+         old='return x.size, int(np.count_nonzero(x != y)), unequal',
+         new='return x.size, 0, unequal',
+         tests=FAILS + (FLIP,), expect=FAILS + (FLIP,)),
+    dict(id='m2-shape-compare', property='the gate compares bytes, not shapes', change='byte comparison replaced by a shape comparison', file=GATE,
+         old='    unequal = _bits(a) != _bits(b)\n    return x.size, int(np.count_nonzero(x != y)), unequal',
+         new='    unequal = np.zeros(a.shape, bool)\n    return x.size, int(np.count_nonzero(np.asarray(x.shape) != np.asarray(y.shape))), unequal',
+         tests=FAILS + (FLIP, ZERO), expect=FAILS + (FLIP, ZERO)),
+    dict(id='m3-same-state', property='the stored states are distinct decision states', change='the stored states come back as the first state repeated N times', file=GATE,
+         old='    return Snapshot(steps, requested, states, publics), identity',
+         new='    return Snapshot(steps, np.repeat(requested[:1], len(steps), 0), [states[0]] * len(steps), [publics[0]] * len(steps)), identity',
+         tests=(FIXTURE,), expect=(FIXTURE,)),
+    dict(id='m4-actor-skipped', property='the actor outputs are compared', change='actor-forward channels skipped in the comparison', file=GATE,
+         old="    if spec['outputs'] is not None:\n        for name in OUTPUT_FIELDS:",
+         new="    if False:\n        for name in OUTPUT_FIELDS:",
+         tests=(SELF, ROW, FLIP), expect=(SELF, ROW, FLIP)),
+    dict(id='m5-calc-skipped', property='the calculator features are compared', change='calculator channel skipped in the comparison', file=GATE,
+         old="    if spec['calc'] is not None:\n        groups['calc_features']",
+         new="    if False:\n        groups['calc_features']",
+         tests=(SELF, CALC, FLIP), expect=(SELF, CALC, FLIP)),
+    dict(id='m6-wrong-observer', property='the gate encodes as the production encoder does (independent oracle)', change="gate encodes seat 0's view for both seats (the same in both bundles)", file=GATE,
+         old='views = [encoder.encode(state, trackers.readout(public, j.full(b, s, j.int32)), tables,',
+         new='views = [encoder.encode(state, trackers.readout(public, j.full(b, 0, j.int32)), tables,',
+         tests=(ORACLE, SELF), expect=(ORACLE,)),
+    # The three breaks the first review found surviving.
+    dict(id='m7-fields-suppressed', property='every field is compared byte for byte (review: suppressed fields kept their byte counts)',
+         change='differences in legal_action_mask, move_targets and value_logits suppressed; their bytes still counted', file=GATE,
+         old='            size, count, unequal = _compare_arrays(x, y, name)',
+         new="            size, count, unequal = _compare_arrays(x, x if name in ('legal_action_mask', 'move_targets', 'value_logits') else y, name)",
+         tests=(FLIP, SELF), expect=(FLIP,)),
+    dict(id='m9-cached-bundles', property='the determinism control compares two separately built bundles, and the production calculator is exercised (review: one cached bundle for both sides, production calc_features raising)',
+         change='bundle B is bundle A itself, and v5_model.calc_features raises',
+         edits=((WORLD, '        return cls.gate.Bundle(encoder.compile_tables(cls.metadata, catalog=cls.compile_catalog()), cls.calc_tables())',
+                 '        return cls.full_bundle_a()'),
+                ('gpu_engine/v5_model.py', '    from pokezero import damage_calc_model as calc_model, v5_calc_model as v5_layer\n    _, v5_params, v5_tables = v5_layer.split_archive(params)',
+                 "    raise RuntimeError('mutated: production calc_features')\n    from pokezero import damage_calc_model as calc_model, v5_calc_model as v5_layer\n    _, v5_params, v5_tables = v5_layer.split_archive(params)")),
+         tests=(DISJOINT, ORACLE, SELF), expect=(DISJOINT, ORACLE)),
+    # The profile's refusals (each guard removed in turn).
+    dict(id='m10-zero-states-admitted', property='a comparison of zero states is refused', change='the zero-state guard removed', file=GATE,
+         old="    if n == 0:\n        raise Refused(f'{side}: zero decision states",
+         new="    if False:\n        raise Refused(f'{side}: zero decision states",
+         tests=(EMPTY,), expect=(EMPTY,)),
+    dict(id='m11-missing-field-admitted', property='a missing field or channel is refused', change='absent groups and fields skipped instead of refused', file=GATE,
+         old="    if not group:\n        raise Refused(f'{side}: the {what} channel is missing')",
+         new="    if not group:\n        return",
+         tests=(ABSENT, CHANNEL), expect=(ABSENT, CHANNEL)),
+    dict(id='m12-row-count-admitted', property='a row count other than the state count is refused', change='the row-count guard removed', file=GATE,
+         old="        if value.ndim == 0 or value.shape[0] != n:",
+         new="        if value.ndim == 0:",
+         tests=(ROWS,), expect=(ROWS,)),
+    dict(id='m13-coordinates-admitted', property='duplicate or out-of-order coordinates are refused', change='the ordering guard removed', file=GATE,
+         old='    if any(k1 >= k2 for k1, k2 in zip(keys, keys[1:])):',
+         new='    if False:',
+         tests=(COORDS,), expect=(COORDS,)),
+    dict(id='m14-header-ignored', property='both encodings must name the same states and actor parameters', change='the header comparison removed', file=GATE,
+         old='        if a.header[name] != b.header[name]:',
+         new='        if False:',
+         tests=(HEADER,), expect=(HEADER,)),
+    # Leg 1, the tables profile.
+    dict(id='m16-tables-bytes-ignored', property='tables: a leaf changed by one byte is found', change='byte differences not counted',
+         file=TABLES, old='        differing = int(np.count_nonzero(unequal))', new='        differing = 0',
+         tests=(T_BYTE, T_SELF), expect=(T_BYTE,)),
+    dict(id='m17-tables-one-side-checked', property='tables: a leaf present on one side only is refused (the manifest is checked on BOTH sides)',
+         change='only the base side is checked against the manifest', file=TABLES,
+         old="    rows = (_validate(base, 'base', manifest), _validate(head, 'head', manifest))",
+         new="    rows = (_validate(base, 'base', manifest), _species_rows(head, 'head'))",
+         tests=(T_REMOVED,), expect=(T_REMOVED,)),
+    dict(id='m18-tables-dtype-ignored', property='tables: a dtype changed with the same bytes is found', change='the dtype comparison removed',
+         file=TABLES, old="    if x.dtype != y.dtype:\n        kinds.append('dtype')",
+         new="    if False:\n        kinds.append('dtype')",
+         tests=(T_DTYPE, T_SELF), expect=(T_DTYPE,)),
+    dict(id='m19-tables-padding-skipped', property='tables: K1 padding row 0 is compared', change='row 0 of each K1 array skipped',
+         file=TABLES, old='            x, y = base[family][name], head[family][name]',
+         new='            x, y = base[family][name], head[family][name]\n'
+             '            if is_k1(family, name) and x.ndim and y.ndim:\n                x, y = x[1:], y[1:]',
+         tests=(T_PADDING, T_SELF), expect=(T_PADDING, T_SELF)),   # T_SELF: the sliced shapes leave the species axis (check_report)
+    dict(id='m20-tables-k1-rows-admitted', property='tables: K1 arrays whose row counts disagree are refused',
+         change='the K1 row-count agreement guard removed', file=TABLES,
+         old='    if len(set(rows.values())) != 1 or None in rows.values():', new='    if None in rows.values():',
+         tests=(T_VACUOUS,), expect=(T_VACUOUS,)),
+    # The second review: rank, the leaf manifest, empty measurements, and the redesigned trigger.
+    dict(id='m21-tables-rank-collapsed', property='tables: a leaf is compared at its original rank (a scalar is not a one-element vector)',
+         change='the comparator makes each leaf contiguous (rank 0 becomes shape (1,)) before comparing shapes', file=TABLES,
+         old='    x, y = np.asarray(x), np.asarray(y)\n    kinds = []',
+         new='    x, y = np.ascontiguousarray(x), np.ascontiguousarray(y)\n    kinds = []',
+         tests=(T_SCALAR,), expect=(T_SCALAR,)),
+    dict(id='m22-dump-rank-collapsed', property='tables: the dump keeps each production leaf\'s shape (independent oracle of production shapes)',
+         change='the dump\'s host copy makes each leaf contiguous (rank 0 becomes shape (1,))', file=TABLES,
+         old="    return np.array(jax.device_get(x), order='C', copy=True)",
+         new='    return np.ascontiguousarray(np.asarray(jax.device_get(x)))',
+         tests=(T_RANKS,), expect=(T_RANKS,)),
+    dict(id='m23-manifest-check-removed', property='tables: each side carries exactly the manifest\'s leaves, ranks and dtypes (a leaf missing on both sides is refused)',
+         change='the manifest check removed', file=TABLES,
+         old="    if problems:\n        raise Refused(f'{side}: the leaves are not the manifest",
+         new="    if False:\n        raise Refused(f'{side}: the leaves are not the manifest",
+         tests=(T_OMIT_FOLD, T_OMIT_CALC, T_SIX, T_SCALAR), expect=(T_OMIT_FOLD, T_OMIT_CALC, T_SIX, T_SCALAR)),
+    dict(id='m24-zero-byte-admitted', property='tables: an empty (zero-byte) required leaf is refused', change='the zero-byte guard removed',
+         file=TABLES, old="        if empty:\n            raise Refused(f'{side}: empty required leaves",
+         new="        if False:\n            raise Refused(f'{side}: empty required leaves",
+         tests=(T_ZERO,), expect=(T_ZERO,)),
+    # The third review: the coarse PATH rule, the changed paths of the two trees, and a strictly valid report.
+    dict(id='m36-vacuous-report-admitted', property='the report is internally consistent (the assertion on the report the gate has just produced, and on a stored one)',
+         change='the consistency check accepts anything', file=RULE,
+         old='    from gpu_engine.table_gate_tables import FAMILIES, is_k1\n    if not isinstance(report, dict):',
+         new='    from gpu_engine.table_gate_tables import FAMILIES, is_k1\n    return []\n    if not isinstance(report, dict):',
+         tests=(V_REPORT, K1_TOTAL, T_VACUOUS_REPORT, T_STORED_SHAPES, T_IDENT),
+         expect=(V_REPORT, K1_TOTAL, T_VACUOUS_REPORT, T_STORED_SHAPES)),
+    dict(id='m37-report-trees-unchecked', property='a stored report on other trees than its commits\' refuses at its consumer',
+         change='the consumer\'s comparison of the stored report\'s trees with the trees re-derived from its commits removed', file=RULE,
+         old="    same_trees(report.get('trees'), derived, 'the stored report')", new='    pass',
+         tests=(T_OTHER_TREES, T_BASE_ONLY, T_HEAD_ONLY, T_IDENT), expect=(T_OTHER_TREES, T_BASE_ONLY, T_HEAD_ONLY)),
+    # The fourth review: the gate takes two commit ids and nothing else (trees from git objects, changed paths from the
+    # tree objects, no report input), and the consistency of the report it produces.
+    dict(id='m39-checkout-trusted-by-status', property='leg 1 builds from the commits\' trees as git objects hold them, so an assume-unchanged edit in the checkout cannot reach it',
+         change='each tree copied from the caller\'s checkout and admitted when git status is clean (the design the review broke)', file=RULE,
+         old="    _unpack(_git(repo, 'archive', '--format=tar', identity['commit']), folder)\n    verify_tree(listing, folder)",
+         new="    shutil.copytree(repo, folder, ignore=shutil.ignore_patterns('.git'), dirs_exist_ok=True)\n"
+             "    if _git(repo, 'status', '--porcelain').strip():\n        raise Refused('the checkout is not clean')",
+         tests=(T_ASSUME, T_SKIP), expect=(T_ASSUME, T_SKIP)),
+    dict(id='m40-blob-content-unchecked', property='each materialised file is verified against its tree blob (a skip-worktree edit of the same size cannot pass)',
+         change='each tree copied from the caller\'s checkout, and the verification compares paths and modes but not blob contents',
+         edits=((RULE, "    _unpack(_git(repo, 'archive', '--format=tar', identity['commit']), folder)",
+                 "    shutil.copytree(repo, folder, ignore=shutil.ignore_patterns('.git'), dirs_exist_ok=True)"),
+                (RULE, '            if _blob_id(data, oid) != oid:', '            if False:')),
+         tests=(T_SKIP, T_ASSUME, T_TAMPER), expect=(T_SKIP, T_ASSUME, T_TAMPER)),
+    dict(id='m42-gitlink-records-dropped', property='(retargeted) the report records each side\'s submodule commits from the tree listing, and a consumer re-derives them',
+         change='gitlink entries dropped from the tree listings', file=RULE,
+         old='            listing[path] = (mode, kind, oid)',
+         new='            if mode != GITLINK:\n                listing[path] = (mode, kind, oid)',
+         tests=(T_SUBMODULES,), expect=(T_SUBMODULES,)),
+    dict(id='m44-base-tree-unchecked', property='a stored report whose BASE tree is not its base commit\'s refuses (the review\'s surviving mutation checked the head only)',
+         change='only the head tree compared', file=RULE,
+         old='    for side in SIDES:\n        if not isinstance(claimed, dict) or claimed.get(side) != derived[side]:',
+         new="    for side in ('head',):\n        if not isinstance(claimed, dict) or claimed.get(side) != derived[side]:",
+         tests=(T_BASE_ONLY, T_HEAD_ONLY), expect=(T_BASE_ONLY,)),
+    dict(id='m45-head-tree-unchecked', property='a stored report whose HEAD tree is not its head commit\'s refuses',
+         change='only the base tree compared', file=RULE,
+         old='    for side in SIDES:\n        if not isinstance(claimed, dict) or claimed.get(side) != derived[side]:',
+         new="    for side in ('base',):\n        if not isinstance(claimed, dict) or claimed.get(side) != derived[side]:",
+         tests=(T_BASE_ONLY, T_HEAD_ONLY), expect=(T_HEAD_ONLY,)),
+    dict(id='m47-k1-total-unchecked', property='the K1 family\'s differing bytes equal the sum over the K1 leaves (the review\'s surviving mutation)',
+         change='the K1 differing-byte total no longer checked', file=RULE,
+         old="),\n                differing_bytes=sum(d['differing_bytes'] for d in differing if is_k1(d['family'], d['path'])))",
+         new='))',
+         tests=(K1_TOTAL, V_REPORT), expect=(K1_TOTAL,)),
+    dict(id='m48-tree-unchecked-after-build', property='both materialised trees are verified again after leg 1\'s build',
+         change='the verification after the build removed', file=RULE,
+         old='        for side in SIDES:\n            verify_tree(listings[side], folders[side])\n', new='',
+         tests=(T_BUILD_WRITES,), expect=(T_BUILD_WRITES,)),
+    # The fifth review: a comparison, no decision (A); a stored report validated in full (B); canonical commit ids (C);
+    # admission: links, module origins, the dispatcher, the simulator root (D); an exclusive report (E); no float digest
+    # carried across runs (F).
+    dict(id='m49-build-failure-exits-3', property='(A) a failed build exits 2, never 0 or 3',
+         change='a failure other than a refusal (a build that raises, a timeout, any exception) exits 3', file=RULE,
+         old='        except BaseException:          # noqa: BLE001\n            pass\n        return 2',
+         new='        except BaseException:          # noqa: BLE001\n            pass\n        return 2 if isinstance(error, Refused) else 3',
+         tests=(T_FAILED, T_CLI), expect=(T_FAILED,)),
+    dict(id='m50-identical-exits-1', property='(A) identical tables exit 0: there is no exit 1 and no decision',
+         change='identical tables exit 1 (the removed "full gate required" code)', file=RULE,
+         old='        write_exclusive(out, text)\n    return code',
+         new='        write_exclusive(out, text)\n    return 1 if code == 0 else code',
+         tests=(T_CLI, T_EXCL), expect=(T_CLI, T_EXCL)),
+    dict(id='m51-stored-shapes-skipped', property='(B) check_stored validates every leaf\'s shape against the manifest\'s rank and dimensions',
+         change='the comparison of each recorded shape with the manifest\'s dimensions removed', file=RULE,
+         old="            elif shape != entry['shape']:", new='            elif False:',
+         tests=(T_STORED_SHAPES, V_REPORT), expect=(T_STORED_SHAPES, V_REPORT)),
+    dict(id='m52-unknown-field-admitted', property='(B) a report holds exactly the gate\'s fields: a forged decision field refuses',
+         change='the check of the report\'s field set removed', file=RULE,
+         old='    if set(report) != REPORT_KEYS:', new='    if False:',
+         tests=(V_REPORT, T_STORED_SHAPES), expect=(V_REPORT, T_STORED_SHAPES)),
+    dict(id='m53-simulator-commit-unchecked', property='(B, D) a consumer given the simulator checkout refuses a report naming another commit',
+         change='the comparison with the given simulator checkout removed', file=RULE,
+         old='    if simulator_root is not None:\n        stored = report.get(\'simulator\')',
+         new='    if False:\n        stored = report.get(\'simulator\')',
+         tests=(T_SIM,), expect=(T_SIM,)),
+    dict(id='m54-other-length-id-admitted', property='(C) a commit id is exactly the repository\'s object-format length and resolves to itself',
+         change='an id of either length admitted (a 64-digit id on a 40-digit repository), and the self-resolution check removed',
+         edits=((RULE, '    if not _is_id(commit, (length,)):', '    if not _is_id(commit):'),
+                (RULE, '    if resolved != commit:', '    if False:')),
+         tests=(T_CANON, T_CLI), expect=(T_CANON,)),
+    dict(id='m55-symlink-admitted', property='(D) a tree holding a symbolic link refuses',
+         change='the refusal of symbolic links in the tree listing removed', file=RULE,
+         old="    if links:\n        raise Refused(f'{side}: the tree holds", new="    if False:\n        raise Refused(f'{side}: the tree holds",
+         tests=(T_LINKS,), expect=(T_LINKS,)),
+    dict(id='m56-module-outside-tree-admitted', property='(D) the build child refuses a first-party module loaded from outside the materialised tree',
+         change='the origin check admits first-party modules from anywhere', file=TABLES,
+         old='            outside = [p for p in places if not _inside(p, tree)]', new='            outside = []',
+         tests=(O_UNIT, O_REAL), expect=(O_UNIT, O_REAL)),
+    dict(id='m57-dispatcher-imports-engine', property='(D) the parent dispatcher imports nothing from the engine before dispatch',
+         change='the dispatcher imports table_gate (and with it the engine) before dispatching gate', file=WORLD,
+         old="    argv = sys.argv[1:] if argv is None else list(argv)\n    if argv[:1] == ['gate']:",
+         new="    argv = sys.argv[1:] if argv is None else list(argv)\n    from gpu_engine import table_gate  # noqa: F401\n    if argv[:1] == ['gate']:",
+         tests=(T_DISPATCH, T_CLI), expect=(T_DISPATCH,)),
+    dict(id='m58-simulator-root-optional', property='(D) the simulator root is an explicit, required argument',
+         change='--simulator-root made optional', file=RULE,
+         old="parser.add_argument('--simulator-root', required=True,", new="parser.add_argument('--simulator-root', required=False,",
+         tests=(T_CLI,), expect=(T_CLI,)),
+    dict(id='m59-report-overwritten', property='(E) the report is created exclusively: an existing file refuses and is left as it was',
+         change='the existing-file check removed, and the report opened for truncation instead of exclusive creation',
+         edits=((RULE, '    if out is not None and (out.exists() or out.is_symlink()):', '    if False:'),
+                (RULE, 'os.O_WRONLY | os.O_CREAT | os.O_EXCL', 'os.O_WRONLY | os.O_CREAT | os.O_TRUNC')),
+         tests=(T_EXCL,), expect=(T_EXCL,)),
+    dict(id='m60-float-digest-pinned', property='(F) no digest carried across runs covers float bytes; the pins cover integer, boolean and categorical leaves only',
+         change='the digests cover float bytes too (the pinned digests then cover float output)',
+         edits=((GATE, '        if not _floating(a.dtype):\n            h.update(a.tobytes())', '        h.update(a.tobytes())'),
+                (GATE, '            if not _floating(a.dtype):\n                h.update(a.tobytes())', '            h.update(a.tobytes())')),
+         tests=(F_DIGEST, ORACLE, FIXTURE), expect=(F_DIGEST, ORACLE, FIXTURE)),
+    # The sixth review: its two surviving comparison mutations (named rows), the report published last, the redundant
+    # fields' exact types, and the simulator root resolved once.
+    dict(id='m61-review6-base-loaded-twice', property='leg 1 compares the head\'s dump with the base\'s (the sixth review\'s first surviving mutation)',
+         change='build_trees loads the base dump twice instead of loading the head dump', file=TABLES,
+         old="        (base, _), (head, _) = load(Path(scratch) / 'base-tables.npz'), load(Path(scratch) / 'head-tables.npz')",
+         new="        (base, _), (head, _) = load(Path(scratch) / 'base-tables.npz'), load(Path(scratch) / 'base-tables.npz')",
+         tests=(T_ROUTING, T_IDENT), expect=(T_ROUTING,)),
+    dict(id='m62-review6-final-byte-skipped', property='every byte of every leaf is compared, the last one included (the sixth review\'s second surviving mutation)',
+         change='the final byte of every equal-sized leaf left out of the comparison', file=TABLES,
+         old='        unequal = bx != by', new='        unequal = bx[:-1] != by[:-1]',
+         tests=(T_ROUTING, V_REPORT), expect=(T_ROUTING,)),
+    dict(id='m63-report-before-output', property='the report is published last: a failure at the final print or flush leaves no report',
+         change='the report created before the command\'s output is printed and flushed (the sixth review\'s ordering)', file=RULE,
+         old="    text = json.dumps(report, indent=1, sort_keys=True) + '\\n'\n",
+         new="    text = json.dumps(report, indent=1, sort_keys=True) + '\\n'\n    if out is not None:\n        write_exclusive(out, text)\n        out = None\n",
+         tests=(T_LAST, T_EXCL), expect=(T_LAST,)),
+    dict(id='m64-redundant-types-unchecked', property='a stored report\'s redundant shapes and counts are held to the exact types ([916.0] and true refuse)',
+         change='the type checks of the differing leaves\' shapes and the located examples\' byte counts removed',
+         edits=((RULE, '        if not all(_shape(side) and side == shape for side in sides):',
+                 '        if not all(side == shape for side in sides):'),
+                (RULE, "    elif not all(_count(d.get('differing_bytes')) for d in differences):", '    elif False:')),
+         tests=(T_STORED_TYPES, V_REPORT), expect=(T_STORED_TYPES, V_REPORT)),
+    dict(id='m65-simulator-root-unresolved', property='the simulator root is resolved once to an absolute path before its identity is recorded and the build starts',
+         change='the simulator root passed on as given (a relative path stays relative)', file=RULE,
+         old='    return Path(root).resolve()', new='    return Path(root)',
+         tests=(T_RELATIVE, T_SIM), expect=(T_RELATIVE,)),
+)
+
+
+def edits(m):
+    """A break's edits: (file, old, new) triples."""
+    if m.get('edits'):
+        return tuple(m['edits'])
+    if m.get('file'):
+        return ((m['file'], m['old'], m['new']),)
+    return ()
+
+
+def site_line(edit, root=ROOT):
+    """The 1-based line of an edit's site; refuses unless the site occurs exactly once."""
+    path, old, _ = edit if isinstance(edit, tuple) else (edit['file'], edit['old'], edit['new'])
+    text = (root / path).read_text()
+    if text.count(old) != 1:
+        raise ValueError(f'{path}: the site of the break is not unique ({text.count(old)} occurrences)')
+    return text[:text.index(old)].count('\n') + 1
+
+
+def drive(names):
+    """Run the named tests in this process and classify each by its result, not the exit code: passed, failed (an
+    assertion failed), errored (the test raised another exception), skipped, or not_run (not collected, or its class
+    setup failed). Printed as one JSON line."""
+    import unittest
+    loader = unittest.TestLoader()
+    suite, collection = unittest.TestSuite(), {}
+    for name in names:
+        try:
+            suite.addTests(loader.loadTestsFromName(name))
+        except Exception as error:  # noqa: BLE001 - a collection error is a result
+            collection[name] = repr(error)[-600:]
+
+    def flat(s):
+        for t in s:
+            yield from (flat(t) if isinstance(t, unittest.TestSuite) else (t,))
+    collected = {t.id(): t for t in flat(suite) if type(t).__name__ not in ('_FailedTest', 'ModuleImportFailure')}
+
+    class Result(unittest.TestResult):
+        def __init__(self):
+            super().__init__()
+            self.passed = []
+
+        def addSuccess(self, test):
+            super().addSuccess(test)
+            self.passed.append(test.id())
+    result = Result()
+    suite.run(result)
+    owner = lambda t: getattr(t, 'test_case', t).id()   # a subtest's result belongs to its test
+    failed = {owner(t) for t, _ in result.failures}
+    errored = {owner(t) for t, _ in result.errors}
+    skipped = {t.id() for t, _ in result.skipped}
+    outcome = {}
+    for name in names:
+        tid = next((i for i in collected if i == name or i.endswith('.' + name.split('.', 1)[-1])), None)
+        if name in collection or tid is None:
+            outcome[name] = 'not_run'
+        elif tid in errored:
+            outcome[name] = 'errored'   # an exception other than an assertion failure, even beside failed assertions
+        elif tid in failed:
+            outcome[name] = 'failed'
+        elif tid in skipped:
+            outcome[name] = 'skipped'
+        elif tid in result.passed:
+            outcome[name] = 'passed'
+        else:
+            outcome[name] = 'not_run'   # e.g. its class setup raised
+    details = [[t.id(), tb[-800:]] for t, tb in result.failures + result.errors]
+    print(json.dumps(dict(outcome=outcome, collection=collection, details=details)), flush=True)
+
+
+def verdict(m, outcome):
+    """Four classes (plus the control's clean and a residual mixed): detected: every expected test ran and failed by
+    assertion and every other named test passed; broken: a named test was not run (import, syntax, collection or setup
+    error); errored: an expected test ran but raised another exception; survived: an expected test passed; clean: the
+    control's tests all passed; otherwise mixed."""
+    if any(v == 'not_run' for v in outcome.values()):
+        return 'broken'
+    if not m['expect']:
+        return 'clean' if all(v == 'passed' for v in outcome.values()) else 'mixed'
+    expected = [outcome[t] for t in m['expect']]
+    others = [v for t, v in outcome.items() if t not in m['expect']]
+    if all(v == 'failed' for v in expected) and all(v == 'passed' for v in others):
+        return 'detected'
+    if any(v == 'errored' for v in expected):
+        return 'errored'
+    if any(v == 'passed' for v in expected):
+        return 'survived'
+    return 'mixed'
+
+
+def run(m, *, timeout=1800):
+    """Apply one break to a temporary copy of the source tree and run its tests there (one subprocess); the row."""
+    with tempfile.TemporaryDirectory() as folder:
+        work = Path(folder) / 'source'
+        shutil.copytree(ROOT, work, ignore=shutil.ignore_patterns('.git', '__pycache__'))
+        line = []
+        for edit in edits(m):
+            line.append(f'{edit[0]}:{site_line(edit, work)}')
+            path = work / edit[0]
+            path.write_text(path.read_text().replace(edit[1], edit[2]))
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(str(work / p) for p in ('src', '.', 'tests', 'scripts')))
+        started = time.monotonic()
+        p = subprocess.run([sys.executable, '-m', 'gpu_engine.table_gate_mutations', '--driver', *m['tests']], cwd=work,
+                           env=env, capture_output=True, text=True, timeout=timeout)
+    try:
+        driven = json.loads(p.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        driven = dict(outcome={t: 'not_run' for t in m['tests']}, collection={'driver': (p.stdout + p.stderr)[-1500:]},
+                      details=[])
+    return dict(id=m['id'], property=m['property'], change=m['change'], sites=line,
+                expect=list(m['expect']), outcome=driven['outcome'], verdict=verdict(m, driven['outcome']),
+                seconds=round(time.monotonic() - started, 1), collection=driven['collection'], details=driven['details'],
+                gate_lines=[l for l in p.stderr.splitlines() if l.startswith('TABLE_GATE ')])
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('ids', nargs='*')
+    parser.add_argument('--out')
+    parser.add_argument('--timeout', type=int, default=1800)
+    parser.add_argument('--driver', action='store_true', help='internal: run the named tests here and classify them')
+    args = parser.parse_args(argv)
+    if args.driver:
+        drive(args.ids)
+        return 0
+    rows = []
+    for m in MUTATIONS:
+        if args.ids and m['id'] not in args.ids:
+            continue
+        rows.append(run(m, timeout=args.timeout))
+        print(json.dumps({k: v for k, v in rows[-1].items() if k not in ('details', 'gate_lines')}, sort_keys=True), flush=True)
+        if args.out:
+            Path(args.out).write_text(json.dumps(rows, indent=1, sort_keys=True) + '\n')
+    totals = {}
+    for r in rows:
+        totals[r['verdict']] = totals.get(r['verdict'], 0) + 1
+    print(json.dumps(dict(totals=totals), sort_keys=True), flush=True)
+    return 0 if all(r['verdict'] in ('detected', 'clean') for r in rows) else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
