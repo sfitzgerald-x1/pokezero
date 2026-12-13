@@ -619,6 +619,16 @@ class FailClosedTests(unittest.TestCase):
         self.assertEqual(mp.witnessed(conf, use(), out, held, mon(), swagger), ['state:has-volatile:confusion'])
         self.assertEqual(mp.witnessed(conf, use(), dict(out, fainted=True), held, mon(), swagger), [])
         self.assertEqual(mp.witnessed(lim, use(), dict(base, fainted=True), at(-6), mon(), flash), [])
+        # an ability acting from its holder onto the attacker: printed on the attacker with the holder in [of]
+        spore = [dict(id='ability:effectspore:defender', kind='ability', name='Effect Spore', ref='effectspore', side='defender')]
+        line = '|-status|p1a: A|slp|[from] ability: Effect Spore|[of] p2a: B'
+        tackle = f['moves']['tackle']
+        self.assertEqual(mp.witnessed(spore, use([line]), base, mon(), mon(), tackle), ['ability:effectspore:defender'])
+        self.assertEqual(mp.witnessed(spore, use(['|-status|p1a: A|slp|[from] ability: Effect Spore|[of] p2a: C']),
+                                      base, mon(), mon(), tackle), [])                # a different holder
+        self.assertEqual(mp.witnessed(spore, use(['|-status|p1a: A|slp|[from] ability: Static|[of] p2a: B']),
+                                      base, mon(), mon(), tackle), [])                # a different ability
+        self.assertEqual(mp.witnessed(spore, use(['|-status|p1a: A|slp']), base, mon(), mon(), tackle), [])
         # a zero-amount boost line is not an application
         got = mc.classify_use(dict(user='p1a: A', target='p2a: B', lines=['|-unboost|p2a: B|accuracy|0'], after=[]),
                               flash, mon(), mon(), {})

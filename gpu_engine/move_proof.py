@@ -1038,6 +1038,10 @@ def witnessed(contract, use, outcome, pre_target, pre_user, move):
             hit = any(same(p[2], who) and (tag in p or (len(p) > 3 and p[1] == f'-{kind}' and p[3] == e['name'])
                                           or (kind == 'item' and p[1] == '-enditem' and len(p) > 3 and p[3] == e['name']))
                       for p in rows if len(p) > 2)
+            # an ability or item acting from its holder onto another Pokémon is printed on that other Pokémon with the
+            # holder in [of] (Effect Spore, Static, Rough Skin, Cute Charm, Poison Point...): the line must name the
+            # entry ([from] <kind>: <name>) and exactly the holder in its [of]
+            hit = hit or any(tag in p and any(x.startswith('[of] ') and same(x[5:], who) for x in p) for p in rows)
             if hit:out.append(eid)
         elif kind == 'type:immune':
             types = [t.capitalize() for t in (pre_target or {}).get('transform', {}).get('types', [])]
