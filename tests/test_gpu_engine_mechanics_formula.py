@@ -129,7 +129,11 @@ class FormulaBehaviorTests(unittest.TestCase):
 
     def chance(self, batch=1, *, acc=0, crit=15, dmg=15):
         j = self.j
-        draws = j.zeros((batch, 2, 12), j.int32).at[:, :, 4].set(crit).at[:, :, 5].set(dmg).at[:, :, 6].set(acc)
+        draws = (j.zeros((batch, 2, 12), j.int32)
+                 .at[:, :, 2].set(99)
+                 .at[:, :, 4].set(crit)
+                 .at[:, :, 5].set(dmg)
+                 .at[:, :, 6].set(acc))
         return self.tr.ChanceInputs(
             draws=draws,
             phazing=j.full((batch, 2), 59, j.int32),
