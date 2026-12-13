@@ -132,7 +132,7 @@ def _marvel_scale_case(b, facts, move_id, move, attackers, defenders, contract_a
             [move_id, 'thunderwave', 'swordsdance'], evs={'atk': 252}, nature='Adamant',
         )
         lead1 = mp.member(
-            facts, 'milotic', ['recover'], 'Marvel Scale', item='',
+            facts, 'milotic', ['splash'], 'Marvel Scale', item='',
             evs={'def': 0}, ivs={'def': 0}, nature='Lonely',
         )
         script = {0: ['move:thunderwave', ''], 1: ['move:swordsdance', ''], 2: ['move:swordsdance', '']}
@@ -141,7 +141,7 @@ def _marvel_scale_case(b, facts, move_id, move, attackers, defenders, contract_a
         sid0 = b.stab_attacker()
         ab0 = _pick_plain_ability(facts, sid0, contract_abilities)
         lead0 = mp.member(facts, sid0, [move_id, 'thunderwave'], ab0, item='')
-        lead1 = mp.member(facts, 'milotic', ['recover'], 'Marvel Scale', item='')
+        lead1 = mp.member(facts, 'milotic', ['splash'], 'Marvel Scale', item='')
         script = {0: ['move:thunderwave', '']}
         force = {'draws.0.6': 0, 'secondary.0': 0, 'draws.0.4': 15, 'draws.1.2': 99, 'draws.1.3': 99}
     t0 = _clean_bench(b, facts, lead0, attackers, forbid_ability='marvelscale', carry_move=True)
@@ -227,7 +227,7 @@ def _recharge_item_cases(b, facts, move_id, move, contract, attackers, defenders
         ref = by_id[eid]['ref']
         ab0 = _pick_plain_ability(facts, sid, contract_abilities)
         lead0 = mp.member(facts, sid, [move_id], ab0, item=item_name)
-        lead1 = mp.member(facts, 'blissey', ['softboiled'], _pick_plain_ability(facts, 'blissey', contract_abilities), item='')
+        lead1 = mp.member(facts, 'blissey', ['splash'], _pick_plain_ability(facts, 'blissey', contract_abilities), item='')
         t0 = _clean_bench(b, facts, lead0, attackers, forbid_item=ref, carry_move=True)
         t1 = _clean_bench(b, facts, lead1, defenders, forbid_item=ref, carry_move=False)
         out.append(dict(
@@ -255,7 +255,7 @@ def _low_bp_attacker_cases(b, facts, move_id, move, contract, attackers, defende
 
     def lowdef_blissey():
         return mp.member(
-            facts, 'blissey', ['softboiled'], blissey_ab, item='',
+            facts, 'blissey', ['splash'], blissey_ab, item='',
             evs={'def': 0}, ivs={'def': 0}, nature='Lonely',
         )
 
