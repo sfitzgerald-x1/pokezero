@@ -312,7 +312,7 @@ MUTATIONS = (
         target='receipt',
         rule='Random-play receipt must agree with expected_pairs',
         old="    if games != expected_pairs:\n        raise Refused(f'{source}: roster.games={games} != expected_pairs={expected_pairs}')",
-        new="    expected_pairs = games\n    if False:",
+        new="    expected_pairs = games\n    if False:\n        pass",
         expect=(V + 'test_random_play_one_matched_pair_of_200_refused',),
     ),
     dict(
@@ -375,6 +375,7 @@ MUTATIONS = (
 
 _RUNNER = r"""
 import json, sys, unittest
+sys.path.insert(0, sys.argv[1])
 loader = unittest.TestLoader()
 suite = loader.loadTestsFromName('tests.test_check_declared_differences')
 filtered = unittest.TestSuite()
@@ -412,7 +413,7 @@ def _run_suite(stage_dir: Path):
     env['PYTHONPATH'] = os.pathsep.join([str(stage_dir), str(ROOT)])
     env['PYTHONDONTWRITEBYTECODE'] = '1'
     t0 = time.perf_counter()
-    proc = subprocess.run([sys.executable, '-B', '-c', _RUNNER], cwd=str(ROOT), env=env,
+    proc = subprocess.run([sys.executable, '-B', '-c', _RUNNER, str(stage_dir)], cwd=str(ROOT), env=env,
                           capture_output=True, text=True, timeout=60)
     elapsed = round(time.perf_counter() - t0, 3)
     if proc.returncode != 0 or not proc.stdout.strip():

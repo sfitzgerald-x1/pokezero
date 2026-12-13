@@ -606,21 +606,21 @@ class VerdictCounterexampleRefusalTests(unittest.TestCase):
         with self.assertRaises(CD.Refused):
             CD.parse_table_gate_leaves(table_gate_leaves_report([bad_kind]))
 
-        # Differing leaf base_shape disagrees with measured shape -> REFUSED
-        bad_shape = {'family': 'binding', 'path': '.binding', 'kinds': ['bytes'],
-                     'differing_bytes': 4, 'base_shape': [16], 'head_shape': [8]}
-        with self.assertRaises(CD.Refused):
-            CD.parse_table_gate_leaves(table_gate_leaves_report([bad_shape]))
-
-        # Differing leaf shape with float [8.0] -> REFUSED
-        float_shape = {'family': 'binding', 'path': '.binding', 'kinds': ['bytes'],
-                       'differing_bytes': 4, 'base_shape': [8.0], 'head_shape': [8]}
-        with self.assertRaises(CD.Refused):
-            CD.parse_table_gate_leaves(table_gate_leaves_report([float_shape]))
-
-        # Located example entry out of bounds -> REFUSED
+        # Differing leaf base_shape disagrees with measured shape (isolated on differing[0]) -> REFUSED
         good_leaf = {'family': 'binding', 'path': '.binding', 'kinds': ['bytes'],
                      'differing_bytes': 4, 'base_shape': [8], 'head_shape': [8]}
+        rep_bad_shape = table_gate_leaves_report([good_leaf])
+        rep_bad_shape['differing'][0]['base_shape'] = [16]
+        with self.assertRaises(CD.Refused):
+            CD.parse_table_gate_leaves(rep_bad_shape)
+
+        # Differing leaf shape with float [8.0] -> REFUSED
+        rep_float_shape = table_gate_leaves_report([good_leaf])
+        rep_float_shape['differing'][0]['base_shape'] = [8.0]
+        with self.assertRaises(CD.Refused):
+            CD.parse_table_gate_leaves(rep_float_shape)
+
+        # Located example entry out of bounds -> REFUSED
         rep_entry = table_gate_leaves_report([good_leaf])
         rep_entry['differences'][0]['entry'] = [8]  # shape is [8], valid indices 0..7
         with self.assertRaises(CD.Refused):
