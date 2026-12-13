@@ -168,7 +168,7 @@ MUTATIONS = (
          file=TABLES, old='            x, y = base[family][name], head[family][name]',
          new='            x, y = base[family][name], head[family][name]\n'
              '            if is_k1(family, name) and x.ndim and y.ndim:\n                x, y = x[1:], y[1:]',
-         tests=(T_PADDING, T_SELF), expect=(T_PADDING,)),
+         tests=(T_PADDING, T_SELF), expect=(T_PADDING, T_SELF)),   # T_SELF: the sliced shapes leave the species axis (check_report)
     dict(id='m20-tables-k1-rows-admitted', property='tables: K1 arrays whose row counts disagree are refused',
          change='the K1 row-count agreement guard removed', file=TABLES,
          old='    if len(set(rows.values())) != 1 or None in rows.values():', new='    if None in rows.values():',

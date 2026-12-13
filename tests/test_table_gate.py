@@ -1105,7 +1105,7 @@ class TablesProfileTests(unittest.TestCase):
         report = self.tt.compare(self.a, self.b, trees=dict(base='a' * 40, head='a' * 40))
         print('TABLE_GATE ' + json.dumps(dict(case='tables:self', families=report['families'], k1=report['k1'],
                                               leaves=report['leaves']), sort_keys=True), file=sys.stderr, flush=True)
-        try:   # the profile's own report is one the trigger admits
+        try:   # the profile's own report passes the gate's internal consistency assertion
             rule.check_report(json.loads(json.dumps(report)), self.tt.load_manifest())
         except rule.Refused as refusal:
             self.fail(str(refusal))
