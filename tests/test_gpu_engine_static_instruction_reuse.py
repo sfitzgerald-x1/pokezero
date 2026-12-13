@@ -141,6 +141,28 @@ LAW_ENCODE_DELTA = (
 )
 
 
+# #2072 (category vocabulary extension) made compile_encoder copy the vocabulary with copy_category_vocabulary, which keeps
+# the vocabulary's class; for a plain CategoryVocabulary it builds exactly the original constructor call. Its documented
+# delta, reversed: one imported name and one statement in compile_encoder; each must match exactly once.
+CATEGORY_COPY_IMPORT = 'from pokezero.category_vocab import CategoryVocabulary, copy_category_vocabulary'
+CATEGORY_COPY_DELTA = ('vocabulary = copy_category_vocabulary(vocabulary, dict(vocabulary.aliases))',
+                       'vocabulary = CategoryVocabulary(tuple(vocabulary.tokens), vocabulary.oov_buckets, dict(vocabulary.aliases))')
+
+
+def reverse_category_copy(module):
+    """`module` without the #2072 copy_category_vocabulary delta above."""
+    imports = [i for i, n in enumerate(module.body) if isinstance(n, ast.ImportFrom) and ast.unparse(n) == CATEGORY_COPY_IMPORT]
+    assert len(imports) == 1, imports
+    module.body[imports[0]].names = module.body[imports[0]].names[:1]
+    compiles = [i for i, n in enumerate(module.body) if getattr(n, 'name', None) == 'compile_encoder']
+    assert len(compiles) == 1, compiles
+    text = ast.unparse(module.body[compiles[0]])
+    new, original = CATEGORY_COPY_DELTA
+    assert text.count(new) == 1, new
+    module.body[compiles[0]] = ast.parse(text.replace(new, original)).body[0]
+    return module
+
+
 def reverse_posterior(module):
     """Remove the reviewed Stage 2 delta before checking the earlier encoder pin."""
     for index, node in enumerate(module.body):
@@ -339,7 +361,7 @@ class StaticInstructionReuseTests(unittest.TestCase):
                     return None
                 return self.generic_visit(node)
         current = Reverse().visit(current)
-        current = reverse_self_moves(reverse_posterior(reverse_law(current)))
+        current = reverse_category_copy(reverse_self_moves(reverse_posterior(reverse_law(current))))
         self.assertEqual(ast.dump(current, include_attributes=False), ast.dump(ast.parse(old), include_attributes=False))
         path='gpu_engine/engine_retained_encoder_driver.py'
         self.assertEqual((root/path).read_bytes(),subprocess.check_output(['git','show','b8092a85:'+path],cwd=root))
