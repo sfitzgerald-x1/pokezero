@@ -264,14 +264,22 @@ def law_inputs(name: Any) -> tuple[str, str]:
         from .live_protocol_actor import ActorContract
         from .set_posterior_tables import K1_PRIOR_SHA256
         return K1_PRIOR_SHA256, ActorContract.champion().belief_set_source_hash
-    record = LINEAGES[name]
+    record = lineage(name)
     return record.k1_prior_sha256, record.source_hash
 
 
 def name_of_source_hash(source_hash: Any) -> str | None:
     """The declarable pin whose lineage has this source hash, or None (the default, or no lineage)."""
-    for name, record in LINEAGES.items():
-        if record.source_hash == source_hash:
+    for name in LINEAGES:
+        if lineage(name).source_hash == source_hash:
+            return name
+    return None
+
+
+def name_of_label_vocabulary(label_vocabulary_sha256: Any) -> str | None:
+    """The declarable pin whose lineage has this label vocabulary, or None (the default's, or no lineage's)."""
+    for name in LINEAGES:
+        if lineage(name).label_vocabulary_sha256 == label_vocabulary_sha256:
             return name
     return None
 
@@ -284,8 +292,8 @@ def declared_prior_inputs(source: Any):
         return None
     from . import search_tables as ST
     from .generator_weights import generator_weights_from_payload
-    record = LINEAGES[name]
-    pin = ST.search_table_pin(record.pin)
+    record = lineage(name)
+    pin = registered_pin(record)
     table = generator_weights_from_payload(source, ST.pack_payload(pin.name, 'generator_weights'),
                                            ST.PACK[pin.name]['generator_weights'][1],
                                            showdown_commit=pin.showdown_commit, executed_sha256=pin.executed_sha256)
