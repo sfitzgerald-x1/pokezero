@@ -406,8 +406,9 @@ class JoinTests(unittest.TestCase):
                 dict(decision_index=1, source='single_legal', search=None, greedy=dict(action_index=4), request_kind='forced', turn=None,
                     played_action_index=4, prefix_sha256='p1'), dict(decision_index=1, source='single_legal')]
             path.write_text(''.join(json.dumps(r) + '\n' for r in rows) + '\n')
-            index, duplicated = R.live_index(path)
-            self.assertEqual((sorted(index), duplicated), ([0, 1], [1]));self.assertEqual(R.live_index(Path(tmp) / 'none.jsonl'), ({}, []))
+            index, duplicated, unacknowledged = R.live_index(path)
+            self.assertEqual((sorted(index), duplicated, unacknowledged), ([0, 1], [1], []))
+            self.assertEqual(R.live_index(Path(tmp) / 'none.jsonl'), ({}, [], []))
         found = R.live_fields(rows[0]);single = R.live_fields(rows[1])
         self.assertEqual((found['search_action_index'], found['greedy_action_index'], found['tree_commit'], found['played_action_index']), (3, 1, 'live', 3))
         self.assertEqual((single['search_q_values'], single['search_status'], single['request_kind']), (None, None, 'forced'))

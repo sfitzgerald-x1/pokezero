@@ -198,9 +198,20 @@ for _case in ('selfhit=99,paralysis=0', 'selfhit=99,paralysis=99'):
 # from_tag) and its damage credit (transition.step_with_chance's intercept), 10 entries retired.
 # Fixed (history): OPEN BUG G, Sleep Talk's failing called Counter (the reveal precedes the called move's gates:
 # transition.step_with_chance's _called_line), 2 entries retired.
-# Trace leaves the tracer's original ability unknown in both tracks. After
-# switch-out B2 retains the borrowed and shown copy. The device clears both.
-_TRACE_SWITCH_OUT = 'OPEN BUG: after Trace switches out, B2 retains the borrowed and shown copy and the device clears both'
+# Explained, tracker value only: a Trace copy RETAINED in B2's tracker for an off-field Pokemon. Trace leaves the
+# tracer's original ability unknown in both tracks. When a Trace holder leaves the field (a switch, a drag, or a faint
+# and its replacement), Showdown prints nothing and the simulator reverts it to its own ability; the device clears the
+# copy then (engine_device_public_hooks.depart), while B2 keeps it on that Pokemon's slot (public_abilities.running)
+# until the same Pokemon returns (public_abilities.arrive). The difference compared here is that retained tracker value.
+# Observation inputs: valid off-field copies do not contribute to observation features in either encoder (B2's v4
+# encode and the device's engine_device_observation.encode); tests/test_gpu_engine_offfield_copied_ability.py.
+# Physical worlds: a search world built from B2's carry used to give that copy to the benched Pokemon's physical
+# ability; device_public_world_state now writes a borrowed ability only for the opposing active, so every benched member
+# keeps its sampled ability (tests/test_gpu_engine_world_borrowed_ability.py). A Ditto that faints while Transformed
+# differs the same way in the tracker (B2's faint clears the Transform mark and keeps the copy; the device clears both
+# at the replacement).
+_TRACE_SWITCH_OUT = ('Explained, tracker value only: B2 retains an off-field Trace copy that the device clears; it '
+                     'reaches neither observation features nor a world\'s physical ability')
 for _step in (3, 4):
     for _field in ('1:0:borrowed_ability', '1:0:shown_ability'):
         ALLOWLIST[('wonderguard_trace', 'base', _step, _field)] = _TRACE_SWITCH_OUT

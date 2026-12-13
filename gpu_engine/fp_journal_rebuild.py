@@ -25,7 +25,10 @@ round where Foul Play chose: a 'chosen' entry's move id or species must equal RR
 
 Output: OUT/run/ mirrors RUN_DIRECTORY for fp_reply_data.load_game (results/<ordinal>.json with source_game.opponent_moves the
 rebuilt journal and journal_rebuild metadata; telemetry, owning-wire and requests linked), OUT/games-<shard>.jsonl (per game:
-status, reason, entries by tag and reason, cross-check), OUT/shard-<shard>.json; --report writes OUT/report.json.
+status, reason, entries by tag and reason, cross-check), OUT/shard-<shard>.json; --report writes OUT/report.json. Every file
+is created new (exclusive creation, no link followed): shards share OUT, each writing only its own files; re-running a shard
+or the report over existing outputs is refused (exit 2) and needs a fresh OUT or an operator's removal. An OUT overlapping the
+input run (by directory identity, or by resolved path) is refused before anything is written.
 """
 import argparse
 import collections
@@ -38,6 +41,7 @@ import time
 from pathlib import Path
 
 from gpu_engine import fp_reply_data as data_mod
+from pokezero.depthn_row_ack import UnacknowledgedRow, read_rows
 
 SCHEMA = 'v2s-fp-journal-rebuild.v1'
 SKIP_KINDS = frozenset(('t:', 'request', 'player', 'j', 'J', 'l', 'L', 'n', 'c', 'chat', 'raw', 'html', 'uhtml', 'uhtmlchange',
@@ -165,8 +169,11 @@ def load(run, ordinal):
     game = result.get('source_game') or {};bench = result.get('benchmark') or {}
     fp = bench.get('foulplay_player');ours = {'p1': 'p2', 'p2': 'p1'}.get(fp)
     if ours is None:return None, 'unknown_seats'
-    telemetry = sorted((json.loads(x) for x in (run / 'telemetry' / f'{ordinal}.jsonl').read_bytes().splitlines() if x.strip()),
-                       key=lambda r: r['decision_index'])
+    # The rows come from the one loader (pokezero.depthn_row_ack.read_rows): a row never acknowledged (the
+    # `acknowledgement` key, any value) is never read as a played action; the whole game is refused (fail closed).
+    try:rows = read_rows(run / 'telemetry' / f'{ordinal}.jsonl', missing='raise')
+    except UnacknowledgedRow:return None, 'unacknowledged_row'
+    telemetry = sorted(rows, key=lambda r: r['decision_index'])
     telemetry = [r for r in telemetry if r.get('owner') in (None, ours)]
     if [r['decision_index'] for r in telemetry] != list(range(len(telemetry))):return None, 'telemetry_gap'
     lines, roots = captured(run, ordinal)
@@ -268,15 +275,97 @@ def mirror(run, out, game, journal):
                                                     reason=e['reason']) for e in journal]
     result['journal_rebuild'] = dict(schema=SCHEMA, source_run=str(run.resolve()), entries=len(journal),
                                      chosen=sum(e['tag'] == 'chosen' for e in journal), fill=sum(e['tag'] == 'fill' for e in journal))
-    (target / 'results' / f"{game['ordinal']}.json").write_text(json.dumps(result) + '\n')
+    create(target / 'results' / f"{game['ordinal']}.json", json.dumps(result) + '\n')
+
+
+class OutputRefused(RuntimeError):
+    """The invocation (or, for a file that appears after the checks, the write) is refused: nothing is overwritten,
+    truncated or removed."""
+
+
+RERUN = ('every file this rebuild writes is created new: re-running a shard over its own outputs is refused; use a fresh '
+         'output directory, or remove those outputs yourself')
+
+
+def create(path, text):
+    """Write `text` to a NEW file at `path`: exclusive creation, never following a link (O_CREAT | O_EXCL | O_NOFOLLOW).
+    Anything already at `path` (a file, a hard link to another file, a symlink, a directory) is a named refusal, never a
+    truncation, so no existing file, the input's included, can be modified through it."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0)
+    try:
+        fd = os.open(path, flags, 0o644)
+    except FileExistsError:
+        raise OutputRefused(f'{path} already exists: refused, nothing overwritten ({RERUN})') from None
+    with os.fdopen(fd, 'w') as stream:
+        stream.write(text)
+
+
+def _within(a, b):
+    return a == b or b in a.parents
+
+
+def _identity(path):
+    s = os.stat(path)
+    return s.st_dev, s.st_ino
+
+
+def _chain(path):
+    """The (device, inode) of `path` and of every existing ancestor."""
+    out = []
+    for q in (Path(os.path.abspath(path)), *Path(os.path.abspath(path)).parents):
+        try:out.append(_identity(q))
+        except OSError:continue
+    return out
+
+
+def check_output(run, out):
+    """Refuse (OutputRefused) an OUT that overlaps the input run, before anything is written. By identity (device and
+    inode, so a case alias, a symlink or a bind of the same directory is the same directory): OUT, OUT/run and
+    OUT/run/results, and every ancestor of each, against the run and every directory under it; and the run and its
+    ancestors against OUT, OUT/run and OUT/run/results. Also by resolved spelling (symlinks followed). Every file is then
+    created new (create): an existing file at an output path is refused, never written through."""
+    run = Path(run)
+    source = {_identity(run)}
+    for directory, names, _ in os.walk(run, followlinks=False):
+        for name in names:
+            try:source.add(_identity(Path(directory) / name))
+            except OSError:pass
+    outputs = (Path(out), Path(out) / 'run', Path(out) / 'run' / 'results')
+    existing = set()
+    for path in outputs:
+        if set(_chain(path)) & source:
+            raise OutputRefused(f'the output {path} is, or lies inside, the input run {run}: refused, nothing written')
+        try:existing.add(_identity(path))
+        except OSError:pass
+    if set(_chain(run)) & existing:
+        raise OutputRefused(f'the input run {run} lies inside the output {out}: refused, nothing written')
+    resolved = run.resolve()
+    for path in outputs:
+        target = path.resolve()
+        if _within(target, resolved) or _within(resolved, target):
+            raise OutputRefused(f'the output {path} overlaps the input run {resolved}: refused, nothing written')
 
 
 def run_shard(args):
     from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv, LocalShowdownError
-    run, out = Path(args.run_directory), Path(args.out);out.mkdir(parents=True, exist_ok=True);started = time.time()
+    run, out = Path(args.run_directory), Path(args.out)
+    check_output(run, out)   # before anything is created
     ordinals = sorted(int(Path(p).stem) for p in glob.glob(str(run / 'results' / '*.json')))
     if args.ordinals:ordinals = [o for o in ordinals if o in set(args.ordinals)]
     ordinals = [o for o in ordinals if o % args.shards == args.shard]
+    # Anything already at one of this shard's output paths stops the invocation before anything is written, naming the file
+    # (a mirror result left for a game the source now refuses, say, so a stale mirror never survives as if current): every
+    # file is created new, and this reader never deletes. A person removes it, or uses a fresh output directory.
+    for ordinal in ordinals:
+        stale = out / 'run' / 'results' / f'{ordinal}.json'
+        if os.path.lexists(stale):
+            game, reason = load(run, ordinal)
+            why = f'the source now refuses it ({reason})' if game is None else 'it was already written'
+            raise OutputRefused(f'game {ordinal}: {why} and an output already exists at {stale}; nothing written ({RERUN})')
+    for name in (f'games-{args.shard}.jsonl', f'shard-{args.shard}.json'):
+        if os.path.lexists(out / name):
+            raise OutputRefused(f'{out / name} already exists; nothing written ({RERUN})')
+    out.mkdir(parents=True, exist_ok=True);started = time.time()
     env = None;key = None;totals = collections.Counter();rows = []
     for ordinal in ordinals:
         game, skip = load(run, ordinal)
@@ -298,10 +387,10 @@ def run_shard(args):
                          entries=len(journal), tags=dict(tags), counts=dict(counts), cross_check=dict(pairs), disagreements=disagreements))
         totals['rebuilt'] += 1
     if env is not None:env.close()
-    (out / f'games-{args.shard}.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
+    create(out / f'games-{args.shard}.jsonl', ''.join(json.dumps(r) + '\n' for r in rows))
     summary = dict(schema=SCHEMA, run_directory=str(run), shard=args.shard, shards=args.shards, games=len(rows), **totals,
                    seconds=round(time.time() - started, 1))
-    (out / f'shard-{args.shard}.json').write_text(json.dumps(summary, indent=1) + '\n');print(json.dumps(summary), flush=True)
+    create(out / f'shard-{args.shard}.json', json.dumps(summary, indent=1) + '\n');print(json.dumps(summary), flush=True)
 
 
 def report(out, rr_ordinals=None):
@@ -324,7 +413,7 @@ def report(out, rr_ordinals=None):
         chosen = [r for r in rows if r['ordinal'] in rr_ordinals]
         result['rr'] = dict(totals(chosen), missing=sorted(set(rr_ordinals) - {r['ordinal'] for r in chosen}),
                             dropped=[dict(ordinal=r['ordinal'], reason=r['reason']) for r in chosen if r['status'] != 'rebuilt'])
-    (Path(out) / 'report.json').write_text(json.dumps(result, indent=1) + '\n')
+    create(Path(out) / 'report.json', json.dumps(result, indent=1) + '\n')
     return result
 
 
@@ -336,11 +425,14 @@ def main(argv=None):
     p.add_argument('--rr-ordinals', help='JSON list of the RR battles\' ordinals (with --report)')
     args = p.parse_args(argv)
     if args.report:
-        result = report(args.out, None if not args.rr_ordinals else set(json.loads(Path(args.rr_ordinals).read_text())))
+        try:result = report(args.out, None if not args.rr_ordinals else set(json.loads(Path(args.rr_ordinals).read_text())))
+        except OutputRefused as error:print(f'refused: {error}', file=sys.stderr);return 2
         print(json.dumps({k: (v if k == 'schema' else {kk: vv for kk, vv in v.items() if kk != 'disagreement_list'}) for k, v in result.items()}))
         return 0
     if not args.run_directory:p.error('RUN_DIRECTORY required')
-    run_shard(args);return 0
+    try:run_shard(args)
+    except OutputRefused as error:print(f'refused: {error}', file=sys.stderr);return 2
+    return 0
 
 
 if __name__ == '__main__':sys.exit(main())

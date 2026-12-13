@@ -137,6 +137,7 @@ from gpu_engine import search_hedge as hedge  # noqa: E402
 from pokezero import v5_gumbel as original  # noqa: E402
 from pokezero.phase_d_owning_capture import read_capture  # noqa: E402
 from pokezero import depthn_effect_guard as effect_guard  # noqa: E402
+from pokezero.depthn_row_ack import read_rows  # noqa: E402
 
 SCHEMA = 'pokezero.depthn-rr-score.v2'   # v2: operator_set, the definitive set and world weights
 LEVEL = .90
@@ -1048,7 +1049,7 @@ def decide(table, parity_ok, candidates=CANDIDATES):
 # ---- the live run directory ----
 
 class RunDirectory:
-    def __init__(self, root):self.root = Path(root);self._cells = {};self._targets = {}
+    def __init__(self, root):self.root = Path(root);self._cells = {};self._targets = {};self.unacknowledged_rows = 0
 
     def cell(self, ordinal):
         if ordinal not in self._cells:
@@ -1059,15 +1060,17 @@ class RunDirectory:
 
     def policy_target(self, ordinal, decision_index):
         if ordinal not in self._targets:
-            targets, path = {}, self.root / 'telemetry' / f'{ordinal}.jsonl'
-            if path.exists():
-                for raw in path.read_bytes().split(b'\n'):
-                    try:row = json.loads(raw)
-                    except ValueError:continue
-                    if type(row) is dict and type(row.get('decision_index')) is int:
-                        search = row.get('search')   # a malformed (non-dict) search record is kept, to be labelled invalid
-                        target = search.get('policy_target') if type(search) is dict else search
-                        targets[row['decision_index']] = target
+            targets = {}
+            # The rows come from the one loader (pokezero.depthn_row_ack.read_rows), with this reader's tolerance (an
+            # unparseable line is left out): a row never acknowledged (the `acknowledgement` key, any value) is never
+            # read, its search target is not live play; counted, and the count is written to the summary's coverage.
+            loaded = read_rows(self.root / 'telemetry' / f'{ordinal}.jsonl', unacknowledged='skip', parse_errors='skip')
+            self.unacknowledged_rows += len(loaded.skipped)
+            for row in loaded:
+                if type(row) is dict and type(row.get('decision_index')) is int:
+                    search = row.get('search')   # a malformed (non-dict) search record is kept, to be labelled invalid
+                    target = search.get('policy_target') if type(search) is dict else search
+                    targets[row['decision_index']] = target
             self._targets[ordinal] = targets
         target = self._targets[ordinal].get(decision_index)
         return list(target) if type(target) is list else target
@@ -1269,6 +1272,8 @@ def score_run(rows, run_directory, out, reply_prior=None, parity_mode='live', op
             stream.write(json.dumps(entry) + '\n')
             if record is not None:records.append(record)
     cover = coverage.report(records)
+    # live telemetry rows never acknowledged (pokezero.depthn_row_ack), left out of the live search targets: persisted
+    cover['unacknowledged_live_rows'] = run.unacknowledged_rows
     if definitive and cover['world_weights']['low_beta_reported']:settings = settings + LOW_BETA_REWEIGHTED
     # the definitive scope: the unguarded roots ((b) false; every scored definitive row carries the record), the guard
     # section's primary population; the screen set decides on every scored root
@@ -1332,6 +1337,7 @@ def markdown(summary):
     out += ['', '## Coverage', '', '| item | value |', '|---|---|',
             f"| searched decisions (rows) | {cover['searched_decisions']} |", f"| replay COMPLETE | {cover['replay_complete']} |",
             f"| scored | {cover['scored']} |", f"| excluded | {cover['excluded']} |",
+            f"| live rows never acknowledged (left out of the search targets) | {cover.get('unacknowledged_live_rows', 0)} |",
             f"| parity | {cover['parity']['matches']}/{cover['parity']['live_searched']} ({_pct(cover['parity']['rate'])}); "
             f"action {_pct(cover['parity']['action_rate'])}, q {_pct(cover['parity']['q_rate'])} |",
             f"| parity mismatches by cause | {cover['parity']['mismatches_by_cause']} |",

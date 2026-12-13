@@ -283,7 +283,11 @@ def load_game(run, cell, reference='env'):
     for entry in journal:
         if entry.get('seat') != fp or entry.get('round') in by_round:raise CellError('journal_shape')
         by_round[int(entry['round'])] = entry
-    telemetry = sorted((r for r in read_rows(run / 'telemetry' / f'{ordinal}.jsonl') if r.get('owner') == ours), key=lambda r: r['decision_index'])
+    # The rows come from the one loader (pokezero.depthn_row_ack.read_rows): a row never acknowledged (the
+    # `acknowledgement` key, any value) is never read as a played action; the cell is refused (fail closed).
+    try:rows = read_telemetry_rows(run / 'telemetry' / f'{ordinal}.jsonl')
+    except UnacknowledgedRow:raise CellError('unacknowledged_row') from None
+    telemetry = sorted((r for r in rows if r.get('owner') == ours), key=lambda r: r['decision_index'])
     if [r['decision_index'] for r in telemetry] != list(range(len(telemetry))):raise CellError('telemetry_gap')
     return dict(ordinal=ordinal, seed=seed, seat=cell.get('seat'), fp=fp, ours=ours, journal=by_round,
         our_actions=[r.get('played_action_index') for r in telemetry], decisions=game.get('pokezero_decisions'))
@@ -437,6 +441,7 @@ REFERENCES = ('env', 'fp-wire-b')
 # peer-view-v2 names (gpu_engine/fp_reply_train), its redaction and public percent, and Foul Play's own OPP_HAZARD_CREDIT
 # (gpu_engine/fp_reply_data.fp_view_opp_hazard_credit and spikes_hits). numpy only at import.
 from gpu_engine.fp_reply_data import fp_view_opp_hazard_credit, spikes_hits   # noqa: E402
+from pokezero.depthn_row_ack import UnacknowledgedRow, read_rows as read_telemetry_rows   # noqa: E402
 from gpu_engine.fp_reply_train import (FIELD_TOKEN, HP_FRACTION, LAST_DAMAGE_DEALT, LAST_DAMAGE_TAKEN, OPP_HAZARD_CREDIT,   # noqa: E402
     SELF_ACTIVE_TOKEN, SELF_HAZARD_CREDIT, public_percent as pv2_public_percent, redact_peer_view)
 from gpu_engine.g3rb_views import FORMAT   # noqa: E402

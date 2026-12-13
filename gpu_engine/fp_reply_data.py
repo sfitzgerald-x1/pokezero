@@ -49,6 +49,8 @@ from pathlib import Path
 
 import numpy as np
 
+from pokezero.depthn_row_ack import UnacknowledgedRow, read_rows
+
 SCREEN_BAND = (2103400000, 2103401000)
 MOVES = 4
 ACTIONS = 9
@@ -91,8 +93,11 @@ def load_game(collection, result_path):
     if ours is None:return None, 'unknown_seats'
     seed = int(game['seed'])
     if SCREEN_BAND[0] <= seed < SCREEN_BAND[1]:return None, 'screen_band'
-    telemetry = sorted((r for r in _rows(collection / 'telemetry' / f'{ordinal}.jsonl') if r.get('owner') == ours),
-                       key=lambda r: r['decision_index'])
+    # The rows come from the one loader (pokezero.depthn_row_ack.read_rows): a row never acknowledged (the
+    # `acknowledgement` key, any value) is never read as a played action; the whole game is refused (fail closed).
+    try:rows = read_rows(collection / 'telemetry' / f'{ordinal}.jsonl', missing='raise')
+    except UnacknowledgedRow:return None, 'unacknowledged_row'
+    telemetry = sorted((r for r in rows if r.get('owner') == ours), key=lambda r: r['decision_index'])
     roots = {r['decision_index']: r['own_request_line'] for r in _rows(collection / 'owning-wire' / f'{ordinal}.jsonl')
              if r.get('event') == 'ROOT'}
     if [r['decision_index'] for r in telemetry] != list(range(len(telemetry))):return None, 'telemetry_gap'
