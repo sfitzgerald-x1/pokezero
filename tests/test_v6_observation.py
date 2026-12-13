@@ -94,7 +94,7 @@ class AssemblerTests(projector_tests.RefusalAssertions, unittest.TestCase):
     def test_integer_and_boolean_inputs_are_converted_exactly(self):
         assembler = assembly().V6Assembler(catalogue())
         want = ref.project({'self_reflect_turns': np.array([5, 2], np.int32), 'opp_set_hail': np.array([1, 0], np.int32)},
-                           batch=2, rows=ROWS2)
+                           batch=2)
         for reflect, hail in ((np.array([5, 2], np.int64), np.array([True, False])),
                               (np.array([5, 2], np.uint8), np.array([1, 0], np.int16)),
                               ([5, 2], [True, False])):
@@ -337,7 +337,8 @@ class SourceTests(unittest.TestCase):
                     names.update(('.' * node.level) + (node.module or '') + ':' + a.name for a in node.names)
             return names
         self.assertEqual(imported('gpu_engine/v6_observation.py'),
-                         {'__future__:annotations', 'jax', 'numpy', 'pokezero:v6_contract', 'pokezero:v6_state_projector',
+                         {'__future__:annotations', 'jax', 'numpy', 'typing:NamedTuple', 'pokezero:v6_contract',
+                          'pokezero:v6_state_projector',
                           '.:v6_state_projector'})
         self.assertEqual(imported('gpu_engine/v6_fact_sources.py'),
                          {'__future__:annotations', 'types:MappingProxyType', 'typing:Callable', 'typing:NamedTuple',
