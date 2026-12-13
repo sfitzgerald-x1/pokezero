@@ -30,8 +30,11 @@ are compiled for). CPU only; no engine step.
 exits 0 when every leaf is identical, 1 on any difference (bytes, shape or dtype) and 2 when it refuses: a side whose
 leaves are not the manifest's (a leaf missing, extra, or of another rank or dtype, even when both sides agree), an empty
 leaf or family or a zero-byte measurement, a species axis of another length than the manifest's, or K1 arrays whose row
-counts disagree. A difference report names each differing leaf, how it differs and its first differing entry, and its
-``value_rule`` lists the differing leaves that require the full gate (table_gate_rule.value_rule).
+counts disagree. The report names the two trees compared (``trees``: each tree's git tree id; a tree must be a git
+checkout whose tracked files are unchanged and that has no untracked file, so its contents are exactly that tree),
+the bytes of every leaf measured (``measured``), each differing leaf, how it differs and its first differing entry,
+and its ``value_rule`` lists the differing leaves that require the full gate (table_gate_rule.value_rule; the trigger
+admits a report only when it is structurally valid, table_gate_rule.check_report).
 """
 from __future__ import annotations
 
@@ -154,8 +157,19 @@ def load_manifest(path=MANIFEST):
     path = Path(path)
     if not path.is_file():
         raise Refused(f'no leaf manifest at {path}')
-    manifest = json.loads(path.read_text())
-    if manifest.get('schema') != MANIFEST_SCHEMA or not isinstance(manifest.get('version'), int):
+    return _manifest(json.loads(path.read_text()), path)
+
+
+def manifest_of_revision(repo, revision):
+    """The leaf manifest committed in a revision of the repository at ``repo`` (read with git show)."""
+    p = subprocess.run(['git', '-C', str(repo), 'show', f'{revision}:gpu_engine/{MANIFEST.name}'], capture_output=True)
+    if p.returncode != 0:
+        raise Refused(f'no leaf manifest in revision {revision}')
+    return _manifest(json.loads(p.stdout), f'{revision}:gpu_engine/{MANIFEST.name}')
+
+
+def _manifest(manifest, path):
+    if not isinstance(manifest, dict) or manifest.get('schema') != MANIFEST_SCHEMA or not isinstance(manifest.get('version'), int):
         raise Refused(f'{path}: not a versioned table-gate leaf manifest')
     leaves = manifest.get('leaves') or {}
     if set(leaves) != set(FAMILIES) or not all(leaves[f] for f in FAMILIES):
@@ -272,25 +286,28 @@ def compare_leaf(x, y):
     return kinds, differing, first, int(bx.size)
 
 
-def compare(base, head, *, manifest=None, examples=10):
+def compare(base, head, *, manifest=None, examples=10, trees=None):
     """The 'tables' profile's report on two dumps' tables ({family: {path: array}}): per family the leaves and bytes
     compared and the leaves and bytes that differ, the K1 family on its own, every differing leaf (``differing``), the
     first ``examples`` of them located (``differences``), and the leaves that require the full gate (``value_rule``).
     Refuses unless each side, on its own, carries exactly the manifest's leaves with their ranks and dtypes, nonempty,
-    on the manifest's species axis (``_validate``), and the two sides measure a nonzero number of bytes."""
+    on the manifest's species axis (``_validate``), and the two sides measure a nonzero number of bytes. ``trees``
+    ({base, head}: the tree ids compared, tree_identity) is recorded in the report; the trigger requires it."""
     import numpy as np
     from gpu_engine import table_gate_rule as rule
     manifest = manifest if manifest is not None else load_manifest()
     rows = (_validate(base, 'base', manifest), _validate(head, 'head', manifest))
     if rows[0] != rows[1]:
         raise Refused(f'the K1 row counts differ ({rows[0]} vs {rows[1]})')
-    families, differing_leaves, differences = {}, [], []
+    families, differing_leaves, differences, measured_leaves = {}, [], [], {}
     k1 = dict(leaves=0, rows=int(rows[0]), bytes=0, differing_leaves=0, differing_bytes=0)
     for family in FAMILIES:
         summary = dict(leaves=0, bytes=0, differing_leaves=0, differing_bytes=0)
+        measured_leaves[family] = {}
         for name in sorted(base[family]):
             x, y = base[family][name], head[family][name]
             kinds, differing, first, size = compare_leaf(x, y)
+            measured_leaves[family][name] = size
             summary['leaves'] += 1
             summary['bytes'] += size
             if kinds:
@@ -315,7 +332,8 @@ def compare(base, head, *, manifest=None, examples=10):
     leaves = sum(f['leaves'] for f in families.values())
     report = dict(profile='tables', manifest_version=manifest['version'], leaves=leaves, bytes=measured,
                   differing_leaves=len(differing_leaves), identical=leaves > 0 and not differing_leaves,
-                  families=families, k1=k1, differing=differing_leaves, differences=differences)
+                  families=families, k1=k1, differing=differing_leaves, differences=differences, measured=measured_leaves,
+                  trees=dict(trees) if trees is not None else None)
     report['value_rule'] = rule.value_rule(report, manifest)
     return report
 
@@ -356,10 +374,35 @@ def dump_tree(tree, out, *, showdown_root, python=None, timeout=3600):
     return json.loads(p.stdout.strip().splitlines()[-1])
 
 
+def tree_identity(tree):
+    """The git tree id of a source tree: the tree of its checkout's HEAD, admitted only when its contents are exactly
+    that tree (no tracked file changed, no untracked file, and no ignored Python file, which the import path could
+    reach). Refuses a folder that is not such a checkout: a report must name the trees it compared."""
+    tree = Path(tree)
+    def git(*args):
+        p = subprocess.run(['git', '-C', str(tree), *args], capture_output=True)
+        if p.returncode != 0:
+            raise Refused(f'{tree}: not a git checkout whose tree can be named ({p.stderr.decode(errors="replace").strip()[-200:]})')
+        return p.stdout
+    top = Path(git('rev-parse', '--show-toplevel').decode().strip()).resolve()
+    if top != tree.resolve():
+        raise Refused(f'{tree}: not the top of a git checkout ({top} is)')
+    status = git('status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored=traditional').decode(errors='replace')
+    entries = [e for e in status.split('\0') if e]
+    dirty = [e[3:] for e in entries if not e.startswith('!! ')]
+    ignored = [e[3:] for e in entries if e.startswith('!! ') and e.endswith('.py')]
+    if dirty or ignored:
+        raise Refused(f'{tree}: its files are not its HEAD tree ({len(dirty)} changed or untracked, {len(ignored)} ignored '
+                      'Python files: ' + ', '.join((dirty + ignored)[:6]) + ')')
+    return git('rev-parse', '--verify', 'HEAD^{tree}').decode().strip()
+
+
 def compare_trees(base_tree, head_tree, *, showdown_root, folder=None):
     """The 'tables' profile on two source trees: each built in its own interpreter, then compared (``compare``) under
     the head tree's manifest (this tree's when the head carries none). A base tree whose own manifest lists other
-    leaves is refused: a layout change needs its mapping proved entry for entry, which this profile does not do."""
+    leaves is refused: a layout change needs its mapping proved entry for entry, which this profile does not do. Each
+    tree must be a git checkout whose contents are its HEAD tree (tree_identity), checked before and after its build;
+    the report names both trees."""
     head_manifest = Path(head_tree) / 'gpu_engine' / MANIFEST.name
     manifest = load_manifest(head_manifest if head_manifest.is_file() else MANIFEST)
     base_manifest = Path(base_tree) / 'gpu_engine' / MANIFEST.name
@@ -367,12 +410,15 @@ def compare_trees(base_tree, head_tree, *, showdown_root, folder=None):
         raise Refused(f'the base tree\'s manifest (version {load_manifest(base_manifest)["version"]}) lists other leaves '
                       f'than the head\'s (version {manifest["version"]}): a layout change; its mapping must be proved '
                       'entry for entry, which the identity profile does not do')
+    trees = dict(base=tree_identity(base_tree), head=tree_identity(head_tree))
     with tempfile.TemporaryDirectory() as scratch:
         folder = Path(folder or scratch)
         dump_tree(base_tree, folder / 'base-tables.npz', showdown_root=showdown_root)
         dump_tree(head_tree, folder / 'head-tables.npz', showdown_root=showdown_root)
         (base, _), (head, _) = load(folder / 'base-tables.npz'), load(folder / 'head-tables.npz')
-        return compare(base, head, manifest=manifest)
+    if dict(base=tree_identity(base_tree), head=tree_identity(head_tree)) != trees:
+        raise Refused('a tree changed while its tables were built')
+    return compare(base, head, manifest=manifest, trees=trees)
 
 
 def _dump_main(argv):

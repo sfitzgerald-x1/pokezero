@@ -14,10 +14,16 @@ Without a Showdown checkout (ComparatorTests, CommandLineTests, RuleTests):
   differs from the state count, duplicate or malformed decision coordinates, zero states and headers that do not name
   the same states and actor parameters;
 - the full-gate rule classifies every belief-table field (a new or unclassified field fails closed, a contradicted
-  classification is refused); the PATH rule's static closure follows nested, relative and submodule imports, holds
-  src/pokezero/belief.py (Pressure's import-time constant) and exempts exactly the listed files; the cross-check refuses
-  a traced file outside the closure, a run or imported exemption and an unlisted or unused data file; the VALUE rule
-  requires the full gate for a differing fold-read or unclassified leaf; the leaf manifest agrees with the rule.
+  classification is refused); the PATH rule requires the full gate for every path under an engine root and every
+  Python file, less the exempt prefixes and exactly the listed files, and a stale, unexplained or misplaced exemption
+  refuses; the advisory static closure follows nested, relative and submodule imports, holds both files of a package
+  that shadows a module, and holds src/pokezero/belief.py (Pressure's import-time constant); the cross-check refuses a
+  traced file or a measured import outside the closure, a run or imported exemption and an unlisted or unused data
+  file; the VALUE rule requires the full gate for a differing fold-read or unclassified leaf and admits only a
+  structurally valid leg-1 report; the leaf manifest agrees with the rule;
+- the trigger on synthetic repositories (TriggerTests): an added, removed or renamed file under a root requires the
+  full gate; the changed paths are those of the two trees, not of the merge base; a report on other trees, a vacuous
+  report and a stale exemption refuse; a tree is named only when a checkout's files are exactly its HEAD tree.
 
 With the pinned Showdown checkout (TablesProfileTests, leg 1): this tree's compiled tables built twice, each in its own
 interpreter, are identical leaf for leaf and match the manifest; one changed byte, a dtype changed with the same bytes,
@@ -99,6 +105,26 @@ def synthetic(n=3, seed=0):
     steps = np.arange(n, dtype=np.int32)
     return G.Encoded(np.zeros(n, np.int32), steps, np.zeros(n, np.int32), groups['observation'], groups['calc'],
                      groups['outputs'], dict(belief_tokens_known=0), dict(kind='fixture', states_from='s' * 64, params='p' * 64))
+
+
+def valid_report(manifest, trees, differing=()):
+    """A leg-1 report as table_gate_tables.compare writes it, built from the manifest alone (8 bytes per leaf), with the
+    given differing leaves ((family, path, kinds, differing bytes)): what check_report must admit."""
+    from gpu_engine import table_gate_tables as tt
+    measured = {f: {p: 8 for p in g} for f, g in manifest['leaves'].items()}
+    diff = [dict(family=f, path=p, kinds=list(k), differing_bytes=b) for f, p, k, b in differing]
+    families = {f: dict(leaves=len(g), bytes=sum(g.values()), differing_leaves=sum(1 for d in diff if d['family'] == f),
+                        differing_bytes=sum(d['differing_bytes'] for d in diff if d['family'] == f)) for f, g in measured.items()}
+    k1 = [(f, p) for f, g in measured.items() for p in g if tt.is_k1(f, p)]
+    report = dict(profile='tables', manifest_version=manifest['version'], trees=dict(trees), measured=measured,
+                  leaves=sum(len(g) for g in measured.values()), bytes=sum(sum(g.values()) for g in measured.values()),
+                  differing_leaves=len(diff), identical=not diff, families=families, differing=diff, differences=diff[:10],
+                  k1=dict(leaves=len(k1), rows=manifest['species_axis']['rows'], bytes=8 * len(k1),
+                          differing_leaves=sum(1 for d in diff if tt.is_k1(d['family'], d['path'])),
+                          differing_bytes=sum(d['differing_bytes'] for d in diff if tt.is_k1(d['family'], d['path']))))
+    from gpu_engine import table_gate_rule as rule
+    report['value_rule'] = rule.value_rule(report, manifest)
+    return report
 
 
 def copy(e, **changes):
@@ -308,6 +334,7 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(len(schema), 41)
         self.admitted(rule.check_fields, schema, rule.BELIEF_FIELDS)
         self.admitted(rule.check_closure, self.closure())
+        self.admitted(rule.check_exempt)
         print('TABLE_GATE ' + json.dumps(dict(case='rule:counts', closure=len(self.closure()), **rule.counts()), sort_keys=True),
               file=sys.stderr, flush=True)
 
@@ -372,53 +399,104 @@ class RuleTests(unittest.TestCase):
                          ['gpu_engine/entry.py', 'gpu_engine/sub/deep.py', 'gpu_engine/pkg2/thing.py',
                           'gpu_engine/method_nested.py'])
 
+    def test_a_package_shadowing_a_module_is_in_the_closure(self):
+        """The import system prefers gpu_engine/action_history/__init__.py to gpu_engine/action_history.py (the review's
+        case): the advisory closure holds both, and the cross-check refuses a measured import the closure lacks."""
+        files = {
+            'gpu_engine/__init__.py': '',
+            'gpu_engine/entry.py': 'from gpu_engine.action_history import record_move\n',
+            'gpu_engine/action_history.py': 'def record_move():\n    return 2\n',
+            'gpu_engine/action_history/__init__.py': 'from gpu_engine.kind_three import record_move\n',
+            'gpu_engine/kind_three.py': 'def record_move():\n    return 3\n',
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            for path, text in files.items():
+                (Path(folder) / path).parent.mkdir(parents=True, exist_ok=True)
+                (Path(folder) / path).write_text(text)
+            closure = rule.static_closure(('gpu_engine/entry.py',), tree=rule._Tree(folder))
+        self.assertEqual(set(closure), set(files))
+        package = 'gpu_engine/action_history/__init__.py'
+        self.assertEqual(rule.chain(closure, 'gpu_engine/kind_three.py'), ['gpu_engine/entry.py', package, 'gpu_engine/kind_three.py'])
+        without = {p: v for p, v in self.closure().items()}
+        self.admitted(rule.check_closure, without, imported={'gpu_engine/engine_device_law.py'})
+        with self.assertRaises(rule.Refused) as caught:
+            rule.check_closure(without, imported={package})
+        self.assertIn(f'{package}: a measured run imports it, but it is not in the static closure', str(caught.exception))
+
     def test_the_pressure_constant_needs_the_full_gate_by_path(self):
-        """(b) on the case the measured rule missed: src/pokezero/belief.py binds _NEVER_PRESSURED_POOL_MOVES at import
-        time and gpu_engine/public_moves.py turns it into the fold-read field public_foe_targeted; a measured trace does
-        not see an import-time constant, the static closure does."""
+        """(a) on the case the measured rule missed: src/pokezero/belief.py binds _NEVER_PRESSURED_POOL_MOVES at import
+        time and gpu_engine/public_moves.py turns it into the fold-read field public_foe_targeted. The PATH rule requires
+        the full gate for it because it lies under an engine root; the advisory closure also holds it."""
         closure = self.closure()
         self.assertEqual(rule.BELIEF_FIELDS['public_foe_targeted'][0], rule.FOLD)
         for path in ('src/pokezero/belief.py', 'gpu_engine/public_moves.py'):
             self.assertIn(path, closure)
             self.assertIn(rule.chain(closure, path)[0], rule.CLOSURE_ENTRIES)
-        required = rule.path_rule(['src/pokezero/belief.py', 'README.md', 'tests/test_table_gate.py'], [closure])
+        required = rule.path_rule(['src/pokezero/belief.py', 'README.md', 'tests/test_table_gate.py'])
         self.assertEqual(sorted(required), ['src/pokezero/belief.py'])
-        self.assertIn('static import closure', required['src/pokezero/belief.py'])
-        self.assertEqual(rule.full_gate_required(['src/pokezero/belief.py'], closures=[closure]), ['src/pokezero/belief.py'])
+        self.assertEqual(required['src/pokezero/belief.py'], 'under the engine root src')
+        self.assertEqual(rule.full_gate_required(['src/pokezero/belief.py']), ['src/pokezero/belief.py'])
 
-    def test_path_rule_is_the_closure_less_exact_exemptions(self):
-        closure = self.closure()
-        self.assertGreater(len(rule.CLOSURE_EXEMPT), 0)
-        required = rule.path_rule(sorted(closure), [closure])
-        self.assertEqual(set(required), set(closure) - set(rule.CLOSURE_EXEMPT))
-        self.assertEqual(rule.path_rule(sorted(rule.CLOSURE_EXEMPT), [closure]), {})
-        # Exact paths only: every unexempted closure file beside an exemption, in its folder, still requires the gate.
-        for exempt in rule.CLOSURE_EXEMPT:
+    def test_path_rule_is_the_roots_less_prefixes_and_exact_exemptions(self):
+        """Every tracked path under an engine root requires the full gate except the listed files; a Python file
+        anywhere does too; nothing under tests/, docs/ or .github/workflows/ does, and nothing else outside the roots."""
+        import subprocess
+        tracked = subprocess.run(['git', '-C', str(ROOT), 'ls-files', '-z'], capture_output=True, text=True).stdout.split('\0')
+        tracked = [p for p in tracked if p] or [str(q.relative_to(ROOT)) for top in ('gpu_engine', 'src', 'scripts')
+                                                for q in (ROOT / top).rglob('*') if q.is_file() and '__pycache__' not in q.parts]
+        under = [p for p in tracked if rule.root_of(p) is not None]
+        self.assertGreater(len(under), 1000)
+        required = rule.path_rule(under)
+        self.assertEqual(set(required), set(under) - set(rule.EXEMPT))
+        self.assertGreater(len(rule.EXEMPT), 0)
+        self.assertEqual(rule.path_rule(sorted(rule.EXEMPT)), {})
+        # Exact paths only: every unexempted file beside an exemption, in its folder, still requires the gate.
+        for exempt in rule.EXEMPT:
             folder = exempt.rpartition('/')[0]
-            siblings = [p for p in closure if p.rpartition('/')[0] == folder and p not in rule.CLOSURE_EXEMPT]
+            siblings = [p for p in under if p.rpartition('/')[0] == folder and p not in rule.EXEMPT]
             self.assertTrue(siblings, exempt)
-            self.assertEqual(sorted(rule.path_rule(siblings, [closure])), sorted(siblings), exempt)
-        self.assertEqual(sorted(rule.path_rule(list(rule.BUILD_DATA), [closure])), sorted(rule.BUILD_DATA))
-        # A file only one revision's closure holds (deleted or added by the change) is still required.
-        self.assertEqual(sorted(rule.path_rule(['gpu_engine/gone.py'], [{'gpu_engine/gone.py': None}, closure])),
-                         ['gpu_engine/gone.py'])
-        self.assertEqual(rule.path_rule(['gpu_engine/table_gate.py', 'docs/table_gate.md'], [closure]), {})
+            self.assertEqual(sorted(rule.path_rule(siblings)), sorted(siblings), exempt)
+        self.assertEqual(sorted(rule.path_rule(list(rule.BUILD_DATA))), sorted(rule.BUILD_DATA))
+        self.assertEqual(sorted(rule.path_rule(rule.GATE_FILES)), sorted(rule.GATE_FILES))
+        new = ['gpu_engine/brand_new.py', 'gpu_engine/action_history/__init__.py', 'src/pokezero/data/new_table.json',
+               'src/another_package/__init__.py', 'scripts/new_tool.py', 'third_party/foul-play', 'pyproject.toml',
+               'uv.lock', 'rust/pokezero-search/src/lib.rs', 'top_level_module.py', 'evals/new_probe.py']
+        self.assertEqual(sorted(rule.path_rule(new)), sorted(new))
+        self.assertEqual(rule.path_rule(['tests/test_x.py', 'tests/fixtures/table_gate/states.npz', 'docs/table_gate.md',
+                                         'docs/tool.py', '.github/workflows/ci-nightly.yml', 'README.md', 'reports/x.md',
+                                         'schemas/x.schema.json', 'gpu_engineering/x.md']), {})
+
+    def test_the_exempt_list_is_sound_and_a_stale_entry_refuses(self):
+        self.admitted(rule.check_exempt)
+        some = next(iter(sorted(rule.EXEMPT)))
+        self.admitted(rule.check_exempt, rule.EXEMPT, set(rule.EXEMPT))
+        cases = [
+            (dict(exempt=dict(rule.EXEMPT, **{'gpu_engine/gone.py': 'removed'})), 'gpu_engine/gone.py: exempt, but no such file (a stale exemption)'),
+            (dict(exempt=rule.EXEMPT, files=set(rule.EXEMPT) - {some}), f'{some}: exempt, but no such file (a stale exemption)'),
+            (dict(exempt={some: ' '}), f'{some}: an exemption needs a reason'),
+            (dict(exempt={'README.md': 'x'}), 'README.md: exempt, but not under an engine root'),
+            (dict(exempt={rule.CLOSURE_ENTRIES[0]: 'x'}), 'an entry of the closure cannot be exempt'),
+            (dict(exempt={next(iter(rule.BUILD_DATA)): 'x'}), 'listed build data cannot be exempt'),
+        ]
+        for kwargs, message in cases:
+            with self.assertRaises(rule.Refused, msg=message) as caught:
+                rule.check_exempt(**kwargs)
+            self.assertIn(message, str(caught.exception))
 
     def test_the_cross_check_refuses_what_the_closure_misses(self):
         closure = self.closure()
         inside = 'gpu_engine/engine_device_law.py'
         self.admitted(rule.check_closure, closure, traced={inside, 'gpu_engine/table_gate_world.py'},
-                      imported={inside}, opened=set(rule.BUILD_DATA))
+                      imported={inside, 'tests/test_table_gate.py'}, opened=set(rule.BUILD_DATA))
         cases = [
             (dict(traced={'gpu_engine/not_in_the_closure.py'}), 'gpu_engine/not_in_the_closure.py: a measured run executes it'),
-            (dict(traced={next(iter(rule.CLOSURE_EXEMPT))}), 'exempt, but a measured run executes it'),
-            (dict(imported={next(iter(rule.CLOSURE_EXEMPT))}), 'exempt, but a measured run imports it'),
+            (dict(imported={'gpu_engine/not_in_the_closure.py'}), 'gpu_engine/not_in_the_closure.py: a measured run imports it'),
+            (dict(traced={next(iter(rule.EXEMPT))}), 'exempt, but a measured run executes it'),
+            (dict(imported={next(iter(rule.EXEMPT))}), 'exempt, but a measured run imports it'),
             (dict(opened=set(rule.BUILD_DATA) | {'src/pokezero/data/new_table.json'}),
              'src/pokezero/data/new_table.json: the build opens or runs it, but it is not listed'),
             (dict(opened=set(list(rule.BUILD_DATA)[1:])), 'listed as build data, but the build neither opens nor runs it'),
-            (dict(exempt=dict(rule.CLOSURE_EXEMPT, **{'gpu_engine/not_in_the_closure.py': 'x'})), 'a stale exemption'),
-            (dict(exempt=dict(rule.CLOSURE_EXEMPT, **{inside: ' '})), 'an exemption needs a reason'),
-            (dict(exempt=dict(rule.CLOSURE_EXEMPT, **{rule.CLOSURE_ENTRIES[0]: 'x'})), 'an entry of the closure cannot be exempt'),
+            (dict(data=dict(rule.BUILD_DATA, **{'README.md': 'x'})), 'README.md: listed build data outside the engine roots'),
         ]
         for kwargs, message in cases:
             with self.assertRaises(rule.Refused, msg=message) as caught:
@@ -428,7 +506,8 @@ class RuleTests(unittest.TestCase):
     def test_the_build_measurement_counts_only_files_opened(self):
         """An attempt to open a missing file or a folder (as the import system does with a path entry that is not a
         folder, e.g. a missing directory on PYTHONPATH) is not build data; a data file read is."""
-        data = 'src/pokezero/data/gen3_generator_weights.json'
+        import os
+        data, by_bytes = 'src/pokezero/data/gen3_generator_weights.json', 'src/pokezero/data/set_posterior_p1_contexts.json'
         with rule.watch_build() as seen:
             for attempt in (ROOT / 'gpu_engine' / 'no_such_table.json', ROOT / 'tests', ROOT / 'no_such_folder'):
                 try:
@@ -436,7 +515,9 @@ class RuleTests(unittest.TestCase):
                 except OSError:
                     pass
             (ROOT / data).read_bytes()
-        self.assertEqual(rule.build_data(seen), {data})
+            with open(os.fsencode(ROOT / by_bytes), 'rb'):     # a bytes path is seen like a str one
+                pass
+        self.assertEqual(rule.build_data(seen), {data, by_bytes})
 
     def test_the_value_rule_requires_the_full_gate_for_fold_read_and_unclassified_leaves(self):
         from gpu_engine import table_gate_tables as tt
@@ -451,6 +532,52 @@ class RuleTests(unittest.TestCase):
                          ['novel:.x', 'observation:.belief.a_new_field', 'observation:.belief.law_strike.gap',
                           'observation:.belief.public_foe_targeted'])
         self.assertEqual(rule.value_rule(dict(differing=report['differing'][2:4]), manifest), {})
+
+    def test_the_value_rule_admits_only_a_valid_report(self):
+        """check_report: a report built from the manifest with consistent counts is admitted; the review's vacuous
+        report and every structural defect refuse."""
+        from gpu_engine import table_gate_tables as tt
+        manifest = tt.load_manifest()
+        trees = dict(base='1' * 40, head='2' * 40)
+        good = valid_report(manifest, trees)
+        self.admitted(rule.check_report, good, manifest)
+        changed = valid_report(manifest, trees, differing=[('observation', '.belief.public_foe_targeted', ['bytes'], 3),
+                                                            ('calculator', 'k.def_max_hp', ['bytes'], 1)])
+        self.admitted(rule.check_report, changed, manifest)
+        self.assertEqual(sorted(rule.value_rule(changed, manifest)), ['observation:.belief.public_foe_targeted'])
+
+        def broken(edit):
+            r = json.loads(json.dumps(good))
+            edit(r)
+            return r
+        leaf = next(iter(manifest['leaves']['calculator']))
+        cases = [
+            ({'differing': []}, 'not a valid leg-1 report'),
+            (broken(lambda r: r.update(manifest_version=manifest['version'] + 1)), 'the committed manifest is version'),
+            (broken(lambda r: r.update(profile='complete')), 'not the tables profile'),
+            (broken(lambda r: r.pop('trees')), 'identities of the two trees compared'),
+            (broken(lambda r: r['trees'].update(head='HEAD')), 'identities of the two trees compared'),
+            (broken(lambda r: r['measured']['calculator'].pop(leaf)), 'calculator: 1 manifest leaves not measured'),
+            (broken(lambda r: r['measured']['calculator'].update({leaf: 0})), 'calculator: 1 leaves measured with no bytes'),
+            (broken(lambda r: r['measured']['calculator'].update({'c.not_a_leaf': 4})), 'measured leaves not in the manifest'),
+            (broken(lambda r: r.pop('measured')), 'the measured leaves'),
+            (broken(lambda r: r['families']['binding'].update(leaves=2)), 'binding: leaves is 2'),
+            (broken(lambda r: r.update(leaves=6)), 'leaves is 6'),
+            (broken(lambda r: r.update(bytes=0)), 'bytes is 0'),
+            (broken(lambda r: r.update(identical=False)), 'identical is False with 0 differing leaves'),
+            (broken(lambda r: r['k1'].update(rows=0)), 'k1: rows is 0'),
+            (broken(lambda r: r['differing'].append(dict(family='observation', path='.belief.a_new_field', kinds=['bytes'],
+                                                          differing_bytes=1))), 'a differing leaf that is not in the manifest'),
+            (broken(lambda r: r.update(value_rule={'observation:x': 'y'})), "the report's value_rule is not the one"),
+        ]
+        for report, message in cases:
+            with self.assertRaises(rule.Refused, msg=message) as caught:
+                rule.check_report(report, manifest)
+            self.assertIn(message, str(caught.exception))
+        inconsistent = valid_report(manifest, trees, differing=[('calculator', 'k.def_max_hp', ['bytes'], 0)])
+        with self.assertRaises(rule.Refused) as caught:
+            rule.check_report(inconsistent, manifest)
+        self.assertIn("0 differing bytes for kinds ['bytes']", str(caught.exception))
 
     def test_the_manifest_is_versioned_and_classified_by_the_rule(self):
         from gpu_engine import table_gate_tables as tt
@@ -467,6 +594,169 @@ class RuleTests(unittest.TestCase):
                          {f for f, (c, _) in rule.BELIEF_FIELDS.items() if c == rule.FOLD} - {'posterior'})
         self.assertEqual(manifest['leaves']['observation']['.belief.law']['rank'], 0)
         self.assertEqual(manifest['species_axis']['rows'], 221)
+
+
+# ------------------------------------------------------------------------------------------------ the trigger, end to end
+
+class TriggerTests(unittest.TestCase):
+    """table_gate_rule.triggers on small synthetic git repositories: the changed paths come from a direct diff of the
+    two revisions' trees (--no-renames), the PATH rule reads them, and the VALUE rule admits only a valid report on
+    exactly those trees."""
+
+    EXEMPT = {'gpu_engine/bench.py': 'a benchmark, run by hand'}
+    FILES = {
+        'gpu_engine/__init__.py': '',
+        'gpu_engine/action_history.py': 'def record_move():\n    return 2\n',
+        'gpu_engine/bench.py': 'print(1)\n',
+        'src/pokezero/__init__.py': '',
+        'src/pokezero/belief.py': 'NEVER = frozenset({"protect"})\n',
+        'docs/notes.md': 'notes\n',
+        'tests/test_x.py': 'pass\n',
+        'README.md': 'readme\n',
+        '.gitignore': '__pycache__/\n*.pyc\nignored/\n',
+    }
+
+    def setUp(self):
+        import os
+        import subprocess
+        self.folder = tempfile.TemporaryDirectory()
+        self.repo = Path(self.folder.name) / 'repo'
+        self.repo.mkdir()
+        self.env = dict(os.environ, GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull, GIT_AUTHOR_NAME='t',
+                        GIT_AUTHOR_EMAIL='t@example.invalid', GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@example.invalid')
+        self.run_git = lambda *a: subprocess.run(['git', '-C', str(self.repo), *a], env=self.env, check=True,
+                                                 capture_output=True, text=True).stdout.strip()
+        self.run_git('init', '-q', '-b', 'main')
+        files = dict(self.FILES, **{'gpu_engine/table_gate_manifest.json': (ROOT / 'gpu_engine' / 'table_gate_manifest.json').read_text()})
+        self.write(files)
+        self.base = self.commit('base')
+        from gpu_engine import table_gate_tables as tt
+        self.manifest = tt.load_manifest()
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def write(self, files):
+        for path, text in files.items():
+            (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / path).write_text(text)
+
+    def commit(self, message):
+        self.run_git('add', '-A')
+        self.run_git('commit', '-q', '--allow-empty', '-m', message)
+        return self.run_git('rev-parse', 'HEAD')
+
+    def triggers(self, head, **kwargs):
+        kwargs.setdefault('exempt', self.EXEMPT)
+        return rule.triggers(self.base, head, repo=self.repo, **kwargs)
+
+    def report(self, head, differing=()):
+        trees = dict(base=rule.tree_of(self.repo, self.base), head=rule.tree_of(self.repo, head))
+        return valid_report(self.manifest, trees, differing)
+
+    def test_a_new_file_under_a_root_requires_the_full_gate(self):
+        """A new module, and the review's new package that shadows a module, each require the full gate; nothing about
+        their imports is read."""
+        self.write({'gpu_engine/action_history/__init__.py': 'def record_move():\n    return 3\n'})
+        head = self.commit('a package shadowing a module')
+        out = self.triggers(head)
+        self.assertEqual((out['code'], out['changed']), (1, {'A': 1}))
+        self.assertEqual(out['path_rule'], {'gpu_engine/action_history/__init__.py': 'under the engine root gpu_engine'})
+        self.assertEqual(self.triggers(head, report=self.report(head))['code'], 1)
+
+    def test_a_removed_file_requires_the_full_gate(self):
+        (self.repo / 'gpu_engine' / 'action_history.py').unlink()
+        head = self.commit('removed')
+        out = self.triggers(head, report=self.report(head))
+        self.assertEqual((out['code'], out['changed'], sorted(out['path_rule'])), (1, {'D': 1}, ['gpu_engine/action_history.py']))
+
+    def test_a_renamed_file_counts_as_a_removal_and_an_addition(self):
+        """Moved out of the roots (under tests/, exempt by prefix): its old path still requires the full gate."""
+        self.run_git('mv', 'src/pokezero/belief.py', 'tests/belief.py')
+        head = self.commit('renamed')
+        out = self.triggers(head, report=self.report(head))
+        self.assertEqual(out['changed'], {'A': 1, 'D': 1})
+        self.assertEqual((out['code'], sorted(out['path_rule'])), (1, ['src/pokezero/belief.py']))
+
+    def test_changes_outside_the_roots_and_exempt_files_do_not(self):
+        self.write({'docs/notes.md': 'more\n', 'tests/test_x.py': 'pass  # more\n', 'README.md': 'more\n',
+                    'gpu_engine/bench.py': 'print(2)\n'})
+        head = self.commit('outside')
+        out = self.triggers(head)
+        self.assertEqual((out['code'], out['path_rule'], out['full_gate_required']), (2, {}, None))
+        out = self.triggers(head, report=self.report(head))
+        self.assertEqual((out['code'], out['full_gate_required']), (0, False))
+        changed = self.report(head, differing=[('observation', '.belief.public_foe_targeted', ['bytes'], 3)])
+        out = self.triggers(head, report=changed)
+        self.assertEqual((out['code'], sorted(out['value_rule'])), (1, ['observation:.belief.public_foe_targeted']))
+
+    def test_the_diff_is_of_the_two_trees_not_the_merge_base(self):
+        """The review's case: the base revision changed an engine file after the head branched. The merge base
+        against the head shows only docs; the two trees leg 1 compares differ in the engine file too."""
+        fork = self.base
+        self.write({'gpu_engine/action_history.py': 'def record_move():\n    return 4\n'})
+        self.base = self.commit('main moves on')
+        self.run_git('checkout', '-q', '-b', 'change', fork)
+        self.write({'docs/notes.md': 'the change\n'})
+        head = self.commit('docs only')
+        out = self.triggers(head, report=self.report(head))
+        self.assertEqual(out['changed'], {'M': 2})
+        self.assertEqual((out['code'], sorted(out['path_rule'])), (1, ['gpu_engine/action_history.py']))
+
+    def test_a_report_on_other_trees_refuses(self):
+        self.write({'docs/notes.md': 'more\n'})
+        head = self.commit('docs')
+        swapped = self.report(head)
+        swapped['trees'] = dict(base=swapped['trees']['head'], head=swapped['trees']['base'])
+        with self.assertRaises(rule.Refused) as caught:
+            self.triggers(head, report=swapped)
+        self.assertIn('the tables report compared other trees', str(caught.exception))
+
+    def test_a_vacuous_report_refuses(self):
+        """{"differing": []} (the review's file), and the same with the right trees, refuse; so does the command line,
+        with exit status 2."""
+        from gpu_engine import table_gate_world
+        self.write({'docs/notes.md': 'more\n'})
+        head = self.commit('docs')
+        trees = self.report(head)['trees']
+        for report in ({'differing': []}, {'differing': [], 'trees': trees}):
+            with self.assertRaises(rule.Refused) as caught:
+                self.triggers(head, report=report)
+            self.assertIn('not a valid leg-1 report', str(caught.exception))
+        path = Path(self.folder.name) / 'vacuous.json'
+        path.write_text('{"differing": []}')
+        import contextlib
+        import io
+        with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()):
+            code = table_gate_world._entry(['triggers', self.base, head, '--tables', str(path), '--repo', str(self.repo)])
+        self.assertEqual(code, 2)
+        self.assertIn('not a valid leg-1 report', err.getvalue())
+
+    def test_a_stale_exemption_refuses(self):
+        (self.repo / 'gpu_engine' / 'bench.py').unlink()
+        head = self.commit('the exempt file removed, its entry kept')
+        with self.assertRaises(rule.Refused) as caught:
+            self.triggers(head, report=self.report(head))
+        self.assertIn('gpu_engine/bench.py: exempt, but no such file (a stale exemption)', str(caught.exception))
+        out = self.triggers(head, report=self.report(head), exempt={})
+        self.assertEqual((out['code'], sorted(out['path_rule'])), (1, ['gpu_engine/bench.py']))
+
+    def test_a_tree_is_named_only_when_it_is_its_head(self):
+        from gpu_engine import table_gate_tables as tt
+        self.assertEqual(tt.tree_identity(self.repo), rule.tree_of(self.repo, 'HEAD'))
+        self.write({'ignored/notes.txt': 'x', 'gpu_engine/__pycache__/x.cpython.pyc': 'x'})
+        self.assertEqual(tt.tree_identity(self.repo), rule.tree_of(self.repo, 'HEAD'))
+        for files, message in (({'gpu_engine/untracked.py': ''}, 'changed or untracked'),
+                               ({'README.md': 'edited\n'}, 'changed or untracked'),
+                               ({'ignored/shadow.py': ''}, 'ignored Python files')):
+            self.write(files)
+            with self.assertRaises(tt.Refused, msg=message) as caught:
+                tt.tree_identity(self.repo)
+            self.assertIn(message, str(caught.exception))
+            self.run_git('checkout', '-q', '--', '.')
+            self.run_git('clean', '-q', '-fdx', '-e', 'ignored/notes.txt')
+        with self.assertRaises(tt.Refused):
+            tt.tree_identity(self.repo / 'gpu_engine')
 
 
 # ------------------------------------------------------------------------------------------------ leg 1: the tables profile
@@ -496,9 +786,14 @@ class TablesProfileTests(unittest.TestCase):
         return {family: {k: v.copy() for k, v in group.items()} for family, group in self.b.items()}
 
     def test_two_interpreters_build_identical_tables(self):
-        report = self.tt.compare(self.a, self.b)
+        report = self.tt.compare(self.a, self.b, trees=dict(base='a' * 40, head='a' * 40))
         print('TABLE_GATE ' + json.dumps(dict(case='tables:self', families=report['families'], k1=report['k1'],
                                               leaves=report['leaves']), sort_keys=True), file=sys.stderr, flush=True)
+        try:   # the profile's own report is one the trigger admits
+            rule.check_report(json.loads(json.dumps(report)), self.tt.load_manifest())
+        except rule.Refused as refusal:
+            self.fail(str(refusal))
+        self.assertEqual(sum(len(g) for g in report['measured'].values()), sum(MANIFEST_COUNTS.values()))
         self.assertTrue(report['identical'])
         self.assertEqual(report['differing_leaves'], 0)
         self.assertEqual({f: s['leaves'] for f, s in report['families'].items()}, MANIFEST_COUNTS)
@@ -644,7 +939,7 @@ class TablesProfileTests(unittest.TestCase):
         self.assertIn('observation:.belief.public_foe_targeted', report['value_rule'])
         print('TABLE_GATE ' + json.dumps(dict(case='rule:pressure_value', differing=sorted(map(list, differing)),
                                               value_rule=sorted(report['value_rule'])), sort_keys=True), file=sys.stderr, flush=True)
-        self.assertIn('src/pokezero/belief.py', rule.path_rule(['src/pokezero/belief.py'], [rule.static_closure()]))
+        self.assertIn('src/pokezero/belief.py', rule.path_rule(['src/pokezero/belief.py']))
 
     def test_vacuous_comparisons_are_refused(self):
         empty = dict(self.copy(), calculator={})
@@ -705,12 +1000,13 @@ class TableGateTests(World, unittest.TestCase):
     # ------------------------------------------------------------------------------------------- the rule, measured
 
     def test_full_gate_rule_matches_the_measured_reads(self):
-        """The measurements cross-check the rule; they do not decide it. Trace the engine step's initialisation and the
-        encoder with the belief tables wrapped (attribute reads) and labelled (jaxpr data flow): the fields read must
-        agree with the field classification. Every file the traces find and every Python file the table and game build
-        runs must be in the static closure (or be the gate's own); every data file or script the build opens or runs
-        must be listed build data, and every listed one opened; no exempt file is run or imported. The engine step
-        itself is traced in tests/test_table_gate_full.py (minutes and several GB)."""
+        """The measurements cross-check the field classification, the advisory closure and the lists; they never decide
+        the trigger. Trace the engine step's initialisation and the encoder with the belief tables wrapped (attribute
+        reads) and labelled (jaxpr data flow): the fields read must agree with the field classification. Every file the
+        traces find, every Python file the table and game build runs and every first-party module it imports must be
+        in the static closure (or be the gate's own); every data file or script the build opens or runs must be listed
+        build data under a root, and every listed one opened; no exempt file is run or imported. The engine step itself
+        is traced in tests/test_table_gate_full.py (minutes and several GB)."""
         measured = self.measure_reads(self.snap.states[1], self.snap.publics[1], step=False)
         built = self.measure_build()
         closure = rule.static_closure()

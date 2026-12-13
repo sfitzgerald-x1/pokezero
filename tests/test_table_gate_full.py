@@ -332,9 +332,10 @@ class TableGateFullTests(World, unittest.TestCase):
 class TableGateRuleStepTests(World, unittest.TestCase):
     """The full-gate rule against the engine step itself (traced, not compiled; minutes and several GB, so not in the
     nightly subset, which measures the initialisation and the encoder): every field the step reads is fold-read and
-    every fold-read field is read by it; every file where it reads or computes on belief-table data is in the static
-    closure of the PATH rule, and no exempt file is imported once the step is traced; the engine state never depends on
-    the belief tables."""
+    every fold-read field is read by it; every file where it reads or computes on belief-table data, and every
+    first-party module imported once the step is traced, is in the advisory static closure, and no exempt file is
+    imported; the engine state never depends on the belief tables. Advisory: a failure here fails the test, and never
+    turns the PATH rule off."""
     _cache = {}
 
     @classmethod

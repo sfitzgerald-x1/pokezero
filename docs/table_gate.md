@@ -91,14 +91,56 @@ sides.
 
 ## When the full gate is required
 
-The full gate is required when EITHER of two rules in `gpu_engine/table_gate_rule.py` fires. Each sees what the other
-cannot.
+The full gate is required when EITHER of two rules in `gpu_engine/table_gate_rule.py` fires. **The trigger is
+deliberately coarse.** It decides from changed paths and from leg 1's report only. No reasoning about imports and no
+measurement can turn it off, so almost every change to the engine's source needs the full gate once, at its final head.
 
-**(a) The VALUE rule.** Leg 1 found a difference in a leaf whose manifest class is fold-read (the engine step's
+**(a) The PATH rule.** The full gate is required when any changed, added, removed or renamed path lies under one of
+the engine's source roots, or is a Python file anywhere, unless it is exempt. The roots (`ENGINE_ROOTS`, each with its
+reason in the code):
+
+| Root | Why |
+|---|---|
+| `gpu_engine/` | the engine step, the belief fold, the belief tables' schema and builder, the table preparation, the team build, the scripts the build runs on the simulator, and the gate itself |
+| `src/` | first on the step's and the build's import path: `src/pokezero`, its data files, and any package added beside it |
+| `scripts/` | importable as the `scripts` package, because the repository root is on the import path; engine modules import from it |
+| `third_party/` | vendored code and patches: `src/pokezero/foulplay_bridge.py` puts `third_party/foul-play` on the import path, and the native search engine is built with the patches |
+| `rust/` | the native search engine, which `src/pokezero` imports as an installed extension |
+| `pyproject.toml`, `uv.lock` | the dependency pins and locked versions: another jax or numpy can change the compiled step or a table |
+
+A Python file outside these roots also counts, because the repository root is on the import path.
+
+Exempt, and nothing else:
+
+- by prefix: `tests/`, `docs/` and `.github/workflows/`;
+- by exact path: the committed `EXEMPT` list, each entry with a reason (23 files today: benchmarks, canaries,
+  depth-search gates and analysis tools, each run by hand as its own program). No folder or pattern exempts a file,
+  and a new file or package under a root is on no list. An entry must name a file that exists under a root and is
+  neither a closure entry nor build data, so an entry whose file was removed or renamed refuses (`check_exempt`).
+
+The changed paths come from `git diff --no-renames -z` of the same two trees leg 1 compares, not from the merge base,
+so a renamed file counts as the removal of its old path and the addition of its new one.
+
+- It sees any change to a file under the roots, whatever the file does, and any new file there.
+- It cannot see what lies outside the repository (the simulator checkout, the installed packages themselves),
+  environment variables and flags, a change to an exempt file, or a file outside the roots that code under a root reads
+  by its path. For the last, the build measurement below checks that every data file the build opens through Python
+  lies under a root.
+
+**(b) The VALUE rule.** Leg 1 found a difference in a leaf whose manifest class is fold-read (the engine step's
 initialisation or step reads it), or in a leaf the manifest does not classify. Every field of the belief tables
 (`engine_device_belief.Tables`, 41 fields: 18 fold-read, 23 encoder-only, 0 exempt) is classified, and a new or
-unclassified field fails the nightly test; a belief leaf takes its field's class, and every other leaf (the encoder's
+unclassified field fails the nightly test. A belief leaf takes its field's class. Every other leaf (the encoder's
 tables, the calculator's tables, the binding) is encoder-only, because the step is given the belief tables alone.
+
+Its input must be a structurally valid leg-1 report, and anything else refuses (`check_report`). A valid report has:
+
+- the committed manifest version;
+- every manifest leaf measured, each with a nonzero byte count, and no other leaf;
+- per-family, total and K1 counts that agree with the measured leaves and with the differing leaves;
+- the identities of the two trees compared.
+
+So a file holding only `{"differing": []}` refuses; it is never read as "not required".
 
 - It sees a changed table value whatever caused it: a constant bound when a module is imported, a data file, the
   simulator checkout, an installed package.
@@ -106,41 +148,44 @@ tables, the calculator's tables, the binding) is encoder-only, because the step 
   identical), the engine's own mechanics tables (which the step reads and leg 1 does not dump), and tables under other
   build inputs than leg 1's single contract, team bank and simulator.
 
-**(b) The PATH rule, fail-closed.** A changed repository file is in the static import closure of the engine step, the
-belief fold, the belief tables' builder, the table preparation and the team build (7 entry modules; 436 files today),
-unless an explicit exempt list names it with a reason (23 files: benchmarks, canaries, depth-search gates and analysis
-tools); or it is one of the 4 data files and scripts the build opens or runs. The closure is an AST walk over every
-import statement in each file, nested ones included, with relative imports resolved against their package, `from P
-import name` resolved to the submodule when it is one, and parent packages added (the approach of the v5 store
-closure). `triggers` takes the closure of both revisions, so a deleted or added file counts.
-
-- It sees any change to the code or the import-time constants of a module the entries can import, before anything runs.
-- It cannot see files outside the repository (the simulator checkout, installed packages), a module reached only by a
-  computed import name, a data file that is not listed (the build measurement refuses one the build opens), environment
-  variables and flags, or a change to an exempt file.
-
-Measurements no longer decide membership; they cross-check it. The tests trace the engine step's initialisation and
-step and the encoder (without compiling them) with the belief tables wrapped and labelled, and record what the table
-and game build runs, opens and starts. Every field read must agree with the field classification; every file the
-traces find and every Python file the build runs must be in the closure (or be one of the gate's own files); every
-data file or script the build opens must be listed and every listed one opened; and no exempt file may be imported by
-a measured run, so an exempt file's code and constants never reach a table or a step. The nightly subset measures the
-initialisation, the encoder and the build; tracing the step itself takes minutes and several GB, so
-`tests/test_table_gate_full.py` (`TableGateRuleStepTests`, CPU, no compile) measures it.
-
-The case that redesigned the rule: `src/pokezero/belief.py` binds Pressure's never-pressured move set at import time,
-and `gpu_engine/public_moves.py` turns it into the fold-read field `public_foe_targeted`. A measured trace does not see
-it. The tests check it against both rules: removing one move from the set in a copy of the tree, leg 1 finds
-`public_foe_targeted` differing and the VALUE rule requires the full gate; and the PATH rule requires it for
-`belief.py`, which is in the closure.
+Leg 1 names its two trees: each must be a git checkout whose files are exactly its HEAD tree (no tracked file changed,
+no untracked file, no ignored Python file), and the report records both tree ids.
 
 ```sh
 python -m gpu_engine.table_gate_world tables BASE_TREE HEAD_TREE --json tables.json
-python -m gpu_engine.table_gate_world triggers BASE_REF HEAD_REF --tables tables.json
+python -m gpu_engine.table_gate_world triggers BASE_REV HEAD_REV --tables tables.json [--repo REPO] [--advise]
 ```
 
-`triggers` exits 1 when the full gate is required, 0 when neither rule fires and 2 when the VALUE rule could not be
-applied (no leg 1 report).
+`triggers` refuses revisions whose trees differ from the two the report names. It exits 1 when the full gate is
+required and 0 when neither rule fires. It exits 2 when it refuses: a report that is not structurally valid, a report
+on other trees, a stale exemption, or no report while the PATH rule does not fire.
+
+**Advisory only.** These help a reviewer judge an exemption; neither can turn the full gate off.
+
+- *The static closure.* It is the static import closure of the engine step, the belief fold, the belief tables'
+  schema and builder, the table preparation, the team build and the gate's own build of tables and games (10 entry
+  modules; 443 files today). It comes from an AST walk over every import statement in each file, nested ones
+  included, with relative imports resolved and parent packages added. A name that is both a module (`name.py`) and a
+  package (`name/__init__.py`) resolves to both files, since the import system prefers the package. `triggers
+  --advise` prints the importer chain of each path the PATH rule flags.
+- *The measurements.* The tests trace the engine step's initialisation and step and the encoder (without compiling
+  them) with the belief tables wrapped and labelled. They also record what the table and game build runs, imports and
+  starts, and the regular files it opens through Python in the build process (by a str, bytes or path-like path).
+  They do not see what a child process opens (the node scripts read the simulator checkout) or an open by file
+  descriptor.
+- *What fails the tests.* The fields read must agree with the field classification. The tests fail when a traced
+  file or a measured first-party import lies outside the closure (unless it is one of the gate's own files), when an
+  exempt file is imported or run, when a data file the build opens is not listed or lies outside the roots, and when
+  a listed one is not opened.
+- *Where they run.* The nightly subset measures the initialisation, the encoder and the build. Tracing the step itself
+  takes minutes and several GB, so `tests/test_table_gate_full.py` (`TableGateRuleStepTests`, CPU, no compile)
+  measures it.
+
+The case that forced the redesign: `src/pokezero/belief.py` binds Pressure's never-pressured move set at import time,
+and `gpu_engine/public_moves.py` turns it into the fold-read field `public_foe_targeted`. A measured trace does not see
+it. The tests check it against both rules. With one move removed from the set in a copy of the tree, leg 1 finds
+`public_foe_targeted` differing and the VALUE rule requires the full gate. The PATH rule requires it for `belief.py`,
+which lies under `src/`.
 
 ## Proof that it can fail
 
@@ -153,8 +198,11 @@ calculator class-table entry and one category vocabulary row (encoder-only check
 the fold (full gate). Each must report differing bytes in the channel that reads it. The comparator is also tested
 directly: one flipped byte in each of the 29 fields the `complete` profile admits is found in its channel, counted once
 and located; 0.0 against -0.0 is a difference. `gpu_engine/table_gate_mutations.py` breaks each check on a copy of the
-source (the guards of the comparator, the profiles, leg 1 and its manifest, the VALUE rule, the closure's edges, the
-exempt list and the cross-check) and requires the named test to fail by assertion, judged from the test results.
+source: the guards of the comparator, the profiles, leg 1 and its manifest, the VALUE rule and its report check, the
+PATH rule's changed paths (added, removed and renamed files, the two trees rather than the merge base), the report's
+trees, the exempt list, the advisory closure's edges and the cross-check. It requires each named test to fail by
+assertion, judged from the test results: detected, errored (the test raised something else), broken (a test was not
+run) or survived.
 
 ## What the fixture covers
 

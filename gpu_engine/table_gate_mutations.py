@@ -26,6 +26,7 @@ L = 'tests.test_table_gate.TableGateTests.'
 C = 'tests.test_table_gate.ComparatorTests.'
 K = 'tests.test_table_gate.CommandLineTests.'
 R = 'tests.test_table_gate.RuleTests.'
+TR = 'tests.test_table_gate.TriggerTests.'
 FAILS = tuple(L + t for t in ('test_fail_one_k1_prior_lane', 'test_fail_one_species_pool_mask_bit',
                               'test_fail_one_calculator_class_table_entry',
                               'test_fail_one_category_vocabulary_row_and_the_actor_sees_it'))
@@ -49,9 +50,17 @@ T_SCALAR, T_RANKS, T_OMIT_FOLD, T_OMIT_CALC, T_SIX, T_ZERO, V_PRESSURE = (P + t 
 OPENED = R + 'test_the_build_measurement_counts_only_files_opened'
 CLOSURE_SYNTH, P_PRESSURE, EXACT, CROSS, V_UNIT, MANIFEST_T = (R + t for t in (
     'test_the_closure_follows_nested_relative_and_submodule_imports', 'test_the_pressure_constant_needs_the_full_gate_by_path',
-    'test_path_rule_is_the_closure_less_exact_exemptions', 'test_the_cross_check_refuses_what_the_closure_misses',
+    'test_path_rule_is_the_roots_less_prefixes_and_exact_exemptions', 'test_the_cross_check_refuses_what_the_closure_misses',
     'test_the_value_rule_requires_the_full_gate_for_fold_read_and_unclassified_leaves',
     'test_the_manifest_is_versioned_and_classified_by_the_rule'))
+SHADOW, EXEMPT_SOUND, V_REPORT = (R + t for t in (
+    'test_a_package_shadowing_a_module_is_in_the_closure', 'test_the_exempt_list_is_sound_and_a_stale_entry_refuses',
+    'test_the_value_rule_admits_only_a_valid_report'))
+T_NEW, T_REMOVED_FILE, T_RENAMED, T_OUTSIDE, T_TREES_DIFF, T_OTHER_TREES, T_VACUOUS_REPORT, T_STALE, T_TREE_ID = (TR + t for t in (
+    'test_a_new_file_under_a_root_requires_the_full_gate', 'test_a_removed_file_requires_the_full_gate',
+    'test_a_renamed_file_counts_as_a_removal_and_an_addition', 'test_changes_outside_the_roots_and_exempt_files_do_not',
+    'test_the_diff_is_of_the_two_trees_not_the_merge_base', 'test_a_report_on_other_trees_refuses',
+    'test_a_vacuous_report_refuses', 'test_a_stale_exemption_refuses', 'test_a_tree_is_named_only_when_it_is_its_head'))
 ABSENT, CHANNEL, ROWS, COORDS, EMPTY, HEADER = (K + t for t in (
     'test_refuses_absent_arrays', 'test_refuses_a_missing_channel_or_field', 'test_refuses_a_row_count_other_than_the_state_count',
     'test_refuses_duplicate_or_malformed_coordinates', 'test_refuses_zero_states',
@@ -63,7 +72,8 @@ ALL = (FIXTURE, MEASURED, L + 'test_mutation_table_sites_are_unique', ORACLE, DI
     R + 'test_a_removed_classification_fails_closed', R + 'test_a_contradicted_classification_is_refused',
     CLOSURE_SYNTH, P_PRESSURE, EXACT, CROSS, V_UNIT, MANIFEST_T, OPENED, STEP,
     T_SELF, T_BYTE, T_REMOVED, T_DTYPE, T_PADDING, T_VACUOUS, T_SCALAR, T_RANKS, T_OMIT_FOLD, T_OMIT_CALC, T_SIX, T_ZERO,
-    V_PRESSURE)
+    V_PRESSURE, SHADOW, EXEMPT_SOUND, V_REPORT, T_NEW, T_REMOVED_FILE, T_RENAMED, T_OUTSIDE, T_TREES_DIFF, T_OTHER_TREES,
+    T_VACUOUS_REPORT, T_STALE, T_TREE_ID)
 CALC, ROW = FAILS[2], FAILS[3]
 
 MUTATIONS = (
@@ -181,12 +191,12 @@ MUTATIONS = (
          old="    for d in report['differing']:\n        family, path = d['family'], d['path']",
          new="    for d in ():\n        family, path = d['family'], d['path']",
          tests=(V_UNIT, V_PRESSURE), expect=(V_UNIT, V_PRESSURE)),
-    dict(id='m26-closure-nested-edge-dropped', property='the PATH rule\'s closure follows imports nested in functions',
+    dict(id='m26-closure-nested-edge-dropped', property='the (now advisory) closure follows imports nested in functions',
          change='only top-level import statements are followed', file=RULE,
          old='    for node in ast.walk(ast.parse(tree.read(path), filename=path)):',
          new='    for node in ast.parse(tree.read(path), filename=path).body:',
          tests=(CLOSURE_SYNTH,), expect=(CLOSURE_SYNTH,)),
-    dict(id='m27-closure-relative-edge-dropped', property='the PATH rule\'s closure follows relative imports',
+    dict(id='m27-closure-relative-edge-dropped', property='the (now advisory) closure follows relative imports',
          change='relative imports are skipped', file=RULE,
          old="            base = node.module or ''\n            if node.level:",
          new="            base = node.module or ''\n            if node.level:\n                continue\n            if node.level:",
@@ -198,9 +208,53 @@ MUTATIONS = (
          tests=(P_PRESSURE, EXACT), expect=(P_PRESSURE, EXACT)),
     dict(id='m29-build-opens-non-files', property='the build measurement counts only regular files it opens as build data',
          change='every path the build tries to open is counted (missing files and folders included)', file=RULE,
-         old="isinstance(args[0], (str, os.PathLike)) and os.path.isfile(args[0]):",
-         new="isinstance(args[0], (str, os.PathLike)):",
+         old="isinstance(args[0], (str, bytes, os.PathLike)) and os.path.isfile(args[0]):",
+         new="isinstance(args[0], (str, bytes, os.PathLike)):",
          tests=(OPENED,), expect=(OPENED,)),
+    # The third review: the coarse PATH rule, the changed paths of the two trees, and a strictly valid report.
+    dict(id='m30-package-shadow-resolved-to-module', property='the advisory closure holds both files of a package that shadows a module',
+         change='a name resolves to name.py alone when it exists (the precedence the review found inverted)', file=RULE,
+         old="    return [candidate for candidate in (base + '/__init__.py', base + '.py') if tree.exists(candidate)]",
+         new="    return [candidate for candidate in (base + '.py', base + '/__init__.py') if tree.exists(candidate)][:1]",
+         tests=(SHADOW, CLOSURE_SYNTH), expect=(SHADOW,)),
+    dict(id='m31-measured-import-outside-closure-admitted', property='the cross-check fails when a measured first-party import lies outside the closure',
+         change='the check of measured imports against the closure removed', file=RULE,
+         old='        elif first_party(path) and path not in closure and path not in GATE_FILES:', new='        elif False:',
+         tests=(SHADOW, CROSS), expect=(SHADOW, CROSS)),
+    dict(id='m32-new-file-ignored', property='a new file or package under a root requires the full gate',
+         change='added paths dropped from the changed paths', file=RULE,
+         old="'--name-status', base_tree, head_tree, '--')", new="'--name-status', '--diff-filter=a', base_tree, head_tree, '--')",
+         tests=(T_NEW, T_OUTSIDE), expect=(T_NEW,)),
+    dict(id='m33-rename-collapsed', property='a renamed file is the removal of its old path and the addition of its new one',
+         change='rename detection on, and a rename read as its new path only',
+         edits=((RULE, "'diff', '--no-renames',", "'diff', '--find-renames',"),
+                (RULE, "        if status not in ('A', 'D', 'M', 'T'):\n",
+                 "        if status[:1] == 'R':\n            found.append(('A', tokens[k + 2]))\n            k += 3\n            continue\n"
+                 "        if status not in ('A', 'D', 'M', 'T'):\n")),
+         tests=(T_RENAMED, T_NEW), expect=(T_RENAMED,)),
+    dict(id='m34-removed-file-ignored', property='a removed file under a root requires the full gate',
+         change='removed paths dropped from the changed paths', file=RULE,
+         old="'--name-status', base_tree, head_tree, '--')", new="'--name-status', '--diff-filter=d', base_tree, head_tree, '--')",
+         tests=(T_REMOVED_FILE, T_NEW), expect=(T_REMOVED_FILE,)),
+    dict(id='m35-stale-exemption-admitted', property='an exempt entry whose file no longer exists refuses',
+         change='the existence check of exempt entries removed', file=RULE,
+         old="        if not exists(path):\n            problems.append(f'{path}: exempt, but no such file",
+         new="        if False:\n            problems.append(f'{path}: exempt, but no such file",
+         tests=(EXEMPT_SOUND, T_STALE), expect=(EXEMPT_SOUND, T_STALE)),
+    dict(id='m36-vacuous-report-admitted', property='the VALUE rule admits only a structurally valid leg-1 report',
+         change='the report check accepts anything', file=RULE,
+         old='    from gpu_engine.table_gate_tables import FAMILIES, is_k1\n    if not isinstance(report, dict):',
+         new='    from gpu_engine.table_gate_tables import FAMILIES, is_k1\n    return\n    if not isinstance(report, dict):',
+         tests=(V_REPORT, T_VACUOUS_REPORT, T_OUTSIDE), expect=(V_REPORT, T_VACUOUS_REPORT)),
+    dict(id='m37-report-trees-unchecked', property='a report on other trees than the revisions\' refuses',
+         change='the comparison of the report\'s trees with the revisions\' removed', file=RULE,
+         old="        if report.get('trees') != trees:", new='        if False:',
+         tests=(T_OTHER_TREES, T_OUTSIDE), expect=(T_OTHER_TREES,)),
+    dict(id='m38-merge-base-diff', property='the changed paths are those of the two trees leg 1 compares, not of the merge base',
+         change='the changed paths taken from the merge base to the head (the review\'s finding)', file=RULE,
+         old="    changed = changed_paths(repo, trees['base'], trees['head'])",
+         new="    changed = changed_paths(repo, _git(repo, 'merge-base', base, head).decode().strip(), trees['head'])",
+         tests=(T_TREES_DIFF, T_OUTSIDE), expect=(T_TREES_DIFF,)),
 )
 
 
