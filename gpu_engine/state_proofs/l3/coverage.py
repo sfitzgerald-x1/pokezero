@@ -114,7 +114,8 @@ MOVE_DISPLAY = {
 
 
 def new_coverage(move_id: str) -> dict:
-    return dict(move=move_id, group=MOVE_GROUP[move_id], counts=Counter(), cases=Counter(), observed_values={})
+    return dict(move=move_id, group=MOVE_GROUP[move_id], counts=Counter(), cases=Counter(),
+                observed_values={}, precondition_cases={})
 
 
 def new_lane_tracker() -> dict:
@@ -202,6 +203,42 @@ def update_coverage(cov: dict, move_id: str, case_label: str, step: int, lines: 
         c['uses'] += len(my_blocks)
         cov['cases'][case_label] += len(my_blocks)
 
+    # Fail-closed precondition verification (FAIL-CLOSED-REQUIREMENTS.md #1):
+    # record every contract entry whose precondition actually held in simulator state/protocol during a use.
+    def mark_pre(entry_id: str):
+        cov['precondition_cases'].setdefault(entry_id, set()).add(case_label)
+
+    ab0 = (p0_pre or {}).get('transform', {}).get('ability', '')
+    ab1 = (p1_pre or {}).get('transform', {}).get('ability', '')
+    sub0 = ((p0_pre or {}).get('volatiles', {}).get('substitute') or 0) > 0
+    sub1 = ((p1_pre or {}).get('volatiles', {}).get('substitute') or 0) > 0
+    weather_pre = pre.get('weather', '')
+    if my_blocks:
+        if ab1 == 'pressure' and (p1_pre or {}).get('hp', 0) > 0:
+            mark_pre('ability:pressure:defender')
+        if ab1 == 'sandveil' and weather_pre == 'sandstorm':
+            mark_pre('ability:sandveil:defender')
+        if ab0 == 'compoundeyes':
+            mark_pre('ability:compoundeyes:attacker')
+        if ab0 == 'hustle':
+            mark_pre('ability:hustle:attacker')
+        if sub1 or (move_id in ('recycle', 'mirrormove') and sub0):
+            mark_pre('volatile:substitute')
+        if any(l.startswith('|-singleturn|p2a:') and '|Protect' in l for l in lines) or any(
+            '|-activate|p2a:' in l and 'Protect' in l for b in my_blocks for l in b['lines']
+        ):
+            mark_pre('volatile:protect')
+        if (p1_pre or {}).get('volatiles', {}).get('choicelock') or (p0_pre or {}).get('volatiles', {}).get('choicelock'):
+            mark_pre('interaction:choiceband')
+        if (p1_pre or {}).get('volatiles', {}).get('encore') or (p0_pre or {}).get('volatiles', {}).get('encore'):
+            mark_pre('interaction:encore')
+        if (p1_pre or {}).get('status') == 'slp' or (p0_pre or {}).get('status') == 'slp':
+            mark_pre('interaction:sleeptalk')
+    if any(l.startswith('|move|p2a:') and '|Struggle|' in l for l in lines):
+        mark_pre('interaction:struggle')
+    if any('|Baton Pass|' in l for l in lines):
+        mark_pre('interaction:batonpass')
+
     # Helper: PP delta of move_id on side 0 active (when active did not change)
     pp_delta_0 = None
     if pre['sides'][0]['active'] == post['sides'][0]['active']:
@@ -219,15 +256,15 @@ def update_coverage(cov: dict, move_id: str, case_label: str, step: int, lines: 
                     c['bypassed_substitute'] += 1
                 if 'baton_pass_faster' in case_label:
                     c['baton_pass_hits_recipient'] += 1
-                if 'sand_veil' in case_label:
+                if 'sand_veil' in case_label and ab1 == 'sandveil' and weather_pre == 'sandstorm':
                     c['sand_veil_hit'] += 1
             if '|-fail|' in joined and 'taunt' in v1_pre:
                 c['failed_already_active'] += 1
             if '|-activate|p2a:' in joined and 'Protect' in joined:
                 c['blocked_by_protect'] += 1
-            if '|-miss|' in joined and 'sand_veil' in case_label:
+            if '|-miss|' in joined and 'sand_veil' in case_label and ab1 == 'sandveil' and weather_pre == 'sandstorm':
                 c['sand_veil_miss'] += 1
-            if 'pressure' in case_label and pp_delta_0 == 2:
+            if 'pressure' in case_label and ab1 == 'pressure' and pp_delta_0 == 2:
                 c['pressure_2pp'] += 1
         for line in lines:
             if line.startswith('|cant|p2a:') and '|move: Taunt|' in line:
@@ -267,15 +304,15 @@ def update_coverage(cov: dict, move_id: str, case_label: str, step: int, lines: 
                 c['started'] += 1
                 if 'substitute' in v1_pre:
                     c['bypassed_substitute'] += 1
-                if 'sand_veil' in case_label:
+                if 'sand_veil' in case_label and ab1 == 'sandveil' and weather_pre == 'sandstorm':
                     c['sand_veil_hit'] += 1
             if '|-fail|' in joined and 'torment' in v1_pre:
                 c['failed_already_active'] += 1
             if '|-activate|p2a:' in joined and 'Protect' in joined:
                 c['blocked_by_protect'] += 1
-            if '|-miss|' in joined and 'sand_veil' in case_label:
+            if '|-miss|' in joined and 'sand_veil' in case_label and ab1 == 'sandveil' and weather_pre == 'sandstorm':
                 c['sand_veil_miss'] += 1
-            if 'pressure' in case_label and pp_delta_0 == 2:
+            if 'pressure' in case_label and ab1 == 'pressure' and pp_delta_0 == 2:
                 c['pressure_2pp'] += 1
         if 'torment' in v1_post and p1_post:
             lane_state['had_volatile'].add('torment')
@@ -315,11 +352,11 @@ def update_coverage(cov: dict, move_id: str, case_label: str, step: int, lines: 
                     c['bypassed_substitute'] += 1
                 if 'accuracy<55' in case_label:
                     c['accuracy_hit_54'] += 1
-                if 'compoundeyes_hit' in case_label:
+                if 'compoundeyes_hit' in case_label and ab0 == 'compoundeyes':
                     c['compoundeyes_hit'] += 1
-                if 'sand_veil_hit' in case_label:
+                if 'sand_veil_hit' in case_label and ab1 == 'sandveil' and weather_pre == 'sandstorm':
                     c['sand_veil_hit'] += 1
-                if 'hustle_hit' in case_label:
+                if 'hustle_hit' in case_label and ab0 == 'hustle':
                     c['hustle_hit_43'] += 1
                 if '|Disable|Sleep Talk' in joined:
                     c['sleep_talk_disables_caller'] += 1
@@ -337,13 +374,13 @@ def update_coverage(cov: dict, move_id: str, case_label: str, step: int, lines: 
             if '|-miss|' in joined:
                 if 'accuracy>=55' in case_label:
                     c['accuracy_miss_55'] += 1
-                if 'compoundeyes_miss' in case_label:
+                if 'compoundeyes_miss' in case_label and ab0 == 'compoundeyes':
                     c['compoundeyes_miss'] += 1
-                if 'sand_veil_miss' in case_label:
+                if 'sand_veil_miss' in case_label and ab1 == 'sandveil' and weather_pre == 'sandstorm':
                     c['sand_veil_miss'] += 1
-                if 'hustle_miss' in case_label:
+                if 'hustle_miss' in case_label and ab0 == 'hustle':
                     c['hustle_miss_44'] += 1
-            if 'pressure' in case_label and pp_delta_0 == 2:
+            if 'pressure' in case_label and ab1 == 'pressure' and pp_delta_0 == 2:
                 c['pressure_2pp'] += 1
         for line in lines:
             if line.startswith('|cant|p2a:') and '|Disable|' in line:
@@ -696,9 +733,9 @@ def update_coverage(cov: dict, move_id: str, case_label: str, step: int, lines: 
         if lane_state['mimic_copied'] and p0_post:
             if 'surf' in p0_post['moves'] and _pp_of(p0_post, 'surf') == 5:
                 c['slot_overwritten_5pp'] += 1
-            if any(l.startswith('|switch|p1a:') for l in lines) and p0_post['transform']['species'] != 'porygon2':
+            if any(l.startswith('|switch|p1a:') for l in lines) and p0_post['transform']['species'] != 'umbreon':
                 lane_state['switched_out'] = True
-            if lane_state['switched_out'] and p0_post['transform']['species'] == 'porygon2' and 'mimic' in p0_post['moves']:
+            if lane_state['switched_out'] and p0_post['transform']['species'] == 'umbreon' and 'mimic' in p0_post['moves']:
                 if 'baton_pass' in case_label:
                     c['baton_pass_reverts'] += 1
                 else:
@@ -742,9 +779,9 @@ def update_coverage(cov: dict, move_id: str, case_label: str, step: int, lines: 
             if 'pressure' in case_label and pp_delta_0 == 2:
                 c['pressure_2pp'] += 1
         if lane_state['c2_changed'] and p0_post:
-            if any(l.startswith('|switch|p1a:') for l in lines) and p0_post['transform']['species'] != 'porygon2':
+            if any(l.startswith('|switch|p1a:') for l in lines) and p0_post['transform']['species'] != 'blissey':
                 lane_state['switched_out'] = True
-            if lane_state['switched_out'] and p0_post['transform']['species'] == 'porygon2' and p0_post['transform']['types'] == ['normal']:
+            if lane_state['switched_out'] and p0_post['transform']['species'] == 'blissey' and p0_post['transform']['types'] == ['normal']:
                 if 'baton_pass' in case_label:
                     c['baton_pass_reverts'] += 1
                 else:
@@ -768,4 +805,5 @@ def evaluate_coverage(cov: dict) -> dict:
         unmet=unmet,
         counts=counts,
         observed_values=cov['observed_values'],
+        preconditions={k: sorted(v) for k, v in sorted(cov['precondition_cases'].items())},
     )

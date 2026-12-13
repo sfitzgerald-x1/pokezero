@@ -182,8 +182,8 @@ def _taunt_scenarios(facts, repeats=4):
               entries=['volatile:taunt', 'interaction:struggle']),
         _case(g, 'taunt:bypass_substitute',
               [_team(facts, slow_user), _team(facts, _mon(facts, 'jolteon', ['substitute', 'thunderbolt', 'toxic', 'splash'], 'Volt Absorb'))],
-              ['move:taunt', 'move:splash'],
-              ['move:substitute', 'move:thunderbolt'],
+              ['move:splash', 'move:taunt', 'move:splash'],
+              ['move:substitute', 'move:thunderbolt', 'move:thunderbolt'],
               entries=['volatile:substitute']),
         _case(g, 'taunt:blocked_by_protect',
               [_team(facts, fast()), _team(facts, bliss())],
@@ -334,7 +334,7 @@ def _torment_scenarios(facts, repeats=4):
 def _disable_scenarios(facts, repeats=6):
     g = 'G3'
     fast = _mon(facts, 'alakazam', ['disable', 'splash', 'protect', 'recover'], 'Synchronize')
-    slow_user = _mon(facts, 'porygon2', ['disable', 'splash', 'protect', 'recover'], 'Trace')
+    slow_user = _mon(facts, 'umbreon', ['disable', 'splash', 'protect', 'moonlight'], 'Synchronize')
     bliss = lambda moves=('seismictoss', 'toxic', 'softboiled', 'splash'), item='': _mon(facts, 'blissey', moves, 'Natural Cure', item)
     starmie = _mon(facts, 'starmie', ['surf', 'recover', 'toxic', 'splash'], 'Natural Cure')
     snor = _mon(facts, 'snorlax', ['bodyslam', 'protect', 'splash', 'rest'], 'Thick Fat')
@@ -383,7 +383,7 @@ def _disable_scenarios(facts, repeats=6):
 
     inter = [
         _case(g, 'disable:choice_band_to_struggle_and_fail_on_struggle',
-              [_team(facts, _mon(facts, 'porygon2', ['disable', 'splash', 'protect', 'recover'], 'Trace')),
+              [_team(facts, _mon(facts, 'umbreon', ['disable', 'splash', 'protect', 'moonlight'], 'Synchronize')),
                _team(facts, _mon(facts, 'starmie', ['surf', 'recover', 'toxic', 'splash'], 'Natural Cure', item='Choice Band'))],
               ['move:disable', 'move:splash', 'move:disable'],
               ['move:surf', 'move:struggle', 'move:struggle'],
@@ -408,8 +408,8 @@ def _disable_scenarios(facts, repeats=6):
               force=SLEEP_LONG0, entries=['interaction:sleeptalk']),
         _case(g, 'disable:bypass_substitute',
               [_team(facts, slow_user), _team(facts, _mon(facts, 'jolteon', ['substitute', 'thunderbolt', 'splash', 'protect'], 'Volt Absorb'))],
-              ['move:disable', 'move:splash'],
-              ['move:substitute', 'move:thunderbolt'],
+              ['move:splash', 'move:disable', 'move:splash'],
+              ['move:substitute', 'move:thunderbolt', 'move:thunderbolt'],
               entries=['volatile:substitute']),
         _case(g, 'disable:blocked_by_protect',
               [_team(facts, fast), _team(facts, bliss())],
@@ -481,7 +481,7 @@ def _disable_scenarios(facts, repeats=6):
 def _imprison_scenarios(facts, repeats=4):
     g = 'G3'
     ala = lambda moves=('imprison', 'psychic', 'recover', 'splash'): _mon(facts, 'alakazam', moves, 'Synchronize')
-    garde = lambda moves=('psychic', 'recover', 'thunderbolt', 'splash'), item='': _mon(facts, 'gardevoir', moves, 'Trace', item)
+    garde = lambda moves=('psychic', 'recover', 'thunderbolt', 'splash'), item='': _mon(facts, 'claydol', moves, 'Levitate', item)
     snor = _mon(facts, 'snorlax', ['bodyslam', 'protect', 'rest', 'earthquake'], 'Thick Fat')
     espeon = _mon(facts, 'espeon', ['psychic', 'recover', 'calmmind', 'protect'], 'Synchronize')
 
@@ -533,10 +533,10 @@ def _imprison_scenarios(facts, repeats=4):
               ['move:psychic', 'move:thunderbolt', 'move:psychic'],
               entries=['interaction:batonpass']),
         _case(g, 'imprison:choice_band_shared_to_struggle',
-              [_team(facts, _mon(facts, 'porygon2', ['imprison', 'psychic', 'recover', 'splash'], 'Trace')),
-               _team(facts, garde(('psychic', 'recover', 'thunderbolt', 'protect'), item='Choice Band'))],
-              ['move:imprison', 'move:splash'],
-              ['move:psychic', 'move:psychic'],
+              [_team(facts, _mon(facts, 'umbreon', ['imprison', 'psychic', 'recover', 'splash'], 'Synchronize')),
+               _team(facts, _mon(facts, 'starmie', ['psychic', 'recover', 'thunderbolt', 'protect'], 'Natural Cure', item='Choice Band'))],
+              ['move:imprison', 'move:splash', 'move:splash', 'move:splash', 'move:splash', 'move:splash'],
+              ['move:psychic', 'move:psychic', 'move:psychic', 'move:psychic', 'move:psychic', 'move:psychic'],
               entries=['interaction:choiceband', 'interaction:struggle']),
         _case(g, 'imprison:encore_shared_to_struggle',
               [_team(facts, _mon(facts, 'alakazam', ['imprison', 'encore', 'psychic', 'splash'], 'Synchronize')),
@@ -551,9 +551,9 @@ def _imprison_scenarios(facts, repeats=4):
               ['move:splash', 'move:sleeptalk', 'move:sleeptalk', 'move:sleeptalk', 'move:sleeptalk', 'move:sleeptalk'],
               force=SLEEP_LONG0, entries=['interaction:sleeptalk']),
         _case(g, 'imprison:foe_behind_substitute',
-              [_team(facts, _mon(facts, 'porygon2', ['imprison', 'thunderbolt', 'splash', 'recover'], 'Trace')),
+              [_team(facts, _mon(facts, 'umbreon', ['imprison', 'thunderbolt', 'splash', 'moonlight'], 'Synchronize')),
                _team(facts, _mon(facts, 'jolteon', ['substitute', 'thunderbolt', 'protect', 'splash'], 'Volt Absorb'))],
-              ['move:imprison', 'move:splash', 'move:splash', 'move:splash', 'move:splash', 'move:splash'],
+              ['move:splash', 'move:imprison', 'move:splash', 'move:splash', 'move:splash', 'move:splash'],
               ['move:substitute', 'move:protect', 'move:substitute', 'move:protect', 'move:substitute', 'move:protect'],
               entries=['volatile:substitute']),
     ]
@@ -597,7 +597,7 @@ def _nightmare_scenarios(facts, repeats=4):
 
     inter = [
         _case(g, 'nightmare:blocked_by_substitute',
-              [_team(facts, _mon(facts, 'porygon2', ['nightmare', 'splash', 'protect', 'recover'], 'Trace')),
+              [_team(facts, _mon(facts, 'umbreon', ['nightmare', 'splash', 'protect', 'moonlight'], 'Synchronize')),
                _team(facts, _mon(facts, 'jolteon', ['substitute', 'rest', 'splash', 'protect'], 'Volt Absorb'))],
               ['move:splash', 'move:splash', 'move:nightmare'],
               ['move:substitute', 'move:rest', 'move:splash'],
@@ -690,8 +690,8 @@ def _curse_scenarios(facts, repeats=4):
         _case(g, 'curse:ghost_vs_substitute_gen3_noop',
               [_team(facts, _mon(facts, 'dusclops', ['curse', 'splash', 'protect', 'rest'], 'Pressure')),
                _team(facts, _mon(facts, 'jolteon', ['substitute', 'splash', 'protect', 'thunderbolt'], 'Volt Absorb'))],
-              ['move:curse', 'move:splash'],
-              ['move:substitute', 'move:splash'],
+              ['move:splash', 'move:curse', 'move:splash'],
+              ['move:substitute', 'move:splash', 'move:splash'],
               entries=['volatile:substitute']),
         _case(g, 'curse:ghost_sleep_talk_calls_curse',
               [_team(facts, _mon(facts, 'gengar', ['sleeptalk', 'curse'], 'Levitate')),
@@ -864,8 +864,8 @@ def _spite_scenarios(facts, repeats=6):
         _case(g, 'spite:bypass_substitute',
               [_team(facts, slow_user),
                _team(facts, _mon(facts, 'jolteon', ['substitute', 'thunderbolt', 'splash', 'protect'], 'Volt Absorb'))],
-              ['move:spite', 'move:splash'],
-              ['move:substitute', 'move:splash'],
+              ['move:splash', 'move:spite', 'move:splash'],
+              ['move:substitute', 'move:splash', 'move:splash'],
               entries=['volatile:substitute']),
         _case(g, 'spite:blocked_by_protect',
               [_team(facts, fast), _team(facts, bliss())],
@@ -913,8 +913,8 @@ def _spite_scenarios(facts, repeats=6):
 
 def _recycle_scenarios(facts, repeats=4):
     g = 'X2'
-    p2 = lambda item='', moves=('recycle', 'splash', 'protect', 'recover'): _mon(facts, 'porygon2', moves, 'Trace', item)
-    bliss = _mon(facts, 'blissey', ['toxic', 'splash', 'protect', 'softboiled'], 'Natural Cure')
+    p2 = lambda item='', moves=('recycle', 'splash', 'protect', 'softboiled'): _mon(facts, 'blissey', moves, 'Natural Cure', item)
+    bliss = _mon(facts, 'umbreon', ['toxic', 'splash', 'protect', 'moonlight'], 'Synchronize')
     gyara = _mon(facts, 'gyarados', ['splash', 'protect', 'dragondance', 'earthquake'], 'Intimidate')
     snor_lum = _mon(facts, 'snorlax', ['splash', 'batonpass', 'protect', 'rest'], 'Thick Fat', item='Lum Berry')
 
@@ -941,13 +941,13 @@ def _recycle_scenarios(facts, repeats=4):
               entries=['memory:last_item', 'item:whiteherb']),
         _case(g, 'recycle:gen3_switch_transfers_last_item',
               [_team(facts, snor_lum, [p2('')]), _team(facts, bliss)],
-              ['move:splash', 'switch:Porygon2', 'move:recycle', 'move:splash'],
+              ['move:splash', 'switch:Blissey', 'move:recycle', 'move:splash'],
               ['move:toxic', 'move:splash', 'move:splash', 'move:toxic'],
               entries=['memory:last_item', 'gen3:switch_transfer']),
         _case(g, 'recycle:gen3_faint_replacement_transfers_last_item',
               [_team(facts, _mon(facts, 'snorlax', ['splash', 'protect', 'rest', 'bodyslam'], 'Thick Fat', item='Lum Berry', level=15), [p2('')]),
                _team(facts, _mon(facts, 'blissey', ['toxic', 'seismictoss', 'protect', 'splash'], 'Natural Cure'))],
-              ['move:splash', 'move:splash', 'switch:Porygon2', 'move:recycle'],
+              ['move:splash', 'move:splash', 'switch:Blissey', 'move:recycle'],
               ['move:toxic', 'move:seismictoss', 'move:splash'],
               entries=['memory:last_item', 'gen3:switch_transfer']),
     ]
@@ -967,17 +967,17 @@ def _recycle_scenarios(facts, repeats=4):
               entries=['fail:trick_no_last_item']),
         _case(g, 'recycle:baton_pass_transfers_last_item',
               [_team(facts, snor_lum, [p2('')]), _team(facts, bliss)],
-              ['move:splash', 'move:batonpass', 'switch:Porygon2', 'move:recycle'],
+              ['move:splash', 'move:batonpass', 'switch:Blissey', 'move:recycle'],
               ['move:toxic', 'move:splash', 'move:splash'],
               entries=['interaction:batonpass', 'gen3:switch_transfer']),
         _case(g, 'recycle:sleep_talk_calls_recycle',
-              [_team(facts, _mon(facts, 'porygon2', ['sleeptalk', 'recycle'], 'Trace', item='White Herb')),
+              [_team(facts, _mon(facts, 'blissey', ['sleeptalk', 'recycle'], 'Natural Cure', item='White Herb')),
                _team(facts, _mon(facts, 'gyarados', ['spore', 'splash', 'protect', 'dragondance'], 'Intimidate'))],
               ['move:sleeptalk', 'move:sleeptalk'],
               ['move:spore', 'move:splash'],
               force=SLEEP_LONG1, entries=['interaction:sleeptalk']),
         _case(g, 'recycle:behind_substitute',
-              [_team(facts, p2('White Herb', ('recycle', 'substitute', 'splash', 'recover'))), _team(facts, gyara)],
+              [_team(facts, p2('White Herb', ('recycle', 'substitute', 'splash', 'softboiled'))), _team(facts, gyara)],
               ['move:substitute', 'move:recycle'],
               ['move:splash', 'move:splash'],
               entries=['volatile:substitute']),
@@ -999,7 +999,7 @@ def _recycle_scenarios(facts, repeats=4):
 def _mirrormove_scenarios(facts, repeats=4):
     g = 'X2'
     pidge = lambda item='', moves=('mirrormove', 'splash', 'protect', 'substitute'): _mon(facts, 'pidgeot', moves, 'Keen Eye', item)
-    slow_mm = _mon(facts, 'porygon2', ['mirrormove', 'splash', 'protect', 'recover'], 'Trace')
+    slow_mm = _mon(facts, 'umbreon', ['mirrormove', 'splash', 'protect', 'moonlight'], 'Synchronize')
     starmie = _mon(facts, 'starmie', ['surf', 'toxic', 'recover', 'splash'], 'Natural Cure')
     snor = _mon(facts, 'snorlax', ['bodyslam', 'focuspunch', 'protect', 'splash'], 'Thick Fat')
     bliss = _mon(facts, 'blissey', ['seismictoss', 'toxic', 'softboiled', 'protect'], 'Natural Cure')
@@ -1032,7 +1032,7 @@ def _mirrormove_scenarios(facts, repeats=4):
               entries=['fail:foe_switched']),
         _case(g, 'mirrormove:fail_after_user_switch',
               [_team(facts, slow_mm, [bliss]), _team(facts, starmie)],
-              ['move:splash', 'switch:Blissey', 'switch:Porygon2', 'move:mirrormove'],
+              ['move:splash', 'switch:Blissey', 'switch:Umbreon', 'move:mirrormove'],
               ['move:surf', 'move:splash', 'move:splash', 'move:splash'],
               entries=['fail:user_switched']),
     ]
@@ -1051,13 +1051,13 @@ def _mirrormove_scenarios(facts, repeats=4):
               ['move:seismictoss', 'move:encore'],
               entries=['interaction:encore']),
         _case(g, 'mirrormove:sleep_talk_excludes_mirrormove',
-              [_team(facts, _mon(facts, 'porygon2', ['sleeptalk', 'mirrormove'], 'Trace')),
+              [_team(facts, _mon(facts, 'blissey', ['sleeptalk', 'mirrormove'], 'Natural Cure')),
                _team(facts, _mon(facts, 'breloom', ['spore', 'splash', 'protect', 'leechseed'], 'Effect Spore'))],
               ['move:sleeptalk', 'move:sleeptalk'],
               ['move:spore', 'move:splash'],
               force=SLEEP_LONG1, entries=['interaction:sleeptalk']),
         _case(g, 'mirrormove:choice_band_locks_mirrormove',
-              [_team(facts, _mon(facts, 'porygon2', ['mirrormove', 'splash', 'protect', 'recover'], 'Trace', item='Choice Band')),
+              [_team(facts, _mon(facts, 'umbreon', ['mirrormove', 'splash', 'protect', 'moonlight'], 'Synchronize', item='Choice Band')),
                _team(facts, starmie)],
               ['move:mirrormove', 'move:mirrormove'],
               ['move:surf', 'move:toxic'],
@@ -1075,7 +1075,7 @@ def _mirrormove_scenarios(facts, repeats=4):
               ['move:seismictoss', 'move:splash'],
               entries=['volatile:substitute']),
         _case(g, 'mirrormove:fail_on_struggle',
-              [_team(facts, _mon(facts, 'porygon2', ['torment', 'mirrormove', 'splash', 'recover'], 'Trace')),
+              [_team(facts, _mon(facts, 'umbreon', ['torment', 'mirrormove', 'splash', 'moonlight'], 'Synchronize')),
                _team(facts, _mon(facts, 'starmie', ['surf', 'recover', 'toxic', 'splash'], 'Natural Cure', item='Choice Band'))],
               ['move:torment', 'move:mirrormove'],
               ['move:surf', 'move:struggle'],
@@ -1083,7 +1083,7 @@ def _mirrormove_scenarios(facts, repeats=4):
         _case(g, 'mirrormove:baton_pass_no_copy',
               [_team(facts, _mon(facts, 'jolteon', ['batonpass', 'splash', 'protect', 'thunderbolt'], 'Volt Absorb'), [slow_mm]),
                _team(facts, bliss)],
-              ['move:splash', 'move:batonpass', 'switch:Porygon2', 'move:mirrormove'],
+              ['move:splash', 'move:batonpass', 'switch:Umbreon', 'move:mirrormove'],
               ['move:seismictoss', 'move:splash', 'move:splash'],
               entries=['interaction:batonpass']),
     ]
@@ -1098,7 +1098,7 @@ def _mirrormove_scenarios(facts, repeats=4):
 def _mimic_scenarios(facts, repeats=4):
     g = 'X2'
     fast = lambda item='', moves=('mimic', 'splash', 'protect', 'recover'): _mon(facts, 'alakazam', moves, 'Synchronize', item)
-    slow_m = lambda item='', moves=('mimic', 'splash', 'protect', 'recover'): _mon(facts, 'porygon2', moves, 'Trace', item)
+    slow_m = lambda item='', moves=('mimic', 'splash', 'protect', 'moonlight'): _mon(facts, 'umbreon', moves, 'Synchronize', item)
     starmie = _mon(facts, 'starmie', ['surf', 'recover', 'toxic', 'splash'], 'Natural Cure')
     bliss = _mon(facts, 'blissey', ['seismictoss', 'toxic', 'softboiled', 'protect'], 'Natural Cure')
     snor = _mon(facts, 'snorlax', ['bodyslam', 'protect', 'splash', 'rest'], 'Thick Fat')
@@ -1111,11 +1111,11 @@ def _mimic_scenarios(facts, repeats=4):
               entries=['fail:no_last_move']),
         _case(g, 'mimic:copy_use_and_switch_revert',
               [_team(facts, slow_m(), [snor]), _team(facts, starmie)],
-              ['move:mimic', 'move:surf', 'switch:Snorlax', 'switch:Porygon2', 'move:mimic'],
+              ['move:mimic', 'move:surf', 'switch:Snorlax', 'switch:Umbreon', 'move:mimic'],
               ['move:surf', 'move:recover', 'move:recover', 'move:toxic', 'move:splash'],
               entries=['slot:override', 'slot:revert']),
         _case(g, 'mimic:fail_already_known',
-              [_team(facts, slow_m(moves=('mimic', 'surf', 'protect', 'recover'))), _team(facts, starmie)],
+              [_team(facts, slow_m(moves=('mimic', 'surf', 'protect', 'moonlight'))), _team(facts, starmie)],
               ['move:mimic', 'move:splash'],
               ['move:surf', 'move:splash'],
               entries=['fail:already_known']),
@@ -1126,13 +1126,13 @@ def _mimic_scenarios(facts, repeats=4):
               ['move:splash', 'move:sleeptalk', 'move:sleeptalk'],
               force=SLEEP_LONG0, entries=['interaction:sleeptalk', 'a3:last_move']),
         _case(g, 'mimic:fail_on_struggle_failmimic',
-              [_team(facts, _mon(facts, 'porygon2', ['torment', 'mimic', 'splash', 'recover'], 'Trace')),
+              [_team(facts, _mon(facts, 'umbreon', ['torment', 'mimic', 'splash', 'moonlight'], 'Synchronize')),
                _team(facts, _mon(facts, 'starmie', ['surf', 'recover', 'toxic', 'splash'], 'Natural Cure', item='Choice Band'))],
               ['move:torment', 'move:mimic'],
               ['move:surf', 'move:struggle'],
               entries=['interaction:struggle', 'fail:failmimic']),
         _case(g, 'mimic:fail_when_transformed',
-              [_team(facts, _mon(facts, 'porygon2', ['transform', 'splash', 'protect', 'recover'], 'Trace')),
+              [_team(facts, _mon(facts, 'umbreon', ['transform', 'splash', 'protect', 'moonlight'], 'Synchronize')),
                _team(facts, _mon(facts, 'starmie', ['surf', 'mimic', 'recover', 'splash'], 'Natural Cure'))],
               ['move:transform', 'move:mimic'],
               ['move:surf', 'move:surf'],
@@ -1143,8 +1143,8 @@ def _mimic_scenarios(facts, repeats=4):
         _case(g, 'mimic:fail_on_substitute',
               [_team(facts, slow_m()),
                _team(facts, _mon(facts, 'jolteon', ['substitute', 'thunderbolt', 'splash', 'protect'], 'Volt Absorb'))],
-              ['move:mimic', 'move:splash'],
-              ['move:substitute', 'move:thunderbolt'],
+              ['move:splash', 'move:mimic', 'move:splash'],
+              ['move:substitute', 'move:thunderbolt', 'move:thunderbolt'],
               entries=['volatile:substitute']),
         _case(g, 'mimic:blocked_by_protect',
               [_team(facts, fast()), _team(facts, bliss)],
@@ -1153,7 +1153,7 @@ def _mimic_scenarios(facts, repeats=4):
               entries=['volatile:protect']),
         _case(g, 'mimic:choice_band_unlocks_after_mimic',
               [_team(facts, slow_m(item='Choice Band')), _team(facts, starmie)],
-              ['move:mimic', 'move:recover', 'move:splash'],
+              ['move:mimic', 'move:moonlight', 'move:splash'],
               ['move:surf', 'move:recover', 'move:recover'],
               entries=['interaction:choiceband']),
         _case(g, 'mimic:fail_encore_on_mimic',
@@ -1163,14 +1163,14 @@ def _mimic_scenarios(facts, repeats=4):
               ['move:seismictoss', 'move:encore'],
               entries=['interaction:encore']),
         _case(g, 'mimic:sleep_talk_calls_mimic',
-              [_team(facts, _mon(facts, 'porygon2', ['sleeptalk', 'mimic'], 'Trace')),
+              [_team(facts, _mon(facts, 'blissey', ['sleeptalk', 'mimic'], 'Natural Cure')),
                _team(facts, _mon(facts, 'breloom', ['spore', 'surf', 'protect', 'splash'], 'Effect Spore'))],
               ['move:sleeptalk', 'move:sleeptalk'],
               ['move:spore', 'move:surf'],
               force=SLEEP_LONG1, entries=['interaction:sleeptalk']),
         _case(g, 'mimic:baton_pass_reverts_mimic',
-              [_team(facts, slow_m(moves=('mimic', 'batonpass', 'splash', 'recover')), [snor]), _team(facts, starmie)],
-              ['move:mimic', 'move:batonpass', 'switch:Snorlax', 'switch:Porygon2', 'move:mimic'],
+              [_team(facts, slow_m(moves=('mimic', 'batonpass', 'splash', 'moonlight')), [snor]), _team(facts, starmie)],
+              ['move:mimic', 'move:batonpass', 'switch:Snorlax', 'switch:Umbreon', 'move:mimic'],
               ['move:surf', 'move:recover', 'move:recover', 'move:toxic'],
               entries=['interaction:batonpass', 'slot:revert']),
         _case(g, 'mimic:pressure_2pp',
@@ -1191,8 +1191,8 @@ def _mimic_scenarios(facts, repeats=4):
 def _conversion2_scenarios(facts, repeats=8):
     g = 'X2'
     fast = _mon(facts, 'alakazam', ['conversion2', 'splash', 'protect', 'recover'], 'Synchronize')
-    p2 = lambda item='', moves=('conversion2', 'splash', 'protect', 'recover'): _mon(facts, 'porygon2', moves, 'Trace', item)
-    bliss = _mon(facts, 'blissey', ['bodyslam', 'seismictoss', 'softboiled', 'protect'], 'Natural Cure')
+    p2 = lambda item='', moves=('conversion2', 'splash', 'protect', 'softboiled'): _mon(facts, 'blissey', moves, 'Natural Cure', item)
+    bliss = _mon(facts, 'snorlax', ['bodyslam', 'seismictoss', 'rest', 'protect'], 'Thick Fat')
     snor = _mon(facts, 'snorlax', ['curse', 'bodyslam', 'protect', 'rest'], 'Thick Fat')
     starmie = _mon(facts, 'starmie', ['surf', 'recover', 'toxic', 'splash'], 'Natural Cure')
 
@@ -1204,7 +1204,7 @@ def _conversion2_scenarios(facts, repeats=8):
               entries=['fail:no_last_move_used']),
         _case(g, 'conversion2:resist_normal_and_switch_revert',
               [_team(facts, p2(), [snor]), _team(facts, _mon(facts, 'starmie', ['bodyslam', 'recover', 'splash', 'protect'], 'Natural Cure'))],
-              ['move:conversion2', 'switch:Snorlax', 'switch:Porygon2'],
+              ['move:conversion2', 'switch:Snorlax', 'switch:Blissey'],
               ['move:bodyslam', 'move:recover', 'move:recover'],
               entries=['typechange:normal_resist', 'typechange:revert']),
         _case(g, 'conversion2:fail_on_curse_unknown_type',
@@ -1213,7 +1213,7 @@ def _conversion2_scenarios(facts, repeats=8):
               ['move:curse', 'move:splash'],
               entries=['fail:unknown_type']),
         _case(g, 'conversion2:struggle_maps_to_normal',
-              [_team(facts, _mon(facts, 'porygon2', ['torment', 'conversion2', 'splash', 'recover'], 'Trace')),
+              [_team(facts, _mon(facts, 'blissey', ['torment', 'conversion2', 'splash', 'softboiled'], 'Natural Cure')),
                _team(facts, _mon(facts, 'starmie', ['surf', 'recover', 'toxic', 'splash'], 'Natural Cure', item='Choice Band'))],
               ['move:torment', 'move:conversion2'],
               ['move:surf', 'move:struggle'],
@@ -1248,12 +1248,12 @@ def _conversion2_scenarios(facts, repeats=8):
         _case(g, 'conversion2:bypass_substitute',
               [_team(facts, p2()),
                _team(facts, _mon(facts, 'jolteon', ['substitute', 'thunderbolt', 'splash', 'protect'], 'Volt Absorb'))],
-              ['move:conversion2', 'move:splash'],
-              ['move:substitute', 'move:splash'],
+              ['move:splash', 'move:conversion2', 'move:splash'],
+              ['move:substitute', 'move:splash', 'move:splash'],
               entries=['volatile:substitute', 'typechange:normal_resist']),
         _case(g, 'conversion2:baton_pass_reverts_type',
-              [_team(facts, p2(moves=('conversion2', 'batonpass', 'splash', 'recover')), [snor]), _team(facts, starmie)],
-              ['move:conversion2', 'move:batonpass', 'switch:Snorlax', 'switch:Porygon2'],
+              [_team(facts, p2(moves=('conversion2', 'batonpass', 'splash', 'softboiled')), [snor]), _team(facts, starmie)],
+              ['move:conversion2', 'move:batonpass', 'switch:Snorlax', 'switch:Blissey'],
               ['move:surf', 'move:recover', 'move:recover', 'move:recover'],
               entries=['interaction:batonpass', 'typechange:revert']),
         _case(g, 'conversion2:pressure_2pp',
@@ -1263,7 +1263,7 @@ def _conversion2_scenarios(facts, repeats=8):
               ['move:thunderbolt', 'move:splash'],
               entries=['ability:pressure:defender']),
         _case(g, 'conversion2:sleep_talk_calls_conversion2',
-              [_team(facts, _mon(facts, 'porygon2', ['sleeptalk', 'conversion2'], 'Trace')),
+              [_team(facts, _mon(facts, 'blissey', ['sleeptalk', 'conversion2'], 'Natural Cure')),
                _team(facts, _mon(facts, 'breloom', ['spore', 'surf', 'protect', 'splash'], 'Effect Spore'))],
               ['move:sleeptalk', 'move:sleeptalk'],
               ['move:spore', 'move:surf'],
