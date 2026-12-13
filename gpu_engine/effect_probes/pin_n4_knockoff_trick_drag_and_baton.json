@@ -176,7 +176,7 @@
    "move 1"
   ],
   [
-   "switch 3",
+   "switch 2",
    "switch 2"
   ],
   [
@@ -188,11 +188,11 @@
    "move 1"
   ],
   [
-   "pass",
-   "switch 2"
+   null,
+   "switch 1"
   ],
   [
-   "switch 2",
+   "switch 1",
    "move 1"
   ],
   [
