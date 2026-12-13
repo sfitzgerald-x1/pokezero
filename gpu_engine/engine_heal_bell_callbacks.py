@@ -14,7 +14,7 @@ from . import engine_public_events as public
 
 HEAL_BELL=52
 HEADER,STATUS,COUNTERS,ORIGIN=range(4)
-SOURCE={'onHit':'1af77538a51c4594653bcb8c7087d8dfa5f562c5c35c39f67a1881b1fb548d5b','cureStatus':'2bc9bbb3b7727c5faab3d0569c39ac959f3ea2d8b8a036ef3ae2e7b97dbdebf5','setStatus':'1078d45febffb2ca663eca5c04d18d154304aaa467b57bf22535d90715172ef0','getRandomTarget':'f8bc14a3934ea026686c58770fc7c5cc3e8b226613ccab21c5ac2e5ac78428a5','switchIn':'b3a9271f92b7c4c5281b2773fd80b5512eb50765ff8d2d5cbad83411e250f500'}
+SOURCE={'onHit':'1af77538a51c4594653bcb8c7087d8dfa5f562c5c35c39f67a1881b1fb548d5b','cureStatus':'2bc9bbb3b7727c5faab3d0569c39ac959f3ea2d8b8a036ef3ae2e7b97dbdebf5','setStatus':'ac0830dec4d96064ff1a822cd7632f7d4447098baa89610852f7ceb0fbf8978c','getRandomTarget':'f8bc14a3934ea026686c58770fc7c5cc3e8b226613ccab21c5ac2e5ac78428a5','switchIn':'59cecb77dc26126a279d3ce75d11450644c14776bd74066e06d44ec2b0429ed4'}
 class Data(NamedTuple):
  binding:object
  engine_binding:object

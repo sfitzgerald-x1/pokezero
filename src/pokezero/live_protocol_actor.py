@@ -190,7 +190,7 @@ class ActorContract:
         from .recorded_mirror_roots import CHAMPION_CONTRACT as c
         return cls(c['checkpoint_sha256'], c['category_vocab_sha256'], c['belief_set_source_hash'],
             c['model_config_sha256'], tuple((k, c['feature_masks'][k]) for k in MASK_NAMES),
-            'f76228a1354b5d0f307ca2d16101294ad3a2308b')
+            '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7')
 
     def identity(self):
         """The contract's identity document: every field, self_moves only when on (off: the pre-self_moves identity, byte

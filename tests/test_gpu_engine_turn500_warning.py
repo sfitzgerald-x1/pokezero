@@ -18,7 +18,7 @@ class Turn500LexicalTests(unittest.TestCase):
         root=Path(os.environ.get('POKEZERO_SHOWDOWN_ROOT',
             showdown_root_str()))
         self.assertEqual(subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip(),
-            'f76228a1354b5d0f307ca2d16101294ad3a2308b')
+            '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7')
         source=(root/'sim/battle.ts').read_text()
         body=source.split('if (this.turn <= 100) return;',1)[1].split("if (!this.ruleTable.has('endlessbattleclause'))",1)[0]
         self.assertIn('(this.turn >= 500 && this.turn % 100 === 0)',body)

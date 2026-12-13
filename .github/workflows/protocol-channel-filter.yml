@@ -19,7 +19,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: smogon/pokemon-showdown
-          ref: f76228a1354b5d0f307ca2d16101294ad3a2308b
+          ref: 24c80eefdadc02bbcac1d3a3e69c9f89dad244f7
           path: .ci/pokemon-showdown
           persist-credentials: false
       - uses: actions/setup-node@v5

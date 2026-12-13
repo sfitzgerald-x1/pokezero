@@ -167,7 +167,7 @@ class ProgressEvaluationTests(unittest.TestCase):
         if not node or not (sim/'index.js').is_file():
             self.skipTest('pinned compiled Showdown is not installed')
         revision = subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip()
-        if revision != 'f76228a1354b5d0f307ca2d16101294ad3a2308b':
+        if revision != '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7':
             self.skipTest('requires bound Showdown revision')
         script = """
 const {Battle, Teams} = require(process.argv[1]);

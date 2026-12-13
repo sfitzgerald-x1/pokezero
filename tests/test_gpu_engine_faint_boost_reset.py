@@ -127,7 +127,7 @@ class FaintBoostResetTests(unittest.TestCase):
     def test_pinned_original_faint_clear_source_and_minimal_call_order(self):
         source=Path(showdown_root_str())
         battle=(source/'sim/battle.ts').read_text();pokemon=(source/'sim/pokemon.ts').read_text()
-        faint=battle[battle.index('\tfaintMessages('):battle.index('\tcheckWin(',battle.index('\tfaintMessages('))]
+        faint=battle[battle.index('\tresolveFaints('):battle.index('\tcheckWin(',battle.index('\tresolveFaints('))]
         self.assertIn('pokemon.clearVolatile(false);',faint)
         clear=pokemon[pokemon.index('\tclearVolatile('):pokemon.index('\thasType(',pokemon.index('\tclearVolatile('))]
         self.assertIn('this.boosts = {',clear)

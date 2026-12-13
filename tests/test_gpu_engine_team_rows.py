@@ -11,7 +11,7 @@ from _showdown_root import requires_showdown, showdown_root
 
 ROOT = Path(__file__).resolve().parents[1]
 NODE = os.environ.get('NODE') or shutil.which('node')
-LABEL = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
+LABEL = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 # The fixed 200-pair fidelity roster (fidelity.FIRST_GAME=50200) starts at pool seed 650100400.
 SEED, COUNT = 650100400, 400
 

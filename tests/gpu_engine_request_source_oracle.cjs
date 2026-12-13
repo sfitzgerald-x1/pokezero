@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const root=process.argv[2];
 if(execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).trim()!==
-  'f76228a1354b5d0f307ca2d16101294ad3a2308b')throw new Error('source drift');
+  '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7')throw new Error('source drift');
 const {Dex,toID}=require(path.join(root,'dist/sim/dex.js'));
 const {Pokemon}=require(path.join(root,'dist/sim/pokemon.js'));
 const {Battle}=require(path.join(root,'dist/sim/battle.js'));

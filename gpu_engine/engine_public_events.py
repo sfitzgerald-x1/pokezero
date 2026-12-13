@@ -28,7 +28,7 @@ from .public_context_protocol import PublicAddress
 from .public_inputs import PublicEvent, Kind, Phase
 
 SCHEMA = 'pokezero.engine_public_callback_subset.v1'
-SHOWDOWN = 'f76228a1354b5d0f307ca2d16101294ad3a2308b'
+SHOWDOWN = '24c80eefdadc02bbcac1d3a3e69c9f89dad244f7'
 MOVE, MAIN_HP, DIRECT_FAINT = range(1, 4)
 UNINSTRUMENTED, OVERFLOW, INVALID_ACTION = 1, 2, 4
 CALLBACK_WORDS = 10
