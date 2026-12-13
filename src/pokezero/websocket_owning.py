@@ -31,7 +31,8 @@ What is kept from the earlier design, unchanged in substance:
   only if its IPv4 address is loopback), and opens the TCP socket to those NUMERIC addresses, in order; the websocket
   handshake runs on that socket, so nothing re-resolves; no proxy is used and redirects are not followed. Only plain
   `ws://` without any userinfo is accepted. There is no option to connect anywhere else.
-- **One battle.** One `gen3randombattle` at a time against one named opponent, in an explicit `challenge` or `accept`
+- **One battle.** One battle at a time in the configured format (`gen3randombattle` by default; `gen3ou` or `gen3ubers`
+  with a packed team, for local test harnesses) against one named opponent, in an explicit `challenge` or `accept`
   mode, only when idle. At the start (or the first request) the room's `|player|` lines must name this client and that
   opponent, and no seat may have been renamed before the start; otherwise the client leaves. Nothing is folded into the
   actor before that is established. Forfeit is sent only for the room this client joined, once its players are verified;
@@ -111,6 +112,7 @@ from typing import Any, Callable
 from .live_protocol_actor import _actionable, _packet, _terminal
 
 FORMAT = 'gen3randombattle'
+TEAM_FORMATS = ('gen3ou', 'gen3ubers')   # formats played with the caller's packed team (local test harnesses)
 MAX_MESSAGE_BYTES = 1 << 18      # one websocket message
 MAX_LIBRARY_QUEUE = (256, 128)   # frames the websocket library buffers before it stops reading the socket (high, low)
 MAX_GAME_LINES = 50_000          # lines per game, dropped lines included
@@ -393,7 +395,7 @@ class WebsocketOwningClient:
                  timer: bool = True, on_game: Callable | None = None, stream_start: int = 1, decide: Callable | None = None,
                  battle_tag: str | None = None, clock: Callable = time.monotonic, resolve: Callable = socket.getaddrinfo,
                  decision_cap: float = DECISION_CAP_SECONDS, poll: float = POLL_SECONDS, retry: Callable | None = None,
-                 maybe_trapped_switches: bool = False):
+                 maybe_trapped_switches: bool = False, battle_format: str = FORMAT, team: str | None = None):
         if mode not in ('challenge', 'accept'):
             raise ValueError("mode is 'challenge' or 'accept'")
         if type(username) is not str or not to_id(username) or type(opponent) is not str or not to_id(opponent):
@@ -412,6 +414,16 @@ class WebsocketOwningClient:
             raise ValueError("maybe-trapped switches are opt-in: pass maybe_trapped_switches=True with an actor that has "
                              "them on, or neither")
         self.maybe_trapped = flag                # the setting, fixed for this client's life
+        # The format: gen3randombattle (no team) by default; a team format needs the caller's packed team.
+        if battle_format == FORMAT:
+            if team is not None:
+                raise ValueError(f'{FORMAT} is played without a team')
+        elif battle_format in TEAM_FORMATS:
+            if type(team) is not str or not team or any(ch in team for ch in '\n\r'):
+                raise ValueError(f'{battle_format} needs a packed team (one line)')
+        else:
+            raise ValueError(f'the format is {FORMAT} or one of {TEAM_FORMATS}')
+        self.format, self.team = battle_format, team
         local_endpoint(websocket_url, resolve=resolve)    # refuse early; the dial checks again
         self.url, self.resolve = websocket_url, resolve
         self.actor, self.username, self.opponent, self.mode = actor, username, opponent, mode
@@ -512,8 +524,8 @@ class WebsocketOwningClient:
             self.want_challenge = False
             if self.mode == 'challenge' and self.named and self._idle() and len(self.records) < self.games:
                 self.expecting, self.expect_until = True, self.clock() + EXPECT_SECONDS
-                self._send('|/utm null')
-                self._send(f'|/challenge {to_id(self.opponent)}, {FORMAT}')
+                self._send(f"|/utm {self.team or 'null'}")
+                self._send(f'|/challenge {to_id(self.opponent)}, {self.format}')
 
     def _idle_timeout(self):
         now, times = self.clock(), [self.poll]
@@ -621,8 +633,8 @@ class WebsocketOwningClient:
                          timer_off=False, last_rqid=None, event_since_request=False, current=None, prefix=[],
                          lines=0, identity_ok=False, identity_conflict=False, last_frame_at=at,
                          pending=None, holding=False, held=[])
-        if FORMAT not in room.split('-'):
-            raise Refused('unsupported_format', f'room {room} is not {FORMAT}')
+        if self.format not in room.split('-'):
+            raise Refused('unsupported_format', f'room {room} is not {self.format}')
         if self.timer:
             self._send(f'{room}|/timer on')
         self._room_frame(lines, at)
@@ -1310,7 +1322,7 @@ class WebsocketOwningClient:
     def _challenges(self, incoming):
         """The configured opponent's challenge is looked for in the whole list (accepted only in accept mode, only
         when idle, only in the supported format); other challenges are rejected only when idle, up to a cap."""
-        mine = [(who, fmt) for who, fmt in incoming if to_id(who) == to_id(self.opponent) and to_id(fmt) == FORMAT]
+        mine = [(who, fmt) for who, fmt in incoming if to_id(who) == to_id(self.opponent) and to_id(fmt) == self.format]
         others = [(who, fmt) for who, fmt in incoming
                   if to_id(who) != to_id(self.username) and (who, fmt) not in mine]
         for who, _ in others:   # first, while still idle
@@ -1324,7 +1336,7 @@ class WebsocketOwningClient:
             self._send(f'|/reject {to_id(who)}')
         if mine and self.mode == 'accept' and self.named and self._idle() and len(self.records) < self.games:
             self.expecting, self.expect_until = True, self.clock() + EXPECT_SECONDS
-            self._send('|/utm null')
+            self._send(f"|/utm {self.team or 'null'}")
             self._send(f'|/accept {to_id(mine[0][0])}')
         elif mine and not self.expecting:
             self._count('challenge_ignored')   # the opponent, but not now (a game runs, or the games are played)
