@@ -160,7 +160,7 @@ if str(ROOT) not in sys.path:sys.path.insert(0, str(ROOT))
 from scripts import depthn_live_bench as bench   # noqa: E402
 from gpu_engine import constructor_worlds as cw, depthn_backups as backups, depthn_live_search as live   # noqa: E402
 from pokezero import depthn_effect_guard as actor, phase_d_owning_capture as owning   # noqa: E402   (the live guards' one module)
-from pokezero.depthn_row_ack import is_unacknowledged, require_acknowledged   # noqa: E402
+from pokezero.depthn_row_ack import read_rows, require_acknowledged   # noqa: E402
 
 server = bench.server
 ROW_SCHEMA = 'pokezero.depthn-rr-reprice.row.v1'
@@ -438,16 +438,13 @@ def sent(request):
 # Live join --------------------------------------------------------------------------------------------------------------------------
 def live_index(path):
     """({decision_index: telemetry row} of one cell's actor telemetry ({} without the file), the duplicated indices, the
-    indices of rows skipped as never acknowledged). A row never acknowledged (pokezero.depthn_row_ack: the
-    `acknowledgement` key, any value) is skipped before any field but its index is read: never compared as a live
-    decision, and returned to the caller, which counts it."""
-    rows, duplicated, unacknowledged = {}, [], []
-    if not Path(path).exists():return rows, duplicated, unacknowledged
-    for raw in Path(path).read_bytes().splitlines():
-        if not raw.strip():continue
-        row = json.loads(raw)
-        if is_unacknowledged(row):
-            unacknowledged.append(row.get('decision_index') if isinstance(row, dict) else None);continue
+    indices of rows skipped as never acknowledged). The rows come from the one loader (pokezero.depthn_row_ack.read_rows):
+    a row never acknowledged (the `acknowledgement` key, any value) is left out before any field but its index is read,
+    never compared as a live decision, and its index returned to the caller, which counts it."""
+    rows, duplicated = {}, []
+    loaded = read_rows(path, unacknowledged='skip')
+    unacknowledged = list(loaded.skipped)
+    for row in loaded:
         index = row.get('decision_index')
         if index in rows:duplicated.append(index)
         rows[index] = row

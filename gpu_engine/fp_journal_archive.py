@@ -20,7 +20,7 @@ import re
 import tempfile
 from typing import Iterator
 
-from pokezero.depthn_row_ack import is_unacknowledged
+from pokezero.depthn_row_ack import UnacknowledgedRow, read_rows
 
 SCHEMA = "fp-game-manifest-v1"
 MAX_DOCUMENT_BYTES = 128 * 1024 * 1024
@@ -368,16 +368,23 @@ def load_own_actions(row: dict, *, verify: bool = True) -> list[dict]:
     blob = _bytes(path, row["telemetry_sha256"] if verify else None,
                   changed="telemetry file changed")
     records = []
-    for line_number, line in enumerate(blob.splitlines(), 1):
+
+    blank = object()
+
+    def parse(line):   # as before: the length limit first (blank lines included), then blank lines skipped
         if len(line) > MAX_LINE_BYTES:
             raise ArchiveError("telemetry line limit exceeded")
-        if not line.strip():
+        return blank if not line.strip() else _object(line)
+    # The rows come from the one loader (pokezero.depthn_row_ack.read_rows): a row never acknowledged (the
+    # `acknowledgement` key, any value) is never read as an own action; the whole input is refused (fail closed), before
+    # any correction or owner is interpreted.
+    try:
+        entries = read_rows(blob, parse=parse, skip_blank=False)
+    except UnacknowledgedRow as error:
+        raise ArchiveError("unacknowledged own action") from error
+    for line_number, entry in zip(entries.numbers, entries):
+        if entry is blank:
             continue
-        entry = _object(line)
-        # A row never acknowledged (pokezero.depthn_row_ack: the `acknowledgement` key, any value) is never read as an own
-        # action: the whole input is refused (fail closed), before corrections or owners are interpreted.
-        if is_unacknowledged(entry):
-            raise ArchiveError("unacknowledged own action")
         correction = entry.get("schema") == "v2f.trapped-switch.v1"
         # Corrections must be recognized before ANY generic action/owner filter.
         if correction:

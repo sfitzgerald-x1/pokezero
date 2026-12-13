@@ -81,7 +81,7 @@ from .serving_gc import freeze_after_warmup
 from . import depthn_live_fairness as fairness
 from . import phase_d_ladder_panel as ladder
 from .depthn_live_actor import ARMS,CAUSES,CHAMPION_ARCHIVE_SHA256,REQUEST_KINDS,ROW_SCHEMA,SEARCH_ARMS,SERVER_CAUSES,SOURCES
-from .depthn_row_ack import is_unacknowledged
+from .depthn_row_ack import read_rows,require_acknowledged
 
 SCHEMA='depthn-foulplay-panel.declaration.v1'
 RUN_SCHEMA='depthn-foulplay-panel.run.v1'
@@ -1103,11 +1103,9 @@ def completions(root):
 
 
 def telemetry_rows(root,ordinal):
-    """The cell's decision rows, without any row never acknowledged (depthn_row_ack: the `acknowledgement` key, any
-    value): such a row is not a decision played, so the latency rule never counts it."""
-    path=Path(root)/'telemetry'/f'{ordinal}.jsonl'
-    rows=[json.loads(x)for x in path.read_bytes().splitlines()]if path.exists()else []
-    return [row for row in rows if not is_unacknowledged(row)]
+    """The cell's decision rows, from the one loader (depthn_row_ack.read_rows), without any row never acknowledged (the
+    `acknowledgement` key, any value): such a row is not a decision played, so the latency rule never counts it."""
+    return list(read_rows(Path(root)/'telemetry'/f'{ordinal}.jsonl',unacknowledged='skip',skip_blank=False))
 
 
 def latency_rule(root,d,*,search_arm,log):
@@ -1257,8 +1255,7 @@ def decisions(rows,*,deadline,worlds=None,archive=None,precision=None):
     times={k:[]for k in ('select','encode','greedy','client','server_wall','queue','prepare','build','price','reduce')}
     provenance={k:Counter()for k in ('tree_commit','archive_sha256','root_operator','pricer','reply')};servers={};kinds_refused=Counter()
     for row in rows:
-        if is_unacknowledged(row):   # depthn_row_ack: never read as a decision (the callers exclude such rows already)
-            raise ValueError('a decision row never acknowledged')
+        require_acknowledged(row)   # depthn_row_ack: never read as a decision (the callers take rows from read_rows)
         key=(row.get('battle_id'),row.get('owner'),row.get('decision_index'),row.get('prefix_sha256'))
         source,cause,kind=row.get('source'),row.get('cause'),row.get('request_kind')
         previous=row.get('pre_reselection_cause')
@@ -1347,12 +1344,11 @@ def arm_summary(root,lad,*,arm,limit,declaration_sha256,deadline,worlds=None,arc
         if row.get('schema')!=CELL_SCHEMA or row.get('cell')!=cell or row.get('declaration_sha256')!=declaration_sha256:
             raise ValueError('foreign panel result')
         rows.append(row);log=root/'telemetry'/f"{cell['ordinal']}.jsonl"
-        found=[json.loads(x)for x in log.read_bytes().splitlines()]if log.exists()else []
-        # A row never acknowledged (depthn_row_ack: the `acknowledgement` key, any value) is never read as a decision:
-        # excluded and counted; in a COMPLETE cell it is a telemetry mismatch (the readout's breakage), since every
-        # choice of a finished game is acknowledged.
-        marked=[r for r in found if is_unacknowledged(r)];unacknowledged+=len(marked)
-        found=[r for r in found if not is_unacknowledged(r)]
+        # The rows come from the one loader (depthn_row_ack.read_rows): a row never acknowledged (the `acknowledgement`
+        # key, any value) is never read as a decision: excluded and counted; in a COMPLETE cell it is a telemetry mismatch
+        # (the readout's breakage), since every choice of a finished game is acknowledged.
+        found=read_rows(log,unacknowledged='skip',skip_blank=False);marked=found.skipped;unacknowledged+=len(marked)
+        found=list(found)
         if any(r.get('cell')!=cell or r.get('arm')!=arm for r in found):raise ValueError('foreign decision telemetry')
         telemetry.extend(found)
         if row['status']=='COMPLETE'and (marked or len(found)!=(row.get('source_game')or {}).get('pokezero_decisions')):mismatch.append(cell['pair_ordinal'])

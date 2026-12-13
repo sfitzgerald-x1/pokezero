@@ -38,7 +38,7 @@ import time
 from pathlib import Path
 
 from gpu_engine import fp_reply_data as data_mod
-from pokezero.depthn_row_ack import UnacknowledgedRow, require_acknowledged
+from pokezero.depthn_row_ack import UnacknowledgedRow, read_rows
 
 SCHEMA = 'v2s-fp-journal-rebuild.v1'
 SKIP_KINDS = frozenset(('t:', 'request', 'player', 'j', 'J', 'l', 'L', 'n', 'c', 'chat', 'raw', 'html', 'uhtml', 'uhtmlchange',
@@ -166,11 +166,9 @@ def load(run, ordinal):
     game = result.get('source_game') or {};bench = result.get('benchmark') or {}
     fp = bench.get('foulplay_player');ours = {'p1': 'p2', 'p2': 'p1'}.get(fp)
     if ours is None:return None, 'unknown_seats'
-    rows = [json.loads(x) for x in (run / 'telemetry' / f'{ordinal}.jsonl').read_bytes().splitlines() if x.strip()]
-    # A row never acknowledged (pokezero.depthn_row_ack: the `acknowledgement` key, any value) is never read as a played
-    # action: the whole game is refused (fail closed), before any field is read.
-    try:
-        for row in rows:require_acknowledged(row)
+    # The rows come from the one loader (pokezero.depthn_row_ack.read_rows): a row never acknowledged (the
+    # `acknowledgement` key, any value) is never read as a played action; the whole game is refused (fail closed).
+    try:rows = read_rows(run / 'telemetry' / f'{ordinal}.jsonl', missing='raise')
     except UnacknowledgedRow:return None, 'unacknowledged_row'
     telemetry = sorted(rows, key=lambda r: r['decision_index'])
     telemetry = [r for r in telemetry if r.get('owner') in (None, ours)]
@@ -277,18 +275,42 @@ def mirror(run, out, game, journal):
     (target / 'results' / f"{game['ordinal']}.json").write_text(json.dumps(result) + '\n')
 
 
+class OutputRefused(RuntimeError):
+    """The invocation is refused before anything is written or removed."""
+
+
+def _within(a, b):
+    return a == b or b in a.parents
+
+
+def check_output(run, out):
+    """Refuse (OutputRefused) an OUT that overlaps the input run in any way, symlinks followed: OUT inside the run or the
+    run inside OUT, and OUT/run (or OUT/run/results, which the mirror writes) resolving into the run or containing it.
+    A reader never writes into, or removes from, its input."""
+    source = Path(run).resolve()
+    for path in (Path(out), Path(out) / 'run', Path(out) / 'run' / 'results'):
+        target = path.resolve()
+        if _within(target, source) or _within(source, target):
+            raise OutputRefused(f'the output {path} overlaps the input run {source}: refused, nothing written')
+
+
 def run_shard(args):
     from pokezero.local_showdown import LocalShowdownConfig, LocalShowdownEnv, LocalShowdownError
-    run, out = Path(args.run_directory), Path(args.out);out.mkdir(parents=True, exist_ok=True);started = time.time()
+    run, out = Path(args.run_directory), Path(args.out)
+    check_output(run, out)   # before anything is created
     ordinals = sorted(int(Path(p).stem) for p in glob.glob(str(run / 'results' / '*.json')))
     if args.ordinals:ordinals = [o for o in ordinals if o in set(args.ordinals)]
     ordinals = [o for o in ordinals if o % args.shards == args.shard]
+    # A mirror result left by an earlier run for a game the source now refuses (an unacknowledged row, say) stops the
+    # invocation, naming the game and the file, before anything is written: a person removes it. This reader never deletes.
+    for ordinal in ordinals:
+        stale = out / 'run' / 'results' / f'{ordinal}.json'
+        if stale.exists() and load(run, ordinal)[0] is None:
+            raise OutputRefused(f'game {ordinal}: the source now refuses it ({load(run, ordinal)[1]}) but an earlier mirror '
+                                f'result exists at {stale}; remove it and rerun')
+    out.mkdir(parents=True, exist_ok=True);started = time.time()
     env = None;key = None;totals = collections.Counter();rows = []
     for ordinal in ordinals:
-        # A result mirrored by an earlier run into the same OUT is invalidated first, so a game refused now (an
-        # unacknowledged row, say) leaves nothing behind: only games rebuilt by this run are mirrored.
-        stale = out / 'run' / 'results' / f'{ordinal}.json'
-        if stale.exists():stale.unlink();totals['stale_mirror_removed'] += 1
         game, skip = load(run, ordinal)
         if game is None:rows.append(dict(ordinal=ordinal, status='skipped', reason=skip));totals[f'skipped_{skip}'] += 1;continue
         base = game['base_config'];this = (base['showdown_root'], base['node_binary'], bool(base['belief_set_source']))
@@ -350,7 +372,9 @@ def main(argv=None):
         print(json.dumps({k: (v if k == 'schema' else {kk: vv for kk, vv in v.items() if kk != 'disagreement_list'}) for k, v in result.items()}))
         return 0
     if not args.run_directory:p.error('RUN_DIRECTORY required')
-    run_shard(args);return 0
+    try:run_shard(args)
+    except OutputRefused as error:print(f'refused: {error}', file=sys.stderr);return 2
+    return 0
 
 
 if __name__ == '__main__':sys.exit(main())
