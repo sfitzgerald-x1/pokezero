@@ -1,0 +1,583 @@
+"""A declared set source through the run (pokezero.set_source, part 2): plan, runtime, contract, law, calculator K1 tables,
+trainer checkpoints, actor archives, the evaluator, the live actor and the websocket raw factory.
+
+Each refusal added for a declared set source is exercised here and its message asserted. Undeclared documents carry no
+key: the plan manifest, the contract identity and namespace, checkpoint and archive metadata, the law hash.
+Oracles: the default law hash is recomputed here from posterior_law_flag.declaration with the frozen K1 prior and the
+champion's source; lineage values are read from set_source.LINEAGES only where a test needs a registered lineage.
+"""
+from dataclasses import replace
+import hashlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace as NS
+import unittest
+from unittest import mock
+
+from pokezero import set_source
+from pokezero.set_source import SetSourceError, SetSourceLineage
+
+HAS_JAX = importlib.util.find_spec('jax') is not None
+HAS_TORCH = importlib.util.find_spec('torch') is not None
+DEC = 'sets-24c80eef'
+
+
+class _Stop(Exception):
+    pass
+
+
+class ContractTests(unittest.TestCase):
+    def test_undeclared_contract_is_the_champion_byte_for_byte(self):
+        from pokezero.live_protocol_actor import ActorContract, _canonical, _sha
+        champion = ActorContract.champion()
+        self.assertIsNone(champion.set_source)
+        self.assertIs(type(ActorContract.for_set_source(None)), ActorContract)
+        self.assertEqual(ActorContract.for_set_source(None), champion)
+        self.assertNotIn('set_source', champion.identity())
+        legacy = {k: v for k, v in champion.__dict__.items() if k not in ('self_moves', 'set_posterior_law', 'set_source')}
+        self.assertEqual(champion.namespace, _sha(_canonical(legacy)))
+
+    def test_declared_contract_takes_its_lineage_and_keeps_mechanics(self):
+        from pokezero.live_protocol_actor import ActorContract
+        champion = ActorContract.champion()
+        record = set_source.LINEAGES[DEC]
+        declared = ActorContract.for_set_source(DEC)
+        self.assertEqual((declared.belief_set_source_hash, declared.category_vocab_sha256, declared.categorical_vocab_size,
+                          declared.set_source),
+                         (record.source_hash, record.category_vocabulary_sha256, record.category_vocab_size, DEC))
+        self.assertEqual((declared.showdown_revision, declared.feature_masks, declared.checkpoint_sha256),
+                         (champion.showdown_revision, champion.feature_masks, champion.checkpoint_sha256))
+        self.assertEqual(declared.identity()['set_source'], DEC)
+        self.assertNotEqual(declared.namespace, champion.namespace)
+
+    def test_a_contract_naming_a_set_source_with_other_tables_is_refused(self):
+        from pokezero.live_protocol_actor import ActorContract
+        declared = ActorContract.for_set_source(DEC)
+        for field, value in (('belief_set_source_hash', 'f5a5265143d423af'), ('category_vocab_sha256', 'a' * 64),
+                             ('categorical_vocab_size', 916)):
+            with self.subTest(field=field), self.assertRaises(ValueError) as caught:
+                replace(declared, **{field: value})
+            self.assertIn(f"set source '{DEC}' needs its lineage's source, vocabulary and size", str(caught.exception))
+        with self.assertRaises(SetSourceError) as caught:
+            replace(ActorContract.champion(), set_source='pinned')
+        self.assertIn("'pinned' is never declared", str(caught.exception))
+
+
+class LawTests(unittest.TestCase):
+    def test_the_undeclared_law_hash_is_todays(self):
+        from pokezero.posterior_law_flag import declaration, run_declaration
+        from pokezero.set_posterior_tables import K1_PRIOR_SHA256
+        for law in (2, 3):
+            self.assertEqual(run_declaration(law), declaration(law, prior_sha256=K1_PRIOR_SHA256, source_binding='f5a5265143d423af'))
+            self.assertEqual(run_declaration(law, None), run_declaration(law))
+        self.assertEqual(run_declaration(None, DEC), (None, None))
+
+    def test_a_declared_law_hash_binds_the_lineages_prior_and_source(self):
+        from pokezero.posterior_law_flag import declaration, run_declaration
+        record = set_source.LINEAGES[DEC]
+        self.assertEqual(run_declaration(3, DEC), declaration(3, prior_sha256=record.k1_prior_sha256,
+                                                              source_binding=record.source_hash))
+        self.assertNotEqual(run_declaration(3, DEC), run_declaration(3))
+
+    def test_k1_prior_reads_a_declared_sources_own_tables_only_with_every_default(self):
+        from pokezero import set_posterior_tables as T
+        source = NS(metadata=NS(source_hash=set_source.LINEAGES[DEC].source_hash), universes={})
+        with mock.patch.object(set_source, 'declared_prior_inputs', side_effect=_Stop) as declared:
+            with self.assertRaises(_Stop):
+                T.k1_prior(source)
+            declared.assert_called_once_with(source)
+            declared.reset_mock()
+            table = NS(species={})
+            T.k1_prior(source, table=table, contexts={'counts': {}}, expected_sha256=T.LAW.prior_sha256({}))
+            declared.assert_not_called()
+
+    def test_declared_prior_inputs_is_none_for_any_other_source(self):
+        for value in ('f5a5265143d423af', 'other', None):
+            self.assertIsNone(set_source.declared_prior_inputs(NS(metadata=NS(source_hash=value))))
+
+
+class CalculatorK1Tests(unittest.TestCase):
+    def test_the_k1_tables_must_be_built_on_the_runs_set_source(self):
+        from pokezero.v5_calc_model import check_k1_source
+        record = set_source.LINEAGES[DEC]
+        april = dict(source_hash='f5a5265143d423af', prior_sha256='p', sha256='t')
+        december = dict(source_hash=record.source_hash, prior_sha256=record.k1_prior_sha256, sha256=record.k1_tables_sha256)
+        check_k1_source(april, None)
+        check_k1_source(december, DEC)
+        with self.assertRaises(ValueError) as caught:
+            check_k1_source(december, None)
+        self.assertIn(f"built on source '{record.source_hash}', not on set source 'pinned'", str(caught.exception))
+        with self.assertRaises(ValueError) as caught:
+            check_k1_source(april, DEC)
+        self.assertIn(f"not on set source '{DEC}'", str(caught.exception))
+        for field in ('prior_sha256', 'sha256'):
+            with self.subTest(field=field), self.assertRaises(ValueError) as caught:
+                check_k1_source(dict(december, **{field: '0' * 64}), DEC)
+            self.assertIn(f"not set source '{DEC}''s lineage tables", str(caught.exception))
+
+    def test_the_calculator_build_refuses_k1_tables_of_another_source_first(self):
+        from pokezero import v5_calc_model
+        record = set_source.LINEAGES[DEC]
+        december = dict(source_hash=record.source_hash, prior_sha256=record.k1_prior_sha256, sha256=record.k1_tables_sha256)
+        with mock.patch('pokezero.v5_worker._record', side_effect=_Stop) as read:
+            with self.assertRaises(ValueError) as caught:
+                v5_calc_model.build({}, None, december)
+            self.assertIn("not on set source 'pinned'", str(caught.exception))
+            read.assert_not_called()
+            with self.assertRaises(_Stop):   # the declared run's own tables pass to the next step
+                v5_calc_model.build({'category_vocabulary': {}}, None, december, set_source=DEC)
+
+    def test_a_declared_law_k1_declaration_binds_the_lineage_prior(self):
+        from pokezero.v5_calc_model import k1_declaration
+        from pokezero.posterior_law_flag import run_declaration
+        record = set_source.LINEAGES[DEC]
+        k1 = dict(sha256=record.k1_tables_sha256, prior_sha256=record.k1_prior_sha256, source_hash=record.source_hash,
+                  declared={})
+        self.assertEqual(k1_declaration(k1, set_posterior_law=3, set_source=DEC)['law_sha256'], run_declaration(3, DEC)[1])
+        with self.assertRaises(ValueError) as caught:
+            k1_declaration(k1, set_posterior_law=3)
+        self.assertIn('different prior than the declared law reads', str(caught.exception))
+        self.assertEqual(k1_declaration(k1), k1_declaration(k1, set_source=DEC))   # law off: the declaration is unchanged
+
+
+def _synthetic_lineage(vocab, labels, contract):
+    from pokezero.v5_phasec import category_binding
+    from pokezero.live_protocol_actor import _vocab_sha
+    return SetSourceLineage(lineage='unit-1', pin=DEC, pin_sha256='1' * 64, source_hash='c77b19b6990ed2e5',
+                            source_rows_sha256='2' * 64, source_payload_sha256='3' * 64, k1_prior_sha256='4' * 64,
+                            k1_tables_sha256='5' * 64, category_vocabulary_sha256=_vocab_sha(vocab),
+                            category_vocabulary_binding=category_binding(vocab), category_vocab_size=vocab.size,
+                            label_vocabulary_sha256=labels.sha256)
+
+
+class PlanAndRuntimeTests(unittest.TestCase):
+    """The worker's bound-artifact fixture (test_v5_worker) with a synthetic lineage for its vocabularies."""
+
+    def setUp(self):
+        import test_v5_worker as fx
+        self.fx = fx
+        self.authored = fx.WorkerTests()
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.recipe, self.contract, self.document, self.runtime_record, self.runtime = self.authored.fixture(self.root)
+
+    def lineage_patch(self):
+        from pokezero.category_vocab import CategoryVocabulary
+        from test_v5_contract import vocabulary
+        vocab = CategoryVocabulary(tuple('unit' + str(i) for i in range(111)), 16, {})
+        record = _synthetic_lineage(vocab, vocabulary(), self.contract)
+        return record, mock.patch.object(set_source, 'LINEAGES', {DEC: record})
+
+    def declared_runtime(self, record, *, name=DEC, vocab_source=DEC):
+        vocab = json.loads(Path(self.runtime['category_vocabulary']['path']).read_bytes())
+        document = dict(tokens=vocab['tokens'], oov_buckets=vocab['oov_buckets'], aliases=vocab['aliases'],
+                        category_vocab_sha256=record.category_vocabulary_sha256, source_hash=record.source_hash)
+        set_source.write_declaration(document, vocab_source)
+        category = self.fx.record(self.root / f'vocabulary-{name}-{vocab_source}.json', document)
+        runtime = dict(self.runtime, category_vocabulary=category,
+                       **({} if name is None else {'set_source': dict(name=name, root='/unit/december')}))
+        return self.fx.record(self.root / f'runtime-{name}-{vocab_source}.json', runtime)
+
+    def test_undeclared_manifest_carries_no_key(self):
+        manifest = self.recipe.manifest()
+        self.assertNotIn('set_source', manifest)
+        self.assertNotIn('set_source_sha256', manifest)
+
+    def test_declared_plan_round_trips_with_its_runtime(self):
+        record, patch = self.lineage_patch()
+        with patch:
+            on = replace(self.recipe, set_source=DEC)
+            manifest = on.manifest()
+            self.assertEqual((manifest['set_source'], manifest['set_source_sha256']), (DEC, record.sha256))
+            self.assertEqual({k: v for k, v in manifest.items() if k not in ('set_source', 'set_source_sha256')},
+                             self.recipe.manifest())
+            document = self.fx.record(self.root / 'plan-declared.json', manifest)
+            loaded = self.authored.load(document, self.declared_runtime(record), self.contract).plan
+            self.assertEqual(loaded, on)
+
+    def test_a_stale_lineage_digest_in_the_plan_is_refused(self):
+        record, patch = self.lineage_patch()
+        with patch:
+            manifest = dict(replace(self.recipe, set_source=DEC).manifest(), set_source_sha256='a' * 64)
+            document = self.fx.record(self.root / 'plan-stale.json', manifest)
+            with self.assertRaisesRegex(ValueError, 'full original plan differs'):
+                self.authored.load(document, self.declared_runtime(record), self.contract)
+
+    def test_a_runtime_on_another_set_source_than_the_plan_is_refused_by_name(self):
+        record, patch = self.lineage_patch()
+        with patch:
+            declared = self.fx.record(self.root / 'plan-d.json', replace(self.recipe, set_source=DEC).manifest())
+            with self.assertRaises(SetSourceError) as caught:
+                self.authored.load(self.document, self.declared_runtime(record), self.contract)
+            self.assertIn(f"runtime: built on set source '{DEC}', but this consumer is built on 'pinned'", str(caught.exception))
+            with self.assertRaises(SetSourceError) as caught:
+                self.authored.load(declared, self.runtime_record, self.contract)
+            self.assertIn(f"runtime: built on set source 'pinned', but this consumer is built on '{DEC}'", str(caught.exception))
+
+    def test_a_vocabulary_document_of_another_set_source_is_refused(self):
+        record, patch = self.lineage_patch()
+        with patch:
+            declared = self.fx.record(self.root / 'plan-v.json', replace(self.recipe, set_source=DEC).manifest())
+            with self.assertRaises(ValueError) as caught:
+                self.authored.load(declared, self.declared_runtime(record, vocab_source=None), self.contract)
+            self.assertIn('complete exact runtime declaration fields required', str(caught.exception))
+            changed = dict(record.__dict__, category_vocabulary_binding='9' * 64)
+            with mock.patch.object(set_source, 'LINEAGES', {DEC: SetSourceLineage(**changed)}):
+                with self.assertRaises(ValueError) as caught:
+                    self.authored.load(declared, self.declared_runtime(record), self.contract)
+            self.assertIn(f"set source '{DEC}': the category vocabulary", str(caught.exception))
+
+    def test_the_v5_trainer_and_python_routes_refuse_a_declared_plan(self):
+        from pokezero import v5_run, v5_worker as w, v5_python_backend as python
+        record, patch = self.lineage_patch()
+        with patch:
+            on = replace(self.recipe, set_source=DEC)
+            with self.assertRaises(v5_run.MissingDependency) as caught:
+                v5_run._run(on, self.root / 'run', backend=None)
+            self.assertIn(f"declaring set source '{DEC}' trains on the V2 fused route only", str(caught.exception))
+        inputs = NS(plan=NS(self_moves=False, set_posterior_law=None, set_source=DEC, pool_sha256='p' * 64))
+        with self.assertRaisesRegex(ValueError, 'declaring a set source collects on the device route only'):
+            w.prepare_runtime(inputs)
+        with self.assertRaisesRegex(ValueError, 'declaring a set source collects on the device route only'):
+            python.prepare(inputs)
+        with self.assertRaisesRegex(ValueError, 'declaring a set source collects on the device route only'):
+            w._prepare_runtime(dict(self.runtime, set_source=dict(name=DEC, root='/unit/december')), {}, expected_pool_sha256='p' * 64)
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class DeviceRuntimeTests(unittest.TestCase):
+    def inputs(self, *, plan_source=DEC, runtime_source=DEC):
+        runtime = dict(showdown=dict(root='/unit/showdown', compiled_tree_sha256='d' * 64),
+                       constructor_pool=dict(path='/unit/pool.npz', sha256='p' * 64))
+        if runtime_source is not None:
+            runtime['set_source'] = dict(name=runtime_source, root='/unit/december')
+        return NS(runtime=runtime, plan=NS(pool_sha256='p' * 64, set_source=plan_source),
+                  vocabulary=dict(tokens=['a'], oov_buckets=1, aliases={}))
+
+    def test_a_runtime_on_another_set_source_is_refused(self):
+        from pokezero import v5_worker as w
+        with self.assertRaises(SetSourceError) as caught:
+            w.prepare_device_runtime(self.inputs(runtime_source=None))
+        self.assertIn(f"runtime: built on set source 'pinned', but this consumer is built on '{DEC}'", str(caught.exception))
+
+    def test_a_pool_drawn_by_another_generator_is_refused(self):
+        from pokezero import v5_worker as w
+        record = set_source.LINEAGES[DEC]
+        source = NS(metadata=NS(source_hash=record.source_hash))
+        pool = NS(metadata=lambda: dict(compiled_tree=dict(sha256='d' * 64)))
+        with (mock.patch.object(w, 'declared_tables', return_value=NS(source=source)),
+              mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=object()),
+              mock.patch('gpu_engine.public_belief.compile_source', return_value=object()),
+              mock.patch('gpu_engine.v4_encoder.compile_encoder', return_value=object()),
+              mock.patch('gpu_engine.source_provenance.load_constructor_pool', return_value=pool),
+              mock.patch('gpu_engine.source_provenance._pool', return_value=dict(pool_sha256='p' * 64))):
+            with self.assertRaises(SetSourceError) as caught:
+                w.prepare_device_runtime(self.inputs())
+        self.assertIn(f"constructor pool: drawn by generator None, not by the declared set source '{DEC}'", str(caught.exception))
+
+    def test_a_declared_source_that_is_not_the_lineages_is_refused(self):
+        from pokezero import v5_worker as w
+        source = NS(metadata=NS(source_hash='f5a5265143d423af'))
+        with (mock.patch.object(w, 'declared_tables', return_value=NS(source=source)),
+              mock.patch('pokezero.dex.load_showdown_dex_cached', return_value=object())):
+            with self.assertRaises(ValueError) as caught:
+                w.prepare_device_runtime(self.inputs())
+        self.assertIn(f"set source '{DEC}': the loaded belief source is not its lineage's", str(caught.exception))
+
+    def test_the_runtimes_vocabulary_must_be_the_rebuilt_one(self):
+        from pokezero import v5_worker as w
+        built = NS(tokens=('a',), oov_buckets=1, aliases={})
+        tables = NS(category_vocabulary=built, source=None)
+        runtime = dict(showdown=dict(root='/unit/showdown'), set_source=dict(name=DEC, root='/unit/december'))
+        with mock.patch.object(set_source, 'load', return_value=tables), \
+                mock.patch('gpu_engine.device_set_posterior.register_source') as register:
+            self.assertIs(w.declared_tables(runtime, dict(tokens=['a'], oov_buckets=1, aliases={})), tables)
+            register.assert_called_once()
+            with self.assertRaises(ValueError) as caught:
+                w.declared_tables(runtime, dict(tokens=['b'], oov_buckets=1, aliases={}))
+        self.assertIn(f"set source '{DEC}': the runtime's category vocabulary is not the one its lineage builds",
+                      str(caught.exception))
+        self.assertIsNone(w.declared_tables(dict(showdown=dict(root='/x')), {}))
+
+
+def _archive(path, metadata):
+    import numpy as np
+    blob = io.BytesIO()
+    np.savez_compressed(blob, metadata_json=np.frombuffer(json.dumps(metadata, sort_keys=True).encode(), np.uint8))
+    Path(path).write_bytes(blob.getvalue())
+    return hashlib.sha256(blob.getvalue()).hexdigest()
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class ArchiveTests(unittest.TestCase):
+    """The choke point: gpu_engine.v5_model.load refuses an archive whose set source is not the caller's, naming both."""
+
+    def load(self, metadata, expected):
+        from gpu_engine import v5_model
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'actor.npz'
+            digest = _archive(path, metadata)
+            return v5_model.load(path, expected_archive_sha256=digest, expected_checkpoint_sha256='b' * 64,
+                                 expected_category_vocabulary_sha256='c' * 64, expected_label_vocabulary_sha256='d' * 64,
+                                 enable_v5=True, **({} if expected is None else dict(expected_set_source=expected)))
+
+    def test_a_declared_archive_is_refused_by_an_undeclared_loader_naming_both(self):
+        declared = set_source.write_declaration({}, DEC)
+        with self.assertRaises(SetSourceError) as caught:
+            self.load(declared, None)
+        self.assertIn(f"v5 actor archive: built on set source '{DEC}', but this consumer is built on 'pinned'",
+                      str(caught.exception))
+
+    def test_an_undeclared_archive_is_refused_by_a_declared_loader_naming_both(self):
+        with self.assertRaises(SetSourceError) as caught:
+            self.load({}, DEC)
+        self.assertIn(f"v5 actor archive: built on set source 'pinned', but this consumer is built on '{DEC}'",
+                      str(caught.exception))
+
+    def test_a_matching_declaration_passes_the_choke_point(self):
+        declared = set_source.write_declaration({}, DEC)
+        with self.assertRaises(ValueError) as caught:   # the next check (the archive's other fields) is reached
+            self.load(declared, DEC)
+        self.assertNotIsInstance(caught.exception, SetSourceError)
+        with self.assertRaises(ValueError) as caught:
+            self.load({}, None)
+        self.assertNotIsInstance(caught.exception, SetSourceError)
+
+    def test_archive_set_source_reads_the_declaration(self):
+        from gpu_engine.v5_live_protocol import archive_set_source
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'a.npz'
+            _archive(path, set_source.write_declaration({}, DEC))
+            self.assertEqual(archive_set_source(path), DEC)
+            _archive(path, {})
+            self.assertIsNone(archive_set_source(path))
+
+    def test_take_declaration_refuses_another_set_source(self):
+        from gpu_engine.v5_live_protocol import take_declaration
+        from pokezero.live_protocol_actor import ActorContract
+        record = set_source.LINEAGES[DEC]
+        champion = ActorContract.champion()
+        catalog = NS(source=NS(source_hash='f5a5265143d423af'), masks=NS(set_posterior_law=None, self_moves=False))
+        with self.assertRaises(SetSourceError) as caught:
+            take_declaration(set_source.write_declaration({}, DEC), contract=champion, catalog=catalog)
+        self.assertIn(f"v5 serving contract: built on set source '{DEC}', but this consumer is built on 'pinned'",
+                      str(caught.exception))
+        declared = ActorContract.for_set_source(DEC)
+        with self.assertRaises(ValueError) as caught:   # the declared contract on a catalog of another source
+            take_declaration(set_source.write_declaration({}, DEC), contract=declared, catalog=catalog)
+        self.assertIn(f"v5 serving catalog: its source is not set source '{DEC}''s", str(caught.exception))
+        good = NS(source=NS(source_hash=record.source_hash), masks=NS(set_posterior_law=None, self_moves=False))
+        self.assertEqual(take_declaration(set_source.write_declaration({}, DEC), contract=declared, catalog=good),
+                         (declared, good))
+
+    def test_load_factory_refuses_a_contract_on_another_set_source_than_expected(self):
+        from gpu_engine import v5_live_protocol as protocol
+        from pokezero.live_protocol_actor import ActorContract
+        for contract, expected in ((ActorContract.champion(), DEC), (ActorContract.for_set_source(DEC), None)):
+            with mock.patch('gpu_engine.v5_model.load', return_value=(None, None, {})) as load, \
+                    self.assertRaises(ValueError) as caught:
+                protocol.load_factory('/unit/a.npz', catalog=None, contract=contract, expected_archive_sha256='a' * 64,
+                                      expected_checkpoint_sha256='b' * 64, expected_category_vocabulary_sha256='c' * 64,
+                                      expected_label_vocabulary_sha256='d' * 64, enable_v5=True, expected_set_source=expected)
+            self.assertEqual(load.call_args.kwargs['expected_set_source'], expected)
+            self.assertIn(f"v5 factory: the contract's set source {contract.set_source!r} is not the expected {expected!r}",
+                          str(caught.exception))
+
+    def test_the_catalog_law_hash_uses_its_sources_prior(self):
+        from gpu_engine.v5_live_protocol import catalog_law_declaration
+        from pokezero.posterior_law_flag import run_declaration
+        record = set_source.LINEAGES[DEC]
+        for source_hash, name in (('f5a5265143d423af', None), (record.source_hash, DEC)):
+            catalog = NS(source=NS(source_hash=source_hash), masks=NS(set_posterior_law=3))
+            self.assertEqual(catalog_law_declaration(catalog), run_declaration(3, name))
+
+
+@unittest.skipUnless(HAS_TORCH, 'requires torch')
+class TrainerTests(unittest.TestCase):
+    def test_checkpoint_records_and_resume_checks_the_set_source(self):
+        import test_v2_trainer as tt
+        from pokezero import v2_trainer as v2
+        model, loss, train = tt.configurations()
+        with tempfile.TemporaryDirectory() as directory:
+            paths = {}
+            for name in (None, DEC):
+                runtime = v2.create(model, loss, train, enable_v5=True, set_source=name)
+                metadata = v2._v5_metadata(runtime)
+                self.assertEqual(set_source.read_declaration(metadata), set_source.run_declaration(name))
+                if name is None:
+                    self.assertFalse({'set_source', 'set_source_sha256'} & set(metadata))
+                paths[name] = Path(directory) / f'{name}.pt'
+                v2.save_checkpoint(paths[name], runtime)
+            self.assertEqual(v2.load_checkpoint(paths[DEC], enable_v5=True, set_source=DEC).set_source, DEC)
+            self.assertIsNone(v2.load_checkpoint(paths[None], enable_v5=True).set_source)
+            for path, name, recorded in ((paths[DEC], None, DEC), (paths[None], DEC, None)):
+                with self.subTest(name=name), self.assertRaises(SetSourceError) as caught:
+                    v2.load_checkpoint(path, enable_v5=True, set_source=name)
+                self.assertIn(f"checkpoint resume: built on set source '{recorded or 'pinned'}'", str(caught.exception))
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class FusedActorTests(unittest.TestCase):
+    def test_the_fused_actor_load_passes_the_plans_set_source_to_the_choke_point(self):
+        from gpu_engine import v2_fused
+        seen = {}
+        def load(*args, **kwargs):
+            seen.update(kwargs)
+            raise _Stop
+        snapshot = NS(archive='a.npz', archive_sha256='a' * 64, checkpoint_sha256='b' * 64, iteration=2)
+        for name in (None, DEC):
+            plan = NS(model=NS(category_vocabulary_sha256='c' * 64, label_vocabulary=NS(sha256='d' * 64)),
+                      self_moves=False, set_posterior_law=None, set_source=name)
+            with mock.patch('gpu_engine.v5_model.load', side_effect=load), self.assertRaises(_Stop):
+                v2_fused.load_actor(plan, snapshot, '/unit')
+            self.assertEqual(seen['expected_set_source'], name)
+
+
+@unittest.skipUnless(HAS_JAX, 'requires JAX')
+class ConstructorTruthTests(unittest.TestCase):
+    def test_unmatched_members_are_refused_only_for_a_declared_source(self):
+        import numpy as np
+        from gpu_engine import v5_device_rollout as rollout, public_belief
+        class Compiled:
+            pass
+        indices = np.zeros((1, 2), np.int64)
+        arrays = {key: np.zeros((1, 6) if key != 'moves' else (1, 6, 4), np.int32)
+                  for key in ('species', 'level', 'moves', 'ability', 'item', 'hidden_power_type')}
+        raw = NS(hp=np.zeros((1,)), species=arrays['species'][indices], level=arrays['level'][indices],
+                 moves=arrays['moves'][indices], base_ability=arrays['ability'][indices], item=arrays['item'][indices],
+                 hidden_power_type=arrays['hidden_power_type'][indices])
+        vocabulary = dict(species=['x'], moves=['x'], abilities=['x'], items=['x'], types=['x'])
+        pool = NS(metadata=lambda: dict(vocabulary=vocabulary), arrays=arrays)
+        for source_hash, refused in ((set_source.LINEAGES[DEC].source_hash, True), ('f5a5265143d423af', False)):
+            source = NS(metadata=NS(source_hash=source_hash))
+            compiled = Compiled(); compiled.source_hash = source_hash
+            with (mock.patch.object(rollout.contract, 'source_variant_census', return_value=dict(source_rows_sha256='r')),
+                  mock.patch.object(public_belief, 'SourceTables', Compiled),
+                  mock.patch('gpu_engine.v5_collection_data.matching_hidden_set', return_value=None)):
+                call = lambda: rollout.constructor_truth(raw, pool, indices, source=source,
+                                                         vocabulary=NS(source_binding_sha256='r'), compiled_source=compiled)
+                if refused:
+                    with self.assertRaises(ValueError) as caught:
+                        call()
+                    self.assertIn(f"set source '{DEC}': 12 constructor team members match no variant", str(caught.exception))
+                else:
+                    self.assertFalse(bool(np.asarray(call().known).any()))
+
+
+@unittest.skipUnless(HAS_JAX and HAS_TORCH, 'requires JAX and torch')
+class EvaluatorTests(unittest.TestCase):
+    def test_the_evaluator_refuses_a_runtime_on_another_set_source_than_the_archive(self):
+        from pokezero import v5_evaluation as evaluation
+        runtime = dict(showdown=dict(node=dict(path='/unit/node'), root='/unit/showdown', compiled_tree_sha256='t'))
+        with (mock.patch.object(evaluation.Artifact, 'document', return_value=runtime),
+              mock.patch('pokezero.v5_worker._source'), mock.patch('pokezero.v5_worker._probe'),
+              mock.patch('subprocess.check_output', return_value=json.dumps(dict(sha256='t'))),
+              mock.patch('gpu_engine.v5_live_protocol.archive_set_source', return_value=DEC)):
+            with self.assertRaises(SetSourceError) as caught:
+                evaluation._factory(dict(runtime=dict(path='/unit/runtime.json', sha256='a' * 64)),
+                                    NS(archive_path='/unit/a.npz'))
+        self.assertIn(f"evaluation runtime: built on set source '{DEC}', but this consumer is built on 'pinned'",
+                      str(caught.exception))
+
+
+@unittest.skipUnless(HAS_JAX and HAS_TORCH, 'requires JAX and torch')
+class WebsocketFactoryTests(unittest.TestCase):
+    def test_an_archive_on_another_set_source_is_refused_before_anything_is_built(self):
+        from pokezero import websocket_ladder, v5_run
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            digest = _archive(root / 'actor.npz', set_source.write_declaration({}, DEC))
+            snapshot = v5_run.Snapshot(1, 'c.pt', 'b' * 64, 'actor.npz', digest, 'e' * 64)
+            with mock.patch.dict(os.environ, {'JAX_PLATFORMS': 'cpu'}):
+                with self.assertRaises(SetSourceError) as caught:
+                    websocket_ladder.load_raw_factory(root, runtime=dict(path='/unit/r.json', sha256='a' * 64),
+                                                      snapshot=snapshot, expected_archive_sha256=digest,
+                                                      expected_checkpoint_sha256='b' * 64)
+            self.assertIn(f"websocket raw actor archive: built on set source '{DEC}', but this consumer is built on 'pinned'",
+                          str(caught.exception))
+            with mock.patch.dict(os.environ, {'JAX_PLATFORMS': 'cpu'}):
+                with self.assertRaisesRegex(ValueError, 'another archive or checkpoint'):
+                    websocket_ladder.load_raw_factory(root, runtime={}, snapshot=snapshot, expected_archive_sha256='0' * 64,
+                                                      expected_checkpoint_sha256='b' * 64)
+
+    def test_the_raw_factory_refuses_off_cpu(self):
+        from pokezero import websocket_ladder
+        with mock.patch.dict(os.environ, {'JAX_PLATFORMS': 'cuda'}):
+            with self.assertRaisesRegex(ValueError, 'runs on CPU only'):
+                websocket_ladder.load_raw_factory('/unit', runtime={}, snapshot=None, expected_archive_sha256='a' * 64,
+                                                  expected_checkpoint_sha256='b' * 64)
+
+
+class EndpointTests(unittest.TestCase):
+    """v5_endpoint._checked_result: the recipe's set source must be the one the arm's model was trained on, which its
+    label vocabulary names."""
+
+    def check(self, recipe, label_sha256):
+        from pokezero import v5_endpoint as endpoint
+        class Configs(dict):
+            pass
+        configs = Configs(A0=(NS(), NS()))
+        configs.models = dict(A0=NS(label_vocabulary=NS(sha256=label_sha256), category_vocabulary_sha256='c' * 64))
+        row = dict(arm='A0', seat='p1', offset=0, seed=1, fp_seed=2, fp_core=3)
+        actual = dict(offset=0, seed=1, fp_seed=2, status='FAILED', score=None, duration_seconds=1.0, reason='x',
+                      source_result_sha256=None, source_game=None, invocation_id='i')
+        protocol = dict(schema=endpoint.SCHEMA, arms=[dict(name='A0', snapshot=dict(
+            checkpoint_sha256='b' * 64, model_sha256='e' * 64, archive_sha256='a' * 64))])
+        return endpoint._checked_result(row, dict(row=actual, recipe=recipe, namespace='n', invocation_id='i'), configs, protocol)
+
+    def test_a_recipe_set_source_other_than_the_models_is_refused(self):
+        record = set_source.LINEAGES[DEC]
+        declared = set_source.write_declaration({}, DEC)
+        for recipe, label, recorded, trained in ((declared, '0' * 64, DEC, 'pinned'),
+                                                 ({}, record.label_vocabulary_sha256, 'pinned', DEC)):
+            with self.subTest(recorded=recorded), self.assertRaises(SetSourceError) as caught:
+                self.check(recipe, label)
+            self.assertIn(f"endpoint recipe: built on set source '{recorded}', but this consumer is built on '{trained}'",
+                          str(caught.exception))
+        for recipe, label in ((declared, record.label_vocabulary_sha256), ({}, '0' * 64)):
+            with self.assertRaisesRegex(ValueError, 'original endpoint panel/frozen actor binding differs'):
+                self.check(recipe, label)   # past the set-source check: the rest of the (synthetic) recipe differs
+
+
+ROOT = os.environ.get('POKEZERO_SHOWDOWN_ROOT')
+DEC_ROOT = os.environ.get('POKEZERO_SEARCH_TABLES_ROOT_24C80EEF')
+
+
+@unittest.skipUnless(ROOT and DEC_ROOT, 'needs built checkouts of the default pin (POKEZERO_SHOWDOWN_ROOT) and of '
+                     'sets-24c80eef (POKEZERO_SEARCH_TABLES_ROOT_24C80EEF)')
+class LineageCoverageTests(unittest.TestCase):
+    """Every species, move, ability and item of any variant of the declared source has its own enumerated row in the
+    lineage's category vocabulary (never a spare, hashed row): a team member that matches a variant of the declared
+    source encodes no name as unknown."""
+
+    def test_every_name_of_every_variant_has_its_own_row(self):
+        from pokezero.dex import load_showdown_dex_cached, normalize_id
+        tables = set_source.load(DEC, set_source_root=DEC_ROOT, mechanics_root=ROOT)
+        vocabulary, dex = tables.category_vocabulary, load_showdown_dex_cached(ROOT)
+        enumerated = range(1, len(vocabulary.tokens) + 1)
+        missing, checked = [], 0
+        for key, universe in tables.source.universes.items():
+            info = dex.species_info(universe.variants[0].species)
+            names = [f'species:{info.name if info is not None and info.name else universe.variants[0].species}']
+            for variant in universe.variants:
+                names += [f'move:{normalize_id(m)}' for m in variant.moves]
+                names += [f'belief:possible_move:{normalize_id(m)}' for m in variant.moves]
+                names += [f'belief:possible_ability:{normalize_id(variant.ability)}'] if variant.ability else []
+                names += [f'belief:possible_item:{normalize_id(variant.item)}'] if variant.item else []
+            for name in names:
+                checked += 1
+                if vocabulary.encode(name) not in enumerated:
+                    missing.append(name)
+        self.assertGreater(checked, 1000)
+        self.assertEqual(sorted(set(missing)), [])
+        for move in ('psybeam', 'hiddenpowerwater'):   # December's own two names, written out here
+            self.assertIn(vocabulary.encode(f'belief:possible_move:{move}'), enumerated)
+
+
+if __name__ == '__main__':
+    unittest.main()
