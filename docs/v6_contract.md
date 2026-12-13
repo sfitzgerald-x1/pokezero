@@ -83,6 +83,15 @@ Open in this version:
 
 **Filled since V0.** `rows.universe.v1` and `rows.unknown.v1` record their rules: the extension is ordered, frozen groups (group 1, the latched extension at the pinned simulator, committed as strings; group 2, one unknown row per name family), with the row counts and extension offsets on the v4 configuration. See `pokezero.vocab_extension_groups`. Filling them changed the catalogue digest, as filling an open field does; no observation carrier's layout moved, because rows blocks have no observation carrier.
 
+**What the rows rules freeze, and the migration rule.** An extension offset is an embedding row only over one base vocabulary (row = 1 + base tokens + spare rows + offset), so a frozen configuration is the base identity together with its groups, all committed (`pokezero.vocab_extension_groups`): selecting frozen groups over any other base is refused. When the pinned simulator or the base changes:
+
+1. an extension-only name that disappears keeps its row;
+2. a genuinely new extension name goes into a newly declared group, appended after every existing row;
+3. a changed base (a name crossing between the base and the extension, a base name gained or lost, a different spare-row count) is a new, explicitly versioned vocabulary lineage with its own declaration and its own rows descriptors; the committed lists and pins of the current lineage are never regenerated;
+4. a changed family set keeps group 2 as declared and needs an explicit decision.
+
+Moving the simulator pin therefore starts a new lineage for any name that crosses between the base and the extension. A checkpoint trained on the old lineage cannot be loaded into the new one as it stands: its embedding rows must first be remapped to the new lineage's indices by an explicit, tested growth step.
+
 The catalogue (`V0_CATALOGUE`) lists the declarable blocks. It is not a declaration: a run declares the blocks it wants, in its order. The empty declaration is valid.
 
 ## The v5-over-v6 identity
