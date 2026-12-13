@@ -1,27 +1,24 @@
-"""Tests for scripts/check_declared_differences.py.
+"""Tests for scripts/check_declared_differences.py and gpu_engine/pin_gate_receipt.py.
 
-Covers every fail-closed rule and counterexample:
-- mandatory 4-leg full mode and explicit named reduced modes (missing leg, extra leg,
-  duplicate leg refused before matching);
-- unnamed differences fail (exit 1) and named differences pass (exit 0) across all four
-  legs (table gate leaves, table gate encoding channels, engine tables, random play);
-- unused required declarations fail by default (exit 1); per-entry optional declarations
-  require a non-empty optional_reason and are recorded in the receipt with observed status;
-- closed schemas per leg (unknown keys refused at top and nested levels);
-- contradictory dual representations (pricer + ordinary forms) refused;
-- every incompleteness marker refused: truncation, limit reached, missing limit/truncated/
-  uncapped evidence, "structure differs", "present on one side only", unequal lengths,
-  unequal digest beside empty difference list;
-- random play requires expected_pairs (written in receipt), full totals/completion/
-  status_counts consistency (1 matched row of 200 refused, contradictory status_counts
-  refused, compact field vs first_divergence refused);
-- non-finite numbers however spelled (NaN, Infinity, 1e999, -1e999) and wrong boolean
-  types (truncated: 1, optional: 1) refused;
-- encoding channel policy and per-channel output lists verified in receipt;
-- the three mutation-table catches: duplicate observed table leaves (with family leaves >= 2),
-  receipt SHA-256 digests verified against actual file bytes, and write_exclusive exercised
-  directly against an existing file without truncation;
-- zero-import / no-policy-in-comparators boundary and mutation-table site uniqueness.
+Covers every fail-closed rule, every protocol-reviewer counterexample, and every deleted path:
+- ONE mode only: all four legs mandatory (--mode and reduced modes deleted and refused);
+- Encoding leg admits ONLY profile="complete" (encoder-only deleted and refused), closes
+  census.{a,b} to exact keys {belief_tokens_known, reason_2, conflict}, and records profile
+  and compared channels in the receipt;
+- Engine-tables leg accepts ONLY native "<path>: <detail>" strings (structured dict form
+  deleted and refused), refuses "structure differs" and "present on one side only", and
+  enforces len(differences) <= entries_base;
+- Table-gate leaves leg reconciles shapes, kinds == ["bytes"], entry bounds, base/head
+  descriptors, and exact K1 leaf/byte/row/differing totals against measured leaves;
+- Random-play leg accepts ONLY the shared closed pokezero.pin_gate_receipt.v1 schema from
+  gpu_engine/pin_gate_receipt.py (full-trace pokezero.gpu_fidelity_trace.v1, upper_nonmatch_fraction
+  1e-12 tolerance, and legacy compact forms deleted and refused), enforcing roster identity,
+  --registered-range LO HI, 64-hex source_sha256, per-cause triggers/mismatches/checked (>=20),
+  exact equal-Speed order reconciliation, and closed {pair, step, field} first divergences;
+- Repeated CLI arguments refused for every option;
+- Non-finite floats (NaN, Infinity, 1e999), duplicate JSON keys, exact booleans, duplicate
+  observed leaves, real file SHA-256 digests, exclusive output creation without truncation,
+  zero tolerance anywhere, zero engine/policy cross-imports, and mutation-site uniqueness.
 """
 from __future__ import annotations
 
@@ -30,16 +27,24 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.append(str(ROOT))
 if str(ROOT / 'scripts') not in sys.path:
     sys.path.append(str(ROOT / 'scripts'))
+
 import check_declared_differences as CD  # noqa: E402
+from gpu_engine import pin_gate_receipt as PGR  # noqa: E402
+
 SCRIPT = Path(CD.__file__).resolve()
+RECEIPT_MOD = Path(PGR.__file__).resolve()
+REG_RANGE = (3508000000, 3508020000)
 
 
 # ------------------------------------------------------------------------------------------------ closed synthetic fixtures
@@ -54,30 +59,58 @@ def declared_doc(**sections):
 
 def table_gate_leaves_report(differing=()):
     measured = {
-        'observation': {'.belief.law_valid': 221, '.belief.law_count': 221},
-        'calculator': {'k.species_class': 442},
-        'binding': {'.binding': 64},
+        'observation': {
+            '.belief.law_valid': 221,
+            '.belief.law_logp': 884,
+            '.belief.law_p1': 884,
+            '.belief.law_count': 442,
+        },
+        'calculator': {'k.species_class': 442, 'c.eff_e': 289},
+        'binding': {'.binding': 32},
     }
     shapes = {
-        'observation': {'.belief.law_valid': [221], '.belief.law_count': [221]},
-        'calculator': {'k.species_class': [221, 2]},
-        'binding': {'.binding': [16]},
+        'observation': {
+            '.belief.law_valid': [221],
+            '.belief.law_logp': [221],
+            '.belief.law_p1': [221],
+            '.belief.law_count': [221],
+        },
+        'calculator': {'k.species_class': [221, 2], 'c.eff_e': [289]},
+        'binding': {'.binding': [8]},
+    }
+    dtypes = {
+        'observation': {
+            '.belief.law_valid': 'uint8',
+            '.belief.law_logp': 'float32',
+            '.belief.law_p1': 'float32',
+            '.belief.law_count': 'uint16',
+        },
+        'calculator': {'k.species_class': 'uint8', 'c.eff_e': 'uint8'},
+        'binding': {'.binding': 'uint32'},
     }
     fam_diff_leaves = {'observation': 0, 'calculator': 0, 'binding': 0}
     fam_diff_bytes = {'observation': 0, 'calculator': 0, 'binding': 0}
+    k1_diff_leaves = 0
+    k1_diff_bytes = 0
     examples = []
     for d in differing:
-        fam_diff_leaves[d['family']] += 1
-        fam_diff_bytes[d['family']] += d['differing_bytes']
+        fam, path = d['family'], d['path']
+        fam_diff_leaves[fam] += 1
+        fam_diff_bytes[fam] += d['differing_bytes']
+        if CD._is_k1(fam, path):
+            k1_diff_leaves += 1
+            k1_diff_bytes += d['differing_bytes']
         if len(examples) < 10:
+            sh = d['base_shape']
+            dt = dtypes.get(fam, {}).get(path, 'uint8')
             examples.append({
-                'family': d['family'],
-                'path': d['path'],
+                'family': fam,
+                'path': path,
                 'kinds': list(d['kinds']),
                 'differing_bytes': d['differing_bytes'],
-                'entry': [0],
-                'base': f"uint8{d['base_shape']}",
-                'head': f"uint8{d['head_shape']}",
+                'entry': [0] * len(sh) if sh else None,
+                'base': f'{dt}{sh}',
+                'head': f'{dt}{d["head_shape"]}',
             })
     families = {}
     total_leaves = total_bytes = 0
@@ -91,6 +124,7 @@ def table_gate_leaves_report(differing=()):
             'differing_leaves': fam_diff_leaves[fam],
             'differing_bytes': fam_diff_bytes[fam],
         }
+    k1_leaves = [(f, p) for f in CD.TABLE_GATE_FAMILIES for p in measured[f] if CD._is_k1(f, p)]
     return {
         'schema': CD.TABLE_GATE_REPORT_SCHEMA,
         'profile': 'tables',
@@ -106,11 +140,11 @@ def table_gate_leaves_report(differing=()):
         'identical': len(differing) == 0,
         'families': families,
         'k1': {
-            'leaves': 2,
+            'leaves': len(k1_leaves),
             'rows': 221,
-            'bytes': 442,
-            'differing_leaves': fam_diff_leaves['observation'],
-            'differing_bytes': fam_diff_bytes['observation'],
+            'bytes': sum(measured[f][p] for f, p in k1_leaves),
+            'differing_leaves': k1_diff_leaves,
+            'differing_bytes': k1_diff_bytes,
         },
         'differing': list(differing),
         'examples': 10,
@@ -121,7 +155,10 @@ def table_gate_leaves_report(differing=()):
 
 
 def table_gate_encoding_report(diff_channels=(), *, profile='complete'):
-    names = sorted(CD.TABLE_GATE_PROFILE_CHANNELS[profile])
+    if profile == 'complete':
+        names = sorted(CD.ENCODING_CHANNELS)
+    else:
+        names = ['categorical_ids', 'numeric_features', 'structure']
     channels = {}
     differences = []
     total_bytes = total_diff = 0
@@ -145,7 +182,10 @@ def table_gate_encoding_report(diff_channels=(), *, profile='complete'):
         'differing_bytes': total_diff,
         'channels': channels,
         'differences': differences,
-        'census': {'a': {'belief_tokens_known': 0}, 'b': {'belief_tokens_known': 0}},
+        'census': {
+            'a': {'belief_tokens_known': 50, 'reason_2': 4, 'conflict': 1},
+            'b': {'belief_tokens_known': 50, 'reason_2': 4, 'conflict': 1},
+        },
     }
 
 
@@ -168,80 +208,57 @@ def engine_tables_report(differences=(), *, entries_base=240, entries_head=240,
     }
 
 
-def fidelity_row(game_id, status='MATCHED_TERMINAL', first_divergence=None):
-    return {
-        'game_id': game_id,
-        'team_ids': [2 * game_id, 2 * game_id + 1],
-        'steps': [],
-        'status': status,
-        'first_divergence': first_divergence,
-        'gpu_ordinary_turns': 12,
-    }
+def default_causes():
+    out = {}
+    for cid in PGR.CAUSE_IDS:
+        if cid == 'grudge_recoil_ko':
+            out[cid] = {'random_triggers': 0, 'directed_triggers': 0, 'mismatches': 0, 'checked': False}
+        elif cid == 'equal_speed_switch_in':
+            out[cid] = {'random_triggers': 15, 'directed_triggers': 10, 'mismatches': 0, 'checked': True}
+        else:
+            out[cid] = {'random_triggers': 5, 'directed_triggers': 20, 'mismatches': 0, 'checked': True}
+    return out
 
 
-def random_play_trace(rows):
-    counts = {}
-    matched = 0
-    for r in rows:
-        counts[r['status']] = counts.get(r['status'], 0) + 1
-        if r['status'] in CD.MATCHED_STATUSES:
-            matched += 1
-    total = len(rows)
-    rem = total - matched
-    return {
-        'schema': CD.FIDELITY_TRACE_SCHEMA,
-        'source_commit': '9' * 40,
-        'source_sha256': {'gpu_engine/transition.py': '8' * 64},
-        'pool_sha256': '7' * 64,
-        'roster': {'first_game': 50200, 'games': total},
-        'format': 'gen3customgame@@@sleepclausemod',
-        'format_id': 'gen3customgame@@@sleepclausemod',
-        'chance_tape_schema': 'pokezero.gpu_chance_tape.v6',
-        'ordinary_turn_cap': 20,
-        'request_cap': 200,
-        'action_law': 'uniform',
-        'chance': 'coupled',
-        'scope': 'unfiltered',
-        'jax': '0.12.0',
-        'backend': 'cpu',
-        'protocol_completed': True,
-        'status_counts': counts,
-        'rows': list(rows),
-        'matched': matched,
-        'remaining_or_nonmatched': rem,
-        'upper_nonmatch_fraction': rem / total if total else 0.0,
-        'gate': 'NOT_QUALIFIED_PENDING_MECHANIC_CLASSIFICATION',
-    }
+def random_play_receipt(*, first_game=0, games=2, constructor_range=REG_RANGE,
+                        status_counts=None, first_divergences=(), causes=None,
+                        equal_speed_order_counts=None):
+    if status_counts is None:
+        distinct_bad = len({d['pair'] for d in first_divergences})
+        status_counts = {}
+        if games - distinct_bad > 0:
+            status_counts['MATCHED_TERMINAL'] = games - distinct_bad
+        if distinct_bad > 0:
+            status_counts['STATE_MISMATCH'] = distinct_bad
+    if causes is None:
+        causes = default_causes()
+    if equal_speed_order_counts is None:
+        eq = causes['equal_speed_switch_in']
+        total = eq['random_triggers'] + eq['directed_triggers']
+        equal_speed_order_counts = {'p1_first': total // 2, 'p2_first': total - total // 2}
+    return PGR.make_receipt(
+        source_commit='9' * 40,
+        source_sha256=PGR.combine_source_hashes({'gpu_engine/transition.py': '8' * 64}),
+        showdown_commit='24c80eefdadc02bbcac1d3a3e69c9f89dad244f7',
+        pool_sha256='7' * 64,
+        format_id='gen3customgame@@@sleepclausemod',
+        first_game=first_game,
+        games=games,
+        constructor_range=constructor_range,
+        status_counts=status_counts,
+        causes=causes,
+        equal_speed_order_counts=equal_speed_order_counts,
+        first_divergences=first_divergences,
+    )
 
 
-def random_play_compact(games, first_divergences):
-    counts = {}
-    mismatches = len(first_divergences)
-    matched = games - mismatches
-    if matched:
-        counts['MATCHED_TERMINAL'] = matched
-    for entry in first_divergences:
-        counts[entry['status']] = counts.get(entry['status'], 0) + 1
-    return {
-        'schema': CD.COMPACT_RANDOM_PLAY_SCHEMA,
-        'protocol_completed': True,
-        'truncated': False,
-        'games': games,
-        'matched': matched,
-        'mismatches': mismatches,
-        'status_counts': counts,
-        'first_divergences': list(first_divergences),
-    }
-
-
-def full_reports(*, leaves=None, encoding=None, engine=None, random_play=None):
+def full_reports(*, leaves=None, encoding=None, engine=None, random_play=None, games=2):
     return [
         ('table_gate_leaves', 'leaves.json', table_gate_leaves_report() if leaves is None else leaves, '1' * 64),
         ('table_gate_channels', 'encoding.json', table_gate_encoding_report() if encoding is None else encoding, '2' * 64),
         ('engine_tables', 'engine.json', engine_tables_report() if engine is None else engine, '3' * 64),
         ('random_play', 'random.json',
-         random_play_trace([fidelity_row(50200), fidelity_row(50201)]) if random_play is None else random_play,
-         '4' * 64),
+         random_play_receipt(games=games) if random_play is None else random_play, '4' * 64),
     ]
 
 
@@ -249,19 +266,26 @@ def full_reports(*, leaves=None, encoding=None, engine=None, random_play=None):
 
 class DeclaredDifferencesBehaviorTests(unittest.TestCase):
 
-    def test_full_mode_zero_differences_passes_and_records_receipt_metadata(self):
-        code, res = CD.check(declared_doc(), full_reports(), mode='full', expected_pairs=2)
+    def test_zero_differences_passes_and_records_full_receipt_metadata(self):
+        code, res = CD.check(declared_doc(), full_reports(), expected_pairs=2, registered_range=REG_RANGE)
         self.assertEqual(code, 0)
         self.assertTrue(res['passed'])
-        self.assertEqual(res['mode'], 'full')
-        self.assertEqual(res['required_legs'], list(CD.MODES['full']))
+        self.assertNotIn('mode', res)
+        self.assertEqual(res['required_legs'], list(CD.SECTIONS))
         self.assertEqual(res['expected_random_play_pairs'], 2)
+        self.assertEqual(res['registered_range'], list(REG_RANGE))
+        self.assertEqual(res['encoding_profile'], 'complete')
+        self.assertEqual(res['encoding_channels_compared'], sorted(CD.ENCODING_CHANNELS))
         self.assertEqual(res['encoding_channel_policy'],
                          'a declared channel authorises a change to any output in that channel')
         self.assertEqual(res['encoding_channel_outputs']['structure'], [
             'token_type_ids', 'attention_mask', 'legal_action_mask',
             'switch_targets', 'move_targets', 'error',
         ])
+        self.assertEqual(res['random_play_roster']['constructor_range'], list(REG_RANGE))
+        self.assertFalse(res['random_play_causes']['grudge_recoil_ko']['checked'])
+        self.assertTrue(res['random_play_causes']['equal_speed_switch_in']['checked'])
+        self.assertEqual(res['random_play_equal_speed_order_counts'], {'p1_first': 12, 'p2_first': 13})
         self.assertEqual(res['counts']['observed'], 0)
         self.assertEqual(res['counts']['unnamed'], 0)
         self.assertEqual(res['counts']['unused_required'], 0)
@@ -271,7 +295,7 @@ class DeclaredDifferencesBehaviorTests(unittest.TestCase):
                 'differing_bytes': 8, 'base_shape': [221], 'head_shape': [221]}
         reports = full_reports(leaves=table_gate_leaves_report([leaf]))
 
-        code, res = CD.check(declared_doc(), reports, mode='full', expected_pairs=2)
+        code, res = CD.check(declared_doc(), reports, expected_pairs=2, registered_range=REG_RANGE)
         self.assertEqual(code, 1)
         self.assertEqual(res['counts']['unnamed'], 1)
         self.assertEqual(res['unnamed'][0]['observed']['path'], '.belief.law_valid')
@@ -279,13 +303,13 @@ class DeclaredDifferencesBehaviorTests(unittest.TestCase):
         wrong_fam = declared_doc(table_gate_leaves=[
             {'family': 'calculator', 'path': '.belief.law_valid', 'reason': 'wrong family'},
         ])
-        code, _ = CD.check(wrong_fam, reports, mode='full', expected_pairs=2)
+        code, _ = CD.check(wrong_fam, reports, expected_pairs=2, registered_range=REG_RANGE)
         self.assertEqual(code, 1)
 
         named = declared_doc(table_gate_leaves=[
             {'family': 'observation', 'path': '.belief.law_valid', 'reason': 'expected pin-move belief change'},
         ])
-        code, res = CD.check(named, reports, mode='full', expected_pairs=2)
+        code, res = CD.check(named, reports, expected_pairs=2, registered_range=REG_RANGE)
         self.assertEqual(code, 0)
         self.assertEqual(res['counts']['matched'], 1)
 
@@ -294,7 +318,7 @@ class DeclaredDifferencesBehaviorTests(unittest.TestCase):
         partial = declared_doc(table_gate_channels=[
             {'channel': 'structure', 'reason': 'expected structure shift'},
         ])
-        code, res = CD.check(partial, reports, mode='full', expected_pairs=2)
+        code, res = CD.check(partial, reports, expected_pairs=2, registered_range=REG_RANGE)
         self.assertEqual(code, 1)
         self.assertEqual([u['observed']['channel'] for u in res['unnamed']], ['policy_logits'])
 
@@ -302,7 +326,7 @@ class DeclaredDifferencesBehaviorTests(unittest.TestCase):
             {'channel': 'structure', 'reason': 'expected structure shift'},
             {'channel': 'policy_logits', 'reason': 'downstream actor shift'},
         ])
-        code, res = CD.check(full, reports, mode='full', expected_pairs=2)
+        code, res = CD.check(full, reports, expected_pairs=2, registered_range=REG_RANGE)
         self.assertEqual(code, 0)
         self.assertEqual(res['counts']['matched'], 2)
 
@@ -310,78 +334,55 @@ class DeclaredDifferencesBehaviorTests(unittest.TestCase):
         diff_str = "tables['engine'].type_chart: bytes differ (int32 [18, 18]; first differing byte 4)"
         reports = full_reports(engine=engine_tables_report([diff_str]))
 
-        code, res = CD.check(declared_doc(), reports, mode='full', expected_pairs=2)
+        code, res = CD.check(declared_doc(), reports, expected_pairs=2, registered_range=REG_RANGE)
         self.assertEqual(code, 1)
         self.assertEqual(res['unnamed'][0]['observed']['path'], "tables['engine'].type_chart")
 
         named = declared_doc(engine_tables=[
-            {'path': "tables['engine'].type_chart", 'reason': '24c80eef type chart ghost->fairy/stellar'},
+            {'path': "tables['engine'].type_chart", 'reason': '24c80eef type chart change'},
         ])
-        code, res = CD.check(named, reports, mode='full', expected_pairs=2)
+        code, res = CD.check(named, reports, expected_pairs=2, registered_range=REG_RANGE)
         self.assertEqual(code, 0)
         self.assertEqual(res['counts']['matched'], 1)
 
-        # Structured closed dict form also works
-        structured = engine_tables_report([
-            {'path': "tables['engine'].type_chart", 'kind': 'bytes', 'detail': 'first differing byte 4'},
-        ])
-        code, _ = CD.check(named, full_reports(engine=structured), mode='full', expected_pairs=2)
-        self.assertEqual(code, 0)
-
     def test_random_play_unnamed_fails_and_named_passes(self):
-        trace = random_play_trace([
-            fidelity_row(50200, 'MATCHED_TERMINAL', None),
-            fidelity_row(50201, 'STATE_MISMATCH', [
-                {'field': '0:0:hp', 'showdown': 120, 'gpu': 100},
-                {'field': '0:0:status', 'showdown': '', 'gpu': 'par'},
-            ]),
-            fidelity_row(50202, 'UNRESOLVED_CHANCE_ROLE', None),
-        ])
-        reports = full_reports(random_play=trace)
+        rp = random_play_receipt(
+            games=3,
+            status_counts={'MATCHED_TERMINAL': 1, 'MATCHED_THROUGH_TURN200': 0, 'STATE_MISMATCH': 1, 'UNRESOLVED_CHANCE_ROLE': 1},
+            first_divergences=[
+                {'pair': 1, 'step': 7, 'field': '0:0:hp'},
+                {'pair': 1, 'step': 7, 'field': '0:0:status'},
+                {'pair': 2, 'step': 4, 'field': 'UNRESOLVED_CHANCE_ROLE'},
+            ],
+        )
+        reports = full_reports(random_play=rp, games=3)
 
         partial = declared_doc(random_play=[
-            {'game_id': 50201, 'status': 'STATE_MISMATCH', 'field': '0:0:hp', 'reason': 'known'},
+            {'pair': 1, 'step': 7, 'field': '0:0:hp', 'reason': 'known'},
         ])
-        code, res = CD.check(partial, reports, mode='full', expected_pairs=3)
+        code, res = CD.check(partial, reports, expected_pairs=3, registered_range=REG_RANGE)
         self.assertEqual(code, 1)
         self.assertEqual(res['counts']['matched'], 1)
         self.assertEqual(res['counts']['unnamed'], 2)
 
         full = declared_doc(random_play=[
-            {'game_id': 50201, 'status': 'STATE_MISMATCH', 'field': '0:0:hp', 'reason': 'cause 2'},
-            {'game_id': 50201, 'status': 'STATE_MISMATCH', 'field': '0:0:status', 'reason': 'cause 2'},
-            {'game_id': 50202, 'status': 'UNRESOLVED_CHANCE_ROLE', 'field': None, 'reason': 'known role'},
+            {'pair': 1, 'step': 7, 'field': '0:0:hp', 'reason': 'cause 2'},
+            {'pair': 1, 'step': 7, 'field': '0:0:status', 'reason': 'cause 2'},
+            {'pair': 2, 'step': 4, 'field': 'UNRESOLVED_CHANCE_ROLE', 'reason': 'known role'},
         ])
-        code, res = CD.check(full, reports, mode='full', expected_pairs=3)
+        code, res = CD.check(full, reports, expected_pairs=3, registered_range=REG_RANGE)
         self.assertEqual(code, 0)
-        self.assertEqual(res['counts']['matched'], 3)
-
-        # Compact receipt in named random-play-only mode
-        compact = random_play_compact(100, [
-            {'game_id': 50201, 'status': 'STATE_MISMATCH', 'first_divergence': [
-                {'field': '0:0:hp'}, {'field': '0:0:status'},
-            ]},
-            {'game_id': 50202, 'status': 'UNRESOLVED_CHANCE_ROLE', 'field': None},
-        ])
-        code, res = CD.check(full, [('random_play', 'compact.json', compact, '4' * 64)],
-                             mode='random-play-only', expected_pairs=100)
-        self.assertEqual(code, 0)
-        self.assertEqual(res['mode'], 'random-play-only')
-        self.assertEqual(res['expected_random_play_pairs'], 100)
         self.assertEqual(res['counts']['matched'], 3)
 
     def test_unused_required_declaration_fails_and_optional_passes_with_receipt(self):
-        # Ruling 2: unused required declaration FAILS by default (exit 1)
         decl_req = declared_doc(engine_tables=[
             {'path': "tables['engine'].unused_leaf", 'reason': 'stale declaration'},
         ])
-        code, res = CD.check(decl_req, full_reports(), mode='full', expected_pairs=2)
+        code, res = CD.check(decl_req, full_reports(), expected_pairs=2, registered_range=REG_RANGE)
         self.assertEqual(code, 1)
         self.assertFalse(res['passed'])
         self.assertEqual(res['counts']['unused_required'], 1)
-        self.assertEqual(len(res['unused_declarations']), 1)
 
-        # Per-entry optional=True with non-empty optional_reason passes and is listed in receipt with observed status
         diff_str = "tables['engine'].type_chart: bytes differ (int32 [18, 18]; first differing byte 4)"
         decl_opt = declared_doc(engine_tables=[
             {'path': "tables['engine'].type_chart", 'reason': 'expected type chart shift',
@@ -390,7 +391,7 @@ class DeclaredDifferencesBehaviorTests(unittest.TestCase):
              'optional': True, 'optional_reason': 'only fires on optional feature flag'},
         ])
         code, res = CD.check(decl_opt, full_reports(engine=engine_tables_report([diff_str])),
-                             mode='full', expected_pairs=2)
+                             expected_pairs=2, registered_range=REG_RANGE)
         self.assertEqual(code, 0)
         self.assertTrue(res['passed'])
         self.assertEqual(res['counts']['optional_total'], 2)
@@ -402,45 +403,359 @@ class DeclaredDifferencesBehaviorTests(unittest.TestCase):
             "tables['engine'].rare_leaf": False,
         })
 
-    def test_tables_only_named_mode_passes_without_random_play(self):
-        reports = full_reports()[:3]
-        code, res = CD.check(declared_doc(), reports, mode='tables-only')
-        self.assertEqual(code, 0)
-        self.assertEqual(res['mode'], 'tables-only')
-        self.assertEqual(res['required_legs'], ['table_gate_leaves', 'table_gate_channels', 'engine_tables'])
-        self.assertIsNone(res['expected_random_play_pairs'])
 
-
-# ------------------------------------------------------------------------------------------------ counterexample refusal tests
+# ------------------------------------------------------------------------------------------------ protocol-reviewer counterexamples & refusals
 
 class VerdictCounterexampleRefusalTests(unittest.TestCase):
 
+    def _run_cli(self, *args):
+        return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True)
+
+    # Reviewer counterexample 1: encoder-only encoding report must REFUSE (deleted path)
+    def test_counterexample_encoder_only_report_refused(self):
+        enc_only = table_gate_encoding_report(profile='encoder-only')
+        with self.assertRaises(CD.Refused):
+            CD.parse_table_gate_encoding(enc_only)
+        with self.assertRaises(CD.Refused):
+            CD.check(declared_doc(), full_reports(encoding=enc_only), expected_pairs=2, registered_range=REG_RANGE)
+        # Disguising encoder-only channels under profile="complete" also refuses (missing 4 channels)
+        disguised = copy.deepcopy(enc_only)
+        disguised['profile'] = 'complete'
+        with self.assertRaises(CD.Refused):
+            CD.parse_table_gate_encoding(disguised)
+
+    # Reviewer counterexample 2: structured engine diffs and >entries_base differences must REFUSE
+    def test_counterexample_engine_structured_diff_and_excess_count_refused(self):
+        # Structured dict form (ordinary kind='bytes') -> deleted path, REFUSED even when declared
+        structured = engine_tables_report([
+            {'path': "tables['engine'].type_chart", 'kind': 'bytes', 'detail': 'first differing byte 4'},
+        ])
+        named = declared_doc(engine_tables=[
+            {'path': "tables['engine'].type_chart", 'reason': 'declared'},
+        ])
+        with self.assertRaises(CD.Refused):
+            CD.check(named, full_reports(engine=structured), expected_pairs=2, registered_range=REG_RANGE)
+
+        # Structured dict hiding "structure differs" or "present on one side only" -> REFUSED
+        for bad_detail in ('structure differs (other side has b)', 'present on one side only (2 vs 1)'):
+            rep = engine_tables_report([{'path': "tables['engine'].a", 'kind': 'bytes', 'detail': bad_detail}])
+            with self.subTest(detail=bad_detail), self.assertRaises(CD.Refused):
+                CD.parse_engine_tables(rep)
+
+        # Two differences against one entry per side -> REFUSED even when both paths are declared
+        two_for_one = engine_tables_report(
+            [
+                "tables['engine'].a: bytes differ (uint8 [4]; first differing byte 0)",
+                "tables['engine'].b: bytes differ (uint8 [4]; first differing byte 0)",
+            ],
+            entries_base=1,
+            entries_head=1,
+        )
+        decl_both = declared_doc(engine_tables=[
+            {'path': "tables['engine'].a", 'reason': 'a'},
+            {'path': "tables['engine'].b", 'reason': 'b'},
+        ])
+        with self.assertRaises(CD.Refused):
+            CD.check(decl_both, full_reports(engine=two_for_one), expected_pairs=2, registered_range=REG_RANGE)
+
+        # Leading whitespace before incomplete marker string -> REFUSED
+        rep_ws = engine_tables_report(["tables['engine'].a:  structure differs (x)"])
+        with self.assertRaises(CD.Refused):
+            CD.parse_engine_tables(rep_ws)
+
+    # Reviewer counterexample 3a: extra key / missing key / invalid counts inside census
+    def test_counterexample_census_nested_extra_key_or_missing_key_refused(self):
+        enc_extra = table_gate_encoding_report()
+        enc_extra['census']['a']['extra_field'] = 1
+        with self.assertRaises(CD.Refused):
+            CD.parse_table_gate_encoding(enc_extra)
+
+        enc_missing = table_gate_encoding_report()
+        del enc_missing['census']['b']['conflict']
+        with self.assertRaises(CD.Refused):
+            CD.parse_table_gate_encoding(enc_missing)
+
+        enc_null = table_gate_encoding_report()
+        enc_null['census']['a'] = None
+        with self.assertRaises(CD.Refused):
+            CD.parse_table_gate_encoding(enc_null)
+
+        enc_subset = table_gate_encoding_report()
+        enc_subset['census']['a']['reason_2'] = 51  # exceeds belief_tokens_known=50
+        with self.assertRaises(CD.Refused):
+            CD.parse_table_gate_encoding(enc_subset)
+
+    # Reviewer counterexample 3b: roster: null, unknown field inside roster, wrong registered range
+    def test_counterexample_random_play_roster_null_and_unknown_field_refused(self):
+        rp_null = random_play_receipt()
+        rp_null['roster'] = None
+        with self.assertRaises(CD.Refused):
+            CD.parse_random_play(rp_null, 2, REG_RANGE)
+
+        rp_extra = random_play_receipt()
+        rp_extra['roster']['unknown_field'] = 'x'
+        with self.assertRaises(CD.Refused):
+            CD.parse_random_play(rp_extra, 2, REG_RANGE)
+
+        # Registered range mismatch
+        rp_wrong_range = random_play_receipt(constructor_range=(3508000000, 3508010000))
+        with self.assertRaises(CD.Refused):
+            CD.parse_random_play(rp_wrong_range, 2, REG_RANGE)
+
+        # Roster teams exceed range width (2*(0+3) = 6 > 4)
+        rp_overflow = random_play_receipt(games=2, constructor_range=(100, 104))
+        rp_overflow['roster']['first_game'] = 1  # 2*(1+2) = 6 > 4
+        with self.assertRaises(CD.Refused):
+            CD.parse_random_play(rp_overflow, 2, (100, 104))
+
+    # Reviewer counterexample 3c: source_sha256: null, dict, or non-64-hex
+    def test_counterexample_random_play_source_sha256_null_or_dict_refused(self):
+        for bad_sha in (None, {'gpu_engine/transition.py': '8' * 64}, '8' * 40, 'Z' * 64):
+            rp = random_play_receipt()
+            rp['source_sha256'] = bad_sha
+            with self.subTest(source_sha256=bad_sha), self.assertRaises(CD.Refused):
+                CD.parse_random_play(rp, 2, REG_RANGE)
+
+    # Reviewer counterexample 3d & 4: full-trace (with hidden steps mismatch or 1e-12 tolerance) & old compact REFUSED
+    def test_counterexample_random_play_full_trace_and_hidden_steps_mismatch_refused(self):
+        full_trace = {
+            'schema': 'pokezero.gpu_fidelity_trace.v1',
+            'source_commit': '9' * 40,
+            'source_sha256': None,
+            'pool_sha256': '7' * 64,
+            'roster': None,
+            'format': 'gen3customgame@@@sleepclausemod',
+            'format_id': 'gen3customgame@@@sleepclausemod',
+            'chance_tape_schema': 'pokezero.gpu_chance_tape.v6',
+            'ordinary_turn_cap': 20,
+            'request_cap': 200,
+            'action_law': 'uniform',
+            'chance': 'coupled',
+            'scope': 'unfiltered',
+            'jax': '0.12.0',
+            'backend': 'cpu',
+            'protocol_completed': True,
+            'status_counts': {'MATCHED_TERMINAL': 2},
+            'rows': [
+                {'game_id': 0, 'team_ids': [0, 1], 'steps': [{'hidden_mismatch': True}],
+                 'status': 'MATCHED_TERMINAL', 'first_divergence': None, 'gpu_ordinary_turns': 10},
+                {'game_id': 1, 'team_ids': [2, 3], 'steps': [],
+                 'status': 'MATCHED_TERMINAL', 'first_divergence': None, 'gpu_ordinary_turns': 10},
+            ],
+            'matched': 2,
+            'remaining_or_nonmatched': 0,
+            'upper_nonmatch_fraction': 5e-13,
+            'gate': 'NOT_QUALIFIED',
+        }
+        with self.assertRaises(CD.Refused):
+            CD.parse_random_play(full_trace, 2, REG_RANGE)
+        with self.assertRaises(CD.Refused):
+            CD.check(declared_doc(), full_reports(random_play=full_trace), expected_pairs=2, registered_range=REG_RANGE)
+
+        old_compact = {
+            'schema': 'pokezero.random_play_receipt.v1',
+            'protocol_completed': True,
+            'truncated': False,
+            'games': 2,
+            'matched': 2,
+            'mismatches': 0,
+            'status_counts': {'MATCHED_TERMINAL': 2},
+            'first_divergences': [],
+        }
+        with self.assertRaises(CD.Refused):
+            CD.parse_random_play(old_compact, 2, REG_RANGE)
+
+    # Reviewer counterexample 3e: game ids outside the roster
+    def test_counterexample_random_play_game_id_outside_roster_refused(self):
+        rp_hi = random_play_receipt(first_game=10, games=2)
+        rp_hi['matched'] = 1
+        rp_hi['mismatches'] = 1
+        rp_hi['status_counts'] = {'MATCHED_TERMINAL': 1, 'STATE_MISMATCH': 1}
+        rp_hi['first_divergences'] = [{'pair': 12, 'step': 3, 'field': '0:0:hp'}]  # roster is [10, 12)
+        with self.assertRaises(CD.Refused):
+            CD.parse_random_play(rp_hi, 2, REG_RANGE)
+
+        rp_lo = copy.deepcopy(rp_hi)
+        rp_lo['first_divergences'] = [{'pair': 9, 'step': 3, 'field': '0:0:hp'}]  # below first_game=10
+        with self.assertRaises(CD.Refused):
+            CD.parse_random_play(rp_lo, 2, REG_RANGE)
+
+    # Reviewer counterexample 3f + Ruling F: K1 leaf count 99,999, leaf kinds/shapes/entry reconciliation
+    def test_counterexample_k1_leaf_count_99999_and_shape_kind_reconciliation_refused(self):
+        # K1 leaf count 99,999 in a small report -> REFUSED
+        rep_k1 = table_gate_leaves_report()
+        rep_k1['k1']['leaves'] = 99999
+        with self.assertRaises(CD.Refused):
+            CD.parse_table_gate_leaves(rep_k1)
+
+        # K1 bytes tampered -> REFUSED
+        rep_k1_b = table_gate_leaves_report()
+        rep_k1_b['k1']['bytes'] = 1
+        with self.assertRaises(CD.Refused):
+            CD.parse_table_gate_leaves(rep_k1_b)
+
+        # K1 rows disagrees with K1 observation leaves -> REFUSED
+        rep_k1_r = table_gate_leaves_report()
+        rep_k1_r['k1']['rows'] = 222
+        with self.assertRaises(CD.Refused):
+            CD.parse_table_gate_leaves(rep_k1_r)
+
+        # Differing leaf kinds != ['bytes'] -> REFUSED
+        bad_kind = {'family': 'binding', 'path': '.binding', 'kinds': ['shape', 'bytes'],
+                    'differing_bytes': 4, 'base_shape': [8], 'head_shape': [8]}
+        with self.assertRaises(CD.Refused):
+            CD.parse_table_gate_leaves(table_gate_leaves_report([bad_kind]))
+
+        # Differing leaf base_shape disagrees with measured shape -> REFUSED
+        bad_shape = {'family': 'binding', 'path': '.binding', 'kinds': ['bytes'],
+                     'differing_bytes': 4, 'base_shape': [16], 'head_shape': [8]}
+        with self.assertRaises(CD.Refused):
+            CD.parse_table_gate_leaves(table_gate_leaves_report([bad_shape]))
+
+        # Differing leaf shape with float [8.0] -> REFUSED
+        float_shape = {'family': 'binding', 'path': '.binding', 'kinds': ['bytes'],
+                       'differing_bytes': 4, 'base_shape': [8.0], 'head_shape': [8]}
+        with self.assertRaises(CD.Refused):
+            CD.parse_table_gate_leaves(table_gate_leaves_report([float_shape]))
+
+        # Located example entry out of bounds -> REFUSED
+        good_leaf = {'family': 'binding', 'path': '.binding', 'kinds': ['bytes'],
+                     'differing_bytes': 4, 'base_shape': [8], 'head_shape': [8]}
+        rep_entry = table_gate_leaves_report([good_leaf])
+        rep_entry['differences'][0]['entry'] = [8]  # shape is [8], valid indices 0..7
+        with self.assertRaises(CD.Refused):
+            CD.parse_table_gate_leaves(rep_entry)
+
+        # Measured bytes not a multiple of shape size -> REFUSED
+        rep_mult = table_gate_leaves_report()
+        rep_mult['measured']['binding']['.binding'] = 33  # shape [8], 33 % 8 != 0
+        rep_mult['families']['binding']['bytes'] = 33
+        rep_mult['bytes'] += 1
+        with self.assertRaises(CD.Refused):
+            CD.parse_table_gate_leaves(rep_mult)
+
+    # Reviewer counterexample: reduced modes deleted and --mode flag refused
+    def test_counterexample_reduced_modes_deleted_and_mode_flag_refused(self):
+        self.assertFalse(hasattr(CD, 'MODES'))
+        with self.assertRaises(TypeError):
+            CD.check(declared_doc(), full_reports()[:3], mode='tables-only')
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp)
+            for name, obj in (('d.json', declared_doc()), ('l.json', table_gate_leaves_report()),
+                              ('e.json', table_gate_encoding_report()), ('g.json', engine_tables_report()),
+                              ('r.json', random_play_receipt())):
+                (f / name).write_text(json.dumps(obj), encoding='utf-8')
+            base = [
+                '--declared', str(f / 'd.json'),
+                '--table-gate-leaves', str(f / 'l.json'),
+                '--table-gate-encoding', str(f / 'e.json'),
+                '--engine-tables', str(f / 'g.json'),
+                '--random-play', str(f / 'r.json'),
+                '--expected-pairs', '2',
+                '--registered-range', str(REG_RANGE[0]), str(REG_RANGE[1]),
+            ]
+            for mode_arg in ('full', 'tables-only', 'random-play-only'):
+                p = self._run_cli(*base, '--mode', mode_arg)
+                self.assertEqual(p.returncode, 2, f'--mode {mode_arg} must refuse')
+
+    # Ruling G: repeated CLI arguments refuse for EVERY option
+    def test_counterexample_repeated_cli_arguments_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp)
+            for name, obj in (('d.json', declared_doc()), ('l.json', table_gate_leaves_report()),
+                              ('e.json', table_gate_encoding_report()), ('g.json', engine_tables_report()),
+                              ('r.json', random_play_receipt())):
+                (f / name).write_text(json.dumps(obj), encoding='utf-8')
+            base = [
+                '--declared', str(f / 'd.json'),
+                '--table-gate-leaves', str(f / 'l.json'),
+                '--table-gate-encoding', str(f / 'e.json'),
+                '--engine-tables', str(f / 'g.json'),
+                '--random-play', str(f / 'r.json'),
+                '--expected-pairs', '2',
+                '--registered-range', str(REG_RANGE[0]), str(REG_RANGE[1]),
+            ]
+            repeats = (
+                ('--declared', str(f / 'd.json')),
+                ('--table-gate-leaves', str(f / 'l.json')),
+                ('--table-gate-encoding', str(f / 'e.json')),
+                ('--engine-tables', str(f / 'g.json')),
+                ('--random-play', str(f / 'r.json')),
+                ('--expected-pairs', '2'),
+                ('--registered-range', str(REG_RANGE[0]), str(REG_RANGE[1])),
+                ('--json', str(f / 'out1.json'), '--json', str(f / 'out2.json')),
+            )
+            for extra in repeats:
+                with self.subTest(repeat=extra[0]):
+                    p = self._run_cli(*base, *extra)
+                    self.assertEqual(p.returncode, 2, f'repeated {extra[0]} must refuse')
+
+    def test_random_play_causes_equal_speed_and_checked_reconciliation(self):
+        # <20 triggers claiming checked=True -> REFUSED
+        rp_chk_hi = random_play_receipt()
+        rp_chk_hi['causes']['grudge_recoil_ko'] = {
+            'random_triggers': 10, 'directed_triggers': 9, 'mismatches': 0, 'checked': True,
+        }
+        with self.assertRaises(CD.Refused):
+            CD.parse_random_play(rp_chk_hi, 2, REG_RANGE)
+
+        # >=20 triggers claiming checked=False -> REFUSED
+        rp_chk_lo = random_play_receipt()
+        rp_chk_lo['causes']['pressure_sleep_talk']['checked'] = False
+        with self.assertRaises(CD.Refused):
+            CD.parse_random_play(rp_chk_lo, 2, REG_RANGE)
+
+        # equal_speed_order_counts disagrees with equal_speed_switch_in triggers -> REFUSED
+        rp_eq = random_play_receipt()
+        rp_eq['equal_speed_order_counts'] = {'p1_first': 10, 'p2_first': 10}  # sum 20 != 25
+        with self.assertRaises(CD.Refused):
+            CD.parse_random_play(rp_eq, 2, REG_RANGE)
+
+        # Unrepresented directed mismatch (sum(causes.*.mismatches) > mismatches) -> REFUSED
+        rp_dir_mm = random_play_receipt()
+        rp_dir_mm['causes']['pressure_sleep_talk']['mismatches'] = 1
+        with self.assertRaises(CD.Refused):
+            CD.parse_random_play(rp_dir_mm, 2, REG_RANGE)
+
+        # Conflicting step for same pair in first_divergences -> REFUSED
+        rp_step = random_play_receipt(
+            games=2,
+            status_counts={'MATCHED_TERMINAL': 1, 'STATE_MISMATCH': 1},
+            first_divergences=[{'pair': 1, 'step': 3, 'field': '0:0:hp'}],
+        )
+        rp_step['first_divergences'].append({'pair': 1, 'step': 4, 'field': '0:0:status'})
+        with self.assertRaises(CD.Refused):
+            CD.parse_random_play(rp_step, 2, REG_RANGE)
+
+        # Duplicate (pair, field) -> REFUSED
+        rp_dup = random_play_receipt(
+            games=2,
+            status_counts={'MATCHED_TERMINAL': 1, 'STATE_MISMATCH': 1},
+            first_divergences=[{'pair': 1, 'step': 3, 'field': '0:0:hp'}],
+        )
+        rp_dup['first_divergences'].append({'pair': 1, 'step': 3, 'field': '0:0:hp'})
+        with self.assertRaises(CD.Refused):
+            CD.parse_random_play(rp_dup, 2, REG_RANGE)
+
     def test_missing_leg_refused(self):
-        # Full mode with only 3 of 4 legs -> Refused
         with self.assertRaises(CD.Refused):
-            CD.check(declared_doc(), full_reports()[:3], mode='full', expected_pairs=2)
-        # Missing expected_pairs in full mode -> Refused
+            CD.check(declared_doc(), full_reports()[:3], expected_pairs=2, registered_range=REG_RANGE)
         with self.assertRaises(CD.Refused):
-            CD.check(declared_doc(), full_reports(), mode='full', expected_pairs=None)
-        # Extra leg in tables-only mode -> Refused
-        with self.assertRaises(CD.Refused):
-            CD.check(declared_doc(), full_reports(), mode='tables-only')
+            CD.check(declared_doc(), full_reports(), expected_pairs=None, registered_range=REG_RANGE)
 
     def test_duplicate_leg_refused_before_matching(self):
         reps = full_reports()
-        reps.append(reps[0])  # duplicate table_gate_leaves
+        reps.append(reps[0])
         with self.assertRaises(CD.Refused):
-            CD.check(declared_doc(), reps, mode='full', expected_pairs=2)
+            CD.check(declared_doc(), reps, expected_pairs=2, registered_range=REG_RANGE)
 
     def test_contradictory_pricer_and_ordinary_forms_refused(self):
-        # Report carrying both pricer-form and ordinary-form keys -> Refused
         mixed = engine_tables_report([])
         mixed['live_equal'] = False
         mixed['live_differences'] = ["tables['engine'].type_chart: bytes differ (byte 0)"]
         with self.assertRaises(CD.Refused):
             CD.parse_engine_tables(mixed)
 
-        # Standalone pricer form without closed engine-tables schema -> Refused
         pricer_only = {
             'bank_digest': 'a' * 64,
             'entries': 240,
@@ -458,12 +773,6 @@ class VerdictCounterexampleRefusalTests(unittest.TestCase):
         with self.assertRaises(CD.Refused):
             CD.parse_engine_tables(rep)
 
-        rep_obj = engine_tables_report([
-            {'path': "tables['engine'].extra_leaf", 'kind': 'present_on_one_side_only', 'detail': '241 vs 240'},
-        ])
-        with self.assertRaises(CD.Refused):
-            CD.parse_engine_tables(rep_obj)
-
     def test_engine_tables_structure_differs_refused(self):
         rep = engine_tables_report([
             "tables['engine'].a: structure differs (the other side has tables['engine'].b here)",
@@ -477,26 +786,17 @@ class VerdictCounterexampleRefusalTests(unittest.TestCase):
             del rep[drop]
             with self.subTest(missing=drop), self.assertRaises(CD.Refused):
                 CD.parse_engine_tables(rep)
-
-        # uncapped=False refused
         with self.assertRaises(CD.Refused):
             CD.parse_engine_tables(engine_tables_report([], uncapped=False))
-
-        # truncated=True refused
         with self.assertRaises(CD.Refused):
             CD.parse_engine_tables(engine_tables_report([], truncated=True))
-
-        # limit <= entries_base refused (e.g. default cap 20 over 240 entries)
         with self.assertRaises(CD.Refused):
             CD.parse_engine_tables(engine_tables_report([], entries_base=240, entries_head=240, limit=20))
 
     def test_engine_tables_unequal_digest_beside_empty_list_refused(self):
-        # Unequal digests with equal=True and empty differences -> Refused
         rep = engine_tables_report([], base_digest='a' * 64, head_digest='b' * 64)
         with self.assertRaises(CD.Refused):
             CD.parse_engine_tables(rep)
-
-        # Equal digests beside non-empty differences -> Refused
         rep2 = engine_tables_report(
             ["tables['engine'].type_chart: bytes differ (byte 0)"],
             base_digest='a' * 64, head_digest='a' * 64,
@@ -509,68 +809,38 @@ class VerdictCounterexampleRefusalTests(unittest.TestCase):
             CD.parse_engine_tables(engine_tables_report([], entries_base=240, entries_head=239))
 
     def test_engine_tables_truncated_int_one_refused(self):
-        # Python compares 1 == True and 0 == False; exact bool type is required
         for bad_val in (1, 0):
             rep = engine_tables_report([])
             rep['truncated'] = bad_val
             with self.subTest(truncated=bad_val), self.assertRaises(CD.Refused):
                 CD.parse_engine_tables(rep)
 
-    def test_random_play_one_matched_row_of_200_refused(self):
-        # Report with 1 matched row when expected_pairs=200 -> Refused
-        one_row = random_play_trace([fidelity_row(50200, 'MATCHED_TERMINAL', None)])
+    def test_random_play_one_matched_pair_of_200_refused(self):
+        one_pair = random_play_receipt(games=1)
         with self.assertRaises(CD.Refused):
-            CD.parse_random_play(one_row, expected_pairs=200)
-
-        # Compact receipt claiming games=1 when expected_pairs=200 -> Refused
-        one_compact = random_play_compact(1, [])
-        with self.assertRaises(CD.Refused):
-            CD.parse_random_play(one_compact, expected_pairs=200)
+            CD.parse_random_play(one_pair, 200, REG_RANGE)
 
     def test_random_play_contradictory_status_counts_refused(self):
-        # Trace whose status_counts disagrees with rows
-        trace = random_play_trace([
-            fidelity_row(50200, 'MATCHED_TERMINAL', None),
-            fidelity_row(50201, 'STATE_MISMATCH', [{'field': '0:0:hp', 'showdown': 10, 'gpu': 9}]),
-        ])
-        trace['status_counts'] = {'MATCHED_TERMINAL': 1, 'LEGAL_ACTION_MISMATCH': 1}
+        rp = random_play_receipt(
+            games=2,
+            status_counts={'MATCHED_TERMINAL': 1, 'STATE_MISMATCH': 1},
+            first_divergences=[{'pair': 1, 'step': 2, 'field': '0:0:hp'}],
+        )
+        rp['status_counts'] = {'MATCHED_TERMINAL': 2}
         with self.assertRaises(CD.Refused):
-            CD.parse_random_play(trace, expected_pairs=2)
-
-        # Compact receipt whose per-status counts disagree with first_divergences
-        compact = random_play_compact(2, [
-            {'game_id': 50201, 'status': 'STATE_MISMATCH', 'field': '0:0:hp'},
-        ])
-        compact['status_counts'] = {'MATCHED_TERMINAL': 1, 'LEGAL_ACTION_MISMATCH': 1}
-        with self.assertRaises(CD.Refused):
-            CD.parse_random_play(compact, expected_pairs=2)
-
-    def test_random_play_compact_field_vs_first_divergence_refused(self):
-        compact = random_play_compact(2, [
-            {
-                'game_id': 50201,
-                'status': 'STATE_MISMATCH',
-                'field': '0:0:hp',
-                'first_divergence': [{'field': '0:0:status'}],
-            },
-        ])
-        with self.assertRaises(CD.Refused):
-            CD.parse_random_play(compact, expected_pairs=2)
+            CD.parse_random_play(rp, 2, REG_RANGE)
 
     def test_table_gate_leaves_unclosed_unknown_keys_refused(self):
-        # Top-level unknown key
         rep = table_gate_leaves_report()
         rep['decision'] = 'pass'
         with self.assertRaises(CD.Refused):
             CD.parse_table_gate_leaves(rep)
 
-        # Nested unknown key inside families
         rep2 = table_gate_leaves_report()
         rep2['families']['binding']['extra'] = 0
         with self.assertRaises(CD.Refused):
             CD.parse_table_gate_leaves(rep2)
 
-        # Encoding report unknown key
         enc = table_gate_encoding_report()
         enc['extra'] = True
         with self.assertRaises(CD.Refused):
@@ -586,20 +856,16 @@ class VerdictCounterexampleRefusalTests(unittest.TestCase):
             with self.subTest(raw=raw), self.assertRaises(CD.Refused):
                 CD.parse_json_text(raw)
 
-        # Also refused for in-memory Python floats passed directly to parsers
         enc = table_gate_encoding_report(['numeric_features'])
         enc['differences'][0]['a'] = float('inf')
         with self.assertRaises(CD.Refused):
             CD.parse_table_gate_encoding(enc)
 
     def test_duplicate_observed_table_leaves_refused(self):
-        # Family 'observation' has 2 measured leaves (.belief.law_valid, .belief.law_count),
-        # so differing_leaves=2 <= leaves=2 and all family/byte sums hold; ONLY the duplicate-leaf
-        # guard catches [leaf, leaf].
         leaf = {'family': 'observation', 'path': '.belief.law_valid', 'kinds': ['bytes'],
                 'differing_bytes': 8, 'base_shape': [221], 'head_shape': [221]}
         rep = table_gate_leaves_report([leaf, copy.deepcopy(leaf)])
-        self.assertEqual(rep['families']['observation']['leaves'], 2)
+        self.assertEqual(rep['families']['observation']['leaves'], 4)
         self.assertEqual(rep['families']['observation']['differing_leaves'], 2)
         with self.assertRaises(CD.Refused):
             CD.parse_table_gate_leaves(rep)
@@ -621,10 +887,10 @@ class VerdictCounterexampleRefusalTests(unittest.TestCase):
             (declared_doc(engine_tables=[{'path': 'tables.a', 'reason': 'r', 'optional': True, 'optional_reason': '  '}]), 'blank optional_reason'),
             (declared_doc(engine_tables=[{'path': 'tables.a', 'reason': 'r', 'optional': False, 'optional_reason': 'dangling'}]), 'optional_reason on false'),
             (declared_doc(engine_tables=[{'path': 'tables.a', 'reason': 'r', 'optional': 1, 'optional_reason': 'int bool'}]), 'optional as int 1'),
-            (declared_doc(random_play=[{'game_id': True, 'status': 'STATE_MISMATCH', 'field': '0:0:hp', 'reason': 'r'}]), 'bool game_id'),
-            (declared_doc(random_play=[{'game_id': 1, 'status': 'HARNESS_ERROR', 'field': None, 'reason': 'r'}]), 'HARNESS_ERROR declared'),
-            (declared_doc(random_play=[{'game_id': 1, 'status': 'MATCHED_TERMINAL', 'field': None, 'reason': 'r'}]), 'matched status declared'),
-            (declared_doc(random_play=[{'game_id': 1, 'status': 'STATE_MISMATCH', 'field': None, 'reason': 'r'}]), 'null field on STATE_MISMATCH'),
+            (declared_doc(random_play=[{'pair': True, 'step': 0, 'field': '0:0:hp', 'reason': 'r'}]), 'bool pair'),
+            (declared_doc(random_play=[{'pair': 1, 'step': -1, 'field': '0:0:hp', 'reason': 'r'}]), 'negative step'),
+            (declared_doc(random_play=[{'pair': 1, 'step': 0, 'field': None, 'reason': 'r'}]), 'null field'),
+            (declared_doc(random_play=[{'pair': 1, 'step': 0, 'field': '0:0:*', 'reason': 'r'}]), 'wildcard field'),
         ]
         for doc, label in bad_docs:
             with self.subTest(case=label), self.assertRaises(CD.Refused):
@@ -639,7 +905,6 @@ class CommandLineAndBoundaryTests(unittest.TestCase):
         return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True)
 
     def test_write_exclusive_refuses_existing_file_without_truncating(self):
-        # Exercises write_exclusive directly so replacing O_CREAT|O_EXCL with O_CREAT|O_TRUNC fails by assertion.
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / 'report.json'
             target.write_text('original-content\n', encoding='utf-8')
@@ -652,7 +917,6 @@ class CommandLineAndBoundaryTests(unittest.TestCase):
             self.assertEqual(fresh.read_text(encoding='utf-8'), 'fresh-content\n')
 
     def test_receipt_digests_match_actual_file_sha256(self):
-        # Verifies declared_sha256 and every input sha256 match actual file bytes (catches zeroed digests).
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             files = {
@@ -666,10 +930,7 @@ class CommandLineAndBoundaryTests(unittest.TestCase):
             files['leaves'].write_text(json.dumps(table_gate_leaves_report()), encoding='utf-8')
             files['encoding'].write_text(json.dumps(table_gate_encoding_report()), encoding='utf-8')
             files['engine'].write_text(json.dumps(engine_tables_report()), encoding='utf-8')
-            files['random'].write_text(
-                json.dumps(random_play_trace([fidelity_row(50200), fidelity_row(50201)])),
-                encoding='utf-8',
-            )
+            files['random'].write_text(json.dumps(random_play_receipt()), encoding='utf-8')
             out = folder / 'receipt.json'
             p = self._run(
                 '--declared', str(files['declared']),
@@ -678,6 +939,7 @@ class CommandLineAndBoundaryTests(unittest.TestCase):
                 '--engine-tables', str(files['engine']),
                 '--random-play', str(files['random']),
                 '--expected-pairs', '2',
+                '--registered-range', str(REG_RANGE[0]), str(REG_RANGE[1]),
                 '--json', str(out),
             )
             self.assertEqual(p.returncode, 0, p.stderr)
@@ -692,11 +954,11 @@ class CommandLineAndBoundaryTests(unittest.TestCase):
                 'random_play': sha(files['random']),
             })
 
-    def test_cli_full_pass_fail_refused_and_duplicate_or_missing_leg(self):
+    def test_cli_pass_fail_refused_and_missing_or_bad_args(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             leaf = {'family': 'binding', 'path': '.binding', 'kinds': ['bytes'],
-                    'differing_bytes': 4, 'base_shape': [16], 'head_shape': [16]}
+                    'differing_bytes': 4, 'base_shape': [8], 'head_shape': [8]}
             f_leaves = folder / 'leaves.json'
             f_enc = folder / 'enc.json'
             f_eng = folder / 'eng.json'
@@ -704,7 +966,7 @@ class CommandLineAndBoundaryTests(unittest.TestCase):
             f_leaves.write_text(json.dumps(table_gate_leaves_report([leaf])))
             f_enc.write_text(json.dumps(table_gate_encoding_report()))
             f_eng.write_text(json.dumps(engine_tables_report()))
-            f_rp.write_text(json.dumps(random_play_trace([fidelity_row(50200), fidelity_row(50201)])))
+            f_rp.write_text(json.dumps(random_play_receipt()))
 
             decl_empty = folder / 'empty.json'
             decl_empty.write_text(json.dumps(declared_doc()))
@@ -714,6 +976,7 @@ class CommandLineAndBoundaryTests(unittest.TestCase):
                 '--engine-tables', str(f_eng),
                 '--random-play', str(f_rp),
                 '--expected-pairs', '2',
+                '--registered-range', str(REG_RANGE[0]), str(REG_RANGE[1]),
             ]
 
             # Unnamed difference -> exit 1
@@ -737,7 +1000,7 @@ class CommandLineAndBoundaryTests(unittest.TestCase):
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertTrue(json.loads(out_pass.read_text())['passed'])
 
-            # Missing leg in full mode -> exit 2, writes no report
+            # Missing leg -> exit 2, writes no report
             out_missing = folder / 'missing.json'
             p = self._run('--declared', str(decl_named),
                           '--table-gate-leaves', str(f_leaves),
@@ -746,10 +1009,6 @@ class CommandLineAndBoundaryTests(unittest.TestCase):
                           '--json', str(out_missing))
             self.assertEqual(p.returncode, 2)
             self.assertFalse(out_missing.exists())
-
-            # Duplicate leg on CLI -> exit 2
-            p = self._run('--declared', str(decl_named), *base_args, '--table-gate-leaves', str(f_leaves))
-            self.assertEqual(p.returncode, 2)
 
             # 1e999 in JSON file on CLI -> exit 2, writes no report
             decl_inf = folder / 'inf.json'
@@ -765,18 +1024,41 @@ class CommandLineAndBoundaryTests(unittest.TestCase):
             p = self._run('--declared', str(decl_dup), *base_args)
             self.assertEqual(p.returncode, 2)
 
-    def test_no_engine_imports_and_no_policy_in_comparison_tools(self):
-        tree = ast.parse(SCRIPT.read_text(encoding='utf-8'))
+    def test_no_tolerance_and_zero_engine_imports_and_no_policy_in_comparators(self):
+        script_src = SCRIPT.read_text(encoding='utf-8')
+        receipt_src = RECEIPT_MOD.read_text(encoding='utf-8')
+
+        # Ruling E: no floating-point tolerance anywhere in script or shared receipt schema
+        for label, src in (('script', script_src), ('pin_gate_receipt', receipt_src)):
+            self.assertIsNone(re.search(r'\b1e-\d+\b|isclose', src), f'tolerance found in {label}')
+
+        # Shared receipt module is pure stdlib
+        receipt_tree = ast.parse(receipt_src)
         forbidden = {'gpu_engine', 'pokezero', 'jax', 'numpy'}
-        imported = set()
-        for node in ast.walk(tree):
+        receipt_imports = set()
+        for node in ast.walk(receipt_tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
-                    imported.add(alias.name.split('.')[0])
+                    receipt_imports.add(alias.name.split('.')[0])
             elif isinstance(node, ast.ImportFrom) and node.module:
-                imported.add(node.module.split('.')[0])
-        self.assertEqual(imported & forbidden, set())
+                receipt_imports.add(node.module.split('.')[0])
+        self.assertEqual(receipt_imports & forbidden, set())
 
+        # Checker imports only stdlib + gpu_engine.pin_gate_receipt
+        script_tree = ast.parse(script_src)
+        for node in ast.walk(script_tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    self.assertNotIn(alias.name.split('.')[0], forbidden)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                top = node.module.split('.')[0]
+                if top == 'gpu_engine':
+                    self.assertEqual(node.module, 'gpu_engine')
+                    self.assertEqual([a.name for a in node.names], ['pin_gate_receipt'])
+                else:
+                    self.assertNotIn(top, forbidden)
+
+        # No policy leaked into comparison tools
         comparators = [
             ROOT / 'gpu_engine' / 'table_gate.py',
             ROOT / 'gpu_engine' / 'table_gate_tables.py',
@@ -792,10 +1074,17 @@ class CommandLineAndBoundaryTests(unittest.TestCase):
 
     def test_mutation_table_sites_are_unique(self):
         import check_declared_differences_mutations as M
-        src = SCRIPT.read_text(encoding='utf-8')
+        sources = {
+            'script': SCRIPT.read_text(encoding='utf-8'),
+            'receipt': RECEIPT_MOD.read_text(encoding='utf-8'),
+        }
         for row in M.MUTATIONS:
-            with self.subTest(mutation=row['id']):
-                self.assertEqual(src.count(row['old']), 1, f"{row['id']}: site must match exactly once")
+            target = row.get('target', 'script')
+            with self.subTest(mutation=row['id'], target=target):
+                self.assertEqual(sources[target].count(row['old']), 1, f"{row['id']}: site must match exactly once")
+                if 'extra' in row:
+                    self.assertEqual(sources[target].count(row['extra'][0]), 1,
+                                     f"{row['id']}: extra site must match exactly once")
 
 
 if __name__ == '__main__':
