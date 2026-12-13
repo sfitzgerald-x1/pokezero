@@ -312,6 +312,49 @@ class AttributionAndReceiptTests(unittest.TestCase):
         self.assertEqual(receipt_low['causes']['knock_off_then_trick']['status'], 'NOT CHECKED')
         self.assertFalse(receipt_low['summary']['gate_pass'])
 
+    def test_closed_17_key_receipt_matches_shared_schema_contract(self):
+        rand = dict(
+            first_game=0, games=200, constructor_range=[3508000000, 3508020000],
+            status_counts={'MATCHED_TERMINAL': 198, 'STATE_MISMATCH': 2},
+            triggers={cid: (10 if cid == 'equal_speed_switch_in' else 5) for cid in gate.CAUSE_IDS},
+            mismatches_by_cause={cid: (2 if cid == 'pressure_sleep_talk' else 0) for cid in gate.CAUSE_IDS},
+            order_counts={'p1_first': 6, 'p2_first': 4},
+            first_divergences=[
+                dict(pair=12, step=5, field='0:0:pp'),
+                dict(pair=47, step=8, field='1:0:pp'),
+            ],
+        )
+        directed = dict(
+            triggers={cid: (0 if cid == 'grudge_recoil_ko' else 24) for cid in gate.CAUSE_IDS},
+            mismatches_by_cause={cid: (24 if cid == 'pressure_sleep_talk' else 0) for cid in gate.CAUSE_IDS},
+            order_counts={'p1_first': 12, 'p2_first': 12},
+        )
+        closed = gate.build_closed_receipt(
+            source_commit='a' * 40,
+            source_sha256=gate.combine_source_hashes({'gpu_engine/pin_gate.py': 'b' * 64}),
+            showdown_commit='24c80eefdadc02bbcac1d3a3e69c9f89dad244f7',
+            pool_sha256='c' * 64,
+            format_id=gate.SLEEP_CLAUSE_FORMAT,
+            random_play=rand,
+            directed_scenarios=directed,
+        )
+        expected_keys = {
+            'schema', 'source_commit', 'source_sha256', 'showdown_commit', 'pool_sha256',
+            'format_id', 'protocol_completed', 'truncated', 'roster', 'pairs_expected',
+            'pairs_completed', 'matched', 'mismatches', 'status_counts', 'causes',
+            'equal_speed_order_counts', 'first_divergences',
+        }
+        self.assertEqual(set(closed.keys()), expected_keys)
+        self.assertEqual(closed['matched'], 198)
+        self.assertEqual(closed['mismatches'], 2)
+        self.assertEqual(closed['causes']['pressure_sleep_talk']['mismatches'], 26)
+        self.assertFalse(closed['causes']['grudge_recoil_ko']['checked'])
+        eq = closed['causes']['equal_speed_switch_in']
+        self.assertEqual(
+            closed['equal_speed_order_counts']['p1_first'] + closed['equal_speed_order_counts']['p2_first'],
+            eq['random_triggers'] + eq['directed_triggers'],
+        )
+
 
 class DirectedScenarioSuiteTests(unittest.TestCase):
     def test_directed_scenarios_cover_all_8_implemented_causes_with_at_least_20_cases(self):
