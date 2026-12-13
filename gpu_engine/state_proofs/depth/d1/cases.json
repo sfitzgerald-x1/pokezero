@@ -1,0 +1,9602 @@
+{
+ "schema": "pokezero.move_proof.depth_cases.v1",
+ "lane": "d1",
+ "showdown_facts_commit": "f76228a1354b5d0f307ca2d16101294ad3a2308b",
+ "cases_by_move": {
+  "aeroblast": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Crobat",
+       "moves": [
+        "aeroblast",
+        "thunderwave"
+       ],
+       "ability": "Inner Focus",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Claydol",
+       "moves": [
+        "aeroblast",
+        "earthquake",
+        "explosion",
+        "toxic"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Aggron",
+       "moves": [
+        "aeroblast",
+        "doubleedge",
+        "earthquake",
+        "substitute"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Blastoise",
+       "moves": [
+        "aeroblast",
+        "icebeam",
+        "rapidspin",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Latias",
+       "moves": [
+        "aeroblast",
+        "dragonclaw",
+        "psychic",
+        "calmmind"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "aeroblast",
+        "psychic",
+        "calmmind",
+        "healbell"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Dewgong",
+       "moves": [
+        "icebeam",
+        "surf",
+        "protect",
+        "rest"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Dragonite",
+       "moves": [
+        "brickbreak",
+        "doubleedge",
+        "dragondance",
+        "earthquake"
+       ],
+       "ability": "Inner Focus",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Groudon",
+       "moves": [
+        "earthquake",
+        "overheat",
+        "substitute",
+        "rockslide"
+       ],
+       "ability": "Drought",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Slowking",
+       "moves": [
+        "fireblast",
+        "icebeam",
+        "calmmind",
+        "psychic"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blastoise",
+       "moves": [
+        "icebeam",
+        "rapidspin",
+        "protect",
+        "refresh"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   }
+  ],
+  "ancientpower": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Aerodactyl",
+       "moves": [
+        "ancientpower",
+        "thunderwave"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Meganium",
+       "moves": [
+        "ancientpower",
+        "bodyslam",
+        "earthquake",
+        "leechseed"
+       ],
+       "ability": "Overgrow",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Walrein",
+       "moves": [
+        "ancientpower",
+        "icebeam",
+        "surf",
+        "protect"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Muk",
+       "moves": [
+        "ancientpower",
+        "explosion",
+        "fireblast",
+        "toxic"
+       ],
+       "ability": "Sticky Hold",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swampert",
+       "moves": [
+        "ancientpower",
+        "earthquake",
+        "hydropump",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Slaking",
+       "moves": [
+        "ancientpower",
+        "doubleedge",
+        "earthquake",
+        "hyperbeam"
+       ],
+       "ability": "Truant",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swalot",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "painsplit",
+        "shadowball"
+       ],
+       "ability": "Liquid Ooze",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Skarmory",
+       "moves": [
+        "drillpeck",
+        "protect",
+        "spikes",
+        "toxic"
+       ],
+       "ability": "Keen Eye",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Tyranitar",
+       "moves": [
+        "crunch",
+        "earthquake",
+        "dragondance",
+        "fireblast"
+       ],
+       "ability": "Sand Stream",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Feraligatr",
+       "moves": [
+        "earthquake",
+        "hydropump",
+        "swordsdance",
+        "rockslide"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Kangaskhan",
+       "moves": [
+        "bodyslam",
+        "doubleedge",
+        "protect",
+        "earthquake"
+       ],
+       "ability": "Early Bird",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "ancientpower"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Aerodactyl",
+       "moves": [
+        "ancientpower",
+        "doubleedge",
+        "earthquake",
+        "substitute"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Meganium",
+       "moves": [
+        "ancientpower",
+        "bodyslam",
+        "earthquake",
+        "leechseed"
+       ],
+       "ability": "Overgrow",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Walrein",
+       "moves": [
+        "ancientpower",
+        "icebeam",
+        "surf",
+        "protect"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Muk",
+       "moves": [
+        "ancientpower",
+        "explosion",
+        "fireblast",
+        "toxic"
+       ],
+       "ability": "Sticky Hold",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swampert",
+       "moves": [
+        "ancientpower",
+        "earthquake",
+        "hydropump",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swalot",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "painsplit",
+        "shadowball"
+       ],
+       "ability": "Liquid Ooze",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Skarmory",
+       "moves": [
+        "drillpeck",
+        "protect",
+        "spikes",
+        "toxic"
+       ],
+       "ability": "Keen Eye",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Tyranitar",
+       "moves": [
+        "crunch",
+        "earthquake",
+        "dragondance",
+        "fireblast"
+       ],
+       "ability": "Sand Stream",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Feraligatr",
+       "moves": [
+        "earthquake",
+        "hydropump",
+        "swordsdance",
+        "rockslide"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Kangaskhan",
+       "moves": [
+        "bodyslam",
+        "doubleedge",
+        "protect",
+        "earthquake"
+       ],
+       "ability": "Early Bird",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   }
+  ],
+  "cut": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Swellow",
+       "moves": [
+        "cut",
+        "thunderwave"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "cut",
+        "earthquake",
+        "explosion",
+        "rest"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Meganium",
+       "moves": [
+        "cut",
+        "bodyslam",
+        "earthquake",
+        "leechseed"
+       ],
+       "ability": "Overgrow",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "cut",
+        "psychic",
+        "calmmind",
+        "healbell"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Slowking",
+       "moves": [
+        "cut",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Metagross",
+       "moves": [
+        "cut",
+        "earthquake",
+        "explosion",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slowking",
+       "moves": [
+        "fireblast",
+        "icebeam",
+        "calmmind",
+        "psychic"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Groudon",
+       "moves": [
+        "earthquake",
+        "overheat",
+        "substitute",
+        "rockslide"
+       ],
+       "ability": "Drought",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Dragonite",
+       "moves": [
+        "brickbreak",
+        "doubleedge",
+        "dragondance",
+        "earthquake"
+       ],
+       "ability": "Inner Focus",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Walrein",
+       "moves": [
+        "icebeam",
+        "surf",
+        "protect",
+        "rest"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Gyarados",
+       "moves": [
+        "doubleedge",
+        "earthquake",
+        "dragondance",
+        "hydropump"
+       ],
+       "ability": "Intimidate",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "cut"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swellow",
+       "moves": [
+        "cut",
+        "aerialace",
+        "doubleedge",
+        "facade"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "cut",
+        "earthquake",
+        "explosion",
+        "rest"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Meganium",
+       "moves": [
+        "cut",
+        "bodyslam",
+        "earthquake",
+        "leechseed"
+       ],
+       "ability": "Overgrow",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "cut",
+        "psychic",
+        "calmmind",
+        "healbell"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Slowking",
+       "moves": [
+        "cut",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slowking",
+       "moves": [
+        "fireblast",
+        "icebeam",
+        "calmmind",
+        "psychic"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Groudon",
+       "moves": [
+        "earthquake",
+        "overheat",
+        "substitute",
+        "rockslide"
+       ],
+       "ability": "Drought",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Dragonite",
+       "moves": [
+        "brickbreak",
+        "doubleedge",
+        "dragondance",
+        "earthquake"
+       ],
+       "ability": "Inner Focus",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Walrein",
+       "moves": [
+        "icebeam",
+        "surf",
+        "protect",
+        "rest"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Gyarados",
+       "moves": [
+        "doubleedge",
+        "earthquake",
+        "dragondance",
+        "hydropump"
+       ],
+       "ability": "Intimidate",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   }
+  ],
+  "dynamicpunch": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Primeape",
+       "moves": [
+        "dynamicpunch",
+        "thunderwave"
+       ],
+       "ability": "Vital Spirit",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Slowbro",
+       "moves": [
+        "dynamicpunch",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Oblivious",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "dynamicpunch",
+        "psychic",
+        "calmmind",
+        "healbell"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "dynamicpunch",
+        "seismictoss",
+        "aromatherapy",
+        "protect"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Slowking",
+       "moves": [
+        "dynamicpunch",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Oblivious",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "dynamicpunch",
+        "doubleedge",
+        "earthquake",
+        "protect"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Lanturn",
+       "moves": [
+        "icebeam",
+        "surf",
+        "rest",
+        "thunderbolt"
+       ],
+       "ability": "Volt Absorb",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Marowak",
+       "moves": [
+        "bonemerang",
+        "doubleedge",
+        "swordsdance",
+        "earthquake"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Metagross",
+       "moves": [
+        "earthquake",
+        "explosion",
+        "agility",
+        "meteormash"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Azumarill",
+       "moves": [
+        "brickbreak",
+        "doubleedge",
+        "rest",
+        "hydropump"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Whiscash",
+       "moves": [
+        "earthquake",
+        "icebeam",
+        "protect",
+        "rest"
+       ],
+       "ability": "Oblivious",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "dynamicpunch"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Primeape",
+       "moves": [
+        "dynamicpunch",
+        "crosschop",
+        "earthquake",
+        "bulkup"
+       ],
+       "ability": "Vital Spirit",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Slowbro",
+       "moves": [
+        "dynamicpunch",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Oblivious",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "dynamicpunch",
+        "psychic",
+        "calmmind",
+        "healbell"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "dynamicpunch",
+        "seismictoss",
+        "aromatherapy",
+        "protect"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Slowking",
+       "moves": [
+        "dynamicpunch",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Oblivious",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Lanturn",
+       "moves": [
+        "icebeam",
+        "surf",
+        "rest",
+        "thunderbolt"
+       ],
+       "ability": "Volt Absorb",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Marowak",
+       "moves": [
+        "bonemerang",
+        "doubleedge",
+        "swordsdance",
+        "earthquake"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Metagross",
+       "moves": [
+        "earthquake",
+        "explosion",
+        "agility",
+        "meteormash"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Azumarill",
+       "moves": [
+        "brickbreak",
+        "doubleedge",
+        "rest",
+        "hydropump"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Whiscash",
+       "moves": [
+        "earthquake",
+        "icebeam",
+        "protect",
+        "rest"
+       ],
+       "ability": "Oblivious",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   }
+  ],
+  "eggbomb": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Swellow",
+       "moves": [
+        "eggbomb",
+        "thunderwave"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "eggbomb",
+        "seismictoss",
+        "aromatherapy",
+        "protect"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Rayquaza",
+       "moves": [
+        "eggbomb",
+        "earthquake",
+        "extremespeed",
+        "dragondance"
+       ],
+       "ability": "Air Lock",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "eggbomb",
+        "psychic",
+        "calmmind",
+        "healbell"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "eggbomb",
+        "earthquake",
+        "explosion",
+        "rest"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Kyogre",
+       "moves": [
+        "eggbomb",
+        "icebeam",
+        "surf",
+        "calmmind"
+       ],
+       "ability": "Drizzle",
+       "item": "",
+       "gender": "N"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Donphan",
+       "moves": [
+        "earthquake",
+        "rapidspin",
+        "rest",
+        "rockslide"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Gyarados",
+       "moves": [
+        "doubleedge",
+        "earthquake",
+        "dragondance",
+        "hydropump"
+       ],
+       "ability": "Intimidate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Kingdra",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "raindance",
+        "substitute"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Walrein",
+       "moves": [
+        "icebeam",
+        "surf",
+        "protect",
+        "rest"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Rayquaza",
+       "moves": [
+        "earthquake",
+        "extremespeed",
+        "dragondance",
+        "overheat"
+       ],
+       "ability": "Air Lock",
+       "item": "",
+       "gender": "N"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   }
+  ],
+  "frenzyplant": [
+   {
+    "label": "item:lightball:attacker+nosub",
+    "entries": [
+     "item:lightball:attacker"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Pikachu",
+       "moves": [
+        "frenzyplant"
+       ],
+       "ability": "Static",
+       "item": "Light Ball",
+       "gender": "M"
+      },
+      {
+       "species": "Sceptile",
+       "moves": [
+        "frenzyplant",
+        "earthquake",
+        "leafblade",
+        "leechseed"
+       ],
+       "ability": "Overgrow",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Claydol",
+       "moves": [
+        "frenzyplant",
+        "earthquake",
+        "explosion",
+        "toxic"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Slowking",
+       "moves": [
+        "frenzyplant",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Aggron",
+       "moves": [
+        "frenzyplant",
+        "doubleedge",
+        "earthquake",
+        "substitute"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "frenzyplant",
+        "seismictoss",
+        "aromatherapy",
+        "protect"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Blissey",
+       "moves": [
+        "softboiled"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Mr. Mime",
+       "moves": [
+        "firepunch",
+        "psychic",
+        "calmmind",
+        "hypnosis"
+       ],
+       "ability": "Soundproof",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Wigglytuff",
+       "moves": [
+        "bodyslam",
+        "doubleedge",
+        "protect",
+        "fireblast"
+       ],
+       "ability": "Cute Charm",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Hariyama",
+       "moves": [
+        "crosschop",
+        "earthquake",
+        "bulkup",
+        "knockoff"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Gyarados",
+       "moves": [
+        "doubleedge",
+        "earthquake",
+        "dragondance",
+        "hydropump"
+       ],
+       "ability": "Intimidate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Grumpig",
+       "moves": [
+        "firepunch",
+        "psychic",
+        "calmmind",
+        "substitute"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15
+    },
+    "script": {}
+   },
+   {
+    "label": "item:souldew:attacker+nosub",
+    "entries": [
+     "item:souldew:attacker"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Latias",
+       "moves": [
+        "frenzyplant"
+       ],
+       "ability": "Levitate",
+       "item": "Soul Dew",
+       "gender": "F"
+      },
+      {
+       "species": "Sceptile",
+       "moves": [
+        "frenzyplant",
+        "earthquake",
+        "leafblade",
+        "leechseed"
+       ],
+       "ability": "Overgrow",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Claydol",
+       "moves": [
+        "frenzyplant",
+        "earthquake",
+        "explosion",
+        "toxic"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Slowking",
+       "moves": [
+        "frenzyplant",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Aggron",
+       "moves": [
+        "frenzyplant",
+        "doubleedge",
+        "earthquake",
+        "substitute"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "frenzyplant",
+        "seismictoss",
+        "aromatherapy",
+        "protect"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Blissey",
+       "moves": [
+        "softboiled"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Mr. Mime",
+       "moves": [
+        "firepunch",
+        "psychic",
+        "calmmind",
+        "hypnosis"
+       ],
+       "ability": "Soundproof",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Wigglytuff",
+       "moves": [
+        "bodyslam",
+        "doubleedge",
+        "protect",
+        "fireblast"
+       ],
+       "ability": "Cute Charm",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Hariyama",
+       "moves": [
+        "crosschop",
+        "earthquake",
+        "bulkup",
+        "knockoff"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Gyarados",
+       "moves": [
+        "doubleedge",
+        "earthquake",
+        "dragondance",
+        "hydropump"
+       ],
+       "ability": "Intimidate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Grumpig",
+       "moves": [
+        "firepunch",
+        "psychic",
+        "calmmind",
+        "substitute"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15
+    },
+    "script": {}
+   },
+   {
+    "label": "item:stick:attacker+nosub@crit3",
+    "entries": [
+     "item:stick:attacker"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Farfetch\u2019d",
+       "moves": [
+        "frenzyplant"
+       ],
+       "ability": "Inner Focus",
+       "item": "Stick",
+       "gender": "F"
+      },
+      {
+       "species": "Sceptile",
+       "moves": [
+        "frenzyplant",
+        "earthquake",
+        "leafblade",
+        "leechseed"
+       ],
+       "ability": "Overgrow",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Claydol",
+       "moves": [
+        "frenzyplant",
+        "earthquake",
+        "explosion",
+        "toxic"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Slowking",
+       "moves": [
+        "frenzyplant",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Aggron",
+       "moves": [
+        "frenzyplant",
+        "doubleedge",
+        "earthquake",
+        "substitute"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "frenzyplant",
+        "seismictoss",
+        "aromatherapy",
+        "protect"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Blissey",
+       "moves": [
+        "softboiled"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Mr. Mime",
+       "moves": [
+        "firepunch",
+        "psychic",
+        "calmmind",
+        "hypnosis"
+       ],
+       "ability": "Soundproof",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Wigglytuff",
+       "moves": [
+        "bodyslam",
+        "doubleedge",
+        "protect",
+        "fireblast"
+       ],
+       "ability": "Cute Charm",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Hariyama",
+       "moves": [
+        "crosschop",
+        "earthquake",
+        "bulkup",
+        "knockoff"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Gyarados",
+       "moves": [
+        "doubleedge",
+        "earthquake",
+        "dragondance",
+        "hydropump"
+       ],
+       "ability": "Intimidate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Grumpig",
+       "moves": [
+        "firepunch",
+        "psychic",
+        "calmmind",
+        "substitute"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 3
+    },
+    "script": {}
+   }
+  ],
+  "frustration": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Snorlax",
+       "moves": [
+        "frustration",
+        "thunderwave",
+        "swordsdance"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F",
+       "evs": {
+        "atk": 252
+       },
+       "nature": "Adamant"
+      },
+      {
+       "species": "Swellow",
+       "moves": [
+        "frustration",
+        "aerialace",
+        "doubleedge",
+        "facade"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Relicanth",
+       "moves": [
+        "frustration",
+        "doubleedge",
+        "earthquake",
+        "rest"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slowbro",
+       "moves": [
+        "frustration",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Tyranitar",
+       "moves": [
+        "frustration",
+        "crunch",
+        "earthquake",
+        "dragondance"
+       ],
+       "ability": "Sand Stream",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swampert",
+       "moves": [
+        "frustration",
+        "earthquake",
+        "hydropump",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M",
+       "evs": {
+        "def": 0
+       },
+       "ivs": {
+        "def": 0
+       },
+       "nature": "Lonely"
+      },
+      {
+       "species": "Swalot",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "painsplit",
+        "shadowball"
+       ],
+       "ability": "Liquid Ooze",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Hariyama",
+       "moves": [
+        "crosschop",
+        "earthquake",
+        "bulkup",
+        "knockoff"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Rayquaza",
+       "moves": [
+        "earthquake",
+        "extremespeed",
+        "dragondance",
+        "overheat"
+       ],
+       "ability": "Air Lock",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "seismictoss",
+        "aromatherapy",
+        "protect",
+        "softboiled"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Hypno",
+       "moves": [
+        "firepunch",
+        "psychic",
+        "calmmind",
+        "protect"
+       ],
+       "ability": "Insomnia",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.5": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ],
+     "1": [
+      "move:swordsdance",
+      ""
+     ],
+     "2": [
+      "move:swordsdance",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "frustration"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swellow",
+       "moves": [
+        "frustration",
+        "aerialace",
+        "doubleedge",
+        "facade"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Relicanth",
+       "moves": [
+        "frustration",
+        "doubleedge",
+        "earthquake",
+        "rest"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slowbro",
+       "moves": [
+        "frustration",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Tyranitar",
+       "moves": [
+        "frustration",
+        "crunch",
+        "earthquake",
+        "dragondance"
+       ],
+       "ability": "Sand Stream",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swampert",
+       "moves": [
+        "frustration",
+        "earthquake",
+        "hydropump",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swalot",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "painsplit",
+        "shadowball"
+       ],
+       "ability": "Liquid Ooze",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Hariyama",
+       "moves": [
+        "crosschop",
+        "earthquake",
+        "bulkup",
+        "knockoff"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Rayquaza",
+       "moves": [
+        "earthquake",
+        "extremespeed",
+        "dragondance",
+        "overheat"
+       ],
+       "ability": "Air Lock",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "seismictoss",
+        "aromatherapy",
+        "protect",
+        "softboiled"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Hypno",
+       "moves": [
+        "firepunch",
+        "psychic",
+        "calmmind",
+        "protect"
+       ],
+       "ability": "Insomnia",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   },
+   {
+    "label": "ability:hugepower:attacker+lowdef",
+    "entries": [
+     "ability:hugepower:attacker"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Azumarill",
+       "moves": [
+        "frustration"
+       ],
+       "ability": "Huge Power",
+       "item": "",
+       "gender": "F",
+       "evs": {
+        "atk": 252
+       },
+       "nature": "Adamant"
+      },
+      {
+       "species": "Swellow",
+       "moves": [
+        "frustration",
+        "aerialace",
+        "doubleedge",
+        "facade"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Relicanth",
+       "moves": [
+        "frustration",
+        "doubleedge",
+        "earthquake",
+        "rest"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slowbro",
+       "moves": [
+        "frustration",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Tyranitar",
+       "moves": [
+        "frustration",
+        "crunch",
+        "earthquake",
+        "dragondance"
+       ],
+       "ability": "Sand Stream",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swampert",
+       "moves": [
+        "frustration",
+        "earthquake",
+        "hydropump",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Blissey",
+       "moves": [
+        "softboiled"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F",
+       "evs": {
+        "def": 0
+       },
+       "ivs": {
+        "def": 0
+       },
+       "nature": "Lonely"
+      },
+      {
+       "species": "Swalot",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "painsplit",
+        "shadowball"
+       ],
+       "ability": "Liquid Ooze",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Hariyama",
+       "moves": [
+        "crosschop",
+        "earthquake",
+        "bulkup",
+        "knockoff"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Rayquaza",
+       "moves": [
+        "earthquake",
+        "extremespeed",
+        "dragondance",
+        "overheat"
+       ],
+       "ability": "Air Lock",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Hypno",
+       "moves": [
+        "firepunch",
+        "psychic",
+        "calmmind",
+        "protect"
+       ],
+       "ability": "Insomnia",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slaking",
+       "moves": [
+        "doubleedge",
+        "earthquake",
+        "hyperbeam",
+        "return"
+       ],
+       "ability": "Truant",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.5": 15
+    },
+    "script": {}
+   },
+   {
+    "label": "ability:purepower:attacker+lowdef",
+    "entries": [
+     "ability:purepower:attacker"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Medicham",
+       "moves": [
+        "frustration"
+       ],
+       "ability": "Pure Power",
+       "item": "",
+       "gender": "M",
+       "evs": {
+        "atk": 252
+       },
+       "nature": "Adamant"
+      },
+      {
+       "species": "Swellow",
+       "moves": [
+        "frustration",
+        "aerialace",
+        "doubleedge",
+        "facade"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Relicanth",
+       "moves": [
+        "frustration",
+        "doubleedge",
+        "earthquake",
+        "rest"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slowbro",
+       "moves": [
+        "frustration",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Tyranitar",
+       "moves": [
+        "frustration",
+        "crunch",
+        "earthquake",
+        "dragondance"
+       ],
+       "ability": "Sand Stream",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swampert",
+       "moves": [
+        "frustration",
+        "earthquake",
+        "hydropump",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Blissey",
+       "moves": [
+        "softboiled"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F",
+       "evs": {
+        "def": 0
+       },
+       "ivs": {
+        "def": 0
+       },
+       "nature": "Lonely"
+      },
+      {
+       "species": "Swalot",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "painsplit",
+        "shadowball"
+       ],
+       "ability": "Liquid Ooze",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Hariyama",
+       "moves": [
+        "crosschop",
+        "earthquake",
+        "bulkup",
+        "knockoff"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Rayquaza",
+       "moves": [
+        "earthquake",
+        "extremespeed",
+        "dragondance",
+        "overheat"
+       ],
+       "ability": "Air Lock",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Hypno",
+       "moves": [
+        "firepunch",
+        "psychic",
+        "calmmind",
+        "protect"
+       ],
+       "ability": "Insomnia",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slaking",
+       "moves": [
+        "doubleedge",
+        "earthquake",
+        "hyperbeam",
+        "return"
+       ],
+       "ability": "Truant",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.5": 15
+    },
+    "script": {}
+   },
+   {
+    "label": "item:thickclub:attacker+lowdef",
+    "entries": [
+     "item:thickclub:attacker"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Marowak",
+       "moves": [
+        "frustration"
+       ],
+       "ability": "Rock Head",
+       "item": "Thick Club",
+       "gender": "F",
+       "evs": {
+        "atk": 252
+       },
+       "nature": "Adamant"
+      },
+      {
+       "species": "Swellow",
+       "moves": [
+        "frustration",
+        "aerialace",
+        "doubleedge",
+        "facade"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Relicanth",
+       "moves": [
+        "frustration",
+        "doubleedge",
+        "earthquake",
+        "rest"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slowbro",
+       "moves": [
+        "frustration",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Tyranitar",
+       "moves": [
+        "frustration",
+        "crunch",
+        "earthquake",
+        "dragondance"
+       ],
+       "ability": "Sand Stream",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swampert",
+       "moves": [
+        "frustration",
+        "earthquake",
+        "hydropump",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Blissey",
+       "moves": [
+        "softboiled"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F",
+       "evs": {
+        "def": 0
+       },
+       "ivs": {
+        "def": 0
+       },
+       "nature": "Lonely"
+      },
+      {
+       "species": "Swalot",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "painsplit",
+        "shadowball"
+       ],
+       "ability": "Liquid Ooze",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Hariyama",
+       "moves": [
+        "crosschop",
+        "earthquake",
+        "bulkup",
+        "knockoff"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Rayquaza",
+       "moves": [
+        "earthquake",
+        "extremespeed",
+        "dragondance",
+        "overheat"
+       ],
+       "ability": "Air Lock",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Hypno",
+       "moves": [
+        "firepunch",
+        "psychic",
+        "calmmind",
+        "protect"
+       ],
+       "ability": "Insomnia",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slaking",
+       "moves": [
+        "doubleedge",
+        "earthquake",
+        "hyperbeam",
+        "return"
+       ],
+       "ability": "Truant",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.5": 15
+    },
+    "script": {}
+   },
+   {
+    "label": "item:silkscarf:attacker+lowdef",
+    "entries": [
+     "item:silkscarf:attacker"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Snorlax",
+       "moves": [
+        "frustration",
+        "swordsdance"
+       ],
+       "ability": "Immunity",
+       "item": "Silk Scarf",
+       "gender": "F",
+       "evs": {
+        "atk": 252
+       },
+       "nature": "Adamant"
+      },
+      {
+       "species": "Swellow",
+       "moves": [
+        "frustration",
+        "aerialace",
+        "doubleedge",
+        "facade"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Relicanth",
+       "moves": [
+        "frustration",
+        "doubleedge",
+        "earthquake",
+        "rest"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slowbro",
+       "moves": [
+        "frustration",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Tyranitar",
+       "moves": [
+        "frustration",
+        "crunch",
+        "earthquake",
+        "dragondance"
+       ],
+       "ability": "Sand Stream",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swampert",
+       "moves": [
+        "frustration",
+        "earthquake",
+        "hydropump",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Blissey",
+       "moves": [
+        "softboiled"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F",
+       "evs": {
+        "def": 0
+       },
+       "ivs": {
+        "def": 0
+       },
+       "nature": "Lonely"
+      },
+      {
+       "species": "Swalot",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "painsplit",
+        "shadowball"
+       ],
+       "ability": "Liquid Ooze",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Hariyama",
+       "moves": [
+        "crosschop",
+        "earthquake",
+        "bulkup",
+        "knockoff"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Rayquaza",
+       "moves": [
+        "earthquake",
+        "extremespeed",
+        "dragondance",
+        "overheat"
+       ],
+       "ability": "Air Lock",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Hypno",
+       "moves": [
+        "firepunch",
+        "psychic",
+        "calmmind",
+        "protect"
+       ],
+       "ability": "Insomnia",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slaking",
+       "moves": [
+        "doubleedge",
+        "earthquake",
+        "hyperbeam",
+        "return"
+       ],
+       "ability": "Truant",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.0.5": 15
+    },
+    "script": {
+     "0": [
+      "move:swordsdance",
+      ""
+     ]
+    }
+   }
+  ],
+  "gust": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Crobat",
+       "moves": [
+        "gust",
+        "thunderwave"
+       ],
+       "ability": "Inner Focus",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Aggron",
+       "moves": [
+        "gust",
+        "doubleedge",
+        "earthquake",
+        "substitute"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Rayquaza",
+       "moves": [
+        "gust",
+        "earthquake",
+        "extremespeed",
+        "dragondance"
+       ],
+       "ability": "Air Lock",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Cradily",
+       "moves": [
+        "gust",
+        "earthquake",
+        "rockslide",
+        "recover"
+       ],
+       "ability": "Suction Cups",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Dragonite",
+       "moves": [
+        "gust",
+        "brickbreak",
+        "doubleedge",
+        "dragondance"
+       ],
+       "ability": "Inner Focus",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Torkoal",
+       "moves": [
+        "gust",
+        "explosion",
+        "fireblast",
+        "toxic"
+       ],
+       "ability": "White Smoke",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slaking",
+       "moves": [
+        "doubleedge",
+        "earthquake",
+        "hyperbeam",
+        "return"
+       ],
+       "ability": "Truant",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Hypno",
+       "moves": [
+        "firepunch",
+        "psychic",
+        "calmmind",
+        "protect"
+       ],
+       "ability": "Insomnia",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Kyogre",
+       "moves": [
+        "icebeam",
+        "surf",
+        "calmmind",
+        "rest"
+       ],
+       "ability": "Drizzle",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Nidoqueen",
+       "moves": [
+        "earthquake",
+        "fireblast",
+        "substitute",
+        "icebeam"
+       ],
+       "ability": "Poison Point",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Blastoise",
+       "moves": [
+        "icebeam",
+        "rapidspin",
+        "protect",
+        "refresh"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   }
+  ],
+  "hornattack": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Swellow",
+       "moves": [
+        "hornattack",
+        "thunderwave"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Latias",
+       "moves": [
+        "hornattack",
+        "dragonclaw",
+        "psychic",
+        "calmmind"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "hornattack",
+        "earthquake",
+        "explosion",
+        "rest"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Tyranitar",
+       "moves": [
+        "hornattack",
+        "crunch",
+        "earthquake",
+        "dragondance"
+       ],
+       "ability": "Sand Stream",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swampert",
+       "moves": [
+        "hornattack",
+        "earthquake",
+        "hydropump",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Meganium",
+       "moves": [
+        "hornattack",
+        "bodyslam",
+        "earthquake",
+        "leechseed"
+       ],
+       "ability": "Overgrow",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "psychic",
+        "calmmind",
+        "healbell",
+        "leechseed"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "seismictoss",
+        "aromatherapy",
+        "protect",
+        "softboiled"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Slowking",
+       "moves": [
+        "fireblast",
+        "icebeam",
+        "calmmind",
+        "psychic"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Tentacruel",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "toxic",
+        "rapidspin"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Swalot",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "painsplit",
+        "shadowball"
+       ],
+       "ability": "Liquid Ooze",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "hornattack"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swellow",
+       "moves": [
+        "hornattack",
+        "aerialace",
+        "doubleedge",
+        "facade"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Latias",
+       "moves": [
+        "hornattack",
+        "dragonclaw",
+        "psychic",
+        "calmmind"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "hornattack",
+        "earthquake",
+        "explosion",
+        "rest"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Tyranitar",
+       "moves": [
+        "hornattack",
+        "crunch",
+        "earthquake",
+        "dragondance"
+       ],
+       "ability": "Sand Stream",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swampert",
+       "moves": [
+        "hornattack",
+        "earthquake",
+        "hydropump",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "psychic",
+        "calmmind",
+        "healbell",
+        "leechseed"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "seismictoss",
+        "aromatherapy",
+        "protect",
+        "softboiled"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Slowking",
+       "moves": [
+        "fireblast",
+        "icebeam",
+        "calmmind",
+        "psychic"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Tentacruel",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "toxic",
+        "rapidspin"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Swalot",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "painsplit",
+        "shadowball"
+       ],
+       "ability": "Liquid Ooze",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   }
+  ],
+  "hydrocannon": [
+   {
+    "label": "ability:battlearmor:defender+survive@crit0",
+    "entries": [
+     "ability:battlearmor:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "hydrocannon"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Starmie",
+       "moves": [
+        "hydrocannon",
+        "hydropump",
+        "icebeam",
+        "recover"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Rayquaza",
+       "moves": [
+        "hydrocannon",
+        "earthquake",
+        "extremespeed",
+        "dragondance"
+       ],
+       "ability": "Air Lock",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "hydrocannon",
+        "psychic",
+        "calmmind",
+        "healbell"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "hydrocannon",
+        "earthquake",
+        "explosion",
+        "rest"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Meganium",
+       "moves": [
+        "hydrocannon",
+        "bodyslam",
+        "earthquake",
+        "leechseed"
+       ],
+       "ability": "Overgrow",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Kabutops",
+       "moves": [
+        "swordsdance"
+       ],
+       "ability": "Battle Armor",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Forretress",
+       "moves": [
+        "earthquake",
+        "explosion",
+        "spikes",
+        "rapidspin"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Togetic",
+       "moves": [
+        "flamethrower",
+        "seismictoss",
+        "charm",
+        "protect"
+       ],
+       "ability": "Serene Grace",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Hitmonchan",
+       "moves": [
+        "earthquake",
+        "machpunch",
+        "bulkup",
+        "rapidspin"
+       ],
+       "ability": "Keen Eye",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Crobat",
+       "moves": [
+        "aerialace",
+        "shadowball",
+        "haze",
+        "sludgebomb"
+       ],
+       "ability": "Inner Focus",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Jirachi",
+       "moves": [
+        "bodyslam",
+        "firepunch",
+        "calmmind",
+        "icepunch"
+       ],
+       "ability": "Serene Grace",
+       "item": "",
+       "gender": "N"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 0
+    },
+    "script": {}
+   }
+  ],
+  "hypervoice": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Swellow",
+       "moves": [
+        "hypervoice",
+        "thunderwave"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "hypervoice",
+        "seismictoss",
+        "aromatherapy",
+        "protect"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "hypervoice",
+        "psychic",
+        "calmmind",
+        "healbell"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Swampert",
+       "moves": [
+        "hypervoice",
+        "earthquake",
+        "hydropump",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Mew",
+       "moves": [
+        "hypervoice",
+        "earthquake",
+        "explosion",
+        "calmmind"
+       ],
+       "ability": "Synchronize",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "hypervoice",
+        "earthquake",
+        "explosion",
+        "rest"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Tropius",
+       "moves": [
+        "earthquake",
+        "leechseed",
+        "swordsdance",
+        "synthesis"
+       ],
+       "ability": "Chlorophyll",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Kyogre",
+       "moves": [
+        "icebeam",
+        "surf",
+        "calmmind",
+        "rest"
+       ],
+       "ability": "Drizzle",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Claydol",
+       "moves": [
+        "earthquake",
+        "explosion",
+        "toxic",
+        "icebeam"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Swampert",
+       "moves": [
+        "earthquake",
+        "hydropump",
+        "protect",
+        "icebeam"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Slaking",
+       "moves": [
+        "doubleedge",
+        "earthquake",
+        "hyperbeam",
+        "return"
+       ],
+       "ability": "Truant",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   }
+  ],
+  "karatechop": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Primeape",
+       "moves": [
+        "karatechop",
+        "thunderwave"
+       ],
+       "ability": "Vital Spirit",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Dragonite",
+       "moves": [
+        "karatechop",
+        "brickbreak",
+        "doubleedge",
+        "dragondance"
+       ],
+       "ability": "Inner Focus",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Walrein",
+       "moves": [
+        "karatechop",
+        "icebeam",
+        "surf",
+        "protect"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Relicanth",
+       "moves": [
+        "karatechop",
+        "doubleedge",
+        "earthquake",
+        "rest"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Vaporeon",
+       "moves": [
+        "karatechop",
+        "icebeam",
+        "surf",
+        "protect"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Groudon",
+       "moves": [
+        "karatechop",
+        "earthquake",
+        "overheat",
+        "substitute"
+       ],
+       "ability": "Drought",
+       "item": "",
+       "gender": "N"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Donphan",
+       "moves": [
+        "earthquake",
+        "rapidspin",
+        "rest",
+        "rockslide"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Azumarill",
+       "moves": [
+        "brickbreak",
+        "doubleedge",
+        "rest",
+        "hydropump"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Gorebyss",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "raindance",
+        "surf"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Poliwrath",
+       "moves": [
+        "brickbreak",
+        "earthquake",
+        "bulkup",
+        "hydropump"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Lanturn",
+       "moves": [
+        "icebeam",
+        "surf",
+        "rest",
+        "thunderbolt"
+       ],
+       "ability": "Volt Absorb",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "karatechop"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Primeape",
+       "moves": [
+        "karatechop",
+        "crosschop",
+        "earthquake",
+        "bulkup"
+       ],
+       "ability": "Vital Spirit",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Dragonite",
+       "moves": [
+        "karatechop",
+        "brickbreak",
+        "doubleedge",
+        "dragondance"
+       ],
+       "ability": "Inner Focus",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Walrein",
+       "moves": [
+        "karatechop",
+        "icebeam",
+        "surf",
+        "protect"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Relicanth",
+       "moves": [
+        "karatechop",
+        "doubleedge",
+        "earthquake",
+        "rest"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Vaporeon",
+       "moves": [
+        "karatechop",
+        "icebeam",
+        "surf",
+        "protect"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Donphan",
+       "moves": [
+        "earthquake",
+        "rapidspin",
+        "rest",
+        "rockslide"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Azumarill",
+       "moves": [
+        "brickbreak",
+        "doubleedge",
+        "rest",
+        "hydropump"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Gorebyss",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "raindance",
+        "surf"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Poliwrath",
+       "moves": [
+        "brickbreak",
+        "earthquake",
+        "bulkup",
+        "hydropump"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Lanturn",
+       "moves": [
+        "icebeam",
+        "surf",
+        "rest",
+        "thunderbolt"
+       ],
+       "ability": "Volt Absorb",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   }
+  ],
+  "megakick": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Swellow",
+       "moves": [
+        "megakick",
+        "thunderwave"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Dragonite",
+       "moves": [
+        "megakick",
+        "brickbreak",
+        "doubleedge",
+        "dragondance"
+       ],
+       "ability": "Inner Focus",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "megakick",
+        "earthquake",
+        "explosion",
+        "rest"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "megakick",
+        "doubleedge",
+        "earthquake",
+        "protect"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "megakick",
+        "seismictoss",
+        "aromatherapy",
+        "protect"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Claydol",
+       "moves": [
+        "megakick",
+        "earthquake",
+        "explosion",
+        "toxic"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "N"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Miltank",
+       "moves": [
+        "bodyslam",
+        "earthquake",
+        "healbell",
+        "milkdrink"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Walrein",
+       "moves": [
+        "icebeam",
+        "surf",
+        "protect",
+        "rest"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "bodyslam",
+        "earthquake",
+        "rest",
+        "selfdestruct"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "protect",
+        "rest"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Lapras",
+       "moves": [
+        "icebeam",
+        "surf",
+        "healbell",
+        "rest"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "megakick"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swellow",
+       "moves": [
+        "megakick",
+        "aerialace",
+        "doubleedge",
+        "facade"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Dragonite",
+       "moves": [
+        "megakick",
+        "brickbreak",
+        "doubleedge",
+        "dragondance"
+       ],
+       "ability": "Inner Focus",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "megakick",
+        "earthquake",
+        "explosion",
+        "rest"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "megakick",
+        "doubleedge",
+        "earthquake",
+        "protect"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "megakick",
+        "seismictoss",
+        "aromatherapy",
+        "protect"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Miltank",
+       "moves": [
+        "bodyslam",
+        "earthquake",
+        "healbell",
+        "milkdrink"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Walrein",
+       "moves": [
+        "icebeam",
+        "surf",
+        "protect",
+        "rest"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "bodyslam",
+        "earthquake",
+        "rest",
+        "selfdestruct"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "protect",
+        "rest"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Lapras",
+       "moves": [
+        "icebeam",
+        "surf",
+        "healbell",
+        "rest"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   }
+  ],
+  "megapunch": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Swellow",
+       "moves": [
+        "megapunch",
+        "thunderwave"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Walrein",
+       "moves": [
+        "megapunch",
+        "icebeam",
+        "surf",
+        "protect"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blastoise",
+       "moves": [
+        "megapunch",
+        "icebeam",
+        "rapidspin",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "megapunch",
+        "bodyslam",
+        "earthquake",
+        "rest"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Kyogre",
+       "moves": [
+        "megapunch",
+        "icebeam",
+        "surf",
+        "calmmind"
+       ],
+       "ability": "Drizzle",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Tyranitar",
+       "moves": [
+        "megapunch",
+        "crunch",
+        "earthquake",
+        "dragondance"
+       ],
+       "ability": "Sand Stream",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "bodyslam",
+        "earthquake",
+        "rest",
+        "selfdestruct"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Feraligatr",
+       "moves": [
+        "earthquake",
+        "hydropump",
+        "swordsdance",
+        "rockslide"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Swalot",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "painsplit",
+        "shadowball"
+       ],
+       "ability": "Liquid Ooze",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Donphan",
+       "moves": [
+        "earthquake",
+        "rapidspin",
+        "rest",
+        "rockslide"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "psychic",
+        "calmmind",
+        "healbell",
+        "leechseed"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "megapunch"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swellow",
+       "moves": [
+        "megapunch",
+        "aerialace",
+        "doubleedge",
+        "facade"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Walrein",
+       "moves": [
+        "megapunch",
+        "icebeam",
+        "surf",
+        "protect"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blastoise",
+       "moves": [
+        "megapunch",
+        "icebeam",
+        "rapidspin",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "megapunch",
+        "bodyslam",
+        "earthquake",
+        "rest"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Kyogre",
+       "moves": [
+        "megapunch",
+        "icebeam",
+        "surf",
+        "calmmind"
+       ],
+       "ability": "Drizzle",
+       "item": "",
+       "gender": "N"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "bodyslam",
+        "earthquake",
+        "rest",
+        "selfdestruct"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Feraligatr",
+       "moves": [
+        "earthquake",
+        "hydropump",
+        "swordsdance",
+        "rockslide"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Swalot",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "painsplit",
+        "shadowball"
+       ],
+       "ability": "Liquid Ooze",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Donphan",
+       "moves": [
+        "earthquake",
+        "rapidspin",
+        "rest",
+        "rockslide"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "psychic",
+        "calmmind",
+        "healbell",
+        "leechseed"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   }
+  ],
+  "mudslap": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Flygon",
+       "moves": [
+        "mudslap",
+        "thunderwave"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Muk",
+       "moves": [
+        "mudslap",
+        "explosion",
+        "fireblast",
+        "toxic"
+       ],
+       "ability": "Sticky Hold",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Claydol",
+       "moves": [
+        "mudslap",
+        "earthquake",
+        "explosion",
+        "toxic"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Swampert",
+       "moves": [
+        "mudslap",
+        "earthquake",
+        "hydropump",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Slowbro",
+       "moves": [
+        "mudslap",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Lapras",
+       "moves": [
+        "mudslap",
+        "icebeam",
+        "surf",
+        "healbell"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Dewgong",
+       "moves": [
+        "icebeam",
+        "surf",
+        "protect",
+        "rest"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Kyogre",
+       "moves": [
+        "icebeam",
+        "surf",
+        "calmmind",
+        "rest"
+       ],
+       "ability": "Drizzle",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Hariyama",
+       "moves": [
+        "crosschop",
+        "earthquake",
+        "bulkup",
+        "knockoff"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Azumarill",
+       "moves": [
+        "brickbreak",
+        "doubleedge",
+        "rest",
+        "hydropump"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Feraligatr",
+       "moves": [
+        "earthquake",
+        "hydropump",
+        "swordsdance",
+        "rockslide"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   }
+  ],
+  "peck": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Crobat",
+       "moves": [
+        "peck",
+        "thunderwave"
+       ],
+       "ability": "Inner Focus",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Dragonite",
+       "moves": [
+        "peck",
+        "brickbreak",
+        "doubleedge",
+        "dragondance"
+       ],
+       "ability": "Inner Focus",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Vaporeon",
+       "moves": [
+        "peck",
+        "icebeam",
+        "surf",
+        "protect"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "peck",
+        "psychic",
+        "calmmind",
+        "healbell"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Lapras",
+       "moves": [
+        "peck",
+        "icebeam",
+        "surf",
+        "healbell"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Meganium",
+       "moves": [
+        "peck",
+        "bodyslam",
+        "earthquake",
+        "leechseed"
+       ],
+       "ability": "Overgrow",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Altaria",
+       "moves": [
+        "dragonclaw",
+        "earthquake",
+        "dragondance",
+        "fireblast"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Kyogre",
+       "moves": [
+        "icebeam",
+        "surf",
+        "calmmind",
+        "rest"
+       ],
+       "ability": "Drizzle",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Cradily",
+       "moves": [
+        "earthquake",
+        "rockslide",
+        "recover",
+        "toxic"
+       ],
+       "ability": "Suction Cups",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "seismictoss",
+        "aromatherapy",
+        "protect",
+        "softboiled"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Azumarill",
+       "moves": [
+        "brickbreak",
+        "doubleedge",
+        "rest",
+        "hydropump"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "peck"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Crobat",
+       "moves": [
+        "peck",
+        "aerialace",
+        "shadowball",
+        "haze"
+       ],
+       "ability": "Inner Focus",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Dragonite",
+       "moves": [
+        "peck",
+        "brickbreak",
+        "doubleedge",
+        "dragondance"
+       ],
+       "ability": "Inner Focus",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Vaporeon",
+       "moves": [
+        "peck",
+        "icebeam",
+        "surf",
+        "protect"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "peck",
+        "psychic",
+        "calmmind",
+        "healbell"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Lapras",
+       "moves": [
+        "peck",
+        "icebeam",
+        "surf",
+        "healbell"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Altaria",
+       "moves": [
+        "dragonclaw",
+        "earthquake",
+        "dragondance",
+        "fireblast"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Kyogre",
+       "moves": [
+        "icebeam",
+        "surf",
+        "calmmind",
+        "rest"
+       ],
+       "ability": "Drizzle",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Cradily",
+       "moves": [
+        "earthquake",
+        "rockslide",
+        "recover",
+        "toxic"
+       ],
+       "ability": "Suction Cups",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "seismictoss",
+        "aromatherapy",
+        "protect",
+        "softboiled"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Azumarill",
+       "moves": [
+        "brickbreak",
+        "doubleedge",
+        "rest",
+        "hydropump"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   }
+  ],
+  "pound": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Swellow",
+       "moves": [
+        "pound",
+        "thunderwave"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blastoise",
+       "moves": [
+        "pound",
+        "icebeam",
+        "rapidspin",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "pound",
+        "explosion",
+        "icebeam",
+        "protect"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Rayquaza",
+       "moves": [
+        "pound",
+        "earthquake",
+        "extremespeed",
+        "dragondance"
+       ],
+       "ability": "Air Lock",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Torkoal",
+       "moves": [
+        "pound",
+        "explosion",
+        "fireblast",
+        "toxic"
+       ],
+       "ability": "White Smoke",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Groudon",
+       "moves": [
+        "pound",
+        "earthquake",
+        "overheat",
+        "substitute"
+       ],
+       "ability": "Drought",
+       "item": "",
+       "gender": "N"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Altaria",
+       "moves": [
+        "dragonclaw",
+        "earthquake",
+        "dragondance",
+        "fireblast"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "psychic",
+        "calmmind",
+        "healbell",
+        "leechseed"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Mew",
+       "moves": [
+        "earthquake",
+        "explosion",
+        "calmmind",
+        "flamethrower"
+       ],
+       "ability": "Synchronize",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Hypno",
+       "moves": [
+        "firepunch",
+        "psychic",
+        "calmmind",
+        "protect"
+       ],
+       "ability": "Insomnia",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Rayquaza",
+       "moves": [
+        "earthquake",
+        "extremespeed",
+        "dragondance",
+        "overheat"
+       ],
+       "ability": "Air Lock",
+       "item": "",
+       "gender": "N"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "pound"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swellow",
+       "moves": [
+        "pound",
+        "aerialace",
+        "doubleedge",
+        "facade"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blastoise",
+       "moves": [
+        "pound",
+        "icebeam",
+        "rapidspin",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "pound",
+        "explosion",
+        "icebeam",
+        "protect"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Rayquaza",
+       "moves": [
+        "pound",
+        "earthquake",
+        "extremespeed",
+        "dragondance"
+       ],
+       "ability": "Air Lock",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Torkoal",
+       "moves": [
+        "pound",
+        "explosion",
+        "fireblast",
+        "toxic"
+       ],
+       "ability": "White Smoke",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Altaria",
+       "moves": [
+        "dragonclaw",
+        "earthquake",
+        "dragondance",
+        "fireblast"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "psychic",
+        "calmmind",
+        "healbell",
+        "leechseed"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Mew",
+       "moves": [
+        "earthquake",
+        "explosion",
+        "calmmind",
+        "flamethrower"
+       ],
+       "ability": "Synchronize",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Hypno",
+       "moves": [
+        "firepunch",
+        "psychic",
+        "calmmind",
+        "protect"
+       ],
+       "ability": "Insomnia",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Rayquaza",
+       "moves": [
+        "earthquake",
+        "extremespeed",
+        "dragondance",
+        "overheat"
+       ],
+       "ability": "Air Lock",
+       "item": "",
+       "gender": "N"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   }
+  ],
+  "rocksmash": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Primeape",
+       "moves": [
+        "rocksmash",
+        "thunderwave"
+       ],
+       "ability": "Vital Spirit",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Swampert",
+       "moves": [
+        "rocksmash",
+        "earthquake",
+        "hydropump",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Blastoise",
+       "moves": [
+        "rocksmash",
+        "icebeam",
+        "rapidspin",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Vaporeon",
+       "moves": [
+        "rocksmash",
+        "icebeam",
+        "surf",
+        "protect"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "rocksmash",
+        "psychic",
+        "calmmind",
+        "healbell"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "rocksmash",
+        "seismictoss",
+        "aromatherapy",
+        "protect"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ludicolo",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "raindance",
+        "surf"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Typhlosion",
+       "moves": [
+        "earthquake",
+        "fireblast",
+        "substitute",
+        "flamethrower"
+       ],
+       "ability": "Blaze",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Jolteon",
+       "moves": [
+        "thunderbolt",
+        "protect",
+        "substitute",
+        "toxic"
+       ],
+       "ability": "Volt Absorb",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Lanturn",
+       "moves": [
+        "icebeam",
+        "surf",
+        "rest",
+        "thunderbolt"
+       ],
+       "ability": "Volt Absorb",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blaziken",
+       "moves": [
+        "earthquake",
+        "fireblast",
+        "endure",
+        "reversal"
+       ],
+       "ability": "Blaze",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "rocksmash"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Primeape",
+       "moves": [
+        "rocksmash",
+        "crosschop",
+        "earthquake",
+        "bulkup"
+       ],
+       "ability": "Vital Spirit",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Swampert",
+       "moves": [
+        "rocksmash",
+        "earthquake",
+        "hydropump",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Blastoise",
+       "moves": [
+        "rocksmash",
+        "icebeam",
+        "rapidspin",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Vaporeon",
+       "moves": [
+        "rocksmash",
+        "icebeam",
+        "surf",
+        "protect"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "rocksmash",
+        "psychic",
+        "calmmind",
+        "healbell"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Ludicolo",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "raindance",
+        "surf"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Typhlosion",
+       "moves": [
+        "earthquake",
+        "fireblast",
+        "substitute",
+        "flamethrower"
+       ],
+       "ability": "Blaze",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Jolteon",
+       "moves": [
+        "thunderbolt",
+        "protect",
+        "substitute",
+        "toxic"
+       ],
+       "ability": "Volt Absorb",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Lanturn",
+       "moves": [
+        "icebeam",
+        "surf",
+        "rest",
+        "thunderbolt"
+       ],
+       "ability": "Volt Absorb",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blaziken",
+       "moves": [
+        "earthquake",
+        "fireblast",
+        "endure",
+        "reversal"
+       ],
+       "ability": "Blaze",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   }
+  ],
+  "rocktomb": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Aerodactyl",
+       "moves": [
+        "rocktomb",
+        "thunderwave"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Meganium",
+       "moves": [
+        "rocktomb",
+        "bodyslam",
+        "earthquake",
+        "leechseed"
+       ],
+       "ability": "Overgrow",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Groudon",
+       "moves": [
+        "rocktomb",
+        "earthquake",
+        "overheat",
+        "substitute"
+       ],
+       "ability": "Drought",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Tyranitar",
+       "moves": [
+        "rocktomb",
+        "crunch",
+        "earthquake",
+        "dragondance"
+       ],
+       "ability": "Sand Stream",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blastoise",
+       "moves": [
+        "rocktomb",
+        "icebeam",
+        "rapidspin",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "rocktomb",
+        "doubleedge",
+        "earthquake",
+        "protect"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Vaporeon",
+       "moves": [
+        "icebeam",
+        "surf",
+        "protect",
+        "toxic"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Clefable",
+       "moves": [
+        "fireblast",
+        "icebeam",
+        "calmmind",
+        "return"
+       ],
+       "ability": "Cute Charm",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slowbro",
+       "moves": [
+        "fireblast",
+        "icebeam",
+        "calmmind",
+        "psychic"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Latios",
+       "moves": [
+        "dragonclaw",
+        "psychic",
+        "calmmind",
+        "recover"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Latias",
+       "moves": [
+        "dragonclaw",
+        "psychic",
+        "calmmind",
+        "recover"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   }
+  ],
+  "scratch": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Swellow",
+       "moves": [
+        "scratch",
+        "thunderwave"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Latias",
+       "moves": [
+        "scratch",
+        "dragonclaw",
+        "psychic",
+        "calmmind"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "scratch",
+        "earthquake",
+        "explosion",
+        "rest"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Slaking",
+       "moves": [
+        "scratch",
+        "doubleedge",
+        "earthquake",
+        "hyperbeam"
+       ],
+       "ability": "Truant",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slowking",
+       "moves": [
+        "scratch",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "scratch",
+        "seismictoss",
+        "aromatherapy",
+        "protect"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Tentacruel",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "toxic",
+        "rapidspin"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Swampert",
+       "moves": [
+        "earthquake",
+        "hydropump",
+        "protect",
+        "icebeam"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Donphan",
+       "moves": [
+        "earthquake",
+        "rapidspin",
+        "rest",
+        "rockslide"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Dewgong",
+       "moves": [
+        "icebeam",
+        "surf",
+        "protect",
+        "rest"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blastoise",
+       "moves": [
+        "icebeam",
+        "rapidspin",
+        "protect",
+        "refresh"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "scratch"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swellow",
+       "moves": [
+        "scratch",
+        "aerialace",
+        "doubleedge",
+        "facade"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Latias",
+       "moves": [
+        "scratch",
+        "dragonclaw",
+        "psychic",
+        "calmmind"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "scratch",
+        "earthquake",
+        "explosion",
+        "rest"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Slaking",
+       "moves": [
+        "scratch",
+        "doubleedge",
+        "earthquake",
+        "hyperbeam"
+       ],
+       "ability": "Truant",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slowking",
+       "moves": [
+        "scratch",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Tentacruel",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "toxic",
+        "rapidspin"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Swampert",
+       "moves": [
+        "earthquake",
+        "hydropump",
+        "protect",
+        "icebeam"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Donphan",
+       "moves": [
+        "earthquake",
+        "rapidspin",
+        "rest",
+        "rockslide"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Dewgong",
+       "moves": [
+        "icebeam",
+        "surf",
+        "protect",
+        "rest"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blastoise",
+       "moves": [
+        "icebeam",
+        "rapidspin",
+        "protect",
+        "refresh"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   }
+  ],
+  "shadowpunch": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Gengar",
+       "moves": [
+        "shadowpunch",
+        "thunderwave"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Rayquaza",
+       "moves": [
+        "shadowpunch",
+        "earthquake",
+        "extremespeed",
+        "dragondance"
+       ],
+       "ability": "Air Lock",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Claydol",
+       "moves": [
+        "shadowpunch",
+        "earthquake",
+        "explosion",
+        "toxic"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Vaporeon",
+       "moves": [
+        "shadowpunch",
+        "icebeam",
+        "surf",
+        "protect"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slowbro",
+       "moves": [
+        "shadowpunch",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "shadowpunch",
+        "doubleedge",
+        "earthquake",
+        "protect"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Tentacruel",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "toxic",
+        "rapidspin"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "haze",
+        "protect"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Jirachi",
+       "moves": [
+        "bodyslam",
+        "firepunch",
+        "calmmind",
+        "icepunch"
+       ],
+       "ability": "Serene Grace",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Blastoise",
+       "moves": [
+        "icebeam",
+        "rapidspin",
+        "protect",
+        "refresh"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Groudon",
+       "moves": [
+        "earthquake",
+        "overheat",
+        "substitute",
+        "rockslide"
+       ],
+       "ability": "Drought",
+       "item": "",
+       "gender": "N"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "shadowpunch"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Gengar",
+       "moves": [
+        "shadowpunch",
+        "explosion",
+        "firepunch",
+        "substitute"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Rayquaza",
+       "moves": [
+        "shadowpunch",
+        "earthquake",
+        "extremespeed",
+        "dragondance"
+       ],
+       "ability": "Air Lock",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Claydol",
+       "moves": [
+        "shadowpunch",
+        "earthquake",
+        "explosion",
+        "toxic"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Vaporeon",
+       "moves": [
+        "shadowpunch",
+        "icebeam",
+        "surf",
+        "protect"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slowbro",
+       "moves": [
+        "shadowpunch",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Tentacruel",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "toxic",
+        "rapidspin"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "haze",
+        "protect"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Jirachi",
+       "moves": [
+        "bodyslam",
+        "firepunch",
+        "calmmind",
+        "icepunch"
+       ],
+       "ability": "Serene Grace",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Blastoise",
+       "moves": [
+        "icebeam",
+        "rapidspin",
+        "protect",
+        "refresh"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Groudon",
+       "moves": [
+        "earthquake",
+        "overheat",
+        "substitute",
+        "rockslide"
+       ],
+       "ability": "Drought",
+       "item": "",
+       "gender": "N"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   }
+  ],
+  "slam": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Swellow",
+       "moves": [
+        "slam",
+        "thunderwave"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Vaporeon",
+       "moves": [
+        "slam",
+        "icebeam",
+        "surf",
+        "protect"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Torkoal",
+       "moves": [
+        "slam",
+        "explosion",
+        "fireblast",
+        "toxic"
+       ],
+       "ability": "White Smoke",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Dragonite",
+       "moves": [
+        "slam",
+        "brickbreak",
+        "doubleedge",
+        "dragondance"
+       ],
+       "ability": "Inner Focus",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Groudon",
+       "moves": [
+        "slam",
+        "earthquake",
+        "overheat",
+        "substitute"
+       ],
+       "ability": "Drought",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "slam",
+        "doubleedge",
+        "earthquake",
+        "protect"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Kangaskhan",
+       "moves": [
+        "bodyslam",
+        "doubleedge",
+        "protect",
+        "earthquake"
+       ],
+       "ability": "Early Bird",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Dewgong",
+       "moves": [
+        "icebeam",
+        "surf",
+        "protect",
+        "rest"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "protect",
+        "rest"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Claydol",
+       "moves": [
+        "earthquake",
+        "explosion",
+        "toxic",
+        "icebeam"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Latios",
+       "moves": [
+        "dragonclaw",
+        "psychic",
+        "calmmind",
+        "recover"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "slam"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swellow",
+       "moves": [
+        "slam",
+        "aerialace",
+        "doubleedge",
+        "facade"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Vaporeon",
+       "moves": [
+        "slam",
+        "icebeam",
+        "surf",
+        "protect"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Torkoal",
+       "moves": [
+        "slam",
+        "explosion",
+        "fireblast",
+        "toxic"
+       ],
+       "ability": "White Smoke",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Dragonite",
+       "moves": [
+        "slam",
+        "brickbreak",
+        "doubleedge",
+        "dragondance"
+       ],
+       "ability": "Inner Focus",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Groudon",
+       "moves": [
+        "slam",
+        "earthquake",
+        "overheat",
+        "substitute"
+       ],
+       "ability": "Drought",
+       "item": "",
+       "gender": "N"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Kangaskhan",
+       "moves": [
+        "bodyslam",
+        "doubleedge",
+        "protect",
+        "earthquake"
+       ],
+       "ability": "Early Bird",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Dewgong",
+       "moves": [
+        "icebeam",
+        "surf",
+        "protect",
+        "rest"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "protect",
+        "rest"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Claydol",
+       "moves": [
+        "earthquake",
+        "explosion",
+        "toxic",
+        "icebeam"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Latios",
+       "moves": [
+        "dragonclaw",
+        "psychic",
+        "calmmind",
+        "recover"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   }
+  ],
+  "slash": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Swellow",
+       "moves": [
+        "slash",
+        "thunderwave"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Jirachi",
+       "moves": [
+        "slash",
+        "bodyslam",
+        "firepunch",
+        "calmmind"
+       ],
+       "ability": "Serene Grace",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Slaking",
+       "moves": [
+        "slash",
+        "doubleedge",
+        "earthquake",
+        "hyperbeam"
+       ],
+       "ability": "Truant",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slowking",
+       "moves": [
+        "slash",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "slash",
+        "psychic",
+        "calmmind",
+        "healbell"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Swampert",
+       "moves": [
+        "slash",
+        "earthquake",
+        "hydropump",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Feraligatr",
+       "moves": [
+        "earthquake",
+        "hydropump",
+        "swordsdance",
+        "rockslide"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "psychic",
+        "calmmind",
+        "healbell",
+        "leechseed"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Kingdra",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "raindance",
+        "substitute"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Blastoise",
+       "moves": [
+        "icebeam",
+        "rapidspin",
+        "protect",
+        "refresh"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Dewgong",
+       "moves": [
+        "icebeam",
+        "surf",
+        "protect",
+        "rest"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "slash"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swellow",
+       "moves": [
+        "slash",
+        "aerialace",
+        "doubleedge",
+        "facade"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Jirachi",
+       "moves": [
+        "slash",
+        "bodyslam",
+        "firepunch",
+        "calmmind"
+       ],
+       "ability": "Serene Grace",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Slaking",
+       "moves": [
+        "slash",
+        "doubleedge",
+        "earthquake",
+        "hyperbeam"
+       ],
+       "ability": "Truant",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slowking",
+       "moves": [
+        "slash",
+        "fireblast",
+        "icebeam",
+        "calmmind"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "slash",
+        "psychic",
+        "calmmind",
+        "healbell"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Feraligatr",
+       "moves": [
+        "earthquake",
+        "hydropump",
+        "swordsdance",
+        "rockslide"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Celebi",
+       "moves": [
+        "psychic",
+        "calmmind",
+        "healbell",
+        "leechseed"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Kingdra",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "raindance",
+        "substitute"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Blastoise",
+       "moves": [
+        "icebeam",
+        "rapidspin",
+        "protect",
+        "refresh"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Dewgong",
+       "moves": [
+        "icebeam",
+        "surf",
+        "protect",
+        "rest"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   }
+  ],
+  "strength": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Swellow",
+       "moves": [
+        "strength",
+        "thunderwave"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Latias",
+       "moves": [
+        "strength",
+        "dragonclaw",
+        "psychic",
+        "calmmind"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Groudon",
+       "moves": [
+        "strength",
+        "earthquake",
+        "overheat",
+        "substitute"
+       ],
+       "ability": "Drought",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Tyranitar",
+       "moves": [
+        "strength",
+        "crunch",
+        "earthquake",
+        "dragondance"
+       ],
+       "ability": "Sand Stream",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Meganium",
+       "moves": [
+        "strength",
+        "bodyslam",
+        "earthquake",
+        "leechseed"
+       ],
+       "ability": "Overgrow",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Lapras",
+       "moves": [
+        "strength",
+        "icebeam",
+        "surf",
+        "healbell"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Muk",
+       "moves": [
+        "explosion",
+        "fireblast",
+        "toxic",
+        "sludgebomb"
+       ],
+       "ability": "Sticky Hold",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slaking",
+       "moves": [
+        "doubleedge",
+        "earthquake",
+        "hyperbeam",
+        "return"
+       ],
+       "ability": "Truant",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Tropius",
+       "moves": [
+        "earthquake",
+        "leechseed",
+        "swordsdance",
+        "synthesis"
+       ],
+       "ability": "Chlorophyll",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Torkoal",
+       "moves": [
+        "explosion",
+        "fireblast",
+        "toxic",
+        "flamethrower"
+       ],
+       "ability": "White Smoke",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Groudon",
+       "moves": [
+        "earthquake",
+        "overheat",
+        "substitute",
+        "rockslide"
+       ],
+       "ability": "Drought",
+       "item": "",
+       "gender": "N"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "strength"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swellow",
+       "moves": [
+        "strength",
+        "aerialace",
+        "doubleedge",
+        "facade"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Latias",
+       "moves": [
+        "strength",
+        "dragonclaw",
+        "psychic",
+        "calmmind"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Groudon",
+       "moves": [
+        "strength",
+        "earthquake",
+        "overheat",
+        "substitute"
+       ],
+       "ability": "Drought",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Tyranitar",
+       "moves": [
+        "strength",
+        "crunch",
+        "earthquake",
+        "dragondance"
+       ],
+       "ability": "Sand Stream",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Meganium",
+       "moves": [
+        "strength",
+        "bodyslam",
+        "earthquake",
+        "leechseed"
+       ],
+       "ability": "Overgrow",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Muk",
+       "moves": [
+        "explosion",
+        "fireblast",
+        "toxic",
+        "sludgebomb"
+       ],
+       "ability": "Sticky Hold",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slaking",
+       "moves": [
+        "doubleedge",
+        "earthquake",
+        "hyperbeam",
+        "return"
+       ],
+       "ability": "Truant",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Tropius",
+       "moves": [
+        "earthquake",
+        "leechseed",
+        "swordsdance",
+        "synthesis"
+       ],
+       "ability": "Chlorophyll",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Torkoal",
+       "moves": [
+        "explosion",
+        "fireblast",
+        "toxic",
+        "flamethrower"
+       ],
+       "ability": "White Smoke",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Groudon",
+       "moves": [
+        "earthquake",
+        "overheat",
+        "substitute",
+        "rockslide"
+       ],
+       "ability": "Drought",
+       "item": "",
+       "gender": "N"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   }
+  ],
+  "submission": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Primeape",
+       "moves": [
+        "submission",
+        "thunderwave"
+       ],
+       "ability": "Vital Spirit",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "submission",
+        "doubleedge",
+        "earthquake",
+        "protect"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mew",
+       "moves": [
+        "submission",
+        "earthquake",
+        "explosion",
+        "calmmind"
+       ],
+       "ability": "Synchronize",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Cradily",
+       "moves": [
+        "submission",
+        "earthquake",
+        "rockslide",
+        "recover"
+       ],
+       "ability": "Suction Cups",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Lapras",
+       "moves": [
+        "submission",
+        "icebeam",
+        "surf",
+        "healbell"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Meganium",
+       "moves": [
+        "submission",
+        "bodyslam",
+        "earthquake",
+        "leechseed"
+       ],
+       "ability": "Overgrow",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Vaporeon",
+       "moves": [
+        "icebeam",
+        "surf",
+        "protect",
+        "toxic"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Arcanine",
+       "moves": [
+        "doubleedge",
+        "extremespeed",
+        "protect",
+        "fireblast"
+       ],
+       "ability": "Intimidate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Groudon",
+       "moves": [
+        "earthquake",
+        "overheat",
+        "substitute",
+        "rockslide"
+       ],
+       "ability": "Drought",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Golduck",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "calmmind",
+        "hypnosis"
+       ],
+       "ability": "Cloud Nine",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Kingdra",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "raindance",
+        "substitute"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "submission"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Primeape",
+       "moves": [
+        "submission",
+        "crosschop",
+        "earthquake",
+        "bulkup"
+       ],
+       "ability": "Vital Spirit",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Steelix",
+       "moves": [
+        "submission",
+        "doubleedge",
+        "earthquake",
+        "protect"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mew",
+       "moves": [
+        "submission",
+        "earthquake",
+        "explosion",
+        "calmmind"
+       ],
+       "ability": "Synchronize",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Cradily",
+       "moves": [
+        "submission",
+        "earthquake",
+        "rockslide",
+        "recover"
+       ],
+       "ability": "Suction Cups",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Lapras",
+       "moves": [
+        "submission",
+        "icebeam",
+        "surf",
+        "healbell"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Vaporeon",
+       "moves": [
+        "icebeam",
+        "surf",
+        "protect",
+        "toxic"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Arcanine",
+       "moves": [
+        "doubleedge",
+        "extremespeed",
+        "protect",
+        "fireblast"
+       ],
+       "ability": "Intimidate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Groudon",
+       "moves": [
+        "earthquake",
+        "overheat",
+        "substitute",
+        "rockslide"
+       ],
+       "ability": "Drought",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Golduck",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "calmmind",
+        "hypnosis"
+       ],
+       "ability": "Cloud Nine",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Kingdra",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "raindance",
+        "substitute"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   }
+  ],
+  "swift": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Swellow",
+       "moves": [
+        "swift",
+        "thunderwave"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Rayquaza",
+       "moves": [
+        "swift",
+        "earthquake",
+        "extremespeed",
+        "dragondance"
+       ],
+       "ability": "Air Lock",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Tyranitar",
+       "moves": [
+        "swift",
+        "crunch",
+        "earthquake",
+        "dragondance"
+       ],
+       "ability": "Sand Stream",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Snorlax",
+       "moves": [
+        "swift",
+        "bodyslam",
+        "earthquake",
+        "rest"
+       ],
+       "ability": "Immunity",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Muk",
+       "moves": [
+        "swift",
+        "explosion",
+        "fireblast",
+        "toxic"
+       ],
+       "ability": "Sticky Hold",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Latias",
+       "moves": [
+        "swift",
+        "dragonclaw",
+        "psychic",
+        "calmmind"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Politoed",
+       "moves": [
+        "icebeam",
+        "surf",
+        "hypnosis",
+        "protect"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Donphan",
+       "moves": [
+        "earthquake",
+        "rapidspin",
+        "rest",
+        "rockslide"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "protect",
+        "rest"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Hariyama",
+       "moves": [
+        "crosschop",
+        "earthquake",
+        "bulkup",
+        "knockoff"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Kyogre",
+       "moves": [
+        "icebeam",
+        "surf",
+        "calmmind",
+        "rest"
+       ],
+       "ability": "Drizzle",
+       "item": "",
+       "gender": "N"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   }
+  ],
+  "tackle": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Swellow",
+       "moves": [
+        "tackle",
+        "thunderwave"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "tackle",
+        "explosion",
+        "icebeam",
+        "protect"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "tackle",
+        "seismictoss",
+        "aromatherapy",
+        "protect"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Walrein",
+       "moves": [
+        "tackle",
+        "icebeam",
+        "surf",
+        "protect"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mew",
+       "moves": [
+        "tackle",
+        "earthquake",
+        "explosion",
+        "calmmind"
+       ],
+       "ability": "Synchronize",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Blastoise",
+       "moves": [
+        "tackle",
+        "icebeam",
+        "rapidspin",
+        "protect"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slowbro",
+       "moves": [
+        "fireblast",
+        "icebeam",
+        "calmmind",
+        "psychic"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Swalot",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "painsplit",
+        "shadowball"
+       ],
+       "ability": "Liquid Ooze",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Miltank",
+       "moves": [
+        "bodyslam",
+        "earthquake",
+        "healbell",
+        "milkdrink"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Tentacruel",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "toxic",
+        "rapidspin"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Blastoise",
+       "moves": [
+        "icebeam",
+        "rapidspin",
+        "protect",
+        "refresh"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "tackle"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swellow",
+       "moves": [
+        "tackle",
+        "aerialace",
+        "doubleedge",
+        "facade"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "tackle",
+        "explosion",
+        "icebeam",
+        "protect"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "tackle",
+        "seismictoss",
+        "aromatherapy",
+        "protect"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Walrein",
+       "moves": [
+        "tackle",
+        "icebeam",
+        "surf",
+        "protect"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Mew",
+       "moves": [
+        "tackle",
+        "earthquake",
+        "explosion",
+        "calmmind"
+       ],
+       "ability": "Synchronize",
+       "item": "",
+       "gender": "N"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slowbro",
+       "moves": [
+        "fireblast",
+        "icebeam",
+        "calmmind",
+        "psychic"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Swalot",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "painsplit",
+        "shadowball"
+       ],
+       "ability": "Liquid Ooze",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Miltank",
+       "moves": [
+        "bodyslam",
+        "earthquake",
+        "healbell",
+        "milkdrink"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Tentacruel",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "toxic",
+        "rapidspin"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Blastoise",
+       "moves": [
+        "icebeam",
+        "rapidspin",
+        "protect",
+        "refresh"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   }
+  ],
+  "takedown": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Swellow",
+       "moves": [
+        "takedown",
+        "thunderwave"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Lapras",
+       "moves": [
+        "takedown",
+        "icebeam",
+        "surf",
+        "healbell"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Claydol",
+       "moves": [
+        "takedown",
+        "earthquake",
+        "explosion",
+        "toxic"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Vaporeon",
+       "moves": [
+        "takedown",
+        "icebeam",
+        "surf",
+        "protect"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slaking",
+       "moves": [
+        "takedown",
+        "doubleedge",
+        "earthquake",
+        "hyperbeam"
+       ],
+       "ability": "Truant",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Metagross",
+       "moves": [
+        "takedown",
+        "earthquake",
+        "explosion",
+        "agility"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Politoed",
+       "moves": [
+        "icebeam",
+        "surf",
+        "hypnosis",
+        "protect"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Hariyama",
+       "moves": [
+        "crosschop",
+        "earthquake",
+        "bulkup",
+        "knockoff"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swalot",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "painsplit",
+        "shadowball"
+       ],
+       "ability": "Liquid Ooze",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Latios",
+       "moves": [
+        "dragonclaw",
+        "psychic",
+        "calmmind",
+        "recover"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Gyarados",
+       "moves": [
+        "doubleedge",
+        "earthquake",
+        "dragondance",
+        "hydropump"
+       ],
+       "ability": "Intimidate",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "takedown"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swellow",
+       "moves": [
+        "takedown",
+        "aerialace",
+        "doubleedge",
+        "facade"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Lapras",
+       "moves": [
+        "takedown",
+        "icebeam",
+        "surf",
+        "healbell"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Claydol",
+       "moves": [
+        "takedown",
+        "earthquake",
+        "explosion",
+        "toxic"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Vaporeon",
+       "moves": [
+        "takedown",
+        "icebeam",
+        "surf",
+        "protect"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slaking",
+       "moves": [
+        "takedown",
+        "doubleedge",
+        "earthquake",
+        "hyperbeam"
+       ],
+       "ability": "Truant",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Politoed",
+       "moves": [
+        "icebeam",
+        "surf",
+        "hypnosis",
+        "protect"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Hariyama",
+       "moves": [
+        "crosschop",
+        "earthquake",
+        "bulkup",
+        "knockoff"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swalot",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "painsplit",
+        "shadowball"
+       ],
+       "ability": "Liquid Ooze",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Latios",
+       "moves": [
+        "dragonclaw",
+        "psychic",
+        "calmmind",
+        "recover"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Gyarados",
+       "moves": [
+        "doubleedge",
+        "earthquake",
+        "dragondance",
+        "hydropump"
+       ],
+       "ability": "Intimidate",
+       "item": "",
+       "gender": "F"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   }
+  ],
+  "visegrip": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Swellow",
+       "moves": [
+        "visegrip",
+        "thunderwave"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Relicanth",
+       "moves": [
+        "visegrip",
+        "doubleedge",
+        "earthquake",
+        "rest"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "visegrip",
+        "earthquake",
+        "explosion",
+        "rest"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Jirachi",
+       "moves": [
+        "visegrip",
+        "bodyslam",
+        "firepunch",
+        "calmmind"
+       ],
+       "ability": "Serene Grace",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Lapras",
+       "moves": [
+        "visegrip",
+        "icebeam",
+        "surf",
+        "healbell"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Blissey",
+       "moves": [
+        "visegrip",
+        "seismictoss",
+        "aromatherapy",
+        "protect"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slowking",
+       "moves": [
+        "fireblast",
+        "icebeam",
+        "calmmind",
+        "psychic"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Miltank",
+       "moves": [
+        "bodyslam",
+        "earthquake",
+        "healbell",
+        "milkdrink"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "haze",
+        "protect"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Tentacruel",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "toxic",
+        "rapidspin"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Rayquaza",
+       "moves": [
+        "earthquake",
+        "extremespeed",
+        "dragondance",
+        "overheat"
+       ],
+       "ability": "Air Lock",
+       "item": "",
+       "gender": "N"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "visegrip"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Swellow",
+       "moves": [
+        "visegrip",
+        "aerialace",
+        "doubleedge",
+        "facade"
+       ],
+       "ability": "Guts",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Relicanth",
+       "moves": [
+        "visegrip",
+        "doubleedge",
+        "earthquake",
+        "rest"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Regirock",
+       "moves": [
+        "visegrip",
+        "earthquake",
+        "explosion",
+        "rest"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Jirachi",
+       "moves": [
+        "visegrip",
+        "bodyslam",
+        "firepunch",
+        "calmmind"
+       ],
+       "ability": "Serene Grace",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Lapras",
+       "moves": [
+        "visegrip",
+        "icebeam",
+        "surf",
+        "healbell"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Slowking",
+       "moves": [
+        "fireblast",
+        "icebeam",
+        "calmmind",
+        "psychic"
+       ],
+       "ability": "Own Tempo",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Miltank",
+       "moves": [
+        "bodyslam",
+        "earthquake",
+        "healbell",
+        "milkdrink"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Mantine",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "haze",
+        "protect"
+       ],
+       "ability": "Swift Swim",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Tentacruel",
+       "moves": [
+        "hydropump",
+        "icebeam",
+        "toxic",
+        "rapidspin"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Rayquaza",
+       "moves": [
+        "earthquake",
+        "extremespeed",
+        "dragondance",
+        "overheat"
+       ],
+       "ability": "Air Lock",
+       "item": "",
+       "gender": "N"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   }
+  ],
+  "vitalthrow": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Primeape",
+       "moves": [
+        "vitalthrow",
+        "thunderwave"
+       ],
+       "ability": "Vital Spirit",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Claydol",
+       "moves": [
+        "vitalthrow",
+        "earthquake",
+        "explosion",
+        "toxic"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Lapras",
+       "moves": [
+        "vitalthrow",
+        "icebeam",
+        "surf",
+        "healbell"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Kyogre",
+       "moves": [
+        "vitalthrow",
+        "icebeam",
+        "surf",
+        "calmmind"
+       ],
+       "ability": "Drizzle",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Latias",
+       "moves": [
+        "vitalthrow",
+        "dragonclaw",
+        "psychic",
+        "calmmind"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Muk",
+       "moves": [
+        "vitalthrow",
+        "explosion",
+        "fireblast",
+        "toxic"
+       ],
+       "ability": "Sticky Hold",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blastoise",
+       "moves": [
+        "icebeam",
+        "rapidspin",
+        "protect",
+        "refresh"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Torkoal",
+       "moves": [
+        "explosion",
+        "fireblast",
+        "toxic",
+        "flamethrower"
+       ],
+       "ability": "White Smoke",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Kyogre",
+       "moves": [
+        "icebeam",
+        "surf",
+        "calmmind",
+        "rest"
+       ],
+       "ability": "Drizzle",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Flygon",
+       "moves": [
+        "dragonclaw",
+        "earthquake",
+        "protect",
+        "fireblast"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Lanturn",
+       "moves": [
+        "icebeam",
+        "surf",
+        "rest",
+        "thunderbolt"
+       ],
+       "ability": "Volt Absorb",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "vitalthrow"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Primeape",
+       "moves": [
+        "vitalthrow",
+        "crosschop",
+        "earthquake",
+        "bulkup"
+       ],
+       "ability": "Vital Spirit",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Claydol",
+       "moves": [
+        "vitalthrow",
+        "earthquake",
+        "explosion",
+        "toxic"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Lapras",
+       "moves": [
+        "vitalthrow",
+        "icebeam",
+        "surf",
+        "healbell"
+       ],
+       "ability": "Water Absorb",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Kyogre",
+       "moves": [
+        "vitalthrow",
+        "icebeam",
+        "surf",
+        "calmmind"
+       ],
+       "ability": "Drizzle",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Latias",
+       "moves": [
+        "vitalthrow",
+        "dragonclaw",
+        "psychic",
+        "calmmind"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "F"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Blastoise",
+       "moves": [
+        "icebeam",
+        "rapidspin",
+        "protect",
+        "refresh"
+       ],
+       "ability": "Torrent",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Torkoal",
+       "moves": [
+        "explosion",
+        "fireblast",
+        "toxic",
+        "flamethrower"
+       ],
+       "ability": "White Smoke",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Kyogre",
+       "moves": [
+        "icebeam",
+        "surf",
+        "calmmind",
+        "rest"
+       ],
+       "ability": "Drizzle",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Flygon",
+       "moves": [
+        "dragonclaw",
+        "earthquake",
+        "protect",
+        "fireblast"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Lanturn",
+       "moves": [
+        "icebeam",
+        "surf",
+        "rest",
+        "thunderbolt"
+       ],
+       "ability": "Volt Absorb",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   }
+  ],
+  "wingattack": [
+   {
+    "label": "ability:marvelscale:defender+statused",
+    "entries": [
+     "ability:marvelscale:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Crobat",
+       "moves": [
+        "wingattack",
+        "thunderwave"
+       ],
+       "ability": "Inner Focus",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Slaking",
+       "moves": [
+        "wingattack",
+        "doubleedge",
+        "earthquake",
+        "hyperbeam"
+       ],
+       "ability": "Truant",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Latias",
+       "moves": [
+        "wingattack",
+        "dragonclaw",
+        "psychic",
+        "calmmind"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Cradily",
+       "moves": [
+        "wingattack",
+        "earthquake",
+        "rockslide",
+        "recover"
+       ],
+       "ability": "Suction Cups",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Relicanth",
+       "moves": [
+        "wingattack",
+        "doubleedge",
+        "earthquake",
+        "rest"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Groudon",
+       "moves": [
+        "wingattack",
+        "earthquake",
+        "overheat",
+        "substitute"
+       ],
+       "ability": "Drought",
+       "item": "",
+       "gender": "N"
+      }
+     ],
+     [
+      {
+       "species": "Milotic",
+       "moves": [
+        "recover"
+       ],
+       "ability": "Marvel Scale",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Walrein",
+       "moves": [
+        "icebeam",
+        "surf",
+        "protect",
+        "rest"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "protect",
+        "rest"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Forretress",
+       "moves": [
+        "earthquake",
+        "explosion",
+        "spikes",
+        "rapidspin"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Grumpig",
+       "moves": [
+        "firepunch",
+        "psychic",
+        "calmmind",
+        "substitute"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Altaria",
+       "moves": [
+        "dragonclaw",
+        "earthquake",
+        "dragondance",
+        "fireblast"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "draws.1.2": 99,
+     "draws.1.3": 99
+    },
+    "script": {
+     "0": [
+      "move:thunderwave",
+      ""
+     ]
+    }
+   },
+   {
+    "label": "ability:effectspore:defender+proc",
+    "entries": [
+     "ability:effectspore:defender"
+    ],
+    "teams": [
+     [
+      {
+       "species": "Linoone",
+       "moves": [
+        "wingattack"
+       ],
+       "ability": "Pickup",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Crobat",
+       "moves": [
+        "wingattack",
+        "aerialace",
+        "shadowball",
+        "haze"
+       ],
+       "ability": "Inner Focus",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Slaking",
+       "moves": [
+        "wingattack",
+        "doubleedge",
+        "earthquake",
+        "hyperbeam"
+       ],
+       "ability": "Truant",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Latias",
+       "moves": [
+        "wingattack",
+        "dragonclaw",
+        "psychic",
+        "calmmind"
+       ],
+       "ability": "Levitate",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Cradily",
+       "moves": [
+        "wingattack",
+        "earthquake",
+        "rockslide",
+        "recover"
+       ],
+       "ability": "Suction Cups",
+       "item": "",
+       "gender": "F"
+      },
+      {
+       "species": "Relicanth",
+       "moves": [
+        "wingattack",
+        "doubleedge",
+        "earthquake",
+        "rest"
+       ],
+       "ability": "Rock Head",
+       "item": "",
+       "gender": "M"
+      }
+     ],
+     [
+      {
+       "species": "Parasect",
+       "moves": [
+        "synthesis"
+       ],
+       "ability": "Effect Spore",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Walrein",
+       "moves": [
+        "icebeam",
+        "surf",
+        "protect",
+        "rest"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Regice",
+       "moves": [
+        "explosion",
+        "icebeam",
+        "protect",
+        "rest"
+       ],
+       "ability": "Clear Body",
+       "item": "",
+       "gender": "N"
+      },
+      {
+       "species": "Forretress",
+       "moves": [
+        "earthquake",
+        "explosion",
+        "spikes",
+        "rapidspin"
+       ],
+       "ability": "Sturdy",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Grumpig",
+       "moves": [
+        "firepunch",
+        "psychic",
+        "calmmind",
+        "substitute"
+       ],
+       "ability": "Thick Fat",
+       "item": "",
+       "gender": "M"
+      },
+      {
+       "species": "Altaria",
+       "moves": [
+        "dragonclaw",
+        "earthquake",
+        "dragondance",
+        "fireblast"
+       ],
+       "ability": "Natural Cure",
+       "item": "",
+       "gender": "M"
+      }
+     ]
+    ],
+    "force": {
+     "draws.0.6": 0,
+     "secondary.0": 0,
+     "draws.0.4": 15,
+     "phazing.0": 4
+    },
+    "script": {}
+   }
+  ]
+ }
+}
