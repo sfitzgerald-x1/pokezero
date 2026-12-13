@@ -45,7 +45,10 @@ from . import v5_reply_contract as c
 SCHEMA = 'pokezero.reply.struggle-annotation.v3'
 LEGACY_SCHEMA = 'pokezero.reply.legacy-cache-membership.v1'
 ORIGINS = ('human', 'fp')
-AVAILABILITY = ('ordinary', 'struggle_only', 'unknown')
+# 'inconsistent' (Foul Play only): the request offered Struggle beside another usable move. Counted in the union,
+# never refused (PREREG 22:45; the B7 request annotation's `i`). Appended so earlier codes keep their values.
+AVAILABILITY = ('ordinary', 'struggle_only', 'unknown', 'inconsistent')
+UNION_AVAILABILITY = ('struggle_only', 'inconsistent')
 LABEL_KINDS = ('struggle', 'switch', 'move', 'censored')
 DECISION_KINDS = ('move', 'switch')
 PROTECTED_ROLES = ('holdout',)
@@ -130,7 +133,7 @@ def fp_label_kind(request, action):
 
 
 def in_union(avail, kind):
-    return kind == 'struggle' or avail == 'struggle_only'
+    return kind == 'struggle' or avail in UNION_AVAILABILITY
 
 
 # ---- prepared records -------------------------------------------------------------------------------------------
@@ -159,8 +162,8 @@ class PreparedAnnotation:
         return (_restore, (self._context, self._entries))
 
 
-FP_DISABLED = ('genuine Foul Play Struggle annotations are disabled until rebuilt through the B6 child entrance and '
-               'pinned (PREREG 11:49 entry, item 12)')
+FP_DISABLED = ('registered Foul Play Struggle annotations are disabled until rebuilt from the pinned store\'s sealed '
+               'request annotations (read_sealed_fp) and pinned (PREREG 11:49 entry, item 12)')
 
 
 def _restore(context_raw, entries_raw):
@@ -300,25 +303,15 @@ def fp_entries(bundle, game, rounds):
     return out
 
 
-B6_REPLAY_ENTRANCE = None   # TODO(B6): B6's closed batch archive-replay entrance (isolated child; see B6-CHILD-DESIGN-COST.md)
-
-
 def annotate_fp_source(dataset, ordinal, source_raw, *args, **kwargs):
-    """Prepared annotation of one declared archive validation game from its actual replay requests: REFUSED.
+    """Prepared annotation of one archive game from a caller's own replay: REFUSED, always.
 
-    B6 makes the only archive replay route a closed batch entrance that replays in an isolated child process,
-    with no environment, options or roots taken from the caller. An annotation that replays through its own
-    environment would reopen exactly what that entrance closes, so this entrance refuses every call (and with it
-    every registered Foul Play annotation and every Foul Play comparison) and never constructs or touches a
-    replay environment.
-
-    TODO(B6): take the replay's per-round server requests from B6's closed batch archive-replay entrance (the
-    isolated-child entrance of B6-CHILD-DESIGN-COST.md), then build entries with :func:`fp_entries` (unchanged,
-    request availability only, never the label) and seal them with the entrance's own replay-environment record
-    as evidence. The Foul Play annotation is rebuilt only after B6 lands.
-    """
-    raise AnnotationError('Foul Play Struggle annotation awaits B6\'s closed batch archive-replay entrance '
-                          '(isolated child); no other replay route is accepted')
+    The only archive replay route is B's closed batch entrance (``v5_reply_prepare.prepare_archive_batch``), which
+    replays in an isolated child and seals each Foul Play record's request annotation in the committed record.
+    Track 3 never replays: the Foul Play Struggle annotation is read from those sealed records by
+    :func:`read_sealed_fp`. This entrance never constructs or touches a replay environment."""
+    raise AnnotationError('Foul Play Struggle annotations are read from the store\'s sealed request annotations '
+                          '(read_sealed_fp); no other replay route is accepted')
 
 
 # ---- publication and loading ------------------------------------------------------------------------------------
@@ -346,7 +339,8 @@ def _wanted(dataset, origin):
 
 def publish(dataset, records, *, origin):
     """The registered annotation of every declared validation game of ``origin``, from prepared records only.
-    Foul Play is refused until its records come from the B6 child entrance (item 12)."""
+    Foul Play is refused: its annotation is read from the store's sealed request annotations (read_sealed_fp) and
+    stays diagnostic until rebuilt from the pinned store and pinned (item 12)."""
     require(origin != 'fp', FP_DISABLED)
     wanted = _wanted(dataset, origin)
     by_ordinal = {}
@@ -391,6 +385,99 @@ def diagnostic_build(dataset, entries_by_ordinal, *, origin):
     return _pack(header, rows)
 
 
+# ---- the Foul Play annotation from the store's sealed request annotations (B7/B8) --------------------------------
+
+SEALED_ROUTE = 'sealed-request-annotation'
+SEALED_AVAILABILITY = dict(o='ordinary', s='struggle_only', i='inconsistent')
+SEALED_KIND = dict(w='switch', s='struggle', m='move')
+REQUEST_FLAGS = ('move_disabled', 'move_pp_zero', 'pp_omitted', 'trapped', 'maybe_trapped')
+
+
+def read_sealed_fp(directory, *, store_sha256, dataset_sha256, expected_binding, expected_target=None,
+                   qualification=None):
+    """The Foul Play Struggle annotation, read from the store's sealed request annotations: validation rows only.
+
+    Since B7 every committed Foul Play record of a replay-bound inventory carries the request annotation the replay
+    child derived from the request it actually sent (``execution['annotations']``, covered by the record's
+    content digest and checked by B's verifier on every load). This reader:
+
+    - refuses protected hold-out membership in the declaration BEFORE the store snapshot is taken;
+    - requires the annotation on every Foul Play record and on no human record (record documents only, any role);
+    - reads each validation Foul Play record's own rows through the snapshot (``batch('validation', ...)``; no
+      other role's rows are ever decoded), re-checks the annotation against those rows
+      (``data.check_fp_annotation``), and joins it to them by ``row_ids_sha256`` and by each row's stable id;
+    - maps availability ``o/s/i`` to ordinary / struggle_only / inconsistent (counted in the union, never refused)
+      and chosen_kind ``w/s/m`` to switch / struggle / move. Request availability decides; the label never does.
+
+    Returns ``(annotation bytes, census)``. The annotation covers exactly the declared validation Foul Play games,
+    carries the store's pins as its evidence and is marked diagnostic (``registered=False``): registered Foul Play
+    scoring stays refused (FP_DISABLED) until it is rebuilt from the pinned store and pinned."""
+    from pathlib import Path
+    from . import v5_reply_data as data, v5_reply_store as store
+    directory = Path(directory)
+    dataset = data.load_dataset(directory/'dataset.json', expected_sha256=dataset_sha256, expected_binding=expected_binding)
+    refuse_protected(dataset)          # before any snapshot acquisition
+    wanted = _wanted(dataset, 'fp')
+    snap = store.load_store(directory, store_sha256=store_sha256, dataset_sha256=dataset_sha256,
+                            expected_binding=expected_binding, purpose='inspect', expected_target=expected_target,
+                            qualification=qualification)
+    try:
+        declared = snap.dataset._declared
+        records = snap.records
+        presence = dict(fp_annotated=0, human_unannotated=0)
+        for r in records:
+            game = declared['games'][r['ordinal']]
+            annotated = type(r['execution']) is dict and 'annotations' in r['execution']
+            require(annotated == data.fp_annotated(declared, game) == (game['origin'] == 'fp'),
+                    'the sealed request annotation must be on every Foul Play record and on no human record')
+            presence['fp_annotated' if annotated else 'human_unannotated'] += 1
+        by_ordinal, start = {}, 0
+        flags = {k: 0 for k in REQUEST_FLAGS}
+        for r in records:
+            if r['split'] != ANNOTATION_ROLES[0]:
+                continue
+            ordinal = r['ordinal']; game = declared['games'][ordinal]
+            stop = start + r['rows']
+            if game['origin'] != 'fp':
+                start = stop
+                continue
+            rows = snap.batch(ANNOTATION_ROLES[0], np.arange(start, stop)) if r['rows'] else None
+            start = stop
+            sealed = r['execution']['annotations']
+            if rows is None:
+                require(all(sealed[k] == '' for k in data.FP_ANNOTATION_CODES), 'annotation of an empty record holds rows')
+                by_ordinal[ordinal] = []
+                continue
+            require((rows['game'] == ordinal).all() and (rows['imputation'] == 0).all(),
+                    'validation rows of another game or reconstruction')
+            data.check_fp_annotation(sealed, rows)
+            require(sealed['row_ids_sha256'] == hashlib.sha256(np.ascontiguousarray(rows['row_id']).tobytes()).hexdigest(),
+                    'sealed annotation is joined to other rows')
+            out = []
+            for j in range(r['rows']):
+                rid = rows['row_id'][j].tobytes(); seat = int(rows['seat'][j]); decision = int(rows['decision'][j])
+                require(rid == c.row_id(game['game_id'], seat, decision, 0), 'stored row identity differs from its key')
+                out.append((rid, SEALED_AVAILABILITY[sealed['availability'][j]], SEALED_KIND[sealed['chosen_kind'][j]],
+                            seat, int(rows['turn'][j]), DECISION_KINDS[int(rows['kind'][j])], decision))
+                for k in REQUEST_FLAGS:
+                    flags[k] += sealed[k][j] != '0'
+            by_ordinal[ordinal] = out
+        require(start == snap.count(ANNOTATION_ROLES[0]), 'validation rows differ from their records')
+        require(sorted(by_ordinal) == wanted, 'every declared validation Foul Play game requires its committed record')
+        header = dict(schema=SCHEMA, registered=False, origin='fp', dataset_sha256=dataset.sha256,
+                      roles=list(ANNOTATION_ROLES), games=wanted,
+                      evidence=dict(route=SEALED_ROUTE, store_sha256=store_sha256, manifest_sha256=snap.manifest_sha256,
+                                    annotation_schema=data.FP_ANNOTATION_SCHEMA),
+                      rows=sum(len(v) for v in by_ordinal.values()), refused_games=0)
+        raw = _pack(header, [tuple(e) + (o,) for o in wanted for e in by_ordinal[o]])
+    finally:
+        snap.close()
+    ann = load(raw, expected_sha256=hashlib.sha256(raw).hexdigest(), dataset_sha256=dataset.sha256, origin='fp')
+    census = dict(presence, records=len(records), validation_games=len(wanted), request_flags=flags,
+                  union=ann.census(wanted))
+    return raw, census
+
+
 def _read(raw, expected_sha256, names):
     from .v5_reply_data import read_arrays
     require(type(raw) is bytes and len(raw) <= MAX_BYTES and hashlib.sha256(raw).hexdigest() == c.digest(expected_sha256),
@@ -431,7 +518,7 @@ class Annotation:
             idx.append(i)
         idx = np.asarray(idx, np.int64)
         avail, kind = self._cols['availability'][idx], self._cols['label_kind'][idx]
-        union = (kind == LABEL_KINDS.index('struggle')) | (avail == AVAILABILITY.index('struggle_only'))
+        union = (kind == LABEL_KINDS.index('struggle')) | np.isin(avail, [AVAILABILITY.index(a) for a in UNION_AVAILABILITY])
         return avail.copy(), kind.copy(), union
 
     def _select(self, games):
@@ -443,7 +530,8 @@ class Annotation:
         a, k = self._cols['availability'][take], self._cols['label_kind'][take]
         ids = self._cols['row_id'][take]
         struggle = k == LABEL_KINDS.index('struggle'); only = a == AVAILABILITY.index('struggle_only')
-        unknown = a == AVAILABILITY.index('unknown'); union = struggle | only
+        unknown = a == AVAILABILITY.index('unknown'); mixed = a == AVAILABILITY.index('inconsistent')
+        union = struggle | only | mixed
         in_roster = np.array([r.tobytes() in roster_ids for r in ids], bool) if len(ids) else np.zeros(0, bool)
         out = dict(decisions=int(take.sum()), union=int(union.sum()), labelled_struggle=int(struggle.sum()),
                    labelled_struggle_established=int((struggle & only).sum()),
@@ -452,6 +540,8 @@ class Annotation:
                    established_struggle_only=int(only.sum()),
                    established_struggle_only_switch=int((only & (k == LABEL_KINDS.index('switch'))).sum()),
                    established_struggle_only_not_labelled=int((only & ~struggle).sum()),
+                   inconsistent=int(mixed.sum()), inconsistent_labelled_struggle=int((mixed & struggle).sum()),
+                   inconsistent_switch=int((mixed & (k == LABEL_KINDS.index('switch'))).sum()),
                    uncertain_availability=int(unknown.sum()), uncertain_outside_union=int((unknown & ~struggle).sum()),
                    union_in_roster=int((union & in_roster).sum()), union_not_in_roster=int((union & ~in_roster).sum()))
         if legacy is not None:
@@ -480,6 +570,8 @@ def load(raw, *, expected_sha256, dataset_sha256, origin):
     require(((arrays['availability'] >= 0) & (arrays['availability'] < len(AVAILABILITY))).all()
             and ((arrays['label_kind'] >= 0) & (arrays['label_kind'] < len(LABEL_KINDS))).all()
             and ((arrays['kind'] >= 0) & (arrays['kind'] < len(DECISION_KINDS))).all(), 'annotation codes out of range')
+    require(origin == 'fp' or not (arrays['availability'] == AVAILABILITY.index('inconsistent')).any(),
+            'inconsistent availability is a Foul Play request annotation value only')
     require(set(np.unique(arrays['game']).tolist()) <= set(header['games']), 'annotated game outside header')
     index = {r.tobytes(): i for i, r in enumerate(arrays['row_id'])}
     require(len(index) == n, 'duplicate annotated decision')

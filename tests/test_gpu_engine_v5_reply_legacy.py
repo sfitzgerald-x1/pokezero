@@ -954,7 +954,8 @@ class ControlTest(LegacyBase):
         p = np.zeros((1, 9), np.float32); p[0, :3] = [0.3333333, 0.33333334, 0.3333333]
         self.assertEqual(int(np.argmax(np.where(legal3, metrics.log_probabilities(legacy._emitted_logs(p, legal3), legal3),
                                                 -np.inf))), 1)   # the emitted bytes keep the argmax the scorer sees
-        f32 = np.where(legal3, np.log(p).astype(np.float32), -1e4)   # a lossy float32 emission would tie at lane 0
+        f32 = np.full(p.shape, -1e4, np.float32)                  # a lossy float32 emission would tie at lane 0
+        f32[legal3] = np.log(p[legal3]).astype(np.float32)       # (logs of legal lanes only: no log of zero)
         self.assertEqual(int(np.argmax(np.where(legal3, metrics.log_probabilities(f32, legal3), -np.inf))), 0)
         q = p.copy(); q[0, :3] = [0.33333334, 0.3333333, 0.3333333]
         out = self.tolerance(p, q, legal3)                        # the stored argmax differs: refused on what is scored

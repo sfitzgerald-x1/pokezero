@@ -54,11 +54,18 @@ def human_source(i, rating):
     return dict(id=f'game-{i}', index=100 + i, vintage='strict', rating=rating, log=log)
 
 
-def build(tmp, games=GAMES, mutate=None):
+def default_fp_codes(ordinal, values):
+    """The shared fixture's request annotation: ordinary availability, the label's own kind."""
+    return ['ow00000' if label >= 4 else 'om00000' for label in values['label']]
+
+
+def build(tmp, games=GAMES, mutate=None, fp_codes=default_fp_codes):
     """A fit-capable calculator-off store from the shared fixture primitives, with track 3's additions kept in
     this module (the shared fixture is not changed): the reconstruction-resource identities of
     :class:`FakeTables`, every human game bound to :func:`human_source`, and an optional ``mutate(ordinal,
-    values)`` of the authored rows before sealing (a second store generation with the same row identities)."""
+    values)`` of the authored rows before sealing (a second store generation with the same row identities).
+    Foul Play records of the replay-bound declaration carry the request annotation ``fp_codes(ordinal, values)``,
+    sealed as the shared fixture does (a test-only stand-in for the entrance's verified child result)."""
     from pathlib import Path as _Path
     from gpu_engine import v5_reply_data as data, v5_reply_prepare as prep, v5_reply_store as store
     fx = fixtures()
@@ -82,8 +89,19 @@ def build(tmp, games=GAMES, mutate=None):
         execution = dict(schema='pokezero.reply.prepared-source.v1', source_archive_sha256=view['source_archive_sha256'],
                          resources_sha256=c.sha(view['resources']), target=None,
                          inputs_sha256=data.array_digest(values), outputs_sha256=data.array_digest(values))
-        prepared = prep._seal(values, dataset=dataset, ordinal=ordinal, census=fx.census(values),
-                              status='excluded' if role in fx.NON_FIT_EXCLUDED else 'accepted', execution=execution)
+        token = None
+        game = dataset._declared['games'][ordinal]
+        if data.fp_annotated(dataset._declared, game):
+            columns = prep.annotation_columns(fp_codes(ordinal, values))
+            execution['annotations'] = prep._annotation(columns, values)
+            token = object()
+            prep._VERIFIED_RESULTS[token] = {ordinal: prep.result_digest(ordinal, game['game_id'], values, columns)}
+        try:
+            prepared = prep._seal(values, dataset=dataset, ordinal=ordinal, census=fx.census(values),
+                                  status='excluded' if role in fx.NON_FIT_EXCLUDED else 'accepted', execution=execution,
+                                  verified=token)
+        finally:
+            prep._VERIFIED_RESULTS.pop(token, None)
         data.save_prepared(build_dir, prepared, dataset=dataset)
     manifest_sha256 = data.publish_manifest(build_dir, dataset=dataset)
     store_sha256 = store.materialize(build_dir/'manifest.json', tmp/'store', dataset=dataset,
@@ -327,6 +345,11 @@ class BoundaryTests(Base):
                 prepared(self.fx, ds, validation_ordinals(ds)[0])
             with self.assertRaises(ValueError):
                 struggle.diagnostic_build(ds, {}, origin='human')
+            with mock.patch('gpu_engine.v5_reply_store.load_store', side_effect=ValueError('snapshot acquired')):
+                with self.assertRaises(ValueError) as caught:  # the sealed-annotation reader refuses it before the snapshot
+                    struggle.read_sealed_fp(mixed['store'], store_sha256=mixed['store_sha256'],
+                                            dataset_sha256=mixed['dataset_sha256'], expected_binding=mixed['expected_binding'])
+            self.assertIn('hold-out', str(caught.exception))
 
     def test_session_is_immutable_and_exposes_copies(self):
         session = self.open([coverage('a')])
@@ -688,7 +711,7 @@ class AnnotationResourceTests(Base):
         with self.assertRaises(ValueError):
             struggle.fp_entries(dict(bundle, opponent_moves=bundle['opponent_moves'][:1]), dict(game_id='fp:g'), rounds)
 
-    def test_foul_play_annotation_is_refused_until_the_b6_replay_entrance(self):
+    def test_foul_play_annotation_never_replays_of_its_own(self):
         """No replay route of its own: the entrance refuses before reading any source, bundle or environment."""
         touched = []
         with mock.patch('gpu_engine.fp_journal_archive.load_replay_bundle', lambda *a: touched.append('bundle')), \
@@ -696,7 +719,7 @@ class AnnotationResourceTests(Base):
             for args in ((self.dataset, 0, b'{}'), (self.dataset, 0, b'{}', object(), lambda b: object())):
                 with self.assertRaises(ValueError) as caught:
                     struggle.annotate_fp_source(*args)
-                self.assertIn('B6', str(caught.exception))
+                self.assertIn('read_sealed_fp', str(caught.exception))
         self.assertEqual(touched, [])
         self.assertFalse(hasattr(struggle, 'capture_fp_rounds') or hasattr(struggle, '_Recorder'))
 
@@ -1012,8 +1035,158 @@ class BindingTests(Base):
         self.produce(session, 'H-v5', served=served)            # the matching fit is produced
 
 
+def sealed_codes(ordinal, values):
+    """Authored request annotations: on the validation Foul Play game one Struggle-only row, two inconsistent rows
+    and one row with request flags; every other row as the shared fixture writes it."""
+    codes = default_fp_codes(ordinal, values)
+    if GAMES[ordinal][:2] != ('fp', 'validation'):
+        return codes
+    label = values['label']
+    w = lambda i, move: 'w' if label[i] >= 4 else move
+    codes[STRUGGLE_DECISION] = 's' + w(STRUGGLE_DECISION, 's') + '00000'
+    codes[3] = 'i' + w(3, 's') + '00000'
+    codes[4] = 'i' + w(4, 'm') + '00000'
+    codes[5] = 'o' + w(5, 'm') + '20110'
+    return codes
+
+
+class SealedAnnotationTests(Base):
+    """The Foul Play annotation read from the store's sealed request annotations (validation rows only)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.tmp_s = tempfile.TemporaryDirectory()
+        cls.env_s = build(cls.tmp_s.name, fp_codes=sealed_codes)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp_s.cleanup()
+        super().tearDownClass()
+
+    def read(self, env=None, **kw):
+        env = env or self.env_s
+        return struggle.read_sealed_fp(env['store'], store_sha256=env['store_sha256'], dataset_sha256=env['dataset_sha256'],
+                                       expected_binding=env['expected_binding'], **kw)
+
+    def expected(self):
+        """Independent count from the authored codes and rows."""
+        ds = self.env_s['dataset']; (o,) = validation_ordinals(ds, 'fp')
+        values = self.fx.rows(ds, o, GAMES[o][2], GAMES[o][3], seed=o)
+        codes = sealed_codes(o, values)
+        avail = [k[0] for k in codes]; kind = [k[1] for k in codes]
+        union = [a in 'si' or k == 's' for a, k in zip(avail, kind)]
+        return o, values, codes, dict(decisions=len(codes), union=sum(union), inconsistent=avail.count('i'),
+                                      established_struggle_only=avail.count('s'), labelled_struggle=kind.count('s'),
+                                      inconsistent_switch=sum(a == 'i' and k == 'w' for a, k in zip(avail, kind)),
+                                      established_struggle_only_switch=sum(a == 's' and k == 'w' for a, k in zip(avail, kind)))
+
+    def test_reader_joins_sealed_annotations_to_validation_rows(self):
+        raw, census = self.read()
+        o, values, codes, want = self.expected()
+        self.assertEqual({k: census['union'][k] for k in want}, want)
+        self.assertEqual(want['inconsistent'], 2)
+        self.assertEqual(census['union']['uncertain_availability'], 0)
+        records = len(GAMES)
+        self.assertEqual((census['fp_annotated'], census['human_unannotated'], census['records']),
+                         (sum(g[0] == 'fp' for g in GAMES), sum(g[0] == 'human' for g in GAMES), records))
+        self.assertEqual(census['request_flags'], dict(move_disabled=1, move_pp_zero=0, pp_omitted=1, trapped=1,
+                                                       maybe_trapped=0))
+        ann = struggle.load(raw, expected_sha256=hashlib.sha256(raw).hexdigest(),
+                            dataset_sha256=self.env_s['dataset_sha256'], origin='fp')
+        self.assertFalse(ann.registered)
+        self.assertEqual(ann.header['evidence']['route'], struggle.SEALED_ROUTE)
+        self.assertEqual(ann.header['evidence']['store_sha256'], self.env_s['store_sha256'])
+        avail, kind, union = ann.lookup(values['row_id'])
+        names = dict(o='ordinary', s='struggle_only', i='inconsistent')
+        self.assertEqual([struggle.AVAILABILITY[a] for a in avail], [names[k[0]] for k in codes])
+        self.assertEqual(union.tolist(), [k[0] in 'si' or k[1] == 's' for k in codes])
+
+    def test_inconsistent_rows_are_in_the_session_union_for_every_participant(self):
+        raw, census = self.read()
+        session = self.open([coverage('a', mode='foulplay'), coverage('b', mode='foulplay')], env=self.env_s,
+                            origin='fp', annotation=(raw, hashlib.sha256(raw).hexdigest()))
+        _, _, _, want = self.expected()
+        got = session.census()['annotation']['union']
+        self.assertEqual((got['union'], got['inconsistent']), (want['union'], want['inconsistent']))
+        rows = session.rows()
+        scope = rows['origin'] == 'fp'
+        self.assertEqual(int(rows['union'][scope].sum()), want['union'])
+        self.assertEqual(scoring.score(session, dict(a=self.produce(session, 'a'), b=self.produce(session, 'b')))['origin'], 'fp')
+
+    def test_reader_annotation_is_diagnostic_and_registered_foul_play_stays_refused(self):
+        try:
+            raw, _ = self.read()
+        except ValueError as error:
+            self.fail(f'the reader must return a diagnostic annotation: {error}')
+        with self.assertRaises(ValueError) as caught:
+            self.open([coverage('a', mode='foulplay', kind='v5-export')], env=self.env_s, origin='fp',
+                      purpose='registered', annotation=(raw, hashlib.sha256(raw).hexdigest()))
+        self.assertIn('Foul Play', str(caught.exception))
+
+    def test_inconsistent_availability_is_foul_play_only(self):
+        ds = self.env_s['dataset']
+        entries = {o: [e + () for e in prepared(self.fx, ds, o).entries] for o in validation_ordinals(ds)}
+        o = validation_ordinals(ds)[0]
+        entries[o][0] = (entries[o][0][0], 'inconsistent') + tuple(entries[o][0][2:])
+        raw = struggle.diagnostic_build(ds, entries, origin='human')
+        with self.assertRaises(ValueError) as caught:
+            struggle.load(raw, expected_sha256=hashlib.sha256(raw).hexdigest(), dataset_sha256=ds.sha256, origin='human')
+        self.assertIn('Foul Play request annotation value only', str(caught.exception))
+
+    def test_reader_refuses_a_rejoined_or_misplaced_annotation(self):
+        """The reader rechecks the sealed annotation against the rows it decoded, not only B's verifier."""
+        from gpu_engine import v5_reply_store as store
+        real = store.Snapshot.batch
+
+        def shifted(snap, role, indices):           # the snapshot hands back another record's rows
+            out = real(snap, role, indices)
+            return {k: v[::-1].copy() for k, v in out.items()}
+        with mock.patch.object(store.Snapshot, 'batch', shifted):
+            with self.assertRaises(ValueError):
+                self.read()
+        roles = []
+
+        def recorded(snap, role, indices):
+            roles.append(role)
+            return real(snap, role, indices)
+        with mock.patch.object(store.Snapshot, 'batch', recorded):
+            self.read()
+        self.assertEqual(set(roles), {'validation'})   # only validation rows are ever decoded
+
+    def test_reader_requires_the_annotation_on_every_foul_play_record(self):
+        from gpu_engine import v5_reply_store as store
+        real = store.Snapshot.records
+
+        def stripped(snap):
+            records = real.fget(snap)
+            for r in records:
+                r['execution'].pop('annotations', None)
+            return records
+        with mock.patch.object(store.Snapshot, 'records', property(stripped)):
+            with self.assertRaises(ValueError) as caught:
+                self.read()
+        self.assertIn('every Foul Play record', str(caught.exception))
+
+    def test_reader_refuses_an_annotation_on_a_human_record(self):
+        from gpu_engine import v5_reply_store as store
+        real = store.Snapshot.records
+
+        def added(snap):
+            records = real.fget(snap)
+            fp = next(r for r in records if 'annotations' in r['execution'])
+            for r in records:
+                r['execution'].setdefault('annotations', fp['execution']['annotations'])
+            return records
+        with mock.patch.object(store.Snapshot, 'records', property(added)):
+            with self.assertRaises(ValueError) as caught:
+                self.read()
+        self.assertIn('no human record', str(caught.exception))
+
+
 class FoulPlayDisabledTests(Base):
-    """PREREG 11:49 entry, item 12: genuine Foul Play scoring is disabled until the B6 rebuild; synthetic excepted."""
+    """PREREG 11:49 entry, item 12: genuine Foul Play scoring is disabled until the pinned-store rebuild; synthetic
+    excepted."""
 
     def test_genuine_foul_play_is_refused_everywhere_and_synthetic_runs(self):
         with self.assertRaises(ValueError) as caught:

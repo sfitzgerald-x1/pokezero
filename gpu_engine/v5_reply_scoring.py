@@ -35,7 +35,7 @@ Scope and rules (pre-registration, 09:10 UTC):
 - Temperatures: one frozen policy and pin per contrast family; calibration
   requires complete coverage of the family's frozen rows by every member.
 - Genuine Foul Play scoring is disabled until its Struggle annotation is
-  rebuilt through the B6 child entrance (item 12).
+  rebuilt from the pinned store's sealed request annotations and pinned (item 12).
 - Registered predictions come only from the checked producer, which pairs each
   batch's row identities with the served export's outputs for that same batch.
   The array serializer is for synthetic sessions only.
@@ -415,7 +415,8 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
     registered session with an incumbent, whose key map must come from the frozen route.
 
     Genuine Foul Play scoring is disabled (PREREG 11:49 entry, item 12) until the Foul Play Struggle annotation is
-    rebuilt through the B6 child entrance and pinned: a registered Foul Play session is refused.
+    rebuilt from the pinned store's sealed request annotations (``struggle.read_sealed_fp``) and pinned: a registered
+    Foul Play session is refused.
 
     Coverage (rule b, PREREG item 11): the session freezes the eligible base (full labels of the scored origin
     outside the Struggle-state union) and its cells. Coverage, the 0.5% STOP and support are then built per
@@ -427,8 +428,8 @@ def open_session(directory, *, store_sha256, dataset_sha256, expected_binding, a
     """
     require(purpose in PURPOSES and origin in ORIGINS, 'explicit session purpose and scored origin required')
     require(not (purpose == 'registered' and origin == 'fp'),
-            'genuine Foul Play scoring is disabled until the Foul Play Struggle annotation is rebuilt through the B6 '
-            'child entrance and pinned')
+            'genuine Foul Play scoring is disabled until the Foul Play Struggle annotation is rebuilt from the pinned '
+            "store's sealed request annotations and pinned")
     # one detached snapshot of each caller value, before any check; only the snapshots are used from here on
     binding = c.document(c.canonical(expected_binding))
     target = None if expected_target is None else c.document(c.canonical(expected_target))
