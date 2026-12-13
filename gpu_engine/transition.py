@@ -1286,7 +1286,7 @@ def step_with_chance(state: BattleState, actions: jax.Array, table: MoveTable,
                 item=_active(work.item,work,side),species=_active(work.species,work,side))
         # Reflect / Light Screen (side_screens): the defender side's screen for the runtime category; Brick Break's
         # TryHit has removed them before its own damage. gen3_damage drops the factor on a critical hit.
-        screen = jnp.zeros_like(acts)
+        screen = False   # a literal, so a state without the leaves lowers to the program it did before them
         if table.screens is not None and screens_rules.present(work):
             screen = screens_rules.halves(work,foe,physical,rows) & ~table.screens.brick_break[move]
             if _lifecycle_trace:_public_trace=status_callbacks.unknown(_public_trace,acts & screen)
