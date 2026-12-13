@@ -81,6 +81,9 @@ def _recipe(config,factory):
     declared=dict(self_moves=True) if getattr(factory.contract,'self_moves',False) else {}
     # The set-posterior law: a law factory records its version (off recipes are byte-identical); the namespace binds it.
     if getattr(factory.contract,'set_posterior_law',None) is not None:declared['set_posterior_law']=factory.contract.set_posterior_law
+    # A declared set source: recorded with its lineage digest (undeclared recipes are byte-identical); the namespace binds it.
+    from .set_source import write_declaration as write_set_source
+    write_set_source(declared,getattr(factory.contract,'set_source',None))
     return dict(schema=SCHEMA,actor_version='v5',config=resolved,actor_namespace=factory.contract.namespace,**declared,
         archive_sha256=json.loads(factory.metadata)['weights_archive_sha256'],
         checkpoint_sha256=factory.contract.checkpoint_sha256,
@@ -103,7 +106,7 @@ async def load_and_run(config,archive,*,catalog,contract,expected_archive_sha256
             expected_archive_sha256=expected_archive_sha256,expected_checkpoint_sha256=expected_checkpoint_sha256,
             expected_category_vocabulary_sha256=expected_category_vocabulary_sha256,
             expected_label_vocabulary_sha256=expected_label_vocabulary_sha256,deterministic=deterministic,
-            compute_dtype=compute_dtype,enable_v5=True)
+            compute_dtype=compute_dtype,enable_v5=True,expected_set_source=contract.set_source)
         return await run_panel(config,factory,enable_v5=True,**run_options)
 
 

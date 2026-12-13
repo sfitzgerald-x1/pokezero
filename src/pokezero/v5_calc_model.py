@@ -51,12 +51,16 @@ CALC_PREFIX, CLASS_PREFIX = 'c.', 'k.'     # the calculator's vocabulary-row tab
 RUNG_DEFAULT = dict(M=10, R=2, E=None, ko3_scope='all', setup='ko12', approximations=())
 
 
-def build(runtime_document, model_config, k1, *, rung=None, set_posterior_law=None):
+def build(runtime_document, model_config, k1, *, rung=None, set_posterior_law=None, set_source=None):
     """(tables, calculator declaration, meta) from a V2 runtime document's category vocabulary and Showdown dex and
-    workstream P's K1 class-table payload (the source is one build argument: a refresh rebuilds all three)."""
+    workstream P's K1 class-table payload (the source is one build argument: a refresh rebuilds all three).
+
+    The K1 payload must be built on the run's set source: the champion contract's source for an undeclared run, the
+    lineage's source, prior and class tables for a declared one (``set_source``). The declaration is unchanged."""
     from . import damage_calc as dc, v5_calc as v5, v5_calc_classes as vcl, v5_worker as worker
     from .dex import load_showdown_dex_cached
     dc.check_layout()
+    check_k1_source(k1, set_source)
     vocabulary = worker._record(runtime_document['category_vocabulary'])
     dex = load_showdown_dex_cached(runtime_document['showdown']['root'])
     tables, meta = dc.build_tables(vocabulary['tokens'], dex, rows=model_config.category_vocab_size)
@@ -74,12 +78,26 @@ def build(runtime_document, model_config, k1, *, rung=None, set_posterior_law=No
         # the declared law's item-held column, carried as an array length so a traced consumer reads it statically
         merged[v5.LAW_HELD_KEY] = np.zeros(v5.HELD_ITEM_COLUMN + 1, np.int32)
     declared = dict(version=v5.VERSION, rung=rung, normalisation_sha256=v5.normalisation_sha256(),
-                    tables_sha256=vcl.tables_sha256(merged), k1=k1_declaration(k1, set_posterior_law=set_posterior_law),
+                    tables_sha256=vcl.tables_sha256(merged), k1=k1_declaration(k1, set_posterior_law=set_posterior_law, set_source=set_source),
                     source=dict(showdown=runtime_document['showdown'].get('commit')))
     return merged, json.loads(json.dumps(declared)), {k: v for k, v in meta.items() if k != 'text'}
 
 
-def k1_declaration(k1, *, set_posterior_law=None):
+def check_k1_source(k1, set_source=None):
+    """Refuse a K1 class-table payload built on another set source than the run's (its lanes are that source's variant
+    order): the champion contract's source when undeclared; the lineage's source, prior and table digest when declared."""
+    from . import set_source as declared_source
+    name = declared_source.check(set_source, context='v5 calculator')
+    prior_sha256, source_hash = declared_source.law_inputs(name)
+    if type(k1) is not dict or k1.get('source_hash') != source_hash:
+        raise ValueError(f"v5 calculator: the K1 class tables were built on source {k1.get('source_hash') if type(k1) is dict else None!r}, "
+                         f"not on set source '{declared_source.describe(name)}' ({source_hash})")
+    if name is not None and (k1.get('prior_sha256') != prior_sha256
+                             or k1.get('sha256') != declared_source.lineage(name).k1_tables_sha256):
+        raise ValueError(f"v5 calculator: the K1 class tables are not set source '{name}''s lineage tables")
+
+
+def k1_declaration(k1, *, set_posterior_law=None, set_source=None):
     """The calculator declaration's ``k1`` entry for a K1 class-table payload under a law (build's, and what a consumer such as
     the search server derives from the K1 payload it serves to compare an archive's): the payload's own sha256, prior,
     source hash and class sizes, the law version, and when the law is declared its hash and held-item column."""
@@ -89,10 +107,10 @@ def k1_declaration(k1, *, set_posterior_law=None):
                declared=k1.get('declared'), law=check_law(set_posterior_law))
     if set_posterior_law is not None:   # the law's hash and held column beside its version (absent when off)
         from .posterior_law_flag import run_declaration
-        from .set_posterior_tables import K1_PRIOR_SHA256
-        if k1.get('prior_sha256') != K1_PRIOR_SHA256:
+        from .set_source import law_inputs
+        if k1.get('prior_sha256') != law_inputs(set_source)[0]:
             raise ValueError('K1 class tables were built on a different prior than the declared law reads')
-        out['law_sha256'] = run_declaration(set_posterior_law)[1]
+        out['law_sha256'] = run_declaration(set_posterior_law, set_source)[1]
         out['held_column'] = v5.HELD_ITEM_COLUMN
     return json.loads(json.dumps(out))
 

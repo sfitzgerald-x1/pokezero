@@ -256,6 +256,63 @@ def require_equal(recorded: str | None, expected: str | None, *, context: str) -
                       f"'{describe(expected)}'")
 
 
+def law_inputs(name: Any) -> tuple[str, str]:
+    """(K1 prior digest, source binding) the set-posterior law hash binds for a run on this set source: the frozen K1
+    prior and the champion contract's belief source for the default, the lineage's for a declared pin."""
+    name = check(name)
+    if name is None:
+        from .live_protocol_actor import ActorContract
+        from .set_posterior_tables import K1_PRIOR_SHA256
+        return K1_PRIOR_SHA256, ActorContract.champion().belief_set_source_hash
+    record = LINEAGES[name]
+    return record.k1_prior_sha256, record.source_hash
+
+
+def name_of_source_hash(source_hash: Any) -> str | None:
+    """The declarable pin whose lineage has this source hash, or None (the default, or no lineage)."""
+    for name, record in LINEAGES.items():
+        if record.source_hash == source_hash:
+            return name
+    return None
+
+
+def declared_prior_inputs(source: Any):
+    """(weight table, context counts, recorded K1 prior digest) of the declared pin whose lineage has this source's
+    hash, for ``set_posterior_tables.k1_prior``; None for any other source (the default pin's tables apply)."""
+    name = name_of_source_hash(getattr(getattr(source, 'metadata', None), 'source_hash', None))
+    if name is None:
+        return None
+    from . import search_tables as ST
+    from .generator_weights import generator_weights_from_payload
+    record = LINEAGES[name]
+    pin = ST.search_table_pin(record.pin)
+    table = generator_weights_from_payload(source, ST.pack_payload(pin.name, 'generator_weights'),
+                                           ST.PACK[pin.name]['generator_weights'][1],
+                                           showdown_commit=pin.showdown_commit, executed_sha256=pin.executed_sha256)
+    return table, ST.pack_payload(pin.name, 'p1_contexts'), record.k1_prior_sha256
+
+
+# The runtime document's optional key: {"name": pin, "root": absolute path of the pin's built checkout}. The runtime's
+# `showdown` entry stays the mechanics checkout.
+RUNTIME_KEYS = ('name', 'root')
+
+
+def runtime_declaration(runtime: Mapping, *, context: str = 'runtime') -> tuple[str | None, str | None]:
+    """(name, root) a runtime document declares; (None, None) when it has no ``set_source`` key."""
+    if KEY not in runtime:
+        return None, None
+    value = runtime[KEY]
+    if type(value) is not dict or set(value) != set(RUNTIME_KEYS):
+        raise _refuse(f'{context}: set_source must be exactly {{name, root}}')
+    name = check(value['name'], context=context)
+    if name is None:
+        raise _refuse(f'{context}: a set_source key must name a pin (absent = {DEFAULT})')
+    root = value['root']
+    if type(root) is not str or not Path(root).is_absolute():
+        raise _refuse(f'{context}: set_source root must be an absolute path')
+    return name, root
+
+
 # ---------------------------------------------------------------------------------------------------- source payload
 # Copied from #2085 (src/pokezero/set_versions.py; _plain as of its head 0a383add: exact types, exact str keys) so that
 # its rule-port entry at a pin's commit and the lineage here record the same digest. Replace with an import when #2085

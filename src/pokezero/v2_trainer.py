@@ -750,6 +750,7 @@ class Runtime:
     set_posterior_law: int | None = None  # workstream P's law (pokezero.posterior_law_flag), recorded in checkpoints
     v5_calc: dict | None = None           # the v5 calculator layer's declaration (None = off)
     v5_calc_tables: dict | None = None    # its static numpy tables
+    set_source: str | None = None         # a declared set source (pokezero.set_source), recorded in checkpoints
 
 
 def _distributed(process_group):
@@ -772,7 +773,7 @@ def build_optimizer(parameters, train_config, kind):
 
 
 def create(model_config, loss_config, train_config, v2_config=None, *, enable_v5=False, device=None, process_group=None,
-           self_moves=False, damage_calc=None, set_posterior_law=None, v5_calc=None):
+           self_moves=False, damage_calc=None, set_posterior_law=None, v5_calc=None, set_source=None):
     """Scratch runtime. Model parameters and the RNG state come from ``v5_training.create``.
 
     ``device`` overrides ``train_config.device`` for placement only (for example,
@@ -783,21 +784,24 @@ def create(model_config, loss_config, train_config, v2_config=None, *, enable_v5
         raise ValueError('campaign cooldown starts from its verified completed parent checkpoint')
     runtime = _create_runtime(model_config, loss_config, train_config, v2_config, enable_v5=enable_v5,
         device=device, process_group=process_group, self_moves=self_moves, damage_calc=damage_calc,
-        set_posterior_law=set_posterior_law, v5_calc=v5_calc)
+        set_posterior_law=set_posterior_law, v5_calc=v5_calc, set_source=set_source)
     _broadcast_parameters(runtime)
     return runtime
 
 
 def _create_runtime(model_config, loss_config, train_config, v2_config, *, enable_v5, device, process_group, self_moves,
-                    damage_calc=None, set_posterior_law=None, v5_calc=None):
+                    damage_calc=None, set_posterior_law=None, v5_calc=None, set_source=None):
     """``damage_calc`` = (tables, declaration) adds the zero calc projection before the optimizer is built.
-    ``set_posterior_law`` (2, 3 or None) changes no parameter: the learner reads stored rows; checkpoints record it."""
+    ``set_posterior_law`` (2, 3 or None) changes no parameter: the learner reads stored rows; checkpoints record it.
+    ``set_source`` (a declared pin, or None) likewise changes no parameter; checkpoints record it."""
     if enable_v5 is not True:
         raise ValueError('explicit v5 trainer enablement required')
     if type(self_moves) is not bool:
         raise ValueError('explicit bool self_moves required')
     from .posterior_law_flag import check as check_law
     check_law(set_posterior_law, context='trainer runtime')
+    from .set_source import check as check_set_source
+    check_set_source(set_source, context='trainer runtime')
     v2_config = V2Config() if v2_config is None else v2_config
     if type(v2_config) is not V2Config:
         raise ValueError('explicit V2 configuration required')
@@ -831,7 +835,7 @@ def _create_runtime(model_config, loss_config, train_config, v2_config, *, enabl
     runtime = Runtime(model_config, loss_config, train_config, v2_config, base.model, optimizer, rng,
         contract.contract_descriptor(), device, world_size, rank, process_group, self_moves=self_moves,
         damage_calc=calc_declared, calc_tables=calc_tables, set_posterior_law=set_posterior_law,
-        v5_calc=v5_declared, v5_calc_tables=v5_tables)
+        v5_calc=v5_declared, v5_calc_tables=v5_tables, set_source=set_source)
     return runtime
 
 
@@ -1223,7 +1227,9 @@ def _v5_metadata(runtime):
         metadata['v5_calc'] = dict(runtime.v5_calc)
     from .posterior_law_flag import run_declaration, write_declaration
     # the version and its law hash, only when declared: law-off metadata is unchanged
-    write_declaration(metadata, *run_declaration(runtime.set_posterior_law))
+    write_declaration(metadata, *run_declaration(runtime.set_posterior_law, runtime.set_source))
+    from . import set_source as declared_source
+    declared_source.write_declaration(metadata, runtime.set_source)   # only when declared: undeclared metadata is unchanged
     return metadata
 
 
@@ -1407,7 +1413,8 @@ def _write_checkpoint(path, runtime, rng_by_rank):
 def load_checkpoint(path, *, enable_v5=False, v2_config=None, expected_model_config=None, expected_loss_config=None,
                     expected_train_config=None, device=None, process_group=None, expected_self_moves=None,
                     off_provenance=None, expected_checkpoint_sha256=None, damage_calc=None, calc_warm_start=False,
-                    allow_world_size_change=False, set_posterior_law=None, law_warm_start=False, v5_calc=None):
+                    allow_world_size_change=False, set_posterior_law=None, law_warm_start=False, v5_calc=None,
+                    set_source=None):
     """Resume a V2 checkpoint exactly: model, optimizer, RNG, cursor and counters.
 
     ``v2_config`` may change execution-only choices (mode, check interval,
@@ -1425,7 +1432,8 @@ def load_checkpoint(path, *, enable_v5=False, v2_config=None, expected_model_con
             expected_self_moves=expected_self_moves, off_provenance=off_provenance,
             expected_checkpoint_sha256=expected_checkpoint_sha256, world_size=world_size, damage_calc=damage_calc,
             calc_warm_start=calc_warm_start, allow_world_size_change=allow_world_size_change,
-            set_posterior_law=set_posterior_law, law_warm_start=law_warm_start, v5_calc=v5_calc)
+            set_posterior_law=set_posterior_law, law_warm_start=law_warm_start, v5_calc=v5_calc,
+            set_source=set_source)
     except Exception as exc:
         if world_size == 1:
             raise
@@ -1448,7 +1456,7 @@ def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, ex
                         expected_train_config, device, process_group, expected_self_moves,
                         off_provenance, expected_checkpoint_sha256, world_size, damage_calc=None,
                         calc_warm_start=False, allow_world_size_change=False, set_posterior_law=None,
-                        law_warm_start=False, v5_calc=None):
+                        law_warm_start=False, v5_calc=None, set_source=None):
     """``damage_calc`` = (tables, declaration) or None must equal the checkpoint's own declaration, except that a
     ``calc_warm_start`` (a branch from a parent without the layer) adds a zero projection with fresh AdamW state.
     ``allow_world_size_change`` (branches only) restores a parent saved at another rank count; ranks beyond the
@@ -1508,7 +1516,11 @@ def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, ex
     from .posterior_law_flag import read_declaration, require_equal_declaration, run_declaration
     saved_law = read_declaration(metadata, context='checkpoint')
     if not (law_warm_start and saved_law == (None, None)):
-        require_equal_declaration(saved_law, run_declaration(set_posterior_law), context='checkpoint resume')
+        require_equal_declaration(saved_law, run_declaration(set_posterior_law, set_source), context='checkpoint resume')
+    # A declared set source: the checkpoint's must equal the run's exactly (no warm start crosses set sources).
+    from . import set_source as declared_source
+    declared_source.require_equal(declared_source.read_declaration(metadata, context='checkpoint')[0], set_source,
+                                  context='checkpoint resume')
     saved_v5 = metadata.get('v5_calc')
     if saved_v5 is not None:
         from . import v5_calc_model as v5_layer
@@ -1519,7 +1531,7 @@ def _restore_checkpoint(path, *, enable_v5, v2_config, expected_model_config, ex
         raise ValueError('run declares the v5 calculator but the checkpoint has none (not a warm-start branch)')
     runtime = _create_runtime(model, loss, training, v2_config, enable_v5=True, device=device,
         process_group=process_group, self_moves=self_moves, damage_calc=damage_calc, set_posterior_law=set_posterior_law,
-        v5_calc=v5_calc)
+        v5_calc=v5_calc, set_source=set_source)
     if v5_calc is not None and saved_v5 is None:
         from . import v5_calc_model as v5_layer
         missing, unexpected = runtime.model.load_state_dict(payload['state_dict'], strict=False)

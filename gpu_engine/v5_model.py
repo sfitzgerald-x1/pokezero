@@ -213,6 +213,9 @@ def export(checkpoint, out, *, expected_checkpoint_sha256, enable_v5=False, self
     # Workstream P's law: the checkpoint's declaration, copied only when present (law-off archive bytes are unchanged).
     from pokezero.posterior_law_flag import read_declaration, write_declaration
     write_declaration(result, *read_declaration(metadata, context='checkpoint'))
+    # A declared set source: copied from the checkpoint only when present (undeclared archive bytes are unchanged).
+    from pokezero import set_source as declared_source
+    declared_source.write_declaration(result, declared_source.read_declaration(metadata, context='checkpoint')[0])
     encoded = np.frombuffer(json.dumps(result, sort_keys=True, allow_nan=False).encode(), np.uint8)
     archive = io.BytesIO()
     np.savez_compressed(archive, metadata_json=encoded, **params)
@@ -224,8 +227,12 @@ def export(checkpoint, out, *, expected_checkpoint_sha256, enable_v5=False, self
 
 
 def load(path, *, expected_archive_sha256, expected_checkpoint_sha256, expected_category_vocabulary_sha256,
-        expected_label_vocabulary_sha256, enable_v5=False):
-    """Load an opt-in actor archive with explicit caller-selected namespaces."""
+        expected_label_vocabulary_sha256, enable_v5=False, expected_set_source=None):
+    """Load an opt-in actor archive with explicit caller-selected namespaces.
+
+    ``expected_set_source``: the set source (pokezero.set_source) the caller's tables are built from, None = the
+    default. An archive whose declared set source differs is refused, naming both: every loader not adapted to a
+    declared set source passes nothing and so refuses a declared archive by name."""
     if enable_v5 is not True:
         raise ValueError('explicit v5 actor enablement required')
     for value in (expected_archive_sha256, expected_checkpoint_sha256,
@@ -240,6 +247,9 @@ def load(path, *, expected_archive_sha256, expected_checkpoint_sha256, expected_
         archive_self_moves(metadata)
         from pokezero.posterior_law_flag import read_declaration
         read_declaration(metadata, context='actor archive')
+        from pokezero import set_source as declared_source
+        declared_source.require_equal(declared_source.read_declaration(metadata, context='actor archive')[0],
+                                      expected_set_source, context='v5 actor archive')
         params = {name: archive[name] for name in archive.files if name != 'metadata_json'}
     from pokezero import damage_calc_model as calc_model, v5_calc_model as v5_layer
     params, calc = calc_model.split_params(params)

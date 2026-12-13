@@ -381,9 +381,14 @@ class Plan:
     # Workstream P's set-posterior law (pokezero.posterior_law_flag): 2 or 3 when declared, None = off. Like self_moves,
     # the manifest records it only when declared, and every collector, checkpoint, export and actor load follows it.
     set_posterior_law:int|None=None
+    # A declared set source (pokezero.set_source): the pin every table and both vocabularies of the run are built from,
+    # None = the default. The manifest records it (with its lineage digest) only when declared.
+    set_source:str|None=None
 
     def __post_init__(self):
         if type(self.self_moves) is not bool:raise ValueError('explicit bool self_moves required')
+        from .set_source import check as check_set_source
+        check_set_source(self.set_source,context='plan')
         from .posterior_law_flag import check as check_law
         check_law(self.set_posterior_law,context='plan')
         if type(self.train_both_seats) is not bool:raise ValueError('explicit bool train_both_seats required')
@@ -468,7 +473,10 @@ class Plan:
         if self.self_moves:value['self_moves']=True
         if self.set_posterior_law is not None:   # the version and its law hash (derived; written only when declared)
             from .posterior_law_flag import run_declaration,write_declaration
-            write_declaration(value,*run_declaration(self.set_posterior_law))
+            write_declaration(value,*run_declaration(self.set_posterior_law,self.set_source))
+        if self.set_source is not None:   # the pin and its lineage digest (derived; written only when declared)
+            from .set_source import write_declaration as write_set_source
+            write_set_source(value,self.set_source)
         if self.train_both_seats:value['train_both_seats']=True
         if self.historical_anchor_slots:
             rule = ('UNIFORM_24_RECENT_8_EXACT_LOG_AGE_SLOTS_ELSE_CURRENT_AFTER_WARMUP'
@@ -839,6 +847,10 @@ def _run(plan,path,*,backend,resume=False,enable_v5=False,evaluation_hook=None,m
     no outcome-dependent allocation exists. An explicitly declared external
     milestone hook records its result; it never promotes or retunes an arm.
     """
+    if getattr(plan,'set_source',None) is not None:
+        # The v5 trainer's checkpoints and snapshots do not record a set source; a declared run trains on the V2 fused
+        # route (gpu_engine.v2_fused), whose trainer, checkpoints and archives carry it.
+        raise MissingDependency(f"a plan declaring set source '{plan.set_source}' trains on the V2 fused route only")
     if type(measure_timings)is not bool:raise ValueError('explicit runtime timing choice required')
     if type(iteration_policy_lag)is not int or iteration_policy_lag not in (0,1):
         raise ValueError('explicit zero or one iteration policy lag required')
