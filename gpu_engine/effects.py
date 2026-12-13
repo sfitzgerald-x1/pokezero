@@ -64,9 +64,19 @@ HIT_SELF_BOOSTS = {"superpower": [-1, -1, 0, 0, 0, 0, 0]}
 TARGET_BOOSTS = {"charm": [-2, 0, 0, 0, 0, 0, 0],
     # Mechanics batch 1: primary boosts (data/moves.ts leer def -1, flash accuracy -1 with gen3 accuracy 70,
     # swagger atk +2 with its volatileStatus confusion below; gen6's accuracy 90 is inherited by Gen 3).
-    "leer": [0, -1, 0, 0, 0, 0, 0], "flash": [0, 0, 0, 0, 0, -1, 0], "swagger": [2, 0, 0, 0, 0, 0, 0]}
-# Primary volatileStatus confusion on the target (data/moves.ts swagger), after the boosts (runMoveEffects order).
-PRIMARY_CONFUSION = ("swagger",)
+    "leer": [0, -1, 0, 0, 0, 0, 0], "flash": [0, 0, 0, 0, 0, -1, 0], "swagger": [2, 0, 0, 0, 0, 0, 0],
+    # Mechanics batch 2: primary foe-target boosts (data/moves.ts; gen5 overrides sweetscent evasion -1
+    # and stringshot spe -1, inherited by Gen 3; tickle carries flags.bypasssub in data/mods/gen3/moves.ts;
+    # flatter pairs spa +1 with PRIMARY_CONFUSION below).
+    "tailwhip": [0, -1, 0, 0, 0, 0, 0], "sandattack": [0, 0, 0, 0, 0, -1, 0],
+    "scaryface": [0, 0, 0, 0, -2, 0, 0], "sweetscent": [0, 0, 0, 0, 0, 0, -1],
+    "smokescreen": [0, 0, 0, 0, 0, -1, 0], "tickle": [-1, -1, 0, 0, 0, 0, 0],
+    "cottonspore": [0, 0, 0, 0, -2, 0, 0], "faketears": [0, 0, 0, -2, 0, 0, 0],
+    "featherdance": [-2, 0, 0, 0, 0, 0, 0], "flatter": [0, 0, 1, 0, 0, 0, 0],
+    "stringshot": [0, 0, 0, 0, -1, 0, 0], "kinesis": [0, 0, 0, 0, 0, -1, 0]}
+# Primary volatileStatus confusion on the target (data/moves.ts swagger; batch 2 adds confuseray, sweetkiss,
+# flatter, teeterdance), after the boosts (runMoveEffects order).
+PRIMARY_CONFUSION = ("swagger", "confuseray", "sweetkiss", "flatter", "teeterdance")
 # onTryBoost of a foe-caused drop (data/abilities.ts clearbody/whitesmoke delete
 # every negative stage, hypercutter only Attack; gen3 inherits them unchanged).
 DROP_BLOCK = {"clearbody": [True] * 7, "whitesmoke": [True] * 7,
@@ -82,7 +92,9 @@ def from_metadata(metadata):
     status = np.zeros(len(names),np.int32)
     for name, value in {"toxic":m.TOX,"poisonpowder":m.PSN,"thunderwave":m.PAR,
             "stunspore":m.PAR,"willowisp":m.BRN,"sleeppowder":m.SLP,
-            "hypnosis":m.SLP,"spore":m.SLP,"sing":m.SLP,"lovelykiss":m.SLP}.items():
+            "hypnosis":m.SLP,"spore":m.SLP,"sing":m.SLP,"lovelykiss":m.SLP,
+            # Mechanics batch 2: primary poison (data/moves.ts poisongas, gen4 accuracy 55 / target normal).
+            "poisongas":m.PSN}.items():
         if name in index: status[index[name]] = value
     boosts = np.zeros((len(names),7),np.int32)
     for name, values in {
@@ -94,6 +106,10 @@ def from_metadata(metadata):
         "barrier":[0,2,0,0,0,0,0], "meditate":[1,0,0,0,0,0,0],
         "howl":[1,0,0,0,0,0,0], "doubleteam":[0,0,0,0,0,0,1],
         "curse":CURSE_BOOSTS,
+        # Mechanics batch 2: primary self-boosts (data/moves.ts; gen4 overrides growth to spa +1, inherited by Gen 3).
+        "harden":[0,1,0,0,0,0,0], "growth":[0,0,1,0,0,0,0],
+        "withdraw":[0,1,0,0,0,0,0], "cosmicpower":[0,1,0,1,0,0,0],
+        "acidarmor":[0,2,0,0,0,0,0], "sharpen":[1,0,0,0,0,0,0],
     }.items():
         if name in index: boosts[index[name]] = values
     hit_self = np.zeros((len(names),7),np.int32)

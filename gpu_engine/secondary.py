@@ -44,6 +44,37 @@ EFFECTS = {
     "blizzard": (10, m.FRZ, False, False),
 }
 
+# Mechanics batch 2: remaining table-level Gen 3 status, SpD-drop and flinch secondaries (data/moves.ts;
+# gen5 overrides Poison Fang's secondary to 30% tox, inherited by Gen 3). Kept separate from EFFECTS so the
+# pinned legacy fixture over EFFECTS keeps its exact catalog, while from_metadata() builds the same
+# SecondaryTable leaves (chance, status, spd_drop, flinch) with no new fields.
+EXTRA_EFFECTS = {
+    "bite": (30, m.NONE, False, True),
+    "astonish": (30, m.NONE, False, True),
+    "ember": (10, m.BRN, False, False),
+    "stomp": (30, m.NONE, False, True),
+    "poisonsting": (30, m.PSN, False, False),
+    "dragonbreath": (30, m.PAR, False, False),
+    "lick": (30, m.PAR, False, False),
+    "spark": (30, m.PAR, False, False),
+    "twister": (20, m.NONE, False, True),
+    "powdersnow": (10, m.FRZ, False, False),
+    "smog": (40, m.PSN, False, False),
+    "thundershock": (10, m.PAR, False, False),
+    "zapcannon": (100, m.PAR, False, False),
+    "extrasensory": (10, m.NONE, False, True),
+    "heatwave": (10, m.BRN, False, False),
+    "poisonfang": (30, m.TOX, False, False),
+    "flamewheel": (10, m.BRN, False, False),
+    "sludge": (30, m.PSN, False, False),
+    "rollingkick": (30, m.NONE, False, True),
+    "boneclub": (10, m.NONE, False, True),
+    "hyperfang": (10, m.NONE, False, True),
+    "blazekick": (10, m.BRN, False, False),
+    "lusterpurge": (50, m.NONE, True, False),
+    "poisontail": (10, m.PSN, False, False),
+}
+
 EXTRA_CHANCES = {"silverwind": 10, "ancientpower": 10, "mudshot": 100,
     # Fidelity patch B (apply_chance_effects): data/moves.ts secondary chances, no gen3-8 override.
     "irontail": 30, "steelwing": 10, "meteormash": 20, "signalbeam": 10,
@@ -51,7 +82,11 @@ EXTRA_CHANCES = {"silverwind": 10, "ancientpower": 10, "mudshot": 100,
     # pool, dealt by the December generator.
     "psybeam": 10,
     # Mechanics batch 1: data/moves.ts secondary chances, no gen3 override of the secondary.
-    "mudslap": 100, "rocksmash": 50, "waterpulse": 20, "dynamicpunch": 100, "icywind": 100, "rocktomb": 100}
+    "mudslap": 100, "rocksmash": 50, "waterpulse": 20, "dynamicpunch": 100, "icywind": 100, "rocktomb": 100,
+    # Mechanics batch 2: data/moves.ts secondary chances, no gen3 override of the secondary.
+    "confusion": 10, "bubble": 10, "bubblebeam": 10, "metalclaw": 10, "aurorabeam": 10,
+    "acid": 10, "constrict": 10, "crushclaw": 50, "octazooka": 50, "dizzypunch": 20,
+    "muddywater": 30, "mistball": 50}
 
 # Fidelity patch B. secondary.boosts on the target (data/moves.ts irontail: def -1), secondary.self.boosts
 # on the user (steelwing: def +1; meteormash: atk +1, gen5's 100 BP/85% inherited), and secondary
@@ -60,11 +95,19 @@ EXTRA_CHANCES = {"silverwind": 10, "ancientpower": 10, "mudshot": 100,
 # Stage order: atk def spa spd spe acc eva.
 TARGET_DROPS = {"irontail": [0, -1, 0, 0, 0, 0, 0],
     # Mechanics batch 1: mudslap accuracy -1 (100%), rocksmash def -1 (50%).
-    "mudslap": [0, 0, 0, 0, 0, -1, 0], "rocksmash": [0, -1, 0, 0, 0, 0, 0]}
-# Mud Shot's target Speed -1 path (apply()); Icy Wind and Rock Tomb carry the same one 100% entry (data/moves.ts).
-SPEED_DROP_MOVES = ("mudshot", "icywind", "rocktomb")
-SELF_BOOSTS = {"steelwing": [0, 1, 0, 0, 0, 0, 0], "meteormash": [1, 0, 0, 0, 0, 0, 0]}
-CONFUSION_MOVES = ("signalbeam", "psybeam", "waterpulse", "dynamicpunch")
+    "mudslap": [0, 0, 0, 0, 0, -1, 0], "rocksmash": [0, -1, 0, 0, 0, 0, 0],
+    # Mechanics batch 2: aurorabeam atk -1 (10%), acid def -1 (10%), crushclaw def -1 (50%),
+    # octazooka accuracy -1 (50%), muddywater accuracy -1 (30%), mistball spa -1 (50%).
+    "aurorabeam": [-1, 0, 0, 0, 0, 0, 0], "acid": [0, -1, 0, 0, 0, 0, 0],
+    "crushclaw": [0, -1, 0, 0, 0, 0, 0], "octazooka": [0, 0, 0, 0, 0, -1, 0],
+    "muddywater": [0, 0, 0, 0, 0, -1, 0], "mistball": [0, 0, -1, 0, 0, 0, 0]}
+# Mud Shot's target Speed -1 path (apply()); Icy Wind and Rock Tomb (batch 1) and Bubble, Bubble Beam and
+# Constrict (batch 2) carry the same one target Speed -1 secondary entry (data/moves.ts).
+SPEED_DROP_MOVES = ("mudshot", "icywind", "rocktomb", "bubble", "bubblebeam", "constrict")
+SELF_BOOSTS = {"steelwing": [0, 1, 0, 0, 0, 0, 0], "meteormash": [1, 0, 0, 0, 0, 0, 0],
+    # Mechanics batch 2: metalclaw atk +1 (10%).
+    "metalclaw": [1, 0, 0, 0, 0, 0, 0]}
+CONFUSION_MOVES = ("signalbeam", "psybeam", "waterpulse", "dynamicpunch", "confusion", "dizzypunch")
 # Fidelity tier D: the 1/3 contact-status abilities besides Static (data/mods/gen3/abilities.ts poisonpoint 135-144,
 # flamebody 21-30, overriding gen4's 3/10).
 CONTACT_STATUS = {"poisonpoint": m.PSN, "flamebody": m.BRN}
@@ -105,7 +148,8 @@ class SecondaryTable(NamedTuple):
 
 def from_metadata(metadata):
     vocab = metadata["vocabulary"]
-    rows = [EFFECTS.get(name, (EXTRA_CHANCES.get(name, 0), m.NONE, False, False)) for name in vocab["moves"]]
+    rows = [EFFECTS.get(name) or EXTRA_EFFECTS.get(name) or (EXTRA_CHANCES.get(name, 0), m.NONE, False, False)
+            for name in vocab["moves"]]
     flags = lambda names: jnp.asarray([name in names for name in vocab["abilities"]])
     immunity = np.zeros((len(vocab["abilities"]), 7), bool)
     # Insomnia/Vital Spirit onSetStatus refuse slp (data/abilities.ts:2129-2135,
