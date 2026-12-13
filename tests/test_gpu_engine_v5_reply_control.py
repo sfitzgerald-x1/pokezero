@@ -771,6 +771,108 @@ class EntranceTest(unittest.TestCase):
                     'served_predictions_sha256', 'best'):
             self.assertEqual(resumed[key], straight[key], key)
 
+    def test_served_predictions_are_the_selected_models_when_the_best_generation_is_not_the_last(self):
+        """Selection keeps step 0; the served-mode forward runs on that selected state, not the final one."""
+        from gpu_engine import v5_reply_train as fit
+        seen = []
+        real = ctl.served_predictions
+        def spy(model, store, rows, torch, embed_tokens):
+            seen.append({k: v.detach().cpu().clone() for k, v in model.state_dict().items()})
+            return real(model, store, rows, torch, embed_tokens)
+        with mock.patch.object(ctl, 'improves', return_value=False), mock.patch.object(ctl, 'served_predictions', side_effect=spy):
+            report = ctl.train_control(**self.kwargs(self.out('a')))
+        self.assertEqual(report['best']['step'], 0); self.assertEqual(report['total_steps'], 4)
+        self.assertNotEqual(report['best_state_sha256'], report['final_train_state_sha256'])
+        self.assertEqual(len(seen), 1)
+        control = self.torch.load(self.out('a')/'control.pt', map_location='cpu', weights_only=False)
+        document, files, _ = fit.read_generation(self.out('a'))
+        final = fit._load_torch(files['state.pt'])['model']; selected = fit._load_torch(files['selected.pt'])
+        self.assertEqual(selected['step'], 0); self.assertEqual(document['step'], 4)
+        same = lambda a, b: set(a) == set(b) and all(self.torch.equal(a[k], b[k]) for k in a)
+        self.assertTrue(same(seen[0], control['state_dict'])); self.assertTrue(same(seen[0], selected['model']))
+        self.assertFalse(same(seen[0], final))                        # not the final training state
+        raw = bytes(selected['served_predictions'].numpy().tobytes())
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), control['served_predictions_sha256'])
+        self.assertEqual(document['served_predictions_sha256'], control['served_predictions_sha256'])
+
+    def test_served_predictions_over_more_than_one_batch_keep_block_order(self):
+        """A validation set over 2,048 rows: two batches of the scoring routine, in block order, one row per input row."""
+        from pokezero.neural_policy import load_transformer_checkpoint
+        torch = self.torch
+        base, _ = load_transformer_checkpoint(self.base, map_location='cpu')
+        HumanReply, embed_tokens = hr.build(torch)
+        r = dict(ctl.RECIPE)
+        model = HumanReply(base.eval(), bands=r['bands'], history=r['history'], events=r['events'], ignore_gender=r['ignore_gender'])
+        torch.manual_seed(1)
+        with torch.no_grad():                                          # nonzero band embeddings: band 0 must matter
+            model.band.normal_(0, 0.5) if model.band is not None else None
+        rng = np.random.default_rng(0); n, n_train = 2300, 200
+        legal = rng.random((n, 9)) < 0.6; legal[np.arange(n), rng.integers(0, 9, n)] = True
+        arrays = dict(categorical_ids=rng.integers(0, 40, (n, 23, 41)).astype(np.int32),
+                      numeric_features=rng.normal(size=(n, 23, 132)).astype(np.float32),
+                      token_type_ids=rng.integers(0, 16, (n, 23)).astype(np.int64), attention_mask=np.ones((n, 23), bool),
+                      legal=legal, label=np.zeros(n, np.int64), partial=np.zeros(n, bool), band=rng.integers(1, 5, n).astype(np.int64))
+        role = np.r_[np.zeros(n_train, np.int8), np.ones(n - n_train, np.int8)]
+        store = hr.Store(arrays, torch, 'cpu'); val = np.flatnonzero(role == 1)
+        self.assertGreater(len(val), 2048)
+        sizes = []; real_inputs = store.inputs
+        def counted(idx, *a, **k):
+            sizes.append((int(idx[0]), len(idx), k.get('band_override'))); return real_inputs(idx, *a, **k)
+        with mock.patch.object(store, 'inputs', side_effect=counted):
+            served = ctl.served_predictions(model, store, val, torch, embed_tokens)
+        self.assertEqual(sizes, [(n_train, 2048, 0), (n_train + 2048, len(val) - 2048, 0)])    # two batches, block order, band 0
+        self.assertEqual((served.dtype, served.shape), (np.dtype(np.float32), (len(val), 9)))
+        self.assertTrue(np.all(served[~legal[val]] == 0)); self.assertTrue(np.allclose(served.sum(1), 1, atol=1e-5))
+        # the scoring producer's inline forward over the same batches gives the same bytes
+        parts = []
+        with torch.no_grad():
+            for lo in range(0, len(val), 2048):
+                idx = torch.as_tensor(val[lo:lo + 2048])
+                logits = model(**store.inputs(idx, embed_tokens, model, band_override=0))
+                parts.append(torch.softmax(hr.masked_logits(logits, store.legal[idx]), -1).cpu().numpy())
+        self.assertTrue(np.array_equal(served, np.concatenate(parts)))
+        # row order: a reversed row list gives the reversed predictions (each row's output is its own)
+        back = ctl.served_predictions(model, store, val[::-1].copy(), torch, embed_tokens)
+        self.assertTrue(np.allclose(back[::-1], served, atol=1e-5))
+        # band 0 is not the rows' own band
+        own = hr.predict(model, store, val, torch, embed_tokens)
+        self.assertFalse(np.allclose(own, served))
+
+    def test_tampered_served_predictions_or_their_digest_never_recover(self):
+        """The complete generation's served bytes and digest are checked against each other before any export."""
+        from gpu_engine import v5_reply_train as fit
+        with mock.patch.object(ctl, '_export_files', side_effect=RuntimeError('interrupted')), self.assertRaises(RuntimeError):
+            ctl.train_control(**self.kwargs(self.out('a')))
+        document, files, _ = fit.read_generation(self.out('a'))
+        self.assertTrue(document['complete'])
+        selected = fit._load_torch(files['selected.pt'])
+        def republish(doc, selected_value):
+            doc = {k: v for k, v in doc.items() if k != 'files'}
+            fit.publish_generation(self.out('a'), doc, dict(files, **{'selected.pt': fit._torch_bytes(selected_value)}))
+        # (1) one served byte changed, document digest unchanged
+        bad = dict(selected); tensor = selected['served_predictions'].clone(); tensor[-1] ^= 1; bad['served_predictions'] = tensor
+        republish(dict(document, previous=document['previous']), bad)
+        with self.assertRaisesRegex(ctl.ControlError, 'served-mode predictions differ from the generation record'):
+            ctl.train_control(**self.kwargs(self.out('a'), resume=True))
+        # (2) the document digest changed, bytes unchanged
+        republish(dict(document, served_predictions_sha256='0' * 64), selected)
+        with self.assertRaisesRegex(ctl.ControlError, 'served-mode predictions differ from the generation record'):
+            ctl.train_control(**self.kwargs(self.out('a'), resume=True))
+        # (3) served bytes missing from the complete generation
+        missing = {k: v for k, v in selected.items() if k != 'served_predictions'}
+        republish(document, missing)
+        with self.assertRaisesRegex(ctl.ControlError, 'complete generation only'):
+            ctl.train_control(**self.kwargs(self.out('a'), resume=True))
+        # (4) a byte of selected.pt changed on disk: the generation's own file digest refuses
+        republish(document, selected)
+        current, _, _ = fit.read_generation(self.out('a'))
+        pointer = json.loads((self.out('a')/fit.POINTER).read_bytes())
+        path = self.out('a')/fit.GENERATIONS/pointer['generation']/'selected.pt'
+        raw = bytearray(path.read_bytes()); raw[-20] ^= 1; path.write_bytes(bytes(raw))
+        with self.assertRaises(ValueError):
+            ctl.train_control(**self.kwargs(self.out('a'), resume=True))
+        self.assertFalse((self.out('a')/'control.pt').exists())
+
     def test_served_mode_predictions_change_no_selection_or_existing_digest(self):
         """With the band-0 forward replaced by a constant (no forward at all), selection and every existing output are identical."""
         from gpu_engine import v5_reply_train as fit
