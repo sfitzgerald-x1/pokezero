@@ -75,12 +75,12 @@ MUTATIONS = (
         rule='Deleted path: random-play full-trace schema must remain refused',
         old="def parse_random_play(data, expected_pairs, registered_range, source='random-play receipt'):\n"
             "    \"\"\"Validate the closed compact random-play receipt (pokezero.pin_gate_receipt.v1).\"\"\"\n"
-            "    return PGR.validate_receipt(data, expected_pairs=expected_pairs, registered_range=registered_range, source=source)",
+            "    observed = PGR.validate_receipt(data, expected_pairs=expected_pairs, registered_range=registered_range, source=source)",
         new="def parse_random_play(data, expected_pairs, registered_range, source='random-play receipt'):\n"
             "    \"\"\"Validate the closed compact random-play receipt (pokezero.pin_gate_receipt.v1).\"\"\"\n"
             "    if isinstance(data, dict) and data.get('schema') == 'pokezero.gpu_fidelity_trace.v1':\n"
             "        return []\n"
-            "    return PGR.validate_receipt(data, expected_pairs=expected_pairs, registered_range=registered_range, source=source)",
+            "    observed = PGR.validate_receipt(data, expected_pairs=expected_pairs, registered_range=registered_range, source=source)",
         expect=(V + 'test_counterexample_random_play_full_trace_and_hidden_steps_mismatch_refused',),
     ),
 
@@ -191,12 +191,12 @@ MUTATIONS = (
     ),
     dict(
         id='m16-rp-cause-mismatches-cap',
-        target='receipt',
-        rule='Random-play sum(causes.*.mismatches) must not exceed mismatches',
-        old="    if cause_mismatches_total > mismatches:\n"
-            "        raise Refused(f'{source}: sum(causes.*.mismatches)={cause_mismatches_total} exceeds mismatches={mismatches}')",
-        new="    if False and cause_mismatches_total > mismatches:\n"
-            "        raise Refused(f'{source}: sum(causes.*.mismatches)={cause_mismatches_total} exceeds mismatches={mismatches}')",
+        target='script',
+        rule='Checker refuses unrepresented directed mismatches (sum(causes.*.mismatches) > mismatches)',
+        old="    if cause_mm > data['mismatches']:\n"
+            "        raise Refused(f'{source}: sum(causes.*.mismatches)={cause_mm} exceeds mismatches={data[\"mismatches\"]}')",
+        new="    if False and cause_mm > data['mismatches']:\n"
+            "        raise Refused(f'{source}: sum(causes.*.mismatches)={cause_mm} exceeds mismatches={data[\"mismatches\"]}')",
         expect=(V + 'test_random_play_causes_equal_speed_and_checked_reconciliation',),
     ),
 

@@ -711,9 +711,12 @@ class VerdictCounterexampleRefusalTests(unittest.TestCase):
         with self.assertRaises(CD.Refused):
             CD.parse_random_play(rp_eq, 2, REG_RANGE)
 
-        # Unrepresented directed mismatch (sum(causes.*.mismatches) > mismatches) -> REFUSED
-        rp_dir_mm = random_play_receipt()
-        rp_dir_mm['causes']['pressure_sleep_talk']['mismatches'] = 1
+        # Failing receipt with directed mismatches > random mismatches is valid for producer make_receipt,
+        # but refused by check_declared_differences.parse_random_play so directed mismatches never exit 0.
+        failing_causes = default_causes()
+        failing_causes['pressure_sleep_talk']['mismatches'] = 12
+        rp_dir_mm = random_play_receipt(causes=failing_causes)
+        self.assertEqual(rp_dir_mm['causes']['pressure_sleep_talk']['mismatches'], 12)
         with self.assertRaises(CD.Refused):
             CD.parse_random_play(rp_dir_mm, 2, REG_RANGE)
 

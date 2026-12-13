@@ -598,7 +598,11 @@ def parse_engine_tables(data, source='engine-tables comparison'):
 
 def parse_random_play(data, expected_pairs, registered_range, source='random-play receipt'):
     """Validate the closed compact random-play receipt (pokezero.pin_gate_receipt.v1)."""
-    return PGR.validate_receipt(data, expected_pairs=expected_pairs, registered_range=registered_range, source=source)
+    observed = PGR.validate_receipt(data, expected_pairs=expected_pairs, registered_range=registered_range, source=source)
+    cause_mm = sum(c['mismatches'] for c in data['causes'].values())
+    if cause_mm > data['mismatches']:
+        raise Refused(f'{source}: sum(causes.*.mismatches)={cause_mm} exceeds mismatches={data["mismatches"]}')
+    return observed
 
 
 # ------------------------------------------------------------------------------------------------ check engine

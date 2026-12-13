@@ -200,7 +200,6 @@ def validate_receipt(data, *, expected_pairs, registered_range, source='random-p
 
     causes = data['causes']
     check_exact_keys(causes, CAUSE_ID_SET, f'{source}: causes')
-    cause_mismatches_total = 0
     for cid in CAUSE_IDS:
         loc = f'{source}: causes.{cid}'
         entry = causes[cid]
@@ -210,9 +209,6 @@ def validate_receipt(data, *, expected_pairs, registered_range, source='random-p
             raise Refused(f'{loc}: trigger and mismatch counts must be non-negative integers')
         if not exact_bool(chk) or chk is not ((rt + dt) >= MIN_TRIGGERS):
             raise Refused(f'{loc}: checked={chk!r} disagrees with total triggers {rt + dt} (min {MIN_TRIGGERS})')
-        cause_mismatches_total += mm
-    if cause_mismatches_total > mismatches:
-        raise Refused(f'{source}: sum(causes.*.mismatches)={cause_mismatches_total} exceeds mismatches={mismatches}')
 
     oc = data['equal_speed_order_counts']
     check_exact_keys(oc, ORDER_COUNT_KEYS, f'{source}: equal_speed_order_counts')
