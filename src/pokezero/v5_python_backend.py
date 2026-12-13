@@ -81,6 +81,8 @@ def prepare(inputs):
     # The set-posterior law (absent = off): the plan's law joins the contract, so every actor's B2 catalog encodes with it
     # (the live seam's incremental host fold) and load_factory refuses an archive declaring another law.
     contract=replace(ActorContract.champion(),set_posterior_law=getattr(inputs.plan,'set_posterior_law',None))
+    from .v5_worker import SET_SOURCE_DEVICE_ONLY
+    if getattr(inputs.plan,'set_source',None) is not None:raise ValueError(SET_SOURCE_DEVICE_ONLY)
     source=load_gen3_randbat_source_cached(show['root'])
     if source.metadata.source_hash!=contract.belief_set_source_hash:
         raise ValueError('original public belief source differs')

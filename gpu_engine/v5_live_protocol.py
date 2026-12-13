@@ -91,8 +91,11 @@ def catalog_law_declaration(catalog):
     from pokezero.posterior_law_flag import check,declaration
     law=check(getattr(catalog.masks,'set_posterior_law',None),context='serving catalog')
     if law is None:return None,None
-    from pokezero.set_posterior_tables import K1_PRIOR_SHA256
-    return declaration(law,prior_sha256=K1_PRIOR_SHA256,source_binding=catalog.source.source_hash)
+    # The prior is the catalog source's own: the frozen K1 prior for the default source, a declared set source's lineage
+    # prior for its source (pokezero.set_source).
+    from pokezero.set_source import law_inputs,name_of_source_hash
+    prior_sha256=law_inputs(name_of_source_hash(catalog.source.source_hash))[0]
+    return declaration(law,prior_sha256=prior_sha256,source_binding=catalog.source.source_hash)
 
 
 def archive_law(path):
@@ -100,6 +103,16 @@ def archive_law(path):
     an evaluator can compile the matching serving catalog. load_factory then binds the digest and refuses any (version,
     law hash) that differs from that catalog's (take_declaration), so this read only chooses the catalog."""
     from pokezero.posterior_law_flag import read_declaration
+    with np.load(path,allow_pickle=False) as archive:
+        metadata=json.loads(archive['metadata_json'].tobytes())
+    return read_declaration(metadata,context='v5 archive')[0]
+
+
+def archive_set_source(path):
+    """The set source an actor archive's metadata declares (None = the default), read before its digest check so an
+    evaluator or server can build that set source's catalog and contract. load_factory then binds the digest and refuses
+    any archive whose set source is not the contract's (v5_model.load and take_declaration): this read only chooses."""
+    from pokezero.set_source import read_declaration
     with np.load(path,allow_pickle=False) as archive:
         metadata=json.loads(archive['metadata_json'].tobytes())
     return read_declaration(metadata,context='v5 archive')[0]
@@ -117,6 +130,13 @@ def take_declaration(metadata,*,contract,catalog):
     prior or source all refuse; a law-off archive on a law-off catalog (neither key) is served exactly as before."""
     from . import v4_encoder
     from pokezero.posterior_law_flag import read_declaration,require_equal_declaration
+    # A declared set source is REFUSED on any difference, never taken: the archive's must be the contract's, and the
+    # catalog's source the contract's (both absent: the default, served exactly as before).
+    from pokezero import set_source as declared_source
+    declared_source.require_equal(declared_source.read_declaration(metadata,context='v5 archive')[0],contract.set_source,
+        context='v5 serving contract')
+    if contract.set_source is not None and catalog.source.source_hash!=contract.belief_set_source_hash:
+        raise ValueError(f"v5 serving catalog: its source is not set source '{contract.set_source}''s")
     if contract.set_posterior_law!=getattr(catalog.masks,'set_posterior_law',None):
         raise ValueError('serving contract and catalog set_posterior_law differ')
     require_equal_declaration(read_declaration(metadata,context='v5 archive'),catalog_law_declaration(catalog),
@@ -132,8 +152,9 @@ def take_declaration(metadata,*,contract,catalog):
 
 def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_checkpoint_sha256,
         expected_category_vocabulary_sha256,expected_label_vocabulary_sha256,compute_dtype='float32',
-        learner_seconds=60.,deterministic=True,enable_v5=False,allow_maybe_trapped_switches=False):
-    """Load only the externally digest-bound explicit v5 archive, never legacy."""
+        learner_seconds=60.,deterministic=True,enable_v5=False,allow_maybe_trapped_switches=False,expected_set_source=None):
+    """Load only the externally digest-bound explicit v5 archive, never legacy. ``expected_set_source``: the declared set
+    source the catalog and contract are built on (None = the default); the archive must declare exactly it."""
     _host()
     if enable_v5 is not True:raise ValueError('explicit v5 protocol enablement required')
     if (type(contract) is not live.ActorContract or type(deterministic) is not bool or compute_dtype not in ('float32','bfloat16')
@@ -144,7 +165,9 @@ def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_che
     params,config,metadata=model.load(archive,enable_v5=True,
         expected_archive_sha256=expected_archive_sha256,expected_checkpoint_sha256=expected_checkpoint_sha256,
         expected_category_vocabulary_sha256=expected_category_vocabulary_sha256,
-        expected_label_vocabulary_sha256=expected_label_vocabulary_sha256)
+        expected_label_vocabulary_sha256=expected_label_vocabulary_sha256,expected_set_source=expected_set_source)
+    if contract.set_source!=expected_set_source:
+        raise ValueError(f"v5 factory: the contract's set source {contract.set_source!r} is not the expected {expected_set_source!r}")
     # V2 self_moves: the digest-bound archive's declaration is taken (take_declaration), so every V5 serving and evaluation
     # builder (v5_evaluation, v5_endpoint, v5_foulplay.load_and_run) serves an on archive on and an off archive off; the
     # factory's contract and catalog are the taken ones. The encoder functions are compiled for that catalog.

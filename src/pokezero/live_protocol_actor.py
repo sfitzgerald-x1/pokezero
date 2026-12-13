@@ -157,6 +157,10 @@ class ActorContract:
     # Workstream P's set-posterior law (pokezero.posterior_law_flag): 2 or 3 when the served checkpoint declares it, None
     # = off. Recorded in the identity and the encoder masks only when declared, so every existing hash is unchanged.
     set_posterior_law: int | None = None
+    # A declared set source (pokezero.set_source): the pin the served checkpoint's tables and vocabularies were built
+    # from, None = the default. In the identity only when declared, so every existing contract hash is unchanged; a
+    # declared contract's source, vocabulary and size are its lineage's (for_set_source).
+    set_source: str | None = None
 
     def __post_init__(self):
         _require(all(_hex(v) for v in (self.checkpoint_sha256,
@@ -184,6 +188,26 @@ class ActorContract:
         _require(type(self.self_moves) is bool, 'self_moves must be a bool')
         from .posterior_law_flag import check as check_law
         check_law(self.set_posterior_law, context='actor contract')
+        if self.set_source is not None:
+            from .set_source import lineage
+            record = lineage(self.set_source)
+            _require((self.belief_set_source_hash, self.category_vocab_sha256, self.categorical_vocab_size)
+                     == (record.source_hash, record.category_vocabulary_sha256, record.category_vocab_size),
+                     f"actor contract: set source '{self.set_source}' needs its lineage's source, vocabulary and size")
+
+    @classmethod
+    def for_set_source(cls, name):
+        """The champion contract with a declared set source's source, vocabulary and size (and the set_source field);
+        None gives the champion contract itself. Mechanics (showdown_revision), masks and the model binding are the
+        champion's: callers replace checkpoint and model bindings as before."""
+        champion = cls.champion()
+        if name is None:
+            return champion
+        from .set_source import lineage
+        record = lineage(name)
+        return replace(champion, belief_set_source_hash=record.source_hash,
+                       category_vocab_sha256=record.category_vocabulary_sha256,
+                       categorical_vocab_size=record.category_vocab_size, set_source=record.pin)
 
     @classmethod
     def champion(cls):
@@ -199,6 +223,7 @@ class ActorContract:
         identity = dict(self.__dict__)
         if not identity['self_moves']:del identity['self_moves']
         if identity['set_posterior_law'] is None:del identity['set_posterior_law']
+        if identity['set_source'] is None:del identity['set_source']
         return identity
 
     @property
