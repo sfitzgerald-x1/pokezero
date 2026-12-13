@@ -21,6 +21,13 @@ from gpu_engine.state_proofs.l4.coverage import (
     evaluate_move,
     required_rules,
 )
+from gpu_engine.state_proofs.l4.fail_closed import (
+    EXEMPTIONS,
+    PRECONDITION_SPECS,
+    PreconditionTracker,
+    build_fail_closed_contract_scenario,
+    is_excluded_lane,
+)
 from gpu_engine.state_proofs.l4.scenarios import (
     build_all_scenarios,
     build_scenarios,
@@ -30,18 +37,23 @@ from gpu_engine.state_proofs.l4.scenarios import (
 )
 
 __all__ = [
+    'EXEMPTIONS',
     'GROUPS',
     'MOVE_GROUP',
     'MOVES',
+    'PRECONDITION_SPECS',
+    'PreconditionTracker',
     'SNAPSHOT_FIELDS_NEEDED',
     'STATE_CONTRACTS',
     'REQUIRED_RULES',
     'StateCoverage',
     'build_all_scenarios',
+    'build_fail_closed_contract_scenario',
     'build_scenarios',
     'build_state_scenarios',
     'derive_contract',
     'evaluate_move',
+    'is_excluded_lane',
     'policy_choice',
     'random_tape',
     'required_rules',

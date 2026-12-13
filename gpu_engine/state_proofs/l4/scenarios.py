@@ -138,14 +138,14 @@ def _g4_locked_scenarios(move_id: str, facts: dict, repeats: int) -> list[dict]:
             _seq_script([f'move:{move_id}'] * 4 + ['move:splash'] * 2,
                         ['move:protect', 'move:splash', 'move:splash', 'move:splash', 'move:splash', 'move:splash']),
         ),
-        # Protect on turn 2 while locked.
-        _case(
-            f'{move_id}:protect_turn2_keeps_or_ends',
+        # Protect on turn 2 while locked (3 cases x repeats = >=6 lanes so trueDuration=3 holds across Protect).
+        *[_case(
+            f'{move_id}:protect_turn2_keeps_lock_{k}',
             [_team(facts, atk([move_id, 'splash', 'tackle', 'protect'])),
              _team(facts, snor(['protect', 'splash', 'recover', 'tackle']))],
             _seq_script([f'move:{move_id}'] * 4 + ['move:splash'] * 2,
                         ['move:splash', 'move:protect', 'move:splash', 'move:splash', 'move:splash', 'move:splash']),
-        ),
+        ) for k in range(3)],
         # Miss on turn 2 breaks lock without fatigue confusion (when trueDuration > 1).
         _case(
             f'{move_id}:miss_turn2_breaks_lock',
@@ -172,13 +172,13 @@ def _g4_locked_scenarios(move_id: str, facts: dict, repeats: int) -> list[dict]:
             _seq_script([f'move:{move_id}'] * 4 + ['move:splash'] * 2,
                         ['move:substitute', 'move:splash', 'move:substitute', 'move:splash', 'move:splash', 'move:splash']),
         ),
-        # Put to sleep mid-lock: lockedmove.onResidual deletes volatile without confusion.
+        # Put to sleep mid-lock (turn 1 while already locked): lockedmove.onResidual deletes volatile without confusion.
         _case(
             f'{move_id}:sleep_mid_lock_no_confusion',
             [_team(facts, atk([move_id, 'splash', 'tackle', 'protect'])),
              _team(facts, snor(['spore', 'splash', 'recover', 'tackle']))],
             _seq_script([f'move:{move_id}'] * 4 + ['move:splash'] * 2,
-                        ['move:spore'] + ['move:splash'] * 5),
+                        ['move:splash', 'move:spore'] + ['move:splash'] * 4),
             force=dict(FIXED_BOTH, **LONG_SLEEP_S0),
         ),
         # Sleep Talk calls the locked move while asleep -> no lock, no confusion; then switch out tests slp skippedTime.
@@ -415,9 +415,10 @@ def _g5_bide_scenarios(facts: dict, repeats: int) -> list[dict]:
                         ['move:toxic', 'move:splash', 'move:splash', 'move:splash']),
         ),
         # User behind Substitute: damage to Substitute does NOT trigger onDamage -> 0 stored -> fails.
+        # (bide in slot 0 so hard-locked request maps to move 1!)
         _case(
             'bide:ignores_substitute_damage',
-            [_team(facts, user(['substitute', 'bide', 'splash', 'protect'], lvl=100)),
+            [_team(facts, user(['bide', 'substitute', 'splash', 'protect'], lvl=100)),
              _team(facts, foe(['pound', 'splash', 'protect', 'tackle'], lvl=30))],
             _seq_script(['move:substitute', 'move:bide', 'move:bide', 'move:bide', 'move:splash'],
                         ['move:splash', 'move:pound', 'move:pound', 'move:splash', 'move:splash']),
@@ -522,9 +523,11 @@ def _g5_rage_scenarios(facts: dict, repeats: int) -> list[dict]:
         # Consecutive Rage hits + foe Pound -> +1 Atk each turn up to +6 cap, never locks mask.
         _case(
             'rage:boost_and_cap_at_6',
-            [_team(facts, atk(['rage', 'splash', 'protect', 'tackle'], lvl=45)),
+            [_team(facts, atk(['rage', 'splash', 'protect', 'tackle'], lvl=40)),
              _team(facts, snor(['pound', 'recover', 'splash', 'protect'], lvl=100))],
-            _seq_script(['move:rage'] * 8, ['move:pound'] * 8),
+            _seq_script(['move:rage'] * 9,
+                        ['move:pound', 'move:pound', 'move:pound', 'move:pound', 'move:recover',
+                         'move:pound', 'move:pound', 'move:pound', 'move:pound']),
         ),
         # Multi-hit move (Double Kick, 2 hits, coupled) grants +1 Atk TWICE in one turn.
         _case(
@@ -603,11 +606,11 @@ def _g5_rage_scenarios(facts: dict, repeats: int) -> list[dict]:
             _seq_script(['move:rage', 'switch:2', 'move:splash'],
                         ['move:pound', 'move:pound', 'move:splash']),
         ),
-        # Sleep Talk calls Rage -> sets volatile.
+        # Sleep Talk calls Rage -> sets volatile (Jolteon L65 Spe 207 > Aerodactyl L55 Spe 176: no speed tie!).
         _case(
             'rage:sleeptalk_usable',
             [_team(facts, atk(['sleeptalk', 'rage'])),
-             _team(facts, fast_foe(['spore', 'pound', 'splash', 'recover'], lvl=55))],
+             _team(facts, fast_foe(['spore', 'pound', 'splash', 'recover'], lvl=65))],
             _seq_script(['move:sleeptalk', 'move:sleeptalk', 'move:sleeptalk'],
                         ['move:spore', 'move:splash', 'move:pound']),
             force=dict(FIXED_BOTH, **LONG_SLEEP_S0, **{'sleep_talk.0': 0}),
@@ -629,7 +632,7 @@ def _g5_rage_scenarios(facts: dict, repeats: int) -> list[dict]:
                         ['move:seismictoss', 'move:splash', 'move:splash']),
         ),
     ]
-    return [_pack_scenario('l4_rage_state', 'rage', cases, steps=8, repeats=max(2, repeats))]
+    return [_pack_scenario('l4_rage_state', 'rage', cases, steps=9, repeats=max(2, repeats))]
 
 
 # ---------------------------------------------------------------------------- G6: Defense Curl, Rollout, Ice Ball, Fury Cutter
@@ -648,31 +651,31 @@ def _g6_defensecurl_scenarios(facts: dict, repeats: int) -> list[dict]:
             _seq_script(['move:defensecurl'] * 7 + ['move:splash'],
                         ['move:protect', 'move:substitute'] + ['move:splash'] * 6),
         ),
-        # Control: Rollout WITHOUT Defense Curl (30 BP hit 1).
+        # Control: Rollout WITHOUT Defense Curl (30 BP hit 1; rollout in slot 0 for hard lock!).
         _case(
             'defensecurl:rollout_without_dc',
-            [_team(facts, atk(['defensecurl', 'rollout', 'splash', 'protect'])),
+            [_team(facts, atk(['rollout', 'defensecurl', 'splash', 'protect'])),
              _team(facts, snor(['splash', 'recover', 'protect', 'tackle']))],
             _seq_script(['move:splash', 'move:rollout', 'move:rollout'], ['move:splash'] * 3),
         ),
         # Linked: Defense Curl THEN Rollout (60 BP hit 1, 120 BP hit 2).
         _case(
             'defensecurl:rollout_with_dc',
-            [_team(facts, atk(['defensecurl', 'rollout', 'splash', 'protect'])),
+            [_team(facts, atk(['rollout', 'defensecurl', 'splash', 'protect'])),
              _team(facts, snor(['splash', 'recover', 'protect', 'tackle']))],
             _seq_script(['move:defensecurl', 'move:rollout', 'move:rollout'], ['move:splash'] * 3),
         ),
-        # Control: Ice Ball WITHOUT Defense Curl (30 BP hit 1).
+        # Control: Ice Ball WITHOUT Defense Curl (30 BP hit 1; iceball in slot 0 for hard lock!).
         _case(
             'defensecurl:iceball_without_dc',
-            [_team(facts, atk(['defensecurl', 'iceball', 'splash', 'protect'])),
+            [_team(facts, atk(['iceball', 'defensecurl', 'splash', 'protect'])),
              _team(facts, snor(['splash', 'recover', 'protect', 'tackle']))],
             _seq_script(['move:splash', 'move:iceball', 'move:iceball'], ['move:splash'] * 3),
         ),
         # Linked: Defense Curl THEN Ice Ball (60 BP hit 1, 120 BP hit 2).
         _case(
             'defensecurl:iceball_with_dc',
-            [_team(facts, atk(['defensecurl', 'iceball', 'splash', 'protect'])),
+            [_team(facts, atk(['iceball', 'defensecurl', 'splash', 'protect'])),
              _team(facts, snor(['splash', 'recover', 'protect', 'tackle']))],
             _seq_script(['move:defensecurl', 'move:iceball', 'move:iceball'], ['move:splash'] * 3),
         ),
@@ -688,7 +691,7 @@ def _g6_defensecurl_scenarios(facts: dict, repeats: int) -> list[dict]:
         # Switching out and back clears defensecurl volatile -> Rollout back to 30 BP.
         _case(
             'defensecurl:cleared_on_switch',
-            [_team(facts, atk(['defensecurl', 'rollout', 'splash', 'protect'])),
+            [_team(facts, atk(['rollout', 'defensecurl', 'splash', 'protect'])),
              _team(facts, snor(['splash', 'recover', 'protect', 'tackle']))],
             _seq_script(['move:defensecurl', 'switch:2', 'switch:1', 'move:rollout'],
                         ['move:splash'] * 4),
@@ -710,13 +713,13 @@ def _g6_defensecurl_scenarios(facts: dict, repeats: int) -> list[dict]:
             _seq_script(['move:defensecurl', 'move:defensecurl', 'move:defensecurl', 'move:defensecurl'],
                         ['move:encore', 'move:splash', 'move:splash', 'move:splash']),
         ),
-        # User faints after Defense Curl -> replacement clean.
+        # User faints after Defense Curl -> replacement clean (foe uses splash step 0, seismictoss step 1!).
         _case(
             'defensecurl:user_faint_clears',
             [_team(facts, atk(['defensecurl', 'splash', 'protect', 'tackle'], lvl=12)),
-             _team(facts, snor(['seismictoss', 'splash', 'recover', 'tackle'], lvl=100))],
-            _seq_script(['move:defensecurl', 'switch:2', 'move:splash'],
-                        ['move:seismictoss', 'move:splash', 'move:splash']),
+             _team(facts, snor(['splash', 'seismictoss', 'recover', 'tackle'], lvl=100))],
+            _seq_script(['move:defensecurl', 'move:splash', 'switch:2', 'move:splash'],
+                        ['move:splash', 'move:seismictoss', 'move:splash', 'move:splash']),
         ),
     ]
     return [_pack_scenario('l4_defensecurl_state', 'defensecurl', cases, steps=8, repeats=max(2, repeats))]
@@ -738,10 +741,10 @@ def _g6_rollout_iceball_scenarios(move_id: str, facts: dict, repeats: int) -> li
             _seq_script([f'move:{move_id}'] * 5 + ['move:splash', f'move:{move_id}'],
                         ['move:splash'] * 7),
         ),
-        # Full 5-turn doubling chain WITH Defense Curl (60 -> 120 -> 240 -> 480 -> 960).
+        # Full 5-turn doubling chain WITH Defense Curl (60 -> 120 -> 240 -> 480 -> 960; locking move in slot 0!).
         _case(
             f'{move_id}:full_5_turn_chain_with_dc',
-            [_team(facts, atk(['defensecurl', move_id, 'splash', 'protect'])),
+            [_team(facts, atk([move_id, 'defensecurl', 'splash', 'protect'])),
              _team(facts, snor(['splash', 'recover', 'protect', 'tackle']))],
             _seq_script(['move:defensecurl'] + [f'move:{move_id}'] * 5 + ['move:splash'],
                         ['move:splash'] * 7),
@@ -984,13 +987,13 @@ def _g7_stockpile_scenarios(facts: dict, repeats: int) -> list[dict]:
              _team(facts, snor(['encore', 'splash', 'recover', 'tackle']))],
             _seq_script(['move:stockpile'] * 5, ['move:encore'] + ['move:splash'] * 4),
         ),
-        # User faints with Stockpile -> replacement clean.
+        # User faints with Stockpile -> replacement clean (foe splash step 0, seismictoss step 1!).
         _case(
             'stockpile:user_faint_clears',
             [_team(facts, atk(['stockpile', 'splash', 'protect', 'tackle'], lvl=12)),
-             _team(facts, snor(['seismictoss', 'splash', 'recover', 'tackle'], lvl=100))],
-            _seq_script(['move:stockpile', 'switch:2', 'move:splash'],
-                        ['move:seismictoss', 'move:splash', 'move:splash']),
+             _team(facts, snor(['splash', 'seismictoss', 'recover', 'tackle'], lvl=100))],
+            _seq_script(['move:stockpile', 'move:splash', 'switch:2', 'move:splash'],
+                        ['move:splash', 'move:seismictoss', 'move:splash', 'move:splash']),
         ),
     ]
     return [_pack_scenario('l4_stockpile_state', 'stockpile', cases, steps=6, repeats=max(2, repeats))]
@@ -1167,13 +1170,13 @@ def _g7_swallow_scenarios(facts: dict, repeats: int) -> list[dict]:
             _seq_script(['move:stockpile', 'move:swallow', 'move:swallow', 'move:swallow'],
                         ['move:seismictoss', 'move:encore', 'move:splash', 'move:splash']),
         ),
-        # User faints before Swallow -> clean.
+        # User faints before Swallow -> clean (foe splash step 0, seismictoss step 1!).
         _case(
             'swallow:user_faint_clears',
             [_team(facts, user(['stockpile', 'swallow', 'splash', 'protect'], lvl=12)),
-             _team(facts, fast_foe(['seismictoss', 'splash', 'protect', 'substitute']))],
-            _seq_script(['move:stockpile', 'switch:2', 'move:splash'],
-                        ['move:seismictoss', 'move:splash', 'move:splash']),
+             _team(facts, fast_foe(['splash', 'seismictoss', 'protect', 'substitute']))],
+            _seq_script(['move:stockpile', 'move:splash', 'switch:2', 'move:splash'],
+                        ['move:splash', 'move:seismictoss', 'move:splash', 'move:splash']),
         ),
     ]
     return [_pack_scenario('l4_swallow_state', 'swallow', cases, steps=7, repeats=max(2, repeats))]
@@ -1211,7 +1214,9 @@ def build_scenarios(move_id: str, facts: dict, contract: list[dict], *,
                     include_standard: bool = True, lanes: int = 32, steps: int = 12,
                     state_repeats: int = 2) -> list[dict]:
     """Full scenario pack for `move_id` in ``move_proof.build_scenarios`` shape, labeled with ``group``."""
+    from gpu_engine.state_proofs.l4.fail_closed import build_fail_closed_contract_scenario
     out = build_state_scenarios(move_id, facts, contract, repeats=state_repeats)
+    out.extend(build_fail_closed_contract_scenario(move_id, facts, contract, repeats=state_repeats))
     if include_standard:
         std = mp.build_scenarios(move_id, facts, contract, lanes=lanes, steps=steps)
         gid = MOVE_GROUP[move_id]

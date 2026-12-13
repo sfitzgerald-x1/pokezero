@@ -283,23 +283,28 @@ class StateCoverage:
 
         # Direct move damage dealt to side 1 active during a side-0 block
         def block_s1_damage(blk: dict) -> int:
-            if pre_act1 is None:
-                return 0
-            # Prefer exact HP diff when side 1 active stayed the same and took a direct -damage line
             has_direct = any(l.startswith('|-damage|p2') and '[from]' not in l for l in blk['lines'])
             if not has_direct:
                 return 0
-            if post_act1 == pre_act1:
-                pre_hp = pre_s1['mons'][pre_act1]['hp']
-                post_hp = post_s1['mons'][post_act1]['hp']
-                # Fallback to parsing -damage line if healing/residual occurred later
-                for l in blk['lines']:
-                    if l.startswith('|-damage|p2') and '[from]' not in l:
-                        hp_pair = _parse_hp(l.split('|')[3])
-                        if hp_pair is not None:
-                            return max(0, pre_hp - hp_pair[0])
-                return max(0, pre_hp - post_hp)
+            slot1 = post_act1 if post_act1 is not None else pre_act1
+            if slot1 is None:
+                return 0
+            pre_hp = pre_s1['mons'][slot1]['hp']
+            for l in blk['lines']:
+                if l.startswith('|-damage|p2') and '[from]' not in l:
+                    hp_pair = _parse_hp(l.split('|')[3])
+                    if hp_pair is not None:
+                        return max(0, pre_hp - hp_pair[0])
+            if post_act1 is not None:
+                return max(0, pre_hp - post_s1['mons'][post_act1]['hp'])
             return 0
+
+        def _silent_try_fail(blk: dict) -> bool:
+            """Gen 3 tryMoveHit returns false silently without |-fail| when onTry returns false."""
+            if any(l.startswith('|-fail|p1') for l in blk['lines']):
+                return True
+            effect_prefixes = ('|-start|', '|-damage|', '|-heal|', '|-miss|', '|-immune|', '|-activate|', '|-end|')
+            return not any(l.startswith(effect_prefixes) for l in blk['lines'])
 
         def block_flags(blk: dict) -> dict:
             ls = blk['lines']
@@ -360,7 +365,7 @@ class StateCoverage:
                     lane['locked_turns'] += 1
 
             # Foe fainted mid-lock and user stayed locked (check across replacement step too)
-            if s1_fainted and lane['locked_turns'] >= 1:
+            if s1_fainted and (lane['locked_turns'] >= 1 or bool(s0_mid_blocks)):
                 lane['foe_fainted_mid_lock'] = True
             if lane.get('foe_fainted_mid_lock') and now_locked and not s1_fainted:
                 added['foe_faint_continues_lock'] += 1
@@ -373,7 +378,7 @@ class StateCoverage:
 
             # Sleep put on user mid-lock -> lock cleared without confusion
             s0_slept = any(l.startswith('|-status|p1') and '|slp' in l for l in lines)
-            if s0_slept and lane['locked_turns'] >= 1 and not now_locked and not fatigue:
+            if s0_slept and (lane['was_locked'] or lane['locked_turns'] >= 1 or bool(s0_mid_blocks)) and not now_locked and not fatigue:
                 added['sleep_clears_lock_no_confusion'] += 1
                 lane['locked_turns'] = 0
 
@@ -382,7 +387,15 @@ class StateCoverage:
             elif lane['was_locked'] and not s0_fainted and any(post_mask0):
                 if _is_unlocked(post_mask0) or not now_locked:
                     added['request_mask_unlocked_after_end'] += 1
-                if fatigue or ot_immune:
+                ot_silent = (
+                    not fatigue and lane['locked_turns'] >= 2 and not s0_slept
+                    and post_act0 is not None
+                    and post_s0['mons'][post_act0]['transform']['ability'] == 'owntempo'
+                    and post_s0['mons'][post_act0]['volatiles']['confusion'] is None
+                )
+                if ot_silent:
+                    added['owntempo_blocks_fatigue'] += 1
+                if fatigue or ot_immune or ot_silent:
                     dur = lane['locked_turns']
                     if dur in (2, 3):
                         added[f'lock_duration_{dur}'] += 1
@@ -821,7 +834,7 @@ class StateCoverage:
                 if blk['move'] == 'batonpass' and lane['stockpile_layers'] > 0:
                     lane['used_batonpass'] = True
                 elif blk['move'] == 'spitup' and lane['stockpile_baton_passed']:
-                    if any(l.startswith('|-fail|p1') for l in blk['lines']):
+                    if _silent_try_fail(blk):
                         added['stockpile_not_baton_passed'] += 1
                         lane['stockpile_baton_passed'] = False
                 elif blk['move'] == 'stockpile':
@@ -838,7 +851,7 @@ class StateCoverage:
                             added['stockpile_no_boosts_gen3'] += 1
                         if from_st:
                             added['stockpile_sleeptalk_usable'] += 1
-                    elif any(l.startswith('|-fail|p1') for l in blk['lines']) and lane['stockpile_layers'] >= 3:
+                    elif _silent_try_fail(blk) and lane['stockpile_layers'] >= 3:
                         added['stockpile_fails_at_3'] += 1
 
         # ---- Group G7: Spit Up
@@ -857,7 +870,7 @@ class StateCoverage:
                     ended_sp = any(l.startswith('|-end|p1') and '|Stockpile' in l for l in blk['lines'])
                     # Note: onAfterMove emits |-end|p1...|Stockpile after the move block! Check whole step lines too.
                     ended_sp = ended_sp or any(l.startswith('|-end|p1') and '|Stockpile' in l for l in lines)
-                    if fl['failed'] and lane['stockpile_layers'] == 0:
+                    if _silent_try_fail(blk) and lane['stockpile_layers'] == 0:
                         added['spitup_fails_at_0'] += 1
                         if lane['stockpile_switched_out']:
                             added['spitup_switch_clears_before_use'] += 1
@@ -904,8 +917,7 @@ class StateCoverage:
                     ended_sp = any(l.startswith('|-end|p1') and '|Stockpile' in l for l in blk['lines'])
                     healed = any(l.startswith('|-heal|p1') for l in blk['lines'])
                     fail_heal = any(l.startswith('|-fail|p1') and '|heal' in l for l in blk['lines'])
-                    fail_any = any(l.startswith('|-fail|p1') for l in blk['lines'])
-                    if fail_any and not fail_heal and lane['stockpile_layers'] == 0:
+                    if not fail_heal and _silent_try_fail(blk) and lane['stockpile_layers'] == 0:
                         added['swallow_fails_at_0'] += 1
                         if lane['stockpile_switched_out']:
                             added['swallow_switch_clears_before_use'] += 1
