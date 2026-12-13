@@ -121,9 +121,10 @@ class OffFieldCopiedAbilityTests(unittest.TestCase):
                 for index, (x, y) in enumerate(zip(kept, cleared)):
                     self.assertEqual((x.dtype, x.shape), (y.dtype, y.shape), f'held {held} leaf {index}')
                     self.assertEqual(x.tobytes(), y.tobytes(), f'held {held} leaf {index} differs')
-                # Positive control: on the active slot the same value is a written input.
-                active = leaves(run(zero.at[:, 0].set(held), zero.at[:, 0].set(held)))
-                self.assertTrue(any(x.tobytes() != y.tobytes() for x, y in zip(active, cleared)))
+                # Positive control, each side on its own: on the active slot the same value is a written input.
+                for side, (foe, own) in (('foe', (zero.at[:, 0].set(held), zero)), ('own', (zero, zero.at[:, 0].set(held)))):
+                    active = leaves(run(foe, own))
+                    self.assertTrue(any(x.tobytes() != y.tobytes() for x, y in zip(active, cleared)), f'{side} active not written')
 
 
 if __name__ == '__main__':
