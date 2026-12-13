@@ -248,11 +248,19 @@ def _base_identity():
             'contract_descriptor_sha256': _v5._sha(_v5.contract_descriptor())}
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class V6Declaration:
     """An ordered, frozen tuple of block descriptors, held by value. One version per block name. May be empty (the v5
     identity case). Grows only by ``v6_extend``, which appends. Its canonical bytes and digest are computed at
-    construction."""
+    construction.
+
+    Equality is identity equality: two declarations are equal exactly when their digests are equal, which covers the v5
+    base as well as the blocks. ``v6_same_blocks`` compares the block lists alone.
+
+    Revalidation (the bytes and digest re-derived from the blocks and the current v5 base, and compared with those
+    computed at construction) happens at these operations only: constructing a declaration, constructing a
+    ``V6Observation``, ``v6_contract_descriptor``, ``v6_extend`` and ``v6_is_extension_of``. Attribute reads and the
+    payload, key, lookup and layout accessors return what is held without revalidating."""
     v6_blocks: tuple
 
     def __post_init__(self):
@@ -271,11 +279,29 @@ class V6Declaration:
         object.__setattr__(self, '_v6_digest', hashlib.sha256(encoded).hexdigest())
 
     def _verified(self):
-        """This declaration, after re-deriving its bytes from its blocks as they are now; refuses any change made after
-        construction."""
-        if type(self) is not V6Declaration or V6Declaration(self.v6_blocks)._v6_bytes != self._v6_bytes:
+        """This declaration, after re-deriving its bytes and digest from its blocks as they are now and from the current
+        v5 base; refuses any difference from the bytes and digest held (a change made after construction, or a
+        declaration built over another v5 base)."""
+        if type(self) is not V6Declaration:
+            raise ValueError('declaration changed after construction')
+        fresh = V6Declaration(self.v6_blocks)
+        if fresh._v6_bytes != self._v6_bytes or fresh._v6_digest != self._v6_digest:
             raise ValueError('declaration changed after construction')
         return self
+
+    def __eq__(self, other):
+        if type(other) is not V6Declaration:
+            return NotImplemented
+        return self._v6_digest == other._v6_digest
+
+    def __hash__(self):
+        return hash(self._v6_digest)
+
+    def v6_same_blocks(self, other):
+        """True when ``other`` holds the same descriptors in the same order, whatever v5 base each was built over."""
+        if type(other) is not V6Declaration:
+            raise ValueError('a V6Declaration is required')
+        return self.v6_blocks == other.v6_blocks
 
     def v6_payload(self):
         return json.loads(self._v6_bytes)
@@ -297,13 +323,19 @@ class V6Declaration:
         raise ValueError('block not declared: ' + repr(key))
 
     def v6_extend(self, *blocks):
-        """A new declaration: these blocks appended after every declared block. Nothing is renumbered or replaced."""
+        """A new declaration: these blocks appended after every declared block. Nothing is renumbered or replaced. The
+        receiver is revalidated first, so a declaration built over another v5 base, or changed after construction,
+        cannot be carried onto the current base by extending it."""
+        self._verified()
         return V6Declaration(self.v6_blocks + tuple(blocks))
 
     def v6_is_extension_of(self, parent):
-        """True when ``parent``'s blocks are exactly this declaration's first blocks, in order, unchanged."""
+        """True when ``parent``'s blocks are exactly this declaration's first blocks, in order, unchanged. Both
+        declarations are revalidated first."""
         if type(parent) is not V6Declaration:
             raise ValueError('a V6Declaration is required')
+        self._verified()
+        parent._verified()
         return self.v6_blocks[:len(parent.v6_blocks)] == parent.v6_blocks
 
     def v6_carrier_layout(self, carrier):

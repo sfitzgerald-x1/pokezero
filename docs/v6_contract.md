@@ -20,7 +20,11 @@ v6 is the v5 observation, unchanged, plus an ordered list of declared blocks.
 
 None of them is a subclass of anything a v5 consumer accepts, and every public name they expose starts with `v6_`.
 
-**Exact values.** Every string in a descriptor or declaration is an exact `str` of printable ASCII (0x20 to 0x7e), which also rules out surrogate pairs and look-alike Unicode forms; every number is an exact `int` or `float` (a `bool` is not an `int`; no NumPy scalars, arrays or fractions); every sequence is a `tuple`. Each descriptor and each declaration computes its canonical bytes at construction, so anything not exact or not serialisable is refused there. A value forced into a constructed object afterwards is caught: a declaration re-validates its descriptors, and an observation or contract descriptor re-derives its declaration's bytes, and both refuse on any difference.
+**Exact values.** Every string in a descriptor or declaration is an exact `str` of printable ASCII (0x20 to 0x7e), which also rules out surrogate pairs and look-alike Unicode forms; every number is an exact `int` or `float` (a `bool` is not an `int`; no NumPy scalars, arrays or fractions); every sequence is a `tuple`. Each descriptor and each declaration computes its canonical bytes at construction, so anything not exact or not serialisable is refused there.
+
+**Where revalidation happens.** A frozen dataclass does not resist deliberate object surgery. What the contract guarantees is that these operations revalidate, re-deriving the bytes and digest from the blocks and the current v5 base and refusing any difference from those held: constructing a declaration from descriptors (each descriptor is re-validated through its constructor), constructing a `V6Observation`, `v6_contract_descriptor`, `v6_extend` and `v6_is_extension_of`. Attribute reads, and the payload, key, lookup, layout and projection accessors (`v6_payload`, `v6_key`, `v6_keys`, `v6_block`, `v6_carrier_layout`, `v6_project_v5`), return what is held and do not revalidate.
+
+**Equality.** Two declarations are equal exactly when their digests are equal, so the v5 base counts as well as the blocks; a declaration built over another v5 base (for example one restored from a pickle made under a different v5 contract) is not equal to the same blocks over the current base, and cannot be extended or compared as an extension. `v6_same_blocks` compares the block lists alone.
 
 A block's kind fixes where it is carried and where it enters the model:
 
@@ -35,7 +39,9 @@ A block's kind fixes where it is carried and where it enters the model:
 
 Every term is added where the model already sums the name embeddings, the projected numbers, the token type and the position, before the mask.
 
-**Observation data.** Each value is converted to the block's element type and then checked: it must be an exact Python `float` or `int` that the type holds exactly (float32 for slot and state blocks, a non-negative int64 row for bag blocks), finite and in range. A value that would change in conversion is refused, so no non-zero input can become zero. NumPy arrays are accepted and read with `tolist`.
+**Observation data.** Each value is converted to the block's element type and then checked: it must be an exact Python `float` or `int` that the type holds exactly (float32 for slot and state blocks, a non-negative int64 row for bag blocks), finite and in range. A value that would change in conversion is refused, so no non-zero input can become zero (`1e-100` is refused; `2**-149`, the smallest positive float32, is kept exactly). NumPy arrays are accepted and read with `tolist`.
+
+A producer therefore builds its final float32 values itself before handing them to the contract. For example, a turn counter is divided by its divisor in float32 (`np.asarray(turns, np.float32) / np.float32(5)`) and the resulting array is passed in; the Python float `1 / 5` is refused, because 0.2 is not a float32 value.
 
 ## Status: declared only
 
@@ -43,9 +49,9 @@ The only status the contract accepts is `DECLARED_ONLY`. A descriptor with any o
 
 ## Where the refusal holds
 
-The v5 side refuses v6 objects and v6-stamped data at its typed and boundary admission points: every function that checks a `V5Observation` or `V5ModelConfig` by exact type or compares a v5 schema string, plus the boundary points the tests name (the v5 encoder, labels, batch adapter, Torch forward, the checkpoint writers and loaders, the actor archive loader and the live actor's factory, the device adapter's append and actor inputs, and the evaluation and search factories). The test suite holds, for each of these, a call with a v5 object that passes and a call with a v6 object that is refused, and a generated mutation that makes that point accept v6 must fail the suite.
+The v5 side refuses v6 objects and v6-stamped data at its typed and boundary admission points. The typed points are every function that checks a `V5Observation` or `V5ModelConfig` by exact type or compares a v5 schema string. The boundary points are the ones the tests name: three with a type guard of their own (the v5 encoder, the device adapter's append, and its actor inputs) and eleven boundary refusals whose check is delegated, either to a typed guard they call or to an attribute the v6 type does not have (labels, the batch adapter, the Torch forward, both checkpoint writers, the V2 loader, the actor archive loader, the actor input preparation, the live actor's factory, and the evaluation and search factories). The test suite holds, for each of these, a call with a v5 object that passes and a call with a v6 object that is refused, and a generated mutation that makes that point accept v6 must fail the suite.
 
-Outside the guarantee: helpers that take already-prepared tensors and check nothing about where they came from, for example `v2_trainer.static_v5_loss` and the Torch model's own forward called directly with tensors.
+Outside the guarantee: helpers that take already-prepared tensors and check nothing about where they came from, for example `v2_trainer.static_v5_loss` and the Torch model's own forward called directly with tensors; and `gpu_engine.v5_model.calc_features`, which returns `None` without reading its inputs when the configuration has no calculator layer.
 
 A known limit: the v5 checkpoint writers trust the runtime they are given. A hand-forged runtime whose `source_contract` is a v6 contract descriptor would be written as a v5-format checkpoint; every v5 loader and the shared checkpoint gate refuse that file. V0 changes no v5 code to close this.
 

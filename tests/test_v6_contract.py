@@ -25,6 +25,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import pickle
 import re
 import subprocess
 import sys
@@ -352,6 +353,18 @@ class DescriptorTests(RefusalAssertions, unittest.TestCase):
         self.assertRefuses(ValueError, 'declaration changed after construction', v6.v6_contract_descriptor, declaration)
         self.assertRefuses(ValueError, 'declaration changed after construction', v6.V6Observation, v5_observation(),
                            declaration, {})
+        # The named identity boundaries revalidate the cached digest too, and extension cannot launder a change.
+        forged_digest = v6.V6Declaration((descriptor(),))
+        object.__setattr__(forged_digest, '_v6_digest', 'f' * 64)
+        emptied = v6.V6Declaration((descriptor(),))
+        object.__setattr__(emptied, 'v6_blocks', ())
+        healthy = v6.V6Declaration((descriptor(),))
+        for forged in (forged_digest, emptied):
+            for call in (lambda: v6.v6_contract_descriptor(forged), lambda: v6.V6Observation(v5_observation(), forged, {}),
+                         lambda: forged.v6_extend(), lambda: forged.v6_extend(v6.v0_catalogue_block('state.stockpile.v1')),
+                         lambda: forged.v6_is_extension_of(healthy), lambda: healthy.v6_is_extension_of(forged)):
+                self.assertRefuses(ValueError, 'declaration changed after construction', call)
+        self.assertEqual(v6.v6_contract_descriptor(healthy)['declaration_sha256'], healthy.v6_digest)   # control
 
 
 class DeclarationTests(RefusalAssertions, unittest.TestCase):
@@ -394,6 +407,29 @@ class DeclarationTests(RefusalAssertions, unittest.TestCase):
         self.assertEqual(perturbed.v6_digest, self.oracle((), c._sha(dict(original, perturbed=True))))
         # A declaration built over another v5 base is not a declaration over this one.
         self.assertRefuses(ValueError, 'declaration changed after construction', v6.v6_contract_descriptor, perturbed)
+
+    def test_a_declaration_over_another_base_stays_one(self):
+        """Built under a perturbed v5 descriptor, pickled, restored under the real one: it is not equal to the same
+        blocks over the real base, and neither extension operation carries it onto the real base."""
+        original = c.contract_descriptor()
+        blocks = v6.V0_CATALOGUE[:3]
+        with patch.object(c, 'contract_descriptor', lambda: dict(original, perturbed=True)):
+            blob = pickle.dumps(v6.V6Declaration(blocks))
+        old = pickle.loads(blob)
+        new = v6.V6Declaration(blocks)
+        self.assertNotEqual(old.v6_digest, new.v6_digest)
+        self.assertNotEqual(old, new)
+        self.assertNotEqual(hash(old), hash(new))
+        self.assertTrue(old.v6_same_blocks(new))
+        self.assertEqual(new, v6.V6Declaration(blocks))   # control: equal digests are equal declarations
+        self.assertEqual(hash(new), hash(v6.V6Declaration(blocks)))
+        self.assertEqual(pickle.loads(pickle.dumps(new)), new)   # control: a round trip over the same base
+        for call in (lambda: old.v6_extend(), lambda: old.v6_extend(v6.V0_CATALOGUE[3]),
+                     lambda: new.v6_is_extension_of(old), lambda: old.v6_is_extension_of(new),
+                     lambda: v6.v6_contract_descriptor(old), lambda: v6.V6Observation(v5_observation(), old, {})):
+            self.assertRefuses(ValueError, 'declaration changed after construction', call)
+        self.assertEqual(new.v6_extend().v6_digest, new.v6_digest)   # control
+        self.assertTrue(new.v6_extend(v6.V0_CATALOGUE[3]).v6_is_extension_of(new))   # control
 
     def test_digest_is_independent_of_dict_order_and_interpreter(self):
         payload = catalogue().v6_payload()
@@ -513,10 +549,16 @@ class ObservationTests(RefusalAssertions, unittest.TestCase):
         for value, message in ((fractions.Fraction(1, 10 ** 500), 'exact Python floats or ints'),
                                (1e40, 'outside the float32 range'), (0.1, 'not exactly representable as float32'),
                                (2 ** 25 + 1, 'not exactly representable as float32'), (10 ** 400, 'not exactly representable'),
+                               (1e-100, 'not exactly representable as float32'), (-1e-100, 'not exactly representable as float32'),
                                (float('nan'), 'finite'), (float('inf'), 'finite'), (True, 'exact Python floats or ints'),
                                (np.float32(1.0), 'exact Python floats or ints'), ('1.0', 'exact Python floats or ints')):
             with self.subTest(value=repr(value)[:40]):
                 self.assertRefuses(ValueError, message, v6_observation, data={hail.v6_key: hail_cell(value)})
+        smallest = 2.0 ** -149   # the smallest positive float32: kept exactly, and so it has no v5 projection
+        tiny = v6_observation(data={hail.v6_key: hail_cell(smallest)})
+        self.assertEqual(tiny.v6_block_data[0][1][22][0], smallest)
+        self.assertFalse(tiny.v6_all_zero)
+        self.assertRefuses(ValueError, 'has no v5 projection', v6.v6_project_v5, tiny)
         rows = [[0] * 6 for _ in range(29)]
         for value in (2 ** 70, 2 ** 63, -1, 1.0, True, np.int64(3)):
             rows[1][0] = value
@@ -669,9 +711,9 @@ SCANNED_CONSUMERS = {
     ('gpu_engine/v5_observation.py', 'compile_adapter'): ('test_device_adapter',),
 }
 # Boundary points the scan cannot see, each with its direct tests. ``guard`` names the guard line inside the function to
-# rewrite; without one the function has no guard of its own (it refuses through a scanned guard or by duck typing), and
-# its "accept v6 here" mutation converts v6 arguments to their v5 counterparts and lets every scanned guard admit v6
-# for the duration of the call.
+# rewrite. A point without one is a boundary refusal whose check is delegated (to a scanned guard it calls, or to an
+# attribute the v6 type does not have); its "accept v6 here" mutation converts v6 arguments to their v5 counterparts and
+# lets every scanned guard admit v6 for the duration of the call.
 OTHER_CONSUMERS = {
     ('src/pokezero/v5_contract.py', 'append_belief_tokens'): dict(tests=('test_v5_encoder',), guard='type(v4) is not PokeZeroObservationV0'),
     ('src/pokezero/v5_contract.py', 'V5Labels.columns'): dict(tests=('test_labels',)),
@@ -690,8 +732,9 @@ OTHER_CONSUMERS = {
     ('gpu_engine/v2_engine_evaluation_device.py', 'make_batch'): dict(tests=('test_evaluation_batch_factory',)),
     ('gpu_engine/v2_search_head_to_head.py', 'make_step'): dict(tests=('test_search_step_factory',)),
 }
-# Helpers that take already-prepared tensors are outside the guarantee (docs/v6_contract.md): v2_trainer.static_v5_loss
-# and the Torch model's own forward called directly with tensors.
+# Outside the guarantee (docs/v6_contract.md): helpers that take already-prepared tensors, v2_trainer.static_v5_loss and
+# the Torch model's own forward called directly, and gpu_engine.v5_model.calc_features, which returns None without
+# reading its inputs when the configuration has no calculator layer.
 _CONSUMER_PATTERN = re.compile(r'type\([^()]*\)\s*is\s+not\s+(?:\w+\.)?(?:V5Observation|V5ModelConfig)\b'
                                r'|(?:!=|==)\s*(?:\w+\.)?(?:OBSERVATION_SCHEMA_VERSION_V5|TRAINING_CONTRACT_SCHEMA)\b')
 
