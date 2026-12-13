@@ -26,9 +26,10 @@ from pokezero.showdown import showdown_choice_for_action
 SCHEMA = 'pokezero.B4-conditional-gameplay-stream-comparison.v1'
 MAX_RECORD_BYTES = 16*1024**2
 STATE_FIELDS = frozenset(BattleState._fields)
-PRE_CURE_FIELDS = STATE_FIELDS - {'shed_skin_draws'}
+PRE_SWITCH_QUEUE_FIELDS = STATE_FIELDS - {'queued_switch_target', 'queued_run_switch'}
+PRE_CURE_FIELDS = PRE_SWITCH_QUEUE_FIELDS - {'shed_skin_draws'}
 PRE_TRANSFORM_FIELDS = PRE_CURE_FIELDS - set(TRANSFORM_FIELDS)
-STATE_SCHEMAS = (STATE_FIELDS, PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
+STATE_SCHEMAS = (STATE_FIELDS, PRE_SWITCH_QUEUE_FIELDS, PRE_CURE_FIELDS, PRE_TRANSFORM_FIELDS)
 
 
 class ChanceControl:
@@ -105,10 +106,12 @@ def _state_values(packet, layout):
     layout_fields = set(layout)
     if fields not in STATE_SCHEMAS or layout_fields not in (fields, STATE_FIELDS):
         raise ValueError('literal complete actual state packet required')
-    if fields != STATE_FIELDS and 'shed_skin_draws' in layout:
-        spec=layout['shed_skin_draws']
-        if tuple(spec['shape'])!=(2,) or np.dtype(spec['dtype'])!=np.dtype('int32'):
-            raise ValueError('actual state shape/type changed: shed_skin_draws')
+    if fields != STATE_FIELDS:
+        for extra, kind in (('shed_skin_draws', 'int32'), ('queued_switch_target', 'int32'), ('queued_run_switch', 'bool')):
+            if extra in layout:
+                spec = layout[extra]
+                if tuple(spec['shape']) != (2,) or np.dtype(spec['dtype']) != np.dtype(kind):
+                    raise ValueError('actual state shape/type changed: ' + extra)
     values = {}
     for name in BattleState._fields:
         if name not in fields:
@@ -129,19 +132,26 @@ def _state_values(packet, layout):
 
 
 def _restore_closed_state(values):
-    # Both older layouts lack the saved cure bank. A closed turn has no saved
-    # residual operands. The pre-Transform kernel also has no Transform state.
-    if values['pending_residual'].any():
+    # Older layouts lack newer trailing leaves. Pre-cure layouts also lack the saved cure bank
+    # required on suspended turns; pre-Transform layouts also lack Transform state.
+    if 'shed_skin_draws' not in values and values['pending_residual'].any():
         raise ValueError('legacy suspended state lacks saved Shed Skin draws')
-    if values.keys() == PRE_TRANSFORM_FIELDS:
+    values = dict(values)
+    if set(values) == PRE_TRANSFORM_FIELDS:
         effect = values['effect_draws']
         if effect.shape != (1, 2, 4) or effect.dtype.kind not in 'iu' or np.any(effect):
             raise ValueError('legacy closed state has an invalid saved effect block')
-        values = dict(values, effect_draws=np.zeros((1, 2, 5), np.int32))
+        values['effect_draws'] = np.zeros((1, 2, 5), np.int32)
         for field in TRANSFORM_FIELDS:
             dtype = np.bool_ if field == 'transformed' else np.int32
             values[field] = np.zeros((1, *SHAPES[field]), dtype)
-    return BattleState(**values, shed_skin_draws=np.zeros((1, 2), np.int32))
+    if 'shed_skin_draws' not in values:
+        values['shed_skin_draws'] = np.zeros((1, 2), np.int32)
+    if 'queued_switch_target' not in values:
+        values['queued_switch_target'] = np.full((1, 2), -1, np.int32)
+    if 'queued_run_switch' not in values:
+        values['queued_run_switch'] = np.zeros((1, 2), np.bool_)
+    return BattleState(**values)
 
 
 def decode_state(packet, layout):
