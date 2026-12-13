@@ -1,0 +1,11 @@
+{
+  "schema": "pokezero.pin_gate_unreachable.v1",
+  "causes": [
+    {
+      "cause": "grudge_recoil_ko",
+      "reason": "No Gen 3 random-battle set in December Showdown (24c80eef) carries Grudge across all 220 species, 396 roles, 2,022 movepool slots, and 1,586 enumerated variants; teams.ts and dist/teams.js contain zero references to Grudge (Captain ruling 22:14Z / 23:31Z).",
+      "census_path": "gpu_engine/pin_gate_scenarios/grudge_census_24c80eef.json",
+      "census_sha256": "b4aad96345e47d86a232db36445b3b16c20cfa10d5e75a6c60c28e72010ae78c"
+    }
+  ]
+}
