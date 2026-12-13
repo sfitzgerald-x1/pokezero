@@ -246,7 +246,7 @@ def check(d):
     for name, detail, thread, at in calls:
         if name == 'decided' and detail in tentative:
             holding = detail
-        elif name in ('confirm', 'retry', 'close'):
+        elif name in ('confirm', 'retry', 'accept_rejection', 'close'):
             holding = None
         elif name == 'feed' and holding is not None:
             out.append(f'I3 lines folded while the tentative switch for rqid {holding} was undecided: {list(detail)[:2]}')
@@ -639,10 +639,10 @@ def _(flag):
                        d.after(1, F(TRAPPED), F(treq(2))), d.after(2, F(*WIN)))
 
 
-@scenario('D1_refusal_arrives_after_the_deadline', chooses=[ch('switch 2', 1)], status='REFUSED',
-          cause='trapped_retry_expired', confirms=[],
-          note='DOCUMENTED LIMIT: the held refusal can be folded only after the actor\'s retry, which never starts after '
-               'the deadline; the game is refused (a window of one round trip after a sent switch).')
+@scenario('D1_refusal_arrives_after_the_deadline', chooses=[ch('switch 2', 1), ch('move 1', 2)], status='COMPLETE',
+          confirms=[],
+          note='no retry starts after the deadline: the actor is told (accept_trapped_rejection: the refused choice '
+               'released, the refusal filtered) and the re-sent request gets its default, which is not confirmed')
 def _(flag):
     d = BDriver(flag=flag, cap=.3)
     return d, (*T.opened(d, F(mt(1)), d.after_delay(1, .5, F(TRAPPED), F(treq(2))), d.after(2, F(*WIN))), T.EOF)
@@ -1041,6 +1041,10 @@ def check(d):
                 bound['sent'] = True
         elif name == 'close':
             closed = True
+        elif name == 'accept_rejection':   # a sent tentative switch the server refused, released without a retry
+            if bound is None or not bound['sent'] or kinds.get(int(bound['what'].split()[-1]) if bound['what'].startswith('rqid') else None) != 'tentative_switch':
+                out.append('I6 accept_trapped_rejection without a sent tentative switch')
+            bound = None
         elif name == 'abandon':
             abandons += 1
             if not d.flag:
@@ -1067,7 +1071,7 @@ def fingerprint(d, error):
     fp = _fingerprint(d, error)
     fp['calls'] = [[c[0], list(c[1]) if isinstance(c[1], tuple) else c[1]] for c in d.spy.calls
                    if c[0] in ('begin', 'feed', 'close', 'decide', 'confirm', 'retry', 'send', 'tentative?', 'choice',
-                               'snapshot', 'abandon')]
+                               'snapshot', 'abandon', 'accept_rejection')]
     return fp
 
 

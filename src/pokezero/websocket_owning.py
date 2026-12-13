@@ -38,27 +38,33 @@ What is kept from the earlier design, unchanged in substance:
   frames for other rooms are counted and ignored, and too many end the connection. The configured opponent's challenge
   is found in the whole challenge list; other challenges are rejected only while idle (a bounded number), else ignored
   and counted.
-- **Maybe-trapped switches** follow the actor's own setting (fixed for the client's life). With it on, a switch the
+- **Maybe-trapped switches** are OFF by default: they are played only when the caller opts in
+  (`maybe_trapped_switches=True`) with an actor that has them on; the two must agree. With them on, a switch the
   request marks maybeTrapped is TENTATIVE, a state of the same machine: from its decision until its outcome is known,
   nothing is folded (frames are held, bounded), so the actor's snapshot stays current. The server either accepts it
   silently (the next battle event shows it: the choice is confirmed to the actor, then the held frames are folded) or
   refuses it: `|error|[Unavailable choice] Can't switch: The active Pokémon is trapped`, then the request re-sent
-  with a new rqid, `"update": true` and `trapped: true`, which keeps the refused request's deadline (the server does
-  not restart the turn timer). The re-sent request must be an actionable move request with a legal move, else the
-  game is refused; the actor re-decides among its moves (`retry_trapped_switch`) on the held snapshot, under the same
-  deadline and the same stuck/late rules (no retry starts after the deadline: the game is refused), then the held
-  frames are folded (the actor filters the refusal it now expects) and the move is sent if still current. A battle
-  event before the re-sent request is refused; the game ending before it is recorded without folding the refusal.
-  Every choice the server accepts is confirmed to the actor before the next update is folded, as the bridge's
-  acknowledgement does; a decided choice that is not sent (superseded, or replaced by its default) is released with
-  `abandon_choice`. The re-sent request must also carry the refused request's moves, and exactly one trapped error
-  marks the refusal; a request after a maybe-trapped switch with no battle event first is refused. The precomputed
-  default is never a maybe-trapped switch. Documented limits of this state: a refusal that arrives after the deadline
-  refuses the game (`trapped_retry_expired`; the refusal can be folded only after the actor's retry, which never starts
-  after the deadline); the game ending between the refusal and the re-sent request is recorded COMPLETE without
-  folding the refusal (the actor closes as aborted); a choice the server later reports as stale (it says so only after
-  the next request) has already been confirmed at the update, and the reply is counted; the hold has no time bound of
-  its own beyond the game's silence bound (an accepted switch waits for the opponent's choice).
+  with a new rqid, `"update": true` and `trapped: true`. The refusal is recognised at its position in the frame, so a
+  re-sent request before it is a request before the switch's outcome, and refused. The re-sent request must be an
+  actionable move request with the refused request's moves and a legal move, else the game is refused.
+  **The inherited deadline:** the re-sent request is the same turn (the server does not restart the timer), so it
+  keeps the refused request's deadline as it stood when the switch was sent, shortened by any notice read while the
+  outcome was unknown; from then on a notice can only shorten it and a timer-off only bring it down to the cap.
+  The re-sent request then goes through THE decision routine (`_decision`) like any request: not launched after the
+  deadline (checked again after its arguments are prepared), lateness decided from the result's ready time before
+  anything is folded (no later notice revives a late result), drained, then sent or replaced by the default. Its
+  decision is the actor's `retry_trapped_switch` among its moves on the held snapshot; if the deadline passed before
+  it could start, the actor is told (`accept_trapped_rejection`: the refused choice released, the refusal filtered)
+  and the re-sent request's default is sent. A battle event before the re-sent request is refused; the game ending
+  before it is recorded without folding the refusal. Every choice the server accepts is confirmed to the actor before
+  the next update is folded, as the bridge's acknowledgement does; a decided choice that is not sent (superseded, or
+  replaced by its default) is released with `abandon_choice`. Exactly one trapped error marks the refusal; a request
+  after a maybe-trapped switch with no battle event first is refused. The precomputed default is never a
+  maybe-trapped switch. Documented limits of this state: the game ending between the refusal and the re-sent request
+  is recorded COMPLETE without folding the refusal (the actor closes as aborted); a choice the server later reports as
+  stale (it says so only after the next request) has already been confirmed at the update, and the reply is counted;
+  the hold has no time bound of its own beyond the game's silence bound (an accepted switch waits for the opponent's
+  choice).
 - **Requests.** Each `|request|` must be for this client's seat, with an integer rqid greater than every earlier one,
   else the game is refused before anything can be sent; team preview is refused. A request is acted on only if at least
   one battle event was received since the previous request (the flag resets at every request); a request without one
@@ -386,7 +392,8 @@ class WebsocketOwningClient:
     def __init__(self, actor, *, username: str, websocket_url: str, opponent: str, mode: str, games: int = 1,
                  timer: bool = True, on_game: Callable | None = None, stream_start: int = 1, decide: Callable | None = None,
                  battle_tag: str | None = None, clock: Callable = time.monotonic, resolve: Callable = socket.getaddrinfo,
-                 decision_cap: float = DECISION_CAP_SECONDS, poll: float = POLL_SECONDS, retry: Callable | None = None):
+                 decision_cap: float = DECISION_CAP_SECONDS, poll: float = POLL_SECONDS, retry: Callable | None = None,
+                 maybe_trapped_switches: bool = False):
         if mode not in ('challenge', 'accept'):
             raise ValueError("mode is 'challenge' or 'accept'")
         if type(username) is not str or not to_id(username) or type(opponent) is not str or not to_id(opponent):
@@ -396,9 +403,15 @@ class WebsocketOwningClient:
         if type(games) is not int or games < 1:
             raise ValueError('a positive game count is required')
         flag = getattr(actor, 'allow_maybe_trapped_switches', False)
-        if type(flag) is not bool:
-            raise ValueError("the actor's maybe-trapped switch flag must be a bool")
-        self.maybe_trapped = flag                # the actor's setting, fixed for this client's life
+        if type(flag) is not bool or type(maybe_trapped_switches) is not bool:
+            raise ValueError("the maybe-trapped switch settings must be bools")
+        # OFF by default: maybe-trapped switches are played only when the caller opts in AND the actor has them on.
+        # An actor with them on given to a client that did not opt in is refused (as before the opt-in existed), and
+        # an opt-in with an actor that has them off is refused too: the two must agree.
+        if flag is not maybe_trapped_switches:
+            raise ValueError("maybe-trapped switches are opt-in: pass maybe_trapped_switches=True with an actor that has "
+                             "them on, or neither")
+        self.maybe_trapped = flag                # the setting, fixed for this client's life
         local_endpoint(websocket_url, resolve=resolve)    # refuse early; the dial checks again
         self.url, self.resolve = websocket_url, resolve
         self.actor, self.username, self.opponent, self.mode = actor, username, opponent, mode
@@ -715,12 +728,11 @@ class WebsocketOwningClient:
             if not lines:
                 return [], None, False
         p = g['pending']
-        if p is not None and p['tentative'] and not p['rejected'] and lines.count(TRAPPED_SWITCH_ERROR) == 1:
-            p['rejected'] = True   # the simulator refused the maybe-trapped switch: the re-sent request comes next
-            g['record'].counts['trapped_rejections'] += 1
-            expected = TRAPPED_SWITCH_ERROR
-        else:
-            expected = None
+        # The simulator's refusal of a maybe-trapped switch is expected exactly once, for a tentative switch not yet
+        # refused; it is recognised at its position in the frame (below), so a re-sent request before it is a request
+        # before the switch's outcome (refused by `_request`). Any other error line, or a second refusal, refuses.
+        expected = (TRAPPED_SWITCH_ERROR if p is not None and p['tentative'] and not p['rejected']
+                    and lines.count(TRAPPED_SWITCH_ERROR) == 1 else None)
         errors = [line for line in lines if kind(line) == 'error' and line != expected]
         if errors:
             raise Refused('server_error_line', ' '.join(errors)[:1000])
@@ -733,6 +745,11 @@ class WebsocketOwningClient:
                 return None
             if line == '|start':
                 g['live'] = True
+            elif expected is not None and line == expected:
+                if p['events']:   # the simulator refuses before anything else happens: a battle event first is a protocol error
+                    raise Refused('trapped_retry_protocol', 'a battle event before the refusal of the maybe-trapped switch')
+                p['rejected'] = True   # the simulator refused the maybe-trapped switch: the re-sent request comes next
+                g['record'].counts['trapped_rejections'] += 1
             elif line.startswith('|request|'):
                 self._request(line, at)
             elif line.startswith('|inactive|Battle timer is ON'):
@@ -830,8 +847,11 @@ class WebsocketOwningClient:
                               f'request {rqid} after a refused maybe-trapped switch is not a trapped move request')
             p['rerequested'] = True
             g['event_since_request'] = False
+            # The inherited deadline: the refused request's, as it stood when the switch was sent, shortened by any
+            # notice read since; `noticed` is set, so a notice read from now on can only shorten it, and a timer-off
+            # can only bring it down to the conservative cap.
             g['current'] = dict(rqid=rqid, actionable=True, answered=False, received_at=at, legal=legal,
-                                need_notice=False, notice=True, deadline=p['deadline'], noticed=p['noticed'],
+                                need_notice=False, notice=True, deadline=p['deadline'], noticed=True,
                                 decision_started=False, default=default_choice(packet), turn=p['turn'], retry=True)
             return
         if actionable and not g['event_since_request']:
@@ -849,10 +869,16 @@ class WebsocketOwningClient:
                             noticed=False, decision_started=False, default=default_choice(packet), turn=None)
 
     def _notice(self, line, at):
-        c = self.game['current']
-        if c is None or c['answered']:
-            return
-        self._apply_notice(c, line, at)
+        g = self.game
+        c, p = g['current'], g['pending']
+        if c is not None and not c['answered']:
+            self._apply_notice(c, line, at)
+        elif p is not None and p['tentative'] and not p['rerequested']:
+            # A notice between a tentative switch and its outcome belongs to the same request (the same turn and
+            # timer): it can only shorten the deadline the re-sent request inherits, never extend it.
+            turn, bank, grace = (int(x or 0) for x in _TIME_LEFT.fullmatch(line).groups())
+            p['deadline'] = min(p['deadline'], notice_deadline(at, min(turn, bank + grace)))
+            g['record'].counts['notices_during_tentative'] += 1
 
     def _apply_notice(self, c, line, at):
         """The request's first notice replaces the conservative cap; a later one can only shorten the deadline. A
@@ -877,8 +903,10 @@ class WebsocketOwningClient:
 
     # ----- the decision -----
     def _serve(self):
-        """(a) settle the current request, (b) decide with a timeout, (c) drain, (d) send if it is still current.
-        Repeats while folding made a newer actionable request current."""
+        """Serve the current request, and repeat while folding made a newer actionable request current. An ordinary
+        request is first settled (its buffered frames folded, its own notice awaited briefly); the request re-sent
+        after a refused maybe-trapped switch is not (nothing may be folded before its re-decision). Both then go
+        through THE decision routine (`_decision`)."""
         while True:
             g = self.game
             if not self._running(g):
@@ -886,84 +914,88 @@ class WebsocketOwningClient:
             c = g['current']
             if c is None or c['answered']:
                 return
-            if c.get('retry'):
-                self._serve_retry(g, c)
-                continue
-            if not self._settle(g, c):
+            retry = bool(c.get('retry'))
+            if not retry and not self._settle(g, c):
                 continue                          # it died while settling; a newer one may be current
-            if self.clock() >= c['deadline']:     # never start a decision after the deadline
-                self._expired(g, c, 'expired_before_decision')
-                continue
-            decided = self._decide(g, c)
-            if decided is None:                   # the snapshot took the time left: expired at the launch
-                self._expired(g, c, 'expired_at_launch')
-                continue
-            choice, started, ready = decided
-            late = ready >= c['deadline']
-            # A switch the request marks maybe-trapped is tentative: the server may refuse it. Until its outcome is
-            # known nothing is folded, so the actor's snapshot stays current for the retry (held, then released).
-            tentative = self.maybe_trapped and self.actor.tentative_switch(c['snapshot'])
-            if tentative:
-                g['holding'] = True
-            if not self._drain(g, c):
-                if self._running(g):
-                    g['record'].counts['superseded'] += 1
-                self._abandon(g)
-                self._release_held(g)
-                continue
-            if late or self.clock() >= c['deadline']:   # checked again immediately before the send
-                g['record'].counts['late_decisions'] += 1
-                self._abandon(g)
-                self._default(g, c, 'late_decision')    # the deadline policy, never the late model choice
-                self._release_held(g)
-                continue
-            kind_ = 'tentative_switch' if tentative else 'decision'
-            if self._send_choice(g, c, choice, kind_, started, ready) and self.maybe_trapped:
-                g['pending'] = dict(choice=choice, kind=kind_, tentative=tentative, rejected=False, rerequested=False, events=False,
-                                    rqid=c['rqid'], snapshot=c['snapshot'], deadline=c['deadline'],
-                                    noticed=c['noticed'], turn=c['turn'], moves=c['moves'])
-                if tentative:
-                    g['record'].counts['tentative_switches'] += 1
-            elif self._running(g):
-                self._abandon(g)
-                self._release_held(g)
+            self._decision(g, c, retry=retry)
 
-    def _serve_retry(self, g, c):
-        """The server refused a maybe-trapped switch and re-sent the request (trapped now). The actor re-decides among
-        its moves (`retry_trapped_switch`) on the refused request's snapshot, which is still current because nothing
-        was folded meanwhile; the deadline is the refused request's. Then the held frames (the refusal, the re-sent
-        request, anything after) are folded and the move is sent if the request is still current."""
-        p = g['pending']
-        if self.clock() >= c['deadline']:   # no decision is started after the deadline
-            raise Refused('trapped_retry_expired', 'the deadline passed before the refused switch could be re-decided')
-        owner = g['record'].owner
-        snapshot = p['snapshot']
-        rng = random.Random(f"{self._seed()}:{owner}:{p['rqid']}:trapped")
+    def _decision(self, g, c, *, retry):
+        """THE decision routine, for an ordinary request and for the request re-sent after a refused maybe-trapped
+        switch alike: the one place the deadline gates a launch and the one place lateness is decided.
+        (1) Not started after the deadline: checked before preparing, and again after preparing (the snapshot, or the
+        retry's arguments), immediately before the launch. (2) The helper runs until the deadline (the stuck path
+        after it). (3) Lateness is decided from the result's ready time BEFORE anything is folded or drained, so no
+        notice read later can revive a result already known to be late. (4) The buffered frames are drained; the
+        choice is sent only if its request is still current and the deadline has not passed meanwhile; a late result
+        goes through the deadline policy (the request's precomputed legal default), never out as the model's choice."""
+        if self.clock() >= c['deadline']:
+            self._expired(g, c, 'expired_before_decision', retry=retry)
+            return
+        fn, args, snapshot = self._prepare_retry(g, c) if retry else self._prepare(g, c)
+        if self.clock() >= c['deadline']:     # re-checked after preparing, immediately before the launch
+            self._expired(g, c, 'expired_at_launch', retry=retry)
+            return
         started = self.clock()
         c['decision_started'] = True
-        if self.retry_fn is not None:
-            _, ready = self._await_helper(g, c, self.retry_fn, snapshot, rng)
+        result, ready = self._await_helper(g, c, fn, *args)
+        late = ready >= c['deadline']         # decided here, before any frame is folded
+        if retry:
+            choice = self.actor.choice(snapshot)   # read before anything is folded
+            g['record'].counts['trapped_retries'] += 1
+            g['pending'] = None
+            tentative = False
+            self._release_held(g)                  # the actor filters the refusal it now expects
         else:
-            _, ready = self._await_helper(g, c, lambda: self.actor.retry_trapped_switch(snapshot, rng=rng))
-        choice = self.actor.choice(snapshot)   # read before anything is folded
-        g['record'].counts['trapped_retries'] += 1
-        g['pending'] = None
-        self._release_held(g)                  # the actor filters the refusal it now expects
+            choice = result
+            # A switch the request marks maybe-trapped is tentative: the server may refuse it. Until its outcome is
+            # known nothing is folded, so the actor's snapshot stays current for the retry (held, then released).
+            tentative = self.maybe_trapped and self.actor.tentative_switch(snapshot)
+            if tentative:
+                g['holding'] = True
         if not self._drain(g, c):
             if self._running(g):
                 g['record'].counts['superseded'] += 1
             self._abandon(g)
+            self._release_held(g)
             return
-        if ready >= c['deadline'] or self.clock() >= c['deadline']:
+        if late or self.clock() >= c['deadline']:   # the deadline policy, never the late model choice
             g['record'].counts['late_decisions'] += 1
             self._abandon(g)
             self._default(g, c, 'late_decision')
+            self._release_held(g)
             return
-        if not self._send_choice(g, c, choice, 'trapped_retry', started, ready):
+        kind_ = 'trapped_retry' if retry else 'tentative_switch' if tentative else 'decision'
+        if self._send_choice(g, c, choice, kind_, started, ready) and self.maybe_trapped:
+            g['pending'] = dict(choice=choice, kind=kind_, tentative=tentative, rejected=False, rerequested=False, events=False,
+                                rqid=c['rqid'], snapshot=None if retry else snapshot, deadline=c['deadline'],
+                                noticed=c['noticed'], turn=c['turn'], moves=c.get('moves'))
+            if tentative:
+                g['record'].counts['tentative_switches'] += 1
+        elif self._running(g):
             self._abandon(g)
-        else:
-            g['pending'] = dict(choice=choice, kind='trapped_retry', tentative=False, rejected=False, rerequested=False, events=False,
-                                rqid=c['rqid'], snapshot=None, deadline=c['deadline'], noticed=c['noticed'], turn=c['turn'])
+            self._release_held(g)
+
+    def _prepare(self, g, c):
+        """An ordinary decision's arguments: the actor's snapshot (it must be at this request) and the request's RNG."""
+        owner = g['record'].owner
+        snapshot = self.actor.snapshot_boundary()
+        line = snapshot.own_request_line
+        if line is None or _packet(line, owner).get('rqid') != c['rqid']:
+            raise Refused('actor_not_at_request', f"the actor's request is not rqid {c['rqid']}")
+        c['turn'] = _turn(snapshot.lines)
+        c['snapshot'] = snapshot
+        rng = random.Random(f"{self._seed()}:{owner}:{c['rqid']}")
+        return self._decide_call, (snapshot, rng), snapshot
+
+    def _prepare_retry(self, g, c):
+        """The re-decision's arguments after a refused maybe-trapped switch: the refused request's snapshot (still
+        current: nothing was folded meanwhile) and an RNG of its own (seeded by the refused request's rqid)."""
+        p = g['pending']
+        snapshot = p['snapshot']
+        rng = random.Random(f"{self._seed()}:{g['record'].owner}:{p['rqid']}:trapped")
+        if self.retry_fn is not None:
+            return self.retry_fn, (snapshot, rng), snapshot
+        return (lambda: self.actor.retry_trapped_switch(snapshot, rng=rng)), (), snapshot
 
     def _abandon(self, g):
         """A decided choice that is not sent: with maybe-trapped switches on, the actor expects an acknowledgement for
@@ -987,9 +1019,17 @@ class WebsocketOwningClient:
         if lines:
             self._fold(lines, self.clock())
 
-    def _expired(self, g, c, reason):
+    def _expired(self, g, c, reason, *, retry=False):
         """The request expired before its decision started: nothing runs on the actor, so the frames buffered are
-        folded first; then the default, if the request is still current."""
+        folded first; then the default, if the request is still current. For the request re-sent after a refused
+        maybe-trapped switch, the actor is first told it will not re-decide (`accept_trapped_rejection`: the refused
+        choice is released and the refusal filtered as after a retry), then the held frames are folded."""
+        if retry:
+            p = g['pending']
+            self.actor.accept_trapped_rejection(p['snapshot'])
+            g['record'].counts['refused_switches_released'] += 1
+            g['pending'] = None
+            self._release_held(g)
         if not self._drain(g, c):
             if self._running(g):
                 g['record'].counts['superseded'] += 1
@@ -1074,22 +1114,6 @@ class WebsocketOwningClient:
             return self.decide_fn(snapshot, rng)
         self.actor.decide(snapshot, rng=rng)
         return self.actor.choice(snapshot)
-
-    def _decide(self, g, c):
-        owner = g['record'].owner
-        snapshot = self.actor.snapshot_boundary()
-        line = snapshot.own_request_line
-        if line is None or _packet(line, owner).get('rqid') != c['rqid']:
-            raise Refused('actor_not_at_request', f"the actor's request is not rqid {c['rqid']}")
-        c['turn'] = _turn(snapshot.lines)
-        rng = random.Random(f"{self._seed()}:{owner}:{c['rqid']}")
-        if self.clock() >= c['deadline']:   # re-checked after the snapshot, immediately before the launch
-            return None
-        started = self.clock()
-        c['decision_started'] = True
-        c['snapshot'] = snapshot
-        choice, ready = self._await_helper(g, c, self._decide_call, snapshot, rng)
-        return choice, started, ready
 
     def _await_helper(self, g, c, fn, *args):
         """Run fn(*args) on the helper (daemon) thread and wait for it until the request's deadline. Not returned by

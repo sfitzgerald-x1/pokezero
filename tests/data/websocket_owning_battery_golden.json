@@ -1489,15 +1489,20 @@
   "calls": [
    "begin",
    "decide",
+   "accept_rejection",
    "close"
   ],
   "records": [
    {
-    "cause": "trapped_retry_expired",
-    "close": "ABORTED_UNQUALIFIED",
+    "cause": null,
+    "close": "TERMINAL_UNQUALIFIED",
     "counts": {
+     "expired_before_decision": 1,
+     "refused_switches_released": 1,
      "tentative_switches": 1,
-     "trapped_rejections": 1
+     "trapped_rejections": 1,
+     "watchdog_defaults_attempted": 1,
+     "watchdog_defaults_sent": 1
     },
     "sends": [
      [
@@ -1505,11 +1510,17 @@
       1,
       "switch 2",
       1
+     ],
+     [
+      "watchdog_default",
+      2,
+      "move 1",
+      1
      ]
     ],
-    "status": "REFUSED",
-    "terminal": null,
-    "winner": null
+    "status": "COMPLETE",
+    "terminal": "|win|Alpha",
+    "winner": "Alpha"
    }
   ],
   "sent": [
@@ -1517,7 +1528,7 @@
    "|/utm null",
    "|/accept beta",
    "battle-gen3randombattle-7|/choose switch 2|1",
-   "battle-gen3randombattle-7|/forfeit",
+   "battle-gen3randombattle-7|/choose move 1|2",
    "battle-gen3randombattle-7|/leave"
   ],
   "stop": null
@@ -2000,6 +2011,7 @@
     "close": "TERMINAL_UNQUALIFIED",
     "counts": {
      "confirmed_choices": 2,
+     "notices_during_tentative": 1,
      "tentative_switches": 1
     },
     "sends": [
@@ -4061,8 +4073,7 @@
     "cause": "trapped_retry_protocol",
     "close": "ABORTED_UNQUALIFIED",
     "counts": {
-     "tentative_switches": 1,
-     "trapped_rejections": 1
+     "tentative_switches": 1
     },
     "sends": [
      [

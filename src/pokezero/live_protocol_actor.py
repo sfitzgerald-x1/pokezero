@@ -769,6 +769,14 @@ class LiveProtocolActor:
         except BaseException as error:
             self._poison(error); raise
 
+    def accept_trapped_rejection(self, snapshot):
+        """The server refused the tentative switch bound on `snapshot` and the transport will not re-decide (the
+        request's deadline passed): the refused choice is released (`abandon_choice`) and the refusal, which arrives
+        in the next fold before the re-sent request, is filtered as wire control, exactly as after a retry."""
+        _require(self.tentative_switch(snapshot), 'expected a rejected maybe-trapped switch')
+        self.abandon_choice()
+        self._trapped_rejection_pending = True
+
     def _observation(self, encoded, snapshot):
         import numpy as np
 

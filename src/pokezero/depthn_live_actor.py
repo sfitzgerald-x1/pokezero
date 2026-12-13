@@ -615,25 +615,42 @@ def factory(config,*,raw_factory,client,telemetry_path,arm,cell=None,archive_sha
                     arm=arm, source=row['source'], cause=row['cause'],
                     request_id=None if row['search'] is None else row['search']['request_id'])})
 
-            def confirm_choice(self, choice):
+            def _emit_held(self, acknowledgement):
+                # With maybe-trapped switches on, a decision's row is held until its acknowledgement. A confirmed row
+                # is emitted exactly as before; a row whose choice was never acknowledged carries `acknowledgement`
+                # ('abandoned': the transport did not send it; 'closed': the game ended first), so a reader of
+                # played_action_index as a played action (the journal rebuild and archive, the reprice) can exclude it.
                 row = pending.pop('choice_row', None)
                 if row is not None:
+                    if acknowledgement is not None:
+                        row = dict(row, acknowledgement=acknowledgement)
                     emit(row if pending['timer'].enabled else encoded(row))
 
+            def confirm_choice(self, choice):
+                self._emit_held(None)
+
             def abandon_choice(self):
-                # The transport did not send this choice (superseded, or replaced by its default). Its row is emitted
-                # as it is without maybe-trapped switches (at selection, whatever was sent), and the next selection may
-                # proceed.
-                self.confirm_choice(None)
+                # The transport did not send this choice (superseded, or replaced by its default): its row is emitted,
+                # marked, and the next selection may proceed.
+                self._emit_held('abandoned')
 
             def close(self):
-                self.confirm_choice(None)   # a row still held (the game ended before its acknowledgement) is emitted
+                # A row still held (the game ended before its acknowledgement) is emitted, marked; whatever that
+                # raises, the fallback, the search executor and the telemetry writer are closed, and the error then
+                # propagates (the actor's close receipt records it).
+                held_error = None
+                try:
+                    self._emit_held('closed')
+                except BaseException as error:
+                    held_error = error
                 try:fallback.close()
                 finally:
                     if searcher is not None:searcher.shutdown(wait=False)
                     if writer is not None:
                         self.telemetry_complete=writer.close()
                         self.telemetry_status=writer.status()
+                if held_error is not None:
+                    raise held_error
         def select(observation,*,rng):
             entered=clock();snapshot=pending.pop('snapshot',None);started=pending.pop('started',None)
             if snapshot is None or started is None or observation.metadata.get('owner_prefix_sha256')!=snapshot.prefix_sha256:

@@ -112,6 +112,10 @@ class Spy:
         self._log('retry', None)
         return self._inner.retry_trapped_switch(snapshot, rng=rng)
 
+    def accept_trapped_rejection(self, snapshot):
+        self._log('accept_rejection', None)
+        return self._inner.accept_trapped_rejection(snapshot)
+
     def names(self):
         return [c[0] for c in self.calls]
 
@@ -257,6 +261,8 @@ class Driver:
         self.socket, self.clock, self.records = Socket(), Clock(), []
         self.spy = Spy(actor() if a is None else a, fail_feed=fail_feed)
         self.decider = Decider(self.spy, **(decider or {}))
+        # The tests opt in to maybe-trapped switches exactly when their actor has them on (the client requires both).
+        options.setdefault('maybe_trapped_switches', getattr(self.spy, 'allow_maybe_trapped_switches', False) is True)
         self.client = ws.WebsocketOwningClient(self.spy, username='Alpha', websocket_url=URL, opponent='Beta', mode=mode,
                                                games=games, timer=timer, on_game=self.records.append, clock=self.clock,
                                                decide=self.decider, decision_cap=cap, poll=poll, **options)
@@ -556,9 +562,17 @@ class RequestRuleTests(unittest.TestCase):
         d.run(*opened(d, frame(request(1, maybe_trapped=True)), d.after(1, frame(*WIN))))
         self.assertEqual(d.socket.chooses(), [choose('move 1', 1)])
 
+    def test_maybe_trapped_switches_are_off_by_default_and_opt_in_only(self):
+        build = lambda a, **kw: ws.WebsocketOwningClient(a, username='Alpha', websocket_url=URL, opponent='Beta', mode='accept', **kw)
+        self.assertIs(build(actor()).maybe_trapped, False)                       # the default
+        self.assertIs(build(actor(trapped=True), maybe_trapped_switches=True).maybe_trapped, True)
+        for a, kw in ((actor(trapped=True), {}), (actor(), dict(maybe_trapped_switches=True)),
+                      (actor(), dict(maybe_trapped_switches=1))):
+            with self.subTest(flag=a.allow_maybe_trapped_switches, **{k: repr(v) for k, v in kw.items()}):
+                with self.assertRaises(ValueError):
+                    build(a, **kw)
+
     def test_the_actors_maybe_trapped_setting_is_fixed_for_the_clients_life(self):
-        self.assertIs(ws.WebsocketOwningClient(actor(trapped=True), username='Alpha', websocket_url=URL, opponent='Beta',
-                                               mode='accept').maybe_trapped, True)
         d = Driver()
         d.spy._inner.allow_maybe_trapped_switches = True
         d.run(*opened(d, frame(request(1))), EOF)
@@ -2171,12 +2185,18 @@ class MaybeTrappedTests(unittest.TestCase):
         self.assertEqual((r.status, r.cause, r.counts['watchdog_defaults_sent']), ('FAILED', 'decision_timeout', 1))
         self.assertEqual(d.client.stop_cause[0], 'decision_timeout')
 
-    def test_no_retry_starts_after_the_refused_requests_deadline(self):
-        d = self.driver(cap=.3)
-        d.run(*opened(d, frame(request(1, maybe_trapped=True)), d.after_delay(1, .5, frame(TRAPPED), frame(trapped_request(2)))), EOF)
+    def test_no_retry_starts_after_the_refused_requests_deadline_and_its_default_is_sent(self):
+        log = []
+        d = Driver(a=actor(log, action=4, trapped=True), cap=.3)
+        d.run(*opened(d, frame(request(1, maybe_trapped=True)), d.after_delay(1, .5, frame(TRAPPED), frame(trapped_request(2))),
+                      d.after(2, frame(*WIN))))
         r = d.record()
-        self.assertEqual((r.cause, d.socket.chooses()), ('trapped_retry_expired', [choose('switch 2', 1)]))
+        self.assertEqual(d.socket.chooses(), [choose('switch 2', 1), choose('move 1', 2)])
+        self.assertEqual([x.kind for x in r.sends], ['tentative_switch', 'watchdog_default'])
+        self.assertEqual((r.status, r.counts['expired_before_decision'], r.counts['refused_switches_released']), ('COMPLETE', 1, 1))
+        self.assertEqual(d.spy.names().count('accept_rejection'), 1)
         self.assertNotIn('retry', d.spy.names())
+        self.assertFalse(any(TRAPPED in lines for call, lines in log if call == 'ingest'))   # filtered, as after a retry
 
     def test_frames_during_the_tentative_decision_are_held_and_the_retry_still_works(self):
         d = self.driver(decider=dict(sleep=.15))
@@ -2209,6 +2229,139 @@ class MaybeTrappedTests(unittest.TestCase):
         d.run(*opened(d, frame(request(1)), d.after(1, frame(*TURN(2)), frame(request(2))), d.after(2, frame(*WIN))))
         self.assertFalse({'confirm', 'retry'} & set(d.spy.names()))
         self.assertNotIn('confirmed_choices', d.record().counts)
+
+
+def request2(rqid, *, maybe_trapped=False, trapped=False):
+    """A request whose active has two moves (so a model's `move 2` differs from the default `move 1`)."""
+    packet = json.loads(request(rqid, maybe_trapped=maybe_trapped)[9:])
+    packet['active'][0]['moves'] = [dict(id='bodyslam', pp=24, maxpp=24), dict(id='earthquake', pp=16, maxpp=16)]
+    for mon in packet['side']['pokemon']:
+        mon['moves'] = ['bodyslam', 'earthquake']
+    if trapped:
+        packet['active'][0].pop('maybeTrapped', None)
+        packet['active'][0]['trapped'] = True
+        packet['update'] = True
+    return '|request|' + json.dumps(packet)
+
+
+def preferring(log=None):
+    """A maybe-trapped actor whose model prefers the switch, then `move 2`: its retry is `move 2`, never the default."""
+    log = [] if log is None else log
+    def select(observation, *, rng):
+        legal = observation.legal_action_mask
+        return PolicyDecision(next(a for a in (4, 1, 0) if legal[a]), 'fixture')
+    return LiveProtocolActor(ActorContract.champion(), backend_factory=lambda c, **k: Backend(c, log),
+                             policy_factory=lambda c: RawPolicy(c, select, lambda: None), allow_maybe_trapped_switches=True)
+
+
+class RetryThroughTheDecisionRoutineTests(unittest.TestCase):
+    """The request re-sent after a refused maybe-trapped switch goes through THE decision routine: never launched
+    after its deadline (also when its preparation crosses it), lateness decided before any frame is folded (no later
+    notice revives a late result), and the deadline it inherits can only be shortened. The model's retry is `move 2`;
+    the default is `move 1`."""
+
+    def test_a_late_retry_is_not_revived_by_a_generous_first_notice_read_in_the_drain(self):
+        done = threading.Event()
+        def retry(snapshot, rng):
+            d.spy.retry_trapped_switch(snapshot, rng=rng)
+            d.clock.advance(.3)            # the result is ready after the deadline
+            done.set()
+        d = Driver(a=preferring(), cap=.2, retry=retry)
+        d.run(*opened(d, frame(request2(1, maybe_trapped=True)), d.after(1, frame(TRAPPED), frame(request2(2, trapped=True))),
+                      d.when(done, frame(NOTICE)), d.after(2, frame(*WIN))))
+        r = d.record()
+        self.assertEqual(d.socket.chooses(), [choose('switch 2', 1), choose('move 1', 2)])
+        self.assertEqual([x.kind for x in r.sends], ['tentative_switch', 'watchdog_default'])
+        self.assertEqual((r.counts['late_decisions'], r.counts['trapped_retries'], r.counts['watchdog_defaults_sent']), (1, 1, 1))
+
+    def test_a_notice_in_the_re_sent_requests_frame_cannot_extend_the_inherited_deadline(self):
+        def retry(snapshot, rng):
+            d.spy.retry_trapped_switch(snapshot, rng=rng)
+            d.clock.advance(.3)            # past the refused request's deadline, well inside the notice's 300 s
+        d = Driver(a=preferring(), cap=.2, retry=retry)
+        d.run(*opened(d, frame(request2(1, maybe_trapped=True)),
+                      d.after(1, frame(TRAPPED), frame(request2(2, trapped=True), NOTICE)), d.after(2, frame(*WIN))))
+        r = d.record()
+        self.assertEqual(d.socket.chooses(), [choose('switch 2', 1), choose('move 1', 2)])
+        self.assertEqual(r.counts['late_decisions'], 1)
+
+    def test_a_notice_read_while_the_outcome_is_unknown_shortens_the_inherited_deadline_and_is_counted(self):
+        seen = []
+        def retry(snapshot, rng):
+            seen.append(d.client.game['current']['deadline'] - d.clock())
+            d.spy.retry_trapped_switch(snapshot, rng=rng)
+        d = Driver(a=preferring(), cap=60., retry=retry)
+        d.run(*opened(d, frame(request2(1, maybe_trapped=True)), d.after(1, frame(NOTICE7)),
+                      d.after(1, frame(TRAPPED), frame(request2(2, trapped=True))), d.after(2, frame(*WIN))))
+        r = d.record()
+        self.assertEqual(d.socket.chooses(), [choose('switch 2', 1), choose('move 2', 2)])
+        self.assertEqual(r.counts['notices_during_tentative'], 1)
+        self.assertLess(seen[0], 7.)       # the 7 s notice, not the 60 s cap
+        d = Driver(a=preferring(), cap=60.)
+        d.client.retry_fn = retry
+        seen.clear()
+        d.run(*opened(d, frame(request2(1, maybe_trapped=True)), d.after(1, frame(TRAPPED), frame(request2(2, trapped=True))),
+                      d.after(2, frame(*WIN))))
+        self.assertGreater(seen[0], 50.)   # no notice: the cap, inherited
+        self.assertNotIn('notices_during_tentative', d.record().counts)
+
+    def test_no_retry_launches_when_its_preparation_crosses_the_deadline(self):
+        log = []
+        d = Driver(a=preferring(log), cap=.2)
+        prepare = d.client._prepare_retry
+        def slow(g, c):
+            out = prepare(g, c)
+            d.clock.advance(.3)            # preparing the retry's arguments took the time left
+            return out
+        d.client._prepare_retry = slow
+        d.run(*opened(d, frame(request2(1, maybe_trapped=True)), d.after(1, frame(TRAPPED), frame(request2(2, trapped=True))),
+                      d.after(2, frame(*WIN))))
+        r = d.record()
+        self.assertEqual(d.socket.chooses(), [choose('switch 2', 1), choose('move 1', 2)])
+        self.assertEqual((r.status, r.counts['expired_at_launch']), ('COMPLETE', 1))
+        self.assertNotIn('retry', d.spy.names())
+        self.assertFalse(any(TRAPPED in lines for call, lines in log if call == 'ingest'))
+
+    def test_a_re_sent_request_before_its_refusal_in_one_frame_is_refused_and_nothing_reaches_the_backend(self):
+        log = []
+        d = Driver(a=preferring(log))
+        d.run(*opened(d, frame(request2(1, maybe_trapped=True)), d.after(1, frame(request2(2, trapped=True), TRAPPED))), EOF)
+        r = d.record()
+        self.assertEqual((r.cause, d.socket.chooses()), ('trapped_retry_protocol', [choose('switch 2', 1)]))
+        self.assertNotIn('retry', d.spy.names())
+        self.assertFalse(any(TRAPPED in lines for call, lines in log if call == 'ingest'))
+        self.assertNotIn('trapped_rejections', r.counts)
+
+    def test_M047_a_dropped_chat_line_after_the_tentative_switch_does_not_confirm_it(self):
+        d = Driver(a=preferring())
+        d.run(*opened(d, frame(request2(1, maybe_trapped=True)),
+                      d.after(1, frame('|c|☆Beta|hi'), frame(TRAPPED), frame(request2(2, trapped=True))), d.after(2, frame(*WIN))))
+        r = d.record()
+        self.assertEqual(d.socket.chooses(), [choose('switch 2', 1), choose('move 2', 2)])
+        self.assertEqual((r.status, r.counts['trapped_retries'], r.counts['confirmed_choices']), ('COMPLETE', 1, 1))
+        confirms = [c[1] for c in d.spy.calls if c[0] == 'confirm']
+        self.assertEqual(confirms, ['move 2'])          # the refused switch is never confirmed
+
+    def test_the_retry_rng_is_seeded_by_the_battle_owner_and_refused_rqid(self):
+        import hashlib
+        import random
+        draws = []
+        def retry(snapshot, rng):
+            draws.append(rng.random())
+            d.spy.retry_trapped_switch(snapshot, rng=rng)
+        d = Driver(a=preferring(), retry=retry)
+        d.run(*opened(d, frame(request2(1, maybe_trapped=True)), d.after(1, frame(TRAPPED), frame(request2(2, trapped=True))),
+                      d.after(2, frame(*WIN))))
+        seed = int.from_bytes(hashlib.sha256(ROOM.encode()).digest()[:4], 'big')
+        self.assertEqual(draws, [random.Random(f'{seed}:p1:1:trapped').random()])
+
+    def test_notice_counters_after_the_decision_started_and_while_the_outcome_is_unknown(self):
+        d = Driver(a=preferring(), decider=dict(sleep=.15))
+        d.run(*opened(d, frame(request2(1, maybe_trapped=True)), d.when(d.decider.started, frame(NOTICE)),
+                      d.after(1, frame(NOTICE7)), d.after(1, frame(TRAPPED), frame(request2(2, trapped=True))),
+                      d.after(2, frame(*WIN))))
+        r = d.record()
+        self.assertEqual((r.counts['notices_after_decision_start'], r.counts['notices_during_tentative']), (1, 1))
 
 
 class PublishedCountersTests(unittest.TestCase):

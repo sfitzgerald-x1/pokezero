@@ -37,7 +37,7 @@ def stable(fp):
                               winner=r['winner'], counts={k: v for k, v in r['counts'].items() if k not in TIMING and v},
                               sends=r['sends'])
                          for r in fp['records']],
-                calls=[c[0] for c in fp['calls'] if c[0] in ('begin', 'confirm', 'abandon', 'retry', 'close', 'decide')],
+                calls=[c[0] for c in fp['calls'] if c[0] in ('begin', 'confirm', 'abandon', 'retry', 'accept_rejection', 'close', 'decide')],
                 stop=fp['stop'])
 
 
@@ -133,6 +133,86 @@ class RealDepthNActorTests(unittest.TestCase):
                             self.assertEqual(len(path.read_bytes().splitlines()), 2)   # one telemetry row per decision
                             if flag and name in ('superseded', 'late_default', 'wait_kills_the_decision'):
                                 self.assertEqual(r.counts['abandoned_choices'], 1)
+
+
+class DepthNHeldRowTests(unittest.TestCase):
+    """The real DepthN policy with maybe-trapped switches on holds each decision's row until its acknowledgement. A
+    confirmed row is emitted unchanged; an unacknowledged one is marked (`acknowledgement`); and a failed final write
+    at close still closes the fallback, the search executor and the telemetry writer, the failure staying in the
+    actor's close receipt."""
+
+    def build(self, directory, *, arm='DN2W8'):
+        import threading
+        from pokezero import depthn_live_actor as live
+        from pokezero.live_protocol_actor import RawPolicy
+        from pokezero.live_protocol_bridge import OwningActorFactory
+        import tests.test_depthn_live_actor as DT
+        calls = []
+
+        class Fallback(RawPolicy):
+            def close(self):
+                calls.append('fallback_close')
+                super().close()
+
+        def select(observation, *, rng):
+            legal = observation.legal_action_mask
+            return T.PolicyDecision(legal.index(True), 'champion-raw', action_probability=1., value_estimate=.1)
+        raw = OwningActorFactory('jax-owning', T.ActorContract.champion(), lambda c, **kw: DT.Backend(c),
+                                 lambda c, **kw: Fallback(c, select, lambda: None), allow_maybe_trapped_switches=True)
+        client = None if arm == 'RAW' else DT.fake_client(calls, lambda request: DT.complete(request, action=0, q=.25))
+        path = Path(directory) / f'{arm}.jsonl'
+        with mock.patch.object(live, 'require_actor_factory', side_effect=lambda c, f: f):
+            factory = live.factory(NS(), raw_factory=raw, client=client, telemetry_path=path, arm=arm, cell=DT.CELL)
+        a = factory.actor((None, None, None))
+        a.begin_game(battle_id='literal', owner='p1', seed=9, stream_id=1)
+        return a, path, calls, DT, threading
+
+    def decide(self, a, DT, turn):
+        import random
+        DT.fixture.feed(a, (f'|turn|{turn}', DT.fixture.request()))
+        s = a.snapshot_boundary()
+        a.decide(s, rng=random.Random(4))
+        return s
+
+    def rows(self, path):
+        return [json.loads(line) for line in path.read_text().splitlines()]
+
+    def test_confirmed_rows_are_unchanged_and_unacknowledged_rows_are_marked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for arm in ('RAW', 'DN2W8'):
+                with self.subTest(arm=arm):
+                    a, path, calls, DT, _ = self.build(directory, arm=arm)
+                    s = self.decide(a, DT, 1)
+                    a.confirm_choice(a.choice(s))
+                    self.decide(a, DT, 2)
+                    a.abandon_choice()
+                    self.decide(a, DT, 3)
+                    receipt = a.close_game()
+                    rows = self.rows(path)
+                    self.assertEqual([r.get('acknowledgement', 'confirmed') for r in rows], ['confirmed', 'abandoned', 'closed'])
+                    self.assertNotIn('acknowledgement', rows[0])   # a confirmed row carries no new field
+                    self.assertEqual(receipt['status'], 'ABORTED_UNQUALIFIED')
+
+    def test_a_failed_final_write_still_closes_everything_and_stays_in_the_receipt(self):
+        import shutil
+        import time
+        with tempfile.TemporaryDirectory() as directory:
+            for arm in ('RAW', 'DN2W8'):
+                with self.subTest(arm=arm):
+                    a, path, calls, DT, threading = self.build(directory, arm=arm)
+                    self.decide(a, DT, 1)                  # its row is held: no acknowledgement yet
+                    path.unlink()
+                    path.mkdir()                           # the final write now raises
+                    receipt = a.close_game()
+                    self.assertEqual(receipt['status'], 'FAILED_CLOSED')
+                    self.assertEqual(calls.count('fallback_close'), 1)
+                    for _ in range(100):
+                        alive = [t.name for t in threading.enumerate() if t.name.startswith(('depthn-search', 'deadline-telemetry'))]
+                        if not alive:
+                            break
+                        time.sleep(.02)
+                    self.assertEqual(alive, [])
+                    shutil.rmtree(path)
 
 
 if __name__ == '__main__':
