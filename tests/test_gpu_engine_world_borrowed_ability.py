@@ -1,11 +1,14 @@
 """A search world gives a borrowed (copied) ability only to the opposing ACTIVE Pokemon.
 
 A Pokemon that leaves the field reverts to its own ability, a Trace holder's copy or a Transformed Pokemon's copy alike,
-and Showdown prints nothing. A public carry can still hold that copy on the benched Pokemon's slot. The world builder
-(device_public_world_state._materialize) writes a borrowed ability into the world's physical ability array only for the
-opposing active; every benched member keeps its sampled ability. These tests pin that, and pin why it matters: the
-entering Pokemon's ability drives entry.enter (Spikes grounding, Trace, Intimidate), so a stale copy on the bench would
-change what happens when that Pokemon comes in during a rollout.
+and Showdown prints nothing. The host fold (B2) can still hold a Trace copy on the benched Pokemon's slot, and a world
+built from it (the legacy Phase D route) passed that copy to the builder. The device trackers' readout already masks
+off-field copies, so device-generated roots never carry one. The world builder (device_public_world_state._materialize)
+now writes a borrowed ability into the world's physical ability array only for the opposing active; every benched
+member keeps its sampled ability. These tests inject the borrowed value into the root snapshot directly (the B2 shape,
+bypassing the device readout) and pin that, and why it matters: the entering Pokemon's ability drives entry.enter
+(Spikes grounding, Trace, Intimidate), so a stale copy on the bench would change what happens when that Pokemon comes
+in during a rollout, for that stint.
 """
 from dataclasses import replace
 from types import SimpleNamespace
