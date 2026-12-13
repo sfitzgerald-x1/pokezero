@@ -1151,7 +1151,7 @@ class ScalarAdmissionTests(contract.RefusalAssertions, unittest.TestCase):
                     count += 1
         for field in (f for f in v6_data.FIELD_SCHEMA if f.kind == 'str'):
             for label, scalar in FOREIGN_SCALARS:
-                if type(scalar) in ADMITTED_SCALARS['str']:
+                if type(scalar) in ADMITTED_SCALARS['str'] or scalar is None:   # None: 'is required' (own test)
                     continue
                 with self.subTest(field=field.name, scalar=label):
                     self.assertRefuses(TypeError, f'{field.name} is a {type(scalar).__name__}, not a str',
@@ -1184,7 +1184,7 @@ class ScalarAdmissionTests(contract.RefusalAssertions, unittest.TestCase):
         for field, value in ((SCHEMA('base', 'seeds'), (np.int64(7), np.int32(8))), (SCHEMA('base', 'seeds'), (7, 8)),
                              (SCHEMA('base', 'rewards'), (np.float32(0.25), np.float64(0.5))),
                              (SCHEMA('base', 'rewards'), (1, 0.5)),
-                             (SCHEMA('base', 'terminal_capped'), (np.bool_(True), False)),
+                             (SCHEMA('base', 'terminal_capped'), (np.bool_(False), False)),
                              (SCHEMA('base', 'battle_ids'), (np.str_('a'), 'b'))):
             with self.subTest(field=field.name, value=repr(value)):
                 batch = built(self, v6_data.V6Batch, with_field(base, field, value), catalogue(), blocks())
