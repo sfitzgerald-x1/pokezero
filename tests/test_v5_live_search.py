@@ -148,5 +148,43 @@ class V5LiveSearchTests(unittest.TestCase):
         self.assertEqual(decision.metadata['depthn_live']['source'], 'search')
 
 
+    def test_websocket_search_factory_refuses_the_real_enabled_v5_factory_before_any_client_or_file(self):
+        """The reviewer's True/True row: the real v5 factory with maybe-trapped switches enabled, which the transport
+        would accept with its own flag True, never becomes a search arm on the websocket path. Nothing is built: no
+        connection to the search server and no telemetry file. The generic v5 search_factory is unchanged."""
+        from pokezero import websocket_owning as ws
+        from dataclasses import replace
+        connections = []
+        server = _Server(lambda request: connections.append(request))
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            with jax.default_matmul_precision('highest'):
+                enabled = self.base.make_factory(deterministic=False, allow_maybe_trapped_switches=True)
+            self.assertIs(enabled.allow_maybe_trapped_switches, True)
+            self.assertIs(enabled.create_actor().allow_maybe_trapped_switches, True)   # what the transport would see
+            cases = [('real enabled v5 factory', enabled)] + [
+                (f'flag {flag!r}', replace(self.base.factory, allow_maybe_trapped_switches=flag)) for flag in (1, 'yes', None)]
+            for label, factory in cases:
+                with self.subTest(label):
+                    out = tmp / f'{len(label)}-{label.replace(" ", "_")}.jsonl'
+                    with self.assertRaises(ws.Refused) as refused:
+                        ws.search_factory(factory, host='127.0.0.1', port=server.port, rung='DN2W32', telemetry_path=out,
+                                          search_tables='sets-24c80eef', search_depth=2, reply_model='H', reply_scope='tree')
+                    self.assertEqual(refused.exception.cause, 'maybe_trapped_search')
+                    self.assertFalse(out.exists())
+            self.assertEqual(list(tmp.iterdir()), [])
+            self.assertEqual((connections, server.requests), ([], []))
+            # The positive control: the real factory with the flag off binds on the same path.
+            out = tmp / 'off.jsonl'
+            bound = ws.search_factory(self.base.factory, host='127.0.0.1', port=server.port, rung='DN2W32', telemetry_path=out)
+            self.assertIs(bound.allow_maybe_trapped_switches, False)
+            # The generic v5 implementation still takes an enabled factory (only the websocket path refuses it).
+            client = live_actor.Client('127.0.0.1', server.port, rung='DN2W32', deadline_seconds=6., reserve_seconds=.15)
+            generic = search.search_factory(enabled, client=client, telemetry_path=tmp / 'generic.jsonl')
+            self.assertIs(generic.allow_maybe_trapped_switches, True)
+        finally:
+            server.close()
+
+
 if __name__ == '__main__':
     unittest.main()
