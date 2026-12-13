@@ -94,6 +94,56 @@ Moving the simulator pin therefore starts a new lineage for any name that crosse
 
 The catalogue (`V0_CATALOGUE`) lists the declarable blocks. It is not a declaration: a run declares the blocks it wants, in its order. The empty declaration is valid.
 
+## The STATE projector
+
+`pokezero.v6_state_projector` (reference, NumPy) and `gpu_engine.v6_state_projector` (device, JAX) project named engine facts into the STATE blocks. Nothing reads them, and every block stays DECLARED_ONLY.
+
+- **Entry points.** There are two:
+  - `project(facts, active, batch=...)` projects into the canonical catalogue's blocks;
+  - `project_declaration(declaration, facts, active, batch=...)` takes a `V6Declaration`, for example a copy with filled divisors.
+
+  Each derives everything else inside the call from the declaration, after the contract revalidates it: each column's fact name (`FACTS`, the only thing this module adds), scope, tokens, divisor, and whether the block is open. The derivation is cached privately by the declaration's identity digest and never returned. No specification object is exposed.
+- **Tokens.** Each scope writes a fixed token list:
+  - field facts: token 0;
+  - the hail flag: token 22;
+  - per-Pokémon facts: tokens 1–12 in token order (own Pokémon, then opponent Pokémon), written only where the Pokémon is active;
+  - `move_disabled`: tokens 13–16.
+
+  The union of a block's scope tokens must equal the descriptor's declared tokens: partial, missing or extra tokens are refused. Writes go to each column's tokens. Derived indices and divisors are exact `int`.
+- **Facts are int32 counts**: turns remaining, a layer or chain count, a 0/1 flag.
+  - Any other dtype the projector sees is refused as a type error.
+  - A count below 0 or above its divisor marks its row bad and is written clipped into [0, divisor].
+  - A fact that is not given leaves its column at zero. With no facts every block is zero, and a v6 observation built from those blocks projects to its v5 observation unchanged.
+  - Keys outside the fact table, for example every key the v4 device tracker readout emits, are ignored.
+- **Under `jax.jit`, JAX converts the arguments before the projector sees them.** With x64 off, an int64 array becomes int32, wrapping its values: 4294967297 becomes a count of 1. Python ints also become int32. **Requirement on the producer-wiring PR:** the producers must hand the projector int32 carriers before the first `jit` boundary, and that PR must test it.
+- **Quotient table.** Divisors are whole numbers from 1 to 64. The value written for count v with divisor d is the float32 nearest v/d, ties to even (no tie occurs for these quotients).
+  - The canonical table is an immutable bytes constant built once from integers. Each projector builds its own array from those bytes, with an explicit dtype and shape, at the point of use.
+  - `quotient_table()` returns a fresh read-only copy. Altering an array a caller holds cannot change a projection.
+  - Both projectors read the same bytes, so they are bitwise equal, eager or under `jax.jit`, with no division at run time.
+- **Boundary.** Revalidation happens when a projector is called from Python, or traced under `jax.jit`. It does not happen on each call of a compiled executable. As in the contract itself, surgery on private module state is outside the guarantee: `object.__setattr__`, or rebinding module attributes such as `FACTS`, `SCOPE_TOKENS`, the byte constant or the private cache.
+- **Bounds.** Each projectable divisor is the most the pinned simulator allows: side timers 5, Stockpile 3, the hail flag 1. A legitimate state therefore never exceeds it.
+- **Three of six blocks are projectable today**: `state.hail.v1`, `state.side_timers.v1` and `state.stockpile.v1`. A fact of `state.delayed.v1`, `state.restrict.v1` or `state.locked.v1`, whose divisors are open, is refused.
+- **Extending.** A new STATE block is a new contract descriptor plus one `FACTS` entry naming the fact each of its columns reads. A new scope needs a new `SCOPE_TOKENS` entry.
+
+### Filling the open divisors
+
+The three open divisors are maximum durations or counts at the simulator pin the owner chooses. `python -m pokezero.v6_state_projector --durations SHOWDOWN_ROOT` is an **inspection aid**, not a source of values. For each listed Gen 3 move or condition it prints the static `duration` and the source of every function handler on the move, on `move.self`, on the move's condition and on the condition itself (`onTry`, `onStart`, `onRestart`, `basePowerCallback`, `durationCallback`, `onResidual`, ...). It also says what it does not print: handlers of other effects, and the battle engine itself.
+
+A person reads those handlers at the chosen pin, considering:
+- restart behaviour;
+- random ranges;
+- residual ordering;
+- the phase at which the observation is taken.
+
+Known cases where a static duration alone would mislead:
+1. Doom Desire and Future Sight each assign `duration: 3` in their own `onTry`. Future Sight's is inherited from the Gen 4 mod, and the `futuremove` condition itself reports no static duration.
+2. Rollout resets its duration to 2 in `basePowerCallback`.
+3. Locked moves have a separate random `trueDuration`.
+4. Disable's duration is `random(2, 6)`.
+5. Disable's `onStart` can add one turn (`duration++`).
+
+Filling a divisor is a descriptor change. It moves the catalogue digest, as filling any open field does, and changes the tests that pin three projectable blocks.
+
 ## The v5-over-v6 identity
 
 A v6 observation whose blocks are all absent or all zero projects to exactly its v5 observation: `v6_project_v5` returns the held `V5Observation` object. A non-zero block has no v5 projection and is refused, never dropped.
