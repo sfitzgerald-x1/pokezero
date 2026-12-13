@@ -393,8 +393,12 @@ def _materialize(root, start, tables, recipe, host_keys=None, transform_mapper=N
             shown_types = np.asarray(view['types'][0, public_slot])
             if np.any(shown_types):
                 arrays['types'][address] = shown_types
+            # A borrowed (copied) ability runs only on the field. A Pokemon that leaves it, a Trace holder or a
+            # Transformed one, reverts to its own ability (Showdown prints nothing), and a public carry may still hold
+            # the copy on its slot until it returns. Only the opposing ACTIVE takes the copy; every other member keeps
+            # its sampled ability, so its own on-entry ability (a Trace re-copy) runs when it comes in.
             copied = view.get('borrowed_ability')
-            if copied is not None and copied[0, public_slot]:
+            if copied is not None and copied[0, public_slot] and physical == active:
                 arrays['ability'][address] = copied[0, public_slot]
             removed = view.get('item_removed')
             if removed is None:
