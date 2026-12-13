@@ -229,7 +229,10 @@ doubles the chance (Dunsparce's Headbutt: 60%):
   Shot's Speed path), Water Pulse and Dynamic Punch (Signal Beam's confusion
   entry), Blizzard (10% freeze), Leer and Flash (Charm's primary drop path),
   Swagger (primary Atk +2, then confusion, an appended move-effects field).
-  Keen Eye now deletes a foe's accuracy drop, primary or secondary.
+  Keen Eye now deletes a foe's accuracy drop, primary or secondary. A record's
+  verdict has two parts: state (`step_with_chance`, earned by coverage counted
+  from the simulator's protocol, an interaction contract and a self-mutation
+  test) and public (`step_with_public`); a move is proven only when both hold.
 - A faint's clearVolatile now also ends the fainted active's confusion and
   Choice lock at the step end (before, only its departure did), so a
   forced-replacement request sees neither, as in Showdown.
