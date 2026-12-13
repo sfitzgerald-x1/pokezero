@@ -8,16 +8,24 @@ Not in any CI selection: the gate replays the games through the public engine st
 runner; it runs on an accelerator. tests/test_table_gate.py is the nightly encoder-only subset over a stored fixture of
 these states.
 
-Base versus head, on a common recording: the games are recorded once (in the base tree), and the same decision
-coordinates, actions and actor parameters are replayed in each tree:
+Base versus head, on a common recording, all inside ONE job (docs/table_gate.md, the rule for computed floats): the
+games are recorded once (in the base tree), the same decision coordinates, actions and actor parameters are replayed in
+each tree, the head tree's replay twice in separate processes for the job's self-comparison:
 
+    export POKEZERO_TABLE_GATE_JOB="$(python -m gpu_engine.table_gate_world job)"      # once per job, every process
     # base tree (the base commit, with this change's new gate files copied in)
-    python -m gpu_engine.table_gate_world record recording.npz
-    python -m gpu_engine.table_gate_world replay recording.npz base.npz
-    # changed tree
-    POKEZERO_TABLE_GATE_RECORDING=recording.npz POKEZERO_TABLE_GATE_BASE=base.npz python -m unittest tests.test_table_gate_full
+    python -m gpu_engine.table_gate_world record recording.npz --encoded base.npz
+    # changed tree: two separate processes, then the stored self-comparison
+    python -m gpu_engine.table_gate_world replay recording.npz head-1.npz
+    python -m gpu_engine.table_gate_world replay recording.npz head-2.npz
+    python -m gpu_engine.table_gate_world self-compare head-1.npz head-2.npz self-comparison.json
+    POKEZERO_TABLE_GATE_RECORDING=recording.npz POKEZERO_TABLE_GATE_BASE=base.npz \
+        POKEZERO_TABLE_GATE_SELF_COMPARISON=self-comparison.json python -m unittest tests.test_table_gate_full
+    python -m gpu_engine.table_gate_world verdict base.npz head-1.npz self-comparison.json --json receipt.json
 
-Without POKEZERO_TABLE_GATE_BASE the base-versus-head test skips; a run that is to count must have it run.
+Without POKEZERO_TABLE_GATE_BASE the base-versus-head test skips; a run that is to count must have it run. With it, the
+test refuses (fails), never passes, unless the stored self-comparison is from the same job and bit-identical and both
+encodings carry that job.
 
 Fixture: gpu_engine/table_gate_world.py. The 32 corpus games (CorpusWorld; POKEZERO_TABLE_GATE_CORPUS=0 for the eight
 games, whose recording does not match the stored fixture) played on the device engine by a seeded uniform-random legal policy for
@@ -26,10 +34,12 @@ both seats; bundle A from the unchanged production preparation.
 - the recording is a set of real, distinct decision states (not one state repeated);
 - the gate's encoding equals the production encoder, engine step, calculator and actor called directly, compiled here
   and not through the gate's programs (an independent oracle);
-- base versus head: the changed tree's encoding of the common recording (encoder, calculator, actor) is 0 differing
-  bytes against the base tree's, under the 'complete' profile;
-- the determinism control (bundle A against a second, independently compiled bundle of the same tables, in this tree)
-  is 0 differing bytes in every channel; it is not the gate: a change in the shared compiler moves both of its sides;
+- base versus head (table_gate.verdict): the job's stored self-comparison (the head tree's replay in two processes) is
+  bit-identical and from this job, and the changed tree's encoding of the common recording (encoder, calculator,
+  actor) is 0 differing bytes against the base tree's, under the 'complete' profile, both made in this job;
+- the determinism controls (bundle A against a second, independently compiled bundle of the same tables, in this
+  process, table_gate.compare_in_process) are 0 differing bytes in every channel; they are controls, not the gate and
+  not the self-comparison: a change in the shared compiler moves both of their sides;
 - the gate can fail: one K1 prior lane, one belief fact-mask bit (read by the belief fold in the engine step), one
   calculator class-table entry and one category vocabulary row, each changed in bundle B only, each give differing
   bytes in the channel that reads it;
@@ -92,7 +102,7 @@ class TableGateFullTests(GAMES_WORLD, unittest.TestCase):
         a = self.encoded('a', self.full_bundle_a() if full else self.bundle_a, full=full)
         b = self.gate.encode(self.recording, bundle_b, progress=_progress,
                              **(dict(params=self.params(), config=self.config()) if full else {}))
-        report = self.gate.compare(a, b, profile='complete' if full else 'encoder-only')
+        report = self.gate.compare_in_process(a, b, profile='complete' if full else 'encoder-only')
         _emit(name, report)
         return report
 
@@ -233,16 +243,27 @@ class TableGateFullTests(GAMES_WORLD, unittest.TestCase):
     # ------------------------------------------------------------------------------------------- base versus head
 
     def test_base_versus_head_on_a_common_recording(self):
-        """The gate: the base tree's encoding of the common recording (table_gate_world replay, in the base tree) against
-        this tree's, under the 'complete' profile: encoder, calculator and actor, the same decision coordinates, actions
-        and actor parameters. 0 differing bytes."""
+        """The gate (table_gate.verdict): the base tree's encoding of the common recording (table_gate_world replay, in
+        the base tree) against this tree's, under the 'complete' profile: encoder, calculator and actor, the same
+        decision coordinates, actions and actor parameters, both made in this job. It REQUIRES the job's stored
+        self-comparison (POKEZERO_TABLE_GATE_SELF_COMPARISON: this tree's replay in two separate processes), from the
+        same job and bit-identical; without it the verdict refuses and this test fails, never passes. 0 differing
+        bytes."""
         base = os.environ.get('POKEZERO_TABLE_GATE_BASE')
         if not base:
             self.skipTest('POKEZERO_TABLE_GATE_BASE (the base tree\'s replay of the common recording) is not set')
         head = self.encoded('a', self.full_bundle_a(), full=True)
         base = self.gate.load_encoded(base)
         self.assertEqual(base.header.get('states_from'), self.gate.recording_digest(self.recording))
-        report = self.gate.compare(base, head, profile='complete')
+        stored = os.environ.get('POKEZERO_TABLE_GATE_SELF_COMPARISON')
+        try:
+            record = self.gate.load_self_comparison(stored) if stored else None
+            report, receipt = self.gate.verdict(base, head, record)
+        except self.gate.Refused as refusal:
+            self.fail(f'the verdict refused (never a pass): {refusal}')
+        print('TABLE_GATE ' + json.dumps(dict(case='verdict', job_nonce=receipt['job']['nonce'],
+                                              self_comparison=receipt['self_comparison']), sort_keys=True),
+              file=sys.stderr, flush=True)
         _emit('base_versus_head', report)
         self.assertEqual(report.states, self.recording.states)
         for channel, c in report.channels.items():
@@ -252,7 +273,7 @@ class TableGateFullTests(GAMES_WORLD, unittest.TestCase):
     # ------------------------------------------------------------------------------------------- determinism control
 
     def test_self_gate_replay_is_byte_identical(self):
-        """Determinism control, not the gate: the replay under a second, independently compiled set of encoder and belief
+        """Determinism control, not the gate and not the separate-process self-comparison (one process): the replay under a second, independently compiled set of encoder and belief
         tables (the fold reads them in the engine step) gives the same bytes; encoder channels only."""
         report = self.gate_against_a('self_replay', self.bundle_b()._replace(calc=None), full=False)
         self.assertEqual(report.states, self.recording.states)

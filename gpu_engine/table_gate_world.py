@@ -5,10 +5,23 @@ set-posterior law 3), the v5 calculator tables from v5_calc_model.build over the
 initialised v5 actor with the calculator layer declared. Needs the pinned Showdown checkout (POKEZERO_SHOWDOWN_ROOT) and
 node on PATH.
 
-Command line (the per-change check: run ``encode`` in the base tree and in the changed tree, then ``compare``):
+Command line. The per-change check runs INSIDE ONE JOB (docs/table_gate.md, the rule for computed floats): create the
+job once and export it to every process, run ``encode`` in the base tree once and in the changed tree twice (two
+processes), store the changed tree's self-comparison, then take the ``verdict``:
 
+    export POKEZERO_TABLE_GATE_JOB="$(python -m gpu_engine.table_gate_world job)"     # once per job
+    python -m gpu_engine.table_gate_world encode base.npz                 # base tree
+    python -m gpu_engine.table_gate_world encode head-1.npz               # changed tree, first process
+    python -m gpu_engine.table_gate_world encode head-2.npz               # changed tree, second process
+    python -m gpu_engine.table_gate_world self-compare head-1.npz head-2.npz self-comparison.json
+    python -m gpu_engine.table_gate_world verdict base.npz head-1.npz self-comparison.json [--json RECEIPT.json]
+
+    python -m gpu_engine.table_gate_world job                             (a new job identity, JSON, for the variable)
     python -m gpu_engine.table_gate_world encode OUT.npz [--unpinned-fixture PATH]
     python -m gpu_engine.table_gate_world compare BASE.npz HEAD.npz [--json REPORT.json]
+    python -m gpu_engine.table_gate_world self-compare FIRST.npz SECOND.npz OUT.json
+    python -m gpu_engine.table_gate_world verdict BASE.npz HEAD.npz SELF_COMPARISON.json [--json RECEIPT.json]
+    python -m gpu_engine.table_gate_world check-receipt RECEIPT.json BASE.npz HEAD.npz SELF_COMPARISON.json
     python -m gpu_engine.table_gate_world gate BASE_COMMIT HEAD_COMMIT --simulator-root PATH [--json REPORT.json]
     python -m gpu_engine.table_gate_world coverage [--unpinned-fixture PATH]
     python -m gpu_engine.table_gate_world admit-fixture                   (the committed fixture is the canonical corpus)
@@ -27,17 +40,31 @@ counts by name, then its stored bytes and its snapshot digest) unless given ``--
 are labelled non-canonical (the encoding's header and the printed result; ``compare`` prints both sides' labels).
 ``admit-fixture`` checks the committed fixture alone, without the engine.
 ``encode`` encodes the stored fixture's decision states with this tree's tables (encoder, calculator and actor);
+``job`` prints a new job identity (a 128-bit random nonce and this process's runtime fingerprint: device, driver,
+CUDA, cuBLAS and cuDNN versions, which are recorded as absent on CPU, Python, jax, jaxlib, numpy, platform and
+architecture, XLA flags). Every process given it in POKEZERO_TABLE_GATE_JOB checks its own runtime against it before
+it encodes or writes, and records the nonce and fingerprint in every encoding it writes; outside a job an encoding
+records none.
 ``compare`` admits two encodings only under the 'complete' profile (table_gate.PROFILES: the whole observation schema,
-the calculator feature set and the three actor outputs, the same states and actor parameters), then reports states,
-bytes and differing bytes per channel; it exits 0 when identical, 1 on any difference and 2 when it refuses.
+the calculator feature set and the three actor outputs, the same states and actor parameters) and only from one job
+(both carry a nonce, the nonces are equal, the fingerprints are equal; no override), then reports states, bytes and
+differing bytes per channel; it exits 0 when identical, 1 on any difference and 2 when it refuses.
+``self-compare`` compares two encodings of the same tree made in two processes of the job and stores the record (job,
+identical, bytes compared, differing bytes, the report's digest); it exits 0 when identical, 1 when not (the record is
+still written) and 2 when it refuses. ``verdict`` is the base-against-head verdict: it refuses (exit 2), never passes,
+unless the stored self-comparison is from the same job and bit-identical; then 0 when base and head are identical, 1
+when they differ. ``--json`` writes its receipt (the verdict, the job's nonce and fingerprint, the self-comparison's
+digest, the report), which ``check-receipt`` checks against the encodings and the self-comparison afterwards (exit 0,
+or 2).
 ``gate`` (table_gate_rule.main; dispatched by ``_entry`` before anything else is imported) takes two commit ids and the
 simulator checkout. It writes each commit's tree into a fresh temporary folder from the git objects of the repository it
 runs from, verifies each file there against git ls-tree, builds and compares both trees' tables there (leg 1,
 gpu_engine/table_gate_tables.py) and reports. It decides nothing about the full GPU gate. It exits 0 when the tables are
 identical, 3 when they differ, and 2 when it refuses or fails for any reason. ``--json`` creates the report, last (an
 existing file refuses; a run that fails leaves none). ``manifest`` writes this tree's leaf manifest. ``coverage`` states what the fixture's states contain. ``record`` plays the games once (in the base tree) and ``replay`` encodes that common
-recording in each tree: the full gate in base-versus-head form, which is PROVISIONAL until its first clean run and not
-an admission criterion.
+recording in each tree, all in one job: the base tree's replay once, the head tree's twice in separate processes for
+its self-comparison. That is the full gate in base-versus-head form (tests/test_table_gate_full.py), which is
+PROVISIONAL until its first clean run and not an admission criterion.
 """
 from __future__ import annotations
 
@@ -669,6 +696,21 @@ def main(argv=None):
     compare.add_argument('base')
     compare.add_argument('head')
     compare.add_argument('--json')
+    sub.add_parser('job', help='print a new job identity (nonce and runtime fingerprint) for POKEZERO_TABLE_GATE_JOB')
+    selfc = sub.add_parser('self-compare', help="store the self-comparison of two runs of one tree in one job")
+    selfc.add_argument('first')
+    selfc.add_argument('second')
+    selfc.add_argument('out')
+    judge = sub.add_parser('verdict', help='base against head, requiring the same job\'s bit-identical self-comparison')
+    judge.add_argument('base')
+    judge.add_argument('head')
+    judge.add_argument('self_comparison')
+    judge.add_argument('--json')
+    receipt = sub.add_parser('check-receipt', help="check a verdict's receipt against its encodings and self-comparison")
+    receipt.add_argument('receipt')
+    receipt.add_argument('base')
+    receipt.add_argument('head')
+    receipt.add_argument('self_comparison')
     manifest = sub.add_parser('manifest', help="write this tree's leaf manifest (a layout change's new version)")
     manifest.add_argument('out')
     manifest.add_argument('--version', type=int, required=True)
@@ -702,6 +744,33 @@ def main(argv=None):
     if args.command == 'admit-fixture':
         print(json.dumps(dict(corpus=CANONICAL, **admit_canonical(FIXTURE)), sort_keys=True))
         return 0
+    if args.command == 'job':
+        print(table_gate.new_job())
+        return 0
+    if args.command == 'self-compare':
+        record = table_gate.self_comparison(table_gate.load_encoded(args.first), table_gate.load_encoded(args.second))
+        table_gate.save_self_comparison(args.out, record)
+        print(json.dumps({k: record[k] for k in ('identical', 'states', 'bytes_compared', 'differing_bytes', 'sha256')},
+                         sort_keys=True))
+        return 0 if record['identical'] else 1
+    if args.command in ('verdict', 'check-receipt'):
+        a, b = table_gate.load_encoded(args.base), table_gate.load_encoded(args.head)
+        record = table_gate.load_self_comparison(args.self_comparison)
+        if args.command == 'check-receipt':
+            try:
+                written = json.loads(Path(args.receipt).read_text())
+            except (OSError, ValueError) as error:
+                raise table_gate.Refused(f'no readable receipt at {args.receipt}: {error}') from None
+            table_gate.check_receipt(written, a, b, record)
+            print('receipt checked: it matches its encodings and self-comparison')
+            return 0
+        report, receipt = table_gate.verdict(a, b, record)
+        print(report.text())
+        print('self-comparison: ' + json.dumps(receipt['self_comparison'], sort_keys=True))
+        if args.json:
+            with open(args.json, 'x') as stream:
+                stream.write(json.dumps(receipt, indent=1, sort_keys=True) + '\n')
+        return 0 if report.identical else 1
     if args.command == 'compare':
         a, b = table_gate.load_encoded(args.base), table_gate.load_encoded(args.head)
         report = table_gate.compare(a, b, profile='complete')

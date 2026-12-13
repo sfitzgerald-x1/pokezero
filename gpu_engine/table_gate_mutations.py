@@ -86,6 +86,21 @@ ALL = ALL + tuple(CORPUS + t for t in ('test_committed_fixture_is_the_canonical_
                                         'test_first_step_only_is_refused_by_count', 'test_recording_digest_covers_the_compile_spec',
                                         'test_stored_input_changed_is_refused_generated_float_ulp_reproduces'))
 ALL = ALL + (REUSE,)
+# The rule for computed floats, enforced (job binding, the stored self-comparison, the verdict and its receipt).
+J = 'tests.test_table_gate.JobBindingTests.'
+J_FIELDS, J_NEW, J_NO_NONCE, J_JOBS, J_REUSE, J_CLAIM, J_WRITE, J_IN_PROCESS = (J + t for t in (
+    'test_the_fingerprint_names_every_runtime_field', 'test_a_new_job_has_a_fresh_128_bit_nonce_and_the_live_fingerprint',
+    'test_an_encoding_without_a_nonce_cannot_be_compared', 'test_encodings_of_different_jobs_are_refused',
+    'test_a_nonce_reused_across_jobs_is_refused', 'test_a_process_on_another_runtime_cannot_claim_the_job',
+    'test_a_process_writes_only_its_own_jobs_encodings', 'test_in_process_comparison_admits_only_this_processs_encodings'))
+V_REQUIRED, V_NONIDENT, V_OTHER_JOB, V_PROCESSES, V_RECEIPT = (J + t for t in (
+    'test_the_verdict_requires_a_stored_self_comparison', 'test_a_non_identical_self_comparison_is_refused',
+    'test_a_self_comparison_from_another_job_is_refused', 'test_a_self_comparison_needs_two_processes',
+    'test_a_receipt_is_checked_against_its_encodings'))
+K_JOBS, K_VERDICT = (K + t for t in ('test_compare_refuses_another_job_no_nonce_or_another_runtime',
+                                     'test_the_verdict_command_requires_the_same_jobs_identical_self_comparison'))
+ALL = ALL + (J_FIELDS, J_NEW, J_NO_NONCE, J_JOBS, J_REUSE, J_CLAIM, J_WRITE, J_IN_PROCESS, V_REQUIRED, V_NONIDENT,
+             V_OTHER_JOB, V_PROCESSES, V_RECEIPT, K_JOBS, K_VERDICT)
 
 # Rows deleted with the decision logic (the fifth review's ruling A: the tool decides nothing about the full GPU gate, so
 # the code these rows broke no longer exists): m25 (the VALUE rule), m28 and m35 (the exempt list), m32, m33, m34, m38,
@@ -384,6 +399,57 @@ MUTATIONS = (
          old='    return table_gate._digest((snap.steps, snap.requested, snap.states, snap.publics))',
          new='    return table_gate.snapshot_digest(snap)',
          tests=(CORPUS + 'test_stored_input_changed_is_refused_generated_float_ulp_reproduces',), expect=(CORPUS + 'test_stored_input_changed_is_refused_generated_float_ulp_reproduces',)),
+    # The rule for computed floats, enforced: each guard of the job binding, the self-comparison and the verdict broken.
+    dict(id='m76-job-binding-skipped', property='compare refuses two encodings unless both carry one job (nonce and fingerprint)',
+         change='the job check removed from compare', file=GATE,
+         old="    same_job(a, b)\n    return _measure(a, b, profile, examples)", new="    return _measure(a, b, profile, examples)",
+         tests=(J_NO_NONCE, J_JOBS, J_REUSE, K_JOBS), expect=(J_NO_NONCE, J_JOBS, J_REUSE, K_JOBS)),
+    dict(id='m77-fingerprint-cublas-dropped', property="the runtime fingerprint records the cuBLAS version (absent on CPU, explicitly)",
+         change='cuBLAS dropped from the fingerprint and its field list',
+         edits=((GATE, "FINGERPRINT_FIELDS = ('device', 'device_count', 'cpu', 'driver', 'cuda_driver', 'cuda_runtime', 'cublas', 'cudnn',",
+                 "FINGERPRINT_FIELDS = ('device', 'device_count', 'cpu', 'driver', 'cuda_driver', 'cuda_runtime', 'cudnn',"),
+                (GATE, "        cublas=cuda('cublas_get_version'),\n", '')),
+         tests=(J_FIELDS,), expect=(J_FIELDS,)),
+    dict(id='m78-self-comparison-not-required', property='the base-against-head verdict requires the stored self-comparison',
+         change="the verdict takes the encodings' job without admitting a self-comparison", file=GATE,
+         old='    job = admit_self_comparison(self_comparison_record, head)', new='    job = same_job(base, head)',
+         tests=(V_REQUIRED, K_VERDICT), expect=(V_REQUIRED, K_VERDICT)),
+    dict(id='m79-non-identical-self-comparison-accepted', property='the verdict requires the self-comparison bit-identical',
+         change='the identical check on the self-comparison removed', file=GATE,
+         old="    if not (record.get('identical') is True and record.get('differing_bytes') == 0",
+         new="    if False and (record.get('identical') is True and record.get('differing_bytes') == 0",
+         tests=(V_NONIDENT, K_VERDICT), expect=(V_NONIDENT, K_VERDICT)),
+    dict(id='m80-nonce-reused-across-jobs', property='two encodings carrying one nonce but different runtime fingerprints are refused',
+         change='the fingerprint equality check removed (only the nonce compared)', file=GATE,
+         old="    if ja['fingerprint'] != jb['fingerprint']:", new='    if False:',
+         tests=(J_REUSE, K_JOBS), expect=(J_REUSE, K_JOBS)),
+    dict(id='m81-nonce-equality-removed', property='two encodings of different jobs (nonces differ) are refused',
+         change='the nonce equality check removed', file=GATE,
+         old="    if ja['nonce'] != jb['nonce']:", new='    if False:',
+         tests=(J_JOBS, K_JOBS), expect=(J_JOBS, K_JOBS)),
+    dict(id='m82-live-fingerprint-unchecked', property="a process whose live runtime is not the job's cannot encode or write for it",
+         change="the live fingerprint no longer checked against the job's", file=GATE,
+         old="    if job['fingerprint'] != live:", new='    if False:',
+         tests=(J_CLAIM,), expect=(J_CLAIM,)),
+    dict(id='m83-self-comparison-of-another-job', property='the verdict requires the self-comparison from the same job',
+         change="the self-comparison's job no longer compared with the encodings'", file=GATE,
+         old="    if job['nonce'] != head_job['nonce'] or job['fingerprint'] != head_job['fingerprint']:", new='    if False:',
+         tests=(V_OTHER_JOB,), expect=(V_OTHER_JOB,)),
+    dict(id='m84-in-process-admits-files', property='the in-process comparison admits only encodings this process computed',
+         change='the in-process origin check removed', file=GATE,
+         old="        if getattr(e, 'origin', None) is not _ORIGIN:", new='        if False:',
+         tests=(J_IN_PROCESS,), expect=(J_IN_PROCESS,)),
+    dict(id='m85-self-comparison-one-process', property='a self-comparison is of two separate processes',
+         change='the two-process check removed', file=GATE,
+         old="    if not all(isinstance(p, str) and p for p in processes) or processes[0] == processes[1]:", new='    if False:',
+         tests=(V_PROCESSES,), expect=(V_PROCESSES,)),
+    dict(id='m86-receipt-unchecked', property="a receipt is checked against its encodings and self-comparison (the recomputed verdict)",
+         change='the recomputed verdict no longer compared with the receipt', file=GATE,
+         old='    if text(receipt) != text(again):', new='    if False:',
+         tests=(V_RECEIPT, K_VERDICT), expect=(V_RECEIPT, K_VERDICT)),
+    dict(id='m87-write-any-job', property="a process writes only encodings of its own job", change="save_encoded's job check removed", file=GATE,
+         old="    if (encoded.header or {}).get('job') != job:", new='    if False:',
+         tests=(J_WRITE,), expect=(J_WRITE,)),
 )
 
 

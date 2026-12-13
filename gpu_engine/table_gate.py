@@ -9,12 +9,22 @@ existing game exactly as it was. This module checks that on recorded decision st
 - ``encode`` replays a recording under one table ``Bundle``: the public trackers (belief fold included) are rebuilt
   from the bundle's belief tables, and every decision is encoded for its seat. With calculator tables it computes the
   v5 calculator features of every decision row, and with model parameters it runs the v5 actor forward on them.
-- ``compare`` (and ``gate``, which encodes both bundles) admits two encodings under a named comparison profile
-  (``PROFILES``; it refuses an incomplete or malformed comparison instead of reporting on less) and compares them
-  byte for byte per channel: categorical ids, numeric features, the remaining encoder outputs (token types, attention,
-  legal mask, targets, error bits), calculator features, policy logits, value and value logits. The report gives states
-  compared, bytes compared and differing bytes per channel, and the first differences located by game, step, seat and
-  position. A zero-difference report is evidence about the compared states and the branches they activate only.
+- ``compare`` admits two encodings under a named comparison profile (``PROFILES``; it refuses an incomplete or
+  malformed comparison instead of reporting on less) AND only when both were made inside one job (below), and compares
+  them byte for byte per channel: categorical ids, numeric features, the remaining encoder outputs (token types,
+  attention, legal mask, targets, error bits), calculator features, policy logits, value and value logits. The report
+  gives states compared, bytes compared and differing bytes per channel, and the first differences located by game,
+  step, seat and position. A zero-difference report is evidence about the compared states and the branches they
+  activate only. ``compare_in_process`` (and ``gate``, which encodes both bundles) compares two encodings this process
+  computed itself, never one read from a file.
+- Job binding (the rule for computed floats, docs/table_gate.md): a job is a random nonce and the runtime fingerprint
+  of the device and libraries (``new_job``; the packet creates it once and passes it to every process in
+  ``POKEZERO_TABLE_GATE_JOB``). Every encoding made in a job carries both in its header; a process whose live
+  fingerprint is not the job's cannot encode or write for it. ``compare`` refuses, with no override, unless both
+  encodings carry a nonce, the nonces are equal and the fingerprints are equal.
+- ``self_comparison`` stores the comparison of the head tree run twice, in two processes of the job; ``verdict``, the
+  base-against-head verdict, refuses unless that stored self-comparison is from the same job and bit-identical.
+  ``check_receipt`` checks a verdict's receipt against its encodings and self-comparison afterwards.
 - ``save_recording``/``load_recording`` carry one recording's decision coordinates and actions between a base tree and
   a changed tree, so the full gate compares base against head on a common recording (PROVISIONAL until its first clean
   run; see docs/table_gate.md).
@@ -28,6 +38,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import hashlib
+import json
+import os
+import platform
+import secrets
+import sys
 from typing import NamedTuple
 
 import jax
@@ -85,7 +100,9 @@ class Recording:
 class Encoded:
     """One bundle's encoding of a recording's decision states, in (step, game, seat) order. ``header``: what the states
     and the actor parameters are (``states_from``: a digest of the stored fixture or of the recording; ``params``: a
-    digest of the actor parameters and configuration, empty without an actor), which ``compare`` requires equal."""
+    digest of the actor parameters and configuration, empty without an actor), which ``compare`` requires equal; the
+    job it was made in (``job``: nonce and runtime fingerprint; absent outside a job), which ``compare`` requires equal
+    and present; and the process that made it (``process``, a random id), which a self-comparison requires to differ."""
     game: np.ndarray
     step: np.ndarray
     seat: np.ndarray
@@ -94,6 +111,9 @@ class Encoded:
     outputs: dict | None = None
     census: dict = field(default_factory=dict)
     header: dict = field(default_factory=dict)
+    # _ORIGIN when this process computed it (encode, encode_snapshot); never stored, so an encoding read from a file
+    # (load_encoded) or built by hand has none and compare_in_process refuses it.
+    origin: object = field(default=None, repr=False, compare=False)
 
     @property
     def states(self):
@@ -139,6 +159,171 @@ class Report:
         for d in self.differences:
             lines.append(f'  first difference: {d}')
         return '\n'.join(lines)
+
+
+# ------------------------------------------------------------------------------------------------ job binding
+
+# The rule for computed floats (docs/table_gate.md): they are compared only between runs of ONE controlled job, on one
+# device with one runtime and set of libraries, and only when that job also shows a separate-process self-comparison
+# bit-identical. A job is a random nonce (128 bits or more) and the runtime fingerprint below, created once per job
+# (``new_job``, the ``job`` command) and handed to every process of the job in JOB_ENV.
+JOB_ENV = 'POKEZERO_TABLE_GATE_JOB'
+JOB_SCHEMA = 'pokezero.table_gate.job.v1'
+NONCE_HEX = 32                     # hex digits: 128 bits
+ABSENT = 'absent'                  # a fingerprint field the runtime does not have (e.g. the CUDA libraries on CPU)
+FINGERPRINT_FIELDS = ('device', 'device_count', 'cpu', 'driver', 'cuda_driver', 'cuda_runtime', 'cublas', 'cudnn',
+                      'python', 'jax', 'jaxlib', 'numpy', 'platform', 'xla_flags')
+PROCESS = secrets.token_hex(8)     # this process (an encoding's ``process``; a self-comparison needs two)
+_ORIGIN = object()                 # marks an Encoded this process computed (never stored)
+_FINGERPRINT = {}
+
+
+def _cuda_version(name):
+    """A CUDA library version as jaxlib's CUDA plugin reports it, or ABSENT (no plugin, e.g. on CPU)."""
+    try:
+        from jax._src import lib
+        versions = getattr(lib, 'cuda_versions', None)
+        value = None if versions is None else getattr(versions, name)()
+    except Exception:  # noqa: BLE001 - no plugin, or a plugin without this query: the field is absent
+        value = None
+    return ABSENT if value in (None, '', 0) else str(value)
+
+
+def _driver_version():
+    """The GPU kernel driver's version (NVIDIA: the kernel module's, else nvidia-smi's), or ABSENT."""
+    try:
+        with open('/proc/driver/nvidia/version') as stream:
+            for word in stream.read().split():
+                if word[:1].isdigit() and '.' in word:
+                    return word
+    except OSError:
+        pass
+    try:
+        import subprocess
+        out = subprocess.run(['nvidia-smi', '--query-gpu=driver_version', '--format=csv,noheader'], capture_output=True,
+                             text=True, timeout=30).stdout.split()
+        return ','.join(sorted(set(out))) or ABSENT
+    except (OSError, subprocess.SubprocessError):
+        return ABSENT
+
+
+def _cpu_model():
+    try:
+        with open('/proc/cpuinfo') as stream:
+            for line in stream:
+                if line.lower().startswith('model name') and ':' in line:
+                    return line.split(':', 1)[1].strip()
+    except OSError:
+        pass
+    return platform.processor() or ABSENT
+
+
+def _jaxlib_version():
+    try:
+        from importlib.metadata import version
+        return version('jaxlib')
+    except Exception:  # noqa: BLE001 - not installed as a distribution
+        from jax._src.lib import version_str
+        return version_str
+
+
+def _measure_fingerprint():
+    devices = jax.local_devices()
+    kinds = sorted({f'{d.platform}:{d.device_kind}' for d in devices})
+    # The GPU driver and the CUDA libraries are those of the backend that computes: on CPU they compute nothing, so they
+    # are recorded as absent, explicitly, even where a CUDA plugin is installed.
+    gpu = jax.default_backend() in ('gpu', 'cuda', 'rocm')
+    cuda = _cuda_version if gpu else (lambda name: ABSENT)
+    return dict(
+        device=','.join(kinds),
+        device_count=str(len(devices)),
+        cpu=_cpu_model(),
+        driver=_driver_version() if gpu else ABSENT,
+        cuda_driver=cuda('cuda_driver_get_version'),
+        cuda_runtime=cuda('cuda_runtime_get_version'),
+        cublas=cuda('cublas_get_version'),
+        cudnn=cuda('cudnn_get_version'),
+        python=f'{platform.python_implementation()} {platform.python_version()}',
+        jax=jax.__version__,
+        jaxlib=_jaxlib_version(),
+        numpy=np.__version__,
+        platform=f'{sys.platform} {platform.machine()}',
+        xla_flags=os.environ.get('XLA_FLAGS', '') or ABSENT)
+
+
+def runtime_fingerprint():
+    """This process's runtime: device kinds and count, the CPU model, the GPU driver, the CUDA driver, runtime, cuBLAS
+    and cuDNN versions (ABSENT where the runtime has none, e.g. on CPU), Python, jax, jaxlib, numpy, the platform and
+    architecture, and XLA_FLAGS. Every field of FINGERPRINT_FIELDS, each a nonempty string. Measured once per process."""
+    if not _FINGERPRINT:
+        _FINGERPRINT.update(_measure_fingerprint())
+    return dict(_FINGERPRINT)
+
+
+def new_job(nonce=None):
+    """A new job identity as JSON for JOB_ENV: a fresh random nonce (128 bits) and this process's runtime fingerprint.
+    Created ONCE per job (the ``job`` command) and passed to every process of the job."""
+    job = dict(schema=JOB_SCHEMA, nonce=secrets.token_hex(NONCE_HEX // 2) if nonce is None else nonce,
+               fingerprint=runtime_fingerprint())
+    check_job(job, 'the new job')
+    return json.dumps(job, sort_keys=True)
+
+
+def check_job(job, what):
+    """dict(nonce, fingerprint) of a job identity; refuses one without a nonce of at least 128 bits (lower-case hex) or
+    without a complete fingerprint (every field of FINGERPRINT_FIELDS, nothing else, each a nonempty string)."""
+    if not isinstance(job, dict):
+        raise Refused(f'{what}: no job identity (made outside a job; such an encoding cannot be compared)')
+    nonce = job.get('nonce')
+    if not isinstance(nonce, str) or len(nonce) < NONCE_HEX or nonce.strip('0123456789abcdef'):
+        raise Refused(f'{what}: no job nonce of at least 128 bits (an encoding without one cannot be compared)')
+    fingerprint = job.get('fingerprint')
+    if not isinstance(fingerprint, dict) or set(fingerprint) != set(FINGERPRINT_FIELDS) or not all(
+            isinstance(v, str) and v for v in fingerprint.values()):
+        raise Refused(f'{what}: the runtime fingerprint is incomplete or malformed (it must name exactly '
+                      f'{", ".join(FINGERPRINT_FIELDS)})')
+    return dict(nonce=nonce, fingerprint=dict(fingerprint))
+
+
+def current_job():
+    """This process's job (dict(nonce, fingerprint)) from JOB_ENV, or None outside a job. Refuses a malformed value, and
+    a declared fingerprint other than this process's live one: a process on another device or runtime cannot claim the
+    job (checked before anything is encoded or written for it)."""
+    text = os.environ.get(JOB_ENV)
+    if not text:
+        return None
+    try:
+        declared = json.loads(text)
+    except ValueError:
+        raise Refused(f'{JOB_ENV} is not a job identity (not JSON)') from None
+    job = check_job(declared, JOB_ENV)
+    live = runtime_fingerprint()
+    if job['fingerprint'] != live:
+        differ = sorted(k for k in FINGERPRINT_FIELDS if job['fingerprint'].get(k) != live.get(k))
+        raise Refused(f"this process's runtime is not the job's (it differs in {', '.join(differ)}): it cannot encode "
+                      'or write for this job')
+    return job
+
+
+def _made_here():
+    """The header fields of an encoding this process makes: its process id and, inside a job, the job."""
+    job = current_job()
+    return dict(process=PROCESS) if job is None else dict(process=PROCESS, job=job)
+
+
+def same_job(a, b):
+    """The job both encodings were made in; refuses, with no override, unless both carry a job nonce and a complete
+    fingerprint, the nonces are equal and the fingerprints are equal."""
+    ja = check_job((getattr(a, 'header', None) or {}).get('job'), 'base')
+    jb = check_job((getattr(b, 'header', None) or {}).get('job'), 'head')
+    if ja['nonce'] != jb['nonce']:
+        raise Refused('the encodings were made in different jobs (their nonces differ): computed floats are compared '
+                      'only inside one job')
+    if ja['fingerprint'] != jb['fingerprint']:
+        differ = sorted(k for k in FINGERPRINT_FIELDS if ja['fingerprint'][k] != jb['fingerprint'][k])
+        raise Refused(f"the encodings name one job but different runtimes ({', '.join(differ)}): a nonce reused across "
+                      'jobs or devices is refused')
+    return ja
 
 
 # ------------------------------------------------------------------------------------------------ compiled programs
@@ -476,7 +661,7 @@ class _Rows:
         observation = {name: np.concatenate(v) for name, v in self.rows.items() if v}
         out = Encoded(np.concatenate(self.game).astype(np.int32), np.concatenate(self.step).astype(np.int32),
                       np.concatenate(self.seat).astype(np.int32), observation,
-                      header=dict(header, params=params_digest(params, config, compute_dtype)))
+                      header=dict(header, params=params_digest(params, config, compute_dtype)), origin=_ORIGIN)
         out.census = _census(observation['numeric_features'])
         if bundle.calc is not None or params is not None:
             note('encode: calculator and actor rows')
@@ -491,11 +676,12 @@ def encode(recording, bundle, *, params=None, config=None, compute_dtype='bfloat
     actor's policy logits, value and value logits. ``progress``: as for ``record``."""
     if (params is None) != (config is None):
         raise ValueError('actor parameters and their configuration go together')
+    made = _made_here()        # inside a job, this process must be on the job's runtime before anything is encoded
     rows = _Rows()
     for t, _, _, asked, view in _replay(recording, bundle, progress):
         rows.add(t, asked, view)
     return rows.finish(bundle, params, config, compute_dtype, progress or (lambda text: None),
-                       dict(kind='replay', states_from=recording_digest(recording)))
+                       dict(made, kind='replay', states_from=recording_digest(recording)))
 
 
 def save_recording(path, recording, **identity):
@@ -600,6 +786,7 @@ def encode_snapshot(snap, engine_tables, bundle, *, params=None, config=None, co
     actor rows as ``encode`` computes them."""
     if type(bundle) is not Bundle or (params is None) != (config is None):
         raise ValueError('a table Bundle, and actor parameters with their configuration together, are required')
+    made = _made_here()
     p = _programs(engine_tables)
     rows = _Rows()
     for t, state, public, wanted in zip(snap.steps, snap.states, snap.publics, snap.requested):
@@ -608,7 +795,7 @@ def encode_snapshot(snap, engine_tables, bundle, *, params=None, config=None, co
             raise ValueError(f'stored decision mask differs at step {int(t)}')
         rows.add(int(t), np.asarray(asked), view)
     return rows.finish(bundle, params, config, compute_dtype, lambda text: None,
-                       dict(kind='fixture', states_from=snapshot_digest(snap)))
+                       dict(made, kind='fixture', states_from=snapshot_digest(snap)))
 
 
 def params_digest(params, config, compute_dtype='bfloat16'):
@@ -643,9 +830,15 @@ def snapshot_digest(snap):
 
 
 def save_encoded(path, encoded):
-    """Write an Encoded as one npz, so two source trees can be compared: encode under each tree in its own process,
-    save, then ``compare(load_encoded(a), load_encoded(b), profile='complete')``."""
-    import json
+    """Write an Encoded as one npz, so two source trees can be compared INSIDE ONE JOB: encode under each tree in its
+    own process of the job, save, then ``compare(load_encoded(a), load_encoded(b), profile='complete')``. The header
+    carries the job's nonce and runtime fingerprint (an encoding made outside a job records none, and cannot be
+    compared). This process must be in the encoding's job, on the job's runtime (``current_job``): an encoding of
+    another job, or one made outside the job this process is in, refuses."""
+    job = current_job()
+    if (encoded.header or {}).get('job') != job:
+        raise Refused("the encoding's job is not this process's job (a process writes only what it made in its own "
+                      'job)')
     arrays = dict(game=encoded.game, step=encoded.step, seat=encoded.seat,
                   census=np.frombuffer(json.dumps(encoded.census, sort_keys=True).encode(), np.uint8),
                   header=np.frombuffer(json.dumps(encoded.header, sort_keys=True).encode(), np.uint8))
@@ -760,10 +953,11 @@ def _rows(observation, calc_tables, params, config, compute_dtype):
 
 
 def gate(recording, bundle_a, bundle_b, *, profile, params=None, config=None, compute_dtype='bfloat16', examples=5):
-    """Encode ``recording`` under both bundles in this tree and compare them byte for byte (``compare``)."""
+    """Encode ``recording`` under both bundles in this tree and compare them byte for byte, in this process
+    (``compare_in_process``)."""
     a = encode(recording, bundle_a, params=params, config=config, compute_dtype=compute_dtype)
     b = encode(recording, bundle_b, params=params, config=config, compute_dtype=compute_dtype)
-    return compare(a, b, profile=profile, examples=examples)
+    return compare_in_process(a, b, profile=profile, examples=examples)
 
 
 # ------------------------------------------------------------------------------------------------ comparison
@@ -874,8 +1068,31 @@ def validate(encoded, profile, side='encoding'):
 
 def compare(a, b, *, profile, examples=5):
     """Byte-for-byte comparison of two encodings of the same decision states under the same actor parameters
-    (``Report``), after both are admitted by ``profile`` (``validate``); refuses otherwise."""
+    (``Report``), after both are admitted by ``profile`` (``validate``) and only when both were made inside ONE job:
+    both carry a job nonce, the nonces are equal and the runtime fingerprints are equal (``same_job``). Refuses
+    otherwise, with no override: an encoding without a nonce cannot be compared. Encodings read from files (the
+    command line, base against head) are compared only here."""
     validate(a, profile, 'base'); validate(b, profile, 'head')
+    same_job(a, b)
+    return _measure(a, b, profile, examples)
+
+
+def compare_in_process(a, b, *, profile, examples=5):
+    """``compare`` for two encodings THIS process computed (encode, encode_snapshot; e.g. bundle A against bundle B, or
+    the gate's rows against a direct oracle): one process is one device, one runtime and one set of libraries, so no
+    job identity is needed, and an encoding read from a file or built by hand (no in-process origin, which is never
+    stored) refuses. If either carries a job, both carry the same one. Not a verdict; the controls use it."""
+    for side, e in (('base', a), ('head', b)):
+        if getattr(e, 'origin', None) is not _ORIGIN:
+            raise Refused(f'{side}: not computed in this process; an encoding read from a file is compared only by '
+                          'compare, inside its job')
+    validate(a, profile, 'base'); validate(b, profile, 'head')
+    if a.header.get('job') != b.header.get('job'):
+        raise Refused('the two in-process encodings name different jobs')
+    return _measure(a, b, profile, examples)
+
+
+def _measure(a, b, profile, examples):
     if not (np.array_equal(a.game, b.game) and np.array_equal(a.step, b.step) and np.array_equal(a.seat, b.seat)):
         raise Refused('the encodings are not of the same decision states')
     for name in PROFILES[profile]['header']:
@@ -906,3 +1123,127 @@ def compare(a, b, *, profile, examples=5):
                                             a=np.asarray(x)[tuple(position)].item(), b=np.asarray(y)[tuple(position)].item()))
         channels[channel] = dict(bytes=int(total), differing_bytes=int(differing), differing_states=int(states.sum()))
     return Report(a.states, channels, differences, dict(a=a.census, b=b.census), profile)
+
+
+# ------------------------------------------------------------------------------------------------ self-comparison and verdict
+
+SELF_COMPARISON_SCHEMA = 'pokezero.table_gate.self_comparison.v1'
+VERDICT_SCHEMA = 'pokezero.table_gate.verdict.v1'
+
+
+def _record_digest(record):
+    """sha256 of a record's canonical JSON, its own ``sha256`` field excluded."""
+    body = {k: v for k, v in record.items() if k != 'sha256'}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(',', ':'), default=str).encode()).hexdigest()
+
+
+def _canonical(value):
+    return json.loads(json.dumps(value, sort_keys=True, default=str))
+
+
+def self_comparison(first, second, *, examples=5):
+    """The stored self-comparison of one job: two encodings of the SAME tree (the head tree's replay run twice), each
+    made in its own process of the job, compared under the 'complete' profile (``compare``, so both carry the job).
+    Refuses two encodings from one process. Returns the record to store in the run directory: the job (nonce and
+    fingerprint), identical, states, bytes compared and differing bytes, the states and actor parameters it is of, the
+    two processes, the comparison report and the record's digest (``sha256``)."""
+    report = compare(first, second, profile='complete', examples=examples)
+    processes = [e.header.get('process') for e in (first, second)]
+    if not all(isinstance(p, str) and p for p in processes) or processes[0] == processes[1]:
+        raise Refused('a self-comparison is of two runs in separate processes; these encodings do not name two')
+    record = _canonical(dict(schema=SELF_COMPARISON_SCHEMA, job=check_job(first.header.get('job'), 'first'),
+                             identical=report.identical,
+                             states=report.states, bytes_compared=report.bytes_compared,
+                             differing_bytes=report.differing_bytes, kind=first.header['kind'],
+                             states_from=first.header['states_from'], params=first.header['params'], processes=processes,
+                             report=report.summary()))
+    record['sha256'] = _record_digest(record)
+    return record
+
+
+def save_self_comparison(path, record):
+    """Write a self-comparison record (exclusively: an existing file refuses)."""
+    with open(path, 'x') as stream:
+        stream.write(json.dumps(record, indent=1, sort_keys=True) + '\n')
+
+
+def load_self_comparison(path):
+    """A stored self-comparison; refuses a missing file, another schema, or a record that does not reproduce its own
+    digest."""
+    try:
+        record = json.loads(open(path).read())
+    except FileNotFoundError:
+        raise Refused(f'no stored self-comparison at {path}: the verdict requires one from the same job') from None
+    except ValueError:
+        raise Refused(f'{path}: the stored self-comparison is not JSON') from None
+    if not isinstance(record, dict) or record.get('schema') != SELF_COMPARISON_SCHEMA:
+        raise Refused(f'{path}: not a stored self-comparison')
+    if record.get('sha256') != _record_digest(record):
+        raise Refused(f'{path}: the stored self-comparison does not reproduce its own digest')
+    return record
+
+
+def admit_self_comparison(record, head):
+    """Refuse unless ``record`` is a stored self-comparison from the head encoding's job (same nonce, same fingerprint),
+    of the same states and actor parameters, of two separate processes, and bit-identical over a nonempty comparison.
+    Returns the job."""
+    if record is None:
+        raise Refused('no stored self-comparison: the base-against-head verdict requires one, from the same job, '
+                      'bit-identical')
+    if not isinstance(record, dict) or record.get('schema') != SELF_COMPARISON_SCHEMA or \
+            record.get('sha256') != _record_digest(record):
+        raise Refused('not a stored self-comparison (schema or digest)')
+    job = check_job(record.get('job'), 'the self-comparison')
+    head_job = check_job((head.header or {}).get('job'), 'head')
+    if job['nonce'] != head_job['nonce'] or job['fingerprint'] != head_job['fingerprint']:
+        raise Refused('the self-comparison is from another job than the encodings (nonce or fingerprint differs)')
+    for name in ('kind', 'states_from', 'params'):
+        if record.get(name) != head.header.get(name):
+            raise Refused(f'the self-comparison is not of the head\'s states and actor parameters ({name} differs)')
+    processes = record.get('processes')
+    if not isinstance(processes, list) or len(processes) != 2 or len(set(map(str, processes))) != 2:
+        raise Refused('the self-comparison is not of two separate processes')
+    if not (record.get('identical') is True and record.get('differing_bytes') == 0
+            and isinstance(record.get('bytes_compared'), int) and record['bytes_compared'] > 0):
+        raise Refused(f"the self-comparison is not bit-identical ({record.get('differing_bytes')} of "
+                      f"{record.get('bytes_compared')} bytes differ): the job cannot tell a change from its own noise")
+    if record.get('states') != head.states:
+        raise Refused('the self-comparison compared another number of states than the head has')
+    return job
+
+
+def verdict(base, head, self_comparison_record, *, examples=5):
+    """The base-against-head verdict (the full gate's test and the ``verdict`` command): REQUIRES the stored
+    self-comparison of the same job, bit-identical (``admit_self_comparison``), then compares base and head inside that
+    job (``compare``, 'complete' profile). A missing or non-identical self-comparison refuses: never a pass.
+    Returns (Report, receipt): the receipt records the verdict, the job's nonce and fingerprint, the self-comparison's
+    digest and the report, so that it can be checked against its encodings afterwards (``check_receipt``)."""
+    job = admit_self_comparison(self_comparison_record, head)
+    report = compare(base, head, profile='complete', examples=examples)
+    sc = self_comparison_record or {}
+    receipt = _canonical(dict(
+        schema=VERDICT_SCHEMA, verdict='identical' if report.identical else 'differs', job=job,
+        self_comparison={k: sc.get(k) for k in ('sha256', 'identical', 'states', 'bytes_compared', 'differing_bytes')},
+        states=report.states, bytes_compared=report.bytes_compared, differing_bytes=report.differing_bytes,
+        report=report.summary()))
+    return report, receipt
+
+
+def check_receipt(receipt, base, head, self_comparison_record):
+    """Check a verdict's receipt afterwards against the encodings and the stored self-comparison it names: the receipt's
+    nonce and fingerprint must be those both encodings and the self-comparison carry, its self-comparison digest that
+    record's, and the verdict, recomputed from them (inside their one job), equal to it. Refuses otherwise."""
+    if not isinstance(receipt, dict) or receipt.get('schema') != VERDICT_SCHEMA:
+        raise Refused('not a verdict receipt')
+    job = check_job(receipt.get('job'), 'the receipt')
+    for side, e in (('base', base), ('head', head)):
+        if check_job((e.header or {}).get('job'), side) != job:
+            raise Refused(f'the receipt names another job than the {side} encoding')
+    if (receipt.get('self_comparison') or {}).get('sha256') != (self_comparison_record or {}).get('sha256'):
+        raise Refused("the receipt's self-comparison digest is not the stored self-comparison's")
+    _, again = verdict(base, head, self_comparison_record)
+    text = lambda value: json.dumps(value, sort_keys=True, default=str)     # NaN as text, so it equals itself
+    if text(receipt) != text(again):
+        differ = sorted(k for k in set(receipt) | set(again) if text(receipt.get(k)) != text(again.get(k)))
+        raise Refused('the receipt does not match its encodings and self-comparison: ' + ', '.join(differ))
+    return job

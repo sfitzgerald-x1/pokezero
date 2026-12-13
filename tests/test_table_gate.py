@@ -7,13 +7,21 @@ carries of the 32 corpus games (table_gate_world.CorpusWorld) at a few steps. He
 covered are the ones the encoder, the calculator and the actor read (the belief fold's tables are covered by the full
 gate only). Bundle A comes from the unchanged production preparation (gpu_engine/table_gate_world.py).
 
-Without a Showdown checkout (ComparatorTests, CommandLineTests, RuleTests, OriginTests, GateCommandTests):
+Without a Showdown checkout (ComparatorTests, CommandLineTests, JobBindingTests, RuleTests, OriginTests,
+GateCommandTests):
 - one flipped byte in every field the 'complete' profile admits is found in its channel, counted once and located;
   0.0 against -0.0 is a difference; a comparison of nothing is never identical; the digests the gate carries across
   runs cover integer, boolean and categorical bytes only (a float moved by one ulp leaves them unchanged);
 - the command line's compare refuses, through main(), absent arrays, a missing channel or field, a row count that
   differs from the state count, duplicate or malformed decision coordinates, zero states and headers that do not name
-  the same states and actor parameters;
+  the same states and actor parameters, and encodings of two jobs, of no job or of one nonce on two runtimes; the
+  verdict command refuses without the same job's bit-identical self-comparison, and an altered receipt is refused;
+- the rule for computed floats (JobBindingTests): the runtime fingerprint names the device, driver, CUDA, cuBLAS and
+  cuDNN (absent on CPU, explicitly), Python, jax, jaxlib, numpy, platform and XLA flags; a job has a fresh 128-bit
+  nonce; compare refuses an encoding without a nonce, two jobs, and one nonce with two fingerprints; a process on
+  another runtime cannot claim a job, and writes only its own job's encodings; the in-process comparison admits only
+  encodings this process computed; the verdict requires a stored self-comparison of two processes of the same job,
+  bit-identical; a receipt is checked against its encodings;
 - the leaf manifest records every leaf's rank, dtype and whole shape, and nothing else;
 - the report check (RuleTests) admits a report as the gate produces it and refuses every inconsistency, whatever its
   types: an unknown or missing field (a decision field among them), a malformed id, a shape of another rank or other
@@ -107,8 +115,56 @@ def _channel(group, name):
     return next(c for c, fields in G.CHANNELS.items() if name in fields)
 
 
-def synthetic(n=3, seed=0):
-    """An encoding of n decision states that the 'complete' profile admits, with arbitrary contents."""
+# A well-formed job identity for encodings built by hand (no process writes it: save_encoded admits only the job of the
+# process that writes, which a test sets in table_gate.JOB_ENV with job_env).
+FAKE_JOB = dict(nonce='0123456789abcdef' * 2, fingerprint={k: 'test' for k in G.FINGERPRINT_FIELDS})
+
+
+def job_env(test, job=None):
+    """Put ``test`` in a job for its duration (table_gate.JOB_ENV): ``job`` (a dict), else a new one on this runtime.
+    Returns the job as table_gate.current_job gives it."""
+    import os
+    previous = os.environ.get(G.JOB_ENV)
+    os.environ[G.JOB_ENV] = json.dumps(job) if job is not None else G.new_job()
+    test.addCleanup(lambda: os.environ.__setitem__(G.JOB_ENV, previous) if previous is not None
+                    else os.environ.pop(G.JOB_ENV, None))
+    return json.loads(os.environ[G.JOB_ENV]) if job is not None else G.current_job()
+
+
+def no_job(test):
+    import os
+    previous = os.environ.pop(G.JOB_ENV, None)
+    if previous is not None:
+        test.addCleanup(lambda: os.environ.__setitem__(G.JOB_ENV, previous))
+
+
+class written_by:
+    """As a process of ``job`` (a dict, or None: outside any job) on ``job``'s runtime: JOB_ENV holds the job and the
+    process's measured fingerprint is the job's (what a process on that device and runtime measures)."""
+
+    def __init__(self, job):
+        self.job = job
+
+    def __enter__(self):
+        import os
+        from unittest import mock
+        self.previous = os.environ.pop(G.JOB_ENV, None)
+        self.patch = mock.patch.dict(G._FINGERPRINT, {} if self.job is None else self.job['fingerprint'], clear=True)
+        self.patch.start()
+        if self.job is not None:
+            os.environ[G.JOB_ENV] = json.dumps(self.job)
+
+    def __exit__(self, *exc):
+        import os
+        os.environ.pop(G.JOB_ENV, None)
+        if self.previous is not None:
+            os.environ[G.JOB_ENV] = self.previous
+        self.patch.stop()
+
+
+def synthetic(n=3, seed=0, job=None, process='p' * 16):
+    """An encoding of n decision states that the 'complete' profile admits, with arbitrary contents, made in ``job``
+    (default FAKE_JOB) by ``process``."""
     rng = np.random.default_rng(seed)
     groups = {}
     for group, schema in _groups().items():
@@ -124,8 +180,11 @@ def synthetic(n=3, seed=0):
                 value = rng.integers(0, 50, shape).astype(dtype)
             groups[group][name] = value
     steps = np.arange(n, dtype=np.int32)
+    job = job or FAKE_JOB
     return G.Encoded(np.zeros(n, np.int32), steps, np.zeros(n, np.int32), groups['observation'], groups['calc'],
-                     groups['outputs'], dict(belief_tokens_known=0), dict(kind='fixture', states_from='s' * 64, params='p' * 64))
+                     groups['outputs'], dict(belief_tokens_known=0),
+                     dict(kind='fixture', states_from='s' * 64, params='p' * 64, job=json.loads(json.dumps(job)),
+                          process=process))
 
 
 def synthetic_tables(manifest, seed=0):
@@ -303,7 +362,8 @@ class CommandLineTests(unittest.TestCase):
             with open(path, 'wb') as stream:
                 np.savez_compressed(stream, **raw)
         else:
-            G.save_encoded(path, encoded)
+            with written_by((encoded.header or {}).get('job')):    # by a process of the encoding's job
+                G.save_encoded(path, encoded)
         return str(path)
 
     def compare(self, a, b):
@@ -388,6 +448,263 @@ class CommandLineTests(unittest.TestCase):
         self.refused(a, copy(a, header=dict(a.header, params='q' * 64)), 'not the same states and actor parameters')
         self.refused(a, copy(a, header=dict(a.header, states_from='t' * 64)), 'not the same states and actor parameters')
         self.refused(copy(a, header={}), copy(a, header={}), 'the header does not name its kind')
+
+    def test_compare_refuses_another_job_no_nonce_or_another_runtime(self):
+        """The command line's compare, on files each written by a process of its job: two jobs (nonces differ), an
+        encoding made outside any job (no nonce, on either side or both) and one nonce on two runtimes (the fingerprints
+        differ in cuBLAS) each exit 2; the same job on the same runtime measures (exit 0)."""
+        from gpu_engine.table_gate_world import _entry
+        a = synthetic(n=3)
+        other_job = dict(FAKE_JOB, nonce='f' * 32)
+        other_runtime = dict(FAKE_JOB, fingerprint=dict(FAKE_JOB['fingerprint'], cublas='another'))
+        outside = copy(a, header={k: v for k, v in a.header.items() if k != 'job'})
+        self.assertEqual(_entry(['compare', self.write(a), self.write(copy(a))]), 0)
+        for name, b in (('another job', copy(a, header=dict(a.header, job=other_job))),
+                        ('no nonce', outside),
+                        ('another runtime', copy(a, header=dict(a.header, job=other_runtime)))):
+            with self.subTest(name):
+                self.assertEqual(_entry(['compare', self.write(a), self.write(b)]), 2)
+                self.assertEqual(_entry(['compare', self.write(b), self.write(a)]), 2)
+        self.assertEqual(_entry(['compare', self.write(outside), self.write(copy(outside))]), 2)
+
+    def test_the_verdict_command_requires_the_same_jobs_identical_self_comparison(self):
+        """self-compare, verdict and check-receipt on files: the verdict refuses (exit 2), never passes, with the
+        self-comparison missing, not identical, or from another job; with the same job's identical one it measures
+        (0 identical, 1 differs) and its receipt checks (0); a receipt that is altered refuses (2)."""
+        from gpu_engine.table_gate_world import _entry
+        folder = Path(self.folder.name)
+        base, first, second = (synthetic(n=3, process=p * 16) for p in ('a', 'b', 'c'))
+        files = dict(base=self.write(base), first=self.write(first), second=self.write(second))
+        stored = str(folder / 'self.json')
+        self.assertEqual(_entry(['self-compare', files['first'], files['second'], stored]), 0)
+        receipt = str(folder / 'receipt.json')
+        self.assertEqual(_entry(['verdict', files['base'], files['first'], stored, '--json', receipt]), 0)
+        self.assertEqual(_entry(['check-receipt', receipt, files['base'], files['first'], stored]), 0)
+        written = json.loads(Path(receipt).read_text())
+        self.assertEqual(written['job'], FAKE_JOB)
+        self.assertEqual(written['self_comparison']['sha256'], json.loads(Path(stored).read_text())['sha256'])
+        for name, change in (('verdict', lambda r: r.update(verdict='differs')),
+                             ('nonce', lambda r: r['job'].update(nonce='e' * 32)),
+                             ('self-comparison digest', lambda r: r['self_comparison'].update(sha256='0' * 64))):
+            with self.subTest(altered=name):
+                altered = json.loads(json.dumps(written))
+                change(altered)
+                path = folder / f'receipt-{name}.json'
+                path.write_text(json.dumps(altered))
+                self.assertEqual(_entry(['check-receipt', str(path), files['base'], files['first'], stored]), 2)
+        changed = copy(base)
+        changed.outputs['value'][1] += 1
+        self.assertEqual(_entry(['verdict', self.write(changed), files['first'], stored]), 1)
+        self.assertEqual(_entry(['verdict', files['base'], files['first'], str(folder / 'missing.json')]), 2)
+        noisy = copy(second)
+        noisy.outputs['value'][0] += 1
+        unequal = str(folder / 'self-unequal.json')
+        self.assertEqual(_entry(['self-compare', files['first'], self.write(noisy), unequal]), 1)
+        self.assertFalse(json.loads(Path(unequal).read_text())['identical'])
+        self.assertEqual(_entry(['verdict', files['base'], files['first'], unequal]), 2)
+        other = dict(FAKE_JOB, nonce='d' * 32)
+        foreign = str(folder / 'self-foreign.json')
+        self.assertEqual(_entry(['self-compare', self.write(copy(first, header=dict(first.header, job=other))),
+                                 self.write(copy(second, header=dict(second.header, job=other))), foreign]), 0)
+        self.assertEqual(_entry(['verdict', files['base'], files['first'], foreign]), 2)
+
+
+# ------------------------------------------------------------------------------------------------ job binding
+
+class JobBindingTests(unittest.TestCase):
+    """The rule for computed floats, enforced: job identity, the job-bound comparison, the in-process comparison, the
+    stored self-comparison, the verdict and its receipt (no engine, no tables)."""
+
+    def test_the_fingerprint_names_every_runtime_field(self):
+        fingerprint = G.runtime_fingerprint()
+        self.assertEqual(set(fingerprint), {'device', 'device_count', 'cpu', 'driver', 'cuda_driver', 'cuda_runtime',
+                                            'cublas', 'cudnn', 'python', 'jax', 'jaxlib', 'numpy', 'platform',
+                                            'xla_flags'})
+        self.assertEqual(set(G.FINGERPRINT_FIELDS), set(fingerprint))
+        self.assertTrue(all(isinstance(v, str) and v for v in fingerprint.values()), fingerprint)
+        import jax
+        if jax.default_backend() == 'cpu':        # recorded as absent, explicitly, on CPU
+            for name in ('driver', 'cuda_driver', 'cuda_runtime', 'cublas', 'cudnn'):
+                self.assertEqual(fingerprint[name], G.ABSENT, name)
+        self.assertEqual(fingerprint['jax'], jax.__version__)
+        self.assertEqual(fingerprint['numpy'], np.__version__)
+        print('TABLE_GATE ' + json.dumps(dict(case='job:fingerprint_fields', fields=sorted(fingerprint),
+                                              absent=sorted(k for k, v in fingerprint.items() if v == G.ABSENT))),
+              file=sys.stderr, flush=True)
+
+    def test_a_new_job_has_a_fresh_128_bit_nonce_and_the_live_fingerprint(self):
+        one, two = json.loads(G.new_job()), json.loads(G.new_job())
+        self.assertNotEqual(one['nonce'], two['nonce'])
+        self.assertGreaterEqual(len(one['nonce']), 32)
+        self.assertEqual(one['fingerprint'], G.runtime_fingerprint())
+        job = job_env(self, one)
+        self.assertEqual(G.current_job(), dict(nonce=job['nonce'], fingerprint=job['fingerprint']))
+        for bad in (dict(one, nonce='ab' * 8), dict(one, nonce='G' * 32), {k: v for k, v in one.items() if k != 'nonce'}):
+            with self.subTest(bad=bad.get('nonce')):
+                job_env(self, bad)
+                with self.assertRaises(G.Refused):
+                    G.current_job()
+
+    def test_an_encoding_without_a_nonce_cannot_be_compared(self):
+        a = synthetic(n=2, job=FAKE_JOB)
+        outside = copy(a, header={k: v for k, v in a.header.items() if k != 'job'})
+        short = copy(a, header=dict(a.header, job=dict(FAKE_JOB, nonce='abcd')))
+        dropped = dict(FAKE_JOB, fingerprint={k: v for k, v in FAKE_JOB['fingerprint'].items() if k != 'cublas'})
+        for name, x, y, message in (('base without', outside, a, 'no job identity'),
+                                    ('head without', a, outside, 'no job identity'),
+                                    ('both without', outside, copy(outside), 'no job identity'),
+                                    ('short nonce', short, copy(short), 'no job nonce of at least 128 bits'),
+                                    ('fingerprint field dropped', copy(a, header=dict(a.header, job=dropped)),
+                                     copy(a, header=dict(a.header, job=dropped)), 'fingerprint is incomplete')):
+            with self.subTest(name):
+                with self.assertRaises(G.Refused) as caught:
+                    G.compare(x, y, profile='complete')
+                self.assertIn(message, str(caught.exception))
+        self.assertTrue(G.compare(a, copy(a), profile='complete').identical)
+
+    def test_encodings_of_different_jobs_are_refused(self):
+        a = synthetic(n=2, job=FAKE_JOB)
+        b = copy(a, header=dict(a.header, job=dict(FAKE_JOB, nonce='f' * 32)))
+        for x, y in ((a, b), (b, a)):
+            with self.assertRaises(G.Refused) as caught:
+                G.compare(x, y, profile='complete')
+            self.assertIn('different jobs', str(caught.exception))
+
+    def test_a_nonce_reused_across_jobs_is_refused(self):
+        """Two encodings carrying the same nonce but different runtime fingerprints (another job reusing the nonce, or
+        another device claiming it) are refused, whichever field differs."""
+        a = synthetic(n=2, job=FAKE_JOB)
+        for name in ('cublas', 'cuda_runtime', 'device', 'driver', 'jaxlib', 'xla_flags'):
+            with self.subTest(field=name):
+                job = dict(FAKE_JOB, fingerprint=dict(FAKE_JOB['fingerprint'], **{name: 'another'}))
+                with self.assertRaises(G.Refused) as caught:
+                    G.compare(a, copy(a, header=dict(a.header, job=job)), profile='complete')
+                self.assertIn('different runtimes', str(caught.exception))
+                self.assertIn(name, str(caught.exception))
+
+    def test_a_process_on_another_runtime_cannot_claim_the_job(self):
+        """A job whose declared fingerprint is not this process's live one: this process can neither encode nor write
+        for it."""
+        live = G.runtime_fingerprint()
+        declared = dict(schema=G.JOB_SCHEMA, nonce='c' * 32, fingerprint=dict(live, cublas='12.4.5.8'))
+        job_env(self, declared)
+        with self.assertRaises(G.Refused) as caught:
+            G.current_job()
+        self.assertIn("this process's runtime is not the job's", str(caught.exception))
+        self.assertIn('cublas', str(caught.exception))
+        with tempfile.TemporaryDirectory() as folder, self.assertRaises(G.Refused):
+            G.save_encoded(Path(folder) / 'x.npz', synthetic(n=2, job=dict(nonce='c' * 32, fingerprint=declared['fingerprint'])))
+        with self.assertRaises(G.Refused):
+            G._made_here()
+
+    def test_a_process_writes_only_its_own_jobs_encodings(self):
+        a = synthetic(n=2, job=FAKE_JOB)
+        outside = copy(a, header={k: v for k, v in a.header.items() if k != 'job'})
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'e.npz'
+            with written_by(dict(FAKE_JOB, nonce='9' * 32)), self.assertRaises(G.Refused):
+                G.save_encoded(path, a)                                  # another job's encoding
+            with written_by(None), self.assertRaises(G.Refused):
+                G.save_encoded(path, a)                                  # a process outside any job
+            with written_by(FAKE_JOB), self.assertRaises(G.Refused):
+                G.save_encoded(path, outside)                            # made outside the job
+            with written_by(None):
+                G.save_encoded(path, outside)                            # outside a job: records none
+            self.assertNotIn('job', G.load_encoded(path).header)
+            with written_by(FAKE_JOB):
+                G.save_encoded(path, a)
+            self.assertEqual(G.load_encoded(path).header['job'], FAKE_JOB)
+
+    def test_in_process_comparison_admits_only_this_processs_encodings(self):
+        a = synthetic(n=2, job=FAKE_JOB)
+        mine = copy(a, origin=G._ORIGIN)
+        self.assertTrue(G.compare_in_process(mine, copy(mine, origin=G._ORIGIN), profile='complete').identical)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'e.npz'
+            with written_by(FAKE_JOB):
+                G.save_encoded(path, a)
+            loaded = G.load_encoded(path)
+        self.assertIsNone(loaded.origin)
+        for x, y in ((mine, loaded), (loaded, mine), (a, copy(a))):
+            with self.assertRaises(G.Refused) as caught:
+                G.compare_in_process(x, y, profile='complete')
+            self.assertIn('not computed in this process', str(caught.exception))
+
+    def _three(self, job=FAKE_JOB):
+        return tuple(synthetic(n=3, job=job, process=p * 16) for p in ('a', 'b', 'c'))
+
+    def test_the_verdict_requires_a_stored_self_comparison(self):
+        base, first, second = self._three()
+        record = G.self_comparison(first, second)
+        self.assertTrue(record['identical'])
+        self.assertEqual(record['sha256'], G._record_digest(record))
+        report, receipt = G.verdict(base, first, record)
+        self.assertTrue(report.identical)
+        self.assertEqual(receipt['job'], FAKE_JOB)
+        self.assertEqual(receipt['self_comparison']['sha256'], record['sha256'])
+        with self.assertRaises(G.Refused) as caught:
+            G.verdict(base, first, None)
+        self.assertIn('no stored self-comparison', str(caught.exception))
+        with tempfile.TemporaryDirectory() as folder, self.assertRaises(G.Refused):
+            G.load_self_comparison(Path(folder) / 'absent.json')
+
+    def test_a_non_identical_self_comparison_is_refused(self):
+        base, first, second = self._three()
+        noisy = copy(second)
+        noisy.observation['numeric_features'].reshape(-1).view(np.uint32)[5] ^= 1
+        record = G.self_comparison(first, noisy)
+        self.assertFalse(record['identical'])
+        self.assertEqual(record['differing_bytes'], 1)
+        with self.assertRaises(G.Refused) as caught:
+            G.verdict(base, first, record)
+        self.assertIn('not bit-identical', str(caught.exception))
+        forged = dict(record, identical=True)                             # the flag forged, the digest not redone
+        with self.assertRaises(G.Refused):
+            G.verdict(base, first, forged)
+        forged['sha256'] = G._record_digest(forged)                       # forged with its digest: still 1 differing byte
+        with self.assertRaises(G.Refused):
+            G.verdict(base, first, forged)
+
+    def test_a_self_comparison_from_another_job_is_refused(self):
+        base, first, _ = self._three()
+        other = dict(FAKE_JOB, nonce='7' * 32)
+        x, y, _ = self._three(job=other)
+        record = G.self_comparison(x, y)
+        self.assertTrue(record['identical'])
+        with self.assertRaises(G.Refused) as caught:
+            G.verdict(base, first, record)
+        self.assertIn('from another job', str(caught.exception))
+        runtime = dict(FAKE_JOB, fingerprint=dict(FAKE_JOB['fingerprint'], cublas='another'))
+        x, y, _ = self._three(job=runtime)
+        with self.assertRaises(G.Refused):
+            G.verdict(base, first, G.self_comparison(x, y))
+
+    def test_a_self_comparison_needs_two_processes(self):
+        _, first, _ = self._three()
+        with self.assertRaises(G.Refused) as caught:
+            G.self_comparison(first, copy(first))
+        self.assertIn('separate processes', str(caught.exception))
+
+    def test_a_receipt_is_checked_against_its_encodings(self):
+        base, first, second = self._three()
+        record = G.self_comparison(first, second)
+        _, receipt = G.verdict(base, first, record)
+        receipt = json.loads(json.dumps(receipt))
+        self.assertEqual(G.check_receipt(receipt, base, first, record), FAKE_JOB)
+        for name, change in (('verdict', lambda r: r.update(verdict='differs')),
+                             ('bytes', lambda r: r.update(differing_bytes=1)),
+                             ('nonce', lambda r: r['job'].update(nonce='e' * 32)),
+                             ('fingerprint', lambda r: r['job']['fingerprint'].update(cublas='another')),
+                             ('self-comparison digest', lambda r: r['self_comparison'].update(sha256='0' * 64))):
+            with self.subTest(altered=name):
+                altered = json.loads(json.dumps(receipt))
+                change(altered)
+                with self.assertRaises(G.Refused):
+                    G.check_receipt(altered, base, first, record)
+        changed = copy(base)
+        changed.outputs['value'][0] += 1
+        with self.assertRaises(G.Refused):
+            G.check_receipt(receipt, changed, first, record)
 
 
 # ------------------------------------------------------------------------------------------------ the report check and the manifest
@@ -1646,7 +1963,7 @@ class TableGateTests(CorpusWorld, unittest.TestCase):
         a = self.encoded('a', self.full_bundle_a() if full else self.bundle_a, full=full)
         b = self.gate.encode_snapshot(self.snap, self.engine_tables, bundle_b,
                                       **(dict(params=self.params(), config=self.config()) if full else {}))
-        report = self.gate.compare(a, b, profile='complete' if full else 'encoder-only')
+        report = self.gate.compare_in_process(a, b, profile='complete' if full else 'encoder-only')
         _emit('fixture:' + name, report)
         return report
 
