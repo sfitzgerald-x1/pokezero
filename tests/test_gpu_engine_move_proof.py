@@ -470,6 +470,29 @@ class FailClosedTests(unittest.TestCase):
         extra = mp.boundary_scenarios(flash, sc, rolls((69, 91, 'hit')), 64, 12)
         self.assertEqual(sorted(c['force']['draws.0.6'] for c in extra[0]['lane_cases']), [90, 91])
 
+    def test_a_fractional_threshold_is_read_as_the_simulator_gives_it(self):
+        flash = facts()['moves']['flash']
+        sc = [dict(name='contract_1', move='flash', lane_cases=[dict(label='ability:compoundeyes:attacker@acc69', force={})])]
+        rolls = lambda *xs: mc.merge_coverage([dict(mc.new_coverage(), rolls=Counter(
+            {f'ability:compoundeyes:attacker@acc69|accuracy|{r}|{t}|{o}': 1 for r, t, o in xs}))])
+        try:   # Sweet Scent's evasion -1: the simulator's threshold 100 * 4/3
+            got = mp.boundary_requirements(flash, [], sc, rolls((69, '133.33333333333331', 'hit')))
+            extra = mp.boundary_scenarios(flash, sc, rolls((69, '133.33333333333331', 'hit')), 64, 12)
+        except ValueError:
+            got, extra = None, None
+        self.assertIsNotNone(got)
+        self.assertEqual([ok for _, ok, _ in got], [False])      # 100 or more: no miss side, never credited
+        self.assertIn('no draw can miss', got[0][2])
+        self.assertEqual(extra, [])
+        try:   # a fractional threshold under 100 (93.33): the pair is 93 (hit) and 94 (miss)
+            got = mp.boundary_requirements(flash, [], sc, rolls((93, '93.33333333333333', 'hit'), (94, '93.33333333333333', 'miss')))
+            extra = mp.boundary_scenarios(flash, sc, rolls((69, '93.33333333333333', 'hit')), 64, 12)
+        except ValueError:
+            got, extra = None, None
+        self.assertIsNotNone(got)
+        self.assertEqual([ok for _, ok, _ in got], [True])
+        self.assertEqual(sorted(c['force']['draws.0.6'] for c in extra[0]['lane_cases']), [93, 94])
+
     def test_unhandled_simulator_handlers_make_a_harness_gap(self):
         m = dict(facts()['moves']['tackle'], fns=dict(move=['basePowerCallback'], condition=[], self=[]))
         gaps, req = mc.handler_gaps(m, [])

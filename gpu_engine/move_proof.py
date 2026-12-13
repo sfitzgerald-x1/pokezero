@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import math
 import importlib
 import json
 import random
@@ -1582,7 +1583,9 @@ def boundary_requirements(move, contract, scenarios, cov):
                 if tag not in case['label'] or plain[kind] is None:continue
                 obs = [k.split('|') for k in cov['rolls'] if k.split('|')[0].split('@')[0] == case['label'].split('@')[0]
                        and k.split('|')[1] == kind]
-                thr = sorted({int(o[3]) for o in obs})
+                # the simulator's threshold can be fractional (an evasion stage: 100 * 4/3); a draw d hits when d < t,
+                # so the pair is ceil(t) - 1 (applies) and ceil(t) (does not)
+                thr = sorted({float(o[3]) for o in obs})
                 name = f'boundary {case["label"].split("@")[0]} {kind}'
                 if any(n == name for n, _, _ in out):continue
                 if not thr:out.append((name, False, 'no audited draw in its lanes'));continue
@@ -1590,10 +1593,13 @@ def boundary_requirements(move, contract, scenarios, cov):
                 if not mod:out.append((name, False, f'the modifier did not act: every audited threshold is the plain {plain[kind]}'));continue
                 if len(mod) > 1:out.append((name, False, f'several modified thresholds {mod} in one entry\'s lanes'));continue
                 t = mod[0]
-                below = sum(1 for o in obs if int(o[2]) == t - 1 and int(o[3]) == t and o[4] == want[kind][0])
-                at = sum(1 for o in obs if int(o[2]) == t and int(o[3]) == t and o[4] == want[kind][1])
-                out.append((name, below >= 1 and at >= 1, f'threshold {t} (simulator): draw {t - 1} {want[kind][0]} x{below}, '
-                                                          f'draw {t} {want[kind][1]} x{at}'))
+                if t >= 100:out.append((name, False, f'threshold {t:g} (simulator) is 100 or more: no draw can miss, '
+                                                     'so the modifier has no observable boundary (unmet; never credited)'));continue
+                c = math.ceil(t)
+                below = sum(1 for o in obs if int(o[2]) == c - 1 and float(o[3]) == t and o[4] == want[kind][0])
+                at = sum(1 for o in obs if int(o[2]) == c and float(o[3]) == t and o[4] == want[kind][1])
+                out.append((name, below >= 1 and at >= 1, f'threshold {t:g} (simulator): draw {c - 1} {want[kind][0]} x{below}, '
+                                                          f'draw {c} {want[kind][1]} x{at}'))
     return out
 
 
@@ -1608,9 +1614,9 @@ def boundary_scenarios(move, scenarios, cov, lanes, steps):
                 if tag not in case['label']:continue
                 obs = [k.split('|') for k in cov['rolls'] if k.split('|')[0] == case['label'] and k.split('|')[1] == kind]
                 plain = move['accuracy'] if kind == 'accuracy' else min((x['chance'] for x in move['secondaries']), default=None)
-                thr = sorted({int(o[3]) for o in obs} - {plain})
+                thr = sorted({float(o[3]) for o in obs} - {plain})
                 if len(thr) != 1 or not 0 < thr[0] < 100:continue
-                t = thr[0];base = case['label'].split('@')[0]
+                t = math.ceil(thr[0]);base = case['label'].split('@')[0]
                 if any(c['label'].startswith(base + '@bnd') for x in out for c in x['lane_cases']):continue
                 cases = [dict(case, label=f'{base}@bnd{kind[:3]}{r}', force=dict(case['force'], **{field: r})) for r in (t - 1, t)]
                 out.append(dict(name=f'boundary_{len(out) + 1}', lane_cases=cases, steps=CONTRACT_STEPS,
@@ -1713,7 +1719,7 @@ def prove(move_id, facts, metadata, ep, engine, showdown, args, device, provenan
             m['class'] = mc.mutation_class(m)
             m['detail'] = (where if m['class'] in ('DETECTED', 'ERRORED') else
                            dict(first_unattributed=unattributed[0], unattributed_lanes=len(unattributed)) if unattributed
-                           else 'SURVIVED: every scenario still exact')
+                           else 'every scenario still exact')
             mutations.append(m)
     t_self = time.time() - t0 - t_proof
     controls = sorted({e for s in scenarios for c in s.get('lane_cases', []) for e in c['entries'] if '+' in e})
