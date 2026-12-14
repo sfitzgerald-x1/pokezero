@@ -22,6 +22,17 @@ except ImportError:
 # Stated independently of the module: the three options of the December registration.
 EXPECTED = {'inductor-default': (True, None), 'no-shape-padding': (False, None),
             'no-shape-padding-cublas-workspace': (False, ':4096:8')}
+def refuses(test, action, pattern):
+    """The action must raise a ValueError matching pattern; any other outcome fails the test by assertion."""
+    try:
+        action()
+    except Exception as error:   # noqa: BLE001
+        test.assertIsInstance(error, ValueError, f'expected a refusal, got {type(error).__name__}: {error}')
+        test.assertRegex(str(error), pattern)
+    else:
+        test.fail(f'expected a refusal matching {pattern!r}')
+
+
 KEYS = ('name', 'shape_padding', 'cublas_workspace', 'deterministic_algorithms', 'cuda_matmul_tf32', 'cudnn_tf32',
         'float32_matmul_precision')
 
@@ -110,10 +121,8 @@ class PolicyApplicationTests(unittest.TestCase):
         from collections import UserString
         for name in ('deterministic', UserString('no-shape-padding'), None, 3):
             with self.subTest(name=name):
-                with self.assertRaisesRegex(ValueError, 'unknown learner numerical policy'):
-                    v2_fused.apply_numerical_policy(name)
-                with self.assertRaisesRegex(ValueError, 'unknown learner numerical policy'):
-                    v2_fused.effective_numerical_policy(name)
+                refuses(self, lambda: v2_fused.apply_numerical_policy(name), 'unknown learner numerical policy')
+                refuses(self, lambda: v2_fused.effective_numerical_policy(name), 'unknown learner numerical policy')
 
     def test_each_effective_setting_that_differs_from_the_policy_refuses(self):
         message = 'effective learner numerical settings differ from the declared policy'
@@ -141,13 +150,10 @@ class PolicyApplicationTests(unittest.TestCase):
                 ('cudnn tf32 not a bool', patch.object(torch.backends, 'cudnn', SimpleNamespace(allow_tf32=1)))):
             with self.subTest(label=label), patcher, self.assertRaisesRegex(ValueError, message):
                 v2_fused.effective_numerical_policy('inductor-default')
-        with self.subTest(label='cuda matmul tf32 on'):
-            torch.backends.cuda.matmul.allow_tf32 = True
-            try:
-                with self.assertRaisesRegex(ValueError, message):
-                    v2_fused.effective_numerical_policy('inductor-default')
-            finally:
-                torch.backends.cuda.matmul.allow_tf32 = False
+        # A CPU-only Torch ignores assignments to the CUDA flag, so the module is replaced for the read.
+        with self.subTest(label='cuda matmul tf32 on'), \
+                patch.object(torch.backends, 'cuda', SimpleNamespace(matmul=SimpleNamespace(allow_tf32=True))):
+            refuses(self, lambda: v2_fused.effective_numerical_policy('inductor-default'), message)
         self.assertEqual(v2_fused.effective_numerical_policy('inductor-default')['name'], 'inductor-default')
 
 
