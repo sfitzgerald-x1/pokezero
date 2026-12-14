@@ -153,9 +153,11 @@ class BindingTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             rr.engine_rules(SUCCESSOR)
 
-    def test_the_engine_on_this_tree_is_the_champion_revision(self):
-        # The engine's mechanics change with the engine; this tree does not change them.
-        self.assertEqual(rr.ENGINE_REVISION, CHAMPION)
+    def test_the_engine_on_this_tree_is_the_successor_revision(self):
+        # The engine's mechanics moved to the successor with the engine pin; the registry follows the engine's pin.
+        self.assertEqual(rr.ENGINE_REVISION, SUCCESSOR)
+        from gpu_engine.mechanics_pin import ENGINE_MECHANICS_REVISION
+        self.assertEqual(ENGINE_MECHANICS_REVISION, rr.ENGINE_REVISION)
         from gpu_engine import engine_request_source
         self.assertEqual(engine_request_source.SHOWDOWN, rr.ENGINE_REVISION)
 
@@ -173,14 +175,17 @@ class BindingTests(unittest.TestCase):
         with self.assertRaises(ReplayRuleError):
             rr.world_rules(Lookalike())
 
-    def test_no_new_world_is_admitted_on_this_tree(self):
-        self.assertEqual(rr.ADMITTED_WORLD_REVISIONS, (CHAMPION,))
+    def test_both_described_worlds_are_admitted_and_nothing_else(self):
+        self.assertEqual(set(rr.ADMITTED_WORLD_REVISIONS), {CHAMPION, SUCCESSOR})
+        self.assertEqual(len(rr.ADMITTED_WORLD_REVISIONS), 2)
         from dataclasses import replace
         from pokezero.live_protocol_actor import ActorContract
         other = replace(ActorContract.champion(), showdown_revision=SUCCESSOR)
         self.assertEqual(other.showdown_revision, SUCCESSOR)
+        self.assertIs(rr.world_rules(other), rr.described_rules(SUCCESSOR))
+        unknown = replace(ActorContract.champion(), showdown_revision='0' * 40)
         with self.assertRaises(ReplayRuleError):
-            rr.world_rules(other)
+            rr.world_rules(unknown)
 
 
 def _normalised(text):
