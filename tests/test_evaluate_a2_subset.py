@@ -922,7 +922,14 @@ class EvaluatorTests(unittest.TestCase):
         def fixed_move(fx, g, t, sc):t['branches'][0]['consequence']['move'] = 'tackle'
         rc, err, _ = self.run_guard(fixed_move);self.assertEqual(rc, 2);self.assertIn('consequence move', err)
         def unknown(fx, g, t, sc):g['combinations'][0]['branch'] = 'NOPE'
-        rc, err, _ = self.run_guard(unknown);self.assertEqual(rc, 2);self.assertIn('branch table', err)
+        rc, err, _ = self.run_guard(unknown);self.assertEqual(rc, 2);self.assertIn("not exactly the table's", err)
+        def dropped(fx, g, t, sc):g['combinations'].pop()
+        rc, err, _ = self.run_guard(dropped);self.assertEqual(rc, 2);self.assertIn("not exactly the table's", err)
+        def sub_branch(fx, g, t, sc):                                         # any context string the table lists
+            t['branches'].append(dict(name='INTERRUPT/BURN', contexts=['burn'], templates=['INTERRUPT_BURN'],
+                                      consequence={'role': 'OURS', 'move': None}))
+            g['combinations'].append(dict(branch='INTERRUPT/BURN', context='burn', status='absent'))
+        rc, err, v = self.run_guard(sub_branch);self.assertEqual(rc, 0, err)
         self.assertEqual(ev.scenario_of(self.GUARD_CASE), 'PRESSURE_FOE_HOLDER_PRESSURE')
 
     def guard_run(self, fx, d=4, w=9, edits=(3, 0)):
@@ -1056,6 +1063,12 @@ class EvaluatorTests(unittest.TestCase):
         rc, err, _ = self.run_replay(lambda fx, leg: leg.update(d_row_digests_used_online=[]));self.assertIn('d_row_digests_used_online', err)
         rc, err, _ = self.run_replay(lambda fx, leg: leg.update(replay_tool_sha256='8' * 64));self.assertIn('replay tool', err)
         rc, err, _ = self.run_replay(receipt_mutate=lambda doc: doc.update(verdict='FAIL'));self.assertIn('not PASS', err)
+
+    def test_law3_runs_need_the_prior_commit(self):
+        self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(set_posterior_law=3), 'aea3a15f3')
+        self.assert_refuses(lambda fx: fx.runs['clean']['meta'].update(set_posterior_law=3, contains_aea3a15f3=False), 'aea3a15f3')
+        rc, v, err = self.run_eval(lambda fx: fx.runs['clean']['meta'].update(set_posterior_law=3, contains_aea3a15f3=True))
+        self.assertEqual(rc, 0, (err, v and v['failures']))
 
     def test_device_execution_mode(self):
         self.assert_fails('execution', lambda fx: fx.runs['clean']['meta'].update(d_execution='eager_cpu'))

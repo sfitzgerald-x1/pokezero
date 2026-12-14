@@ -38,8 +38,8 @@ Checks, applied to the PRE-START surface (the witness families, the controls and
                  a2_p_setsource_cells.json == a2_manifest.p_setsource_cells(manifest), exactly; on any run with slice or
                  bridge rows, pw_skipped_cells is empty and no row has pw_skip_applied
   11 W refusals  refusal EVENTS (one per refusing owner stream: case, owner seat, first W_REFUSED step, reason) on
-                 witness runs equal EXACTLY the frozen a2_expected_dup_species.json events (ambiguous own species, the
-                 only permitted kind); every later W_REFUSED row of the stream is contiguous to the end of the case
+                 witness runs equal EXACTLY the frozen a2_expected_dup_species.json events (each stream's FIRST refusal,
+                 at any step, with its reason); every later W_REFUSED row of the stream is contiguous to the end of the case
                  (a terminal boundary may close it) with the same reason; each event's admitted positive case appears
                  in some run with no W refusal. Any other refusal, anywhere, fails; bridge and slice rows stay at zero
                  W_REFUSED; P_REFUSED is never exempt
@@ -867,6 +867,11 @@ def check_guard_coverage(runs, guard, table, scenario_dir, v):
     branches = {b['name']: b for b in table.get('branches') or ()}
     if not branches:raise Refuse('--guard-branches: no branches')
     gaps = []
+    listed = sorted((c.get('branch'), c.get('context')) for c in guard.get('combinations') or ())
+    table_pairs = sorted((n, c) for n, b in branches.items() for c in b.get('contexts', ()))
+    if listed != table_pairs:
+        raise Refuse(f'guard: the verdict\'s combinations are not exactly the table\'s (branch, context) pairs: missing '
+                     f'{sorted(set(table_pairs) - set(listed))[:5]}, extra {sorted(set(listed) - set(table_pairs))[:5]}')
     for combo in guard.get('combinations') or ():
         name, ctx, status = combo.get('branch'), combo.get('context'), combo.get('status')
         if status not in GUARD_STATUS:raise Refuse(f'guard: {name}/{ctx} has status {status!r}')
@@ -879,9 +884,9 @@ def check_guard_coverage(runs, guard, table, scenario_dir, v):
         if not path.exists():raise Refuse(f'guard: {name}/{ctx}: no directed witness {path}')
         g = read_json(path).get('a2_guard')
         if not isinstance(g, dict):raise Refuse(f'{path}: no a2_guard object')
-        # pressure / plain require the _PRESSURE / _PLAIN suffix on the table's template; '-' (a single-context branch)
-        # adds none, so its file is the table's template as named (TRACE_PRESSURE is a branch, not a suffix).
-        if g.get('branch') != name or g.get('context') != ctx or not template.endswith(GUARD_CONTEXT_SUFFIX[ctx]):
+        # pressure / plain require the _PRESSURE / _PLAIN suffix on the table's template; every other context ('-' or a
+        # sub-branch context such as 'burn') adds none, so its file is the table's template as named.
+        if g.get('branch') != name or g.get('context') != ctx or not template.endswith(GUARD_CONTEXT_SUFFIX.get(ctx, '')):
             raise Refuse(f'{path}: a2_guard {g.get("branch")}/{g.get("context")} does not name {name}/{ctx} with its suffix')
         missing = [k for k in ('firing_step', 'side', 'physical', 'move') if k not in g]
         if missing or type(g['firing_step']) is not int or g['side'] not in (0, 1, None) or \
@@ -1220,6 +1225,20 @@ def check_replay_equality(runs, receipt, receipt_sha, v):
         v.count(f'replay_equality.{run.name}', len(run.by_key))
 
 
+# The law-3 prior (Captain ruling, 18:42Z): a December law-3 result is valid only from a tree containing the commit
+# that redirects k1_prior to the lineage prior; the runner records the ancestry check as run.json contains_aea3a15f3.
+LAW3_PRIOR_COMMIT = 'aea3a15f3'
+
+
+def check_law3_prior(runs, v):
+    for run in runs:
+        law = run.meta.get('set_posterior_law')
+        if law not in (None, 1, 2, 3):raise Refuse(f'{run.name}: set_posterior_law {law!r}')
+        if law == 3 and run.meta.get(f'contains_{LAW3_PRIOR_COMMIT}') is not True:
+            raise Refuse(f'{run.name}: a law-3 run whose source tree does not contain {LAW3_PRIOR_COMMIT} (the lineage prior)')
+        if law == 3:v.count('law3.prior_tree_ok')
+
+
 def check_execution(runs, v):
     """d_execution and lowering_id on every run; eager CPU only on the named cross-check, against a compiled GPU run on
     identical inputs."""
@@ -1464,6 +1483,7 @@ def evaluate(args):
         allowlist = {k: tuple(x) for k, x in doc['patches'].items()}
     check_control_bindings(runs, v, allowlist, expects, collector, capabilities, universe, plan_sha256)
     check_execution(runs, v)
+    check_law3_prior(runs, v)
     check_node_identity(runs, v)
     record = None
     if args.dex_root_record:
