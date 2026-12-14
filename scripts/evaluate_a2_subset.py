@@ -111,6 +111,9 @@ MON_FIELD = {
 # list of copied (Transform/Mimic) slots: it must equal each reader's copied_slots, and only those slots are left out
 # of the PP comparison.
 MOVE_FIELD = ('moves.charged', 'pp.remaining', 'copied')
+# Side-scoped facts (physical null) held in every reader's PublicFacts.sleep_clause[side] = (holder, victims), where
+# holder is the stable physical index of the side's foe-induced sleeper or -1 (a2_records v1.2).
+SIDE_FIELD = {'sleep_clause_holder': 0, 'sleep_clause_victims': 1}
 # ... or Stage 1's row, or the collector output, or a simulator-side quantity checked against the anchor's expected.
 SEAT_FIELD = {'requested': 'sim_requested', 'wait': 'sim_wait', 'force_switch': 'sim_force_switch', 'kind': 'sim_kind',
               'legal': 'sim_legal'}
@@ -399,6 +402,14 @@ def check_authored(run, expects, collector, capabilities, v):
                         for a in hits:
                             if a['expected'].get('pp.remaining') != value:
                                 v.fail(run.name, 'authored', f'{where} {move}: anchor expected {a["expected"].get("pp.remaining")!r}, authored {value!r}')
+            elif field in SIDE_FIELD:
+                readers = run.fact_at.get(('witness', case, step))
+                if readers is None:v.fail(run.name, 'authored', f'{where}: no reader facts at this boundary');continue
+                for reader in READERS:
+                    clause = readers[reader][obs_seat].get('sleep_clause')
+                    try:got = clause[fact['side']][SIDE_FIELD[field]]
+                    except (TypeError, IndexError, KeyError):got = None
+                    if got != fact['value']:v.fail(run.name, 'authored', f'{where}: {reader}={got!r}, expected {fact["value"]!r}')
             elif field in AUX_FIELD:
                 pass
             elif field in SEAT_FIELD:
