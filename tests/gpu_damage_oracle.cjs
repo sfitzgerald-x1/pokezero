@@ -42,7 +42,7 @@ const result = rows.map(r => {
   const defense = Math.max(1,battle.modify(stat(r.defense,defStage),r.defense_num,r.defense_den));
   const tr = Dex.trunc;
   const base = tr(tr(tr(tr(2*r.level/5+2)*r.power*attack)/defense)/50);
-  const pokemon = {status:r.burned?'brn':'',hasAbility:name=>name==='guts'&&r.guts,
+  const pokemon = {status:r.burned?'brn':'',hasAbility:name=>(Array.isArray(name)?name.includes('guts'):name==='guts')&&r.guts,
     hasType:()=>r.stab};
   const typeMod = Math.log2(r.effectiveness_num/r.effectiveness_den);
   if (!Number.isInteger(typeMod)) throw new Error('oracle expects power-of-two type modifiers');
