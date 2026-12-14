@@ -133,9 +133,9 @@ def take_declaration(metadata,*,contract,catalog):
     # A declared set source is REFUSED on any difference, never taken: the archive's must be the contract's, and the
     # catalog's source the contract's (both absent: the default, served exactly as before).
     from pokezero import set_source as declared_source
-    declared_source.require_equal(declared_source.read_declaration(metadata,context='v5 archive')[0],contract.set_source,
+    declared_source.require_equal(declared_source.read_declaration(metadata,context='v5 archive')[0],getattr(contract,'set_source',None),
         context='v5 serving contract')
-    if contract.set_source is not None and catalog.source.source_hash!=contract.belief_set_source_hash:
+    if getattr(contract,'set_source',None) is not None and catalog.source.source_hash!=contract.belief_set_source_hash:
         raise ValueError(f"v5 serving catalog: its source is not set source '{contract.set_source}''s")
     if contract.set_posterior_law!=getattr(catalog.masks,'set_posterior_law',None):
         raise ValueError('serving contract and catalog set_posterior_law differ')
@@ -166,9 +166,11 @@ def load_factory(archive,*,catalog,contract,expected_archive_sha256,expected_che
         expected_archive_sha256=expected_archive_sha256,expected_checkpoint_sha256=expected_checkpoint_sha256,
         expected_category_vocabulary_sha256=expected_category_vocabulary_sha256,
         expected_label_vocabulary_sha256=expected_label_vocabulary_sha256,expected_set_source=expected_set_source)
-    if contract.set_source!=expected_set_source:
-        raise ValueError(f"v5 factory: the contract's set source {contract.set_source!r} is not the expected {expected_set_source!r}")
-    contract.require_set_source_fields()   # a contract changed after construction is refused here, at its use
+    # Duck-typed contracts of existing callers and tests carry no set_source: they are undeclared, exactly as before.
+    declared=getattr(contract,'set_source',None)
+    if declared!=expected_set_source:
+        raise ValueError(f"v5 factory: the contract's set source {declared!r} is not the expected {expected_set_source!r}")
+    if declared is not None:contract.require_set_source_fields()   # a contract changed after construction is refused here
     # V2 self_moves: the digest-bound archive's declaration is taken (take_declaration), so every V5 serving and evaluation
     # builder (v5_evaluation, v5_endpoint, v5_foulplay.load_and_run) serves an on archive on and an off archive off; the
     # factory's contract and catalog are the taken ones. The encoder functions are compiled for that catalog.
