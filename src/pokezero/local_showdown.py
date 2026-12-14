@@ -381,7 +381,7 @@ class DeclaredSourceConfig(LocalShowdownConfig):
     def resolved_showdown_root(self) -> Path:
         """The VERIFIED mechanics checkout's root (``_checked_mechanics``), never ``POKEZERO_SHOWDOWN_ROOT`` or a
         default."""
-        return Path(_checked_mechanics(self).root)
+        return Path(_checked_mechanics(self)[0].root)
 
 
 def declares_set_source(config: Any) -> bool:
@@ -415,16 +415,19 @@ def _check_declared_carrier(config: Any):
 
 
 def _checked_mechanics(config: Any):
-    """The verified mechanics checkout a DeclaredSourceConfig carries (``declared_binding.check_checkout``: the very
-    object the verifier issued, every field and its dex against the verifier's record, the Node executable re-hashed),
-    after checking that ``showdown_root``, when given, is that checkout's root. Refuses by name."""
-    from .declared_binding import DeclaredBindingError, check_checkout
+    """(checkout, dex digest): the verified mechanics checkout a DeclaredSourceConfig carries and the dex digest the
+    VERIFIER recorded for it, after ``declared_binding``'s full check (the very object the verifier issued, every field
+    and its dex against the verifier's record, the Node executable re-hashed; one check, through
+    ``VerifiedCheckout.identity``), and after checking that ``showdown_root``, when given, is that checkout's root.
+    Refuses by name."""
+    from .declared_binding import DeclaredBindingError, VerifiedCheckout
     from .set_source import SetSourceError
     if type(config) is not DeclaredSourceConfig:
         raise SetSourceError(f'declared set source: the config must be exactly a DeclaredSourceConfig, not '
                              f'{type(config).__name__}')
+    checkout = config.mechanics_checkout
     try:
-        checkout = check_checkout(config.mechanics_checkout, context='declared Python reader')
+        recorded = VerifiedCheckout.identity(checkout)['dex_sha256']   # check_checkout's check, and the record's digest
     except DeclaredBindingError as error:
         raise SetSourceError(f'declared set source: the config needs its verified mechanics checkout ({error})') from None
     root = config.showdown_root
@@ -432,7 +435,7 @@ def _checked_mechanics(config: Any):
                              or str(Path(root).expanduser().resolve()) != checkout.root):
         raise SetSourceError(f"declared set source: the config's showdown_root {str(root)!r} is not its verified "
                              f"mechanics checkout's root {checkout.root!r}")
-    return checkout
+    return checkout, recorded
 
 
 _DECLARED_CB_WHITELISTS: dict[tuple[str, str], Mapping[str, frozenset]] = {}
@@ -572,7 +575,7 @@ def check_declared_reader_pair(contract: Any, config: Any) -> None:
         raise SetSourceError(f"declared Python reader: the contract declares set source {declared!r}, so the reader's "
                              f"config must be exactly a DeclaredSourceConfig, not {type(config).__name__}")
     carried = config.set_source
-    revision = _checked_mechanics(config).revision
+    revision = _checked_mechanics(config)[0].revision
     if revision != object.__getattribute__(contract, 'showdown_revision'):
         raise SetSourceError(f"declared Python reader: the config's verified mechanics checkout is at {revision}, the "
                              f"contract's Showdown revision is {object.__getattribute__(contract, 'showdown_revision')}")
@@ -736,7 +739,7 @@ class LocalShowdownEnv:
         if self._declared_source is not None:
             # the verified checkout this env reads, and its own copy of the verifier's dex (never the path-keyed cache)
             from .declared_binding import checked_dex
-            self._declared_checkout = _checked_mechanics(self.config)
+            self._declared_checkout = _checked_mechanics(self.config)[0]
             self._declared_dex = checked_dex(self._declared_checkout, context='declared Python reader')
         self._belief_engine = PublicBattleBeliefEngine(
             format_id=self._observation_format_id,
@@ -815,14 +818,14 @@ class LocalShowdownEnv:
         """A declared env's mechanics dex at its use: the config still carries the very verified checkout this env was
         built with (``_checked_mechanics``), and the env's own copy of its dex still hashes to the VERIFIER's recorded
         digest. Refuses by name."""
-        from .declared_binding import VerifiedCheckout, dex_sha256
+        from .declared_binding import dex_sha256
         from .set_source import SetSourceError
-        checkout = _checked_mechanics(self.config)
+        checkout, recorded = _checked_mechanics(self.config)
         if checkout is not getattr(self, '_declared_checkout', None):
             raise SetSourceError('declared set source: the config carries another mechanics checkout than the verified '
                                  'one this env was built with')
         dex = self._declared_dex
-        if dex_sha256(dex) != VerifiedCheckout.identity(checkout)['dex_sha256']:
+        if dex_sha256(dex) != recorded:
             raise SetSourceError("declared set source: the env's mechanics dex is not the verified checkout's (its content "
                                  "no longer hashes to the verifier's digest)")
         return dex
