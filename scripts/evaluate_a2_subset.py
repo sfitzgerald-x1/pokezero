@@ -415,6 +415,8 @@ def check_refusals_and_parity(run, v, expected_w=None):
             v.fail(run.name, 'refusals', f'{k}: {r["class"]}')
         if clean and r['class'] == 'OWNERSHIP_DIFF':v.fail(run.name, 'ownership', f'{k}: {r.get("diffs")}')
         if r['class'] == 'COMPARED':
+            if 'unregistered_writers' not in r:raise Refuse(f'{run.name}: {k}: a compared row lacks unregistered_writers')
+            if r['unregistered_writers']:v.fail(run.name, 'unregistered_writers', f'{k}: {canonical(r["unregistered_writers"])[:300]}')
             parity = r['parity']
             if not isinstance(parity, dict):raise Refuse(f'{run.name}: {k}: parity is not an object')
             bad = {fam: d for fam, d in parity.items() if d is not None}
@@ -871,11 +873,17 @@ def evaluate(args):
     if args.p_setsource_cells or args.manifest_module or args.manifest:
         if not (args.p_setsource_cells and args.manifest_module and args.manifest):
             raise Refuse('--p-setsource-cells, --manifest-module and --manifest go together')
-        frozen_cells = expand_cells(read_json(args.p_setsource_cells))
+        frozen_doc = read_json(args.p_setsource_cells)
+        frozen_cells = expand_cells(frozen_doc)
         mod, _ = load_applicability(args.manifest_module, 'p_setsource_cells')
-        recomputed = mod.p_setsource_cells(read_json(args.manifest))
+        manifest_doc = read_json(args.manifest)
+        recomputed = mod.p_setsource_cells(manifest_doc, frozen_doc.get('recipe'))
         if set(recomputed) != frozen_cells:
             raise Refuse('the frozen p_setsource_cells differs from a2_manifest.p_setsource_cells(manifest)')
+        if callable(getattr(mod, 'check_setsource_cells', None)):
+            try:checked = mod.check_setsource_cells(frozen_doc, manifest_doc)
+            except ValueError as exc:raise Refuse(f'a2_manifest.check_setsource_cells: {exc}')
+            if set(checked) != frozen_cells:raise Refuse('check_setsource_cells disagrees with the expanded frozen cells')
     nseat = None
     if args.nseat_expected:
         nseat = read_json(args.nseat_expected, 'pokezero.a2.nseat_expected.v1')

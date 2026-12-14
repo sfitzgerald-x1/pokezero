@@ -45,7 +45,8 @@ def facts(observer, sleep_turns=1):
 def row(source, case, step, seat, cls='COMPARED', **kw):
     r = dict(schema=ev.ROW_SCHEMA, source=source, case=case, step=step, seat=seat, fault=None, source_tree='t',
              **{'class': cls}, sim_requested=True, sim_wait=False, sim_force_switch=False, sim_kind='active',
-             sim_legal=['move:rest'], dev_row=True, dev_kind=3, dev_legal=['move:rest'], parity={'numeric': None})
+             sim_legal=['move:rest'], dev_row=True, dev_kind=3, dev_legal=['move:rest'], parity={'numeric': None},
+             unregistered_writers=[])
     r.update(kw);return r
 
 
@@ -411,7 +412,7 @@ class EvaluatorTests(unittest.TestCase):
 
     CELLS = json.dumps({'schema': 'pokezero.a2.p_setsource_cells.v1', 'cells': [
         {'role': 'opponent', 'kind': 'numeric', 'columns': [3, 4], 'reads': ['x:1']}]})
-    MANIFEST_MOD = "def p_setsource_cells(manifest):\n    return sorted(manifest['cells'])\n"
+    MANIFEST_MOD = "def p_setsource_cells(manifest, recipe=None):\n    return sorted(manifest['cells'])\n"
 
     def cells_files(self, manifest_cells=('opponent:numeric:3', 'opponent:numeric:4')):
         return {'--p-setsource-cells': ('cells.json', self.CELLS), '--manifest-module': ('a2_manifest.py', self.MANIFEST_MOD),
@@ -660,6 +661,11 @@ class EvaluatorTests(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
                 self.assertEqual(ev.main(args), 2)
             self.assertIn('inside scenario directories', err.getvalue())
+
+    def test_unregistered_writers_fail(self):
+        self.assert_fails('unregistered_writers', lambda fx: fx.runs['clean']['rows'][0].update(
+            unregistered_writers=[['D', 7, 'numeric', 101]]))
+        self.assert_refuses(lambda fx: fx.runs['clean']['rows'][0].pop('unregistered_writers'), 'unregistered_writers')
 
     def test_refuses_without_clean_run(self):
         self.assert_refuses(lambda fx: (fx.runs.pop('clean'), fx.runs['companion']['meta'].update(kind='companion')), 'no clean run')
