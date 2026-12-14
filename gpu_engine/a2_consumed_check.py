@@ -48,6 +48,7 @@ SCHEMA = 'pokezero.a2.consumed_check.v1'
 REGISTRATION_SCHEMA = 'pokezero.a2.consumed_registration.v1'
 ROOT_VARIABLES = ('POKEZERO_ENGINE_SHOWDOWN_ROOT', 'POKEZERO_SHOWDOWN_ROOT', 'SHOWDOWN_ROOT')
 NODE_VERSION = 'v22.22.2'
+ARCH_NAMES = {'x86_64': 'x86-64', 'amd64': 'x86-64', 'aarch64': 'arm64', 'arm64': 'arm64'}
 
 # The preregistered lineage of the declared December set source, COPIED here (registered 13 December, set_source.py
 # LINEAGES['sets-24c80eef']). The module's own registry is compared against this copy (item lineage.record); nothing
@@ -218,18 +219,31 @@ def node_identity(node_path):
                 build=build)
 
 
+@dataclasses.dataclass(frozen=True)
+class Registration:
+    """The runtime registration file's exact bytes; ``document`` is parsed from them on every read."""
+    blob: bytes
+
+    @property
+    def sha256(self):
+        return hashlib.sha256(self.blob).hexdigest()
+
+    @property
+    def document(self):
+        return json.loads(self.blob)
+
+
 def load_registration(path, sha256=None):
-    """The runtime registration document (dex root/head/compiled tree/content, Node path/sha/version/build, actor
-    pairing). Returns (document, its file sha256)."""
-    blob = Path(path).read_bytes()
-    digest = hashlib.sha256(blob).hexdigest()
-    document = json.loads(blob)
-    if document.get('schema') != REGISTRATION_SCHEMA:
-        raise ConsumedRefusal('REFUSE_CONSUMED_REGISTRATION', 'registration.bound', f'schema {document.get("schema")!r}')
-    if sha256 is not None and digest != sha256:
+    """The runtime registration (dex root/head/compiled tree/content, Node path/sha/version/build, actor pairing), as
+    its file's bytes. ``sha256``, when given, must be the file's."""
+    registration = Registration(Path(path).read_bytes())
+    document = registration.document
+    if type(document) is not dict or document.get('schema') != REGISTRATION_SCHEMA:
+        raise ConsumedRefusal('REFUSE_CONSUMED_REGISTRATION', 'registration.bound', 'not a consumed-check registration')
+    if sha256 is not None and registration.sha256 != sha256:
         raise ConsumedRefusal('REFUSE_CONSUMED_REGISTRATION', 'registration.bound',
-                              f'file sha256 {digest} is not the declared {sha256}')
-    return document, digest
+                              f'file sha256 {registration.sha256} is not the declared {sha256}')
+    return registration
 
 
 # ------------------------------------------------------------------------------------------- what is consumed
@@ -254,6 +268,8 @@ class Consumed:
     law_prior: object = None        # the explicit prior handed to W and D (witness only; None for declared)
     law_prior_sha256: object = None
     recipe_learner_sides: tuple = ()
+    actor_params: object = None     # the LOADED actor archive's parameters ({name: array}); None for the forced actor
+    actor_metadata: object = None   # the loaded archive's metadata (category binding, label vocabulary sha256)
 
 
 def consumed_from_readers(readers, *, node_paths):
@@ -283,13 +299,15 @@ def consumed_from_readers(readers, *, node_paths):
 class Seal:
     """What was checked: deep copies, object identities and digests; rechecked after every unit and at the end."""
 
-    def __init__(self, consumed, registration, registration_sha256):
-        self.consumed, self.registration, self.registration_sha256 = consumed, registration, registration_sha256
+    def __init__(self, consumed, registration):
+        self.consumed, self.registration_file = consumed, registration
+        self.registration, self.registration_sha256 = registration.document, registration.sha256
         self.items = {}                 # item -> {'ok': bool, 'detail': ...}
         self.watch = {}                 # name -> (getter of the live object, id at check, digest fn, digest at check)
         self.copies = {}                # deep copies of what was compared
         self.p_owners = []
         self.rechecks = 0
+        self.cluster = self.node_path = None
         self.refusal = None
 
     # -- bookkeeping
@@ -377,9 +395,10 @@ class Seal:
         root = Path(env.config.resolved_showdown_root())
         slot = lambda: D._DEX_CACHE.get(root)
         cached = slot()
-        check('p.dex', str(root) == self.registration['dex']['root'] and cached is c.dex,
+        registered_root = self.registration['dex']['roots'].get(self.cluster)
+        check('p.dex', registered_root is not None and str(root) == registered_root and cached is c.dex,
               f'P reads the dex of {root} (cache object {"the checked one" if cached is c.dex else "another"}), '
-              f'registered {self.registration["dex"]["root"]}')
+              f'registered {registered_root}')
         self._seal(f'{key}.dex_slot', slot, dex_content_sha256)
         source = env._belief_set_source
         from pokezero import local_showdown as LS
@@ -399,8 +418,8 @@ class Seal:
         check('p.vocabulary', env.config.category_vocab is c.vocabulary,
               'P\'s category vocabulary is not the object checked for W')
         node = env.config.node_binary
-        check('p.node', node is not None and str(Path(node).resolve()) == self.registration['node']['path'],
-              f'P runs Node {node}, registered {self.registration["node"]["path"]}')
+        check('p.node', node is not None and self.node_path is not None and str(Path(node).resolve()) == self.node_path,
+              f'P runs Node {node}, registered {self.node_path}')
         contract = getattr(owner, 'contract', None)
         check('p.contract', contract is c.contract or contract == c.contract,
               'P\'s actor contract is not the checked contract')
@@ -412,14 +431,17 @@ def _source_payload_sha256(source):
     return SS.source_payload_sha256(source)
 
 
-def check_consumed(consumed, registration, registration_sha256):
-    """Run every item of EXPECTED_ITEMS[consumed.mode] on the consumed objects; return the Seal. The first failure
-    raises ConsumedRefusal (the seal's record keeps it); ``seal.final`` reports the count."""
-    seal = Seal(consumed, registration, registration_sha256)
+def check_consumed(consumed, registration):
+    """Run every item of EXPECTED_ITEMS[consumed.mode] on the consumed objects; return the Seal. ``registration`` is
+    what load_registration returned. The first failure raises ConsumedRefusal (with ``.seal``: how far it got);
+    ``seal.final`` reports the count."""
+    if type(registration) is not Registration:
+        raise ConsumedRefusal('REFUSE_CONSUMED_REGISTRATION', 'registration.bound', 'not a loaded registration')
+    seal = Seal(consumed, registration)
     if consumed.mode not in EXPECTED_ITEMS:
         raise ValueError(f'mode {consumed.mode!r}')
     try:
-        _check(seal, consumed, registration, registration_sha256)
+        _check(seal, consumed, seal.registration, seal.registration_sha256)
     except ConsumedRefusal as refusal:
         refusal.seal = seal                 # the runner records how far the check got
         raise
@@ -512,13 +534,18 @@ def _check(seal, consumed, registration, registration_sha256):
                       and DSP._SOURCES.get(literal) is src, 'the witness literal source is not the registered object')
         seal._seal('source', lambda: src, _source_payload_sha256)
 
-    # dex: root, head, compiled tree, the cache object, content
+    # dex: root, head, compiled tree, the cache object, content. The registration names one root per cluster; the
+    # consumed root must be exactly one of them, and that cluster's Node path is then the registered one.
     from pokezero import dex as D
     root = Path(c.showdown_root).expanduser().resolve()
     envs = {name: os.environ.get(name) for name in ROOT_VARIABLES}
-    seal._require('dex.root', str(root) == reg['dex']['root'] and all(
-        value is not None and str(Path(value).resolve()) == reg['dex']['root'] for value in envs.values()),
-        f'readers configured with {root}, environment {envs}, registered {reg["dex"]["root"]}', root=str(root))
+    roots = reg['dex']['roots']
+    clusters = [name for name, path in sorted(roots.items()) if path and str(root) == path]
+    seal.cluster = clusters[0] if len(clusters) == 1 else None
+    seal._require('dex.root', seal.cluster is not None and all(
+        value is not None and str(Path(value).resolve()) == str(root) for value in envs.values()),
+        f'readers configured with {root}, environment {envs}, registered roots {roots}', root=str(root),
+        cluster=seal.cluster)
     head = git_head(root)
     seal._require('dex.head', head == reg['dex']['head'], f'HEAD {head}, registered {reg["dex"]["head"]}', head=head)
     node_for_tree = c.node_paths.get('runner') or next(iter(c.node_paths.values()))
@@ -529,24 +556,29 @@ def _check(seal, consumed, registration, registration_sha256):
                   'W\'s dex is not the process cache entry of the registered root (cache substitution)')
     fresh = D.load_showdown_dex(root)
     content = dex_content_sha256(c.dex)
-    seal._require('dex.content', content == dex_content_sha256(fresh)
-                  and content == reg['dex'].get('content_sha256', content),
-                  f'consumed dex content {content} differs from a fresh load of the registered root', sha256=content)
+    seal._require('dex.content', content == dex_content_sha256(fresh) == reg['dex']['content_sha256'],
+                  f'consumed dex content {content}; fresh load / registered {reg["dex"]["content_sha256"]}',
+                  sha256=content)
     seal._seal('dex', lambda: c.dex, dex_content_sha256)
     seal._seal('dex.cache_slot', lambda: D._DEX_CACHE.get(root), dex_content_sha256)
 
-    # node: every reader's Node is the registered binary and build
+    # node: every reader's Node is the registered binary of this cluster, with this architecture's sha and build
+    import platform
+    node_path = reg['node']['paths'].get(seal.cluster)
+    arch = ARCH_NAMES.get(platform.machine(), platform.machine())
+    per_arch = reg['node']['arch'].get(arch) or {}
+    seal.node_path = node_path
     paths = {name: str(Path(p).resolve()) for name, p in c.node_paths.items()}
-    seal._require('node.path', set(paths.values()) == {reg['node']['path']},
-                  f'readers run Node {paths}, registered {reg["node"]["path"]}', paths=paths)
-    ident = node_identity(reg['node']['path'])
-    seal._require('node.sha256', ident['sha256'] == reg['node']['sha256'], f'Node sha256 {ident["sha256"]}',
-                  sha256=ident['sha256'])
+    seal._require('node.path', node_path is not None and set(paths.values()) == {node_path},
+                  f'readers run Node {paths}, registered {node_path} on {seal.cluster}', paths=paths)
+    ident = node_identity(node_path)
+    seal._require('node.sha256', ident['sha256'] == per_arch.get('sha256'),
+                  f'Node sha256 {ident["sha256"]} on {arch}, registered {per_arch.get("sha256")}',
+                  sha256=ident['sha256'], arch=arch)
     seal._require('node.version', ident['version'] == NODE_VERSION == reg['node']['version'],
                   f'Node {ident["version"]}', version=ident['version'])
-    seal._require('node.build', ident['build_sha256'] == reg['node']['build_sha256'],
-                  f'Node build {ident["build_sha256"]}', sha256=ident['build_sha256'])
-    node_path = reg['node']['path']
+    seal._require('node.build', ident['build_sha256'] == per_arch.get('build_sha256'),
+                  f'Node build {ident["build_sha256"]} on {arch}', sha256=ident['build_sha256'])
     seal._seal('node.binary', lambda: node_path, lambda p: _file_sha(p))
 
     # prior
@@ -613,9 +645,15 @@ def _check_witness_prior(seal, c):
                                                                                             for _ in range(n))
     digest = prior_sha256(prior)
     slot = EDB._LAW_PRIORS.get(c.source.metadata.source_hash)
+    tables_ok = True
+    if c.belief_tables is not None and getattr(c.belief_tables, 'law_valid', None) is not None:
+        expected = EDB.law_source_tables(c.compiled_source, prior=prior)
+        tables_ok = all(np.array_equal(np.asarray(getattr(c.belief_tables, k)), e) for k, e in
+                        zip(('law_valid', 'law_logp', 'law_p1', 'law_count'), expected))
+        seal._seal('prior.d_tables', lambda: c.belief_tables, _law_tables_digest)
     seal._require('prior.witness', c.law_prior is not None and prior_sha256(c.law_prior) == digest
-                  and slot is c.law_prior, f'the witness prior is not the uniform literal prior ({digest})',
-                  sha256=digest)
+                  and slot is c.law_prior and tables_ok,
+                  f'the witness prior (W and D) is not the uniform literal prior ({digest})', sha256=digest)
     seal._seal('prior.witness_slot', lambda: EDB._LAW_PRIORS.get(c.source.metadata.source_hash), prior_sha256)
 
 
@@ -635,13 +673,40 @@ def _check_actor(seal, c, reg):
                   'the actor contract does not bind the consumed source / rows / size / law')
     b = c.bindings
     pairing = reg.get('actor', {})
-    seal._require('actor.pairing', tuple(b.actor_archives) == tuple(pairing.get('archives', ()))
-                  and tuple(b.learner_sides) == tuple(c.recipe_learner_sides)
-                  and b.category_sha256 == c.model_config.category_vocabulary_sha256
-                  == binding_sha256(v.tokens, v.oov_buckets, v.aliases)
-                  and b.label_vocabulary is c.labels_vocabulary,
-                  f'archives {tuple(b.actor_archives)} / learner seats {tuple(b.learner_sides)} are not the '
-                  f'registered pairing', archives=list(b.actor_archives), learner_sides=list(b.learner_sides))
+    binding = binding_sha256(v.tokens, v.oov_buckets, v.aliases)
+    problems = []
+    if tuple(b.actor_archives) != tuple(pairing.get('archives', ())):
+        problems.append(f'archives {tuple(b.actor_archives)} are not the registered pairing')
+    if tuple(b.learner_sides) != tuple(c.recipe_learner_sides):
+        problems.append(f'learner seats {tuple(b.learner_sides)} are not the recipe\'s')
+    if not (b.category_sha256 == c.model_config.category_vocabulary_sha256 == binding):
+        problems.append('the bindings / model category binding is not the consumed vocabulary\'s')
+    if b.label_vocabulary is not c.labels_vocabulary:
+        problems.append('the bindings hold another label vocabulary')
+    # The actor model is keyed to the SAME vocabulary: its category embedding rows and label heads, read from the
+    # LOADED archive's parameters (never the recipe). The forced actor (no model) must be registered as such.
+    if c.actor_params is None:
+        if pairing.get('forced') is not True:
+            problems.append('no loaded actor archive, and the registration does not register the forced actor')
+        actor = dict(forced=True)
+    else:
+        shapes = {name: tuple(np.shape(value)) for name, value in c.actor_params.items()}
+        labels = c.labels_vocabulary
+        wanted = {'category_embedding.weight': v.size,
+                  'opponent_semantic_head.weight': len(labels.opponent_classes),
+                  'hidden_species_head.weight': len(labels.species), 'hidden_variant_head.weight': 64}
+        for name, rows in wanted.items():
+            if name == 'category_embedding.weight' and name not in shapes:
+                problems.append('the archive has no category embedding')
+            elif name in shapes and shapes[name][0] != rows:
+                problems.append(f'{name} has {shapes[name][0]} rows, the consumed objects {rows}')
+        meta = c.actor_metadata or {}
+        for key, value in (('category_vocabulary_sha256', binding), ('label_vocabulary_sha256', labels.sha256)):
+            if key in meta and meta[key] != value:
+                problems.append(f'the archive metadata {key} is not the consumed one')
+        actor = dict(forced=False, category_rows=shapes.get('category_embedding.weight', (None,))[0])
+    seal._require('actor.pairing', not problems, '; '.join(problems), archives=list(b.actor_archives),
+                  learner_sides=list(b.learner_sides), **actor)
     counts = [n for _, n in c.labels_vocabulary.species_variants]
     seal._require('actor.padding', v.encode('') == 0 and getattr(v, '_oov_offset', None) == 1 + len(v.tokens)
                   and c.model_config.category_vocab_size == v.size == 1 + len(v.tokens) + v.oov_buckets
@@ -653,19 +718,34 @@ def _check_actor(seal, c, reg):
 
 # ------------------------------------------------------------------------------------------- registration authoring
 
-def measure_registration(root, node_path, *, archives):
-    """A CANDIDATE runtime registration measured from a checkout and a Node binary (dex root, HEAD, compiled tree, dex
-    content; Node path, sha256, version, build; the actor archive pairing). It becomes evidence only once its file
-    sha256 is registered (REGISTERED_REGISTRATION_SHA256); until then registration.bound fails."""
+def measure_registration(root, node_path, *, cluster, archives, forced=True, base=None):
+    """A CANDIDATE runtime registration: the dex (one root per cluster; HEAD, compiled tree and content, equal on every
+    cluster), Node v22.22.2 (one path per cluster; sha256 and build per architecture) and the actor pairing, measured
+    here for ``cluster`` and this machine's architecture and merged into ``base`` (another cluster's measurement).
+    It becomes evidence only once its file sha256 is registered (REGISTERED_REGISTRATION_SHA256)."""
+    import platform
     from pokezero import dex as D
     root = Path(root).expanduser().resolve()
     ident = node_identity(node_path)
-    return dict(schema=REGISTRATION_SCHEMA, lineage=REGISTERED_LINEAGE['lineage'],
-                dex=dict(root=str(root), head=git_head(root), compiled_tree_sha256=compiled_tree_sha256(root, ident['path']),
-                         content_sha256=dex_content_sha256(D.load_showdown_dex(root))),
-                node=dict(path=ident['path'], sha256=ident['sha256'], version=ident['version'],
-                          build_sha256=ident['build_sha256'], build=ident['build']),
-                actor=dict(archives=list(archives)))
+    arch = ARCH_NAMES.get(platform.machine(), platform.machine())
+    dex = dict(head=git_head(root), compiled_tree_sha256=compiled_tree_sha256(root, ident['path']),
+               content_sha256=dex_content_sha256(D.load_showdown_dex(root)))
+    document = copy.deepcopy(base) if base else dict(
+        schema=REGISTRATION_SCHEMA, lineage=REGISTERED_LINEAGE['lineage'], dex=dict(roots={}, **dex),
+        node=dict(version=NODE_VERSION, paths={}, arch={}), actor=dict(archives=list(archives), forced=bool(forced)))
+    for key, value in dex.items():
+        if document['dex'][key] != value:
+            raise ValueError(f'{cluster}: dex {key} {value} differs from the base registration\'s {document["dex"][key]}')
+    if ident['version'] != NODE_VERSION:
+        raise ValueError(f'Node {ident["version"]} is not {NODE_VERSION}')
+    known = document['node']['arch'].get(arch)
+    entry = dict(sha256=ident['sha256'], build_sha256=ident['build_sha256'], build=ident['build'])
+    if known is not None and known != entry:
+        raise ValueError(f'{cluster}: Node on {arch} differs from the base registration\'s')
+    document['dex']['roots'][cluster] = str(root)
+    document['node']['paths'][cluster] = ident['path']
+    document['node']['arch'][arch] = entry
+    return document
 
 
 def main(argv=None):
@@ -673,10 +753,13 @@ def main(argv=None):
     p = argparse.ArgumentParser(description='author a candidate consumed-check registration (not evidence until registered)')
     p.add_argument('--root', required=True)
     p.add_argument('--node', required=True)
+    p.add_argument('--cluster', required=True, help='the cluster name the root and Node path belong to')
+    p.add_argument('--base', default=None, help='a candidate measured on another cluster or architecture, to merge into')
     p.add_argument('--archives', default='a2' * 32 + ',' + 'a3' * 32)
     p.add_argument('--out', required=True)
     a = p.parse_args(argv)
-    document = measure_registration(a.root, a.node, archives=a.archives.split(','))
+    base = json.loads(Path(a.base).read_text()) if a.base else None
+    document = measure_registration(a.root, a.node, cluster=a.cluster, archives=a.archives.split(','), base=base)
     blob = (json.dumps(document, indent=1, sort_keys=True) + '\n').encode()
     Path(a.out).write_bytes(blob)
     print(json.dumps(dict(out=a.out, sha256=hashlib.sha256(blob).hexdigest())))

@@ -36,28 +36,32 @@ def real():
     from gpu_engine import public_belief
     tables = SS.load('sets-24c80eef', set_source_root=ROOT, mechanics_root=MECHANICS)
     root = str(Path(MECHANICS).resolve())
-    registration = CC.measure_registration(root, NODE, archives=ARCHIVES)
+    registration = CC.measure_registration(root, NODE, cluster='test', archives=ARCHIVES)
     return SimpleNamespace(tables=tables, source=tables.world.source, vocabulary=tables.category_vocabulary,
                            labels=tables.label_vocabulary, prior=tables.world.k1_prior, root=root,
                            compiled=public_belief.compile_source(tables.world.source),
                            dex=D.load_showdown_dex_cached(root), registration=registration)
 
 
+def registration_of(document, monkeypatch):
+    """A registration file of ``document``, bound as THE registered one."""
+    reg = CC.Registration((json.dumps(document, sort_keys=True) + '\n').encode())
+    monkeypatch.setattr(CC, 'REGISTERED_REGISTRATION_SHA256', reg.sha256)
+    return reg
+
+
 @pytest.fixture
 def env(monkeypatch, real, tmp_path):
     """Root variables at the checkout, the source registered by hash (as prepare_readers does), and the measured
-    registration written and bound as the registered one."""
+    registration written, loaded from its file and bound as the registered one."""
     from gpu_engine import device_set_posterior as DSP
     for name in CC.ROOT_VARIABLES:
         monkeypatch.setenv(name, real.root)
     monkeypatch.setitem(DSP._SOURCES, real.source.metadata.source_hash, real.source)
     path = tmp_path / 'registration.json'
-    blob = (json.dumps(real.registration, sort_keys=True) + '\n').encode()
-    path.write_bytes(blob)
-    digest = hashlib.sha256(blob).hexdigest()
-    monkeypatch.setattr(CC, 'REGISTERED_REGISTRATION_SHA256', digest)
-    document, sha = CC.load_registration(path, digest)
-    return SimpleNamespace(document=document, sha=sha)
+    path.write_bytes(registration_of(real.registration, monkeypatch).blob)
+    reg = CC.load_registration(path, hashlib.sha256(path.read_bytes()).hexdigest())
+    return SimpleNamespace(reg=reg, document=reg.document)
 
 
 def consumed(real, *, vocabulary=None, law=None, belief_tables=None, **overrides):
@@ -95,7 +99,7 @@ def refuses(code, item, fn):
 # ----------------------------------------------------------------------------------------------------- positive
 
 def test_positive_control_counts_every_stated_item(real, env):
-    seal = CC.check_consumed(consumed(real), env.document, env.sha)
+    seal = CC.check_consumed(consumed(real), env.reg)
     seal.recheck('unit-0')
     record = seal.final(p_owners_expected=0)
     assert record['complete'], record['reasons']
@@ -130,7 +134,7 @@ def test_refuses_swapped_index_row(real, env):
     a, b = sorted(v.tokens)[10], sorted(v.tokens)[20]
     v._index[a], v._index[b] = v._index[b], v._index[a]
     refuses('REFUSE_CONSUMED_BINDING', 'binding.index', lambda: CC.check_consumed(
-        consumed(real, vocabulary=v, vocabularies=dict(python_config=v)), env.document, env.sha))
+        consumed(real, vocabulary=v, vocabularies=dict(python_config=v)), env.reg))
 
 
 def test_refuses_alias_redirection_in_the_alias_table(real, env):
@@ -140,7 +144,7 @@ def test_refuses_alias_redirection_in_the_alias_table(real, env):
                           aliases[alias].split(':')[0])
     v = fresh_vocabulary(real, aliases=aliases)
     refuses('REFUSE_CONSUMED_BINDING', 'binding.aliases', lambda: CC.check_consumed(
-        consumed(real, vocabulary=v, vocabularies=dict(python_config=v)), env.document, env.sha))
+        consumed(real, vocabulary=v, vocabularies=dict(python_config=v)), env.reg))
 
 
 def test_refuses_alias_redirection_in_the_live_lookup(real, env):
@@ -148,13 +152,13 @@ def test_refuses_alias_redirection_in_the_live_lookup(real, env):
     alias = CC._normalize(sorted(v.aliases)[0])
     v._index[alias] = v._index[alias] % len(v.tokens) + 1
     refuses('REFUSE_CONSUMED_BINDING', 'binding.index', lambda: CC.check_consumed(
-        consumed(real, vocabulary=v, vocabularies=dict(python_config=v)), env.document, env.sha))
+        consumed(real, vocabulary=v, vocabularies=dict(python_config=v)), env.reg))
 
 
 def test_refuses_a_reader_holding_another_vocabulary_object(real, env):
     other = fresh_vocabulary(real)
     refuses('REFUSE_CONSUMED_BINDING', 'binding.shared', lambda: CC.check_consumed(
-        consumed(real, vocabularies=dict(python_config=other)), env.document, env.sha))
+        consumed(real, vocabularies=dict(python_config=other)), env.reg))
 
 
 def test_refuses_wrong_dex_root(real, env, monkeypatch):
@@ -165,13 +169,13 @@ def test_refuses_wrong_dex_root(real, env, monkeypatch):
     for name in CC.ROOT_VARIABLES:
         monkeypatch.setenv(name, wrong)
     refuses('REFUSE_CONSUMED_DEX', 'dex.root', lambda: CC.check_consumed(
-        consumed(real, showdown_root=wrong, dex=D.load_showdown_dex_cached(wrong)), env.document, env.sha))
+        consumed(real, showdown_root=wrong, dex=D.load_showdown_dex_cached(wrong)), env.reg))
 
 
 def test_refuses_dex_cache_substitution(real, env, monkeypatch):
     from pokezero import dex as D
     monkeypatch.setitem(D._DEX_CACHE, Path(real.root), copy.deepcopy(real.dex))
-    refuses('REFUSE_CONSUMED_DEX', 'dex.object', lambda: CC.check_consumed(consumed(real), env.document, env.sha))
+    refuses('REFUSE_CONSUMED_DEX', 'dex.object', lambda: CC.check_consumed(consumed(real), env.reg))
 
 
 def test_refuses_wrong_node(real, env, tmp_path):
@@ -180,18 +184,32 @@ def test_refuses_wrong_node(real, env, tmp_path):
     with open(other, 'ab') as handle:
         handle.write(b'\0')                     # a different binary at another path
     refuses('REFUSE_CONSUMED_NODE', 'node.path', lambda: CC.check_consumed(
-        consumed(real, node_paths=dict(runner=NODE, python_config=str(other))), env.document, env.sha))
+        consumed(real, node_paths=dict(runner=NODE, python_config=str(other))), env.reg))
 
 
-def test_refuses_registered_node_with_another_sha(real, env, tmp_path, monkeypatch):
+def test_refuses_registered_node_with_another_sha(real, env, monkeypatch):
     document = copy.deepcopy(env.document)
-    document['node']['sha256'] = '0' * 64
-    refuses('REFUSE_CONSUMED_NODE', 'node.sha256', lambda: CC.check_consumed(consumed(real), document, env.sha))
+    for entry in document['node']['arch'].values():
+        entry['sha256'] = '0' * 64
+    reg = registration_of(document, monkeypatch)
+    refuses('REFUSE_CONSUMED_NODE', 'node.sha256', lambda: CC.check_consumed(consumed(real), reg))
+
+
+def test_refuses_a_root_registered_for_no_cluster(real, env, monkeypatch):
+    document = copy.deepcopy(env.document)
+    document['dex']['roots'] = {'elsewhere': '/nonexistent/root'}
+    reg = registration_of(document, monkeypatch)
+    refuses('REFUSE_CONSUMED_DEX', 'dex.root', lambda: CC.check_consumed(consumed(real), reg))
+
+
+def test_refuses_a_registration_file_other_than_the_registered_one(real, env, monkeypatch):
+    monkeypatch.setattr(CC, 'REGISTERED_REGISTRATION_SHA256', 'f' * 64)
+    refuses('REFUSE_CONSUMED_REGISTRATION', 'registration.bound', lambda: CC.check_consumed(consumed(real), env.reg))
 
 
 def test_refuses_table_mutated_after_the_check(real, env):
     v = fresh_vocabulary(real)
-    seal = CC.check_consumed(consumed(real, vocabulary=v, vocabularies=dict(python_config=v)), env.document, env.sha)
+    seal = CC.check_consumed(consumed(real, vocabulary=v, vocabularies=dict(python_config=v)), env.reg)
     key = sorted(v._index)[5]
     v._index[key] = v._index[key] % len(v.tokens) + 1
     refuses('REFUSE_CONSUMED_MUTATED', 'vocabulary', lambda: seal.recheck('unit-1'))
@@ -201,20 +219,20 @@ def test_refuses_table_mutated_after_the_check(real, env):
 
 def test_refuses_dex_cache_entry_replaced_after_the_check(real, env, monkeypatch):
     from pokezero import dex as D
-    seal = CC.check_consumed(consumed(real), env.document, env.sha)
+    seal = CC.check_consumed(consumed(real), env.reg)
     monkeypatch.setitem(D._DEX_CACHE, Path(real.root), copy.deepcopy(real.dex))
     refuses('REFUSE_CONSUMED_MUTATED', 'dex.cache_slot', lambda: seal.recheck('unit-1'))
 
 
 def test_refuses_source_registry_substituted_after_the_check(real, env, monkeypatch):
     from gpu_engine import device_set_posterior as DSP
-    seal = CC.check_consumed(consumed(real), env.document, env.sha)
+    seal = CC.check_consumed(consumed(real), env.reg)
     monkeypatch.setitem(DSP._SOURCES, real.source.metadata.source_hash, copy.deepcopy(real.source))
     refuses('REFUSE_CONSUMED_MUTATED', 'source.registry_slot', lambda: seal.recheck('unit-1'))
 
 
 def test_incomplete_when_an_item_or_a_p_owner_is_unchecked(real, env, monkeypatch):
-    seal = CC.check_consumed(consumed(real), env.document, env.sha)
+    seal = CC.check_consumed(consumed(real), env.reg)
     record = seal.final(p_owners_expected=2)
     assert not record['complete'] and record['reasons'] == ['REFUSE_CONSUMED_INCOMPLETE']
     stated = CC.EXPECTED_ITEMS['declared']
@@ -227,7 +245,7 @@ def test_incomplete_when_an_item_or_a_p_owner_is_unchecked(real, env, monkeypatc
 def test_refuses_unregistered_registration(real, env, monkeypatch):
     monkeypatch.setattr(CC, 'REGISTERED_REGISTRATION_SHA256', None)
     refuses('REFUSE_CONSUMED_REGISTRATION', 'registration.bound',
-            lambda: CC.check_consumed(consumed(real), env.document, env.sha))
+            lambda: CC.check_consumed(consumed(real), env.reg))
 
 
 # ----------------------------------------------------------------------------------------------------- prior
@@ -241,7 +259,7 @@ def _law_tables(real, prior):
 def test_prior_passes_when_w_and_d_read_the_lineage_k1(real, env, monkeypatch):
     from pokezero import recorded_encoder_runner as RER, set_posterior_tables as T
     monkeypatch.setitem(RER._K1_PRIORS, (real.source.metadata.source_hash, T.k1_prior), real.prior)
-    seal = CC.check_consumed(consumed(real, law=3, belief_tables=_law_tables(real, real.prior)), env.document, env.sha)
+    seal = CC.check_consumed(consumed(real, law=3, belief_tables=_law_tables(real, real.prior)), env.reg)
     assert seal.final(p_owners_expected=0)['complete']
 
 
@@ -251,14 +269,14 @@ def test_refuses_d_law_tables_of_another_prior(real, env, monkeypatch):
     monkeypatch.setitem(RER._K1_PRIORS, (real.source.metadata.source_hash, T.k1_prior), real.prior)
     other = {k: tuple(Fraction(1, len(row)) for _ in row) for k, row in real.prior.items()}
     refuses('REFUSE_CONSUMED_PRIOR', 'prior.d_tables', lambda: CC.check_consumed(
-        consumed(real, law=3, belief_tables=_law_tables(real, other)), env.document, env.sha))
+        consumed(real, law=3, belief_tables=_law_tables(real, other)), env.reg))
 
 
 def test_law_prior_this_tree_resolves(real, env):
     """FINDING RECEIPT: with nothing seeded, the prior W's host fold resolves for the declared source on this tree.
     Either it is the lineage's K1 (pass) or the check refuses REFUSE_CONSUMED_PRIOR; the observed outcome is printed."""
     try:
-        CC.check_consumed(consumed(real, law=3, belief_tables=_law_tables(real, real.prior)), env.document, env.sha)
+        CC.check_consumed(consumed(real, law=3, belief_tables=_law_tables(real, real.prior)), env.reg)
         outcome = 'lineage K1'
     except CC.ConsumedRefusal as refusal:
         assert (refusal.code, refusal.item) == ('REFUSE_CONSUMED_PRIOR', 'prior.w_fold')
@@ -277,7 +295,7 @@ def _p_owner(real, config):
 def test_p_owner_on_the_declared_config_passes_and_a_plain_config_refuses(real, env):
     from pokezero.local_showdown import DeclaredSourceConfig, LocalShowdownConfig
     c = consumed(real)
-    seal = CC.check_consumed(c, env.document, env.sha)
+    seal = CC.check_consumed(c, env.reg)
     common = dict(showdown_root=real.root, node_binary=NODE, category_vocab=real.vocabulary, set_belief_source=True)
     owner = _p_owner(real, DeclaredSourceConfig(set_source='sets-24c80eef', set_source_tables=real.tables, **common))
     owner.contract = c.contract
@@ -306,3 +324,173 @@ def test_observed_prior_of_the_wire_fold_and_the_device_law_tables(real):
     print(json.dumps(observed))
     assert observed['w_fold_prior_sha256'] == CC.REGISTERED_LINEAGE['k1_prior_sha256'] == observed['lineage_prior_sha256']
     assert observed['d_tables_equal_lineage_k1']
+
+
+# ----------------------------------------------------------------------------------------------------- actor pairing
+
+def test_actor_pairing_reads_the_loaded_archive(real, env):
+    v = real.vocabulary
+    good = {'category_embedding.weight': np.zeros((v.size, 4), np.float32),
+            'hidden_species_head.weight': np.zeros((len(real.labels.species), 4), np.float32)}
+    seal = CC.check_consumed(consumed(real, actor_params=good, actor_metadata=dict(
+        category_vocabulary_sha256=CC.binding_sha256(v.tokens, v.oov_buckets, v.aliases))), env.reg)
+    assert seal.items['actor.pairing']['category_rows'] == 917
+    wrong = dict(good, **{'category_embedding.weight': np.zeros((v.size - 16, 4), np.float32)})
+    refuses('REFUSE_CONSUMED_ACTOR', 'actor.pairing', lambda: CC.check_consumed(
+        consumed(real, actor_params=wrong), env.reg))
+
+
+def test_refuses_an_unregistered_forced_actor(real, env, monkeypatch):
+    document = copy.deepcopy(env.document)
+    document['actor']['forced'] = False
+    reg = registration_of(document, monkeypatch)
+    refuses('REFUSE_CONSUMED_ACTOR', 'actor.pairing', lambda: CC.check_consumed(consumed(real), reg))
+
+
+def test_refuses_another_actor_pairing(real, env):
+    from gpu_engine.v5_device_rollout import Bindings
+    c = consumed(real)
+    c.bindings = Bindings(c.bindings.category_sha256, real.labels, 'ab' * 32, ARCHIVES[::-1], (True, True), 'a4' * 32)
+    refuses('REFUSE_CONSUMED_ACTOR', 'actor.pairing', lambda: CC.check_consumed(c, env.reg))
+
+
+# ----------------------------------------------------------------------------------------------------- witness mode
+
+def _uniform(source):
+    from fractions import Fraction
+    from pokezero.randbat import canonical_gen3_randbat_species_id
+    return {canonical_gen3_randbat_species_id(getattr(u, 'species', k)): tuple(Fraction(1, len(u.variants))
+                                                                             for _ in u.variants)
+            for k, u in source.universes.items()}
+
+
+def test_witness_mode_counts_its_list_and_seals_the_literal_prior(real, env, monkeypatch):
+    from gpu_engine import engine_device_belief as EDB
+    prior = _uniform(real.source)
+    monkeypatch.setitem(EDB._LAW_PRIORS, real.source.metadata.source_hash, prior)
+    c = consumed(real, mode='witness', law=3, law_prior=prior, belief_tables=_law_tables(real, prior))
+    seal = CC.check_consumed(c, env.reg)
+    record = seal.final(p_owners_expected=0)
+    assert record['complete'] and record['checked_count'] == len(CC.EXPECTED_ITEMS['witness'])
+    monkeypatch.setitem(EDB._LAW_PRIORS, real.source.metadata.source_hash, dict(prior))
+    refuses('REFUSE_CONSUMED_MUTATED', 'prior.witness_slot', lambda: seal.recheck('case-1'))
+
+
+# ----------------------------------------------------------------------------------------------------- every slot
+
+@pytest.fixture
+def sealed(real, env, monkeypatch, tmp_path):
+    """A full declared seal with the law on and two P owners, over private copies where a slot is mutated in place."""
+    from pokezero import dex as D, recorded_encoder_runner as RER, set_posterior_tables as T
+    from pokezero.local_showdown import DeclaredSourceConfig
+    from gpu_engine import device_set_posterior as DSP
+    node = tmp_path / 'node'
+    shutil.copy2(NODE, node)
+    document = copy.deepcopy(env.document)
+    document['node']['paths'] = {'test': str(node.resolve())}
+    reg = registration_of(document, monkeypatch)
+    dex = copy.deepcopy(real.dex)
+    monkeypatch.setitem(D._DEX_CACHE, Path(real.root), dex)
+    monkeypatch.setitem(RER._K1_PRIORS, (real.source.metadata.source_hash, T.k1_prior), real.prior)
+    v = fresh_vocabulary(real)
+    tables = _law_tables(real, real.prior)
+    c = consumed(real, vocabulary=v, vocabularies=dict(python_config=v), dex=dex, law=3, belief_tables=tables,
+                 node_paths=dict(runner=str(node), python_config=str(node)))
+    seal = CC.check_consumed(c, reg)
+    config = DeclaredSourceConfig(showdown_root=real.root, node_binary=str(node), category_vocab=real.vocabulary,
+                                  set_belief_source=True, set_source='sets-24c80eef', set_source_tables=real.tables)
+    owner = _p_owner(real, config)
+    owner.contract = c.contract
+    seal.consumed.vocabulary = v
+    return SimpleNamespace(seal=seal, c=c, v=v, dex=dex, node=node, tables=tables, owner=owner,
+                           key=(real.source.metadata.source_hash, T.k1_prior), DSP=DSP, D=D, RER=RER)
+
+
+def _pop_one(mapping):
+    if not isinstance(mapping, dict):
+        pytest.skip(f'a {type(mapping).__name__} cannot be mutated in place')
+    key = next(iter(mapping))
+    return key, mapping.pop(key)
+
+
+def test_mutated_after_seal_vocabulary(sealed):
+    key = sorted(sealed.v._index)[3]
+    sealed.v._index[key] = sealed.v._index[key] % len(sealed.v.tokens) + 1
+    refuses('REFUSE_CONSUMED_MUTATED', 'vocabulary', lambda: sealed.seal.recheck('u'))
+
+
+def test_mutated_after_seal_reader_vocabulary_slot(sealed, real):
+    sealed.c.vocabularies['python_config'] = fresh_vocabulary(real)
+    refuses('REFUSE_CONSUMED_MUTATED', 'vocabulary.python_config', lambda: sealed.seal.recheck('u'))
+
+
+def test_mutated_after_seal_source(sealed, real):
+    universes = real.source.universes
+    key, value = _pop_one(universes)
+    try:
+        refuses('REFUSE_CONSUMED_MUTATED', 'source', lambda: sealed.seal.recheck('u'))
+    finally:
+        universes[key] = value
+        universes_order = list(universes)            # restore the original order (payload is ordered)
+        assert real.source.universes is universes and universes_order
+
+
+def test_mutated_after_seal_source_registry_slot(sealed, real, monkeypatch):
+    monkeypatch.setitem(sealed.DSP._SOURCES, real.source.metadata.source_hash, copy.deepcopy(real.source))
+    refuses('REFUSE_CONSUMED_MUTATED', 'source.registry_slot', lambda: sealed.seal.recheck('u'))
+
+
+def test_mutated_after_seal_dex(sealed):
+    _pop_one(sealed.dex.moves)
+    refuses('REFUSE_CONSUMED_MUTATED', 'dex', lambda: sealed.seal.recheck('u'))
+
+
+def test_mutated_after_seal_dex_cache_slot(sealed, real, monkeypatch):
+    monkeypatch.setitem(sealed.D._DEX_CACHE, Path(real.root), copy.deepcopy(sealed.dex))
+    refuses('REFUSE_CONSUMED_MUTATED', 'dex.cache_slot', lambda: sealed.seal.recheck('u'))
+
+
+def test_mutated_after_seal_node_binary(sealed):
+    with open(sealed.node, 'ab') as handle:
+        handle.write(b'\0')
+    refuses('REFUSE_CONSUMED_MUTATED', 'node.binary', lambda: sealed.seal.recheck('u'))
+
+
+def test_mutated_after_seal_device_law_tables(sealed):
+    sealed.tables.law_logp[1, 0] += 1
+    refuses('REFUSE_CONSUMED_MUTATED', 'prior.d_tables', lambda: sealed.seal.recheck('u'))
+
+
+def test_mutated_after_seal_wire_prior_slot(sealed, real, monkeypatch):
+    monkeypatch.setitem(sealed.RER._K1_PRIORS, sealed.key, dict(real.prior))
+    refuses('REFUSE_CONSUMED_MUTATED', 'prior.w_slot', lambda: sealed.seal.recheck('u'))
+
+
+def test_mutated_after_seal_p_belief_source(sealed, real):
+    sealed.seal.check_p_owner(sealed.owner)
+    sealed.owner.backend.env._belief_set_source = copy.deepcopy(real.source)
+    refuses('REFUSE_CONSUMED_MUTATED', 'p0.belief_source', lambda: sealed.seal.recheck('u'))
+
+
+def test_mutated_after_seal_p_dex_slot(sealed, real, monkeypatch):
+    sealed.seal.check_p_owner(sealed.owner)
+    monkeypatch.setitem(sealed.D._DEX_CACHE, Path(real.root), copy.deepcopy(sealed.dex))
+    # P reaches the dex through the same path-keyed slot as W: the first slot rechecked names it.
+    error = refuses_any('REFUSE_CONSUMED_MUTATED', ('dex.cache_slot', 'p0.dex_slot'), lambda: sealed.seal.recheck('u'))
+    assert error
+
+
+def test_full_seal_with_p_owners_is_complete(sealed):
+    sealed.seal.check_p_owner(sealed.owner)
+    sealed.seal.check_p_owner(sealed.owner)
+    sealed.seal.recheck('u')
+    record = sealed.seal.final(p_owners_expected=2)
+    assert record['complete'], record['reasons']
+    assert record['items']['prior.w_fold']['sha256'] == CC.REGISTERED_LINEAGE['k1_prior_sha256']
+
+
+def refuses_any(code, items, fn):
+    with pytest.raises(CC.ConsumedRefusal) as raised:
+        fn()
+    assert raised.value.code == code and raised.value.item in items, str(raised.value)
+    return raised.value

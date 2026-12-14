@@ -2490,11 +2490,11 @@ def main(argv=None):
     def consumed_begin(segment, readers, worker):
         if a.no_consumed_check:
             return
-        document, digest = consumed['registration']
         node_paths = dict(runner=node_identity['path'], python_config=readers.python_config.node_binary,
                           worker=getattr(worker, 'node', None) or a.node)
         try:
-            seal = CC.check_consumed(CC.consumed_from_readers(readers, node_paths=node_paths), document, digest)
+            seal = CC.check_consumed(CC.consumed_from_readers(readers, node_paths=node_paths),
+                                     consumed['registration'])
         except CC.ConsumedRefusal as refusal:
             consumed['refusal'] = dict(segment=segment, code=refusal.code, item=refusal.item, detail=refusal.detail)
             if getattr(refusal, 'seal', None) is not None:
@@ -2521,8 +2521,12 @@ def main(argv=None):
             reasons = sorted({r for rec in segments.values() for r in rec['reasons']}
                              | ({consumed['refusal']['code']} if consumed['refusal'] else set())
                              | (set() if segments else {'NO_SEGMENT_CHECKED'}))
-            record = dict(schema=CC.SCHEMA, registration_sha256=consumed['registration'][1], segments=segments,
-                          refusal=consumed['refusal'], reasons=reasons, complete=not reasons)
+            # The K1 prior the declared segment's readers actually consumed (W's fold; D's law tables equal its tables).
+            declared = [rec for rec in segments.values() if rec['mode'] == 'declared']
+            prior = (declared[0]['items'].get('prior.w_fold') or {}).get('sha256') if declared else None
+            record = dict(schema=CC.SCHEMA, registration_sha256=consumed['registration'].sha256, segments=segments,
+                          law_prior_consumed_sha256=prior, refusal=consumed['refusal'], reasons=reasons,
+                          complete=not reasons)
         consumed['record'] = record
         return record
 
@@ -2687,6 +2691,7 @@ def main(argv=None):
             node_path=node_identity['path'], node_sha256=node_identity['sha256'], node_version=node_identity['version'],
             arch=node_identity['arch'], dex_root_configured=dex_root,
             consumed_check=consumed_final(),
+            law_prior_consumed_sha256=consumed_final().get('law_prior_consumed_sha256'),
             w_p_source='online',
             d_execution=('eager_cpu' if a.execution == 'eager' else 'compiled_gpu' if _backend() == 'gpu' else 'compiled_cpu'),
             lowering_id=_LOWERING['id'], control=control_record(a, source_tree, recipe),
