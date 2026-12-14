@@ -410,6 +410,7 @@
  ],
  "a2_semantic_keys": [],
  "a2_status": {
-  "simulator_exact": "held receipt 20261214T204432Z (tree 988cbf5dc7af), MISMATCH 1/1 on ability only (kept as a finding), node v22.22.2 81925c09, root 24c80eef verified"
+  "simulator_exact": "held receipt 20261214T204432Z (tree 988cbf5dc7af), MISMATCH 1/1 on ability only (kept as a finding), node v22.22.2 81925c09, root 24c80eef verified",
+  "legality": "held receipt 20261214T212029Z (tree 92b1f8e6cfad), checker f8076ba1"
  }
 }
