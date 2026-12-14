@@ -1,7 +1,12 @@
-"""Run the two S0 PROGRESS panels against a committed V2 milestone."""
+"""Run the two S0 PROGRESS panels against a committed V2 milestone (``evaluate``), or one declared match of a declared
+run's milestone (``evaluate_declared``).
+
+The undeclared path is the original panel runner, unchanged except that a declared run reaching it is refused by name.
+The declared path builds its world from the caller's expectations, loads no champion, and keeps immutable numbered
+attempts per match; see the section header below."""
 
 import argparse
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from functools import partial
 import json
 import os
@@ -211,6 +216,7 @@ def evaluate(dispatch, config_ref, output, *, source_sha, batch_size, progress=N
     request = deferred.read_owned_milestone(dispatch)
     if output.is_relative_to(request.run_directory):
         raise ValueError('write evaluation receipts outside the immutable training root')
+    _refuse_declared_run(request)
     if receipt := _existing(output, binding):
         return receipt
     if len(jax.devices()) != 1 or jax.devices()[0].platform != 'gpu':
@@ -253,6 +259,572 @@ def evaluate(dispatch, config_ref, output, *, source_sha, batch_size, progress=N
                    wall_seconds=elapsed, gpu_seconds=elapsed,
                    games_per_second=sum(panel['games'] for panel in panels.values()) / elapsed, panels=panels)
     return _publish(output, receipt)
+
+
+# ---------------------------------------------------------------------------------------------------- declared path
+# A DECLARED run (its declaration names a set source and a mechanics revision) is evaluated here and only here, one
+# match (candidate milestone, opponent, bank) per call:
+# - its world (set source and vocabulary through set_source.load, the contract through ActorContract.for_set_source,
+#   the verified checkout and identities through declared_binding.effective_binding) is compared, binding by binding
+#   and in both directions, with the caller's DeclaredExpectations (the frozen plan, the run declaration and the
+#   verified runtime), never with archive metadata;
+# - no champion is loaded;
+# - device tables are reused only when every binding of the world AND the encoder masks are equal (_TableCache);
+# - make_batch runs only after both sides are verified to carry the same world (_declared_batch);
+# - each match keeps immutable numbered attempts under one exclusive owner file (begin_attempt).
+
+DECLARED_CONFIG_SCHEMA = 'pokezero.v2.engine_eval.declared_inputs.v1'
+DECLARED_CONFIG_KEYS = ('bank', 'cluster_start', 'constructor_metadata', 'max_requests', 'runtime', 'schema', 'scorer')
+DECLARED_RECEIPT_SCHEMA = 'pokezero.v2.engine_eval.declared_receipt.v1'
+ATTEMPT_SCHEMA = 'pokezero.v2.engine_eval.attempt.v1'
+OWNER_FILE = 'owner.json'
+_DIGESTS = ('compiled_tree_sha256', 'dex_sha256', 'category_vocabulary_binding', 'label_vocabulary_sha256',
+            'set_posterior_law_sha256', 'v5_calc_sha256')
+
+
+class DeclaredEvaluationError(ValueError):
+    """Every refusal of the declared path."""
+
+
+def _hex(value, size=64):
+    return type(value) is str and len(value) == size and all(c in '0123456789abcdef' for c in value)
+
+
+def _canon(value):
+    return json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False)
+
+
+def _declarations(document, *, context):
+    """(set source, mechanics revision) a document declares, each None when absent."""
+    from pokezero import mechanics_revision as declared_mechanics, set_source as declared_source
+    return (declared_source.read_declaration(document, context=context)[0],
+            declared_mechanics.read_declaration(document, context=context))
+
+
+def _refuse_declared_run(request):
+    """The original panels refuse a declared run or archive by name before anything is loaded."""
+    from pokezero import v5_deferred_evaluation as deferred
+    from .v5_live_protocol import archive_mechanics_revision, archive_set_source
+    declaration = deferred.read_evaluation_declaration(request.run_directory, request.declaration_sha256)
+    run = _declarations(declaration, context='run declaration')
+    archive = archive_set_source(request.archive_path), archive_mechanics_revision(request.archive_path)
+    if run != (None, None) or archive != (None, None):
+        raise DeclaredEvaluationError(f'a declared run or archive (run {run}, archive {archive}) is evaluated only by '
+                                      f'evaluate_declared, never by the original panels')
+
+
+@dataclass(frozen=True)
+class DeclaredExpectations:
+    """What a declared match must find, from the frozen plan, the run declaration and the verified runtime (never from
+    an archive). Every field is required and exactly typed; ``identity()`` is recorded in every receipt."""
+    set_source: str
+    mechanics_revision: str
+    compiled_tree_sha256: str
+    dex_sha256: str
+    category_vocabulary_binding: str
+    category_vocab_size: int
+    label_vocabulary_sha256: str
+    set_posterior_law: int
+    set_posterior_law_sha256: str
+    self_moves: bool
+    v5_calc_sha256: str
+
+    def __post_init__(self):
+        from pokezero import mechanics_revision as declared_mechanics, posterior_law_flag as law
+        from pokezero import set_source as declared_source
+        context = 'declared expectations'
+        if (declared_source.check(self.set_source, context=context) is None
+                or declared_mechanics.check(self.mechanics_revision, context=context) is None):
+            raise DeclaredEvaluationError(f'{context}: a set source and a mechanics revision are both required')
+        if not all(_hex(getattr(self, name)) for name in _DIGESTS):
+            raise DeclaredEvaluationError(f'{context}: every digest is an exact sha256 hex str')
+        if (type(self.category_vocab_size) is not int or self.category_vocab_size <= 0
+                or type(self.self_moves) is not bool or law.check(self.set_posterior_law, context=context) is None):
+            raise DeclaredEvaluationError(f'{context}: a positive int vocabulary size, a bool self_moves and a declared '
+                                          f'posterior law are required')
+        if law.run_declaration(self.set_posterior_law, self.set_source) != (self.set_posterior_law,
+                                                                            self.set_posterior_law_sha256):
+            raise DeclaredEvaluationError(f'{context}: the posterior law hash is not the one its law and set source give')
+        record = declared_source.lineage(self.set_source)
+        if (self.category_vocabulary_binding, self.category_vocab_size, self.label_vocabulary_sha256) != (
+                record.category_vocabulary_binding, record.category_vocab_size, record.label_vocabulary_sha256):
+            raise DeclaredEvaluationError(f"{context}: the vocabularies are not set source '{self.set_source}''s lineage's")
+
+    def identity(self):
+        return asdict(self)
+
+    @classmethod
+    def from_plan(cls, world, model_bindings, *, dex_sha256):
+        """From a frozen plan's world and model-binding blocks and the verified runtime's dex digest."""
+        b = model_bindings
+        return cls(world['set_source'], world['mechanics_revision'], world['simulator_compiled_tree_sha256'],
+                   dex_sha256, b['category_vocabulary_binding'], b['category_vocab_size'], b['label_vocabulary_sha256'],
+                   b['set_posterior_law'], b['set_posterior_law_sha256'], b['self_moves'], b['v5_calc_sha256'])
+
+
+def _require_equal(checks):
+    for where, name, found, expected in checks:
+        if type(found) is not type(expected) or found != expected:
+            raise DeclaredEvaluationError(f'declared evaluation: the {where} has {name} {found!r}, but the expectation '
+                                          f'is {expected!r}')
+
+
+def _verify_world(expectations, declaration, runtime, checkout):
+    """(effective binding, declared model): every binding of the run declaration, the runtime document and the verified
+    checkout equals the expectation (an absence on either side refuses), and so does the effective binding built from
+    them against the registries."""
+    from types import SimpleNamespace
+    from pokezero import declared_binding, mechanics_revision as declared_mechanics, posterior_law_flag as law
+    from pokezero import set_source as declared_source
+    from pokezero.v5_model import V5ModelConfig
+    e = expectations
+    if type(e) is not DeclaredExpectations:
+        raise DeclaredEvaluationError('declared evaluation: DeclaredExpectations are required')
+    source, revision = _declarations(declaration, context='run declaration')
+    run_law = law.read_declaration(declaration, context='run declaration')
+    model = V5ModelConfig.from_metadata(declaration['model'])
+    run = SimpleNamespace(model=model, set_source=source, mechanics_revision=revision, set_posterior_law=run_law[0],
+                          v5_calc_sha256=declaration.get('v5_calc_sha256'))
+    _require_equal([
+        ('run declaration', 'set_source', source, e.set_source),
+        ('run declaration', 'mechanics_revision', revision, e.mechanics_revision),
+        ('run declaration', 'set_posterior_law', run_law[0], e.set_posterior_law),
+        ('run declaration', 'set_posterior_law_sha256', run_law[1], e.set_posterior_law_sha256),
+        ('run declaration', 'self_moves', declaration.get('self_moves', False), e.self_moves),
+        ('run declaration', 'v5_calc_sha256', run.v5_calc_sha256, e.v5_calc_sha256),
+        ('run declaration', 'category_vocabulary_binding', model.category_vocabulary_sha256,
+         e.category_vocabulary_binding),
+        ('run declaration', 'category_vocab_size', model.category_vocab_size, e.category_vocab_size),
+        ('run declaration', 'label_vocabulary_sha256', model.label_vocabulary.sha256, e.label_vocabulary_sha256),
+        ('runtime', 'set_source', declared_source.runtime_declaration(runtime)[0], e.set_source),
+        ('runtime', 'mechanics_revision', declared_mechanics.read_declaration(runtime, context='runtime'),
+         e.mechanics_revision),
+        ('runtime', 'compiled_tree_sha256', runtime['showdown']['compiled_tree_sha256'], e.compiled_tree_sha256),
+        ('verified checkout', 'revision', checkout.revision, e.mechanics_revision),
+        ('verified checkout', 'compiled_tree_sha256', checkout.compiled_tree_sha256, e.compiled_tree_sha256),
+        ('verified checkout', 'dex_sha256', checkout.dex_sha256, e.dex_sha256),
+    ])
+    binding = declared_binding.effective_binding(run, checkout, context='declared evaluation')
+    identity = binding.identity()
+    _require_equal([('effective binding', name, identity[name], getattr(e, attr)) for name, attr in (
+        ('set_source', 'set_source'), ('mechanics_revision', 'mechanics_revision'),
+        ('category_binding', 'category_vocabulary_binding'), ('category_vocab_size', 'category_vocab_size'),
+        ('label_vocabulary_sha256', 'label_vocabulary_sha256'), ('set_posterior_law', 'set_posterior_law'),
+        ('v5_calc_sha256', 'v5_calc_sha256'))] + [
+        ('effective binding', 'checkout ' + name, identity['checkout'][name], getattr(e, attr)) for name, attr in (
+            ('revision', 'mechanics_revision'), ('compiled_tree_sha256', 'compiled_tree_sha256'),
+            ('dex_sha256', 'dex_sha256'))])
+    return binding, model
+
+
+def _world_identity(binding, expectations, *, belief_source_hash, constructor_tree_sha256):
+    """Every binding of one declared world: the effective binding's identity plus the law hash, the belief source and
+    the constructor metadata's compiled tree."""
+    return dict(binding.identity(), set_posterior_law_sha256=expectations.set_posterior_law_sha256,
+                belief_source_hash=belief_source_hash, constructor_compiled_tree_sha256=constructor_tree_sha256)
+
+
+@dataclass(frozen=True, eq=False)
+class _World:
+    expectations: object
+    identity: dict
+    contract: object
+    model: object
+    show: dict
+    metadata: dict
+    vocabulary: object
+    dex: object
+    belief: object
+    engine: object
+
+
+def _declared_prepare(config, expectations, declaration):
+    """The declared world, verified against the expectations. No champion is read or loaded."""
+    from pokezero import declared_binding, v5_worker as worker
+    from pokezero.category_vocab import CategoryVocabulary
+    from pokezero.live_protocol_actor import ActorContract, _vocab_sha
+    from pokezero.v5_phasec import category_binding
+    from . import public_belief, transition
+    e = expectations
+    runtime = _artifact(config['runtime']).document()
+    show = runtime['showdown']
+    node = _artifact(show['node']).verify()
+    if node.name != 'node':
+        raise ValueError('pinned Node executable must have its normal name')
+    os.environ['PATH'] = os.pathsep.join((str(node.parent), os.environ['PATH']))
+    contract = ActorContract.for_set_source(e.set_source, e.mechanics_revision)
+    checkout = declared_binding.verify_mechanics_checkout(runtime, contract, context='declared evaluation runtime')
+    binding, model = _verify_world(e, declaration, runtime, checkout)
+    metadata = _artifact(config['constructor_metadata']).document()
+    _require_equal([('constructor metadata', 'compiled tree', metadata['compiled_tree']['sha256'],
+                     e.compiled_tree_sha256)])
+    document = _artifact(runtime['category_vocabulary']).document()
+    vocabulary = CategoryVocabulary(tuple(document['tokens']), document['oov_buckets'], document['aliases'])
+    _require_equal([('runtime vocabulary', 'tokens digest', _vocab_sha(vocabulary), contract.category_vocab_sha256),
+                    ('runtime vocabulary', 'category binding', category_binding(vocabulary),
+                     e.category_vocabulary_binding),
+                    ('runtime vocabulary', 'size', vocabulary.size, e.category_vocab_size)])
+    # set_source.load: every table rebuilt from the pin and the verified checkout and compared with the lineage
+    source = worker.declared_tables(runtime, document, checkout=checkout).world.source
+    _require_equal([('belief source', 'source hash', source.metadata.source_hash, contract.belief_set_source_hash)])
+    dex = declared_binding.check_checkout(checkout, context='declared evaluation catalog').dex
+    identity = _world_identity(binding, e, belief_source_hash=source.metadata.source_hash,
+                               constructor_tree_sha256=metadata['compiled_tree']['sha256'])
+    return _World(e, identity, contract, model, show, metadata, vocabulary, dex, public_belief.compile_source(source),
+                  transition.tables_from_metadata(metadata))
+
+
+@dataclass(frozen=True, eq=False)
+class _Tables:
+    world: str      # canonical world identity the tables were compiled in
+    masks: str      # canonical encoder masks they were compiled with
+    device: object
+
+
+def _masks(contract):
+    return _canon(contract.encoder_masks())
+
+
+class _TableCache:
+    """The device tables of ONE declared match, never process-global: an entry is reused only when its world identity
+    (every binding) AND its encoder masks equal the request's; anything else is compiled fresh."""
+
+    def __init__(self, compile_tables):
+        self._compile = compile_tables
+        self._entries = []
+
+    def tables(self, world, contract):
+        key = _canon(world.identity), _masks(contract)
+        for entry in self._entries:
+            if (entry.world, entry.masks) == key:
+                return entry
+        entry = _Tables(*key, self._compile(world, contract))
+        self._entries.append(entry)
+        return entry
+
+
+def _compile_declared_tables(world, contract):
+    from . import engine_device_observation, v4_encoder
+    catalog = v4_encoder.compile_encoder(world.belief, world.dex, world.vocabulary,
+        checkpoint_sha256=contract.checkpoint_sha256, feature_masks=contract.encoder_masks())
+    return engine_device_observation.compile_tables(world.metadata, catalog=catalog)
+
+
+@dataclass(frozen=True, eq=False)
+class _Side:
+    world: str
+    choose: object        # the opponent's policy; None for the candidate, which plays make_batch's own slot
+    params: object
+    model_config: object
+    contract: object
+    tables: object        # _Tables, or None for a state-only opponent
+    snapshot: dict | None
+
+
+def _v5_opponent(model_config, tables):
+    """A declared anchor on its own verified tables, raw greedy over legal actions like the candidate's slot."""
+    from . import engine_device_observation as encoder, v5_model
+    from .v2_engine_evaluation_device import _choose, _observe
+
+    def choose(params, state, public, sides, legal, seeds, requests):
+        observation = _observe(state, public, sides, legal, tables)
+        output = v5_model.forward(params, encoder.actor_inputs(observation), model_config, compute_dtype='float32')
+        action, valid = _choose(output, observation)
+        return encoder.map_actions(observation, state, sides, action), valid
+
+    return choose
+
+
+def _declared_actor(request, world, cache, *, role):
+    """A declared archive of the run (candidate or anchor) against the world's expectations, never its own metadata."""
+    from pokezero import mechanics_revision as declared_mechanics, posterior_law_flag as law
+    from pokezero import set_source as declared_source, v5_run
+    from pokezero.checkpoint_self_moves import archive_self_moves
+    from . import v5_model
+    from .v5_live_protocol import archive_mechanics_revision, archive_set_source
+    e = world.expectations
+    context = f'declared {role} archive'
+    # The archive's own declarations, read unbound only to refuse a difference by name before anything is loaded; the
+    # bound comparison (digest, lineage vocabularies, calculator commitment) is v5_model.load's.
+    declared_source.require_equal(archive_set_source(request.archive_path), e.set_source, context=context)
+    declared_mechanics.require_equal(archive_mechanics_revision(request.archive_path), e.mechanics_revision,
+                                     context=context)
+    params, model_config, actor = v5_model.load(request.archive_path,
+        expected_archive_sha256=request.snapshot.archive_sha256,
+        expected_checkpoint_sha256=request.snapshot.checkpoint_sha256,
+        expected_category_vocabulary_sha256=e.category_vocabulary_binding,
+        expected_label_vocabulary_sha256=e.label_vocabulary_sha256, enable_v5=True,
+        expected_set_source=e.set_source, expected_mechanics_revision=e.mechanics_revision,
+        expected_v5_calc_sha256=e.v5_calc_sha256)
+    if model_config != world.model or v5_run._sha(model_config.metadata()) != request.snapshot.model_sha256:
+        raise DeclaredEvaluationError(f'{context}: the model differs from the run declaration or the milestone')
+    law.require_equal_declaration(law.read_declaration(actor, context=context),
+                                  (e.set_posterior_law, e.set_posterior_law_sha256), context=context)
+    _require_equal([(role + ' archive', 'self_moves', archive_self_moves(actor), e.self_moves)])
+    contract = replace(world.contract, checkpoint_sha256=request.snapshot.checkpoint_sha256,
+                       model_config_sha256=request.snapshot.model_sha256, self_moves=e.self_moves,
+                       set_posterior_law=e.set_posterior_law)
+    tables = cache.tables(world, contract)
+    choose = None if role == 'candidate' else _v5_opponent(model_config, tables.device)
+    return _Side(_canon(world.identity), choose, params, model_config, contract, tables, asdict(request.snapshot))
+
+
+def _max_damage_side(world):
+    """The max-damage opponent on the declared world's engine vocabulary and verified dex."""
+    from . import v2_engine_eval_max_damage as max_damage
+    tables = max_damage.compile_tables(world.metadata['vocabulary'], world.dex)
+    return _Side(_canon(world.identity), max_damage.opponent(tables, world.engine.struggle), None, None, None, None,
+                 None)
+
+
+def _declared_batch(world, candidate, opponent, *, max_requests):
+    """make_batch, only once both sides carry the match's world and each side's tables carry that world and its own
+    encoder masks: a mixed pair is never batched."""
+    from . import v2_engine_evaluation_device as device
+    expected = _canon(world.identity)
+    if candidate.world != expected or opponent.world != expected:
+        raise DeclaredEvaluationError('declared match: the two sides carry different worlds; a mixed pair is refused')
+    if candidate.tables is None or candidate.contract is None:
+        raise DeclaredEvaluationError('declared match: the candidate needs its own tables')
+    for side in (candidate, opponent):
+        if side.tables is not None and (side.tables.world != expected or side.tables.masks != _masks(side.contract)):
+            raise DeclaredEvaluationError("declared match: device tables do not carry their side's world and encoder "
+                                          "masks")
+    return device.make_batch(world.engine, candidate.tables.device, candidate.model_config, opponent.choose,
+                             max_requests=max_requests,
+                             opponent_tables=None if opponent.tables is None else opponent.tables.device)
+
+
+# ---- attempts: one directory per match, immutable numbered attempts, one exclusive owner file
+
+@dataclass(frozen=True)
+class Attempt:
+    match_dir: Path
+    path: Path
+    number: int
+    owner: str
+
+
+def _write_once(path, document):
+    """Publish an immutable JSON file; an existing file is never replaced (FileExistsError)."""
+    from pokezero.v5_deferred_evaluation import sync_directory
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.pending-', delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write((json.dumps(document, sort_keys=True, allow_nan=False) + '\n').encode())
+            stream.flush()
+            os.fchmod(stream.fileno(), 0o444)
+            os.fsync(stream.fileno())
+            os.link(temporary, path)
+            sync_directory(path.parent)
+        finally:
+            temporary.unlink(missing_ok=True)
+    return document
+
+
+def _read(path):
+    return json.loads(Path(path).read_bytes())
+
+
+def _attempts(match_dir):
+    found = sorted((int(m.group(1)), path) for path in Path(match_dir).iterdir()
+                   if (m := re.fullmatch(r'attempt-(\d{4})', path.name)))
+    if [number for number, _ in found] != list(range(1, len(found) + 1)):
+        raise DeclaredEvaluationError(f'match {Path(match_dir).name}: attempts are not numbered consecutively from 1')
+    return found
+
+
+def _attempt_state(path):
+    present = [name for name in ('receipt.json', 'failure.json', 'interrupted.json') if (path / name).exists()]
+    if len(present) > 1:
+        raise DeclaredEvaluationError(f'{path.name}: carries more than one outcome {present}')
+    return {'receipt.json': 'complete', 'failure.json': 'failed', 'interrupted.json': 'interrupted'}.get(
+        present[0] if present else None, 'open')
+
+
+def _release(attempt):
+    lease = attempt.match_dir / OWNER_FILE
+    try:
+        if _read(lease)['owner'] == attempt.owner:
+            lease.unlink()
+    except FileNotFoundError:
+        pass
+
+
+def _owned(attempt):
+    try:
+        holder = _read(attempt.match_dir / OWNER_FILE)['owner']
+    except FileNotFoundError:
+        holder = None
+    if holder != attempt.owner or _attempt_state(attempt.path) != 'open':
+        raise DeclaredEvaluationError(f'{attempt.path.name}: no longer owned by {attempt.owner!r} (now {holder!r}); '
+                                      f'its outcome is not published')
+
+
+def begin_attempt(match_dir, identity, *, owner, reclaim=None):
+    """Take exclusive ownership of one match and open its next numbered attempt.
+
+    Another live owner is a conflict, reported by name. ``reclaim`` names a previous owner the caller knows has ended;
+    its open attempt is then kept and marked interrupted, never merged. A complete or failed attempt ends the match:
+    it is never rerun. An attempt with another identity belongs to another evaluator or milestone and refuses."""
+    if type(owner) is not str or not re.fullmatch(r'[A-Za-z0-9._:-]{1,128}', owner) or reclaim == owner:
+        raise DeclaredEvaluationError('attempt: an owner is a short token of letters, digits and ._:-, not the reclaimed one')
+    match_dir = Path(match_dir)
+    match_dir.mkdir(parents=True, exist_ok=True)
+    lease = match_dir / OWNER_FILE
+    if reclaim is not None:
+        try:
+            holder = _read(lease)['owner']
+        except FileNotFoundError:
+            raise DeclaredEvaluationError(f'match {match_dir.name}: nothing to reclaim, it has no owner') from None
+        if holder != reclaim:
+            raise DeclaredEvaluationError(f'match {match_dir.name}: owned by {holder!r}, not by {reclaim!r}')
+        lease.unlink()
+    try:
+        _write_once(lease, dict(owner=owner))
+    except FileExistsError:
+        raise DeclaredEvaluationError(f"match {match_dir.name}: owned by {_read(lease)['owner']!r}; an overlapping job "
+                                      f"is refused") from None
+    attempt = Attempt(match_dir, match_dir, 0, owner)
+    try:
+        attempts = _attempts(match_dir)
+        for number, path in attempts:
+            if (path / 'start.json').exists() and _read(path / 'start.json')['identity'] != identity:
+                raise DeclaredEvaluationError(f'{path.name}: belongs to a different evaluator or milestone')
+            state = _attempt_state(path)
+            if state in ('complete', 'failed'):
+                raise DeclaredEvaluationError(f'match {match_dir.name}: attempt {number} is {state}; a match is never '
+                                              f'rerun after a complete or failed attempt')
+            if state == 'open':   # its owner is gone (we hold the lease): kept, marked, never merged
+                _write_once(path / 'interrupted.json', dict(schema=ATTEMPT_SCHEMA, attempt=number,
+                                                           marked_by=owner, next_attempt=len(attempts) + 1))
+        number = len(attempts) + 1
+        path = match_dir / f'attempt-{number:04d}'
+        path.mkdir()
+        _write_once(path / 'start.json', dict(schema=ATTEMPT_SCHEMA, attempt=number, owner=owner,
+                                              reclaimed_from=reclaim, identity=identity, started_unix=time.time()))
+    except BaseException:
+        _release(attempt)
+        raise
+    return Attempt(match_dir, path, number, owner)
+
+
+def finish_attempt(attempt, receipt):
+    """Publish the attempt's receipt (immutable) and release the match."""
+    _owned(attempt)
+    _write_once(attempt.path / 'receipt.json', receipt)
+    _release(attempt)
+    return receipt
+
+
+def fail_attempt(attempt, error):
+    """Record why the attempt failed (immutable) and release the match; a failed match is not rerun."""
+    _owned(attempt)
+    _write_once(attempt.path / 'failure.json', dict(schema=ATTEMPT_SCHEMA, attempt=attempt.number,
+                                                    error=type(error).__name__, message=str(error)[:4000]))
+    _release(attempt)
+
+
+def _score(games, clusters, block):
+    from . import eval_scorer as scorer
+    played = [scorer.Game(g['cluster'], g['seat'], g['status'], g['winner']) for g in games]
+    result = scorer.summary(scorer.cluster_scores(played, clusters), scorer.ScorerSpec.from_plan(block))
+    return dict(result, caps=scorer.caps(played), games=len(played))
+
+
+def scored_attempt(match_dir, identity):
+    """The first complete attempt's receipt after it re-verifies (its identity, its attempt record, and its result
+    re-scored from its terminal evidence), or None when no attempt is complete."""
+    match_dir = Path(match_dir)
+    if not match_dir.is_dir():
+        return None
+    for number, path in _attempts(match_dir):
+        if _attempt_state(path) != 'complete':
+            continue
+        receipt, start = _read(path / 'receipt.json'), _read(path / 'start.json')
+        if (receipt.get('schema') != DECLARED_RECEIPT_SCHEMA or receipt.get('identity') != identity
+                or start['identity'] != identity or receipt.get('attempt') != dict(number=number, owner=start['owner'])):
+            raise DeclaredEvaluationError(f'{path.name}: belongs to a different evaluator or milestone')
+        if _score(receipt['games'], range(*receipt['clusters']), receipt['scorer']) != receipt['result']:
+            raise DeclaredEvaluationError(f'{path.name}: its result does not re-score from its terminal evidence')
+        return receipt
+    return None
+
+
+def evaluate_declared(dispatch, config_ref, match_dir, *, expectations, source_sha, batch_size, owner, opponent=None,
+                      bindings=None, reclaim=None, progress=None):
+    """One declared match: the candidate milestone ``dispatch`` against max damage (``opponent`` None) or an earlier
+    milestone of the same run (``opponent``, its dispatch), on the config's bank, scored by the plan's scorer.
+
+    ``bindings`` (name -> sha256) are the caller's authority digests recorded with the match identity. The match writes
+    only under ``match_dir``, never under the training run."""
+    import jax
+    from pokezero import v5_deferred_evaluation as deferred
+    start = time.perf_counter()
+    if type(expectations) is not DeclaredExpectations:
+        raise DeclaredEvaluationError('declared evaluation: DeclaredExpectations are required')
+    bindings = {} if bindings is None else bindings
+    if type(bindings) is not dict or not all(type(k) is str and _hex(v) for k, v in bindings.items()):
+        raise DeclaredEvaluationError('declared evaluation: bindings map names to sha256 hex strs')
+    request = deferred.read_owned_milestone(dispatch)
+    match_dir = Path(match_dir).resolve()
+    if match_dir.is_relative_to(request.run_directory):
+        raise ValueError('write evaluation receipts outside the immutable training root')
+    anchor = None if opponent is None else deferred.read_owned_milestone(opponent)
+    if anchor is not None and ((anchor.run_directory, anchor.declaration_sha256)
+                               != (request.run_directory, request.declaration_sha256)
+                               or anchor.declared_games >= request.declared_games):
+        raise DeclaredEvaluationError('declared evaluation: an anchor is an earlier milestone of the same run')
+    identity = dict(dispatch_sha256=dispatch.sha256, opponent_dispatch_sha256=None if opponent is None else
+                    opponent.sha256, config_sha256=config_ref.sha256, engine_source_sha=source_sha, precision='float32',
+                    batch_size=batch_size, expectations=expectations.identity(), bindings=bindings)
+    if receipt := scored_attempt(match_dir, identity):
+        return receipt
+    declaration = deferred.read_evaluation_declaration(request.run_directory, request.declaration_sha256)
+    if _declarations(declaration, context='run declaration') == (None, None):
+        raise DeclaredEvaluationError('an undeclared run is evaluated by the original panels, never by evaluate_declared')
+    if len(jax.devices()) != 1 or jax.devices()[0].platform != 'gpu':
+        raise ValueError('the panel runner requires one GPU')
+    config = config_ref.document()
+    if type(config) is not dict or set(config) != set(DECLARED_CONFIG_KEYS) or config['schema'] != DECLARED_CONFIG_SCHEMA:
+        raise DeclaredEvaluationError(f'declared evaluation: the config carries exactly {list(DECLARED_CONFIG_KEYS)}')
+    cap, first = config['max_requests'], config['cluster_start']
+    if type(cap) is not int or cap <= 0 or type(first) is not int or first < 0:
+        raise DeclaredEvaluationError('declared evaluation: a positive int request cap and an int first cluster')
+    from .eval_scorer import ScorerSpec
+    ScorerSpec.from_plan(config['scorer'])   # refuse a malformed scorer before anything is built
+    world = _declared_prepare(config, expectations, declaration)
+    cache = _TableCache(_compile_declared_tables)
+    candidate = _declared_actor(request, world, cache, role='candidate')
+    rival = _max_damage_side(world) if anchor is None else _declared_actor(anchor, world, cache, role='anchor')
+    execute = _declared_batch(world, candidate, rival, max_requests=cap)
+    bank = _artifact(config['bank']).document()
+    cells = schedule(bank)
+    clusters = (first, first + len(bank))
+    arrays, gender_policy = _decode(bank, metadata=world.metadata, show=world.show)
+    attempt = begin_attempt(match_dir, identity, owner=owner, reclaim=reclaim)
+    try:
+        outcomes = _play(cells, arrays, gender_policy, execute, candidate.params, rival.params, batch_size,
+                         progress=progress)
+        if [(t.seed, t.seat) for t in outcomes] != [(c.seed, c.seat) for c in cells]:
+            raise DeclaredEvaluationError('declared match: terminals do not follow the schedule')
+        games = [dict(cluster=first + c.offset, seat=c.seat, status='CAPPED' if t.capped else 'COMPLETE',
+                      winner=t.winner, seed=t.seed, requests=t.requests) for c, t in zip(cells, outcomes)]
+        result = _score(games, range(*clusters), config['scorer'])
+        deferred.require_live_milestone(request)
+        if anchor is not None:
+            deferred.require_live_milestone(anchor)
+        elapsed = time.perf_counter() - start
+        receipt = dict(schema=DECLARED_RECEIPT_SCHEMA, identity=identity,
+                       attempt=dict(number=attempt.number, owner=owner), declared_games=request.declared_games,
+                       candidate=candidate.snapshot, opponent=dict(kind='max_damage') if anchor is None else dict(
+                           kind='run_milestone', declared_games=anchor.declared_games, snapshot=rival.snapshot),
+                       world=world.identity, max_requests=cap, clusters=list(clusters), scorer=config['scorer'],
+                       games=games, result=result, wall_seconds=elapsed, gpu_seconds=elapsed)
+    except Exception as error:
+        fail_attempt(attempt, error)
+        raise
+    return finish_attempt(attempt, receipt)
 
 
 def main(argv=None):
