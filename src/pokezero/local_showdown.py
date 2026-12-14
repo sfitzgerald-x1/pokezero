@@ -2499,6 +2499,7 @@ def _public_materialization_payload(
             rows,
             belief_snapshot.side(player),
             blockers,
+            knocked_off=state.belief_engine.knocked_off_keys(),
         )
         _apply_traced_ability_materialization_state(rows, replay.traced_ability.get(player))
         _apply_rest_sleep_provenance(rows, replay, player)
@@ -2882,6 +2883,8 @@ def _apply_public_item_materialization_state(
     rows: list[dict[str, Any]],
     beliefs: Sequence[RevealedPokemonBelief],
     blockers: set[str],
+    *,
+    knocked_off: frozenset[str] = frozenset(),
 ) -> None:
     """Attach only protocol-confirmed live item state to direct-world rows.
 
@@ -2915,6 +2918,10 @@ def _apply_public_item_materialization_state(
             blockers.add(f"item-state-unconfirmed:{species}")
             continue
         matching_rows[0]["currentItem"] = current_item
+        if belief.key in knocked_off:
+            # A knocked-off holder of a received item (possible only where the world's simulator lets it receive one):
+            # the materialized Pokemon keeps the mark, so the simulator itself decides the item's fate at re-entry.
+            matching_rows[0]["itemKnockedOff"] = True
 
 
 def _mark_legacy_rest_refund_pending(row: dict[str, Any]) -> None:

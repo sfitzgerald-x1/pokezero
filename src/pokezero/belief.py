@@ -1426,6 +1426,11 @@ class PublicBattleBeliefEngine:
             )
         return summary_fields
 
+    def knocked_off_keys(self) -> frozenset[str]:
+        """Belief keys whose held item Knock Off removed (the simulator's ``itemKnockedOff``; never cleared), so a
+        materialized world can carry the mark alongside a received item."""
+        return frozenset(self._knocked_off)
+
     def clone(self) -> "PublicBattleBeliefEngine":
         """Copy only the public-evidence state needed to continue a sampled world."""
 
