@@ -53,6 +53,8 @@ const root = process.argv[1];
 const wanted = JSON.parse(process.argv[2]);
 const {Dex} = require(root + '/dist/sim/index.js');
 const dex = Dex.mod('gen3');
+const COSMETIC = new Set(['desc', 'shortDesc', 'contestType', 'num', 'gen', 'isNonstandard', 'zMove', 'maxMove',
+                          'spritenum', 'fling', 'naturalGift', 'rating', 'effectType', 'fullname', 'exists', 'realMove']);
 function handlers(obj, prefix, seen, out) {
   if (!obj || typeof obj !== 'object' || seen.has(obj)) return;
   seen.add(obj);
@@ -62,55 +64,64 @@ function handlers(obj, prefix, seen, out) {
     else if (value && typeof value === 'object' && !Array.isArray(value)) handlers(value, prefix + key + '.', seen, out);
   }
 }
-function plainData(obj) {
+function data(obj, depth) {
+  if (Array.isArray(obj)) return obj.map(v => (v && typeof v === 'object') ? data(v, depth + 1) : v);
   const out = {};
   for (const key of Object.keys(obj).sort()) {
+    if (depth === 0 && COSMETIC.has(key)) continue;
     const value = obj[key];
-    if (typeof value === 'function') continue;
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-      const inner = {};
-      for (const k of Object.keys(value).sort()) if (typeof value[k] !== 'function' && typeof value[k] !== 'object') inner[k] = value[k];
-      out[key] = inner;
-    } else out[key] = value;
+    if (typeof value === 'function') { out[key] = '<handler>'; continue; }
+    if (value && typeof value === 'object') { out[key] = depth < 4 ? data(value, depth + 1) : '<deep>'; continue; }
+    out[key] = value;
   }
   return out;
 }
-function volatileNames(move, text) {
-  const names = new Set();
-  for (const field of [move.volatileStatus, move.self && move.self.volatileStatus,
-                       move.secondary && move.secondary.volatileStatus]) if (field) names.add(field);
-  for (const m of text.matchAll(/addVolatile\(\s*['"]([a-z0-9]+)['"]/g)) names.add(m[1]);
-  return [...names].sort();
+// The literal effect references a handler or a data field makes: the reachable dependencies.
+const REFS = [
+  ['condition', /(?:addVolatile|removeVolatile|addSideCondition|removeSideCondition|addSlotCondition|addPseudoWeather|setWeather|trySetStatus|setStatus|cureStatus|getVolatile|volatiles)\(\s*['"]([a-z0-9]+)['"]/g],
+  ['condition', /volatiles\[\s*['"]([a-z0-9]+)['"]\s*\]/g],
+  ['condition', /sideConditions\[\s*['"]([a-z0-9]+)['"]\s*\]/g],
+  ['move', /(?:getActiveMove|useMove|moves\.get|runMove)\(\s*['"]([a-z0-9]+)['"]/g],
+  ['ability', /(?:hasAbility|setAbility|abilities\.get)\(\s*['"]([a-z0-9]+)['"]/g],
+  ['item', /(?:hasItem|setItem|items\.get)\(\s*['"]([a-z0-9]+)['"]/g],
+];
+const DYNAMIC = /(?:addVolatile|removeVolatile|addSideCondition|useMove|setAbility|setStatus|trySetStatus|runMove|getActiveMove)\(\s*(?!['"])/g;
+function lookup(kind, id) {
+  if (kind === 'move') return dex.moves.get(id);
+  if (kind === 'ability') return dex.abilities.get(id);
+  if (kind === 'item') return dex.items.get(id);
+  return dex.conditions.get(id);
 }
-const out = {moves: {}, abilities: {}, items: {}, conditions: {}};
-const conditionNames = new Set();
-for (const id of wanted.moves) {
-  const move = dex.moves.get(id);
-  if (!move.exists) { out.moves[id] = null; continue; }
-  const hs = []; handlers(move, '', new Set(), hs);
+const effects = {};
+function visit(kind, id) {
+  const key = kind + ':' + id;
+  if (key in effects) return;
+  const effect = lookup(kind, id);
+  if (!effect || !effect.exists) { effects[key] = null; return; }
+  const hs = []; handlers(effect, '', new Set(), hs);
   const text = hs.map(h => h[1]).join('\n');
-  const vols = volatileNames(move, text);
-  vols.forEach(v => conditionNames.add(v));
-  out.moves[id] = {data: plainData(move), handlers: hs, volatiles: vols};
+  const deps = new Set();
+  for (const [depKind, pattern] of REFS) for (const m of text.matchAll(pattern)) deps.add(depKind + ':' + m[1]);
+  for (const field of ['volatileStatus', 'sideCondition', 'slotCondition', 'pseudoWeather', 'weather', 'status']) {
+    if (typeof effect[field] === 'string' && effect[field]) deps.add('condition:' + effect[field]);
+    for (const nested of ['self', 'secondary']) {
+      const inner = effect[nested];
+      if (inner && typeof inner === 'object' && typeof inner[field] === 'string' && inner[field]) deps.add('condition:' + inner[field]);
+    }
+  }
+  if (Array.isArray(effect.secondaries)) for (const sec of effect.secondaries) {
+    for (const field of ['volatileStatus', 'status']) if (sec && typeof sec[field] === 'string' && sec[field]) deps.add('condition:' + sec[field]);
+  }
+  if (kind === 'move' && effect.condition) deps.delete('condition:' + id);   // its own nested condition is in its handlers
+  deps.delete(key);
+  const dynamic = (text.match(DYNAMIC) || []).length;
+  effects[key] = {kind, id: effect.id, data: data(effect, 0), handlers: hs, deps: [...deps].sort(), dynamic};
+  for (const dep of deps) { const [k, i] = dep.split(':'); visit(k, i); }
 }
-for (const id of wanted.abilities) {
-  const ability = dex.abilities.get(id);
-  if (!ability.exists) { out.abilities[id] = null; continue; }
-  const hs = []; handlers(ability, '', new Set(), hs);
-  out.abilities[id] = {data: plainData(ability), handlers: hs};
-}
-for (const id of wanted.items) {
-  const item = dex.items.get(id);
-  if (!item.exists) { out.items[id] = null; continue; }
-  const hs = []; handlers(item, '', new Set(), hs);
-  out.items[id] = {data: plainData(item), handlers: hs};
-}
-for (const name of conditionNames) {
-  const condition = dex.conditions.get(name);
-  if (!condition || !condition.exists) { out.conditions[name] = null; continue; }
-  const hs = []; handlers(condition, '', new Set(), hs);
-  out.conditions[name] = {handlers: hs};
-}
+for (const id of wanted.moves) visit('move', id);
+for (const id of wanted.abilities) visit('ability', id);
+for (const id of wanted.items) visit('item', id);
+const out = {effects};
 out.loaded = Object.keys(require.cache);
 console.log(JSON.stringify(out));
 """
@@ -140,31 +151,43 @@ def calls(text: str) -> list[str]:
     return sorted(name for name, pattern in CALLS.items() if re.search(pattern, text))
 
 
-def move_signature(raw: Mapping, conditions: Mapping) -> dict:
-    data = raw['data']
-    facts = {k: data[k] for k in MOVE_FACTS if k in data and data[k] not in (None, False, '', 0, {})}
-    handler_names = [name for name, _ in raw['handlers']]
-    text = '\n'.join(code for _, code in raw['handlers'])
-    condition_rows = {}
-    for name in raw['volatiles']:
-        condition = conditions.get(name)
-        condition_rows[name] = None if condition is None else {
-            'handlers': [n for n, _ in condition['handlers']],
-            'calls': calls('\n'.join(c for _, c in condition['handlers'])),
-            'code_sha256': _sha('\n'.join(f'{n}:{c}' for n, c in condition['handlers']))}
-    signature = {'facts': facts, 'handlers': handler_names, 'calls': calls(text), 'volatiles': condition_rows,
-                 'code_sha256': _sha('\n'.join(f'{n}:{c}' for n, c in raw['handlers']))}
-    signature['sha256'] = _sha(signature)
-    signature['classes'] = move_classes(signature)
-    return signature
+def own_sha(entry: Mapping) -> str:
+    """One effect's own identity: kind, canonical id, resolved data and flags, and every handler's source."""
+    return _sha({'kind': entry['kind'], 'id': entry['id'], 'data': entry['data'],
+                 'handlers': [[n, c] for n, c in entry['handlers']]})
 
 
-def other_signature(raw: Mapping) -> dict:
-    text = '\n'.join(code for _, code in raw['handlers'])
-    signature = {'handlers': [name for name, _ in raw['handlers']], 'calls': calls(text),
-                 'code_sha256': _sha('\n'.join(f'{n}:{c}' for n, c in raw['handlers']))}
-    signature['sha256'] = _sha(signature)
-    return signature
+def signature(effects: Mapping, key: str) -> dict:
+    """The effect signature of one generated token: its kind, canonical id, resolved data facts, handler names, the
+    calls its handlers make, and its full reachable dependency closure (every effect it names, transitively), each by
+    its own identity. A dependency the checkout does not resolve is listed as unresolved; a handler call whose target
+    is not a literal is counted as dynamic. Both refuse at the guard unless the allowlist audits that signature."""
+    entry = effects[key]
+    closure, queue, unresolved, dynamic, text = {}, list(entry['deps']), [], entry['dynamic'], []
+    while queue:
+        dep = queue.pop(0)
+        if dep in closure:
+            continue
+        target = effects.get(dep)
+        if target is None:
+            closure[dep] = None
+            unresolved.append(dep)
+            continue
+        closure[dep] = own_sha(target)
+        dynamic += target['dynamic']
+        text += [c for _, c in target['handlers']]
+        queue += [d for d in target['deps'] if d not in closure and d != key]
+    own_text = '\n'.join(c for _, c in entry['handlers'])
+    data = entry['data']
+    facts = {k: data[k] for k in MOVE_FACTS if k in data and data[k] not in (None, False, '', 0, {})} if entry['kind'] == 'move' else {}
+    out = {'kind': entry['kind'], 'id': entry['id'], 'own_sha256': own_sha(entry), 'facts': facts,
+           'handlers': [n for n, _ in entry['handlers']], 'calls': calls(own_text),
+           'dependency_calls': calls('\n'.join(text)), 'dependencies': dict(sorted(closure.items())),
+           'unresolved': sorted(unresolved), 'dynamic_calls': dynamic}
+    out['sha256'] = _sha(out)
+    if entry['kind'] == 'move':
+        out['classes'] = move_classes(out)
+    return out
 
 
 FOE_PRESSURE_TARGETS = ('normal', 'any', 'adjacentFoe', 'allAdjacentFoes', 'allAdjacent', 'randomNormal', 'scripted', 'all')
@@ -172,10 +195,7 @@ FOE_PRESSURE_TARGETS = ('normal', 'any', 'adjacentFoe', 'allAdjacentFoes', 'allA
 
 def move_classes(signature: Mapping) -> list[str]:
     """Readable labels for a signature (the audit decides on the signature itself, never on these labels)."""
-    facts, found = signature['facts'], set(signature['calls'])
-    for row in signature['volatiles'].values():
-        if row:
-            found |= set(row['calls'])
+    facts, found = signature['facts'], set(signature['calls']) | set(signature['dependency_calls'])
     flags = facts.get('flags') or {}
     out = []
     target = facts.get('target')
@@ -194,8 +214,7 @@ def move_classes(signature: Mapping) -> list[str]:
     self_vol = (facts.get('self') or {}).get('volatileStatus') if isinstance(facts.get('self'), dict) else None
     if self_vol == 'mustrecharge':
         out.append('request:recharge')
-    lockers = 'condition.onLockMove' in signature['handlers'] or any(
-        row and 'onLockMove' in row['handlers'] for row in signature['volatiles'].values())
+    lockers = 'condition.onLockMove' in signature['handlers'] or 'lock_move' in set(signature['dependency_calls'])
     if lockers and not flags.get('charge') and self_vol != 'mustrecharge':
         out.append('request:locked')
     if facts.get('forceSwitch'):
@@ -218,7 +237,11 @@ def move_classes(signature: Mapping) -> list[str]:
         out.append('interrupt:recoil')
     if 'random_move' in found and 'use_move' in found:
         out.append('caller:random')
-    if not signature['handlers'] and len(out) == 1:
+    if signature['unresolved']:
+        out.append('unresolved')
+    if signature['dynamic_calls']:
+        out.append('dynamic_calls')
+    if not signature['handlers'] and not signature['dependencies'] and len(out) == 1:
         out.append('plain')
     return out
 
@@ -247,22 +270,21 @@ def build(source, mechanics_root: Path, set_root: Path, *, weights=None, lineage
     except Exception as error:   # noqa: BLE001
         raise CensusInputError(f'the effect scan failed ({type(error).__name__})') from None
     executed = bind_executed(mechanics_root, set_root, scanned.pop('loaded', []))
-    conditions = scanned['conditions']
+    effects = scanned['effects']
     tokens = {'moves': {}, 'abilities': {}, 'items': {}}
-    for group, field in (('moves', 'moves'), ('abilities', 'ability'), ('items', 'item')):
+    for group, field, kind in (('moves', 'moves', 'move'), ('abilities', 'ability', 'ability'), ('items', 'item', 'item')):
         for token in wanted[group]:
-            raw = scanned[group].get(token)
             if group == 'moves':
                 carriers = [r for r in rows if token in r['moves']]
             else:
                 carriers = [r for r in rows if r[field] == token]
             entry = {'rows': len(carriers), 'positive_rows': sum(1 for r in carriers if r['positive_contexts']),
                      'species': sorted({r['species'] for r in carriers})}
-            if raw is None:
+            if effects.get(f'{kind}:{token}') is None:
                 entry['signature'] = None
                 entry['unresolved'] = 'unknown to the mechanics checkout'
             else:
-                entry['signature'] = move_signature(raw, conditions) if group == 'moves' else other_signature(raw)
+                entry['signature'] = signature(effects, f'{kind}:{token}')
             tokens[group][token] = entry
     hidden = sorted(t for t in tokens['moves'] if t.startswith('hiddenpower') and tokens['moves'][t]['rows'])
     named = {}
@@ -364,6 +386,12 @@ def summary(census: Mapping) -> str:
                   if e.get('signature') and e['signature']['calls']]
         lines += ['', f'## {group.capitalize()} whose handlers make a listed call', '', ', '.join(marked) or 'none']
     unresolved = [f'{g}:{t}' for g in ('moves', 'abilities', 'items') for t, e in census['tokens'][g].items() if e.get('signature') is None]
+    deps = [f"{g}:{t} -> {', '.join(e['signature']['unresolved'])}" for g in ('moves', 'abilities', 'items')
+            for t, e in census['tokens'][g].items() if e.get('signature') and e['signature']['unresolved']]
+    dynamic = [f"{g}:{t} ({e['signature']['dynamic_calls']})" for g in ('moves', 'abilities', 'items')
+               for t, e in census['tokens'][g].items() if e.get('signature') and e['signature']['dynamic_calls']]
+    lines += ['', '## Unresolved dependencies (refuse unless audited)', '', '; '.join(deps) or 'none',
+              '', '## Tokens with non-literal handler calls (dynamic dependencies)', '', ', '.join(dynamic) or 'none']
     lines += ['', '## Unresolved tokens', '', ', '.join(unresolved) or 'none', '']
     return '\n'.join(lines)
 
