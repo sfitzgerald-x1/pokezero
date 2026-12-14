@@ -175,6 +175,7 @@ jobs:
           tests.test_v5_training_diagnostics
           tests.test_v5_worker
           tests.test_build_v2_scratch_initializer
+          tests.test_build_v2_scratch_initializer_declared
           tests.test_search_tables
           tests.test_search_tables_worlds
           tests.test_set_source
