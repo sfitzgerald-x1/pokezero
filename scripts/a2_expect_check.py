@@ -88,8 +88,8 @@ VALUE_CONVENTIONS = {
     'rest_sleep': ('bool', 'the current sleep came from Rest'),
     'weather_permanent': ('bool', 'the weather came from an ability (no duration in Gen 3)'),
     'truant_known': ('bool', "the side's active Truant is publicly known (traced or seen loafing)"),
-    'truant_loaf': ('bool', "the side's active Truant holder loafs at its next action (authored only once a public "
-                            "loaf or action anchors the phase)"),
+    'truant_loaf': ('bool', "the side's active Truant holder's loaf phase for the current turn: it flips at each "
+                            "|turn| line, so at a mid-turn boundary it is the phase of the turn under way"),
     'traced_truant': ('bool', "the side's active Truant came from Trace"),
     'truant_skip_flip': ('bool', 'a native Truant arrived after |upkeep| and before the next |turn| (cleared at |turn|)'),
     'belief_hard': ('lanes', 'exact surviving catalog lanes (source variant order) under every reveal and registered '

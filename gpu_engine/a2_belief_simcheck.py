@@ -258,7 +258,7 @@ def evaluate(sd, cat, keys, scenario, assignment):
         support = [i for i in hard if all(c[i] > 0 for c in evidence)]
         if not support:
             support, reason = list(range(len(variants))), 2
-        scores = {i: sum(LOG_Q[c[i]] for c in evidence) for i in support}
+        scores = {i: sum(LOG_Q[c[i]] for c in evidence) for i in support} if reason == 0 else {}
         weights = law_weights(support, scores) if reason == 0 else {i: 1 / len(support) for i in support}
         prior = f32(1 / len(variants))
         out[(step, obs, side, phys)] = dict(
