@@ -116,14 +116,32 @@ class EngineShowdownRevisionError(ValueError):
     """Showdown checkout or metadata revision does not match ENGINE_MECHANICS_REVISION."""
 
 
+GIT_HEAD_TIMEOUT_SECONDS = 30
+
+
 def load_source_rules(showdown_root, metadata, *, node='node'):
     """Read only the pinned static Dex; never construct a team or a Battle."""
     if isinstance(jnp.zeros((),jnp.int32),jax.core.Tracer):
         raise ValueError('verified source rule loader must remain outside outer JIT')
     root = Path(showdown_root).resolve()
-    head = subprocess.run(['git', '-C', str(root), 'rev-parse', 'HEAD'],
-        text=True, capture_output=True)
-    if head.returncode == 0 and head.stdout.strip() != ENGINE_MECHANICS_REVISION:
+    # Fail closed: a checkout whose HEAD cannot be read (no .git, git missing, a
+    # timeout or a non-zero exit) is refused here, by name, not left to a later stage.
+    try:
+        head = subprocess.run(['git', '-C', str(root), 'rev-parse', 'HEAD'],
+            text=True, capture_output=True, timeout=GIT_HEAD_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired as exc:
+        raise EngineShowdownRevisionError(
+            f'engine mechanics Showdown revision unverifiable: git rev-parse HEAD timed out after '
+            f'{exc.timeout}s; ENGINE_MECHANICS_REVISION {ENGINE_MECHANICS_REVISION} required') from exc
+    except OSError as exc:
+        raise EngineShowdownRevisionError(
+            f'engine mechanics Showdown revision unverifiable: git could not run ({exc}); '
+            f'ENGINE_MECHANICS_REVISION {ENGINE_MECHANICS_REVISION} required') from exc
+    if head.returncode != 0:
+        raise EngineShowdownRevisionError(
+            f'engine mechanics Showdown revision unverifiable: git rev-parse HEAD exited {head.returncode} '
+            f'(not a git checkout?); ENGINE_MECHANICS_REVISION {ENGINE_MECHANICS_REVISION} required')
+    if head.stdout.strip() != ENGINE_MECHANICS_REVISION:
         raise EngineShowdownRevisionError(
             f'engine mechanics Showdown revision mismatch: checkout HEAD {head.stdout.strip()} '
             f'!= ENGINE_MECHANICS_REVISION {ENGINE_MECHANICS_REVISION}')

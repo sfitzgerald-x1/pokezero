@@ -244,5 +244,79 @@ class BothDirectionRefusalTests(unittest.TestCase):
         self.assertIn(ENGINE_MECHANICS_REVISION, str(ctx_meta.exception))
 
 
+class LoadSourceRulesHeadFailsClosedTests(unittest.TestCase):
+    """load_source_rules refuses, by name and before any later stage runs, a checkout whose HEAD it cannot read."""
+
+    METADATA = dict(source_commit_label=ENGINE_MECHANICS_REVISION, compiled_tree={}, vocabulary={})
+
+    def setUp(self):
+        from gpu_engine import engine_request_source as req
+        self.req = req
+        self.calls = []
+        self.real_run = req.subprocess.run
+
+    def recorded(self, git_result):
+        """A subprocess.run stand-in: git rev-parse HEAD gets `git_result`; any other command is recorded and refused,
+        so a test fails if the loader reaches the rule generator after a HEAD it could not verify."""
+        def run(cmd, *args, **kwargs):
+            self.calls.append((list(cmd), kwargs))
+            if list(cmd[:1]) == ['git'] and 'rev-parse' in cmd:
+                return git_result(cmd, kwargs)
+            raise AssertionError(f'later stage reached after an unverified HEAD: {cmd!r}')
+        return run
+
+    def assert_refused(self, phrase):
+        with self.assertRaises(Exception) as ctx:
+            self.req.load_source_rules('/nonexistent-showdown-root', self.METADATA)
+        self.assertIs(type(ctx.exception), self.req.EngineShowdownRevisionError)
+        self.assertIn('unverifiable', str(ctx.exception))
+        self.assertIn(phrase, str(ctx.exception))
+        self.assertIn(ENGINE_MECHANICS_REVISION, str(ctx.exception))
+        self.assertEqual(len(self.calls), 1, self.calls)
+        self.assertEqual(self.calls[0][0][:1], ['git'])
+        self.assertEqual(self.calls[0][1].get('timeout'), self.req.GIT_HEAD_TIMEOUT_SECONDS)
+        return ctx.exception
+
+    def test_a_root_without_git_is_refused_by_name(self):
+        # A real git run in an empty directory outside any repository: rev-parse exits non-zero.
+        with tempfile.TemporaryDirectory() as tmp:
+            ceiling = str(Path(tmp).resolve().parent)
+            def real_git(cmd, kwargs):
+                with patch.dict(os.environ, {'GIT_CEILING_DIRECTORIES': ceiling}):
+                    return self.real_run(['git', '-C', tmp] + list(cmd[3:]), **kwargs)
+            with patch.object(self.req.subprocess, 'run', side_effect=self.recorded(real_git)):
+                self.assert_refused('exited')
+        self.assertTrue(self.req.GIT_HEAD_TIMEOUT_SECONDS > 0)
+
+    def test_a_nonzero_git_exit_is_refused_by_name(self):
+        result = lambda cmd, kwargs: subprocess.CompletedProcess(cmd, 128, '', 'fatal: not a git repository')
+        with patch.object(self.req.subprocess, 'run', side_effect=self.recorded(result)):
+            self.assert_refused('exited 128')
+
+    def test_a_git_timeout_is_caught_and_refused_by_name(self):
+        def timeout(cmd, kwargs):
+            raise subprocess.TimeoutExpired(cmd, kwargs.get('timeout'))
+        with patch.object(self.req.subprocess, 'run', side_effect=self.recorded(timeout)):
+            exc = self.assert_refused('timed out')
+        self.assertIs(type(exc.__cause__), subprocess.TimeoutExpired)
+
+    def test_git_that_cannot_run_is_refused_by_name(self):
+        def missing(cmd, kwargs):
+            raise FileNotFoundError(2, 'No such file or directory', 'git')
+        with patch.object(self.req.subprocess, 'run', side_effect=self.recorded(missing)):
+            exc = self.assert_refused('could not run')
+        self.assertIs(type(exc.__cause__), FileNotFoundError)
+
+    def test_a_readable_but_different_head_is_still_refused_as_a_mismatch(self):
+        april = lambda cmd, kwargs: subprocess.CompletedProcess(cmd, 0, EXPECTED_CHAMPION_REVISION + '\n', '')
+        with patch.object(self.req.subprocess, 'run', side_effect=self.recorded(april)):
+            with self.assertRaises(Exception) as ctx:
+                self.req.load_source_rules('/nonexistent-showdown-root', self.METADATA)
+        self.assertIs(type(ctx.exception), self.req.EngineShowdownRevisionError)
+        self.assertIn('mismatch', str(ctx.exception))
+        self.assertIn(EXPECTED_CHAMPION_REVISION, str(ctx.exception))
+        self.assertEqual(len(self.calls), 1, self.calls)
+
+
 if __name__ == '__main__':
     unittest.main()

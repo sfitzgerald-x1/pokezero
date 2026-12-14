@@ -117,7 +117,7 @@ SOURCE_PINS = {
     'engine_public_events.py': 'c2c893b632a911174704b0a7fdd946221a3ec292d4f4ff692773778a16099f95',
     'engine_recoil_callbacks.py': 'c94a7e7acf71f694d920bca0a273a13dc1c4003dd254d50a80cb6f5a71e970ea',
     'engine_request_order.py': '487f2509795d24e861007142f1b3c558fbbba4146927ba8b06be6922ccd452f1',
-    'engine_request_source.py': 'ce2d27b43957a6cd0dbfd8d4391564a6c6354b46b16c8aa3e4590f6c711284a0',
+    'engine_request_source.py': 'd1599468a6fcf5aea8f828339033511131feb4bdf5aaceaf5f1d390dccec488b',
     'engine_retained_encoder_driver.py': 'ca3593fd76298db712633aff9ae937f73cc6d4ffc84054f9382376d1f2b9dd33',
     'engine_rough_skin_callbacks.py': 'e67dc05da511c57787dabcdebcd9aee5449f636b9ef3816abe2d3615bd851d60',
     'engine_secondary_status_callbacks.py': '1039d607909f776c29496d3112bf3afa77d2a09f99d102dbf4363a657528f77e',
