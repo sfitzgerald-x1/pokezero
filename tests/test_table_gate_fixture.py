@@ -30,6 +30,7 @@ import shutil
 import tempfile
 from types import MappingProxyType
 import unittest
+from unittest import mock
 
 from _showdown_root import requires_showdown
 from gpu_engine import table_gate as G
@@ -505,6 +506,8 @@ class OpaqueHandleAndIntrospectiveAdversaryTests(unittest.TestCase):
         'validate_fixture_mechanics_revision': ('taker', 'fixture_mechanics_revision'),
         'resolve_fixture_mechanics_revision': ('non_taker', 'takes 64-hex stored fixture sha256 str'),
         'require_identical_committed_fixtures': ('non_taker', 'takes base_tree and head_tree paths'),
+        'stored_state_field_digests': ('non_taker', 'takes an encoder-only Encoded'),
+        'compare_stored_state_encoding': ('non_taker', 'takes an encoder-only Encoded of the stored states'),
         'validate_regression_envelope': ('taker', 'envelope'),
         'wrap_regression_report': ('non_taker', 'takes raw payload dict and str metadata'),
         'read_regression_envelope': ('non_taker', 'takes JSON str or dict'),
@@ -1344,5 +1347,416 @@ class RealAprilFixtureAndNegativeEvidenceTests(unittest.TestCase):
                     _make_harness(replay_enc=fresh_encoded, snap_for_recording=fresh_snap).test_stored_fixture_is_these_states()
 
 
+
+# ------------------------------------------------------------------------------------------------ stored states across a mechanics revision
+
+# Independently spelled out (never derived from F): the committed fixture's stored steps, the sha256 of the empty
+# allow-list's canonical JSON ('[]'), and the per-field expectation of this tree's encoding of the stored states.
+EXPECTED_STORED_STEPS = [0, 2, 5, 9, 14, 20, 28, 38, 50, 64, 80, 98, 118, 140, 165]
+EXPECTED_ALLOW_LIST_SHA256 = '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'
+EXPECTED_STORED_STATE_FIELDS = (
+    ('game', 'bytes',
+         '19582e9ffbfadb65028b2ba5bcce639e8fcbc37c24d705fb93b5823103e4252f'),
+    ('step', 'bytes',
+         '22bad4719108fa6f9bfe6a84fed1361178a80eba3e45aabc2a167e47e0f75f17'),
+    ('seat', 'bytes',
+         '158460ba7ee9566919519c9029b7727fce8bc986bbdb38308e3c4cd4eea2afdb'),
+    ('attention_mask', 'bytes',
+         '59ff8fa0f4a1e2ff3153ac98bd84cf357f0bda4cffe1e74d75d0b31c63b075c3'),
+    ('categorical_ids', 'bytes',
+         '9dce6f0ca0280e2e929ff22078c4ad09669c2e102a8e7c4a5d4197bff7ce1912'),
+    ('error', 'bytes',
+         'c89596504ce8d83dc29c8599ebd28bc1c4d96c19b62c267621dd5ff04b771008'),
+    ('legal_action_mask', 'bytes',
+         '5c23825a807dc08903aff2670f25af1fa88d8482dcca3391bd2711c779a4e2b1'),
+    ('move_targets', 'bytes',
+         '81207f8d7f8e313c680fe1c41f47b3677b3665398ea06c42f07d685815848a25'),
+    ('numeric_features', 'layout',
+         '31037198861daebed4480b6cdc80c067e3b62bdd10b5eced81f1e16ead7cbdbf'),
+    ('switch_targets', 'bytes',
+         '95b0ab2861c33dfc2ec44a00970f2a9b93925f3ccec03bba40b98e9f00a153e9'),
+    ('token_type_ids', 'bytes',
+         'fa8ef6e57a187fd2a2d8344eb2c221d1113caa73bfa1b77ac532d535b2a92eb6'),
+)
+# The December recording of the corpus games ends after 158 steps: it does not reach stored step 165.
+DECEMBER_RECORDED_STEPS = 158
+
+
+class _FreshReadRefused(AssertionError):
+    pass
+
+
+def _stored_fixture_harness(world, prepared, *, recording_steps, replay_enc=None, snap_for_recording=None,
+                            poison_fresh=False):
+    """A TableGateFullTests instance on the real corpus tables whose fresh recording has ``recording_steps`` steps.
+    With ``poison_fresh`` every read of the fresh recording, its replay rows, or a fresh record/encode/snapshot fails."""
+    from types import SimpleNamespace
+    import jax
+    import numpy as np
+    import test_table_gate_full as full_mod
+    from gpu_engine import transition
+    from gpu_engine.table_gate_world import FIXTURE
+
+    parts = F.regression_world_parts(world)
+    engine_tables, obs_tables = F.unwrap_regression_tables(prepared)
+    bundle_b = F.compile_independent_regression_bundle(world, prepared_a=prepared)
+    out_shape = jax.eval_shape(
+        lambda s: transition.initialize_with_public(s, engine_tables, belief_tables=obs_tables.belief), parts['initial'])
+    templates = (out_shape.state, out_shape.trackers)
+    _, canonical_id = G.load_snapshot(FIXTURE, *templates)
+
+    def refused(what):
+        def fail(*args, **kwargs):
+            raise _FreshReadRefused(f'the stored-state comparison read the fresh {what}')
+        return fail
+
+    class _Harness(full_mod.TableGateFullTests):
+        _cache = {}
+
+        def __getattribute__(self, name):
+            if poison_fresh and name == 'recording':
+                refused('recording')()
+            return super().__getattribute__(name)
+
+    h = _Harness('test_stored_fixture_is_these_states')
+    h.engine_tables = engine_tables
+    h.bundle_a = G.Bundle(obs_tables)
+    h.initial = parts['initial']
+    h.recording = SimpleNamespace(actions=np.zeros((recording_steps, 32, 2), np.int32))
+    h.templates = lambda: templates
+    h.identity = lambda: {k: v for k, v in canonical_id.items() if k not in ('provenance', 'snapshot_schema')}
+    h.mismatches = lambda hdr: sorted(
+        k for k in set(h.identity()) | set(k2 for k2 in hdr if k2 not in ('provenance', 'snapshot_schema'))
+        if k != 'metadata_sha256' and h.identity().get(k) != hdr.get(k))
+    h.provenance = lambda: dict(canonical_id.get('provenance', {}))
+    h.bundle_b = lambda: bundle_b
+    h.encoded = refused('replay rows') if poison_fresh else (lambda name, bundle, *, full=False: replay_enc)
+
+    class _GateProxy:
+        Refused = G.Refused
+        save_snapshot = staticmethod(G.save_snapshot)
+        load_snapshot = staticmethod(G.load_snapshot)
+        snapshot_digest = staticmethod(G.snapshot_digest)
+        discrete_digest = staticmethod(G.discrete_digest)
+        encode_snapshot = staticmethod(G.encode_snapshot)
+        compare = staticmethod(G.compare)
+        snapshot = staticmethod(refused('snapshot') if poison_fresh else (lambda recording, bundle, steps: snap_for_recording))
+        record = staticmethod(refused('record') if poison_fresh else (lambda *a, **k: h.recording))
+        encode = staticmethod(refused('replay') if poison_fresh else (lambda recording, bundle, **k: replay_enc))
+
+    h.gate = _GateProxy
+    return h
+
+
+@requires_showdown('requires the clean registered April Showdown checkout')
+class StoredStatesAcrossMechanicsTests(unittest.TestCase):
+    """Across a mechanics revision the stored-fixture comparison is trajectory-free: the stored states, encoded with this
+    tree's tables, against the registered per-field expectation and its hashed allow-list. It reads no fresh recording,
+    length, steps or replay rows; the fresh round trip is a separate check."""
+
+    @classmethod
+    def setUpClass(cls):
+        from pokezero.local_showdown import default_showdown_root
+        import jax
+        from gpu_engine import transition
+        from gpu_engine.table_gate_world import FIXTURE
+        cls.world = F.build_regression_fixture_world(F.PROFILE_CORPUS, simulator_root=str(default_showdown_root()))
+        cls.prepared = F.prepare_regression_fixture(cls.world)
+        parts = F.regression_world_parts(cls.world)
+        engine_tables, obs_tables = F.unwrap_regression_tables(cls.prepared)
+        out_shape = jax.eval_shape(
+            lambda s: transition.initialize_with_public(s, engine_tables, belief_tables=obs_tables.belief),
+            parts['initial'])
+        cls.snap, _ = G.load_snapshot(FIXTURE, out_shape.state, out_shape.trackers)
+        cls.stored = G.encode_snapshot(cls.snap, engine_tables, G.Bundle(obs_tables))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.world.close()
+
+    def test_the_stored_state_comparison_reads_no_fresh_recording(self):
+        """The DIFFERENT branch's stored comparison, called with every fresh read refused, covers all 657 stored states
+        and all 15 stored steps (165 included); and the whole DIFFERENT branch passes with a fresh recording of 158 steps,
+        whose round trip stops at 140 while the stored comparison still covers 165."""
+        import contextlib
+        import io
+        import numpy as np
+        from gpu_engine import mechanics_pin
+        self.assertNotEqual(mechanics_pin.ENGINE_MECHANICS_REVISION, EXPECTED_APRIL_COMMIT)
+        h = _stored_fixture_harness(self.world, self.prepared, recording_steps=DECEMBER_RECORDED_STEPS, poison_fresh=True)
+        with contextlib.redirect_stderr(io.StringIO()):
+            report, control = h.stored_states_across_mechanics()
+        self.assertEqual(report['states'], 657)
+        self.assertEqual(report['steps'], EXPECTED_STORED_STEPS)
+        self.assertEqual(report['differing'], [])
+        self.assertEqual(report['allow_list_sha256'], EXPECTED_ALLOW_LIST_SHA256)
+        self.assertEqual(control.states, 657)
+        self.assertEqual(control.differing_bytes, 0)
+
+        # The whole DIFFERENT branch on a December-length recording: the fresh round trip reaches steps below 158 only.
+        fresh_steps = [t for t in EXPECTED_STORED_STEPS if t < DECEMBER_RECORDED_STEPS]
+        keep = [k for k, t in enumerate(self.snap.steps.tolist()) if t in fresh_steps]
+        fresh_snap = G.Snapshot(self.snap.steps[keep].copy(), self.snap.requested[keep].copy(),
+                                [self.snap.states[k] for k in keep], [self.snap.publics[k] for k in keep])
+        fresh_snap.states[0] = fresh_snap.states[0]._replace(
+            hp=np.where(fresh_snap.states[0].hp > 1, fresh_snap.states[0].hp - 1, fresh_snap.states[0].hp))
+        engine_tables, obs_tables = F.unwrap_regression_tables(self.prepared)
+        fresh_enc = G.encode_snapshot(fresh_snap, engine_tables, G.Bundle(obs_tables))
+        h = _stored_fixture_harness(self.world, self.prepared, recording_steps=DECEMBER_RECORDED_STEPS,
+                                    replay_enc=fresh_enc, snap_for_recording=fresh_snap)
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf), mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('POKEZERO_TABLE_GATE_FIXTURE_OUT', None)
+            os.environ.pop('POKEZERO_TABLE_GATE_RECORDING', None)
+            h.test_stored_fixture_is_these_states()
+        lines = [json.loads(line[len('TABLE_GATE '):]) for line in buf.getvalue().splitlines()
+                 if line.startswith('TABLE_GATE ')]
+        fixture = [x for x in lines if x.get('case') == 'fixture'][-1]
+        self.assertEqual(fixture['branch'], 'fresh_round_trip_cross_mechanics_revision')
+        self.assertEqual(fixture['stored_comparison'], 'trajectory_free')
+        self.assertEqual(fixture['stored_states'], 657)
+        self.assertEqual(fixture['stored_steps'], EXPECTED_STORED_STEPS)
+        self.assertEqual(fixture['stored_fields_differing'], [])
+        self.assertEqual(fixture['stored_allow_list_sha256'], EXPECTED_ALLOW_LIST_SHA256)
+        self.assertEqual(fixture['steps'], fresh_steps)
+        self.assertNotIn(165, fixture['steps'])
+
+    def test_the_different_branch_source_reads_no_fresh_steps_before_the_round_trip(self):
+        """Source check of tests/test_table_gate_full.py: the stored comparison (stored_states_across_mechanics), the
+        statements before the EQUAL/DIFFERENT split, and the DIFFERENT branch up to its round trip name no fresh
+        recording, recording length, fixture-step filter, fresh replay rows, or fresh record/encode/snapshot."""
+        import ast
+        tree = ast.parse((Path(__file__).resolve().with_name('test_table_gate_full.py')).read_text(encoding='utf-8'))
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'TableGateFullTests')
+        methods = {n.name: n for n in cls.body if isinstance(n, ast.FunctionDef)}
+        forbidden_attributes = {'recording', 'encoded', 'FIXTURE_STEPS', 'actions', 'record', 'encode', 'snapshot'}
+        forbidden_names = {'steps', 'fresh_steps', 'replay', 'head_recording'}
+
+        def reads(nodes):
+            found = set()
+            for node in nodes:
+                for sub in ast.walk(node):
+                    if isinstance(sub, ast.Attribute) and sub.attr in forbidden_attributes:
+                        found.add('.' + sub.attr)
+                    elif isinstance(sub, ast.Name) and sub.id in forbidden_names:
+                        found.add(sub.id)
+            return sorted(found)
+        self.assertEqual(reads(methods['stored_states_across_mechanics'].body), [], 'stored_states_across_mechanics')
+        body = methods['test_stored_fixture_is_these_states'].body
+        split = next(k for k, n in enumerate(body) if isinstance(n, ast.If) and isinstance(n.test, ast.Compare)
+                     and ast.unparse(n.test) == 'running_rev == fixture_rev')
+        self.assertEqual(reads(body[:split]), [], 'before the EQUAL/DIFFERENT split')
+        different = body[split + 1:]
+        round_trip = next(k for k, n in enumerate(different) if isinstance(n, ast.Assign)
+                          and any(isinstance(t, ast.Name) and t.id == 'head_recording' for t in n.targets))
+        stored = different[:round_trip]
+        self.assertIn('stored_states_across_mechanics', ast.unparse(ast.Module(body=stored, type_ignores=[])))
+        self.assertEqual(reads(stored), [], 'the DIFFERENT branch before its round trip')
+
+    def test_the_registered_expectation_and_the_allow_list_hash(self):
+        """The expectation is the registered one, field by field; every byte field and the float field's layout is
+        compared; the allow-list's hash is checked, stale entries refuse, and an encoding that is not of the stored
+        states (a fresh replay, a perturbed snapshot, a subset of the stored steps) refuses."""
+        import numpy as np
+        self.assertEqual(F.STORED_STATE_FIELDS, EXPECTED_STORED_STATE_FIELDS)
+        self.assertEqual(F.STORED_STATE_ALLOWED_DIFFERENCES, ())
+        self.assertEqual(F.STORED_STATE_ALLOWED_DIFFERENCES_SHA256, EXPECTED_ALLOW_LIST_SHA256)
+        self.assertEqual(hashlib.sha256(b'[]').hexdigest(), EXPECTED_ALLOW_LIST_SHA256)
+        self.assertEqual(list(F.STORED_STATE_STEPS), EXPECTED_STORED_STEPS)
+        report = F.compare_stored_state_encoding(self.stored)
+        self.assertEqual(report['differing'], [])
+        self.assertEqual(report['states'], 657)
+        self.assertEqual({k: v['found'] for k, v in report['fields'].items()},
+                         {name: sha for name, _, sha in EXPECTED_STORED_STATE_FIELDS})
+
+        def changed(name, change):
+            obs = {k: np.array(v, copy=True) for k, v in self.stored.observation.items()}
+            coords = {k: np.array(getattr(self.stored, k), copy=True) for k in ('game', 'step', 'seat')}
+            target = coords if name in coords else obs
+            target[name] = change(target[name])
+            return replace(self.stored, observation=obs, **coords)
+
+        def flipped(a):
+            a = np.ascontiguousarray(a).copy()
+            a.view(np.uint8).reshape(-1)[a.nbytes // 2] ^= 1
+            return a
+        for name, kind, _ in EXPECTED_STORED_STATE_FIELDS:
+            with self.assertRaises(F.RegressionFixtureError, msg=f'one changed {name} was not refused'):
+                F.compare_stored_state_encoding(changed(name, flipped if kind == 'bytes'
+                                                        else (lambda a: a.astype(np.float64))))
+        # One differing field: refused unless allow-listed under a matching hash; then reported.
+        cats = changed('categorical_ids', flipped)
+        with mock.patch.object(F, 'STORED_STATE_ALLOWED_DIFFERENCES', ('categorical_ids',)):
+            with self.assertRaises(F.RegressionFixtureError, msg='an allow-list whose hash does not match'):
+                F.compare_stored_state_encoding(cats)
+            with mock.patch.object(F, 'STORED_STATE_ALLOWED_DIFFERENCES_SHA256',
+                                   hashlib.sha256(b'["categorical_ids"]').hexdigest()):
+                self.assertEqual(F.compare_stored_state_encoding(cats)['differing'], ['categorical_ids'])
+                with self.assertRaises(F.RegressionFixtureError, msg='a stale allow-list entry'):
+                    F.compare_stored_state_encoding(self.stored)
+        for bad in (('numeric_features', 'categorical_ids'), ('no_such_field',), ['categorical_ids']):
+            with mock.patch.object(F, 'STORED_STATE_ALLOWED_DIFFERENCES', bad), \
+                    mock.patch.object(F, 'STORED_STATE_ALLOWED_DIFFERENCES_SHA256',
+                                      hashlib.sha256(json.dumps(list(bad), separators=(',', ':')).encode()).hexdigest()):
+                with self.assertRaises(F.RegressionFixtureError, msg=f'allow-list {bad!r}'):
+                    F.compare_stored_state_encoding(self.stored)
+        # Not an encoding of the stored states.
+        perturbed = G.Snapshot(self.snap.steps, self.snap.requested, list(self.snap.states), self.snap.publics)
+        perturbed.states[0] = perturbed.states[0]._replace(hp=np.where(perturbed.states[0].hp > 1,
+                                                                       perturbed.states[0].hp - 1, perturbed.states[0].hp))
+        engine_tables, obs_tables = F.unwrap_regression_tables(self.prepared)
+        at = np.asarray(self.stored.step) < DECEMBER_RECORDED_STEPS
+        for label, encoding in (
+                ('fresh replay header', replace(self.stored, header=dict(self.stored.header, kind='replay'))),
+                ('other states_from', replace(self.stored, header=dict(self.stored.header, states_from='0' * 64))),
+                ('perturbed snapshot', G.encode_snapshot(perturbed, engine_tables, G.Bundle(obs_tables))),
+                ('steps a 158-step recording reaches', replace(
+                    self.stored, game=self.stored.game[at], step=self.stored.step[at], seat=self.stored.seat[at],
+                    observation={k: v[at] for k, v in self.stored.observation.items()}))):
+            with self.assertRaises(F.RegressionFixtureError, msg=f'{label}: not refused'):
+                F.compare_stored_state_encoding(encoding)
+
+
+# ------------------------------------------------------------------------------------------------ mutation rows
+
+# Each row breaks one property of the trajectory-free comparison in a fresh copy of the source tree (its own
+# PYTHONPYCACHEPREFIX, TMPDIR and HOME) and runs the named tests there; ``expect`` must fail by assertion and the rest
+# pass. ``python tests/test_table_gate_fixture.py --mutations [--out REPORT.json] [--jobs N] [IDS...]``.
+_S = 'test_table_gate_fixture.StoredStatesAcrossMechanicsTests.'
+_R = 'test_table_gate_fixture.RealAprilFixtureAndNegativeEvidenceTests.'
+S_FRESH, S_SOURCE, S_EXPECT = (_S + t for t in (
+    'test_the_stored_state_comparison_reads_no_fresh_recording',
+    'test_the_different_branch_source_reads_no_fresh_steps_before_the_round_trip',
+    'test_the_registered_expectation_and_the_allow_list_hash'))
+R_BRANCHES = _R + 'test_stored_fixture_equal_and_different_branches_on_real_corpus'
+_FULL, _FIX = 'tests/test_table_gate_full.py', 'gpu_engine/table_gate_fixture.py'
+_ROW_TESTS = (S_FRESH, S_SOURCE, S_EXPECT, R_BRANCHES)
+STORED_FIXTURE_MUTATIONS = (
+    dict(id='sf0-control', change='no mutation', tests=_ROW_TESTS, expect=()),
+    dict(id='sf1-stored-steps-from-fresh-length', change='the stored comparison keeps only the stored steps the fresh '
+         'recording reaches (t < len(recording.actions))', file=_FULL,
+         old='        stored = self.gate.encode_snapshot(canonical, self.engine_tables, self.bundle_a)\n        try:',
+         new='        keep = [k for k, t in enumerate(canonical.steps.tolist()) if t < len(self.recording.actions)]\n'
+             '        canonical = type(canonical)(canonical.steps[keep], canonical.requested[keep],\n'
+             '                                    [canonical.states[k] for k in keep], [canonical.publics[k] for k in keep])\n'
+             '        stored = self.gate.encode_snapshot(canonical, self.engine_tables, self.bundle_a)\n        try:',
+         tests=_ROW_TESTS, expect=(S_FRESH, S_SOURCE)),
+    dict(id='sf2-stored-against-fresh-replay-rows', change='the stored encoding compared with the fresh replay\'s rows '
+         'at the stored steps', file=_FULL,
+         old='            report = F.compare_stored_state_encoding(stored)\n',
+         new='            replay = self.encoded(\'a\', self.bundle_a, full=False)\n'
+             '            at = np.isin(replay.step, canonical.steps)\n'
+             '            for name, value in stored.observation.items():\n'
+             '                self.assertEqual(np.ascontiguousarray(value).tobytes(),\n'
+             '                                 np.ascontiguousarray(replay.observation[name][at]).tobytes(), name)\n'
+             '            report = F.compare_stored_state_encoding(stored)\n',
+         tests=_ROW_TESTS, expect=(S_FRESH, S_SOURCE, R_BRANCHES)),
+    dict(id='sf3-fresh-steps-before-the-split', change='the fixture-step filter on the fresh recording\'s length moved '
+         'back before the EQUAL/DIFFERENT split', edits=(
+             (_FULL, '        is_corpus = issubclass(type(self), CorpusWorld)\n        if is_corpus:\n            admit_canonical',
+              '        steps = [t for t in self.FIXTURE_STEPS if t < len(self.recording.actions)]\n'
+              '        is_corpus = issubclass(type(self), CorpusWorld)\n        if is_corpus:\n            admit_canonical'),
+             (_FULL, '        if running_rev == fixture_rev:\n'
+                     '            steps = [t for t in self.FIXTURE_STEPS if t < len(self.recording.actions)]\n',
+              '        if running_rev == fixture_rev:\n')),
+         tests=_ROW_TESTS, expect=(S_SOURCE,)),
+    dict(id='sf4-allow-list-hash-unchecked', change='the allow-list\'s hash is not checked', file=_FIX,
+         old='    if measured != STORED_STATE_ALLOWED_DIFFERENCES_SHA256:',
+         new='    if False:',
+         tests=_ROW_TESTS, expect=(S_EXPECT,)),
+    dict(id='sf5-allow-list-widened', change='numeric_features added to the allow-list without its hash', file=_FIX,
+         old="STORED_STATE_ALLOWED_DIFFERENCES: tuple[str, ...] = ()",
+         new="STORED_STATE_ALLOWED_DIFFERENCES: tuple[str, ...] = ('numeric_features',)",
+         tests=_ROW_TESTS, expect=(S_FRESH, S_EXPECT, R_BRANCHES)),
+    dict(id='sf6-field-comparison-dropped', change='every field reported equal to the expectation', file=_FIX,
+         old='        equal = found[name] == expected\n',
+         new='        equal = True\n',
+         tests=_ROW_TESTS, expect=(S_EXPECT,)),
+    dict(id='sf7-stored-origin-unchecked', change='the check that the encoding is of the committed fixture\'s stored '
+         'states (states_from) dropped', file=_FIX,
+         old="    if header.get('states_from') != STORED_STATE_SNAPSHOT_SHA256:",
+         new="    if False:",
+         tests=_ROW_TESTS, expect=(S_EXPECT,)),
+    dict(id='sf8-stale-entries-accepted', change='allow-list entries whose field is equal are accepted', file=_FIX,
+         old='    if stale:\n        raise',
+         new='    if False:\n        raise',
+         tests=_ROW_TESTS, expect=(S_EXPECT,)),
+)
+
+
+def _mutation_edits(m):
+    if m.get('edits'):
+        return tuple(m['edits'])
+    if m.get('file'):
+        return ((m['file'], m['old'], m['new']),)
+    return ()
+
+
+def run_stored_fixture_mutation(m, *, root, timeout):
+    """One row: a fresh copy of ``root`` (src, gpu_engine, schemas, tests), the edits applied (each site unique), its own
+    PYTHONPYCACHEPREFIX, TMPDIR and HOME, and the named tests run and classified in one subprocess; a timeout is a row
+    (verdict 'timeout'), not an exception."""
+    import subprocess
+    import sys
+    import time
+    from gpu_engine import table_gate_mutations as mutations
+    with tempfile.TemporaryDirectory(prefix=f'{m["id"]}-') as folder:
+        work = Path(folder) / 'source'
+        for part in ('src', 'gpu_engine', 'schemas', 'tests'):
+            if (Path(root) / part).is_dir():
+                shutil.copytree(Path(root) / part, work / part, ignore=shutil.ignore_patterns('__pycache__'))
+        sites = []
+        for path, old, new in _mutation_edits(m):
+            text = (work / path).read_text()
+            if text.count(old) != 1:
+                return dict(id=m['id'], change=m['change'], verdict='broken', sites=sites,
+                            error=f'{path}: the site occurs {text.count(old)} times')
+            sites.append(f'{path}:{text[:text.index(old)].count(chr(10)) + 1}')
+            (work / path).write_text(text.replace(old, new))
+        for scratch in ('pycache', 'tmp', 'home'):
+            (Path(folder) / scratch).mkdir()
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(str(work / p) for p in ('src', '.', 'tests')),
+                   PYTHONPYCACHEPREFIX=str(Path(folder) / 'pycache'), PYTHONDONTWRITEBYTECODE='1',
+                   TMPDIR=str(Path(folder) / 'tmp'), HOME=str(Path(folder) / 'home'))
+        started = time.monotonic()
+        try:
+            p = subprocess.run([sys.executable, '-m', 'gpu_engine.table_gate_mutations', '--driver', *m['tests']],
+                               cwd=work, env=env, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return dict(id=m['id'], change=m['change'], sites=sites, verdict='timeout',
+                        seconds=round(time.monotonic() - started, 1), outcome={}, expect=list(m['expect']))
+    try:
+        driven = json.loads(p.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        driven = dict(outcome={t: 'not_run' for t in m['tests']}, collection={'driver': (p.stdout + p.stderr)[-1500:]},
+                      details=[])
+    return dict(id=m['id'], change=m['change'], sites=sites, expect=list(m['expect']), outcome=driven['outcome'],
+                verdict=mutations.verdict(m, driven['outcome']), seconds=round(time.monotonic() - started, 1),
+                collection=driven['collection'], details=driven['details'])
+
+
+def run_stored_fixture_mutations(argv):
+    import argparse
+    from concurrent.futures import ThreadPoolExecutor
+    parser = argparse.ArgumentParser()
+    parser.add_argument('ids', nargs='*')
+    parser.add_argument('--out')
+    parser.add_argument('--jobs', type=int, default=1)
+    parser.add_argument('--timeout', type=int, default=1200)
+    args = parser.parse_args(argv)
+    root = Path(__file__).resolve().parents[1]
+    rows = [m for m in STORED_FIXTURE_MUTATIONS if not args.ids or m['id'] in args.ids]
+    with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+        results = list(pool.map(lambda m: run_stored_fixture_mutation(m, root=root, timeout=args.timeout), rows))
+    for r in results:
+        print(json.dumps({k: v for k, v in r.items() if k != 'details'}, sort_keys=True), flush=True)
+    if args.out:
+        Path(args.out).write_text(json.dumps(results, indent=1, sort_keys=True) + '\n')
+    return 0 if all(r['verdict'] in ('detected', 'clean') for r in results) else 1
+
+
 if __name__ == '__main__':
+    import sys
+    if sys.argv[1:2] == ['--mutations']:
+        sys.exit(run_stored_fixture_mutations(sys.argv[2:]))
     unittest.main()
