@@ -20,6 +20,12 @@ def family(model):
                 RMSNorm=type(model.final_norm), RoleExperts=type(block.role_experts))
 
 
+from _torch_state import torch_state_fixtures
+
+# Restores the thread count, deterministic mode, mkldnn flag and default dtype after this module (see _torch_state).
+setUpModule, tearDownModule = torch_state_fixtures()
+
+
 @unittest.skipIf(torch is None, 'Torch unavailable')
 class ModelTypeTests(unittest.TestCase):
     @classmethod

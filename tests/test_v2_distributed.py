@@ -93,6 +93,12 @@ def rank_test(rank, world, directory, dropout, lr_start=None):
         dist.destroy_process_group()
 
 
+from _torch_state import torch_state_fixtures
+
+# Restores the thread count, deterministic mode, mkldnn flag and default dtype after this module (see _torch_state).
+setUpModule, tearDownModule = torch_state_fixtures()
+
+
 class LayoutTests(unittest.TestCase):
     def test_constructor_shards_slice_original_blocks_after_rng(self):
         from gpu_engine import v2_fused, v2_collector

@@ -22,6 +22,12 @@ if torch is not None:
     from pokezero.v2_native_embedding import _Embedding, embedding_dense_gradient, lookup, validate
 
 
+from _torch_state import torch_state_fixtures
+
+# Restores the thread count, deterministic mode, mkldnn flag and default dtype after this module (see _torch_state).
+setUpModule, tearDownModule = torch_state_fixtures()
+
+
 @unittest.skipIf(torch is None, 'requires optional Torch/numpy runtime')
 class NativeEmbeddingTests(unittest.TestCase):
     @classmethod

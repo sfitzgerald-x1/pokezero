@@ -239,6 +239,12 @@ def run_four(root, attempt, **options):
     return [json.loads((root / f'{attempt}-{rank}.json').read_bytes()) for rank in range(4)]
 
 
+from _torch_state import torch_state_fixtures
+
+# Restores the thread count, deterministic mode, mkldnn flag and default dtype after this module (see _torch_state).
+setUpModule, tearDownModule = torch_state_fixtures()
+
+
 class CollectorAuditTests(unittest.TestCase):
     def test_empty_audit_does_not_touch_the_device_store(self):
         self.assertEqual(v2_fused.audit(None, [], None), [])

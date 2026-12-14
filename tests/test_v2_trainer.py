@@ -98,6 +98,12 @@ def eval_outputs(model, tensors):
     return output.policy_logits.masked_fill(~legal, -torch.inf).log_softmax(-1).masked_fill(~legal, 0), output.value
 
 
+from _torch_state import torch_state_fixtures
+
+# Restores the thread count, deterministic mode, mkldnn flag and default dtype after this module (see _torch_state).
+setUpModule, tearDownModule = torch_state_fixtures()
+
+
 @unittest.skipIf(torch is None, 'requires optional local Torch')
 class V2TrainerTests(unittest.TestCase):
     def test_stability_metrics_use_global_weighted_active_rows(self):
